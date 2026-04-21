@@ -1,0 +1,147 @@
+"""Core utilities: JWT, password hashing, DB client, audit logging, RBAC."""
+import os
+import uuid
+import bcrypt
+import jwt
+from datetime import datetime, timezone, timedelta
+from typing import Optional
+from fastapi import Request, HTTPException, Depends
+from motor.motor_asyncio import AsyncIOMotorClient
+
+# ---------- Database ----------
+mongo_url = os.environ["MONGO_URL"]
+_client = AsyncIOMotorClient(mongo_url)
+db = _client[os.environ["DB_NAME"]]
+
+
+def get_db():
+    return db
+
+
+# ---------- Constants ----------
+JWT_ALGORITHM = "HS256"
+ACCESS_TOKEN_MINUTES = 60 * 12  # 12h for operational use
+REFRESH_TOKEN_DAYS = 7
+
+ROLE_SUPERADMIN = "superadmin"
+ROLE_ADMIN = "admin"
+ROLE_MANAGER = "manager"
+ROLE_OFFICE = "office_staff"
+ALL_ROLES = [ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE]
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def new_id() -> str:
+    return str(uuid.uuid4())
+
+
+# ---------- Password ----------
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(plain: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    except Exception:
+        return False
+
+
+# ---------- JWT ----------
+def _secret() -> str:
+    return os.environ["JWT_SECRET"]
+
+
+def create_access_token(user_id: str, email: str, role: str, tenant_id: str) -> str:
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "role": role,
+        "tenant_id": tenant_id,
+        "type": "access",
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_MINUTES),
+    }
+    return jwt.encode(payload, _secret(), algorithm=JWT_ALGORITHM)
+
+
+def create_refresh_token(user_id: str, tenant_id: str) -> str:
+    payload = {
+        "sub": user_id,
+        "tenant_id": tenant_id,
+        "type": "refresh",
+        "exp": datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_DAYS),
+    }
+    return jwt.encode(payload, _secret(), algorithm=JWT_ALGORITHM)
+
+
+def decode_token(token: str) -> dict:
+    return jwt.decode(token, _secret(), algorithms=[JWT_ALGORITHM])
+
+
+def set_auth_cookies(response, access: str, refresh: str):
+    response.set_cookie("access_token", access, httponly=True, secure=False,
+                        samesite="lax", max_age=ACCESS_TOKEN_MINUTES * 60, path="/")
+    response.set_cookie("refresh_token", refresh, httponly=True, secure=False,
+                        samesite="lax", max_age=REFRESH_TOKEN_DAYS * 86400, path="/")
+
+
+def clear_auth_cookies(response):
+    response.delete_cookie("access_token", path="/")
+    response.delete_cookie("refresh_token", path="/")
+
+
+# ---------- Auth Dependencies ----------
+async def get_current_user(request: Request) -> dict:
+    token = request.cookies.get("access_token")
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = decode_token(token)
+        if payload.get("type") != "access":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
+def require_roles(*allowed_roles: str):
+    async def _checker(user: dict = Depends(get_current_user)) -> dict:
+        if user.get("role") not in allowed_roles:
+            raise HTTPException(status_code=403, detail="Insufficient role")
+        return user
+    return _checker
+
+
+async def get_tenant_id(user: dict = Depends(get_current_user)) -> str:
+    tid = user.get("tenant_id")
+    if not tid:
+        raise HTTPException(status_code=403, detail="Tenant missing")
+    return tid
+
+
+# ---------- Audit Log ----------
+async def audit(tenant_id: str, user_id: str, action: str, target: str = "",
+                meta: Optional[dict] = None, ip: str = ""):
+    doc = {
+        "id": new_id(),
+        "tenant_id": tenant_id,
+        "user_id": user_id,
+        "action": action,
+        "target": target,
+        "meta": meta or {},
+        "ip": ip,
+        "timestamp": now_iso(),
+    }
+    await db.audit_logs.insert_one(doc)

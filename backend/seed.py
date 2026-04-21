@@ -1,0 +1,139 @@
+"""Seed default tenant, admin user and sample data."""
+import os
+from core import db, hash_password, new_id, now_iso, verify_password
+
+
+async def seed():
+    default_tid = os.environ.get("DEFAULT_TENANT_ID", "tenant_rescigo_default")
+    default_name = os.environ.get("DEFAULT_TENANT_NAME", "Rescigo Health (Default)")
+    admin_email = os.environ["ADMIN_EMAIL"].lower()
+    admin_password = os.environ["ADMIN_PASSWORD"]
+
+    # Tenant
+    if not await db.tenants.find_one({"id": default_tid}):
+        await db.tenants.insert_one({
+            "id": default_tid,
+            "name": default_name,
+            "status": "active",
+            "created_at": now_iso(),
+        })
+
+    # Admin user - idempotent
+    existing = await db.users.find_one({"email": admin_email})
+    if not existing:
+        await db.users.insert_one({
+            "id": new_id(),
+            "tenant_id": default_tid,
+            "email": admin_email,
+            "password_hash": hash_password(admin_password),
+            "name": "Super Administrator",
+            "role": "admin",
+            "created_at": now_iso(),
+        })
+    elif not verify_password(admin_password, existing.get("password_hash", "")):
+        await db.users.update_one(
+            {"email": admin_email},
+            {"$set": {"password_hash": hash_password(admin_password)}},
+        )
+
+    # Secondary test users (for role testing)
+    test_users = [
+        ("manager@rescigo.health", "Manager@123", "Ops Manager", "manager"),
+        ("office@rescigo.health", "Office@123", "Office Staff", "office_staff"),
+    ]
+    for email, pw, name, role in test_users:
+        if not await db.users.find_one({"email": email}):
+            await db.users.insert_one({
+                "id": new_id(),
+                "tenant_id": default_tid,
+                "email": email,
+                "password_hash": hash_password(pw),
+                "name": name,
+                "role": role,
+                "created_at": now_iso(),
+            })
+
+    # Sample location hierarchy
+    if await db.locations.count_documents({"tenant_id": default_tid}) == 0:
+        kerala = {"id": new_id(), "tenant_id": default_tid, "name": "Kerala",
+                  "type": "state", "parent_id": None, "created_at": now_iso()}
+        await db.locations.insert_one(kerala)
+        ernakulam = {"id": new_id(), "tenant_id": default_tid, "name": "Ernakulam",
+                     "type": "district", "parent_id": kerala["id"], "created_at": now_iso()}
+        tvm = {"id": new_id(), "tenant_id": default_tid, "name": "Thiruvananthapuram",
+               "type": "district", "parent_id": kerala["id"], "created_at": now_iso()}
+        await db.locations.insert_many([ernakulam, tvm])
+        kochi = {"id": new_id(), "tenant_id": default_tid, "name": "Kochi Municipal Corp",
+                 "type": "lsgd", "parent_id": ernakulam["id"], "created_at": now_iso()}
+        await db.locations.insert_one(kochi)
+        wards = []
+        for i in range(1, 7):
+            wards.append({"id": new_id(), "tenant_id": default_tid,
+                          "name": f"Ward {i} - Kochi", "type": "ward",
+                          "parent_id": kochi["id"], "created_at": now_iso()})
+        await db.locations.insert_many(wards)
+
+    # Sample waste types
+    if await db.waste_types.count_documents({"tenant_id": default_tid}) == 0:
+        samples = [
+            ("Plastic", "PET", "PET Bottles", 18.0, 2.5),
+            ("Plastic", "HDPE", "HDPE Containers", 16.0, 2.2),
+            ("Paper", "", "Mixed Paper", 8.0, 1.1),
+            ("Metal", "Aluminium", "Aluminium Cans", 80.0, 9.0),
+            ("E-Waste", "", "Small Electronics", 50.0, 3.5),
+            ("Organic", "", "Wet Waste", 2.0, 0.4),
+        ]
+        for cat, sub, name, rate, co2 in samples:
+            await db.waste_types.insert_one({
+                "id": new_id(), "tenant_id": default_tid,
+                "category": cat, "subcategory": sub, "waste_name": name,
+                "rate_per_kg": rate, "co2_factor": co2, "created_at": now_iso(),
+            })
+
+    # Sample services
+    if await db.service_types.count_documents({"tenant_id": default_tid}) == 0:
+        for name, t, c in [("Regular Pickup", "regular", 50.0),
+                           ("Emergency Pickup", "emergency", 250.0),
+                           ("Drop-off Service", "drop", 0.0)]:
+            await db.service_types.insert_one({
+                "id": new_id(), "tenant_id": default_tid, "name": name,
+                "type": t, "base_charge": c, "status": "active", "created_at": now_iso(),
+            })
+
+    # Sample extra charges
+    if await db.extra_charges.count_documents({"tenant_id": default_tid}) == 0:
+        for t, a, d in [("emergency", 200.0, "Emergency surcharge"),
+                        ("instant", 100.0, "Instant pickup"),
+                        ("extra_bag", 25.0, "Additional bag handling")]:
+            await db.extra_charges.insert_one({
+                "id": new_id(), "tenant_id": default_tid, "type": t,
+                "amount": a, "description": d, "created_at": now_iso(),
+            })
+
+    # Distance pricing
+    if not await db.distance_pricing.find_one({"tenant_id": default_tid}):
+        await db.distance_pricing.insert_one({
+            "id": new_id(), "tenant_id": default_tid,
+            "base_distance": 3.0, "price_per_km": 12.0, "created_at": now_iso(),
+        })
+
+    # Sample products
+    if await db.products.count_documents({"tenant_id": default_tid}) == 0:
+        for n, p, s in [("Biodegradable Bag Pack (10)", 120.0, 500),
+                        ("Compost Starter Kit", 499.0, 50),
+                        ("Recycling Bin - 60L", 850.0, 30)]:
+            await db.products.insert_one({
+                "id": new_id(), "tenant_id": default_tid, "name": n,
+                "price": p, "stock": s, "created_at": now_iso(),
+            })
+
+
+async def create_indexes():
+    await db.users.create_index("email", unique=True)
+    await db.users.create_index("tenant_id")
+    await db.locations.create_index([("tenant_id", 1), ("type", 1)])
+    await db.locations.create_index([("tenant_id", 1), ("parent_id", 1)])
+    await db.customers.create_index([("tenant_id", 1), ("phone", 1)], unique=True)
+    await db.customers.create_index([("tenant_id", 1), ("status", 1)])
+    await db.audit_logs.create_index([("tenant_id", 1), ("timestamp", -1)])
+    await db.login_attempts.create_index("identifier")

@@ -1,0 +1,125 @@
+import React, { useState } from "react";
+import { NavLink, useLocation } from "react-router-dom";
+import {
+  Gauge, MapTrifold, CurrencyInr, Users, ChatsCircle, Path, MapPin, UsersThree,
+  Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Bell, Gear,
+  Handshake, CaretLeft, CaretRight, Leaf,
+} from "@phosphor-icons/react";
+
+const MODULES = [
+  {
+    group: "Overview",
+    items: [
+      { to: "/dashboard", label: "Dashboard", icon: Gauge },
+    ],
+  },
+  {
+    group: "1. Master Control",
+    items: [
+      { to: "/master/locations", label: "Location Hierarchy", icon: MapTrifold },
+      { to: "/master/zones", label: "Health Zones", icon: Path },
+      { to: "/master/schedules", label: "Collection Schedule", icon: Gauge },
+      { to: "/master/drop-locations", label: "Drop Locations", icon: MapPin },
+    ],
+  },
+  {
+    group: "2. Service & Pricing",
+    items: [
+      { to: "/pricing/services", label: "Service Types", icon: CurrencyInr },
+      { to: "/pricing/waste-types", label: "Waste Types", icon: Leaf },
+      { to: "/pricing/distance", label: "Distance Pricing", icon: CurrencyInr },
+      { to: "/pricing/charges", label: "Extra Charges", icon: CurrencyInr },
+      { to: "/pricing/products", label: "Products", icon: CurrencyInr },
+      { to: "/pricing/calculator", label: "Price Calculator", icon: CurrencyInr },
+    ],
+  },
+  {
+    group: "3. Customer Mgmt",
+    items: [
+      { to: "/customers", label: "Customer List", icon: Users },
+      { to: "/customers/verify", label: "Verification Queue", icon: ShieldCheck },
+    ],
+  },
+  {
+    group: "Coming Next",
+    items: [
+      { to: "/mod/crm", label: "4. CRM & Leads", icon: ChatsCircle },
+      { to: "/mod/operations", label: "5. Operations Engine", icon: Path },
+      { to: "/mod/live", label: "6. Live Dashboard", icon: MapTrifold },
+      { to: "/mod/staff", label: "7. Staff Mgmt", icon: UsersThree },
+      { to: "/mod/fleet", label: "8. Fleet Mgmt", icon: Truck },
+      { to: "/mod/qr", label: "9. QR & Inventory", icon: QrCode },
+      { to: "/mod/disposal", label: "10. Disposal Center", icon: Warehouse },
+      { to: "/mod/fraud", label: "11. Fraud Control", icon: ShieldCheck },
+      { to: "/mod/finance", label: "12. Finance", icon: CurrencyInr },
+      { to: "/mod/analytics", label: "13. Analytics", icon: ChartLine },
+      { to: "/mod/certificates", label: "14. Certificates", icon: Certificate },
+      { to: "/mod/notifications", label: "15. Notifications", icon: Bell },
+      { to: "/mod/settings", label: "16. System Settings", icon: Gear },
+      { to: "/mod/franchise", label: "Franchise Mgmt", icon: Handshake },
+    ],
+  },
+  {
+    group: "System",
+    items: [
+      { to: "/audit-logs", label: "Audit Logs", icon: ShieldCheck },
+    ],
+  },
+];
+
+export default function Sidebar() {
+  const [collapsed, setCollapsed] = useState(false);
+  const location = useLocation();
+
+  return (
+    <aside
+      data-testid="sidebar"
+      className={`${collapsed ? "w-16" : "w-64"} shrink-0 border-r border-[#E5E2D9] bg-white sticky top-0 h-screen overflow-y-auto transition-[width] duration-200`}
+    >
+      <div className="flex items-center gap-2 p-4 border-b border-[#E5E2D9] h-16">
+        <div className="w-9 h-9 rounded-md bg-[#2D5A27] flex items-center justify-center shrink-0">
+          <Leaf size={20} color="#FFFFFF" weight="fill" />
+        </div>
+        {!collapsed && (
+          <div className="flex-1">
+            <div className="font-heading font-semibold text-[15px] leading-tight text-[#1A1A1A]">Rescigo</div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Admin Control</div>
+          </div>
+        )}
+        <button
+          data-testid="sidebar-toggle"
+          onClick={() => setCollapsed(c => !c)}
+          className="p-1.5 rounded hover:bg-[#EFEDE5] text-[#5C5A55]"
+          title={collapsed ? "Expand" : "Collapse"}
+        >
+          {collapsed ? <CaretRight size={14} /> : <CaretLeft size={14} />}
+        </button>
+      </div>
+
+      <nav className="pb-6">
+        {MODULES.map((group) => (
+          <div key={group.group}>
+            {!collapsed && <div className="sidebar-group-label">{group.group}</div>}
+            {collapsed && <div className="h-3" />}
+            {group.items.map((it) => {
+              const active = location.pathname === it.to || location.pathname.startsWith(it.to + "/");
+              const Icon = it.icon;
+              return (
+                <NavLink
+                  key={it.to}
+                  to={it.to}
+                  data-testid={`nav-${it.to.replace(/\//g, "-")}`}
+                  className={`sidebar-item ${active ? "active" : ""} ${collapsed ? "justify-center px-0" : ""}`}
+                  title={collapsed ? it.label : undefined}
+                >
+                  <Icon size={18} weight={active ? "fill" : "regular"} />
+                  {!collapsed && <span className="truncate">{it.label}</span>}
+                </NavLink>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+    </aside>
+  );
+}

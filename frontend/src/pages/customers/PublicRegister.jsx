@@ -1,0 +1,267 @@
+import React, { useEffect, useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
+import { api, formatApiError } from "../../lib/api";
+import { toast } from "sonner";
+import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
+import L from "leaflet";
+import { Leaf, CheckCircle, ArrowRight, MapPin, Target } from "@phosphor-icons/react";
+
+delete L.Icon.Default.prototype._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+  iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
+  shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+});
+function Click({ onPick }) { useMapEvents({ click(e) { onPick(e.latlng.lat, e.latlng.lng); } }); return null; }
+function Recenter({ lat, lng }) { const m = useMap(); useEffect(() => { if (lat && lng) m.setView([lat, lng], Math.max(m.getZoom(), 13)); }, [lat, lng, m]); return null; }
+
+const STEPS = ["Phone OTP", "Location", "Details", "Review"];
+
+export default function PublicRegister() {
+  const [step, setStep] = useState(0);
+  const [phone, setPhone] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [devOtp, setDevOtp] = useState("");
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [loc, setLoc] = useState({ latitude: 10.0, longitude: 76.3 });
+  const [details, setDetails] = useState({
+    name: "", alternate_phone: "", email: "",
+    address: "", landmark: "", house_no: "", house_name: "",
+    ward_id: "", lsgd_id: "",
+    customer_type: "residential", service_frequency: "weekly",
+  });
+  const [wards, setWards] = useState([]);
+  const [lsgds, setLsgds] = useState([]);
+  const [done, setDone] = useState(false);
+  const nav = useNavigate();
+
+  useEffect(() => {
+    Promise.all([api.get("/locations?type=ward"), api.get("/locations?type=lsgd")])
+      .then(([w, l]) => { setWards(w.data); setLsgds(l.data); })
+      .catch(() => {});
+  }, []);
+
+  const sendOtp = async () => {
+    if (!phone) return toast.error("Phone required");
+    try {
+      const r = await api.post("/public/otp/request", { phone });
+      setOtpSent(true);
+      setDevOtp(r.data.dev_otp);
+      toast.success(`OTP sent · DEV: ${r.data.dev_otp}`);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const verifyOtp = async () => {
+    try {
+      await api.post("/public/otp/verify", { phone, otp });
+      setOtpVerified(true);
+      toast.success("Phone verified");
+      setStep(1);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const useGps = () => {
+    navigator.geolocation?.getCurrentPosition(
+      (p) => setLoc({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
+      () => toast.error("Location permission denied"),
+    );
+  };
+  const submit = async () => {
+    try {
+      await api.post("/public/register", {
+        phone, otp,
+        name: details.name,
+        alternate_phone: details.alternate_phone || null,
+        email: details.email || null,
+        latitude: Number(loc.latitude), longitude: Number(loc.longitude),
+        address: details.address, landmark: details.landmark,
+        house_no: details.house_no, house_name: details.house_name,
+        ward_id: details.ward_id || null, lsgd_id: details.lsgd_id || null,
+        vehicle_access: true, waste_types: [],
+        customer_type: details.customer_type,
+        service_frequency: details.service_frequency,
+      });
+      setDone(true);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  if (done) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F6F2] p-6">
+        <div className="max-w-lg w-full bg-white border border-[#E5E2D9] rounded-md p-10 text-center">
+          <div className="w-16 h-16 rounded-full bg-[#D4E0D1] mx-auto flex items-center justify-center">
+            <CheckCircle size={32} color="#2D5A27" weight="fill" />
+          </div>
+          <h1 className="font-heading text-3xl mt-5">Registration received</h1>
+          <p className="text-[#5C5A55] mt-3">
+            Your request is now pending admin approval. You will be notified on
+            <span className="font-mono ml-1 text-[#1A1A1A]">{phone}</span> once verified.
+          </p>
+          <Link to="/login" className="inline-block mt-8 px-5 h-11 leading-[2.75rem] bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium transition-colors">
+            Go to login
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F7F6F2] flex flex-col">
+      <header className="px-6 py-4 bg-white border-b border-[#E5E2D9] flex items-center justify-between">
+        <Link to="/" className="flex items-center gap-2">
+          <div className="w-9 h-9 rounded-md bg-[#2D5A27] flex items-center justify-center">
+            <Leaf size={18} color="#fff" weight="fill" />
+          </div>
+          <div className="font-heading font-semibold">Rescigo Health</div>
+        </Link>
+        <Link to="/login" className="text-sm text-[#5C5A55]">Existing staff login</Link>
+      </header>
+
+      <div className="flex-1 max-w-2xl mx-auto w-full p-6 sm:p-10">
+        <div className="text-[11px] uppercase tracking-[0.22em] text-[#8A8780] mb-2">Customer self-registration</div>
+        <h1 className="font-heading text-3xl sm:text-4xl leading-none tracking-tight">Join Rescigo.</h1>
+        <p className="text-[#5C5A55] mt-3">Register your household for regular waste collection.</p>
+
+        {/* Stepper */}
+        <div className="flex items-center gap-3 mt-8 mb-8">
+          {STEPS.map((s, i) => (
+            <React.Fragment key={s}>
+              <div className={`flex items-center gap-2 ${i <= step ? "text-[#1A1A1A]" : "text-[#8A8780]"}`}>
+                <div className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-semibold ${i < step ? "bg-[#2D5A27] border-[#2D5A27] text-white" : i === step ? "border-[#2D5A27] text-[#2D5A27]" : "border-[#E5E2D9]"}`}>
+                  {i < step ? <CheckCircle size={12} weight="fill" /> : i + 1}
+                </div>
+                <span className="text-xs font-medium hidden sm:block">{s}</span>
+              </div>
+              {i < STEPS.length - 1 && <div className={`flex-1 h-px ${i < step ? "bg-[#2D5A27]" : "bg-[#E5E2D9]"}`} />}
+            </React.Fragment>
+          ))}
+        </div>
+
+        <div className="bg-white border border-[#E5E2D9] rounded-md p-6 sm:p-8">
+          {step === 0 && (
+            <div className="space-y-4" data-testid="reg-step-otp">
+              <div>
+                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Phone</label>
+                <input data-testid="reg-phone" value={phone} onChange={(e) => setPhone(e.target.value)}
+                       placeholder="e.g. 9876543210"
+                       className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md font-mono" />
+              </div>
+              {!otpSent ? (
+                <button data-testid="reg-send-otp" onClick={sendOtp}
+                        className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+                  Send OTP
+                </button>
+              ) : (
+                <>
+                  <div>
+                    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">OTP</label>
+                    <input data-testid="reg-otp" value={otp} onChange={(e) => setOtp(e.target.value)}
+                           className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md font-mono tracking-[0.3em] text-center" />
+                    <div className="text-xs text-[#8A8780] mt-1">Dev OTP: <span className="font-mono text-[#1A1A1A]">{devOtp}</span></div>
+                  </div>
+                  <button data-testid="reg-verify-otp" onClick={verifyOtp}
+                          className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+                    Verify OTP
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          {step === 1 && (
+            <div className="space-y-4" data-testid="reg-step-loc">
+              <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] flex items-center gap-2">
+                <MapPin size={12} /> Tap on the map to place your home
+              </div>
+              <div className="h-64 border border-[#E5E2D9] rounded-md overflow-hidden">
+                <MapContainer center={[loc.latitude, loc.longitude]} zoom={12} style={{ height: "100%", width: "100%" }}>
+                  <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
+                  <Click onPick={(lat, lng) => setLoc({ latitude: lat, longitude: lng })} />
+                  <Recenter lat={loc.latitude} lng={loc.longitude} />
+                  <Marker position={[loc.latitude, loc.longitude]} />
+                </MapContainer>
+              </div>
+              <button type="button" onClick={useGps}
+                      className="h-9 px-4 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-2">
+                <Target size={12} /> Use my current location
+              </button>
+              <div className="flex justify-end">
+                <button onClick={() => setStep(2)}
+                        className="h-11 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+                  Continue <ArrowRight size={14} weight="bold"/>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="grid grid-cols-2 gap-4" data-testid="reg-step-details">
+              <TxtField label="Full name" value={details.name} onChange={(v) => setDetails(d => ({ ...d, name: v }))} required />
+              <TxtField label="Alt phone" value={details.alternate_phone} onChange={(v) => setDetails(d => ({ ...d, alternate_phone: v }))} />
+              <TxtField label="Email" type="email" value={details.email} onChange={(v) => setDetails(d => ({ ...d, email: v }))} />
+              <TxtField label="Address" value={details.address} onChange={(v) => setDetails(d => ({ ...d, address: v }))} />
+              <TxtField label="Landmark" value={details.landmark} onChange={(v) => setDetails(d => ({ ...d, landmark: v }))} />
+              <TxtField label="House no" value={details.house_no} onChange={(v) => setDetails(d => ({ ...d, house_no: v }))} />
+              <TxtField label="House name" value={details.house_name} onChange={(v) => setDetails(d => ({ ...d, house_name: v }))} />
+              <SelField label="Ward" value={details.ward_id} onChange={(v) => setDetails(d => ({ ...d, ward_id: v }))}
+                        options={[{ value: "", label: "— none —" }, ...wards.map(w => ({ value: w.id, label: w.name }))]} />
+              <SelField label="LSGD" value={details.lsgd_id} onChange={(v) => setDetails(d => ({ ...d, lsgd_id: v }))}
+                        options={[{ value: "", label: "— none —" }, ...lsgds.map(w => ({ value: w.id, label: w.name }))]} />
+              <SelField label="Type" value={details.customer_type} onChange={(v) => setDetails(d => ({ ...d, customer_type: v }))}
+                        options={[{ value: "residential", label: "Residential" }, { value: "commercial", label: "Commercial" }]} />
+              <SelField label="Frequency" value={details.service_frequency} onChange={(v) => setDetails(d => ({ ...d, service_frequency: v }))}
+                        options={[{ value: "weekly", label: "Weekly" }, { value: "bi-weekly", label: "Bi-weekly" }, { value: "monthly", label: "Monthly" }]} />
+              <div className="col-span-2 flex justify-end">
+                <button onClick={() => setStep(3)} disabled={!details.name}
+                        className="h-11 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2 disabled:opacity-50">
+                  Review <ArrowRight size={14} weight="bold"/>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-4" data-testid="reg-step-review">
+              <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Review</div>
+              <div className="font-heading text-lg">Confirm your details</div>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <Row k="Name" v={details.name} />
+                <Row k="Phone" v={phone} />
+                <Row k="Address" v={details.address} />
+                <Row k="GPS" v={`${Number(loc.latitude).toFixed(5)}, ${Number(loc.longitude).toFixed(5)}`} />
+                <Row k="Type" v={details.customer_type} />
+                <Row k="Frequency" v={details.service_frequency} />
+              </div>
+              <button data-testid="reg-submit" onClick={submit}
+                      className="w-full h-11 bg-[#C25D38] hover:bg-[#A74E2F] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                Submit registration <ArrowRight size={14} weight="bold"/>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const TxtField = ({ label, value, onChange, type = "text", required }) => (
+  <div>
+    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{label}</label>
+    <input type={type} required={required} value={value || ""} onChange={(e) => onChange(e.target.value)}
+           className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md" />
+  </div>
+);
+const SelField = ({ label, value, onChange, options }) => (
+  <div>
+    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{label}</label>
+    <select value={value || ""} onChange={(e) => onChange(e.target.value)}
+            className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+      {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  </div>
+);
+const Row = ({ k, v }) => (
+  <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded p-3">
+    <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">{k}</div>
+    <div className="mt-0.5 text-[#1A1A1A]">{v || "—"}</div>
+  </div>
+);
