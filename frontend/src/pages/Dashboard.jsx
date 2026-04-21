@@ -88,7 +88,7 @@ export default function Dashboard() {
               <div className="font-heading text-lg text-[#1A1A1A]">System configuration counts</div>
             </div>
           </div>
-          <div className="h-72">
+          <div className="h-72 min-h-[288px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={barData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E5E2D9" />
@@ -109,7 +109,7 @@ export default function Dashboard() {
         <div className="bg-white border border-[#E5E2D9] rounded-md p-6">
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Customers by status</div>
           <div className="font-heading text-lg text-[#1A1A1A] mb-2">Verification breakdown</div>
-          <div className="h-56">
+          <div className="h-56 min-h-[224px]">
             {kpi && (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>

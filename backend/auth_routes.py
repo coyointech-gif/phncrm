@@ -53,10 +53,21 @@ async def _clear_attempts(identifier: str):
     await db.login_attempts.delete_one({"identifier": identifier})
 
 
+def _client_ip(request: Request) -> str:
+    """Extract real client IP behind reverse proxy / k8s ingress."""
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    xri = request.headers.get("x-real-ip", "")
+    if xri:
+        return xri.strip()
+    return request.client.host if request.client else "?"
+
+
 @router.post("/login")
 async def login(body: LoginIn, request: Request, response: Response):
     email = body.email.lower().strip()
-    ip = request.client.host if request.client else "?"
+    ip = _client_ip(request)
     identifier = f"{ip}:{email}"
     await _brute_force_guard(identifier)
     user = await db.users.find_one({"email": email})
@@ -74,7 +85,7 @@ async def login(body: LoginIn, request: Request, response: Response):
 @router.post("/logout")
 async def logout(response: Response, user: dict = Depends(get_current_user), request: Request = None):
     clear_auth_cookies(response)
-    ip = request.client.host if request and request.client else "?"
+    ip = _client_ip(request) if request else "?"
     await audit(user["tenant_id"], user["id"], "auth.logout", user["email"], ip=ip)
     return {"success": True}
 
