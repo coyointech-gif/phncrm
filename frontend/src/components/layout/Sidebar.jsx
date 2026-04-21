@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
   Gauge, MapTrifold, CurrencyInr, Users, ChatsCircle, Path, MapPin, UsersThree,
-  Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Bell, Gear,
+  Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
   Handshake, CaretLeft, CaretRight, Leaf,
 } from "@phosphor-icons/react";
 
@@ -41,28 +41,35 @@ const MODULES = [
     ],
   },
   {
-    group: "4. Operations",
+    group: "4. CRM & Leads",
+    items: [
+      { to: "/crm/leads", label: "Leads Pipeline", icon: ChatsCircle },
+      { to: "/crm/tickets", label: "Tickets", icon: ChatsCircle },
+    ],
+  },
+  {
+    group: "5. Operations",
     items: [
       { to: "/operations", label: "Daily Planning & Tasks", icon: Path },
       { to: "/live", label: "Live Ops Dashboard", icon: MapTrifold },
     ],
   },
   {
-    group: "5. Field Workforce",
+    group: "6. Field Workforce",
     items: [
       { to: "/staff", label: "Field Staff", icon: UsersThree },
       { to: "/fleet", label: "Fleet & Vehicles", icon: Truck },
     ],
   },
   {
-    group: "6. Chain of Custody",
+    group: "7. Chain of Custody",
     items: [
       { to: "/qr", label: "QR & Inventory", icon: QrCode },
       { to: "/disposal", label: "Disposal Center", icon: Warehouse },
     ],
   },
   {
-    group: "7. Risk & Finance",
+    group: "8. Risk & Finance",
     items: [
       { to: "/fraud", label: "Fraud & Control", icon: ShieldCheck },
       { to: "/finance/invoices", label: "Invoices", icon: CurrencyInr },
@@ -72,14 +79,17 @@ const MODULES = [
     ],
   },
   {
-    group: "Coming Next",
+    group: "9. Insights & Impact",
     items: [
-      { to: "/mod/crm", label: "4. CRM & Leads", icon: ChatsCircle },
-      { to: "/mod/analytics", label: "13. Analytics", icon: ChartLine },
-      { to: "/mod/certificates", label: "14. Certificates", icon: Certificate },
-      { to: "/mod/notifications", label: "15. Notifications", icon: Bell },
-      { to: "/mod/settings", label: "16. System Settings", icon: Gear },
-      { to: "/mod/franchise", label: "Franchise Mgmt", icon: Handshake },
+      { to: "/analytics", label: "Analytics & Reports", icon: ChartLine },
+      { to: "/certificates", label: "Certificates", icon: Certificate },
+    ],
+  },
+  {
+    group: "10. Administration",
+    items: [
+      { to: "/franchise", label: "Franchise Management", icon: Handshake },
+      { to: "/settings", label: "System Settings", icon: Gear },
     ],
   },
   {

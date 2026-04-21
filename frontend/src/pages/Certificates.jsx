@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import AppShell from "../../components/layout/AppShell";
-import { api, API_BASE, formatApiError } from "../../lib/api";
+import AppShell from "../components/layout/AppShell";
+import { api, API_BASE, formatApiError } from "../lib/api";
 import { toast } from "sonner";
 import { Certificate, Download, Plus, X, CheckCircle, MagnifyingGlass } from "@phosphor-icons/react";
 

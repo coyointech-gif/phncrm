@@ -30,6 +30,12 @@ import Invoices from "./pages/finance/Invoices";
 import Transactions from "./pages/finance/Transactions";
 import Revenue from "./pages/finance/Revenue";
 import FinanceSettings from "./pages/finance/FinanceSettings";
+import Leads from "./pages/crm/Leads";
+import Tickets from "./pages/crm/Tickets";
+import Analytics from "./pages/Analytics";
+import Certificates from "./pages/Certificates";
+import SystemSettings from "./pages/settings/SystemSettings";
+import Franchise from "./pages/franchise/Franchise";
 
 const P = ({ children, roles }) => (
   <ProtectedRoute roles={roles}>{children}</ProtectedRoute>
@@ -83,6 +89,22 @@ function App() {
             <Route path="/finance/transactions" element={<P roles={["superadmin","admin","manager"]}><Transactions /></P>} />
             <Route path="/finance/revenue" element={<P roles={["superadmin","admin","manager"]}><Revenue /></P>} />
             <Route path="/finance/settings" element={<P roles={["superadmin","admin"]}><FinanceSettings /></P>} />
+
+            {/* Module 4 CRM */}
+            <Route path="/crm/leads" element={<P><Leads /></P>} />
+            <Route path="/crm/tickets" element={<P><Tickets /></P>} />
+
+            {/* Module 13 Analytics */}
+            <Route path="/analytics" element={<P roles={["superadmin","admin","manager"]}><Analytics /></P>} />
+
+            {/* Module 14 Certificates */}
+            <Route path="/certificates" element={<P><Certificates /></P>} />
+
+            {/* Module 15 System Settings */}
+            <Route path="/settings" element={<P roles={["superadmin","admin"]}><SystemSettings /></P>} />
+
+            {/* Module 16 Franchise */}
+            <Route path="/franchise" element={<P roles={["superadmin","admin"]}><Franchise /></P>} />
 
             {/* System */}
             <Route path="/audit-logs" element={<P roles={["superadmin","admin","manager"]}><AuditLogs /></P>} />

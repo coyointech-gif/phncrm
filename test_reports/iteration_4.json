@@ -1,0 +1,55 @@
+{
+  "summary": "Iteration 4 regression for the 5 newly wired modules (M4 CRM, M13 Analytics, M14 Certificates, M15 System Settings, M16 Franchise). Backend: 43/43 pytest cases PASSED (100%) in 8.5s. Frontend: all 6 routes (/crm/leads, /crm/tickets, /analytics, /certificates, /settings, /franchise) load without errors; sidebar groups '4. CRM & Leads', '9. Insights & Impact', '10. Administration' all render; RBAC verified — office_staff correctly blocked from /settings, /franchise, /analytics with '403 — Access denied' page, but still allowed on /crm/leads kanban (as per route config).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "/crm/leads (office_staff view)",
+        "issues": [
+          "'+ New lead' button is visible to office_staff role, but backend POST /api/leads requires admin/manager. Clicking will fail with 403. Button should be hidden (or disabled) based on user.role to prevent dead-click confusion. Same likely applies to '+ New ticket' on /crm/tickets for office role."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_modules_4_13_14_15_16.py",
+    "/app/test_reports/pytest/pytest_modules_4_13_14_15_16.xml"
+  ],
+  "action_items": [
+    "LOW/UX: Hide or disable '+ New lead' and '+ New ticket' buttons on CRM pages for office_staff role (or add role-guard in Leads.jsx / Tickets.jsx). Backend already enforces correctly."
+  ],
+  "critical_code_review_comments": [
+    "crm_routes.py list_leads/list_tickets/list_followups: no pagination (hard caps 500-2000). Will break for large tenants — add skip/limit.",
+    "crm_routes.py ticket_sequence: uses find_one_and_update upsert without projection to fetch the old value carefully. On first call, seq may be 1 correctly, but if two concurrent POSTs race before the doc exists, both could get seq=1. Low risk but document.",
+    "certificates_routes.py _render_cert_pdf: uses Helvetica which does not render CO₂ subscript '₂' on all PDF viewers; consider embedding DejaVuSans for guaranteed Unicode (same issue flagged in iter3 for invoice PDFs).",
+    "certificates_routes.py generate: idempotency check matches exact period_start+period_end — any ±1 day difference bypasses it. Document that overlapping-but-not-identical periods can produce duplicate certs.",
+    "certificates_routes.py _compute_waste_for_customer: matches qr_bags.received_at as string range on ISO-8601; works because ISO sorts lexically, but fragile if received_at format ever changes to e.g. without timezone suffix.",
+    "settings_routes.py _mask: returns '••••' (4 dots) if len(value) <= 8. A real 6-char key gives no hint it's set vs empty — consider value[:1] + '…' + value[-1:] for short keys.",
+    "settings_routes.py add_api_key: stores plaintext 'value' in db.api_keys. Consider encrypting at rest (even simple Fernet with JWT_SECRET-derived key) since /settings/api-keys GET never returns plain but raw Mongo dump does.",
+    "settings_routes.py update_features: PUT merges partial dict (good), but no validation that keys are in DEFAULT_FEATURES — client could inject arbitrary flag names which then persist forever.",
+    "franchise_routes.py compute_payout: 'date' field comparison uses YYYY-MM-DD string range. Invoices stored with 'date' as something else (datetime) would silently return 0 — verify invoice.date schema is always string.",
+    "franchise_routes.py list_franchises: for-loop does N+1 count queries (one per franchise for customer_count). Replace with a single $lookup or pre-aggregate for scale.",
+    "franchise_routes.py set_territory: validates overlap correctly, but does NOT re-check the franchise itself is not suspended first — probably fine, allows editing suspended franchises.",
+    "analytics_routes.py overview/operations/staff: heavy aggregations on every call with no caching. For large tenants consider materialised daily rollup or Redis cache (30-60s TTL).",
+    "analytics_routes.py export: no role restriction — any authenticated user (incl office_staff) can export full customer PII/invoice CSV. Consider gating export behind manager+.",
+    "analytics_routes.py export: /_csv_response breaks on empty invoices (fields=['invoice_no']) and returns only headers — acceptable."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_modules_4_13_14_15_16.py"
+  ],
+  "success_rate": {
+    "backend": "100% (43/43 pytest covering Leads CRUD+pipeline+status+RBAC, Tickets CRUD+transitions, Analytics 6 endpoints+3 CSV exports, Certificates generate+list+PDF+verify public+unknown, Settings tenant/features/security/api-keys masking/backup/roles + office_staff block, Franchise CRUD+status+territory+payout compute+office block)",
+    "frontend": "100% route-load + sidebar groups + RBAC 403 page for office on restricted routes. End-to-end modal CRUD flows not individually exercised this iter (time-boxed) but backend-verified."
+  },
+  "test_credentials": "admin@rescigo.health/Admin@123, manager@rescigo.health/Manager@123, office@rescigo.health/Office@123 (see /app/memory/test_credentials.md).",
+  "seed_data_creation": "Tests created (and cleaned up): TEST_Lead_M4 (deleted at end), TEST_Walkin_Ticket (kept — TKT-000001), TEST_CertCust approved customer + cert RSG-CERT-2026-000001 for period 2024-01-01→2024-12-31 (kept — used by UI), TEST_Franchise_<uuid> (deleted at end), twilio api_key (deleted). security_settings + feature_flags upserted (government_portal=true now on).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Preview URL: https://rescigo-master-panel.preview.emergentagent.com. New regression test suite: /app/backend/tests/test_modules_4_13_14_15_16.py (43 tests, ~8.5s). Login returns 'access_token' (not 'token'). Module endpoints all under /api: /leads, /leads/pipeline, /leads/{id}/status, /tickets, /analytics/{overview,operations,staff,customer,waste,compliance,export}, /certificates/{generate,verify/{cert_no}—public}, /settings/{tenant,features,security,api-keys,backup/snapshot,roles}, /franchise, /franchise/{id}/{status,territory,payout/compute,payouts}. Office_staff role gets 403 page on /settings,/franchise,/analytics; can see /crm/leads and /crm/tickets but backend blocks mutations (admin/manager only). Known cleanup: TestFranchise.test_99_cleanup deletes the franchise created during test.",
+  "rca of the issue": "No blocking issues. Only one minor UX finding: /crm/leads and /crm/tickets pages show '+ New lead' / '+ New ticket' buttons to office_staff, but backend correctly rejects with 403. Fix: add `user.role !== 'office_staff'` guard around the button in Leads.jsx and Tickets.jsx (React), mirroring the pattern already used elsewhere in the app."
+}
