@@ -1,0 +1,415 @@
+import React, { useEffect, useState } from "react";
+import AppShell from "../../components/layout/AppShell";
+import { api, API_BASE, formatApiError } from "../../lib/api";
+import { toast } from "sonner";
+import {
+  Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
+} from "@phosphor-icons/react";
+
+const STATUS_STYLE = {
+  unpaid: "bg-[#F9E4B7] text-[#7A5A11]",
+  paid: "bg-[#D4E0D1] text-[#1A3317]",
+  refunded: "bg-[#F4C7B9] text-[#7A2E18]",
+};
+
+export default function Invoices() {
+  const [items, setItems] = useState([]);
+  const [openNew, setOpenNew] = useState(false);
+  const [openPay, setOpenPay] = useState(null);
+
+  const load = async () => {
+    try { const r = await api.get("/finance/invoices"); setItems(r.data); }
+    catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, []);
+
+  const pdf = async (inv) => {
+    try {
+      const token = localStorage.getItem("rescigo_token");
+      const res = await fetch(`${API_BASE}/finance/invoices/${inv.id}/pdf`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = `${inv.invoice_no}.pdf`; a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Downloaded");
+    } catch (e) { toast.error("Download failed"); }
+  };
+
+  return (
+    <AppShell title="Invoices" subtitle="Module 12 · Finance"
+      actions={
+        <button data-testid="btn-new-invoice" onClick={() => setOpenNew(true)}
+                className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+          <Plus size={14} weight="bold"/>Manual invoice
+        </button>
+      }
+    >
+      <div className="bg-white border border-[#E5E2D9] rounded-md">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" data-testid="invoices-table">
+            <thead>
+              <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
+                <th className="px-6 py-3">Invoice No</th>
+                <th className="px-6 py-3">Date</th>
+                <th className="px-6 py-3">Customer</th>
+                <th className="px-6 py-3">Items</th>
+                <th className="px-6 py-3 text-right">Subtotal</th>
+                <th className="px-6 py-3 text-right">GST</th>
+                <th className="px-6 py-3 text-right">Total</th>
+                <th className="px-6 py-3">Status</th>
+                <th className="px-6 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.length === 0 && <tr><td colSpan={9} className="px-6 py-16 text-center text-[#8A8780]"><ReceiptX size={28} className="inline-block mb-3 opacity-50"/><br/>No invoices yet.</td></tr>}
+              {items.map((inv, i) => (
+                <tr key={inv.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
+                  <td className="px-6 py-3 font-mono font-medium">{inv.invoice_no}</td>
+                  <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{inv.date}</td>
+                  <td className="px-6 py-3">
+                    <div className="font-medium">{inv.customer?.name}</div>
+                    {inv.customer?.phone && <div className="text-xs text-[#5C5A55]">{inv.customer.phone}</div>}
+                  </td>
+                  <td className="px-6 py-3 text-xs text-[#5C5A55]">{inv.items?.length || 0} line{inv.items?.length !== 1 ? "s" : ""}</td>
+                  <td className="px-6 py-3 font-mono text-right">₹{inv.subtotal?.toFixed(2)}</td>
+                  <td className="px-6 py-3 font-mono text-right text-[#5C5A55]">₹{inv.gst_amount?.toFixed(2)} <span className="text-[10px]">({inv.gst_rate}%)</span></td>
+                  <td className="px-6 py-3 font-mono text-right font-semibold">₹{inv.total?.toFixed(2)}</td>
+                  <td className="px-6 py-3">
+                    <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${STATUS_STYLE[inv.payment_status]}`}>{inv.payment_status}</span>
+                    {inv.manual_flag && <span className="ml-1 text-[9px] uppercase tracking-[0.18em] text-[#C25D38]">MANUAL</span>}
+                  </td>
+                  <td className="px-6 py-3 text-right whitespace-nowrap">
+                    <button onClick={() => pdf(inv)} data-testid={`inv-pdf-${inv.id}`}
+                            className="text-[#2D5A27] text-xs inline-flex items-center gap-1 mr-3"><Download size={12}/>PDF</button>
+                    {inv.payment_status === "unpaid" && (
+                      <button onClick={() => setOpenPay(inv)} data-testid={`inv-pay-${inv.id}`}
+                              className="text-[#C25D38] text-xs inline-flex items-center gap-1"><CreditCard size={12}/>Payment</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {openNew && <InvoiceBuilder onClose={() => setOpenNew(false)} onSaved={load}/>}
+      {openPay && <PaymentModal invoice={openPay} onClose={() => setOpenPay(null)} onDone={load}/>}
+    </AppShell>
+  );
+}
+
+function InvoiceBuilder({ onClose, onSaved }) {
+  const [customers, setCustomers] = useState([]);
+  const [services, setServices] = useState([]);
+  const [wasteTypes, setWasteTypes] = useState([]);
+  const [charges, setCharges] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [settings, setSettings] = useState(null);
+
+  const [mode, setMode] = useState("walkin"); // walkin or existing
+  const [customerId, setCustomerId] = useState("");
+  const [walkinName, setWalkinName] = useState("");
+  const [serviceId, setServiceId] = useState("");
+  const [wasteLines, setWasteLines] = useState([]);
+  const [productLines, setProductLines] = useState([]);
+  const [extraIds, setExtraIds] = useState([]);
+  const [distance, setDistance] = useState(0);
+
+  useEffect(() => {
+    Promise.all([
+      api.get("/customers?status=approved"),
+      api.get("/services"), api.get("/waste-types"),
+      api.get("/charges"), api.get("/products"),
+      api.get("/finance/settings"),
+    ]).then(([c, s, w, ch, p, st]) => {
+      setCustomers(c.data); setServices(s.data); setWasteTypes(w.data);
+      setCharges(ch.data); setProducts(p.data); setSettings(st.data);
+    });
+  }, []);
+
+  const addWaste = () => setWasteLines(w => [...w, { waste_type_id: wasteTypes[0]?.id || "", quantity_kg: 1 }]);
+  const addProduct = () => setProductLines(p => [...p, { product_id: products[0]?.id || "", quantity: 1 }]);
+  const toggleExtra = (id) => setExtraIds(l => l.includes(id) ? l.filter(x => x !== id) : [...l, id]);
+
+  // live preview
+  const [preview, setPreview] = useState({ subtotal: 0, gst_amount: 0, total: 0, items: [] });
+  useEffect(() => {
+    if (!settings) return;
+    let items = [];
+    let sub = 0;
+    const svc = services.find(s => s.id === serviceId);
+    if (svc) {
+      const amt = Number(svc.base_charge);
+      items.push({ label: `Service: ${svc.name}`, qty: 1, rate: amt, amount: amt });
+      sub += amt;
+    }
+    wasteLines.forEach(l => {
+      const wt = wasteTypes.find(w => w.id === l.waste_type_id);
+      if (!wt) return;
+      const amt = Number(wt.rate_per_kg) * Number(l.quantity_kg || 0);
+      items.push({ label: wt.waste_name, qty: `${l.quantity_kg}kg`, rate: wt.rate_per_kg, amount: amt });
+      sub += amt;
+    });
+    productLines.forEach(l => {
+      const p = products.find(x => x.id === l.product_id);
+      if (!p) return;
+      const amt = Number(p.price) * Number(l.quantity || 0);
+      items.push({ label: p.name, qty: l.quantity, rate: p.price, amount: amt });
+      sub += amt;
+    });
+    extraIds.forEach(id => {
+      const e = charges.find(x => x.id === id);
+      if (!e) return;
+      items.push({ label: `Extra: ${e.type}`, qty: 1, rate: e.amount, amount: Number(e.amount) });
+      sub += Number(e.amount);
+    });
+    const gst = sub * Number(settings.gst_rate) / 100;
+    setPreview({ items, subtotal: sub, gst_amount: gst, total: sub + gst });
+  }, [serviceId, wasteLines, productLines, extraIds, services, wasteTypes, products, charges, settings]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post("/finance/invoices", {
+        customer_id: mode === "existing" ? customerId : null,
+        walkin_name: mode === "walkin" ? walkinName : null,
+        service_type_id: serviceId || null,
+        waste_lines: wasteLines.map(l => ({ waste_type_id: l.waste_type_id, quantity_kg: Number(l.quantity_kg) })),
+        product_lines: productLines.map(l => ({ product_id: l.product_id, quantity: Number(l.quantity) })),
+        extra_charge_ids: extraIds,
+        distance_km: Number(distance),
+      });
+      toast.success("Invoice created");
+      onSaved?.(); onClose?.();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-md w-full max-w-4xl max-h-[92vh] overflow-auto" onClick={e => e.stopPropagation()}>
+        <div className="p-6 border-b border-[#E5E2D9] flex items-center justify-between sticky top-0 bg-white z-10">
+          <div>
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Finance</div>
+            <div className="font-heading text-2xl">Manual invoice builder</div>
+          </div>
+          <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={18}/></button>
+        </div>
+        <div className="grid grid-cols-3 gap-6 p-6">
+          <form onSubmit={submit} className="col-span-2 space-y-5" data-testid="invoice-form">
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setMode("walkin")}
+                      data-testid="mode-walkin"
+                      className={`flex-1 h-10 rounded-md text-sm border ${mode === "walkin" ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>Walk-in</button>
+              <button type="button" onClick={() => setMode("existing")}
+                      data-testid="mode-existing"
+                      className={`flex-1 h-10 rounded-md text-sm border ${mode === "existing" ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>Existing customer</button>
+            </div>
+            {mode === "walkin" ? (
+              <div>
+                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Walk-in name</label>
+                <input data-testid="inv-walkin-name" required value={walkinName} onChange={e => setWalkinName(e.target.value)}
+                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md"/>
+              </div>
+            ) : (
+              <div>
+                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Customer</label>
+                <select data-testid="inv-customer" required value={customerId} onChange={e => setCustomerId(e.target.value)}
+                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+                  <option value="">Select</option>
+                  {customers.map(c => <option key={c.id} value={c.id}>{c.name} · {c.phone}</option>)}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Service type</label>
+              <select value={serviceId} onChange={e => setServiceId(e.target.value)}
+                      className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+                <option value="">— none —</option>
+                {services.map(s => <option key={s.id} value={s.id}>{s.name} (₹{s.base_charge})</option>)}
+              </select>
+            </div>
+
+            <div className="border border-[#E5E2D9] rounded-md p-4">
+              <div className="flex items-center justify-between mb-3">
+                <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Waste items</div>
+                <button type="button" onClick={addWaste}
+                        className="h-8 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1"><Plus size={10}/>Add</button>
+              </div>
+              {wasteLines.map((l, i) => (
+                <div key={i} className="flex gap-2 mb-2">
+                  <select value={l.waste_type_id}
+                          onChange={e => setWasteLines(w => w.map((x, idx) => idx === i ? { ...x, waste_type_id: e.target.value } : x))}
+                          className="flex-1 h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-sm">
+                    {wasteTypes.map(w => <option key={w.id} value={w.id}>{w.waste_name}</option>)}
+                  </select>
+                  <input type="number" step="any" placeholder="kg" value={l.quantity_kg}
+                         onChange={e => setWasteLines(w => w.map((x, idx) => idx === i ? { ...x, quantity_kg: e.target.value } : x))}
+                         className="w-24 h-9 px-2 border border-[#E5E2D9] rounded-md font-mono text-sm"/>
+                  <button type="button" onClick={() => setWasteLines(w => w.filter((_, idx) => idx !== i))}
+                          className="h-9 px-2 border border-[#E5E2D9] rounded-md text-[#C25D38]"><X size={12}/></button>
+                </div>
+              ))}
+              {wasteLines.length === 0 && <div className="text-xs text-[#8A8780]">None.</div>}
+            </div>
+
+            <div className="border border-[#E5E2D9] rounded-md p-4">
+              <div className="flex items-center justify-between mb-3">
+                <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Products</div>
+                <button type="button" onClick={addProduct} className="h-8 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1"><Plus size={10}/>Add</button>
+              </div>
+              {productLines.map((l, i) => (
+                <div key={i} className="flex gap-2 mb-2">
+                  <select value={l.product_id}
+                          onChange={e => setProductLines(p => p.map((x, idx) => idx === i ? { ...x, product_id: e.target.value } : x))}
+                          className="flex-1 h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-sm">
+                    {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                  <input type="number" placeholder="qty" value={l.quantity}
+                         onChange={e => setProductLines(p => p.map((x, idx) => idx === i ? { ...x, quantity: e.target.value } : x))}
+                         className="w-20 h-9 px-2 border border-[#E5E2D9] rounded-md font-mono text-sm"/>
+                  <button type="button" onClick={() => setProductLines(p => p.filter((_, idx) => idx !== i))}
+                          className="h-9 px-2 border border-[#E5E2D9] rounded-md text-[#C25D38]"><X size={12}/></button>
+                </div>
+              ))}
+              {productLines.length === 0 && <div className="text-xs text-[#8A8780]">None.</div>}
+            </div>
+
+            <div>
+              <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Extra charges</label>
+              <div className="flex flex-wrap gap-2">
+                {charges.map(c => {
+                  const on = extraIds.includes(c.id);
+                  return (
+                    <button type="button" key={c.id} onClick={() => toggleExtra(c.id)}
+                            className={`px-3 h-9 rounded-md text-xs border ${on ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "border-[#E5E2D9] text-[#5C5A55]"}`}>
+                      {c.type} · ₹{c.amount}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button data-testid="inv-save" type="submit"
+                    className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+              Create invoice
+            </button>
+          </form>
+
+          <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded-md p-5 h-max sticky top-24">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Preview</div>
+            <div className="font-heading text-xl mb-3">Live total</div>
+            {preview.items.map((it, i) => (
+              <div key={i} className="flex justify-between text-sm py-1">
+                <span className="text-[#5C5A55] truncate pr-2">{it.label}</span>
+                <span className="font-mono">₹{it.amount?.toFixed(2)}</span>
+              </div>
+            ))}
+            {preview.items.length === 0 && <div className="text-xs text-[#8A8780] py-3">Add items…</div>}
+            <div className="border-t border-[#E5E2D9] mt-3 pt-3 text-sm space-y-1">
+              <div className="flex justify-between"><span className="text-[#5C5A55]">Subtotal</span><span className="font-mono">₹{preview.subtotal.toFixed(2)}</span></div>
+              <div className="flex justify-between"><span className="text-[#5C5A55]">GST ({settings?.gst_rate || 0}%)</span><span className="font-mono">₹{preview.gst_amount.toFixed(2)}</span></div>
+              <div className="flex justify-between font-heading text-lg text-[#2D5A27] pt-1"><span>Total</span><span data-testid="preview-total">₹{preview.total.toFixed(2)}</span></div>
+            </div>
+            <div className="mt-4 pt-4 border-t border-[#E5E2D9] text-[11px] text-[#5C5A55] leading-relaxed">
+              No manual price editing — all rates pulled from pricing engine. Only quantities/lines are adjustable.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PaymentModal({ invoice, onClose, onDone }) {
+  const [providers, setProviders] = useState([]);
+  const [provider, setProvider] = useState("");
+  const [order, setOrder] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    api.get("/finance/providers").then(r => {
+      const enabled = r.data.filter(p => p.enabled);
+      setProviders(enabled);
+      const def = enabled.find(p => p.default) || enabled[0];
+      if (def) setProvider(def.key);
+    });
+  }, []);
+
+  const createOrder = async () => {
+    setLoading(true);
+    try {
+      const r = await api.post("/finance/orders", { invoice_id: invoice.id, provider });
+      setOrder(r.data);
+      toast.success(`Order created via ${provider.toUpperCase()}`);
+    } catch (e) { toast.error(formatApiError(e)); }
+    setLoading(false);
+  };
+
+  const confirmDemo = async () => {
+    try {
+      await api.post(`/finance/orders/${order.transaction.id}/confirm-demo`);
+      toast.success("Payment confirmed (demo)");
+      onDone?.(); onClose?.();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-md w-full max-w-lg p-6" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Payment</div>
+            <div className="font-heading text-xl">{invoice.invoice_no}</div>
+          </div>
+          <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
+        </div>
+        <div className="p-4 bg-[#F7F6F2] rounded-md mb-5 text-center">
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Amount due</div>
+          <div className="font-heading text-4xl text-[#2D5A27]">₹{invoice.total.toFixed(2)}</div>
+          <div className="text-xs text-[#5C5A55]">{invoice.customer?.name}</div>
+        </div>
+        {!order && (
+          <>
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Select provider</div>
+            <div className="grid grid-cols-3 gap-2 mb-4" data-testid="provider-grid">
+              {providers.map(p => (
+                <button key={p.key} onClick={() => setProvider(p.key)} data-testid={`provider-${p.key}`}
+                        className={`h-14 rounded-md border-2 text-sm font-medium transition-colors ${provider === p.key ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>
+                  {p.label}
+                </button>
+              ))}
+              {providers.length === 0 && <div className="col-span-3 text-xs text-[#8A8780] p-3">No providers enabled. Configure in Finance Settings.</div>}
+            </div>
+            <button onClick={createOrder} disabled={!provider || loading} data-testid="btn-create-order"
+                    className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50">
+              <CreditCard size={14} weight="bold"/>{loading ? "Creating…" : "Create payment order"}
+            </button>
+          </>
+        )}
+        {order && (
+          <div>
+            <div className="border border-[#E5E2D9] rounded-md p-4 mb-4">
+              <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Order created</div>
+              <div className="font-mono text-sm mt-1">{order.transaction.txn_no}</div>
+              <div className="text-xs text-[#5C5A55] mt-0.5">Provider: {order.transaction.provider.toUpperCase()} · Demo mode</div>
+              <div className="text-xs text-[#5C5A55] mt-0.5 font-mono break-all">{order.checkout.checkout_url}</div>
+            </div>
+            <div className="bg-[#C25D38]/10 border border-[#C25D38]/30 rounded-md p-3 text-xs text-[#7A2E18] mb-4">
+              <b>DEMO MODE:</b> Real provider SDK not wired yet. Click below to simulate a successful gateway webhook.
+            </div>
+            <button onClick={confirmDemo} data-testid="btn-confirm-demo"
+                    className="w-full h-11 bg-[#C25D38] hover:bg-[#A74E2F] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+              <CheckCircle size={14} weight="bold"/>Simulate successful payment
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

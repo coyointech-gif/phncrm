@@ -1,0 +1,440 @@
+"""Module 12: Finance & Payments — invoices, transactions, dues, provider abstraction."""
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from typing import Optional, List
+import io
+from datetime import datetime, timezone
+from core import (
+    db, get_current_user, audit, new_id, now_iso, require_roles,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+)
+from payment_providers import get_provider, PROVIDERS
+from pdf_service import generate_invoice_pdf
+
+router = APIRouter(tags=["finance"])
+
+
+# ---------------- Models ----------------
+class SettingsIn(BaseModel):
+    gst_rate: float = 18.0
+    invoice_prefix: str = "RSG-INV"
+    providers_enabled: List[str] = ["razorpay"]
+    default_provider: str = "razorpay"
+
+
+class WasteItem(BaseModel):
+    waste_type_id: str
+    quantity_kg: float = Field(ge=0)
+
+
+class ProductItem(BaseModel):
+    product_id: str
+    quantity: int = Field(ge=0)
+
+
+class ManualInvoiceIn(BaseModel):
+    customer_id: Optional[str] = None
+    walkin_name: Optional[str] = None
+    service_type_id: Optional[str] = None
+    waste_lines: List[WasteItem] = []
+    product_lines: List[ProductItem] = []
+    extra_charge_ids: List[str] = []
+    distance_km: float = 0
+
+
+class CreateOrderIn(BaseModel):
+    invoice_id: str
+    provider: Optional[str] = None
+
+
+class RefundIn(BaseModel):
+    amount: float
+    reason: Optional[str] = None
+
+
+# ---------------- Settings ----------------
+DEFAULT_SETTINGS = SettingsIn().model_dump()
+
+
+async def _get_settings(tenant_id: str) -> dict:
+    doc = await db.finance_settings.find_one({"tenant_id": tenant_id}, {"_id": 0})
+    if not doc:
+        return DEFAULT_SETTINGS
+    return {k: doc.get(k, v) for k, v in DEFAULT_SETTINGS.items()}
+
+
+@router.get("/finance/settings")
+async def get_settings(user: dict = Depends(get_current_user)):
+    return await _get_settings(user["tenant_id"])
+
+
+@router.put("/finance/settings")
+async def set_settings(body: SettingsIn,
+                        user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    for p in body.providers_enabled:
+        if p not in PROVIDERS:
+            raise HTTPException(400, f"Unknown provider {p}")
+    if body.default_provider not in body.providers_enabled:
+        raise HTTPException(400, "default_provider must be in providers_enabled")
+    await db.finance_settings.update_one(
+        {"tenant_id": user["tenant_id"]},
+        {"$set": {"tenant_id": user["tenant_id"], **body.model_dump()}},
+        upsert=True,
+    )
+    await audit(user["tenant_id"], user["id"], "finance.settings.update")
+    return {"success": True}
+
+
+@router.get("/finance/providers")
+async def list_providers(user: dict = Depends(get_current_user)):
+    settings = await _get_settings(user["tenant_id"])
+    return [{
+        "key": p, "label": p.title(),
+        "enabled": p in settings["providers_enabled"],
+        "default": p == settings["default_provider"],
+        "demo": True,
+    } for p in PROVIDERS]
+
+
+# ---------------- Invoice numbering ----------------
+async def _next_invoice_no(tenant_id: str, prefix: str) -> str:
+    seq_doc = await db.invoice_sequence.find_one_and_update(
+        {"tenant_id": tenant_id},
+        {"$inc": {"seq": 1}},
+        upsert=True, return_document=True,
+    )
+    seq = seq_doc.get("seq", 1)
+    yr = datetime.now(timezone.utc).strftime("%Y")
+    return f"{prefix}-{yr}-{seq:06d}"
+
+
+# ---------------- Price calculation (reused from pricing logic) ----------------
+async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
+    items = []
+    subtotal = 0.0
+
+    if body.service_type_id:
+        st = await db.service_types.find_one(
+            {"id": body.service_type_id, "tenant_id": tenant_id}, {"_id": 0}
+        )
+        if not st:
+            raise HTTPException(400, "Invalid service_type_id")
+        amt = float(st["base_charge"])
+        items.append({"label": f"Service: {st['name']}", "qty": 1, "rate": amt, "amount": amt})
+        subtotal += amt
+
+    for line in body.waste_lines:
+        wt = await db.waste_types.find_one(
+            {"id": line.waste_type_id, "tenant_id": tenant_id}, {"_id": 0}
+        )
+        if not wt:
+            raise HTTPException(400, f"Invalid waste_type_id {line.waste_type_id}")
+        rate = float(wt["rate_per_kg"])
+        amt = rate * line.quantity_kg
+        items.append({"label": wt["waste_name"], "qty": f"{line.quantity_kg} kg", "rate": rate, "amount": amt})
+        subtotal += amt
+
+    if body.distance_km > 0:
+        dp = await db.distance_pricing.find_one({"tenant_id": tenant_id}, {"_id": 0})
+        if dp:
+            billable = max(0.0, body.distance_km - float(dp.get("base_distance", 0)))
+            rate = float(dp.get("price_per_km", 0))
+            amt = billable * rate
+            items.append({"label": f"Distance {body.distance_km}km", "qty": f"{billable} km", "rate": rate, "amount": amt})
+            subtotal += amt
+
+    for eid in body.extra_charge_ids:
+        ec = await db.extra_charges.find_one({"id": eid, "tenant_id": tenant_id}, {"_id": 0})
+        if not ec:
+            raise HTTPException(400, f"Invalid extra_charge {eid}")
+        amt = float(ec["amount"])
+        items.append({"label": f"Extra: {ec['type']}", "qty": 1, "rate": amt, "amount": amt})
+        subtotal += amt
+
+    for pl in body.product_lines:
+        p = await db.products.find_one({"id": pl.product_id, "tenant_id": tenant_id}, {"_id": 0})
+        if not p:
+            raise HTTPException(400, f"Invalid product_id {pl.product_id}")
+        rate = float(p["price"])
+        amt = rate * pl.quantity
+        items.append({"label": p["name"], "qty": pl.quantity, "rate": rate, "amount": amt})
+        subtotal += amt
+
+    return {"items": items, "subtotal": round(subtotal, 2)}
+
+
+# ---------------- Invoices ----------------
+@router.post("/finance/invoices")
+async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
+                                  user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    tid = user["tenant_id"]
+    settings = await _get_settings(tid)
+    calc = await _calc_items(tid, body)
+    subtotal = calc["subtotal"]
+    gst_rate = settings["gst_rate"]
+    gst_amount = round(subtotal * gst_rate / 100, 2)
+    total = round(subtotal + gst_amount, 2)
+
+    customer_snapshot = None
+    if body.customer_id:
+        c = await db.customers.find_one({"id": body.customer_id, "tenant_id": tid}, {"_id": 0})
+        if not c:
+            raise HTTPException(400, "Invalid customer_id")
+        customer_snapshot = {
+            "id": c["id"], "name": c["name"], "phone": c["phone"],
+            "address": c.get("address", ""),
+        }
+    elif body.walkin_name:
+        customer_snapshot = {"id": None, "name": body.walkin_name, "phone": "", "address": ""}
+    else:
+        raise HTTPException(400, "customer_id or walkin_name required")
+
+    invoice = {
+        "id": new_id(),
+        "tenant_id": tid,
+        "invoice_no": await _next_invoice_no(tid, settings["invoice_prefix"]),
+        "customer": customer_snapshot,
+        "customer_id": body.customer_id,
+        "items": calc["items"],
+        "subtotal": subtotal,
+        "gst_rate": gst_rate,
+        "gst_amount": gst_amount,
+        "total": total,
+        "payment_status": "unpaid",  # unpaid, paid, refunded
+        "manual_flag": True,
+        "created_by": user["id"],
+        "created_by_name": user.get("name"),
+        "created_at": now_iso(),
+        "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+    }
+    await db.invoices.insert_one(invoice)
+    await audit(tid, user["id"], "finance.invoice.create", invoice["invoice_no"],
+                meta={"total": total, "manual": True})
+    invoice.pop("_id", None)
+    return invoice
+
+
+@router.get("/finance/invoices")
+async def list_invoices(payment_status: Optional[str] = None,
+                         customer_id: Optional[str] = None,
+                         limit: int = 200,
+                         user: dict = Depends(get_current_user)):
+    q = {"tenant_id": user["tenant_id"]}
+    if payment_status:
+        q["payment_status"] = payment_status
+    if customer_id:
+        q["customer_id"] = customer_id
+    return await db.invoices.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
+
+
+@router.get("/finance/invoices/{iid}")
+async def get_invoice(iid: str, user: dict = Depends(get_current_user)):
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Not found")
+    return inv
+
+
+@router.get("/finance/invoices/{iid}/pdf")
+async def invoice_pdf(iid: str, user: dict = Depends(get_current_user)):
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Not found")
+    tenant = await db.tenants.find_one({"id": user["tenant_id"]}, {"_id": 0}) or {}
+    verify_url = f"/verify/invoice/{inv['invoice_no']}"
+    pdf = generate_invoice_pdf(inv, tenant, inv["customer"], verify_url)
+    return StreamingResponse(
+        io.BytesIO(pdf), media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{inv["invoice_no"]}.pdf"'},
+    )
+
+
+@router.get("/finance/verify/{invoice_no}")
+async def verify_invoice(invoice_no: str):
+    """Public verification endpoint — no auth, returns minimal invoice info."""
+    inv = await db.invoices.find_one({"invoice_no": invoice_no}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    return {
+        "invoice_no": inv["invoice_no"],
+        "date": inv.get("date"),
+        "total": inv["total"],
+        "customer_name": inv["customer"]["name"],
+        "payment_status": inv["payment_status"],
+        "verified": True,
+    }
+
+
+# ---------------- Payments ----------------
+@router.post("/finance/orders")
+async def create_order(body: CreateOrderIn,
+                        user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    tid = user["tenant_id"]
+    inv = await db.invoices.find_one({"id": body.invoice_id, "tenant_id": tid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    if inv["payment_status"] == "paid":
+        raise HTTPException(400, "Already paid")
+    settings = await _get_settings(tid)
+    provider_key = body.provider or settings["default_provider"]
+    if provider_key not in settings["providers_enabled"]:
+        raise HTTPException(400, f"Provider '{provider_key}' not enabled for this tenant")
+    provider = get_provider(provider_key)
+    if not provider:
+        raise HTTPException(400, "Unknown provider")
+    order = await provider.create_order(
+        amount=int(inv["total"] * 100), currency="INR",
+        meta={"invoice_id": inv["id"], "invoice_no": inv["invoice_no"]},
+    )
+    txn = {
+        "id": new_id(), "tenant_id": tid,
+        "txn_no": f"TXN-{new_id()[:10].upper()}",
+        "invoice_id": inv["id"], "invoice_no": inv["invoice_no"],
+        "customer_id": inv.get("customer_id"),
+        "amount": inv["total"],
+        "currency": "INR",
+        "provider": provider_key,
+        "provider_order_id": order["order_id"],
+        "status": "created", "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "created_at": now_iso(),
+        "demo": True,
+    }
+    await db.transactions.insert_one(txn)
+    await audit(tid, user["id"], "finance.order.create", txn["txn_no"],
+                meta={"provider": provider_key})
+    txn.pop("_id", None)
+    return {"transaction": txn, "checkout": order}
+
+
+@router.post("/finance/orders/{txn_id}/confirm-demo")
+async def confirm_demo_payment(txn_id: str,
+                                 user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    """Simulate a successful gateway webhook (DEMO only)."""
+    tid = user["tenant_id"]
+    txn = await db.transactions.find_one({"id": txn_id, "tenant_id": tid}, {"_id": 0})
+    if not txn:
+        raise HTTPException(404, "Not found")
+    if txn["status"] == "paid":
+        return {"already": True}
+    await db.transactions.update_one(
+        {"id": txn_id, "tenant_id": tid},
+        {"$set": {"status": "paid", "paid_at": now_iso()}},
+    )
+    await db.invoices.update_one(
+        {"id": txn["invoice_id"], "tenant_id": tid},
+        {"$set": {"payment_status": "paid", "paid_at": now_iso(), "paid_txn_id": txn_id}},
+    )
+    await audit(tid, user["id"], "finance.payment.demo_confirm", txn["txn_no"])
+    return {"success": True}
+
+
+@router.get("/finance/transactions")
+async def list_transactions(status: Optional[str] = None, limit: int = 200,
+                             user: dict = Depends(get_current_user)):
+    q = {"tenant_id": user["tenant_id"]}
+    if status:
+        q["status"] = status
+    return await db.transactions.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
+
+
+# ---------------- Dues ----------------
+@router.get("/finance/dues")
+async def dues(user: dict = Depends(get_current_user)):
+    pipeline = [
+        {"$match": {"tenant_id": user["tenant_id"], "payment_status": "unpaid"}},
+        {"$group": {
+            "_id": "$customer_id",
+            "customer_name": {"$first": "$customer.name"},
+            "outstanding": {"$sum": "$total"},
+            "invoices": {"$sum": 1},
+            "last_date": {"$max": "$date"},
+        }},
+        {"$sort": {"outstanding": -1}},
+    ]
+    rows = await db.invoices.aggregate(pipeline).to_list(500)
+    out = []
+    for r in rows:
+        out.append({
+            "customer_id": r["_id"], "customer_name": r["customer_name"],
+            "outstanding": round(r["outstanding"], 2), "invoices": r["invoices"],
+            "last_date": r["last_date"],
+        })
+    return out
+
+
+# ---------------- Revenue ----------------
+@router.get("/finance/revenue")
+async def revenue(user: dict = Depends(get_current_user)):
+    tid = user["tenant_id"]
+    pipeline_paid = [
+        {"$match": {"tenant_id": tid, "status": "paid"}},
+        {"$group": {"_id": "$date", "amount": {"$sum": "$amount"}, "count": {"$sum": 1}}},
+        {"$sort": {"_id": 1}},
+    ]
+    by_day = [{"date": r["_id"], "amount": round(r["amount"], 2), "count": r["count"]}
+              for r in await db.transactions.aggregate(pipeline_paid).to_list(365)]
+
+    pipeline_prov = [
+        {"$match": {"tenant_id": tid, "status": "paid"}},
+        {"$group": {"_id": "$provider", "amount": {"$sum": "$amount"}, "count": {"$sum": 1}}},
+    ]
+    by_provider = [{"provider": r["_id"], "amount": round(r["amount"], 2), "count": r["count"]}
+                   for r in await db.transactions.aggregate(pipeline_prov).to_list(20)]
+
+    total_paid = await db.transactions.aggregate([
+        {"$match": {"tenant_id": tid, "status": "paid"}},
+        {"$group": {"_id": None, "amount": {"$sum": "$amount"}, "count": {"$sum": 1}}},
+    ]).to_list(1)
+    total_invoiced = await db.invoices.aggregate([
+        {"$match": {"tenant_id": tid}},
+        {"$group": {"_id": None, "amount": {"$sum": "$total"}, "count": {"$sum": 1}}},
+    ]).to_list(1)
+    outstanding = await db.invoices.aggregate([
+        {"$match": {"tenant_id": tid, "payment_status": "unpaid"}},
+        {"$group": {"_id": None, "amount": {"$sum": "$total"}}},
+    ]).to_list(1)
+
+    return {
+        "total_paid": total_paid[0]["amount"] if total_paid else 0,
+        "total_invoiced": total_invoiced[0]["amount"] if total_invoiced else 0,
+        "outstanding": outstanding[0]["amount"] if outstanding else 0,
+        "invoice_count": total_invoiced[0]["count"] if total_invoiced else 0,
+        "paid_count": total_paid[0]["count"] if total_paid else 0,
+        "by_day": by_day,
+        "by_provider": by_provider,
+    }
+
+
+# ---------------- Refunds ----------------
+@router.post("/finance/transactions/{txn_id}/refund")
+async def refund(txn_id: str, body: RefundIn,
+                  user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    tid = user["tenant_id"]
+    txn = await db.transactions.find_one({"id": txn_id, "tenant_id": tid}, {"_id": 0})
+    if not txn:
+        raise HTTPException(404, "Not found")
+    if txn["status"] != "paid":
+        raise HTTPException(400, "Only paid transactions can be refunded")
+    if body.amount > txn["amount"]:
+        raise HTTPException(400, "Refund amount exceeds transaction")
+    refund_doc = {
+        "id": new_id(), "tenant_id": tid,
+        "txn_id": txn_id, "invoice_id": txn.get("invoice_id"),
+        "amount": body.amount, "reason": body.reason,
+        "status": "processed",  # demo — real gateway would be "pending"
+        "created_by": user["id"], "created_at": now_iso(),
+    }
+    await db.refunds.insert_one(refund_doc)
+    await db.transactions.update_one(
+        {"id": txn_id, "tenant_id": tid},
+        {"$set": {"status": "refunded", "refunded_at": now_iso()}},
+    )
+    await db.invoices.update_one(
+        {"id": txn["invoice_id"], "tenant_id": tid},
+        {"$set": {"payment_status": "refunded"}},
+    )
+    await audit(tid, user["id"], "finance.refund", txn["txn_no"],
+                meta={"amount": body.amount})
+    refund_doc.pop("_id", None)
+    return refund_doc

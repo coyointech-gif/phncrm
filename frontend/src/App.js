@@ -25,6 +25,11 @@ import Operations from "./pages/operations/Operations";
 import LiveDashboard from "./pages/live/LiveDashboard";
 import QrInventory from "./pages/qr/QrInventory";
 import DisposalCenter from "./pages/disposal/DisposalCenter";
+import FraudDashboard from "./pages/fraud/FraudDashboard";
+import Invoices from "./pages/finance/Invoices";
+import Transactions from "./pages/finance/Transactions";
+import Revenue from "./pages/finance/Revenue";
+import FinanceSettings from "./pages/finance/FinanceSettings";
 
 const P = ({ children, roles }) => (
   <ProtectedRoute roles={roles}>{children}</ProtectedRoute>
@@ -69,6 +74,15 @@ function App() {
             <Route path="/fleet" element={<P><FleetMgmt /></P>} />
             <Route path="/qr" element={<P><QrInventory /></P>} />
             <Route path="/disposal" element={<P><DisposalCenter /></P>} />
+
+            {/* Module 11 Fraud */}
+            <Route path="/fraud" element={<P roles={["superadmin","admin","manager"]}><FraudDashboard /></P>} />
+
+            {/* Module 12 Finance */}
+            <Route path="/finance/invoices" element={<P roles={["superadmin","admin","manager"]}><Invoices /></P>} />
+            <Route path="/finance/transactions" element={<P roles={["superadmin","admin","manager"]}><Transactions /></P>} />
+            <Route path="/finance/revenue" element={<P roles={["superadmin","admin","manager"]}><Revenue /></P>} />
+            <Route path="/finance/settings" element={<P roles={["superadmin","admin"]}><FinanceSettings /></P>} />
 
             {/* System */}
             <Route path="/audit-logs" element={<P roles={["superadmin","admin","manager"]}><AuditLogs /></P>} />

@@ -62,11 +62,19 @@ const MODULES = [
     ],
   },
   {
+    group: "7. Risk & Finance",
+    items: [
+      { to: "/fraud", label: "Fraud & Control", icon: ShieldCheck },
+      { to: "/finance/invoices", label: "Invoices", icon: CurrencyInr },
+      { to: "/finance/transactions", label: "Transactions", icon: CurrencyInr },
+      { to: "/finance/revenue", label: "Revenue", icon: ChartLine },
+      { to: "/finance/settings", label: "Finance Settings", icon: Gear },
+    ],
+  },
+  {
     group: "Coming Next",
     items: [
       { to: "/mod/crm", label: "4. CRM & Leads", icon: ChatsCircle },
-      { to: "/mod/fraud", label: "11. Fraud Control", icon: ShieldCheck },
-      { to: "/mod/finance", label: "12. Finance", icon: CurrencyInr },
       { to: "/mod/analytics", label: "13. Analytics", icon: ChartLine },
       { to: "/mod/certificates", label: "14. Certificates", icon: Certificate },
       { to: "/mod/notifications", label: "15. Notifications", icon: Bell },
