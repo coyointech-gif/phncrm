@@ -19,6 +19,12 @@ import CustomerDetail from "./pages/customers/CustomerDetail";
 import PublicRegister from "./pages/customers/PublicRegister";
 import AuditLogs from "./pages/AuditLogs";
 import ModuleStub from "./pages/ModuleStub";
+import StaffList from "./pages/staff/StaffList";
+import FleetMgmt from "./pages/fleet/FleetMgmt";
+import Operations from "./pages/operations/Operations";
+import LiveDashboard from "./pages/live/LiveDashboard";
+import QrInventory from "./pages/qr/QrInventory";
+import DisposalCenter from "./pages/disposal/DisposalCenter";
 
 const P = ({ children, roles }) => (
   <ProtectedRoute roles={roles}>{children}</ProtectedRoute>
@@ -55,6 +61,14 @@ function App() {
             <Route path="/customers" element={<P><CustomerList /></P>} />
             <Route path="/customers/verify" element={<P><CustomerList filterStatus="pending" /></P>} />
             <Route path="/customers/:id" element={<P><CustomerDetail /></P>} />
+
+            {/* Modules 5-10 */}
+            <Route path="/operations" element={<P><Operations /></P>} />
+            <Route path="/live" element={<P><LiveDashboard /></P>} />
+            <Route path="/staff" element={<P><StaffList /></P>} />
+            <Route path="/fleet" element={<P><FleetMgmt /></P>} />
+            <Route path="/qr" element={<P><QrInventory /></P>} />
+            <Route path="/disposal" element={<P><DisposalCenter /></P>} />
 
             {/* System */}
             <Route path="/audit-logs" element={<P roles={["superadmin","admin","manager"]}><AuditLogs /></P>} />

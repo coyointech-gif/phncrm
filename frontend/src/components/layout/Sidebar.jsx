@@ -41,15 +41,30 @@ const MODULES = [
     ],
   },
   {
+    group: "4. Operations",
+    items: [
+      { to: "/operations", label: "Daily Planning & Tasks", icon: Path },
+      { to: "/live", label: "Live Ops Dashboard", icon: MapTrifold },
+    ],
+  },
+  {
+    group: "5. Field Workforce",
+    items: [
+      { to: "/staff", label: "Field Staff", icon: UsersThree },
+      { to: "/fleet", label: "Fleet & Vehicles", icon: Truck },
+    ],
+  },
+  {
+    group: "6. Chain of Custody",
+    items: [
+      { to: "/qr", label: "QR & Inventory", icon: QrCode },
+      { to: "/disposal", label: "Disposal Center", icon: Warehouse },
+    ],
+  },
+  {
     group: "Coming Next",
     items: [
       { to: "/mod/crm", label: "4. CRM & Leads", icon: ChatsCircle },
-      { to: "/mod/operations", label: "5. Operations Engine", icon: Path },
-      { to: "/mod/live", label: "6. Live Dashboard", icon: MapTrifold },
-      { to: "/mod/staff", label: "7. Staff Mgmt", icon: UsersThree },
-      { to: "/mod/fleet", label: "8. Fleet Mgmt", icon: Truck },
-      { to: "/mod/qr", label: "9. QR & Inventory", icon: QrCode },
-      { to: "/mod/disposal", label: "10. Disposal Center", icon: Warehouse },
       { to: "/mod/fraud", label: "11. Fraud Control", icon: ShieldCheck },
       { to: "/mod/finance", label: "12. Finance", icon: CurrencyInr },
       { to: "/mod/analytics", label: "13. Analytics", icon: ChartLine },

@@ -1,0 +1,159 @@
+import React, { useEffect, useState } from "react";
+import AppShell from "../../components/layout/AppShell";
+import { api, formatApiError } from "../../lib/api";
+import { toast } from "sonner";
+import { Plus, PencilSimple, Trash, X, UserCircle } from "@phosphor-icons/react";
+
+const ROLE_STYLE = {
+  collector: "bg-[#D4E0D1] text-[#1A3317]",
+  driver: "bg-[#F9E4B7] text-[#7A5A11]",
+  supervisor: "bg-[#F4C7B9] text-[#7A2E18]",
+};
+const STATUS_STYLE = {
+  active: "bg-[#D4E0D1] text-[#1A3317]",
+  on_duty: "bg-[#2D5A27] text-white",
+  inactive: "bg-[#E5E2D9] text-[#5C5A55]",
+};
+
+export default function StaffList() {
+  const [items, setItems] = useState([]);
+  const [zones, setZones] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState({
+    name: "", phone: "", email: "", role: "collector",
+    zone_id: "", device_id: "", status: "active",
+  });
+
+  const load = async () => {
+    try {
+      const [s, z] = await Promise.all([api.get("/staff"), api.get("/zones")]);
+      setItems(s.data); setZones(z.data);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, []);
+
+  const openNew = () => {
+    setEditing(null);
+    setForm({ name: "", phone: "", email: "", role: "collector",
+              zone_id: "", device_id: "", status: "active" });
+    setOpen(true);
+  };
+  const openEdit = (s) => {
+    setEditing(s.id);
+    setForm({ ...s, email: s.email || "", zone_id: s.zone_id || "", device_id: s.device_id || "" });
+    setOpen(true);
+  };
+  const submit = async (e) => {
+    e.preventDefault();
+    try {
+      const payload = { ...form, email: form.email || null,
+                        zone_id: form.zone_id || null, device_id: form.device_id || null };
+      if (editing) await api.put(`/staff/${editing}`, payload);
+      else await api.post("/staff", payload);
+      toast.success("Saved");
+      setOpen(false); load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const del = async (id) => {
+    if (!window.confirm("Delete staff?")) return;
+    try { await api.delete(`/staff/${id}`); toast.success("Deleted"); load(); }
+    catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  return (
+    <AppShell title="Field Staff" subtitle="Staff Management"
+      actions={
+        <button data-testid="btn-new-staff" onClick={openNew}
+                className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+          <Plus size={14} weight="bold"/>Add staff
+        </button>
+      }
+    >
+      <div className="bg-white border border-[#E5E2D9] rounded-md">
+        <table className="w-full text-sm" data-testid="staff-table">
+          <thead>
+            <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
+              <th className="px-6 py-3">Name</th>
+              <th className="px-6 py-3">Phone</th>
+              <th className="px-6 py-3">Role</th>
+              <th className="px-6 py-3">Status</th>
+              <th className="px-6 py-3">Device</th>
+              <th className="px-6 py-3">Completed</th>
+              <th className="px-6 py-3">Pending</th>
+              <th className="px-6 py-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.length === 0 && <tr><td colSpan={8} className="px-6 py-12 text-center text-[#8A8780]">No staff yet.</td></tr>}
+            {items.map((s, i) => (
+              <tr key={s.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
+                <td className="px-6 py-3 flex items-center gap-2">
+                  <UserCircle size={20} color="#2D5A27" weight="duotone" />
+                  <span className="font-medium">{s.name}</span>
+                </td>
+                <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{s.phone}</td>
+                <td className="px-6 py-3">
+                  <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${ROLE_STYLE[s.role] || "bg-[#E5E2D9]"}`}>{s.role}</span>
+                </td>
+                <td className="px-6 py-3">
+                  <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${STATUS_STYLE[s.status] || "bg-[#E5E2D9]"}`}>{s.status}</span>
+                </td>
+                <td className="px-6 py-3 font-mono text-xs text-[#8A8780]">{s.device_id || "—"}</td>
+                <td className="px-6 py-3 font-mono">{s.tasks_completed || 0}</td>
+                <td className="px-6 py-3 font-mono">{s.tasks_pending || 0}</td>
+                <td className="px-6 py-3 text-right">
+                  <button data-testid={`staff-edit-${s.id}`} onClick={() => openEdit(s)} className="text-[#2D5A27] text-xs mr-3 inline-flex items-center gap-1"><PencilSimple size={12}/>Edit</button>
+                  <button data-testid={`staff-del-${s.id}`} onClick={() => del(s.id)} className="text-[#C25D38] text-xs inline-flex items-center gap-1"><Trash size={12}/>Delete</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {open && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setOpen(false)}>
+          <div className="bg-white rounded-md w-full max-w-lg p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <div className="font-heading text-lg">{editing ? "Edit" : "New"} staff</div>
+              <button onClick={() => setOpen(false)} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
+            </div>
+            <form onSubmit={submit} className="grid grid-cols-2 gap-4" data-testid="staff-form">
+              <Field label="Name" value={form.name} onChange={v => setForm(f=>({...f,name:v}))} required testid="sf-name"/>
+              <Field label="Phone" value={form.phone} onChange={v => setForm(f=>({...f,phone:v}))} required testid="sf-phone"/>
+              <Field label="Email" value={form.email} onChange={v => setForm(f=>({...f,email:v}))}/>
+              <Field label="Device ID" value={form.device_id} onChange={v => setForm(f=>({...f,device_id:v}))}/>
+              <Select label="Role" value={form.role} onChange={v => setForm(f=>({...f,role:v}))}
+                      options={["collector","driver","supervisor"].map(r=>({value:r,label:r}))} testid="sf-role"/>
+              <Select label="Status" value={form.status} onChange={v => setForm(f=>({...f,status:v}))}
+                      options={["active","on_duty","inactive"].map(r=>({value:r,label:r}))}/>
+              <Select label="Zone" value={form.zone_id} onChange={v => setForm(f=>({...f,zone_id:v}))}
+                      options={[{value:"",label:"— none —"}, ...zones.map(z=>({value:z.id,label:z.name}))]}/>
+              <div/>
+              <button data-testid="sf-save" type="submit" className="col-span-2 h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">Save</button>
+            </form>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}
+
+const Field = ({ label, value, onChange, required, testid }) => (
+  <div>
+    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{label}</label>
+    <input data-testid={testid} required={required} value={value}
+           onChange={e => onChange(e.target.value)}
+           className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md"/>
+  </div>
+);
+const Select = ({ label, value, onChange, options, testid }) => (
+  <div>
+    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{label}</label>
+    <select data-testid={testid} value={value} onChange={e => onChange(e.target.value)}
+            className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+      {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  </div>
+);

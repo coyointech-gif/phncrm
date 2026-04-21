@@ -127,6 +127,34 @@ async def seed():
                 "price": p, "stock": s, "created_at": now_iso(),
             })
 
+    # Sample field staff
+    if await db.field_staff.count_documents({"tenant_id": default_tid}) == 0:
+        staff_samples = [
+            ("Arun Kumar", "9000000001", "collector", "active"),
+            ("Meera Nair", "9000000002", "collector", "on_duty"),
+            ("Suresh T", "9000000003", "driver", "active"),
+            ("Priya V", "9000000004", "supervisor", "active"),
+        ]
+        for name, phone, role, status in staff_samples:
+            await db.field_staff.insert_one({
+                "id": new_id(), "tenant_id": default_tid,
+                "name": name, "phone": phone, "email": None,
+                "role": role, "zone_id": None, "device_id": None,
+                "status": status, "created_at": now_iso(),
+            })
+
+    # Sample vehicles
+    if await db.vehicles.count_documents({"tenant_id": default_tid}) == 0:
+        for no, t, cap in [("KL-07-EA-1001", "truck", 2000.0),
+                           ("KL-07-EA-1002", "van", 800.0),
+                           ("KL-07-EA-1003", "bike", 80.0)]:
+            await db.vehicles.insert_one({
+                "id": new_id(), "tenant_id": default_tid,
+                "vehicle_no": no, "type": t, "capacity_kg": cap,
+                "status": "active", "assigned_staff_id": None,
+                "current_odometer": 0.0, "created_at": now_iso(),
+            })
+
 
 async def create_indexes():
     await db.users.create_index("email", unique=True)
@@ -137,3 +165,10 @@ async def create_indexes():
     await db.customers.create_index([("tenant_id", 1), ("status", 1)])
     await db.audit_logs.create_index([("tenant_id", 1), ("timestamp", -1)])
     await db.login_attempts.create_index("identifier")
+    await db.field_staff.create_index([("tenant_id", 1), ("phone", 1)], unique=True)
+    await db.vehicles.create_index([("tenant_id", 1), ("vehicle_no", 1)], unique=True)
+    await db.tasks.create_index([("tenant_id", 1), ("date", 1), ("status", 1)])
+    await db.tasks.create_index([("tenant_id", 1), ("assigned_staff_id", 1)])
+    await db.qr_bags.create_index([("tenant_id", 1), ("qr_code", 1)], unique=True)
+    await db.qr_bags.create_index([("tenant_id", 1), ("status", 1)])
+    await db.alerts.create_index([("tenant_id", 1), ("status", 1), ("created_at", -1)])
