@@ -120,8 +120,8 @@ function Vehicles() {
               <Field label="Vehicle no" value={form.vehicle_no} onChange={v=>setForm(f=>({...f,vehicle_no:v}))} required testid="vf-no"/>
               <Sel label="Type" value={form.type} onChange={v=>setForm(f=>({...f,type:v}))}
                    options={["truck","van","bike"].map(r=>({value:r,label:r}))}/>
-              <Field label="Capacity (kg)" type="number" value={form.capacity_kg} onChange={v=>setForm(f=>({...f,capacity_kg:v}))}/>
-              <Field label="Current odometer (km)" type="number" value={form.current_odometer} onChange={v=>setForm(f=>({...f,current_odometer:v}))}/>
+              <Field label="Capacity (kg)" type="number" value={form.capacity_kg} onChange={v=>setForm(f=>({...f,capacity_kg:v}))} testid="vf-capacity"/>
+              <Field label="Current odometer (km)" type="number" value={form.current_odometer} onChange={v=>setForm(f=>({...f,current_odometer:v}))} testid="vf-odometer"/>
               <Sel label="Assigned staff" value={form.assigned_staff_id} onChange={v=>setForm(f=>({...f,assigned_staff_id:v}))}
                    options={[{value:"",label:"— none —"}, ...staff.map(s=>({value:s.id,label:s.name}))]}/>
               <Sel label="Status" value={form.status} onChange={v=>setForm(f=>({...f,status:v}))}

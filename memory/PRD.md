@@ -1,80 +1,75 @@
 # Rescigo Health — Admin Panel (Multi-tenant SaaS)
 
 ## Problem
-Multi-tenant waste-management SaaS admin panel. 16 modules spec'd: master control, pricing engine, customer management, CRM/leads, operations, live ops, staff, fleet, QR/inventory, disposal, fraud/control, finance, analytics, certificates, notifications, settings + franchise, plus staff/customer mobile apps and government dashboard.
+Multi-tenant waste-management SaaS admin panel. 16 modules spec'd + staff/customer mobile apps + government dashboard.
 
 ## Stack (adapted for Emergent)
-- Backend: FastAPI (Python) + MongoDB (Motor)
-- Frontend: React 19 + React Router v7 + Tailwind CSS + shadcn/ui + Leaflet + Phosphor Icons
-- Auth: JWT (Bearer) with bcrypt password hashing; localStorage on frontend
+- Backend: FastAPI + MongoDB (Motor)
+- Frontend: React 19 + React Router v7 + Tailwind + shadcn/ui + Leaflet + Phosphor Icons
+- Auth: JWT (Bearer), bcrypt, X-Forwarded-For-aware brute-force
 
 ## Architecture
-- Multi-tenant: every MongoDB document carries `tenant_id`; every API filters by `current_user.tenant_id`
-- Roles: `superadmin`, `admin`, `manager`, `office_staff`
-- RBAC enforced via `require_roles()` FastAPI dependency
-- Audit trail on every mutation (`audit_logs` collection)
-- Pricing engine: server-side only, no manual override
+- Multi-tenant: `tenant_id` on every document; every API filtered by JWT tenant
+- Roles: superadmin / admin / manager / office_staff
+- Audit trail on every mutation
+- Pricing engine: server-side only
 
-## Personas
-- **Admin** (`admin@rescigo.health` / `Admin@123`) — full CRUD, role management, verification
-- **Manager** (`manager@rescigo.health` / `Manager@123`) — edit most master/pricing data, no delete
-- **Office staff** (`office@rescigo.health` / `Office@123`) — read-only
-- **Customer** (public) — self-register via OTP flow at `/register`
+## Implemented
 
-## Implemented (2026-04-21)
-- [x] JWT auth + seed admin + role-gated middleware
-- [x] Master Control: Locations (State→District→LSGD→Ward tree), Health Zones (ward grouping, 1-zone-per-ward rule), Collection Schedules, Drop Locations (Leaflet map picker)
-- [x] Service & Pricing Engine: Service Types, Waste Types (rate_per_kg + CO₂), Distance Pricing, Extra Charges, Products, Calculator (`/api/calculate-price` — server-side)
-- [x] Customer Management: CRUD, GPS validation, unique phone, auto-map ward→zone, verification workflow (approve/reject)
-- [x] Public Customer Registration: OTP → GPS → Details → Review (4-step), pending-admin-approval
-- [x] Dashboard with KPIs + charts (Recharts) + audit feed
-- [x] Audit Logs viewer
-- [x] Organic/earthy theme (Work Sans + IBM Plex Sans, primary #2D5A27, accent #C25D38)
-- [x] Sidebar with 16 module groups; remaining modules show "coming next" stub with feature list
+### Iter 1 (2026-04-21) — Foundation
+- Auth + RBAC + audit + brute-force (XFF-aware)
+- Module 1: Master Control (locations tree, zones, schedules, drop locations with Leaflet)
+- Module 2: Pricing Engine (services, waste types, distance, charges, products, server-side calculator)
+- Module 3: Customer Management (CRUD, GPS, verification, public OTP self-register)
+- Dashboard + charts + audit log viewer
 
-## Core Rules Enforced
-- No manual pricing override — `/api/calculate-price` fetches all rates from DB
-- Ward requires LSGD parent; state cannot have parent
-- Cannot delete location if it has children or is linked to customers
-- Ward can belong to only one zone (enforced on create & update)
-- Collection schedule requires at least one day + zone OR ward
-- Drop location requires valid GPS (-90..90, -180..180)
-- Phone number unique per tenant on customers; no booking without approval
-- All mutations logged to `audit_logs` with actor + IP
-- Brute-force protection: 5 failed logins ⇒ 15-minute lockout
+### Iter 2 (2026-04-21) — Operations & Field Ops
+- **Module 5 Operations Engine**: `POST /ops/plan` generates tasks from schedules × approved customers (idempotent, weekday-matched); task assignment with sequence; status FSM (pending→in_progress→completed; pending→missed); routes with lock
+- **Module 6 Live Dashboard**: `/live/kpis` (task breakdown, on-duty, alerts); staff-locations map with auto-refresh (15s); alerts panel with ack/close
+- **Module 7 Staff Management**: field staff CRUD; unique phone + unique device_id; performance counts (completed/pending)
+- **Module 8 Fleet Management**: vehicles (unique vehicle_no, one-staff-per-vehicle, monotonic odometer); trips (auto-updates vehicle odometer); fuel & maintenance logs
+- **Module 9 QR & Inventory**: batch generation (format `RSG-{label}-{seq}`); unique codes; strict lifecycle (generated → assigned → collected → received → processed); scan with manual flagging + alert; inventory dashboard with estimated_missing
+- **Module 10 Disposal Center**: vehicle check-in (single-open per vehicle); QR re-scan receive; reconciliation with mismatch detection (>1kg AND >3% diff → `disposal.mismatch` alert severity=high)
+
+## Core Rules Enforced (verified by 41 pytest + 7 playwright flows)
+- No manual pricing override · Ward requires LSGD parent · Ward belongs to one zone only
+- Cannot delete location with children or linked customers · Unique phone per tenant on customers
+- No task status skipping (enforced FSM) · Cannot reassign completed tasks
+- Odometer cannot decrease · One staff per vehicle · One device per staff · Unique vehicle_no per tenant
+- QR codes globally unique per tenant; lifecycle strictly monotonic
+- Disposal: cannot re-checkin while open; cannot receive with closed checkin; mismatch >3% raises alert
+- All mutations → `audit_logs` with actor+IP; brute-force 5/15min; X-Forwarded-For-aware
 
 ## Backlog (Prioritized)
+
 ### P1 — Next
-- Module 5 Operations Engine: task generation from schedule + active customers, assignment, route stops
-- Module 7 Staff Management: staff CRUD, attendance, device binding
-- Module 14 Certificates: PDF generation with QR + verify endpoint
-- Webhooks: SMS OTP via Twilio (currently returns dev_otp in response)
+- **Module 14 Certificates**: server-side PDF generation + unique number format + QR + public verification endpoint
+- **Module 12 Finance**: transactions, invoices, manual billing (role-gated), Razorpay integration, revenue dashboard
+- **Module 11 Fraud & Control**: GPS deviation detection, idle monitoring cron, compliance audit rules (some alert plumbing already in place)
 
 ### P2 — Later
-- Module 6 Live Dashboard with WebSockets
-- Module 8 Fleet: vehicles, fuel, maintenance
-- Module 9 QR generation + lifecycle
-- Module 10 Disposal reconciliation
-- Module 11 Fraud detection rules
-- Module 12 Finance + Razorpay + manual invoice
-- Module 13 Full analytics
-- Module 15 System Settings (feature toggles, API keys)
-- Module 16 Franchise with territory management
-- Mobile web views for staff & customer
+- Module 4 CRM & Lead Management (Kanban pipeline, follow-ups, tickets)
+- Module 13 Analytics dashboards (waste trends, CO₂, staff, finance reports with export)
+- Module 15 System Settings (feature toggles, API keys, backup)
+- Module 16 Franchise & Partner Management (territory, revenue share)
+- Mobile-responsive staff & customer views
+- Government official dashboard with jurisdictional filtering
+- Twilio SMS for OTP (currently returns dev_otp)
+- WebSocket live ping (currently 15s polling)
 
-### Deferred
-- Next.js migration (user requested Next.js; built on React/FastAPI per environment constraint)
-- React Native apps (not supported in environment; mobile-responsive web pages planned instead)
-- Government dashboard with jurisdictional filtering
+### Deferred (environment constraints)
+- Next.js migration (stack is React/FastAPI)
+- React Native apps (not supported; use mobile-responsive web)
 
 ## Test Credentials
 See `/app/memory/test_credentials.md`
 
-## Key Endpoints
-- `POST /api/auth/login` · `GET /api/auth/me` · `POST /api/auth/logout` · `POST /api/auth/refresh`
-- `GET /api/dashboard/kpis` · `GET /api/audit-logs`
-- `GET/POST/PUT/DELETE /api/locations`, `/api/zones`, `/api/schedules`, `/api/drop-locations`
-- `GET/POST/PUT/DELETE /api/services`, `/api/waste-types`, `/api/charges`, `/api/products`
-- `GET/POST /api/pricing/distance` · `POST /api/calculate-price`
-- `GET/POST/PUT/DELETE /api/customers` · `POST /api/customers/{id}/verify`
-- Public: `POST /api/public/otp/request` · `/otp/verify` · `/register`
+## Key Endpoints (delta)
+- `POST /api/ops/plan` · `GET /api/tasks` · `POST /api/tasks/assign` · `POST /api/tasks/{id}/status`
+- `GET/POST /api/routes` · `POST /api/routes/{id}/lock`
+- `GET /api/live/kpis` · `GET /api/live/staff-locations` · `POST /api/live/ping`
+- `GET /api/alerts` · `POST /api/alerts/{id}/ack`
+- `GET/POST/PUT/DELETE /api/staff` · `GET /api/attendance`
+- `GET/POST/PUT/DELETE /api/vehicles` · `POST/GET /api/trips` · `POST/GET /api/fuel` · `POST/GET /api/maintenance`
+- `POST /api/qr/generate` · `GET /api/qr` · `GET /api/qr/batches` · `POST /api/qr/assign` · `POST /api/qr/scan` · `GET /api/qr/inventory`
+- `POST /api/disposal/checkin` · `POST /api/disposal/receive` · `POST /api/disposal/reconcile` · `GET /api/disposal/checkins` · `GET /api/disposal/receipts`
