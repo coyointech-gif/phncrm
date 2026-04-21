@@ -151,6 +151,10 @@ export default function Login() {
               <Link to="/me/login" className="text-[#2D5A27] font-medium hover:underline" data-testid="link-me-login">
                 Customer sign in
               </Link>
+              <span className="mx-2 text-[#E5E2D9]">·</span>
+              <Link to="/staff-app/login" className="text-[#2D5A27] font-medium hover:underline" data-testid="link-staff-login">
+                Staff sign in
+              </Link>
             </div>
           </div>
         </div>

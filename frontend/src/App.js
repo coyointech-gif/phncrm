@@ -44,6 +44,12 @@ import MeTracking, { MeTrackingList } from "./pages/me/MeTracking";
 import MeDues from "./pages/me/MeDues";
 import MeCertificates from "./pages/me/MeCertificates";
 import { CustomerAuthProvider } from "./lib/customerAuth";
+import { StaffAuthProvider } from "./lib/staffAuth";
+import StaffLogin from "./pages/staff-app/StaffLogin";
+import StaffLayout from "./pages/staff-app/StaffLayout";
+import StaffDuty from "./pages/staff-app/StaffDuty";
+import StaffTasks from "./pages/staff-app/StaffTasks";
+import StaffTaskDetail from "./pages/staff-app/StaffTaskDetail";
 
 const P = ({ children, roles }) => (
   <ProtectedRoute roles={roles}>{children}</ProtectedRoute>
@@ -55,6 +61,7 @@ function App() {
       <BrowserRouter>
         <AuthProvider>
           <CustomerAuthProvider>
+          <StaffAuthProvider>
             <Toaster position="top-right" richColors />
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -70,6 +77,14 @@ function App() {
                 <Route path="tracking/:id" element={<MeTracking />} />
                 <Route path="dues" element={<MeDues />} />
                 <Route path="certificates" element={<MeCertificates />} />
+              </Route>
+
+              {/* Field staff mobile app */}
+              <Route path="/staff-app/login" element={<StaffLogin />} />
+              <Route path="/staff-app" element={<StaffLayout />}>
+                <Route index element={<StaffDuty />} />
+                <Route path="tasks" element={<StaffTasks />} />
+                <Route path="tasks/:id" element={<StaffTaskDetail />} />
               </Route>
 
               <Route path="/dashboard" element={<P><Dashboard /></P>} />
@@ -134,6 +149,7 @@ function App() {
 
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
+          </StaffAuthProvider>
           </CustomerAuthProvider>
         </AuthProvider>
       </BrowserRouter>

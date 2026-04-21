@@ -1,0 +1,36 @@
+{
+  "summary": "End-to-end testing of Staff Mobile App (/staff-app) — OTP login + device binding, token isolation, duty lifecycle, tasks, QR collect, complete, end-duty. 24/24 backend tests PASSED. Frontend mobile (420x820) login → duty dashboard → tasks → task detail flow verified with 0 console errors and correct localStorage token isolation (rescigo_staff_token + rescigo_staff_device).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/staff-app (duty dashboard)", "issues": ["Sonner 'Signed in' success toast briefly renders behind the top staff header bar after login — cosmetic overlap, toast is still readable and auto-dismisses"]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_staff_app.py",
+    "/app/test_reports/pytest/pytest_staff_app.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "staff_app_routes.collect_bag: CO2 recompute runs a second qr_bags update_one after the main write — could be merged into a single $set to save a round-trip, but correctness is fine.",
+    "staff_app_routes.my_tasks: N+1 — per-task customer lookup + per-task qr_bags count (O(n) queries per list call). Acceptable at today's scale but could be aggregated via $lookup if a staff ever has many tasks.",
+    "core.get_current_staff: does not verify tenant_id from payload matches staff.tenant_id. Not exploitable in single-tenant deploys but tightens multi-tenant guarantees.",
+    "staff_app_routes.collect_bag: the 'QR assigned to different customer' guard allows collecting an unassigned QR (customer_id=None) on any task — by design (on-the-fly bag issue), but worth documenting."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_staff_app.py (new)"
+  ],
+  "success_rate": {"backend": "100% (24/24)", "frontend": "100% (login, duty, tasks, task detail, token isolation)"},
+  "test_credentials": "Admin admin@rescigo.health / Admin@123 · Staff phones 9000000001 Arun, 9000000002 Meera, 9000000004 Priya (reset to active/no-device at test start)",
+  "seed_data_creation": "Test generated 1 QR bag (RSG-<batch>-000006), assigned to first approved customer, and inserted one same-day task directly into Mongo for Arun (sequence 99, status pending). QR then collected (2.5kg) and task completed via staff endpoints. Arun's duty cycle start→end was also exercised. Re-running the suite will create another QR+task but skip cleanup (test data is prefixed with generated UUIDs; not destructive).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Running the backend test suite fully consumes Arun Kumar's daily duty cycle (start → collect → end) and completes the seeded task. If the same day is retested, the UI will show 'Duty ended · Well done!' rather than the 'Start your day' hero; to re-see the green 'Let's roll.' state, either (a) use a fresh staff phone (Meera 9000000002 or Priya 9000000004 after admin-clearing their device_id via PUT /api/staff/{id}) or (b) delete today's attendance row from Mongo. Token isolation was confirmed — staff JWT (type=staff) 401s on /api/staff and admin JWT 401s on /api/staff-app/me. Device binding works end-to-end: first device binds, second device 403s, admin PUT without device_id clears it, new device can re-bind.",
+  "playwright_screenshots": [".screenshots/staff_duty.png", ".screenshots/staff_tasks.png", ".screenshots/staff_task_detail.png"],
+  "rca of the issue": "No bugs found; feature is production-ready."
+}

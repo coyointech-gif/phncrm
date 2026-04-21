@@ -81,6 +81,40 @@ def create_customer_token(customer_id: str, phone: str, tenant_id: str) -> str:
     return jwt.encode(payload, _secret(), algorithm=JWT_ALGORITHM)
 
 
+STAFF_TOKEN_DAYS = 30
+
+
+def create_staff_token(staff_id: str, phone: str, tenant_id: str, device_id: str = "") -> str:
+    payload = {
+        "sub": staff_id,
+        "phone": phone,
+        "tenant_id": tenant_id,
+        "device_id": device_id,
+        "type": "staff",
+        "exp": datetime.now(timezone.utc) + timedelta(days=STAFF_TOKEN_DAYS),
+    }
+    return jwt.encode(payload, _secret(), algorithm=JWT_ALGORITHM)
+
+
+async def get_current_staff(request: Request) -> dict:
+    auth_header = request.headers.get("Authorization", "")
+    token = auth_header[7:] if auth_header.startswith("Bearer ") else None
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = decode_token(token)
+        if payload.get("type") != "staff":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        staff = await db.field_staff.find_one({"id": payload["sub"]}, {"_id": 0})
+        if not staff:
+            raise HTTPException(status_code=401, detail="Staff not found")
+        return staff
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
 async def get_current_customer(request: Request) -> dict:
     auth_header = request.headers.get("Authorization", "")
     token = auth_header[7:] if auth_header.startswith("Bearer ") else None
