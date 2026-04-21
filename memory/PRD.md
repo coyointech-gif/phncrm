@@ -1,83 +1,54 @@
-# Rescigo Health — Admin Panel + Customer Mobile App (Multi-tenant SaaS)
+# Rescigo Health — Admin + Customer + Staff Mobile (Multi-tenant SaaS)
 
-## Stack (adapted for Emergent)
+## Stack
 - Backend: FastAPI + MongoDB + reportlab + qrcode
 - Frontend: React 19 + React Router v7 + Tailwind + shadcn/ui + Leaflet + Phosphor + Recharts
-- Auth: JWT (Bearer), bcrypt, X-Forwarded-For-aware brute-force (admin); separate phone+OTP + customer JWT for /me
+- Auth: JWT (Bearer) + bcrypt for admin; phone+OTP (type=customer) for `/me`; phone+OTP+device-binding (type=staff) for `/staff-app`
 
 ## Implemented
 
-### Iter 1 — Foundation
-- Auth + RBAC + audit + brute-force
-- Module 1: Master Control · Module 2: Pricing Engine · Module 3: Customer Mgmt
-- Public OTP self-registration · Dashboard + charts
+### Iter 1 — Foundation · Auth + RBAC + Modules 1-3 · 36/36 + 7/7
+### Iter 2 — Modules 5-10 Ops & Field Ops · 41/41 + 6/6
+### Iter 3 — Modules 11-12 Fraud + Finance · 29/29 + 5/5
+### Iter 4 — Modules 4/13/14/15/16 CRM, Analytics, Certs, Settings, Franchise · 43/43 + full frontend
+### Iter 5 — Customer Mobile App `/me` · 23/23 + full mobile flow
+### Iter 6 (2026-04-21) — Field Staff Mobile App `/staff-app`
+- **Phone+OTP login** with device-binding (first login binds, subsequent different device → 403)
+- **Duty lifecycle**: start-duty (attendance + staff.status=on_duty + initial GPS ping) → periodic ping (60s) → end-duty (aggregate bags/kg + notes + staff.status=active)
+- **Task flow**: list today's tasks grouped (In progress / Pending / Done) with customer snapshot · detail with tel: link + Google Maps directions · Start → Scan/Add bag (manual entry flag + fraud alert) → Complete/Miss
+- **QR collect**: writes qr_bags.status=collected, collected_by, collected_weight_kg, task_id; auto-computes co2_kg from waste_type_id; auto-starts pending task on first collect; rejects cross-customer QR
+- Separate `StaffAuthProvider` (coexists with admin/customer tokens); localStorage keys `rescigo_staff_token`, `rescigo_staff_device`
+- **24/24 backend pytest + full frontend mobile flow verified (100%)**
 
-### Iter 2 — Operations & Field Ops
-- Modules 5-10 (Ops Engine, Live Dashboard, Staff, Fleet, QR & Inventory, Disposal)
+## Core Rules Enforced
+- Staff device binding is sticky; admin PUT /api/staff/{id} without device_id resets it
+- Cannot start duty twice the same day; cannot end-duty without start; cannot collect on completed task
+- QR status can only move forward on LIFECYCLE ordering; manual flag → alert row
+- Staff token cannot access admin or customer APIs (verified)
 
-### Iter 3 (2026-04-21) — Risk & Finance
-- Module 11 Fraud (60s background loop, 4 rules, 1h dedup)
-- Module 12 Finance (manual invoices, provider abstraction, PDF + QR verify, revenue dashboard)
-
-### Iter 4 (2026-04-21) — CRM + Insights + Admin
-- Module 4 CRM (Leads kanban, Tickets)
-- Module 13 Analytics (6 dashboards + CSV export, manager+ only)
-- Module 14 Certificates (CO₂ PDFs + public verify)
-- Module 15 System Settings (6 tabs: tenant/features/security/api-keys/roles/backup)
-- Module 16 Franchise (onboarding, territory, revenue-share payouts)
-
-### Iter 5 (2026-04-21) — Customer Mobile App Dashboard `/me`
-- **Phone + OTP login** (re-uses OTP infra, separate customer JWT with `type=customer`, 30-day TTL). Endpoints: `/api/public/customer/login/otp` + `/login/verify`
-- **Public catalog** `/api/public/catalog` (waste types for pickup form, no auth)
-- **Dashboard hero** — CO₂ impact, dues alert, next pickup card, stats grid, quick actions
-- **Bookings** — upcoming scheduled (14-day projection from collection_schedules) + on-demand pickup requests with slot chips, waste-type pills, notes; cancel pending requests
-- **Tracking** — task list + detail with 3-step progress, assigned staff card with tel: link, haversine distance + ETA computed from staff_tracking pings, 20-second auto-refresh
-- **Dues** — own invoices with red/green total-due banner, per-invoice PDF download
-- **Certificates** — own certs with CO₂ hero, kg/CO₂/bags stats, PDF download + native/clipboard share
-- **Tickets (customer-side)** — POST /api/me/tickets creates with `TKT-YYYY-NNNNNN` and source=customer_app
-- Mobile-first shell with 5-tab bottom nav, separate CustomerAuthProvider (coexists with admin session), token key `rescigo_cust_token`
-
-## Core Rules Enforced (iter-5 additions)
-- Customer token (type=customer) rejected on admin endpoints; admin token (type=access) rejected on /api/me
-- Login OTP only for customers with `status=approved`
-- `/api/me/*` endpoints enforce `customer_id = cust.id AND tenant_id = cust.tenant_id` on every query
-- Pickup requests cancel only allowed on `pending`/`accepted`
-- Cross-customer invoice/certificate PDF access returns 404 (verified)
-
-## Test Coverage
-- Iter 1: 36/36 backend + 7/7 frontend
-- Iter 2: 41/41 + 6/6
-- Iter 3: 29/29 + 5/5
-- Iter 4: 43/43 + full frontend + RBAC
-- Iter 5: 23/23 backend (100%) + full mobile flow + cross-customer isolation
-
-## Backlog (Prioritized)
+## Backlog
 
 ### P0 — Next
-- **Collection Staff Mobile App**: responsive/PWA for start-duty → QR collect → end-duty flows
-- **Government Official Dashboard**: read-only compliance map + public cert verify portal
+- **Government Official public dashboard** (compliance map + public cert verify portal)
 
 ### P1
-- Wire real Razorpay/PhonePe/Zoho SDK calls (stubs in payment_providers.py)
-- Twilio SMS for OTP (currently dev-only — OTP returned in API response)
-- WebSocket live GPS ping (replace 20s polling)
-- Online payment from customer app (`/me/dues`)
+- Replace 60s polling with WebSocket live ping
+- Real Razorpay/PhonePe/Zoho SDK calls (stubs in payment_providers.py, **MOCKED**)
+- Twilio SMS for all OTP flows (currently dev-only — `dev_otp` returned in API response)
+- Native QR camera scan (currently text entry; on mobile, user scans via OS and pastes)
+- Online payment from `/me/dues` once gateway is live
+- Reconcile end-duty bags against disposal center received-weight (flag mismatch)
 
-### P2 — Code-review follow-ups
+### P2
 - Gate `dev_otp` field behind `ENV != production`
-- Add pagination to CRM list endpoints
-- Encrypt `api_keys.value` at rest (Fernet)
-- Cache analytics aggregations (30-60s TTL)
-- Replace Helvetica with DejaVuSans in PDFs (CO₂ subscript)
+- Add pagination to CRM list endpoints · encrypt api_keys at rest · cache analytics · PDF Unicode font
 
 ## Test Credentials
 See `/app/memory/test_credentials.md`
 
-## Key Endpoints (iter-5 delta)
-- `POST /api/public/customer/login/otp` · `POST /api/public/customer/login/verify` · `GET /api/public/catalog`
-- `GET /api/me` · `GET /api/me/summary` · `GET /api/me/schedule`
-- `POST/GET/DELETE /api/me/pickup-requests[/{id}]`
-- `GET /api/me/tasks` · `GET /api/me/tasks/{id}/tracking`
-- `GET /api/me/invoices` · `GET /api/me/invoices/{id}/pdf`
-- `GET /api/me/certificates` · `GET /api/me/certificates/{id}/pdf`
-- `POST/GET /api/me/tickets`
+## Key Endpoints (iter-6 delta)
+- `POST /api/public/staff/login/otp` · `/login/verify`
+- `GET /api/staff-app/me` · `GET /api/staff-app/summary`
+- `POST /api/staff-app/start-duty` · `POST /api/staff-app/ping` · `POST /api/staff-app/end-duty`
+- `GET /api/staff-app/tasks[/{id}]`
+- `POST /api/staff-app/tasks/{id}/{start|collect|complete|miss}`
