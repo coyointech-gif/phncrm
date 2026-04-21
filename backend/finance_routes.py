@@ -284,7 +284,7 @@ async def create_order(body: CreateOrderIn,
     if not provider:
         raise HTTPException(400, "Unknown provider")
     order = await provider.create_order(
-        amount=int(inv["total"] * 100), currency="INR",
+        amount=round(inv["total"] * 100), currency="INR",
         meta={"invoice_id": inv["id"], "invoice_no": inv["invoice_no"]},
     )
     txn = {

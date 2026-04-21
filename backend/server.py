@@ -74,7 +74,8 @@ async def startup_event():
     logger.info("Creating indexes & seeding data...")
     await create_indexes()
     await seed()
-    logger.info("Startup complete.")
+    fraud_start()
+    logger.info("Startup complete. Fraud detection loop running.")
 
 
 @app.on_event("shutdown")

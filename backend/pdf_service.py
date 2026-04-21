@@ -1,6 +1,6 @@
 """PDF invoice generation — Rescigo green-branded template with GST and QR."""
 import io
-from datetime import datetime
+from datetime import datetime, timezone
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.colors import HexColor, black, white
 from reportlab.lib.units import cm
@@ -54,14 +54,13 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
     c.drawRightString(W - 2 * cm, y, "INVOICE DATE")
     c.setFillColor(black)
     c.setFont("Helvetica-Bold", 11)
-    c.drawString(2 * cm, y - 0.5 * cm, customer.get("name", "Walk-in customer"))
+    c.drawString(2 * cm, y - 0.5 * cm, invoice.get("customer", {}).get("name", "") or "")
+    c.drawRightString(W - 2 * cm, y - 0.5 * cm, invoice.get("date", datetime.now(timezone.utc).strftime("%Y-%m-%d")))
     c.setFont("Helvetica", 9)
     if customer.get("phone"):
         c.drawString(2 * cm, y - 0.95 * cm, customer["phone"])
     if customer.get("address"):
         c.drawString(2 * cm, y - 1.35 * cm, customer["address"][:60])
-    c.setFont("Helvetica-Bold", 11)
-    c.drawRightString(W - 2 * cm, y - 0.5 * cm, invoice.get("date", datetime.utcnow().strftime("%Y-%m-%d")))
 
     # Items header
     y = H - 7.5 * cm
@@ -130,7 +129,7 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
     c.setFillColor(white)
     c.setFont("Helvetica", 7)
     c.drawString(2 * cm, 0.2 * cm,
-                 f"{tenant.get('name', 'Rescigo Health')}  ·  Generated {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}")
+                 f"{tenant.get('name', 'Rescigo Health')}  ·  Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
 
     c.showPage()
     c.save()
