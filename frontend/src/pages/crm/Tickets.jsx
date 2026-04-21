@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import { toast } from "sonner";
 import { Plus, X, Ticket, CheckCircle } from "@phosphor-icons/react";
 
@@ -9,6 +10,8 @@ const PRI_COLOR = { low: "bg-[#E5E2D9] text-[#5C5A55]", medium: "bg-[#F9E4B7] te
 const ST_COLOR = { open: "bg-[#F4C7B9] text-[#7A2E18]", in_progress: "bg-[#F9E4B7] text-[#7A5A11]", resolved: "bg-[#D4E0D1] text-[#1A3317]", closed: "bg-[#E5E2D9] text-[#5C5A55]" };
 
 export default function Tickets() {
+  const { can } = useAuth();
+  const canEdit = can(["superadmin", "admin", "manager"]);
   const [items, setItems] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [open, setOpen] = useState(false);
@@ -38,7 +41,7 @@ export default function Tickets() {
 
   return (
     <AppShell title="Complaint Tickets" subtitle="Module 4 · CRM"
-      actions={
+      actions={canEdit &&
         <button data-testid="btn-new-ticket" onClick={() => setOpen(true)}
                 className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
           <Plus size={14} weight="bold"/>New ticket
@@ -67,7 +70,7 @@ export default function Tickets() {
                 <td className="px-6 py-3"><span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${PRI_COLOR[t.priority]}`}>{t.priority}</span></td>
                 <td className="px-6 py-3"><span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${ST_COLOR[t.status]}`}>{t.status}</span></td>
                 <td className="px-6 py-3 text-right text-xs">
-                  {STATUS.filter(s => s !== t.status).map(s => (
+                  {canEdit && STATUS.filter(s => s !== t.status).map(s => (
                     <button key={s} onClick={() => updateStatus(t.id, s)} data-testid={`tkt-${s}-${t.id}`}
                             className="text-[#2D5A27] mr-3">→ {s}</button>
                   ))}

@@ -16,47 +16,54 @@
 - Modules 5 (Ops Engine), 6 (Live Dashboard), 7 (Staff), 8 (Fleet), 9 (QR & Inventory), 10 (Disposal Center)
 
 ### Iter 3 (2026-04-21) — Risk & Finance
-- **Module 11 Fraud & Control**: background detection loop (60s) + on-demand `/fraud/run`; 4 rules (GPS deviation, idle, missed-task, manual-entry-ratio); configurable thresholds; 1-hour alert de-duplication
-- **Module 12 Finance & Payments**:
-  - Manual invoice builder with server-side pricing (no manual override), live GST preview
-  - Per-tenant settings: GST %, invoice prefix, providers enabled/default
-  - **Payment provider abstraction** for Razorpay + PhonePe + Zoho Payments (currently DEMO mode — stubs return `/pay/demo` URLs; swap stubs for SDK calls to go live)
-  - Admin can toggle providers on/off + set default per tenant
-  - Server-side PDF generation (reportlab) with Rescigo-branded template + GST breakdown + QR code for verification
-  - Public invoice verification endpoint (`/api/finance/verify/{invoice_no}`, no auth)
-  - Transactions, refunds, customer dues, revenue dashboard (daily + by-provider split)
+- Module 11 Fraud & Control: background 60s loop, 4 rules, 1h alert dedup
+- Module 12 Finance: manual invoices, payment provider abstraction (Razorpay/PhonePe/Zoho DEMO), PDF + QR verify, revenue dashboard
 
-## Core Rules Enforced (iter-3 additions)
-- Finance: no manual price editing in invoices (rates from pricing DB); invoice numbers monotonic per tenant (`RSG-INV-YYYY-NNNNNN`); refund rejects non-paid or over-amount; provider must be enabled before use; `default_provider` must be in `providers_enabled`
-- Fraud: alerts dedup in 1-hour window; background loop auto-runs every 60s; RBAC: office_staff cannot change rules
-- PDF: includes `MANUAL INVOICE` stamp for manual_flag=true; QR code links to public verify URL
+### Iter 4 (2026-04-21) — CRM + Insights + Admin
+- **Module 4 CRM & Leads**: 5-stage kanban (new→contacted→interested→converted→lost), lead CRUD, follow-ups, complaint tickets with priority + status transitions, role-gated action buttons for office_staff
+- **Module 13 Analytics**: 6 dashboards (overview, ops trend 30d, staff performance, customer breakdown, waste/CO₂, compliance) + CSV export for customers/invoices/tasks (manager+ only)
+- **Module 14 Certificates**: server-side CO₂-saved certificates from QR bag data, reportlab PDF with Rescigo branding + QR verify link, public verification endpoint `/api/certificates/verify/{cert_no}`
+- **Module 15 System Settings**: 6 tabs (tenant, features, security, api-keys vault with masking, roles matrix, backup snapshots). Feature flags whitelist-validated against DEFAULT_FEATURES
+- **Module 16 Franchise**: onboarding with ward territory multi-select (no overlap), activate/suspend, revenue-share payout compute from invoices per period, training records
+
+## Core Rules Enforced (iter-4 additions)
+- CRM: Lead status must be one of the 5 defined; tickets require issue description; UI hides create/edit buttons for office_staff
+- Analytics: CSV export restricted to manager+; all aggregations tenant-scoped
+- Certificates: idempotent per (customer_id, period_start, period_end); computed from QR bags only (no manual override); PDF + QR for public verify
+- Settings: feature flag writes reject unknown keys; API keys masked in list responses; only admin/superadmin can edit settings
+- Franchise: territory wards validated as unique across active franchises; payout = gross × revenue_share_pct; dates filter invoices by YYYY-MM-DD
 
 ## Test Coverage
 - Iter 1: 36/36 backend + 7/7 frontend
 - Iter 2: 41/41 + 6/6
-- Iter 3: 29/29 + 5/5 (all 100%)
+- Iter 3: 29/29 + 5/5
+- Iter 4: 43/43 backend + full frontend route + RBAC (100%)
 
 ## Backlog (Prioritized)
 
-### P1 — Next
-- **Wire real payment gateways**: replace stubs in `payment_providers.py` with Razorpay/PhonePe/Zoho SDK calls; add webhook signature verification; user will provide keys
-- **Module 14 Certificates**: reuse PDF + QR stack for CO₂-saved customer certificates
-- **Module 4 CRM & Leads**: lead pipeline, follow-ups, complaint tickets
+### P0 — Next
+- **Collection Staff Mobile App**: responsive/PWA views for start-duty → collect (QR scan) → end-duty flows (backend endpoints already live)
+- **Customer Mobile App Dashboard**: bookings, live tracking, dues, download own certificate
+- **Government Official Dashboard**: read-only compliance map + public certificate verify portal
 
-### P2
-- Module 13 Analytics dashboards with export
-- Module 15 System Settings (feature toggles, API keys vault, backup)
-- Module 16 Franchise (territory + revenue share)
-- Twilio SMS for OTP · WebSocket live ping · Government jurisdictional dashboard
-- Mobile-responsive staff/customer views
+### P1
+- **Wire real payment gateways**: replace stubs in `payment_providers.py` with Razorpay/PhonePe/Zoho SDK calls + webhook signature verification (awaiting user keys)
+- Twilio SMS for OTP · WebSocket live GPS ping
+
+### P2 — Code-review follow-ups from iter-4
+- Add pagination to CRM list endpoints (currently capped 500–2000)
+- Encrypt `api_keys.value` at rest (Fernet)
+- Cache analytics aggregations (30-60s TTL)
+- Replace Helvetica with DejaVuSans in PDFs for guaranteed Unicode (CO₂ subscript)
+- Add $lookup for franchise customer_count (avoid N+1)
 
 ## Test Credentials
 `/app/memory/test_credentials.md`
 
-## Key Endpoints (iter-3 delta)
-- `GET/PUT /api/fraud/rules` · `POST /api/fraud/run` · `GET /api/fraud/audit`
-- `GET/PUT /api/finance/settings` · `GET /api/finance/providers`
-- `POST/GET /api/finance/invoices` · `GET /api/finance/invoices/{id}/pdf` · `GET /api/finance/verify/{no}` *(public)*
-- `POST /api/finance/orders` · `POST /api/finance/orders/{id}/confirm-demo`
-- `GET /api/finance/transactions` · `POST /api/finance/transactions/{id}/refund`
-- `GET /api/finance/dues` · `GET /api/finance/revenue`
+## Key Endpoints (iter-4 delta)
+- `POST/GET/PUT/DELETE /api/leads` · `/api/leads/pipeline` · `/api/leads/{id}/status`
+- `POST/GET/PUT /api/tickets` · `POST/GET/POST-done /api/followups`
+- `GET /api/analytics/{overview,operations,staff,customer,waste,compliance}` · `GET /api/analytics/export?report=` (manager+)
+- `POST /api/certificates/generate` · `GET /api/certificates` · `GET /api/certificates/{id}/pdf` · `GET /api/certificates/verify/{cert_no}` *(public)*
+- `GET/PUT /api/settings/{tenant,features,security}` · `POST/GET/DELETE /api/settings/api-keys` · `POST/GET /api/settings/backup/snapshot[s]` · `GET /api/settings/roles`
+- `POST/GET/PUT /api/franchise` · `POST /api/franchise/{id}/status` · `POST /api/franchise/{id}/payout/compute` · `GET /api/franchise/{id}/payouts`

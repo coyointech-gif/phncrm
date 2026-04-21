@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import { toast } from "sonner";
 import { Plus, X, Phone, Envelope, PencilSimple, Trash } from "@phosphor-icons/react";
 
@@ -11,6 +12,8 @@ const STATUS_COLOR = {
 };
 
 export default function Leads() {
+  const { can } = useAuth();
+  const canEdit = can(["superadmin", "admin", "manager"]);
   const [leads, setLeads] = useState([]);
   const [pipeline, setPipeline] = useState([]);
   const [open, setOpen] = useState(false);
@@ -47,7 +50,7 @@ export default function Leads() {
 
   return (
     <AppShell title="Leads Pipeline" subtitle="Module 4 · CRM"
-      actions={
+      actions={canEdit &&
         <button data-testid="btn-new-lead" onClick={() => setOpen(true)}
                 className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
           <Plus size={14} weight="bold"/>New lead
@@ -72,13 +75,13 @@ export default function Leads() {
                     <div className="font-medium text-sm">{l.name}</div>
                     <div className="text-xs text-[#5C5A55] flex items-center gap-1 mt-0.5"><Phone size={10}/>{l.phone}</div>
                     <div className="flex gap-2 mt-2 flex-wrap">
-                      {STATUSES.filter(x => x !== s).map(nx => (
+                      {canEdit && STATUSES.filter(x => x !== s).map(nx => (
                         <button key={nx} onClick={() => move(l.id, nx)}
                                 className="text-[10px] px-2 py-0.5 border border-[#E5E2D9] rounded hover:bg-[#2D5A27] hover:text-white hover:border-[#2D5A27]">
                           → {nx}
                         </button>
                       ))}
-                      <button onClick={() => del(l.id)} className="text-[10px] px-2 py-0.5 text-[#C25D38]"><Trash size={10}/></button>
+                      {canEdit && <button onClick={() => del(l.id)} className="text-[10px] px-2 py-0.5 text-[#C25D38]"><Trash size={10}/></button>}
                     </div>
                   </div>
                 ))}

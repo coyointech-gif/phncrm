@@ -4,7 +4,7 @@ import io
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone, timedelta
-from core import db, get_current_user
+from core import db, get_current_user, require_roles
 
 router = APIRouter(tags=["analytics"])
 
@@ -193,7 +193,7 @@ def _csv_response(rows, fieldnames, filename):
 
 @router.get("/analytics/export")
 async def export(report: str = Query("customers"),
-                 user: dict = Depends(get_current_user)):
+                 user: dict = Depends(require_roles("superadmin", "admin", "manager"))):
     tid = user["tenant_id"]
     if report == "customers":
         rows = await db.customers.find({"tenant_id": tid}, {"_id": 0}).to_list(10000)

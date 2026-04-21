@@ -89,7 +89,9 @@ async def get_features(user: dict = Depends(get_current_user)):
 async def update_features(body: FeaturesIn,
                            user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
     current = await _get_features(user["tenant_id"])
-    current.update(body.features)
+    # only allow toggling known flags; ignore unknown keys
+    filtered = {k: bool(v) for k, v in body.features.items() if k in DEFAULT_FEATURES}
+    current.update(filtered)
     await db.feature_flags.update_one(
         {"tenant_id": user["tenant_id"]},
         {"$set": {"tenant_id": user["tenant_id"], "features": current,
