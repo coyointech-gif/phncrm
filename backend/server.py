@@ -22,6 +22,11 @@ from disposal_routes import router as disposal_router  # noqa: E402
 from live_routes import router as live_router  # noqa: E402
 from fraud_routes import router as fraud_router, start_background as fraud_start  # noqa: E402
 from finance_routes import router as finance_router  # noqa: E402
+from crm_routes import router as crm_router  # noqa: E402
+from analytics_routes import router as analytics_router  # noqa: E402
+from certificates_routes import router as cert_router  # noqa: E402
+from settings_routes import router as settings_router  # noqa: E402
+from franchise_routes import router as franchise_router  # noqa: E402
 from seed import seed, create_indexes  # noqa: E402
 
 app = FastAPI(title="Rescigo Health Admin API", version="1.0.0")
@@ -53,6 +58,11 @@ api_router.include_router(disposal_router)
 api_router.include_router(live_router)
 api_router.include_router(fraud_router)
 api_router.include_router(finance_router)
+api_router.include_router(crm_router)
+api_router.include_router(analytics_router)
+api_router.include_router(cert_router)
+api_router.include_router(settings_router)
+api_router.include_router(franchise_router)
 
 app.include_router(api_router)
 
