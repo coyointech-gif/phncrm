@@ -1,0 +1,404 @@
+"""Customer-side Mobile Dashboard APIs: OTP login, profile, bookings, tracking, dues, certificates."""
+import io
+import os
+import random
+from datetime import datetime, timezone
+from math import atan2, cos, radians, sin, sqrt
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from core import (
+    db, audit, new_id, now_iso, create_customer_token, get_current_customer,
+)
+from pdf_service import generate_invoice_pdf
+from certificates_routes import _render_cert_pdf
+
+router = APIRouter(tags=["customer-app"])
+
+WEEKDAY_NAMES = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def _default_tenant(request: Request) -> str:
+    return request.headers.get("X-Tenant-Id") or os.environ.get(
+        "DEFAULT_TENANT_ID", "tenant_rescigo_default"
+    )
+
+
+# ---------------- Models ----------------
+class OTPRequestIn(BaseModel):
+    phone: str = Field(min_length=6, max_length=20)
+
+
+class OTPVerifyIn(BaseModel):
+    phone: str
+    otp: str
+
+
+class PickupRequestIn(BaseModel):
+    waste_type_ids: list[str] = []
+    preferred_date: Optional[str] = None  # YYYY-MM-DD
+    preferred_slot: Optional[str] = "anytime"  # morning, afternoon, evening, anytime
+    notes: str = ""
+
+
+# ---------------- Auth: Login OTP for existing customer ----------------
+@router.get("/public/catalog")
+async def public_catalog(request: Request):
+    """Public lightweight catalog for customer app (waste types for pickup form)."""
+    tid = _default_tenant(request)
+    waste_types = await db.waste_types.find(
+        {"tenant_id": tid}, {"_id": 0, "id": 1, "name": 1, "co2_factor": 1}
+    ).to_list(100)
+    return {"waste_types": waste_types}
+
+
+@router.post("/public/customer/login/otp")
+async def login_otp(body: OTPRequestIn, request: Request):
+    tenant_id = _default_tenant(request)
+    customer = await db.customers.find_one(
+        {"tenant_id": tenant_id, "phone": body.phone}, {"_id": 0}
+    )
+    if not customer:
+        raise HTTPException(404, "No account found for this phone")
+    if customer.get("status") != "approved":
+        raise HTTPException(403, f"Account is {customer.get('status', 'pending')} — please contact support")
+    otp = "".join(str(random.randint(0, 9)) for _ in range(6))
+    await db.otps.update_one(
+        {"tenant_id": tenant_id, "phone": body.phone},
+        {"$set": {"tenant_id": tenant_id, "phone": body.phone, "otp": otp,
+                  "purpose": "login", "created_at": now_iso()}},
+        upsert=True,
+    )
+    return {"sent": True, "dev_otp": otp}
+
+
+@router.post("/public/customer/login/verify")
+async def login_verify(body: OTPVerifyIn, request: Request):
+    tenant_id = _default_tenant(request)
+    doc = await db.otps.find_one({"tenant_id": tenant_id, "phone": body.phone}, {"_id": 0})
+    if not doc or doc.get("otp") != body.otp:
+        raise HTTPException(400, "Invalid OTP")
+    customer = await db.customers.find_one(
+        {"tenant_id": tenant_id, "phone": body.phone}, {"_id": 0}
+    )
+    if not customer:
+        raise HTTPException(404, "Customer not found")
+    if customer.get("status") != "approved":
+        raise HTTPException(403, "Account not approved")
+    await db.otps.delete_one({"tenant_id": tenant_id, "phone": body.phone})
+    token = create_customer_token(customer["id"], customer["phone"], tenant_id)
+    await audit(tenant_id, customer["id"], "customer.login", meta={"phone": body.phone})
+    return {
+        "token": token,
+        "customer": {
+            "id": customer["id"], "name": customer["name"], "phone": customer["phone"],
+            "email": customer.get("email"), "address": customer.get("address", ""),
+            "zone_id": customer.get("zone_id"), "ward_id": customer.get("ward_id"),
+            "latitude": customer.get("latitude"), "longitude": customer.get("longitude"),
+            "customer_type": customer.get("customer_type", "residential"),
+            "service_frequency": customer.get("service_frequency", "weekly"),
+        },
+    }
+
+
+# ---------------- Profile ----------------
+@router.get("/me")
+async def me(cust: dict = Depends(get_current_customer)):
+    return {
+        "id": cust["id"], "name": cust["name"], "phone": cust["phone"],
+        "email": cust.get("email"), "address": cust.get("address", ""),
+        "landmark": cust.get("landmark", ""), "house_no": cust.get("house_no", ""),
+        "zone_id": cust.get("zone_id"), "ward_id": cust.get("ward_id"),
+        "latitude": cust.get("latitude"), "longitude": cust.get("longitude"),
+        "customer_type": cust.get("customer_type"),
+        "service_frequency": cust.get("service_frequency"),
+        "waste_types": cust.get("waste_types", []),
+        "created_at": cust.get("created_at"),
+    }
+
+
+# ---------------- Dashboard summary ----------------
+@router.get("/me/summary")
+async def summary(cust: dict = Depends(get_current_customer)):
+    tid = cust["tenant_id"]
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    dues = await db.invoices.aggregate([
+        {"$match": {"tenant_id": tid, "customer_id": cust["id"], "payment_status": "unpaid"}},
+        {"$group": {"_id": None, "amount": {"$sum": "$total"}, "count": {"$sum": 1}}},
+    ]).to_list(1)
+    dues_amount = dues[0]["amount"] if dues else 0
+    dues_count = dues[0]["count"] if dues else 0
+
+    co2_pipeline = [
+        {"$match": {"tenant_id": tid, "customer_id": cust["id"]}},
+        {"$group": {"_id": None, "kg": {"$sum": "$weight_kg"},
+                    "co2": {"$sum": "$co2_kg"}, "bags": {"$sum": 1}}},
+    ]
+    co2_rows = await db.qr_bags.aggregate(co2_pipeline).to_list(1)
+    total_kg = co2_rows[0]["kg"] if co2_rows else 0
+    total_co2 = co2_rows[0]["co2"] if co2_rows else 0
+    total_bags = co2_rows[0]["bags"] if co2_rows else 0
+
+    next_task = await db.tasks.find_one(
+        {"tenant_id": tid, "customer_id": cust["id"],
+         "status": {"$in": ["pending", "in_progress"]},
+         "date": {"$gte": today}},
+        {"_id": 0}, sort=[("date", 1)],
+    )
+    completed_tasks = await db.tasks.count_documents(
+        {"tenant_id": tid, "customer_id": cust["id"], "status": "completed"}
+    )
+    open_tickets = await db.tickets.count_documents(
+        {"tenant_id": tid, "customer_id": cust["id"],
+         "status": {"$in": ["open", "in_progress"]}}
+    )
+    certs = await db.certificates.count_documents(
+        {"tenant_id": tid, "customer_id": cust["id"]}
+    )
+
+    return {
+        "dues": {"amount": round(dues_amount, 2), "count": dues_count},
+        "impact": {"kg": round(total_kg, 2), "co2_kg": round(total_co2, 2),
+                    "bags": total_bags},
+        "next_task": next_task,
+        "completed_tasks": completed_tasks,
+        "open_tickets": open_tickets,
+        "certificates": certs,
+    }
+
+
+# ---------------- Schedule ----------------
+@router.get("/me/schedule")
+async def my_schedule(cust: dict = Depends(get_current_customer)):
+    tid = cust["tenant_id"]
+    q: dict = {"tenant_id": tid}
+    ors = []
+    if cust.get("zone_id"):
+        ors.append({"zone_id": cust["zone_id"]})
+    if cust.get("ward_id"):
+        ors.append({"ward_id": cust["ward_id"]})
+    if ors:
+        q["$or"] = ors
+    schedules = await db.collection_schedules.find(q, {"_id": 0}).to_list(50)
+
+    # next 14-day projection
+    today = datetime.now(timezone.utc)
+    upcoming = []
+    for i in range(0, 14):
+        d = today.replace(hour=0, minute=0, second=0, microsecond=0)
+        d_date = d.fromordinal(today.toordinal() + i)
+        wd = WEEKDAY_NAMES[d_date.weekday()]
+        for s in schedules:
+            days = [x.lower() for x in s.get("days", [])]
+            if wd in days:
+                upcoming.append({
+                    "date": d_date.strftime("%Y-%m-%d"),
+                    "weekday": wd,
+                    "start_time": s.get("start_time"),
+                    "end_time": s.get("end_time"),
+                    "zone_id": s.get("zone_id"),
+                })
+                break  # first match per date
+    return {"schedules": schedules, "upcoming": upcoming}
+
+
+# ---------------- Pickup requests ----------------
+@router.post("/me/pickup-requests")
+async def create_pickup(body: PickupRequestIn, cust: dict = Depends(get_current_customer)):
+    doc = {
+        "id": new_id(),
+        "tenant_id": cust["tenant_id"],
+        "customer_id": cust["id"],
+        "customer_snapshot": {"name": cust["name"], "phone": cust["phone"],
+                              "address": cust.get("address", "")},
+        "zone_id": cust.get("zone_id"),
+        "ward_id": cust.get("ward_id"),
+        "latitude": cust.get("latitude"),
+        "longitude": cust.get("longitude"),
+        "waste_type_ids": body.waste_type_ids,
+        "preferred_date": body.preferred_date,
+        "preferred_slot": body.preferred_slot,
+        "notes": body.notes,
+        "status": "pending",  # pending, accepted, assigned, completed, cancelled
+        "created_at": now_iso(),
+    }
+    await db.pickup_requests.insert_one(doc)
+    await audit(cust["tenant_id"], cust["id"], "customer.pickup.request", doc["id"])
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/me/pickup-requests")
+async def list_pickups(cust: dict = Depends(get_current_customer)):
+    return await db.pickup_requests.find(
+        {"tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(100)
+
+
+@router.delete("/me/pickup-requests/{rid}")
+async def cancel_pickup(rid: str, cust: dict = Depends(get_current_customer)):
+    r = await db.pickup_requests.find_one(
+        {"id": rid, "tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
+        {"_id": 0},
+    )
+    if not r:
+        raise HTTPException(404, "Not found")
+    if r["status"] not in ("pending", "accepted"):
+        raise HTTPException(400, "Cannot cancel at current status")
+    await db.pickup_requests.update_one(
+        {"id": rid},
+        {"$set": {"status": "cancelled", "cancelled_at": now_iso()}},
+    )
+    return {"success": True}
+
+
+# ---------------- Tasks / Tracking ----------------
+@router.get("/me/tasks")
+async def my_tasks(limit: int = 30, cust: dict = Depends(get_current_customer)):
+    return await db.tasks.find(
+        {"tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
+        {"_id": 0},
+    ).sort("date", -1).to_list(limit)
+
+
+def _haversine_km(lat1, lon1, lat2, lon2):
+    r = 6371.0
+    dlat = radians(lat2 - lat1)
+    dlon = radians(lon2 - lon1)
+    a = sin(dlat/2)**2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon/2)**2
+    return 2 * r * atan2(sqrt(a), sqrt(1-a))
+
+
+@router.get("/me/tasks/{tid_}/tracking")
+async def track_task(tid_: str, cust: dict = Depends(get_current_customer)):
+    tid = cust["tenant_id"]
+    t = await db.tasks.find_one(
+        {"id": tid_, "tenant_id": tid, "customer_id": cust["id"]},
+        {"_id": 0},
+    )
+    if not t:
+        raise HTTPException(404, "Task not found")
+    tracking = {"task": t, "staff": None, "staff_location": None, "eta_minutes": None}
+    if t.get("assigned_staff_id"):
+        staff = await db.field_staff.find_one(
+            {"id": t["assigned_staff_id"], "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "role": 1},
+        )
+        tracking["staff"] = staff
+        loc = await db.staff_tracking.find_one(
+            {"staff_id": t["assigned_staff_id"], "tenant_id": tid}, {"_id": 0}
+        )
+        if loc:
+            tracking["staff_location"] = {
+                "latitude": loc.get("latitude"), "longitude": loc.get("longitude"),
+                "activity": loc.get("activity"), "updated_at": loc.get("updated_at"),
+            }
+            if cust.get("latitude") and cust.get("longitude") and \
+               loc.get("latitude") and loc.get("longitude"):
+                km = _haversine_km(cust["latitude"], cust["longitude"],
+                                   loc["latitude"], loc["longitude"])
+                # rough ETA at 20 km/h urban average
+                tracking["eta_minutes"] = round(km / 20 * 60)
+                tracking["distance_km"] = round(km, 2)
+    return tracking
+
+
+# ---------------- Invoices / Dues ----------------
+@router.get("/me/invoices")
+async def my_invoices(cust: dict = Depends(get_current_customer)):
+    return await db.invoices.find(
+        {"tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(200)
+
+
+@router.get("/me/invoices/{iid}/pdf")
+async def my_invoice_pdf(iid: str, cust: dict = Depends(get_current_customer)):
+    inv = await db.invoices.find_one(
+        {"id": iid, "tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
+        {"_id": 0},
+    )
+    if not inv:
+        raise HTTPException(404, "Not found")
+    tenant = await db.tenants.find_one({"id": cust["tenant_id"]}, {"_id": 0}) or {}
+    verify_url = f"/verify/invoice/{inv['invoice_no']}"
+    pdf = generate_invoice_pdf(inv, tenant, inv["customer"], verify_url)
+    return StreamingResponse(
+        io.BytesIO(pdf), media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{inv["invoice_no"]}.pdf"'},
+    )
+
+
+# ---------------- Certificates ----------------
+@router.get("/me/certificates")
+async def my_certs(cust: dict = Depends(get_current_customer)):
+    return await db.certificates.find(
+        {"tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
+        {"_id": 0},
+    ).sort("issued_at", -1).to_list(100)
+
+
+@router.get("/me/certificates/{cid}/pdf")
+async def my_cert_pdf(cid: str, cust: dict = Depends(get_current_customer)):
+    cert = await db.certificates.find_one(
+        {"id": cid, "tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
+        {"_id": 0},
+    )
+    if not cert:
+        raise HTTPException(404, "Not found")
+    tenant = await db.tenants.find_one({"id": cust["tenant_id"]}, {"_id": 0}) or {}
+    verify_url = f"/verify/cert/{cert['cert_no']}"
+    pdf = _render_cert_pdf(cert, cert["customer_snapshot"], tenant, verify_url)
+    return StreamingResponse(
+        io.BytesIO(pdf), media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{cert["cert_no"]}.pdf"'},
+    )
+
+
+# ---------------- Tickets (customer-side) ----------------
+class TicketIn(BaseModel):
+    issue: str = Field(min_length=3, max_length=1000)
+    priority: str = "medium"  # low, medium, high
+
+
+@router.post("/me/tickets")
+async def create_my_ticket(body: TicketIn, cust: dict = Depends(get_current_customer)):
+    if body.priority not in ("low", "medium", "high"):
+        raise HTTPException(400, "Invalid priority")
+    # generate ticket_no via sequence (same collection as crm)
+    seq_doc = await db.ticket_sequence.find_one_and_update(
+        {"tenant_id": cust["tenant_id"]},
+        {"$inc": {"seq": 1}},
+        upsert=True, return_document=True,
+    )
+    seq = seq_doc.get("seq", 1)
+    ticket_no = f"TKT-{datetime.now(timezone.utc).strftime('%Y')}-{seq:06d}"
+    doc = {
+        "id": new_id(),
+        "tenant_id": cust["tenant_id"],
+        "ticket_no": ticket_no,
+        "customer_id": cust["id"],
+        "customer_name": cust["name"],
+        "phone": cust["phone"],
+        "issue": body.issue,
+        "priority": body.priority,
+        "status": "open",
+        "source": "customer_app",
+        "created_at": now_iso(),
+    }
+    await db.tickets.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/me/tickets")
+async def list_my_tickets(cust: dict = Depends(get_current_customer)):
+    return await db.tickets.find(
+        {"tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(100)

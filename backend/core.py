@@ -67,6 +67,39 @@ def create_access_token(user_id: str, email: str, role: str, tenant_id: str) -> 
     return jwt.encode(payload, _secret(), algorithm=JWT_ALGORITHM)
 
 
+CUSTOMER_TOKEN_DAYS = 30
+
+
+def create_customer_token(customer_id: str, phone: str, tenant_id: str) -> str:
+    payload = {
+        "sub": customer_id,
+        "phone": phone,
+        "tenant_id": tenant_id,
+        "type": "customer",
+        "exp": datetime.now(timezone.utc) + timedelta(days=CUSTOMER_TOKEN_DAYS),
+    }
+    return jwt.encode(payload, _secret(), algorithm=JWT_ALGORITHM)
+
+
+async def get_current_customer(request: Request) -> dict:
+    auth_header = request.headers.get("Authorization", "")
+    token = auth_header[7:] if auth_header.startswith("Bearer ") else None
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = decode_token(token)
+        if payload.get("type") != "customer":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        cust = await db.customers.find_one({"id": payload["sub"]}, {"_id": 0})
+        if not cust:
+            raise HTTPException(status_code=401, detail="Customer not found")
+        return cust
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
 def create_refresh_token(user_id: str, tenant_id: str) -> str:
     payload = {
         "sub": user_id,

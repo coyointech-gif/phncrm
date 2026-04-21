@@ -147,6 +147,10 @@ export default function Login() {
               <Link to="/register" className="text-[#2D5A27] font-medium hover:underline" data-testid="link-register">
                 Register as a customer
               </Link>
+              <span className="mx-2 text-[#E5E2D9]">·</span>
+              <Link to="/me/login" className="text-[#2D5A27] font-medium hover:underline" data-testid="link-me-login">
+                Customer sign in
+              </Link>
             </div>
           </div>
         </div>

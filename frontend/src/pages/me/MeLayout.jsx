@@ -1,0 +1,70 @@
+import React from "react";
+import { NavLink, Outlet, Navigate, useNavigate } from "react-router-dom";
+import { House, Calendar, Truck, Receipt, Certificate, SignOut, Leaf } from "@phosphor-icons/react";
+import { useCustAuth } from "../../lib/customerAuth";
+
+const TABS = [
+  { to: "/me", label: "Home", icon: House, end: true },
+  { to: "/me/bookings", label: "Bookings", icon: Calendar },
+  { to: "/me/tracking", label: "Tracking", icon: Truck },
+  { to: "/me/dues", label: "Dues", icon: Receipt },
+  { to: "/me/certificates", label: "Certs", icon: Certificate },
+];
+
+export default function MeLayout() {
+  const { customer, logout, ready } = useCustAuth();
+  const nav = useNavigate();
+  if (!ready) return null;
+  if (!customer) return <Navigate to="/me/login" replace />;
+
+  return (
+    <div className="min-h-screen bg-[#F7F6F2]" data-testid="me-shell">
+      <header className="sticky top-0 z-20 bg-white border-b border-[#E5E2D9]">
+        <div className="max-w-lg mx-auto flex items-center gap-3 px-4 h-14">
+          <div className="w-8 h-8 rounded-md bg-[#2D5A27] flex items-center justify-center">
+            <Leaf size={16} color="#FFFFFF" weight="fill" />
+          </div>
+          <div className="flex-1">
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] leading-none">Welcome</div>
+            <div className="font-heading text-[15px] leading-tight truncate" data-testid="me-name">{customer.name}</div>
+          </div>
+          <button
+            data-testid="me-logout"
+            onClick={() => { logout(); nav("/me/login"); }}
+            className="p-2 rounded hover:bg-[#F7F6F2] text-[#5C5A55]"
+            title="Sign out"
+          ><SignOut size={18} /></button>
+        </div>
+      </header>
+
+      <main className="max-w-lg mx-auto px-4 py-5 pb-24">
+        <Outlet />
+      </main>
+
+      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#E5E2D9] z-20" data-testid="me-nav">
+        <div className="max-w-lg mx-auto grid grid-cols-5">
+          {TABS.map((t) => (
+            <NavLink
+              key={t.to}
+              to={t.to}
+              end={t.end}
+              data-testid={`me-tab-${t.label.toLowerCase()}`}
+              className={({ isActive }) =>
+                `flex flex-col items-center gap-0.5 py-2.5 text-[10px] uppercase tracking-[0.16em] ${
+                  isActive ? "text-[#2D5A27]" : "text-[#8A8780]"
+                }`
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <t.icon size={20} weight={isActive ? "fill" : "regular"} />
+                  <span>{t.label}</span>
+                </>
+              )}
+            </NavLink>
+          ))}
+        </div>
+      </nav>
+    </div>
+  );
+}

@@ -36,6 +36,14 @@ import Analytics from "./pages/Analytics";
 import Certificates from "./pages/Certificates";
 import SystemSettings from "./pages/settings/SystemSettings";
 import Franchise from "./pages/franchise/Franchise";
+import MeLogin from "./pages/me/MeLogin";
+import MeLayout from "./pages/me/MeLayout";
+import MeDashboard from "./pages/me/MeDashboard";
+import MeBookings from "./pages/me/MeBookings";
+import MeTracking, { MeTrackingList } from "./pages/me/MeTracking";
+import MeDues from "./pages/me/MeDues";
+import MeCertificates from "./pages/me/MeCertificates";
+import { CustomerAuthProvider } from "./lib/customerAuth";
 
 const P = ({ children, roles }) => (
   <ProtectedRoute roles={roles}>{children}</ProtectedRoute>
@@ -46,13 +54,25 @@ function App() {
     <div className="App">
       <BrowserRouter>
         <AuthProvider>
-          <Toaster position="top-right" richColors />
-          <Routes>
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<PublicRegister />} />
+          <CustomerAuthProvider>
+            <Toaster position="top-right" richColors />
+            <Routes>
+              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<PublicRegister />} />
 
-            <Route path="/dashboard" element={<P><Dashboard /></P>} />
+              {/* Customer mobile app */}
+              <Route path="/me/login" element={<MeLogin />} />
+              <Route path="/me" element={<MeLayout />}>
+                <Route index element={<MeDashboard />} />
+                <Route path="bookings" element={<MeBookings />} />
+                <Route path="tracking" element={<MeTrackingList />} />
+                <Route path="tracking/:id" element={<MeTracking />} />
+                <Route path="dues" element={<MeDues />} />
+                <Route path="certificates" element={<MeCertificates />} />
+              </Route>
+
+              <Route path="/dashboard" element={<P><Dashboard /></P>} />
 
             {/* Master Control */}
             <Route path="/master/locations" element={<P><Locations /></P>} />
@@ -114,6 +134,7 @@ function App() {
 
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
+          </CustomerAuthProvider>
         </AuthProvider>
       </BrowserRouter>
     </div>

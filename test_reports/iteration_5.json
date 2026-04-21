@@ -1,0 +1,60 @@
+{
+  "summary": "Iteration 5 — Customer Mobile App Dashboard end-to-end testing. Backend: 23/23 pytest cases PASSED (100%) in 2.07s covering OTP login (send/verify/errors/not-registered), token isolation (customer↔admin), profile/summary/schedule, pickup-requests CRUD, task+tracking scoping, invoice/cert PDF 404s, ticket creation with TKT-YYYY-NNNNNN format. Frontend (mobile viewport 420x820): full login→dashboard→all 5 bottom-nav tabs happy path works, invalid OTP shows toast and keeps user on step-2, valid OTP redirects to /me, dashboard hero/stats/quick actions render, bookings bottom-sheet opens with all 4 slot chips + waste pills + notes textarea, dues page renders banner + empty state, certificates page shows CO₂ hero + cert card with Download PDF & Share, tracking list renders, logout clears rescigo_cust_token and redirects to /me/login.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "MeBookings — New Request bottom-sheet",
+        "issue": "Waste-type pills render as empty circles (no text/label visible inside). Likely the pill is only showing a color dot without the waste-type name, or the name text is hidden by flex/padding. Not blocking (submission still works) but confusing UX — user cannot tell which pill is which.",
+        "selector": "bottom-sheet waste-type pill row",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "/me (all tabs)",
+        "issues": [
+          "Top header height 56px + bottom nav ~64px leaves decent content area but some screens (tracking/dues empty states) have a lot of unused vertical space — consider a friendlier illustration or CTA below empty state.",
+          "DEV OTP banner (yellow #F9E4B7) on /me/login shows raw OTP — acceptable for dev but ensure disabled in production (driven by backend response absence, currently always returns dev_otp)."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_customer_app.py",
+    "/app/test_reports/pytest/pytest_customer_app.xml"
+  ],
+  "action_items": [
+    "(MEDIUM/UX) MeBookings bottom-sheet: render waste-type name/label text inside each waste-type pill so user can identify which type they are toggling. Right now only empty circles are visible.",
+    "(LOW/SECURITY) Ensure /api/public/customer/login/otp omits `dev_otp` field in production env (gate on os.environ.get('ENV') != 'production' or similar) before shipping. Currently always returned."
+  ],
+  "critical_code_review_comments": [
+    "core.get_current_customer: decodes token WITHOUT tenant_id check — if a customer from tenant A's JWT is somehow valid for tenant B customer id collision, data could leak. Re-query should also match tenant_id. Low risk since customer ids are UUIDs but defense-in-depth.",
+    "customer_app_routes.login_otp: OTP is stored per-phone only, no rate-limiting/throttling. An attacker could spam OTP sends for a phone; 6-digit brute force is feasible without rate-limit on verify. Add (a) per-phone send throttle (e.g. 1 OTP / 60s) and (b) verify attempt lockout (e.g. 5 wrong tries → delete OTP).",
+    "customer_app_routes.my_schedule: in the 14-day projection loop, `d_date = d.fromordinal(today.toordinal() + i)` uses datetime.fromordinal which returns naive datetime (loses tz) — minor but inconsistent with rest of ISO UTC usage. Use timedelta(days=i) instead.",
+    "customer_app_routes.my_invoice_pdf: assumes `inv['customer']` dict exists (stored snapshot at creation). If an older/legacy invoice lacks this field, will KeyError → 500. Add fallback to look up customer by id.",
+    "customer_app_routes.track_task: _haversine_km is fine but eta_minutes=round(km/20*60) assumes 20 km/h average with no consideration for activity/status (staff on break/idle). Consider null when activity != 'en_route'.",
+    "customer_app_routes.create_my_ticket: ticket_sequence scoped by tenant — but ticket_no format uses only year, so after year rollover the seq continues incrementing (TKT-2027-000045 etc). Acceptable but document or reset seq annually.",
+    "customer_app_routes.create_pickup: accepts arbitrary waste_type_ids list with no validation that ids exist in db.waste_types for tenant — customer could submit junk ids and admin will see them as dangling references.",
+    "MeLogin.jsx: phone regex `^\\d{6,15}$` allows 6-15 digits — Indian phone numbers are 10 digits; consider tighter validation or allow leading country-code +.",
+    "customerAuth.jsx: on login, token stored in localStorage (XSS vulnerable). For customer app this is typical but note admin side uses httpOnly cookies — inconsistent. Consider moving customer token to httpOnly cookie too.",
+    "customer_app_routes: many endpoints (/me/summary especially) fire 6-7 Mongo queries per call, with no caching. Summary is the landing page of the app and will be hammered. Add a 10-30s TTL cache or Mongo $facet single aggregation."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_customer_app.py"
+  ],
+  "success_rate": {
+    "backend": "100% (23/23 pytest)",
+    "frontend": "~95% — all navigation & login flows verified; pickup modal opens correctly; only cosmetic waste-type pill labels missing."
+  },
+  "test_credentials": "admin@rescigo.health / Admin@123 (not used here since customer flow), customer phone 9123456789 with dev_otp returned by /api/public/customer/login/otp (6-digit random per request).",
+  "seed_data_creation": "Tests created one pickup request (then cancelled in same run), one TKT-YYYY-000002 ticket from test_customer_app.py — not deleted. These are TEST_-tagged in notes/issue and are safe to leave. Customer used for testing is TEST_FraudCust (pre-existing seeded approved customer tied to phone 9123456789).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Preview URL: https://rescigo-master-panel.preview.emergentagent.com. Customer app lives under /me/*; admin untouched. Customer token in localStorage key 'rescigo_cust_token' (admin uses 'rescigo_token' + httpOnly cookie). All customer endpoints under /api/me/* require Bearer JWT with type=customer. Public endpoints: /api/public/catalog and /api/public/customer/login/{otp,verify}. Regression suite: /app/backend/tests/test_customer_app.py (23 tests, ~2s). Mobile viewport 420x820 for UI tests. Only frontend gap: waste-type pills in pickup modal show no label text.",
+  "rca of the issue": "No blocking bugs. Only UX finding: in MeBookings.jsx bottom-sheet, waste-type pills render without the waste-type name visible (appear as empty colored circles). Likely the pill component is rendering only an icon/color indicator but not the {name} text, or CSS overflow:hidden on a too-small pill is clipping the label. Inspect the waste-type pill JSX block in MeBookings.jsx and confirm `{wt.name}` is rendered inside the clickable button, with adequate min-width/padding."
+}
