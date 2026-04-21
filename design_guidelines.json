@@ -1,0 +1,89 @@
+{
+  "theme": "light",
+  "archetype": "1 (Organic & Earthy)",
+  "brand": {
+    "name": "Rescigo Health",
+    "tone": "Trust, operational clarity, sustainable, functional"
+  },
+  "colors": {
+    "primary": "#2D5A27",
+    "primary_hover": "#3A7033",
+    "primary_foreground": "#FFFFFF",
+    "secondary": "#D4E0D1",
+    "secondary_foreground": "#1A3317",
+    "background": "#F7F6F2",
+    "surface": "#FFFFFF",
+    "border": "#E5E2D9",
+    "accent": "#C25D38",
+    "muted": "#8A8780",
+    "text_primary": "#1A1A1A",
+    "text_secondary": "#5C5A55"
+  },
+  "typography": {
+    "font_heading": "Work Sans",
+    "font_body": "IBM Plex Sans",
+    "h1": "text-4xl sm:text-5xl tracking-tight leading-none text-[#1A1A1A]",
+    "h2": "text-2xl sm:text-3xl tracking-tight leading-none text-[#1A1A1A]",
+    "h3": "text-xl sm:text-2xl tracking-tight text-[#1A1A1A]",
+    "body": "text-base leading-relaxed text-[#1A1A1A]",
+    "small": "text-sm uppercase tracking-[0.2em] text-[#5C5A55]"
+  },
+  "layout_and_spacing": {
+    "grid_strategy": "Control Room Grid: Base grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 with tight gaps (gap-4 or gap-6). Use h-full on children for density.",
+    "sidebar": "Collapsible left-sidebar with 16 module groups, sticky placement.",
+    "page_container": "Generous spacing philosophy, use p-6, p-8, or p-12. Containers with borders must have internal padding.",
+    "hierarchy_view": "Split pane design for Master Control. Sidebar tree view on left, detail config form on right."
+  },
+  "surface_strategy": {
+    "style": "Grid Borders (The Technical Look)",
+    "container": "border-collapse style layout for data tables and feature grids.",
+    "items": "border-r border-b border-[#E5E2D9]",
+    "cards": "Flat background, 1px subtle border, no shadow by default. Hover gives slight lift and subtle shadow. Max 8px border-radius.",
+    "header": "Solid Background with a hard bottom border since it's a utility health app (no glassmorphism)."
+  },
+  "components": {
+    "general": "Shadcn/UI components heavily customized for the organic brand. DO NOT overuse the default Vercel-look Card component.",
+    "tables": "TanStack Table via Shadcn. Use zebra striping, sticky headers, right-aligned numbers, and compact cell padding for dense data.",
+    "forms": "Left-align labels and dense content. Never use native inputs, use Shadcn Input, Select, Form, Checkbox, Calendar.",
+    "buttons": "Flat, primary color limited to main CTA. Hover must be explicitly defined (e.g., hover:bg-[#3A7033] hover:text-white).",
+    "icons": "Phosphor Icons (@phosphor-icons/react) for dense dashboard layouts.",
+    "charts": "Shadcn chart components (Recharts) for data visualization. Use accessible color-blind friendly palettes."
+  },
+  "motion": {
+    "interactions": "Minimalist micro-interactions for feedback. Hover, focus, and click states explicitly defined.",
+    "transitions": "Specific property transitions (e.g., transition-colors duration-200 ease-in-out).",
+    "accessibility": "Must respect prefers-reduced-motion."
+  },
+  "media_urls": {
+    "backgrounds": [
+      {
+        "url": "https://images.pexels.com/photos/6005194/pexels-photo-6005194.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Green scrabble tiles forming the word 'GREEN' with leaves on green background",
+        "category": "auth_background"
+      }
+    ],
+    "avatars": [
+      {
+        "url": "https://images.unsplash.com/photo-1758518731468-98e90ffd7430?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjh8MHwxfHNlYXJjaHw0fHxwcm9mZXNzaW9uYWwlMjBkaXZlcnNlJTIwYnVzaW5lc3MlMjBhdmF0YXJzfGVufDB8fHx8MTc3Njc3MjMwNnww&ixlib=rb-4.1.0&q=85",
+        "description": "Professional diverse business avatars",
+        "category": "user_avatar"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1697806959316-4864f26a09cf?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjh8MHwxfHNlYXJjaHwyfHxwcm9mZXNzaW9uYWwlMjBkaXZlcnNlJTIwYnVzaW5lc3MlMjBhdmF0YXJzfGVufDB8fHx8MTc3Njc3MjMwNnww&ixlib=rb-4.1.0&q=85",
+        "description": "Professional business avatars",
+        "category": "user_avatar"
+      }
+    ],
+    "logos": []
+  },
+  "instructions_to_main_agent": [
+    "Install @phosphor-icons/react using yarn and use it for all iconography (dense dashboards).",
+    "Read /app/design_guidelines.json completely before building.",
+    "All interactive and key informational elements MUST include a data-testid attribute (e.g., data-testid='submit-button').",
+    "Avoid generic standard layouts. Use a split-pane layout for hierarchical Master Control configurations.",
+    "Use solid background for headers, not glassmorphism, as this is a health-focused operational tool.",
+    "Strictly follow the color palette. Avoid teal (#1B93A4) entirely.",
+    "Use Work Sans for headings and IBM Plex Sans for body text.",
+    "Do not exceed text-6xl for any typography. Utilize fluid scaling for responsive typography."
+  ]
+}
