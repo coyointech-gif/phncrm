@@ -190,8 +190,16 @@ function InvoiceBuilder({ onClose, onSaved }) {
     wasteLines.forEach(l => {
       const wt = wasteTypes.find(w => w.id === l.waste_type_id);
       if (!wt) return;
-      const amt = Number(wt.rate_per_kg) * Number(l.quantity_kg || 0);
-      items.push({ label: wt.waste_name, qty: `${l.quantity_kg}kg`, rate: wt.rate_per_kg, amount: amt });
+      const txn = (wt.transaction_type || "CHARGE").toUpperCase();
+      const rate = Number(wt.customer_rate ?? wt.rate_per_kg ?? 0);
+      const qty = Number(l.quantity_kg || 0);
+      const dir = txn === "PAY" ? -1 : 1;
+      const amt = dir * rate * qty;
+      items.push({
+        label: `${txn === "PAY" ? "PAY " : ""}${wt.waste_name}`,
+        qty: `${l.quantity_kg}kg`, rate: dir > 0 ? rate : -rate,
+        amount: amt, transaction_type: txn,
+      });
       sub += amt;
     });
     productLines.forEach(l => {
@@ -364,20 +372,57 @@ function InvoiceBuilder({ onClose, onSaved }) {
           <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded-md p-5 h-max sticky top-24">
             <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Preview</div>
             <div className="font-heading text-xl mb-3">Live total</div>
-            {preview.items.map((it, i) => (
-              <div key={i} className="flex justify-between text-sm py-1">
-                <span className="text-[#5C5A55] truncate pr-2">{it.label}</span>
-                <span className="font-mono">₹{it.amount?.toFixed(2)}</span>
-              </div>
-            ))}
             {preview.items.length === 0 && <div className="text-xs text-[#8A8780] py-3">Add items…</div>}
+
+            {/* Customer Charges */}
+            {preview.items.some((it) => it.transaction_type !== "PAY") && (
+              <div className="bg-white border border-[#D4E0D1] rounded-md p-3 mb-3" data-testid="pv-charges">
+                <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-[#2D5A27] mb-2">
+                  <span>Customer charges</span>
+                  <span className="font-mono text-[#1A3317] normal-case tracking-normal">
+                    ₹{preview.items.filter((it) => it.transaction_type !== "PAY")
+                        .reduce((s, it) => s + Number(it.amount || 0), 0).toFixed(2)}
+                  </span>
+                </div>
+                {preview.items.filter((it) => it.transaction_type !== "PAY").map((it, i) => (
+                  <div key={`c${i}`} className="flex justify-between text-sm py-0.5">
+                    <span className="text-[#5C5A55] truncate pr-2">{it.label}</span>
+                    <span className="font-mono">₹{Number(it.amount || 0).toFixed(2)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Customer Payment (PAY lines — we owe the customer) */}
+            {preview.items.some((it) => it.transaction_type === "PAY") && (
+              <div className="bg-white border border-[#F4C7B9] rounded-md p-3 mb-3" data-testid="pv-payment">
+                <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-[#7A2E18] mb-2">
+                  <span>Customer payment</span>
+                  <span className="font-mono text-[#7A2E18] normal-case tracking-normal">
+                    ₹{preview.items.filter((it) => it.transaction_type === "PAY")
+                        .reduce((s, it) => s + Math.abs(Number(it.amount || 0)), 0).toFixed(2)}
+                  </span>
+                </div>
+                {preview.items.filter((it) => it.transaction_type === "PAY").map((it, i) => (
+                  <div key={`p${i}`} className="flex justify-between text-sm py-0.5">
+                    <span className="text-[#5C5A55] truncate pr-2">{it.label.replace(/^PAY\s+/, "")}</span>
+                    <span className="font-mono text-[#7A2E18]">−₹{Math.abs(Number(it.amount || 0)).toFixed(2)}</span>
+                  </div>
+                ))}
+                <div className="text-[10px] text-[#8A8780] mt-1">We pay customer for these items</div>
+              </div>
+            )}
+
             <div className="border-t border-[#E5E2D9] mt-3 pt-3 text-sm space-y-1">
-              <div className="flex justify-between"><span className="text-[#5C5A55]">Subtotal</span><span className="font-mono">₹{preview.subtotal.toFixed(2)}</span></div>
+              <div className="flex justify-between"><span className="text-[#5C5A55]">Net subtotal</span><span className="font-mono">₹{preview.subtotal.toFixed(2)}</span></div>
               <div className="flex justify-between"><span className="text-[#5C5A55]">GST ({settings?.gst_rate || 0}%)</span><span className="font-mono">₹{preview.gst_amount.toFixed(2)}</span></div>
-              <div className="flex justify-between font-heading text-lg text-[#2D5A27] pt-1"><span>Total</span><span data-testid="preview-total">₹{preview.total.toFixed(2)}</span></div>
+              <div className={`flex justify-between font-heading text-lg pt-1 ${preview.total < 0 ? "text-[#7A2E18]" : "text-[#2D5A27]"}`}>
+                <span>{preview.total < 0 ? "Pay customer" : "Total due"}</span>
+                <span data-testid="preview-total">₹{Math.abs(preview.total).toFixed(2)}</span>
+              </div>
             </div>
             <div className="mt-4 pt-4 border-t border-[#E5E2D9] text-[11px] text-[#5C5A55] leading-relaxed">
-              No manual price editing — all rates pulled from pricing engine. Only quantities/lines are adjustable.
+              No manual price editing — all rates pulled from pricing engine. Only quantities/lines are adjustable. PAY-type waste reduces the bill total.
             </div>
           </div>
         </div>
@@ -419,9 +464,15 @@ function PaymentModal({ invoice, onClose, onDone }) {
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
+  const chargeItems = (invoice.items || []).filter((it) => it.transaction_type !== "PAY");
+  const payItems = (invoice.items || []).filter((it) => it.transaction_type === "PAY");
+  const chargeTotal = chargeItems.reduce((s, it) => s + Number(it.amount || 0), 0);
+  const payTotal = payItems.reduce((s, it) => s + Math.abs(Number(it.amount || 0)), 0);
+  const netDue = Number(invoice.total || 0);
+
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-md w-full max-w-lg p-6" onClick={e => e.stopPropagation()}>
+      <div className="bg-white rounded-md w-full max-w-lg p-6 max-h-[92vh] overflow-auto" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <div>
             <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Payment</div>
@@ -429,9 +480,48 @@ function PaymentModal({ invoice, onClose, onDone }) {
           </div>
           <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
         </div>
+
+        {/* Two-section breakdown when both exist */}
+        {(chargeItems.length > 0 || payItems.length > 0) && (
+          <div className="space-y-3 mb-4">
+            {chargeItems.length > 0 && (
+              <div className="border border-[#D4E0D1] rounded-md p-3" data-testid="pm-charges">
+                <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-[#2D5A27] mb-2">
+                  <span>Customer charges</span>
+                  <span className="font-mono text-[#1A3317] normal-case tracking-normal">₹{chargeTotal.toFixed(2)}</span>
+                </div>
+                {chargeItems.map((it, i) => (
+                  <div key={i} className="flex justify-between text-xs py-0.5">
+                    <span className="text-[#5C5A55] truncate pr-2">{it.label}</span>
+                    <span className="font-mono">₹{Number(it.amount || 0).toFixed(2)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {payItems.length > 0 && (
+              <div className="border border-[#F4C7B9] rounded-md p-3" data-testid="pm-payment">
+                <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.2em] text-[#7A2E18] mb-2">
+                  <span>Customer payment</span>
+                  <span className="font-mono text-[#7A2E18] normal-case tracking-normal">₹{payTotal.toFixed(2)}</span>
+                </div>
+                {payItems.map((it, i) => (
+                  <div key={i} className="flex justify-between text-xs py-0.5">
+                    <span className="text-[#5C5A55] truncate pr-2">{it.label.replace(/^PAY\s+/, "")}</span>
+                    <span className="font-mono text-[#7A2E18]">−₹{Math.abs(Number(it.amount || 0)).toFixed(2)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="p-4 bg-[#F7F6F2] rounded-md mb-5 text-center">
-          <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Amount due</div>
-          <div className="font-heading text-4xl text-[#2D5A27]">₹{invoice.total.toFixed(2)}</div>
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">
+            {netDue < 0 ? "Amount payable to customer" : "Amount due"}
+          </div>
+          <div className={`font-heading text-4xl ${netDue < 0 ? "text-[#7A2E18]" : "text-[#2D5A27]"}`}>
+            ₹{Math.abs(netDue).toFixed(2)}
+          </div>
           <div className="text-xs text-[#5C5A55]">{invoice.customer?.name}</div>
           {invoice.created_by_name && (
             <div className="text-[10px] text-[#8A8780] mt-1">Billed by {invoice.created_by_name}</div>

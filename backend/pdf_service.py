@@ -62,22 +62,31 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
     if customer.get("address"):
         c.drawString(2 * cm, y - 1.35 * cm, customer["address"][:60])
 
-    # Items header
+    # Split items into charges vs payment sections
+    all_items = invoice.get("items", [])
+    charge_items = [it for it in all_items if (it.get("transaction_type") or "").upper() != "PAY"]
+    pay_items = [it for it in all_items if (it.get("transaction_type") or "").upper() == "PAY"]
+    charge_total = round(sum(float(it.get("amount") or 0) for it in charge_items), 2)
+    pay_total = round(sum(abs(float(it.get("amount") or 0)) for it in pay_items), 2)
+
+    # ---- Charges section header ----
     y = H - 7.5 * cm
     c.setFillColor(BG)
     c.rect(2 * cm, y, W - 4 * cm, 0.7 * cm, fill=1, stroke=0)
+    c.setFillColor(PRIMARY)
+    c.setFont("Helvetica-Bold", 8)
+    c.drawString(2.2 * cm, y + 0.25 * cm, "CUSTOMER CHARGES")
     c.setFillColor(MUTED)
     c.setFont("Helvetica-Bold", 7)
-    c.drawString(2.2 * cm, y + 0.25 * cm, "DESCRIPTION")
     c.drawRightString(W - 8 * cm, y + 0.25 * cm, "QTY")
     c.drawRightString(W - 5 * cm, y + 0.25 * cm, "RATE")
     c.drawRightString(W - 2.2 * cm, y + 0.25 * cm, "AMOUNT")
 
-    # Items
+    # Charges rows
     y -= 0.35 * cm
     c.setFillColor(black)
     c.setFont("Helvetica", 10)
-    for item in invoice.get("items", []):
+    for item in charge_items:
         y -= 0.6 * cm
         if y < 5 * cm:
             c.showPage()
@@ -85,27 +94,104 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
         c.drawString(2.2 * cm, y, str(item.get("label", ""))[:60])
         c.drawRightString(W - 8 * cm, y, str(item.get("qty", "")))
         rate = item.get("rate")
-        c.drawRightString(W - 5 * cm, y, f"₹{rate:.2f}" if rate is not None else "—")
-        c.drawRightString(W - 2.2 * cm, y, f"₹{item.get('amount', 0):.2f}")
+        c.drawRightString(W - 5 * cm, y, f"Rs {rate:.2f}" if rate is not None else "-")
+        c.drawRightString(W - 2.2 * cm, y, f"Rs {float(item.get('amount', 0)):.2f}")
+    if not charge_items:
+        y -= 0.6 * cm
+        c.setFillColor(MUTED)
+        c.setFont("Helvetica-Oblique", 9)
+        c.drawString(2.2 * cm, y, "No charges")
+        c.setFillColor(black)
+
+    # Charges subtotal
+    y -= 0.55 * cm
+    c.setStrokeColor(BORDER)
+    c.line(2 * cm, y, W - 2 * cm, y)
+    y -= 0.45 * cm
+    c.setFillColor(MUTED)
+    c.setFont("Helvetica-Bold", 9)
+    c.drawRightString(W - 5 * cm, y, "Charges subtotal")
+    c.setFillColor(PRIMARY)
+    c.drawRightString(W - 2.2 * cm, y, f"Rs {charge_total:.2f}")
+
+    # ---- Payment section (only if any PAY items) ----
+    if pay_items:
+        y -= 1.0 * cm
+        c.setFillColor(HexColor("#F4C7B9"))
+        c.rect(2 * cm, y, W - 4 * cm, 0.7 * cm, fill=1, stroke=0)
+        c.setFillColor(HexColor("#7A2E18"))
+        c.setFont("Helvetica-Bold", 8)
+        c.drawString(2.2 * cm, y + 0.25 * cm, "CUSTOMER PAYMENT  (we pay customer for these items)")
+        y -= 0.35 * cm
+        c.setFillColor(black)
+        c.setFont("Helvetica", 10)
+        for item in pay_items:
+            y -= 0.6 * cm
+            if y < 5 * cm:
+                c.showPage()
+                y = H - 3 * cm
+            label = str(item.get("label", ""))
+            if label.startswith("PAY "):
+                label = label[4:]
+            c.drawString(2.2 * cm, y, label[:60])
+            c.drawRightString(W - 8 * cm, y, str(item.get("qty", "")))
+            rate = item.get("rate")
+            c.drawRightString(W - 5 * cm, y, f"Rs {abs(rate):.2f}" if rate is not None else "-")
+            c.setFillColor(HexColor("#7A2E18"))
+            c.drawRightString(W - 2.2 * cm, y, f"-Rs {abs(float(item.get('amount', 0))):.2f}")
+            c.setFillColor(black)
+        # Payment subtotal
+        y -= 0.55 * cm
+        c.setStrokeColor(BORDER)
+        c.line(2 * cm, y, W - 2 * cm, y)
+        y -= 0.45 * cm
+        c.setFillColor(MUTED)
+        c.setFont("Helvetica-Bold", 9)
+        c.drawRightString(W - 5 * cm, y, "Payment subtotal")
+        c.setFillColor(HexColor("#7A2E18"))
+        c.drawRightString(W - 2.2 * cm, y, f"-Rs {pay_total:.2f}")
 
     # Totals box
     y -= 1.5 * cm
     c.setStrokeColor(BORDER)
     c.setFillColor(BG)
-    c.rect(W - 9 * cm, y - 2.8 * cm, 7 * cm, 2.8 * cm, fill=1, stroke=1)
+    box_h = 3.6 * cm if pay_items else 2.8 * cm
+    c.rect(W - 9 * cm, y - box_h, 7 * cm, box_h, fill=1, stroke=1)
+    cy = y - 0.5 * cm
     c.setFillColor(MUTED)
     c.setFont("Helvetica", 8)
-    c.drawString(W - 8.7 * cm, y - 0.5 * cm, "Subtotal")
-    c.drawString(W - 8.7 * cm, y - 1.1 * cm, f"GST ({invoice.get('gst_rate', 0)}%)")
+    if pay_items:
+        c.drawString(W - 8.7 * cm, cy, "Charges")
+        c.setFillColor(black)
+        c.drawRightString(W - 2.3 * cm, cy, f"Rs {charge_total:.2f}")
+        cy -= 0.55 * cm
+        c.setFillColor(HexColor("#7A2E18"))
+        c.drawString(W - 8.7 * cm, cy, "Payment")
+        c.drawRightString(W - 2.3 * cm, cy, f"-Rs {pay_total:.2f}")
+        cy -= 0.55 * cm
+        c.setFillColor(MUTED)
+        c.drawString(W - 8.7 * cm, cy, "Net subtotal")
+        c.setFillColor(black)
+        c.drawRightString(W - 2.3 * cm, cy, f"Rs {invoice['subtotal']:.2f}")
+    else:
+        c.drawString(W - 8.7 * cm, cy, "Subtotal")
+        c.setFillColor(black)
+        c.drawRightString(W - 2.3 * cm, cy, f"Rs {invoice['subtotal']:.2f}")
+    cy -= 0.55 * cm
+    c.setFillColor(MUTED)
+    c.drawString(W - 8.7 * cm, cy, f"GST ({invoice.get('gst_rate', 0)}%)")
     c.setFillColor(black)
-    c.drawRightString(W - 2.3 * cm, y - 0.5 * cm, f"₹{invoice['subtotal']:.2f}")
-    c.drawRightString(W - 2.3 * cm, y - 1.1 * cm, f"₹{invoice['gst_amount']:.2f}")
+    c.drawRightString(W - 2.3 * cm, cy, f"Rs {invoice['gst_amount']:.2f}")
+    cy -= 0.3 * cm
     c.setStrokeColor(BORDER)
-    c.line(W - 8.7 * cm, y - 1.5 * cm, W - 2.3 * cm, y - 1.5 * cm)
-    c.setFillColor(PRIMARY)
+    c.line(W - 8.7 * cm, cy, W - 2.3 * cm, cy)
+    cy -= 0.7 * cm
+    net_total = float(invoice.get("total", 0) or 0)
+    total_label = "PAY CUSTOMER" if net_total < 0 else "TOTAL"
+    c.setFillColor(HexColor("#7A2E18") if net_total < 0 else PRIMARY)
     c.setFont("Helvetica-Bold", 12)
-    c.drawString(W - 8.7 * cm, y - 2.2 * cm, "TOTAL")
-    c.drawRightString(W - 2.3 * cm, y - 2.2 * cm, f"₹{invoice['total']:.2f}")
+    c.drawString(W - 8.7 * cm, cy, total_label)
+    c.drawRightString(W - 2.3 * cm, cy, f"Rs {abs(net_total):.2f}")
 
     # QR for verification
     _draw_qr(c, verify_url, 2 * cm, 2 * cm, 2.8 * cm)
