@@ -147,6 +147,20 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
         if gst_inclusive:
             inclusive_total += rate
 
+    # Build per-category allowance map from the selected package (if any)
+    pkg_allowances: dict = {}  # {category: (allowed_kg, excess_rate)}
+    if body.package_id:
+        pkg_doc_for_allow = await db.packages.find_one(
+            {"id": body.package_id, "tenant_id": tenant_id}, {"_id": 0}
+        )
+        for pi in (pkg_doc_for_allow or {}).get("items", []):
+            if pi.get("kind") == "waste" and pi.get("category"):
+                pkg_allowances[pi["category"]] = (
+                    float(pi.get("allowed_quantity", 0) or 0),
+                    float(pi.get("excess_rate", 0) or 0),
+                )
+    collected_per_category: dict = {}  # category -> kg
+
     for line in body.waste_lines:
         wt = await db.waste_types.find_one(
             {"id": line.waste_type_id, "tenant_id": tenant_id}, {"_id": 0}
@@ -167,6 +181,31 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
             "amount": round(amt, 2),
             "transaction_type": txn_type,
             "waste_type_id": wt["id"],
+        })
+        subtotal += amt
+        cat = wt.get("category")
+        if cat and cat in pkg_allowances:
+            collected_per_category[cat] = collected_per_category.get(cat, 0.0) + float(line.quantity_kg)
+
+    # Emit an excess line per category where the allowance was exceeded
+    for cat, (allowed, excess_rate) in pkg_allowances.items():
+        collected = collected_per_category.get(cat, 0.0)
+        if excess_rate <= 0 or allowed <= 0:
+            continue
+        overage = collected - allowed
+        if overage <= 0:
+            continue
+        overage = round(overage, 3)
+        amt = round(overage * excess_rate, 2)
+        items.append({
+            "label": f"Excess: {cat} ({overage:g} kg over {allowed:g} kg allowance)",
+            "qty": f"{overage} kg",
+            "qty_kg": overage,
+            "rate": excess_rate,
+            "amount": amt,
+            "transaction_type": "CHARGE",
+            "category": cat,
+            "package_excess": True,
         })
         subtotal += amt
 
