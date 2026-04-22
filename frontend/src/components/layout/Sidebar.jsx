@@ -3,7 +3,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import {
   Gauge, MapTrifold, CurrencyInr, Users, ChatsCircle, Path, MapPin, UsersThree,
   Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
-  Handshake, CaretLeft, CaretRight, Leaf,
+  Handshake, CaretLeft, CaretRight, Leaf, Calendar,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -83,6 +83,7 @@ const MODULES = [
     items: [
       { to: "/operations", label: "Daily Planning & Tasks", icon: Path },
       { to: "/operations/service-requests", label: "Service Requests", icon: ChatsCircle },
+      { to: "/operations/service-requests/daily", label: "Daily Collection List", icon: Calendar },
       { to: "/live", label: "Live Ops Dashboard", icon: MapTrifold },
     ],
   },

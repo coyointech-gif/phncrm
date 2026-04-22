@@ -5,7 +5,7 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   ArrowLeft, PencilSimple, Warning, CheckCircle, XCircle, Calendar,
-  CurrencyInr, Clock, X,
+  CurrencyInr, Clock, X, WhatsappLogo, ArrowsClockwise, MapPin, Truck,
 } from "@phosphor-icons/react";
 
 const STATE_STYLE = {
@@ -24,17 +24,19 @@ export default function ServiceRequestDetail() {
   const nav = useNavigate();
   const [r, setR] = useState(null);
   const [staff, setStaff] = useState([]);
+  const [vehicles, setVehicles] = useState([]);
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
     try {
-      const [a, s] = await Promise.all([
+      const [a, s, v] = await Promise.all([
         api.get(`/service-requests/${id}`),
         api.get("/staff"),
+        api.get("/vehicles"),
       ]);
-      setR(a.data); setStaff(s.data);
+      setR(a.data); setStaff(s.data); setVehicles(v.data);
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
@@ -123,10 +125,35 @@ export default function ServiceRequestDetail() {
             {r.status === "SCHEDULED" && !r.task_id && (
               <button onClick={() => { setModal("schedule");
                       setForm({scheduled_date: r.scheduled_date, scheduled_slot: r.scheduled_slot || "",
-                                assigned_staff_id: r.assigned_staff_id || "", auto_create_task: true}); }}
+                                assigned_staff_id: r.assigned_staff_id || "",
+                                assigned_vehicle_id: r.assigned_vehicle_id || "",
+                                auto_create_task: true}); }}
                       data-testid="act-convert"
                       className="w-full h-10 bg-[#2D5A27] text-white rounded text-sm">
                 Create Task
+              </button>
+            )}
+            {(r.status === "SCHEDULED" || r.status === "IN_PROGRESS") && (
+              <button onClick={() => { setModal("reassign");
+                      setForm({assigned_staff_id: r.assigned_staff_id || "",
+                                assigned_vehicle_id: r.assigned_vehicle_id || "",
+                                reason: ""}); }}
+                      data-testid="act-reassign"
+                      className="w-full h-10 border border-[#E5E2D9] hover:bg-[#F7F6F2] rounded text-sm inline-flex items-center justify-center gap-2">
+                <ArrowsClockwise size={14}/>Reassign
+              </button>
+            )}
+            {r.customer_phone && !["CANCELLED","REJECTED"].includes(r.status) && (
+              <button onClick={async () => {
+                try {
+                  const res = await api.post(`/service-requests/${id}/whatsapp`, {});
+                  window.open(res.data.url, "_blank");
+                  toast.success("WhatsApp opened");
+                  load();
+                } catch (e) { toast.error(formatApiError(e)); }
+              }} data-testid="act-whatsapp"
+                      className="w-full h-10 border border-[#25D366] text-[#25D366] hover:bg-[#25D366] hover:text-white rounded text-sm inline-flex items-center justify-center gap-2">
+                <WhatsappLogo size={14} weight="fill"/>Send WhatsApp{r.whatsapp_count ? ` (${r.whatsapp_count})` : ""}
               </button>
             )}
             {["SCHEDULED","IN_PROGRESS"].includes(r.status) && (
@@ -155,6 +182,14 @@ export default function ServiceRequestDetail() {
               <Row k="Phone" v={r.customer_phone || "—"}/>
               {r.scheduled_date && <Row k="Scheduled" v={`${r.scheduled_date} ${r.scheduled_slot || ""}`}/>}
               {r.assigned_staff_name && <Row k="Assigned" v={r.assigned_staff_name}/>}
+              {r.assigned_vehicle_no && <Row k="Vehicle" v={<span className="inline-flex items-center gap-1"><Truck size={10}/>{r.assigned_vehicle_no}</span>}/>}
+              {r.vehicle_access != null && <Row k="Vehicle access" v={r.vehicle_access ? "Yes" : "No"}/>}
+              {(r.latitude || r.longitude) && (
+                <Row k="GPS" v={<a href={r.map_url} target="_blank" rel="noreferrer" className="text-[#2D5A27] underline inline-flex items-center gap-1"><MapPin size={10}/>Open map</a>}/>
+              )}
+              {r.computed_collection_date && <Row k="System date" v={r.computed_collection_date}/>}
+              {r.date_override && <Row k="Override" v={<span className="text-[#C25D38]">⚠ admin</span>}/>}
+              {r.last_reassign_reason && <Row k="Last reassign" v={r.last_reassign_reason}/>}
               {r.estimated_weight_kg && <Row k="Est. Weight" v={`${r.estimated_weight_kg} kg`}/>}
               {r.quote_amount != null && <Row k="Quote" v={`₹${r.quote_amount}`}/>}
               {r.task_id && <Row k="Task" v={<Link to="/operations" className="text-[#2D5A27] underline">view task</Link>}/>}
@@ -231,6 +266,13 @@ export default function ServiceRequestDetail() {
                 <option value="">— unassigned —</option>
                 {staff.map(s => <option key={s.id} value={s.id}>{s.name} ({s.staff_code})</option>)}
               </select>
+              <L>Assign vehicle (optional)</L>
+              <select value={form.assigned_vehicle_id || ""}
+                      onChange={e => setForm(f => ({...f, assigned_vehicle_id: e.target.value}))}
+                      data-testid="sched-vehicle" className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+                <option value="">— no vehicle —</option>
+                {vehicles.map(v => <option key={v.id} value={v.id}>{v.vehicle_no}{v.type ? ` (${v.type})` : ""}</option>)}
+              </select>
               <label className="flex items-center gap-2 text-sm mt-3 cursor-pointer" data-testid="sched-auto">
                 <input type="checkbox" checked={!!form.auto_create_task}
                        onChange={e => setForm(f => ({...f, auto_create_task: e.target.checked}))}/>
@@ -240,10 +282,44 @@ export default function ServiceRequestDetail() {
                 scheduled_date: form.scheduled_date,
                 scheduled_slot: form.scheduled_slot || null,
                 assigned_staff_id: form.assigned_staff_id || null,
+                assigned_vehicle_id: form.assigned_vehicle_id || null,
                 auto_create_task: !!form.auto_create_task,
               }, "Scheduled")} disabled={busy} data-testid="sched-save"
                       className="mt-4 w-full h-10 bg-[#2D5A27] text-white rounded text-sm">
                 Schedule
+              </button>
+            </>
+          )}
+          {modal === "reassign" && (
+            <>
+              <L>Staff</L>
+              <select value={form.assigned_staff_id}
+                      onChange={e => setForm(f => ({...f, assigned_staff_id: e.target.value}))}
+                      data-testid="reassign-staff" className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+                <option value="">— unassigned —</option>
+                {staff.map(s => <option key={s.id} value={s.id}>{s.name} ({s.staff_code})</option>)}
+              </select>
+              <L>Vehicle</L>
+              <select value={form.assigned_vehicle_id}
+                      onChange={e => setForm(f => ({...f, assigned_vehicle_id: e.target.value}))}
+                      data-testid="reassign-vehicle" className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+                <option value="">— no vehicle —</option>
+                {vehicles.map(v => <option key={v.id} value={v.id}>{v.vehicle_no}</option>)}
+              </select>
+              <L>Reason * (minimum 3 chars)</L>
+              <textarea rows={3} value={form.reason}
+                        onChange={e => setForm(f => ({...f, reason: e.target.value}))}
+                        data-testid="reassign-reason"
+                        placeholder="e.g., original staff on leave"
+                        className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
+              <button onClick={() => act("reassign", {
+                assigned_staff_id: form.assigned_staff_id || null,
+                assigned_vehicle_id: form.assigned_vehicle_id || null,
+                reason: form.reason,
+              }, "Reassigned")} disabled={busy || (form.reason || "").trim().length < 3}
+                      data-testid="reassign-save"
+                      className="mt-4 w-full h-10 bg-[#2D5A27] disabled:opacity-60 text-white rounded text-sm">
+                Save reassignment
               </button>
             </>
           )}
@@ -271,6 +347,7 @@ export default function ServiceRequestDetail() {
 const MODAL_TITLES = {
   quote: "Send quote", schedule: "Schedule request",
   cancel: "Cancel request", reject: "Reject quote",
+  reassign: "Reassign staff / vehicle",
 };
 
 const Row = ({ k, v }) => (

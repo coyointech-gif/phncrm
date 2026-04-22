@@ -1,0 +1,44 @@
+{
+  "summary": "Iter-17 Service Request enhancements tested end-to-end. Backend: 16/16 new pytest pass (autofill, address-removed-from-input, zone-missing rejection, inactive customer rejection, computed preferred_date, non-admin override blocked, admin override succeeds with date_override=true, auto-generate, daily-list grouped by zone, schedule-with-vehicle, invalid vehicle 404, reassign requires reason (422), reassign cascade to task & event log, whatsapp returns wa.me URL with counter increment + event, whatsapp 400 when no phone, mark-missed sets MISSED status). Iter-16 regression 26/26 still pass. Frontend: /operations/service-requests/daily loads with date picker + Auto-generate + zone-grouped tables + WhatsApp + open buttons; /operations/service-requests/new has NO address field and shows 'Auto-filled' panel; Sidebar Operations group has 3 items (Daily Planning & Tasks, Service Requests, Daily Collection List); existing list page loads.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin dashboard (charts)", "issues": ["Recharts width(-1)/height(-1) warnings continue (pre-existing from iter-13/14)."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter17_service_requests_v2.py",
+    "/app/backend/tests/test_iter16_service_requests.py",
+    "/app/test_reports/pytest/iter17_service_requests.xml",
+    "/app/test_reports/pytest/iter16_service_requests_regression.xml"
+  ],
+  "action_items": [
+    "(MEDIUM) update_request() (PUT /api/service-requests/{rid}) at line 369 still references body.address — but ServiceRequestIn no longer has an address field. Calling PUT on a NEW/QUOTED request will raise AttributeError → 500. Iter-16 regression hides it because the test forces a state-guard 400 first. Either add back a writable subset model for updates, or replace `body.address` with auto-fill from customer (mirror create_request).",
+    "(LOW) auto_generate uses `datetime.fromisoformat(date).date()` — naive parse, will raise 500 on bad date strings. Wrap in try/except → 400 with helpful message.",
+    "(LOW) /api/service-requests-autofill/{cid} returns next_collection_date even if customer has no schedule, but create_request raises 400 in the same case. Frontend should disable submit when next_collection_date is null (and no override) to avoid round-trip 400."
+  ],
+  "critical_code_review_comments": [
+    "BUG: update_request still references removed `body.address` (line 369) — silently broken until state allows update. Must mirror auto-fill logic.",
+    "service_requests_routes.py is now ~1067 lines (was 650). Has crossed the 700-line split threshold. Recommend extracting (a) customer self-service endpoints to me_service_requests_routes.py, and (b) daily/auto-generate to a sr_scheduler.py.",
+    "_next_collection_date queries with $or but uses both zone_id AND ward_id when both present — could return ward-level schedule and ignore zone-level even when zone has its own. Consider preferring zone match first, then ward fallback.",
+    "auto_generate runs N+1 queries (one per customer for duplicate-check, plus one per customer for package lookup). For tenants with 1k+ customers this will be slow. Batch via aggregation or pre-fetch existing SRs for the date in one query.",
+    "whatsapp endpoint allows arbitrary user-supplied message with no length cap or HTML/script sanitisation before URL-encoding. Low risk (URL-encoded, opens externally) but worth a max length (e.g., 1000 chars).",
+    "reassign endpoint allows reassign in APPROVED state but APPROVED has no staff/vehicle yet, so 'reassign' from there is misleading — it's really first-assign. Either rename or restrict to SCHEDULED/IN_PROGRESS only.",
+    "DailyServiceRequests _enrich is awaited inside a list comprehension synchronously — uses per-row await but no batching; fine for now but note for high-volume tenants."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter17_service_requests_v2.py (NEW)"
+  ],
+  "success_rate": {"backend": "100% (16/16 iter-17 + 26/26 iter-16 regression = 42/42)", "frontend": "100% — all spec'd routes, sidebar items and form changes verified"},
+  "test_credentials": "Used admin (admin@rescigo.health/Admin@123) and coordinator (coordinator@rescigo.health/Coord@123) from /app/memory/test_credentials.md.",
+  "seed_data_creation": "Created TEST_iter17_zone, TEST_iter17_sched (covers next 3 weekdays), TEST_iter17_cust_zoned (zoned active, phone 9999017001, lat/lng 9.9312/76.2673, vehicle_access=yes), TEST_iter17_cust_nozone (active, no zone), TEST_iter17_cust_inactive (zoned, status=pending). Multiple SRs created during the test class. Cleanup: db.customers.delete_many({id:{$regex:'^TEST_iter17_cust'}}); db.zones.delete_one({id:'TEST_iter17_zone'}); db.collection_schedules.delete_one({id:'TEST_iter17_sched'}); db.service_requests.delete_many({customer_id:{$regex:'^TEST_iter17'}}).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "iter17 test file is at /app/backend/tests/test_iter17_service_requests_v2.py. It self-seeds zone+schedule+customers under TEST_iter17_* IDs (idempotent via upsert). All 42 backend tests pass. The PUT /service-requests/{rid} bug (body.address removed) is currently masked by state-guard 400 — flag it but don't 'fix' until main agent decides whether to remove update or restore an updateable subset.",
+  "rca of the issue": "N/A — no failing flows. One latent code bug (update_request body.address) flagged for main agent."
+}
