@@ -91,6 +91,15 @@
 
 ## Backlog
 
+### Iter 16 (2026-04-22) — Service Requests (Operations)
+- **Collection `service_requests`** with state machine `NEW → QUOTED → APPROVED → SCHEDULED → IN_PROGRESS → COMPLETED` (with `REJECTED` and `CANCELLED` side-exits). Auto request_no `SR{YY}{nnnnn}` via atomic counter.
+- **Admin APIs** (admin/manager/coordinator/office): `POST /service-requests`, `GET /service-requests` (filters: status, priority, customer_id, from_date/to_date, overdue), `GET /{id}`, `PUT /{id}` (NEW/QUOTED only), `POST /{id}/quote`, `/approve`, `/reject`, `/schedule` (with `auto_create_task` flag creating linked `tasks` row), `/convert-to-task`, `/cancel` (cascades to linked task), `/complete`. `GET /service-requests-stats/summary`.
+- **Customer self-service** (customer token) at `/me/service-requests` with list/create/approve/reject/cancel. Customer-app tab "Requests" between Bookings and Tracking; modal form with package picker; quote-received card with approve/reject buttons.
+- **SLA tracking**: `response_sla_hours` (NEW → QUOTED/SCHEDULED) and `completion_sla_hours` (APPROVED → COMPLETED), defaults 4h/48h from tenant settings (`default_response_sla_hours`, `default_completion_sla_hours`). Overdue flags computed on read; overdue row has red left border; "Only overdue" filter on the list page.
+- **Mandatory fields** on create: customer, service_category, preferred_date, address, priority, package_id. Photos + notes + estimated weight are optional.
+- **UI**: `/operations/service-requests` list with 5-stat header, filter chips; create/edit form with customer autocomplete and address auto-fill; detail page with state-aware action buttons (Send quote / Approve / Reject / Schedule / Complete / Cancel), quote+schedule+cancel modals, event timeline.
+- **26/26 backend pytest + 100 % frontend** (iter_14).
+
 ### Iter 15 (2026-04-22) — Staff Management Module (superadmin/admin/HR)
 - **New role `ROLE_HR` (`hr`)** + canonical `ROLE_OFFICE_NEW = "office"` (legacy `office_staff` kept as alias). Added `DUTY_TRACKED_ROLES = [office, office_staff, manager, hr]`.
 - **New sidebar group "A. Staff Management"** visible only to superadmin/admin/hr. Items: Staff List · Create Staff · Attendance & Time · Break & Activity Logs · Payroll Summary · Roles & Permissions.

@@ -111,7 +111,7 @@ export default function ServiceRequestDetail() {
                 </button>
               </>
             )}
-            {(r.status === "APPROVED" || (r.status === "NEW" && r.quote_amount == null)) && (
+            {r.status === "APPROVED" && (
               <button onClick={() => { setModal("schedule");
                       setForm({scheduled_date: r.preferred_date, scheduled_slot: r.preferred_slot || "",
                                 assigned_staff_id: "", auto_create_task: true}); }}
