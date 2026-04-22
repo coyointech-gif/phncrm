@@ -32,6 +32,14 @@ import GovCustomers from "./pages/gov/GovCustomers";
 import GovWasteReport from "./pages/gov/GovWasteReport";
 import GovComplianceMap from "./pages/gov/GovComplianceMap";
 import GovComplaints from "./pages/gov/GovComplaints";
+import OfficeStaffList from "./pages/admin/OfficeStaffList";
+import OfficeStaffForm from "./pages/admin/OfficeStaffForm";
+import OfficeStaffProfile from "./pages/admin/OfficeStaffProfile";
+import OfficeAttendance from "./pages/admin/OfficeAttendance";
+import OfficePayrollSummary from "./pages/admin/OfficePayrollSummary";
+import RolesPermissions from "./pages/admin/RolesPermissions";
+import BreakActivityLogs from "./pages/admin/BreakActivityLogs";
+import MyDuty from "./pages/admin/MyDuty";
 import FleetMgmt from "./pages/fleet/FleetMgmt";
 import Operations from "./pages/operations/Operations";
 import LiveDashboard from "./pages/live/LiveDashboard";
@@ -144,6 +152,17 @@ function App() {
               <Route path="waste" element={<GovWasteReport/>}/>
               <Route path="complaints" element={<GovComplaints/>}/>
             </Route>
+
+            {/* Staff Management Module (superadmin / admin / hr) */}
+            <Route path="/admin/staff-mgmt" element={<P roles={["superadmin","admin","hr"]}><OfficeStaffList/></P>}/>
+            <Route path="/admin/staff-mgmt/new" element={<P roles={["superadmin","admin","hr"]}><OfficeStaffForm/></P>}/>
+            <Route path="/admin/staff-mgmt/:id" element={<P roles={["superadmin","admin","hr"]}><OfficeStaffProfile/></P>}/>
+            <Route path="/admin/staff-mgmt/:id/edit" element={<P roles={["superadmin","admin","hr"]}><OfficeStaffForm/></P>}/>
+            <Route path="/admin/staff-mgmt/roles" element={<P roles={["superadmin","admin","hr"]}><RolesPermissions/></P>}/>
+            <Route path="/admin/staff-mgmt/attendance" element={<P roles={["superadmin","admin","hr"]}><OfficeAttendance/></P>}/>
+            <Route path="/admin/staff-mgmt/logs" element={<P roles={["superadmin","admin","hr"]}><BreakActivityLogs/></P>}/>
+            <Route path="/admin/staff-mgmt/payroll" element={<P roles={["superadmin","admin","hr"]}><OfficePayrollSummary/></P>}/>
+            <Route path="/admin/my-duty" element={<P><MyDuty/></P>}/>
 
             {/* Module 11 Fraud */}
             <Route path="/fraud" element={<P roles={["superadmin","admin","manager"]}><FraudDashboard /></P>} />

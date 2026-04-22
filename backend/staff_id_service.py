@@ -20,7 +20,12 @@ _MONTH_ALPHA = "ABCDEFGHIJKL"
 _ROLE_PREFIX = {
     "field_staff": "FS",
     "supervisor": "SU",
-    # Legacy aliases — still work for any stale records
+    # Office-side roles (admin panel users)
+    "office": "OF",
+    "office_staff": "OF",
+    "manager": "MG",
+    "hr": "HR",
+    # Legacy aliases
     "collector": "FS",
     "driver": "FS",
 }

@@ -1,0 +1,43 @@
+{
+  "summary": "Iter-15 Office Staff Management module tested end-to-end. All 16 backend tests pass (CRUD, my-duty time tracking incl. one-session-per-user + 5-min auto-idle simulation, attendance/today, sessions, activity-logs, payroll, payroll/office-summary, roles/matrix). Frontend HR login renders the new 'A. Staff Management' sidebar group with all 6 sub-items, top-bar duty widget visible, all admin pages (Staff List, My-Duty, Roles, Attendance, Payroll) render and load data. Coordinator role correctly does NOT see the Staff Management group. Existing dashboards still functional.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/payroll/office-summary", "issue": "Internally calls payroll() per staff (N+1 DB queries). Acceptable for small tenants but won't scale beyond ~200 staff; consider an aggregation pipeline."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "DutyWidget (top-bar)", "issue": "Start/Break/End buttons appear to lack canonical data-testid attributes ('duty-widget-start', 'duty-widget-break', 'duty-widget-end'). Visible button text 'Start' works for users but breaks automated test selectors.", "selector": "header button:has-text('Start')", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "HR dashboard (default /dashboard)", "issues": ["Console 403 errors firing because HR role pings endpoints it cannot access (likely workforce/govt widgets); non-blocking but noisy. Consider role-gating those API calls in the dashboard widgets."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter15_office_staff.py",
+    "/app/test_reports/pytest/iter15_office_staff.xml"
+  ],
+  "action_items": [
+    "(LOW) Add data-testid='duty-widget-start' / 'duty-widget-break' / 'duty-widget-resume' / 'duty-widget-end' on the top-bar widget so test agents can target buttons reliably.",
+    "(LOW) Suppress or role-gate dashboard widget API calls that 403 for HR role to clean up console noise.",
+    "(OPTIONAL) Consider an aggregation pipeline for /payroll/office-summary if tenant size grows."
+  ],
+  "critical_code_review_comments": [
+    "office_staff_routes.py is ~585 lines, still under the 700 threshold but approaching limit; consider splitting time-tracking (/my-duty/*) into a separate module if more endpoints are added.",
+    "_recalc() does not persist re-computed counters when called from /my-duty/current — that's fine (read-only) but means inactive_ms_accum only updates via /my-duty/activity heartbeat. Confirmed via test_auto_idle_simulation (heartbeat triggered the bump).",
+    "No explicit unique index on (tenant_id, email) for db.users — relying on application-level check; potential race-condition under concurrent POST /office-staff. Consider a Mongo unique index.",
+    "PERMISSION_MATRIX is hard-coded inline; future extensibility may want it in a config or db-backed roles collection."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter15_office_staff.py (NEW)"
+  ],
+  "success_rate": {"backend": "100% (16/16)", "frontend": "100% — all routes load, sidebar/role-gating correct"},
+  "test_credentials": "Used existing creds from /app/memory/test_credentials.md (HR: hr@rescigo.health/Hr@123).",
+  "seed_data_creation": "Created 1 transient office user per pytest run with email pattern test_iter15_<ts>@rescigo-test.example.com (auto-deactivated in fixture teardown). Two TEST_Iter15 inactive entries are visible in Staff List from prior runs — main agent may purge if desired (db.users.delete_many({email:{$regex:'^test_iter15_'}}))",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend test file uses local .env loader (frontend/.env + backend/.env) because os.environ is not auto-populated under pytest. Stripping quotes is critical for MONGO_URL. EmailStr rejects .test/.local TLDs — use .com or .example.com for synthetic emails. Auto-idle test mutates last_activity_ts directly via motor to avoid waiting 5 real minutes.",
+  "rca of the issue": "N/A — no failing flows. Two test-script issues fixed in-place: (1) env loader added because pytest doesn't inherit shell env for REACT_APP_BACKEND_URL/MONGO_URL; (2) email TLD .test rejected by pydantic EmailStr."
+}

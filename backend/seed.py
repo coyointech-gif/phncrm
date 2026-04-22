@@ -42,9 +42,14 @@ async def seed():
         ("office@rescigo.health", "Office@123", "Office Staff", "office_staff"),
         ("coordinator@rescigo.health", "Coord@123", "Service Coordinator",
          "service_coordinator"),
+        ("hr@rescigo.health", "Hr@123", "HR Manager", "hr"),
     ]
     for email, pw, name, role in test_users:
         if not await db.users.find_one({"email": email}):
+            from staff_id_service import generate_staff_code
+            code = None
+            if role in ("office", "office_staff", "manager", "hr"):
+                code = await generate_staff_code(default_tid, role)
             await db.users.insert_one({
                 "id": new_id(),
                 "tenant_id": default_tid,
@@ -52,8 +57,29 @@ async def seed():
                 "password_hash": hash_password(pw),
                 "name": name,
                 "role": role,
+                "status": "active",
+                "staff_code": code,
+                "hourly_rate": 200.0 if role == "manager" else 150.0 if role == "hr" else 100.0,
+                "base_salary": 0.0,
+                "daily_hours": 8.0,
                 "created_at": now_iso(),
             })
+
+    # Backfill staff_code for pre-existing office/manager/hr users
+    from staff_id_service import generate_staff_code
+    async for u in db.users.find(
+        {"tenant_id": default_tid,
+         "role": {"$in": ["office", "office_staff", "manager", "hr"]},
+         "$or": [{"staff_code": {"$exists": False}}, {"staff_code": None}]},
+        {"_id": 0, "id": 1, "role": 1},
+    ):
+        code = await generate_staff_code(default_tid, u["role"])
+        await db.users.update_one(
+            {"id": u["id"]},
+            {"$set": {"staff_code": code, "status": "active",
+                       "hourly_rate": 0.0, "base_salary": 0.0,
+                       "daily_hours": 8.0}},
+        )
 
     # Sample location hierarchy
     if await db.locations.count_documents({"tenant_id": default_tid}) == 0:

@@ -11,10 +11,13 @@ const COORDINATOR_HIDDEN_ITEMS = new Set([
   "/workforce/shifts",
   "/workforce/payroll",
 ]);
+// Staff Management module — only superadmin / admin / hr can see it
+const STAFF_MGMT_ROLES = new Set(["superadmin", "admin", "hr"]);
 // Groups hidden for Service Coordinator (they manage ops, not config)
 const COORDINATOR_HIDDEN_GROUPS = new Set([
   "1. Master Control",
   "2. Service & Pricing",
+  "A. Staff Management",
   "8. Risk & Finance",
   "10. Administration",
   "System",
@@ -34,6 +37,17 @@ const MODULES = [
       { to: "/master/zones", label: "Health Zones", icon: Path },
       { to: "/master/schedules", label: "Collection Schedule", icon: Gauge },
       { to: "/master/drop-locations", label: "Drop Locations", icon: MapPin },
+    ],
+  },
+  {
+    group: "A. Staff Management",
+    items: [
+      { to: "/admin/staff-mgmt", label: "Staff List", icon: UsersThree },
+      { to: "/admin/staff-mgmt/new", label: "Create Staff", icon: Users },
+      { to: "/admin/staff-mgmt/attendance", label: "Attendance & Time", icon: Gauge },
+      { to: "/admin/staff-mgmt/logs", label: "Break & Activity Logs", icon: ShieldCheck },
+      { to: "/admin/staff-mgmt/payroll", label: "Payroll Summary", icon: CurrencyInr },
+      { to: "/admin/staff-mgmt/roles", label: "Roles & Permissions", icon: ShieldCheck },
     ],
   },
   {
@@ -125,11 +139,16 @@ export default function Sidebar() {
   const location = useLocation();
   const { user } = useAuth();
   const isCoordinator = user?.role === "service_coordinator";
-  const visibleModules = isCoordinator
+  const canSeeStaffMgmt = user && STAFF_MGMT_ROLES.has(user.role);
+  let visibleModules = isCoordinator
     ? MODULES
         .filter(g => !COORDINATOR_HIDDEN_GROUPS.has(g.group))
         .map(g => ({ ...g, items: g.items.filter(it => !COORDINATOR_HIDDEN_ITEMS.has(it.to)) }))
     : MODULES;
+  // Hide Staff Management group from anyone except superadmin / admin / hr
+  if (!canSeeStaffMgmt) {
+    visibleModules = visibleModules.filter(g => g.group !== "A. Staff Management");
+  }
 
   return (
     <aside

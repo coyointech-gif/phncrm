@@ -1,6 +1,7 @@
 import React from "react";
 import { useAuth } from "../../lib/auth";
 import { SignOut, User as UserIcon } from "@phosphor-icons/react";
+import DutyWidget from "./DutyWidget";
 
 export default function Topbar({ title, subtitle, actions }) {
   const { user, logout } = useAuth();
@@ -19,6 +20,7 @@ export default function Topbar({ title, subtitle, actions }) {
       </div>
       <div className="flex items-center gap-3">
         {actions}
+        <DutyWidget user={user}/>
         {user && (
           <div className="flex items-center gap-3 pl-4 border-l border-[#E5E2D9]">
             <div className="text-right">

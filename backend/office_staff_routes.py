@@ -1,0 +1,584 @@
+"""Office Staff Management Module — superadmin/admin/HR managed CRUD + time tracking + payroll.
+
+Office staff = admin-panel users with roles in DUTY_TRACKED_ROLES (office, manager, hr).
+Unlike field staff (phone OTP, mobile app), these users log in with email+password to
+the admin panel and punch their duty via the top-bar widget.
+
+Collection `user_duty_sessions`:
+  { id, tenant_id, user_id, start_time, end_time, events[{ts,type,ip?}],
+    last_activity_ts, status, break_ms, inactive_ms, active_ms, total_ms,
+    inactive_ms_accum }
+
+Rules enforced server-side (no manual edits, auto idle mandatory, one session per user).
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone, timedelta
+from typing import Optional, List
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, EmailStr, Field
+
+from core import (
+    db, get_current_user, audit, new_id, now_iso, require_roles, hash_password,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_HR, ROLE_MANAGER, ROLE_OFFICE,
+    ROLE_OFFICE_NEW, DUTY_TRACKED_ROLES,
+)
+from staff_id_service import generate_staff_code
+
+router = APIRouter(tags=["office-staff"])
+
+IDLE_THRESHOLD_SEC = 5 * 60
+ALLOWED_OFFICE_ROLES = ["office", "office_staff", "manager", "hr"]
+WRITE_OFFICE_ROLES = ["office", "manager", "hr"]  # canonical on create/update
+_MANAGE_ROLES = (ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_HR)
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _parse_iso(v: Optional[str]) -> Optional[datetime]:
+    if not v:
+        return None
+    try:
+        return datetime.fromisoformat(v.replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+# ============================================================
+# CRUD — Office Staff (managed by superadmin / admin / HR)
+# ============================================================
+
+class OfficeStaffIn(BaseModel):
+    name: str
+    email: EmailStr
+    phone: Optional[str] = Field(default=None, max_length=20)
+    role: str  # office | manager | hr
+    hourly_rate: float = 0.0
+    base_salary: float = 0.0
+    daily_hours: Optional[float] = None
+    address: Optional[str] = None
+    emergency_contact: Optional[str] = None
+    date_of_joining: Optional[str] = None
+    password: Optional[str] = None  # required on create
+
+
+class OfficeStaffUpdate(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    role: Optional[str] = None
+    hourly_rate: Optional[float] = None
+    base_salary: Optional[float] = None
+    daily_hours: Optional[float] = None
+    address: Optional[str] = None
+    emergency_contact: Optional[str] = None
+    date_of_joining: Optional[str] = None
+    status: Optional[str] = None  # active | inactive
+    password: Optional[str] = None  # optional reset
+
+
+def _sanitize(u: dict) -> dict:
+    return {k: v for k, v in u.items() if k not in ("_id", "password_hash")}
+
+
+def _assert_role(role: str):
+    if role not in WRITE_OFFICE_ROLES:
+        raise HTTPException(400, f"role must be one of {WRITE_OFFICE_ROLES}")
+
+
+@router.post("/office-staff")
+async def create_office_staff(body: OfficeStaffIn,
+                               user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    _assert_role(body.role)
+    if not body.password:
+        raise HTTPException(400, "password is required on create")
+    email = body.email.lower().strip()
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(400, "Email already registered")
+    if body.phone and await db.users.find_one(
+        {"tenant_id": user["tenant_id"], "phone": body.phone}
+    ):
+        raise HTTPException(400, "Phone already registered")
+
+    staff_code = await generate_staff_code(user["tenant_id"], body.role)
+    doc = {
+        "id": new_id(),
+        "tenant_id": user["tenant_id"],
+        "email": email,
+        "password_hash": hash_password(body.password),
+        "name": body.name,
+        "phone": body.phone,
+        "role": body.role,
+        "staff_code": staff_code,
+        "hourly_rate": float(body.hourly_rate or 0),
+        "base_salary": float(body.base_salary or 0),
+        "daily_hours": body.daily_hours,
+        "address": body.address,
+        "emergency_contact": body.emergency_contact,
+        "date_of_joining": body.date_of_joining,
+        "status": "active",
+        "created_at": now_iso(),
+    }
+    await db.users.insert_one(doc)
+    await audit(user["tenant_id"], user["id"], "office_staff.create", doc["id"],
+                meta={"role": body.role, "email": email})
+    return _sanitize(doc)
+
+
+@router.get("/office-staff")
+async def list_office_staff(role: Optional[str] = None, status: Optional[str] = None,
+                             user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    q = {"tenant_id": user["tenant_id"],
+         "role": {"$in": ALLOWED_OFFICE_ROLES}}
+    if role:
+        _assert_role(role)
+        q["role"] = role
+    if status:
+        q["status"] = status
+    rows = await db.users.find(q, {"_id": 0, "password_hash": 0}).sort("created_at", -1).to_list(2000)
+    # Attach active-session flag
+    for u in rows:
+        s = await db.user_duty_sessions.find_one(
+            {"tenant_id": user["tenant_id"], "user_id": u["id"], "end_time": None},
+            {"_id": 0, "status": 1, "start_time": 1},
+        )
+        u["current_duty"] = s
+    return rows
+
+
+@router.get("/office-staff/{sid}")
+async def get_office_staff(sid: str,
+                            user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    doc = await db.users.find_one(
+        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"_id": 0, "password_hash": 0},
+    )
+    if not doc:
+        raise HTTPException(404, "Staff not found")
+    return doc
+
+
+@router.put("/office-staff/{sid}")
+async def update_office_staff(sid: str, body: OfficeStaffUpdate,
+                               user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    existing = await db.users.find_one(
+        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"_id": 0},
+    )
+    if not existing:
+        raise HTTPException(404, "Staff not found")
+    payload = body.model_dump(exclude_none=True)
+    if body.role:
+        _assert_role(body.role)
+    if body.phone and body.phone != existing.get("phone"):
+        clash = await db.users.find_one(
+            {"tenant_id": user["tenant_id"], "phone": body.phone, "id": {"$ne": sid}},
+            {"_id": 0},
+        )
+        if clash:
+            raise HTTPException(400, "Phone already registered to another user")
+    if body.password:
+        payload["password_hash"] = hash_password(body.password)
+        del payload["password"]
+    payload["updated_at"] = now_iso()
+    await db.users.update_one(
+        {"id": sid, "tenant_id": user["tenant_id"]}, {"$set": payload}
+    )
+    await audit(user["tenant_id"], user["id"], "office_staff.update", sid,
+                meta={k: v for k, v in payload.items() if k != "password_hash"})
+    return {"success": True}
+
+
+@router.post("/office-staff/{sid}/deactivate")
+async def deactivate(sid: str,
+                      user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    res = await db.users.update_one(
+        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"$set": {"status": "inactive", "updated_at": now_iso()}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Staff not found")
+    # Force-end any active session
+    await _end_active_session(user["tenant_id"], sid, reason="deactivated")
+    await audit(user["tenant_id"], user["id"], "office_staff.deactivate", sid)
+    return {"success": True}
+
+
+@router.post("/office-staff/{sid}/activate")
+async def activate(sid: str,
+                    user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    res = await db.users.update_one(
+        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"$set": {"status": "active", "updated_at": now_iso()}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Staff not found")
+    await audit(user["tenant_id"], user["id"], "office_staff.activate", sid)
+    return {"success": True}
+
+
+# ============================================================
+# Time Tracking — /my-duty/* (called by the office user themselves)
+# ============================================================
+
+class GpsIn(BaseModel):
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    note: Optional[str] = None
+
+
+async def _active_session(tenant_id: str, user_id: str) -> Optional[dict]:
+    return await db.user_duty_sessions.find_one(
+        {"tenant_id": tenant_id, "user_id": user_id, "end_time": None},
+        {"_id": 0},
+    )
+
+
+async def _recalc(session: dict) -> dict:
+    start = _parse_iso(session.get("start_time"))
+    end = _parse_iso(session.get("end_time")) or _utcnow()
+    total_ms = max(0, int((end - start).total_seconds() * 1000)) if start else 0
+
+    break_ms = 0
+    cur_break_start: Optional[datetime] = None
+    for ev in session.get("events", []):
+        ts = _parse_iso(ev.get("ts"))
+        if not ts:
+            continue
+        if ev.get("type") == "break_start":
+            cur_break_start = ts
+        elif ev.get("type") == "break_end" and cur_break_start:
+            break_ms += int((ts - cur_break_start).total_seconds() * 1000)
+            cur_break_start = None
+    if cur_break_start:
+        break_ms += int((end - cur_break_start).total_seconds() * 1000)
+
+    last_act = _parse_iso(session.get("last_activity_ts")) or start
+    inactive_ms = int(session.get("inactive_ms_accum", 0) or 0)
+    if last_act and session.get("status") == "ON_DUTY_ACTIVE":
+        gap = (end - last_act).total_seconds()
+        if gap > IDLE_THRESHOLD_SEC:
+            inactive_ms += int((gap - IDLE_THRESHOLD_SEC) * 1000)
+
+    active_ms = max(0, total_ms - break_ms - inactive_ms)
+    session["break_ms"] = break_ms
+    session["inactive_ms"] = inactive_ms
+    session["active_ms"] = active_ms
+    session["total_ms"] = total_ms
+    return session
+
+
+async def _end_active_session(tenant_id: str, user_id: str, *,
+                                reason: str = "manual") -> Optional[dict]:
+    s = await _active_session(tenant_id, user_id)
+    if not s:
+        return None
+    now = _utcnow().isoformat()
+    s["events"].append({"ts": now, "type": "end_duty", "reason": reason})
+    s["end_time"] = now
+    s = await _recalc(s)
+    await db.user_duty_sessions.update_one(
+        {"id": s["id"]},
+        {"$set": {"end_time": now, "status": "OFF_DUTY", "events": s["events"],
+                   "break_ms": s["break_ms"], "inactive_ms": s["inactive_ms"],
+                   "active_ms": s["active_ms"], "total_ms": s["total_ms"]}},
+    )
+    return s
+
+
+def _assert_tracked(user: dict):
+    if user.get("role") not in DUTY_TRACKED_ROLES:
+        raise HTTPException(403, "Your role does not require duty tracking.")
+    if user.get("status") == "inactive":
+        raise HTTPException(403, "Your account is inactive.")
+
+
+@router.post("/my-duty/start")
+async def start_duty(body: GpsIn, request: Request,
+                      user: dict = Depends(get_current_user)):
+    _assert_tracked(user)
+    # Rule: ONE session per user
+    if await _active_session(user["tenant_id"], user["id"]):
+        raise HTTPException(400, "You already have an active duty session.")
+    now = _utcnow().isoformat()
+    ip = request.client.host if request.client else ""
+    doc = {
+        "id": new_id(), "tenant_id": user["tenant_id"], "user_id": user["id"],
+        "start_time": now, "end_time": None,
+        "events": [{"ts": now, "type": "start_duty", "ip": ip,
+                     "gps": body.model_dump(exclude_none=True) or None}],
+        "last_activity_ts": now,
+        "status": "ON_DUTY_ACTIVE",
+        "break_ms": 0, "inactive_ms": 0, "active_ms": 0, "total_ms": 0,
+        "inactive_ms_accum": 0,
+    }
+    await db.user_duty_sessions.insert_one(doc)
+    await audit(user["tenant_id"], user["id"], "my_duty.start", doc["id"], ip=ip)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.post("/my-duty/break")
+async def start_break(user: dict = Depends(get_current_user)):
+    _assert_tracked(user)
+    s = await _active_session(user["tenant_id"], user["id"])
+    if not s:
+        raise HTTPException(400, "No active session")
+    if s["status"] == "ON_BREAK":
+        return {"success": True, "status": "ON_BREAK"}
+    now = _utcnow().isoformat()
+    events = s["events"] + [{"ts": now, "type": "break_start"}]
+    await db.user_duty_sessions.update_one(
+        {"id": s["id"]}, {"$set": {"status": "ON_BREAK", "events": events}}
+    )
+    await audit(user["tenant_id"], user["id"], "my_duty.break", s["id"])
+    return {"success": True, "status": "ON_BREAK"}
+
+
+@router.post("/my-duty/resume")
+async def resume(user: dict = Depends(get_current_user)):
+    _assert_tracked(user)
+    s = await _active_session(user["tenant_id"], user["id"])
+    if not s:
+        raise HTTPException(400, "No active session")
+    if s["status"] not in ("ON_BREAK", "INACTIVE"):
+        return {"success": True, "status": s["status"]}
+    now = _utcnow().isoformat()
+    ev_type = "break_end" if s["status"] == "ON_BREAK" else "activity"
+    events = s["events"] + [{"ts": now, "type": ev_type}]
+    await db.user_duty_sessions.update_one(
+        {"id": s["id"]},
+        {"$set": {"status": "ON_DUTY_ACTIVE", "events": events, "last_activity_ts": now}},
+    )
+    await audit(user["tenant_id"], user["id"], "my_duty.resume", s["id"])
+    return {"success": True, "status": "ON_DUTY_ACTIVE"}
+
+
+@router.post("/my-duty/activity")
+async def heartbeat(user: dict = Depends(get_current_user)):
+    """Called every ~30 s by the admin panel while the office user is active."""
+    if user.get("role") not in DUTY_TRACKED_ROLES:
+        # Silently ignore for non-tracked roles (admin/superadmin/coordinator)
+        return {"success": True, "status": "NOT_TRACKED"}
+    s = await _active_session(user["tenant_id"], user["id"])
+    if not s:
+        return {"success": True, "status": "OFF_DUTY"}
+    now = _utcnow()
+    last = _parse_iso(s.get("last_activity_ts")) or now
+    gap = (now - last).total_seconds()
+    upd = {"last_activity_ts": now.isoformat()}
+    if s["status"] == "ON_DUTY_ACTIVE" and gap > IDLE_THRESHOLD_SEC:
+        upd["inactive_ms_accum"] = (s.get("inactive_ms_accum", 0) or 0) + int(
+            (gap - IDLE_THRESHOLD_SEC) * 1000
+        )
+    if s["status"] != "ON_BREAK":
+        upd["status"] = "ON_DUTY_ACTIVE"
+    await db.user_duty_sessions.update_one({"id": s["id"]}, {"$set": upd})
+    return {"success": True, "status": upd.get("status", s["status"])}
+
+
+@router.post("/my-duty/end")
+async def end_duty(user: dict = Depends(get_current_user)):
+    _assert_tracked(user)
+    s = await _end_active_session(user["tenant_id"], user["id"], reason="manual")
+    if not s:
+        raise HTTPException(400, "No active session")
+    await audit(user["tenant_id"], user["id"], "my_duty.end", s["id"],
+                meta={"active_ms": s["active_ms"], "total_ms": s["total_ms"]})
+    s.pop("_id", None)
+    return s
+
+
+@router.get("/my-duty/current")
+async def current_session(user: dict = Depends(get_current_user)):
+    s = await _active_session(user["tenant_id"], user["id"])
+    if not s:
+        return None
+    return await _recalc(s)
+
+
+@router.get("/my-duty/history")
+async def my_history(limit: int = 30, user: dict = Depends(get_current_user)):
+    rows = await db.user_duty_sessions.find(
+        {"tenant_id": user["tenant_id"], "user_id": user["id"]},
+        {"_id": 0},
+    ).sort("start_time", -1).to_list(min(limit, 200))
+    return rows
+
+
+# ============================================================
+# Admin views — attendance, logs, payroll
+# ============================================================
+
+@router.get("/office-staff/{sid}/sessions")
+async def staff_sessions(sid: str, limit: int = 60,
+                          user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    rows = await db.user_duty_sessions.find(
+        {"tenant_id": user["tenant_id"], "user_id": sid},
+        {"_id": 0},
+    ).sort("start_time", -1).to_list(min(limit, 500))
+    return rows
+
+
+@router.get("/office-staff/{sid}/activity-logs")
+async def staff_activity_logs(sid: str, limit: int = 200,
+                               user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    audits = await db.audit_logs.find(
+        {"tenant_id": user["tenant_id"], "user_id": sid},
+        {"_id": 0},
+    ).sort("timestamp", -1).to_list(min(limit, 1000))
+    return audits
+
+
+@router.get("/attendance/today")
+async def attendance_today(date: Optional[str] = None,
+                            user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    d = date or _utcnow().strftime("%Y-%m-%d")
+    start_iso = f"{d}T00:00:00+00:00"
+    end_iso = f"{d}T23:59:59+00:00"
+    sessions = await db.user_duty_sessions.find(
+        {"tenant_id": user["tenant_id"],
+         "start_time": {"$gte": start_iso, "$lte": end_iso}},
+        {"_id": 0},
+    ).to_list(2000)
+    # group by user
+    by_user: dict = {}
+    for s in sessions:
+        s = await _recalc(s) if s.get("end_time") is None else s
+        by_user.setdefault(s["user_id"], []).append(s)
+    staff = await db.users.find(
+        {"tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"_id": 0, "password_hash": 0},
+    ).to_list(2000)
+    out = []
+    for st in staff:
+        sessions_u = by_user.get(st["id"], [])
+        active_ms = sum(int(s.get("active_ms") or 0) for s in sessions_u)
+        break_ms = sum(int(s.get("break_ms") or 0) for s in sessions_u)
+        inactive_ms = sum(int(s.get("inactive_ms") or 0) for s in sessions_u)
+        total_ms = sum(int(s.get("total_ms") or 0) for s in sessions_u)
+        any_active = any(s.get("end_time") is None for s in sessions_u)
+        out.append({
+            "user_id": st["id"], "name": st["name"], "staff_code": st.get("staff_code"),
+            "role": st["role"], "email": st["email"],
+            "status": "ON_DUTY" if any_active else ("PRESENT" if sessions_u else "ABSENT"),
+            "sessions": len(sessions_u),
+            "active_ms": active_ms, "break_ms": break_ms,
+            "inactive_ms": inactive_ms, "total_ms": total_ms,
+            "active_hours": round(active_ms / 3_600_000, 2),
+        })
+    return {"date": d, "rows": out}
+
+
+@router.get("/office-staff/{sid}/payroll")
+async def payroll(sid: str, month: Optional[str] = None,
+                   user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    staff = await db.users.find_one(
+        {"id": sid, "tenant_id": user["tenant_id"],
+         "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"_id": 0, "password_hash": 0},
+    )
+    if not staff:
+        raise HTTPException(404, "Staff not found")
+    now = _utcnow()
+    if month:
+        y, m = map(int, month.split("-"))
+    else:
+        y, m = now.year, now.month
+    start = datetime(y, m, 1, tzinfo=timezone.utc)
+    end = (datetime(y + (m == 12), (m % 12) + 1, 1, tzinfo=timezone.utc)
+            if m <= 12 else datetime(y + 1, 1, 1, tzinfo=timezone.utc))
+    from_iso, to_iso = start.isoformat(), end.isoformat()
+    sessions = await db.user_duty_sessions.find(
+        {"tenant_id": user["tenant_id"], "user_id": sid,
+         "start_time": {"$gte": from_iso, "$lt": to_iso},
+         "end_time": {"$ne": None}},
+        {"_id": 0},
+    ).to_list(1000)
+    active_ms = sum(int(s.get("active_ms") or 0) for s in sessions)
+    break_ms = sum(int(s.get("break_ms") or 0) for s in sessions)
+    inactive_ms = sum(int(s.get("inactive_ms") or 0) for s in sessions)
+    total_ms = sum(int(s.get("total_ms") or 0) for s in sessions)
+    active_hours = round(active_ms / 3_600_000, 2)
+
+    tenant = await db.tenants.find_one({"id": user["tenant_id"]}, {"_id": 0}) or {}
+    tenant_default = float(tenant.get("default_daily_hours") or 8.0)
+    daily_hours = float(staff.get("daily_hours") or tenant_default)
+
+    by_day: dict = {}
+    for s in sessions:
+        day = (s.get("start_time") or "")[:10]
+        by_day[day] = by_day.get(day, 0.0) + int(s.get("active_ms") or 0) / 3_600_000.0
+    days_worked = len([h for h in by_day.values() if h > 0])
+    ot_hours = round(sum(max(0.0, h - daily_hours) for h in by_day.values()), 2)
+    ut_hours = round(sum(max(0.0, daily_hours - h) for h in by_day.values() if h > 0), 2)
+
+    hourly_rate = float(staff.get("hourly_rate") or 0)
+    base_salary = float(staff.get("base_salary") or 0)
+    # PAYABLE = ACTIVE_TIME only (as per spec: "payable = active_time")
+    hours_pay = round(active_hours * hourly_rate, 2)
+    ot_bonus = round(ot_hours * hourly_rate * 0.5, 2)
+    gross = round(base_salary + hours_pay + ot_bonus, 2)
+    return {
+        "user_id": sid, "name": staff["name"], "email": staff["email"],
+        "staff_code": staff.get("staff_code"), "role": staff["role"],
+        "month": f"{y:04d}-{m:02d}",
+        "sessions": len(sessions),
+        "days_worked": days_worked,
+        "daily_hours_expected": daily_hours,
+        "active_hours": active_hours,
+        "break_hours": round(break_ms / 3_600_000, 2),
+        "inactive_hours": round(inactive_ms / 3_600_000, 2),
+        "total_hours": round(total_ms / 3_600_000, 2),
+        "ot_hours": ot_hours, "ut_hours": ut_hours,
+        "hourly_rate": hourly_rate, "base_salary": base_salary,
+        "hours_pay": hours_pay, "ot_bonus": ot_bonus,
+        "gross": gross,
+    }
+
+
+@router.get("/payroll/office-summary")
+async def payroll_summary(month: Optional[str] = None,
+                           user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    staff = await db.users.find(
+        {"tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"_id": 0, "id": 1},
+    ).to_list(2000)
+    out = []
+    for st in staff:
+        try:
+            # Reuse payroll logic by calling directly
+            r = await payroll(st["id"], month, user)  # type: ignore
+            out.append(r)
+        except HTTPException:
+            continue
+    return {"month": month or _utcnow().strftime("%Y-%m"), "rows": out}
+
+
+# ============================================================
+# Roles & Permissions (read-only matrix)
+# ============================================================
+
+PERMISSION_MATRIX = {
+    "superadmin": ["*"],
+    "admin": ["users.*", "finance.*", "operations.*", "customers.*", "master.*",
+               "pricing.*", "settings.*", "franchise.*"],
+    "manager": ["operations.*", "customers.*", "crm.*", "finance.view",
+                 "workforce.view"],
+    "service_coordinator": ["operations.edit", "customers.edit", "crm.edit",
+                              "tickets.edit"],
+    "hr": ["office_staff.*", "attendance.*", "payroll.*", "workforce.view"],
+    "office_staff": ["customers.view", "operations.view", "crm.view"],
+    "office": ["customers.view", "operations.view", "crm.view"],
+    "govt": ["gov.*"],
+}
+
+
+@router.get("/roles/matrix")
+async def roles_matrix(user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    return {"roles": PERMISSION_MATRIX,
+             "tracked_roles": DUTY_TRACKED_ROLES,
+             "manage_roles": list(_MANAGE_ROLES),
+             "office_roles": ALLOWED_OFFICE_ROLES}
