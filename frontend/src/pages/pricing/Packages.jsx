@@ -24,7 +24,7 @@ function computeGst(price, pct, inclusive) {
                    : +(p * g / 100).toFixed(2);
 }
 
-const emptyItem = { kind: "waste", ref_id: "", name: "", allowed_quantity: 0, excess_rate: 0 };
+const emptyItem = { kind: "waste", ref_id: "", category: "", name: "", allowed_quantity: 0, excess_rate: 0 };
 const emptyPkg = {
   name: "", price: 0, gst_percent: 0, gst_inclusive: true,
   items: [], description: "", status: "active",
@@ -79,8 +79,12 @@ export default function Packages() {
     if (patch.ref_id !== undefined) {
       items[i].name = labelOf(items[i].kind, patch.ref_id);
     }
+    if (patch.category !== undefined) {
+      items[i].name = patch.category ? `Category: ${patch.category}` : "";
+    }
     if (patch.kind !== undefined) {
       items[i].ref_id = "";
+      items[i].category = "";
       items[i].name = "";
     }
     return { ...f, items };
@@ -92,7 +96,9 @@ export default function Packages() {
     if (!form.name.trim()) { toast.error("Name required"); return; }
     if ((form.items || []).length === 0) { toast.error("Add at least one item"); return; }
     for (const it of form.items) {
-      if (!it.ref_id) { toast.error("Select item for every line"); return; }
+      if (it.kind === "waste") {
+        if (!it.category && !it.ref_id) { toast.error("Select category (or specific item) for every waste line"); return; }
+      } else if (!it.ref_id) { toast.error("Select item for every line"); return; }
     }
     try {
       const payload = {
@@ -101,7 +107,10 @@ export default function Packages() {
         gst_percent: Number(form.gst_percent) || 0,
         gst_inclusive: !!form.gst_inclusive,
         items: form.items.map((x) => ({
-          kind: x.kind, ref_id: x.ref_id, name: x.name,
+          kind: x.kind,
+          ref_id: x.ref_id || null,
+          category: x.kind === "waste" ? (x.category || null) : null,
+          name: x.name,
           allowed_quantity: Number(x.allowed_quantity) || 0,
           excess_rate: Number(x.excess_rate) || 0,
         })),
@@ -179,7 +188,9 @@ export default function Packages() {
                 <td className="px-6 py-3 text-xs text-[#5C5A55]">
                   {(p.items || []).slice(0, 3).map((it, i) => (
                     <div key={i}>
-                      • {it.name || labelOf(it.kind, it.ref_id)} — up to {it.allowed_quantity}{it.kind === "waste" ? "kg" : ""}
+                      • {it.kind === "waste" && it.category
+                          ? `${it.category} category`
+                          : (it.name || labelOf(it.kind, it.ref_id))} — up to {it.allowed_quantity}{it.kind === "waste" ? "kg" : ""}
                       {it.excess_rate > 0 && <span className="text-[#8A8780]"> · +₹{it.excess_rate}/{it.kind === "waste" ? "kg" : "unit"} over</span>}
                     </div>
                   ))}
@@ -295,20 +306,34 @@ export default function Packages() {
                         </select>
                       </div>
                       <div className="col-span-4">
-                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">Item</label>
-                        <select value={it.ref_id} onChange={(e) => updateItem(i, { ref_id: e.target.value })}
-                                data-testid={`pkg-item-ref-${i}`}
-                                className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
-                          <option value="">— select —</option>
-                          {(catalog[it.kind] || []).map(r => (
-                            <option key={r.id} value={r.id}>
-                              {it.kind === "waste" ? `${r.waste_name} (${r.category})` : r.name}
-                            </option>
-                          ))}
-                        </select>
+                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">
+                          {it.kind === "waste" ? "Category" : "Item"}
+                        </label>
+                        {it.kind === "waste" ? (
+                          <select value={it.category || ""} onChange={(e) => updateItem(i, { category: e.target.value })}
+                                  data-testid={`pkg-item-cat-${i}`}
+                                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
+                            <option value="">— select category —</option>
+                            {Array.from(new Set((catalog.waste || []).map(r => r.category))).filter(Boolean).sort().map(cat => {
+                              const count = (catalog.waste || []).filter(r => r.category === cat).length;
+                              return <option key={cat} value={cat}>{cat} · {count} waste type{count === 1 ? "" : "s"}</option>;
+                            })}
+                          </select>
+                        ) : (
+                          <select value={it.ref_id} onChange={(e) => updateItem(i, { ref_id: e.target.value })}
+                                  data-testid={`pkg-item-ref-${i}`}
+                                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
+                            <option value="">— select —</option>
+                            {(catalog[it.kind] || []).map(r => (
+                              <option key={r.id} value={r.id}>{r.name}</option>
+                            ))}
+                          </select>
+                        )}
                       </div>
                       <div className="col-span-2">
-                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">Allowed qty</label>
+                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">
+                          Allowed {it.kind === "waste" ? "kg" : "qty"}
+                        </label>
                         <input type="number" step="any" min="0" value={it.allowed_quantity}
                                onChange={(e) => updateItem(i, { allowed_quantity: e.target.value })}
                                data-testid={`pkg-item-qty-${i}`}

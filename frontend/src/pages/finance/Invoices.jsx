@@ -190,14 +190,15 @@ function InvoiceBuilder({ onClose, onSaved }) {
     wasteLines.forEach(l => {
       const wt = wasteTypes.find(w => w.id === l.waste_type_id);
       if (!wt) return;
+      const qty = Number(l.quantity_kg || 0);
+      if (qty <= 0) return;
       const txn = (wt.transaction_type || "CHARGE").toUpperCase();
       const rate = Number(wt.customer_rate ?? wt.rate_per_kg ?? 0);
-      const qty = Number(l.quantity_kg || 0);
       const dir = txn === "PAY" ? -1 : 1;
       const amt = dir * rate * qty;
       items.push({
         label: `${txn === "PAY" ? "PAY " : ""}${wt.waste_name}`,
-        qty: `${l.quantity_kg}kg`, rate: dir > 0 ? rate : -rate,
+        qty: `${qty}kg`, rate: dir > 0 ? rate : -rate,
         amount: amt, transaction_type: txn,
       });
       sub += amt;
@@ -228,7 +229,9 @@ function InvoiceBuilder({ onClose, onSaved }) {
         walkin_name: mode === "walkin" ? walkinName : null,
         service_type_id: serviceId || null,
         package_id: packageId || null,
-        waste_lines: wasteLines.map(l => ({ waste_type_id: l.waste_type_id, quantity_kg: Number(l.quantity_kg) })),
+        waste_lines: wasteLines
+          .map(l => ({ waste_type_id: l.waste_type_id, quantity_kg: Number(l.quantity_kg) }))
+          .filter(l => l.quantity_kg > 0 && l.waste_type_id),
         product_lines: productLines.map(l => ({ product_id: l.product_id, quantity: Number(l.quantity) })),
         extra_charge_ids: extraIds,
         distance_km: Number(distance),
@@ -237,6 +240,50 @@ function InvoiceBuilder({ onClose, onSaved }) {
       onSaved?.(); onClose?.();
     } catch (e) { toast.error(formatApiError(e)); }
   };
+
+  // When a package is selected, auto-populate waste lines grouped by category.
+  // Each waste_type under every category listed in the package shows up as a
+  // row with quantity defaulting to 0.
+  React.useEffect(() => {
+    // Purge any previously package-seeded waste lines; new ones will be added below.
+    setWasteLines(curr => curr.filter(l => !l._from_package));
+    if (!packageId) return;
+    const pkg = packages.find(p => p.id === packageId);
+    if (!pkg) return;
+    const wasteCategoryItems = (pkg.items || [])
+      .filter(it => it.kind === "waste" && it.category);
+    if (wasteCategoryItems.length === 0) return;
+    const seeded = [];
+    wasteCategoryItems.forEach(pkgItem => {
+      const typesInCategory = wasteTypes
+        .filter(w => w.category === pkgItem.category)
+        .sort((a, b) => a.waste_name.localeCompare(b.waste_name));
+      typesInCategory.forEach(w => {
+        seeded.push({ waste_type_id: w.id, quantity_kg: 0, _from_package: pkgItem.category });
+      });
+    });
+    if (seeded.length) setWasteLines(curr => [...curr, ...seeded]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [packageId, packages, wasteTypes]);
+
+  const wasteLinesGrouped = React.useMemo(() => {
+    const groups = {};
+    const ungrouped = [];
+    wasteLines.forEach((l, idx) => {
+      const row = { ...l, _idx: idx };
+      if (l._from_package) {
+        (groups[l._from_package] = groups[l._from_package] || []).push(row);
+      } else {
+        ungrouped.push(row);
+      }
+    });
+    return { groups, ungrouped };
+  }, [wasteLines]);
+
+  const setLineQty = (idx, v) =>
+    setWasteLines(w => w.map((x, i) => i === idx ? { ...x, quantity_kg: v } : x));
+  const removeLine = (idx) =>
+    setWasteLines(w => w.filter((_, i) => i !== idx));
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
@@ -306,23 +353,71 @@ function InvoiceBuilder({ onClose, onSaved }) {
             <div className="border border-[#E5E2D9] rounded-md p-4">
               <div className="flex items-center justify-between mb-3">
                 <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Waste items</div>
-                <button type="button" onClick={addWaste}
+                <button type="button" onClick={addWaste} data-testid="inv-add-waste"
                         className="h-8 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1"><Plus size={10}/>Add</button>
               </div>
-              {wasteLines.map((l, i) => (
-                <div key={i} className="flex gap-2 mb-2">
-                  <select value={l.waste_type_id}
-                          onChange={e => setWasteLines(w => w.map((x, idx) => idx === i ? { ...x, waste_type_id: e.target.value } : x))}
-                          className="flex-1 h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-sm">
-                    {wasteTypes.map(w => <option key={w.id} value={w.id}>{w.waste_name}</option>)}
-                  </select>
-                  <input type="number" step="any" placeholder="kg" value={l.quantity_kg}
-                         onChange={e => setWasteLines(w => w.map((x, idx) => idx === i ? { ...x, quantity_kg: e.target.value } : x))}
-                         className="w-24 h-9 px-2 border border-[#E5E2D9] rounded-md font-mono text-sm"/>
-                  <button type="button" onClick={() => setWasteLines(w => w.filter((_, idx) => idx !== i))}
-                          className="h-9 px-2 border border-[#E5E2D9] rounded-md text-[#C25D38]"><X size={12}/></button>
+
+              {/* Grouped by package category */}
+              {Object.entries(wasteLinesGrouped.groups).map(([cat, rows]) => (
+                <div key={cat} className="mb-4" data-testid={`inv-waste-cat-${cat}`}>
+                  <div className="flex items-center gap-2 mb-2">
+                    <div className="text-[10px] uppercase tracking-[0.18em] px-2 py-0.5 rounded bg-[#D4E0D1] text-[#1A3317]">
+                      From package · {cat}
+                    </div>
+                    <div className="text-[10px] text-[#8A8780]">
+                      {rows.length} waste type{rows.length === 1 ? "" : "s"} · enter quantity for items collected
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    {rows.map((l) => {
+                      const wt = wasteTypes.find(w => w.id === l.waste_type_id);
+                      return (
+                        <div key={l._idx} className="flex items-center gap-2 text-sm" data-testid={`inv-waste-row-${l._idx}`}>
+                          <div className="flex-1 flex items-center gap-2 px-3 py-1.5 bg-[#FAFAF7] border border-[#E5E2D9] rounded-md">
+                            <span className="truncate">{wt?.waste_name || "—"}</span>
+                            {wt?.transaction_type === "PAY" && (
+                              <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-[#C25D38]/15 text-[#7A2E18]">pay</span>
+                            )}
+                          </div>
+                          <input type="number" step="any" min="0" value={l.quantity_kg}
+                                 data-testid={`inv-waste-qty-${l._idx}`}
+                                 onChange={e => setLineQty(l._idx, e.target.value)}
+                                 className="w-24 h-9 px-2 border border-[#E5E2D9] rounded-md font-mono text-sm text-right"
+                                 placeholder="kg" />
+                          <span className="text-[11px] text-[#8A8780] w-4">kg</span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               ))}
+
+              {/* Manually-added (non-package) lines */}
+              {wasteLinesGrouped.ungrouped.length > 0 && (
+                <div className="mb-1">
+                  {Object.keys(wasteLinesGrouped.groups).length > 0 && (
+                    <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] mb-2">Ad-hoc items</div>
+                  )}
+                  {wasteLinesGrouped.ungrouped.map((l) => (
+                    <div key={l._idx} className="flex gap-2 mb-2">
+                      <select value={l.waste_type_id}
+                              data-testid={`inv-waste-type-${l._idx}`}
+                              onChange={e => setWasteLines(w => w.map((x, idx) => idx === l._idx ? { ...x, waste_type_id: e.target.value } : x))}
+                              className="flex-1 h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-sm">
+                        {[...wasteTypes].sort((a, b) => a.waste_name.localeCompare(b.waste_name)).map(w => (
+                          <option key={w.id} value={w.id}>{w.waste_name}{w.category ? ` (${w.category})` : ""}</option>
+                        ))}
+                      </select>
+                      <input type="number" step="any" placeholder="kg" value={l.quantity_kg}
+                             onChange={e => setLineQty(l._idx, e.target.value)}
+                             className="w-24 h-9 px-2 border border-[#E5E2D9] rounded-md font-mono text-sm"/>
+                      <button type="button" onClick={() => removeLine(l._idx)}
+                              className="h-9 px-2 border border-[#E5E2D9] rounded-md text-[#C25D38]"><X size={12}/></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {wasteLines.length === 0 && <div className="text-xs text-[#8A8780]">None.</div>}
             </div>
 

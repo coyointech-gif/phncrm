@@ -96,10 +96,19 @@ class ProductIn(BaseModel):
 
 class PackageItem(BaseModel):
     kind: str  # product | waste | service
-    ref_id: str
+    ref_id: Optional[str] = None  # waste/product/service id; empty when kind==waste uses category
+    category: Optional[str] = None  # used when kind=="waste" to allow bulk-by-category
     name: str = ""
     allowed_quantity: float = Field(ge=0, default=0)
     excess_rate: float = Field(ge=0, default=0)  # charged per unit above allowance
+
+    def model_post_init(self, __context) -> None:
+        if self.kind == "waste":
+            if not self.category and not self.ref_id:
+                raise ValueError("For waste items, either category or ref_id is required")
+        else:
+            if not self.ref_id:
+                raise ValueError(f"ref_id is required for kind={self.kind}")
 
 
 class PackageIn(BaseModel):
