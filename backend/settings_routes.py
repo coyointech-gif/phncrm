@@ -32,6 +32,7 @@ class TenantCfgIn(BaseModel):
     logo_url: Optional[str] = None
     timezone: str = "Asia/Kolkata"
     currency: str = "INR"
+    default_daily_hours: float = 8.0  # tenant-wide baseline for staff duty expectations
 
 
 class FeaturesIn(BaseModel):

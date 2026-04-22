@@ -65,6 +65,7 @@ export default function WorkforceStaffProfile() {
             <Row k="Zone" v={s.zone_id || "—"}/>
             <Row k="Hourly Rate" v={`₹${s.hourly_rate || 0}/hr`}/>
             <Row k="Base Salary" v={`₹${s.base_salary || 0}/mo`}/>
+            <Row k="Daily Hours" v={s.daily_hours ? `${s.daily_hours} h/day` : "tenant default"}/>
             <Row k="Joined" v={s.date_of_joining || "—"}/>
             <Row k="Emergency" v={s.emergency_contact || "—"}/>
           </div>

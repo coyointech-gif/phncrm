@@ -5,7 +5,7 @@ from typing import Optional, List
 from datetime import datetime, timezone
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
-    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
 )
 
 router = APIRouter(tags=["operations"])
@@ -43,7 +43,7 @@ def _weekday_code(date_str: str) -> str:
 
 @router.post("/ops/plan")
 async def generate_plan(body: GeneratePlanIn,
-                        user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                        user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     """Generate pending tasks for a given date, based on collection schedules + approved customers."""
     tid = user["tenant_id"]
     weekday = _weekday_code(body.date)
@@ -120,7 +120,7 @@ async def list_tasks(date: Optional[str] = None, status: Optional[str] = None,
 
 @router.post("/tasks/assign")
 async def assign_tasks(body: AssignIn,
-                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     staff = await db.field_staff.find_one({"id": body.staff_id, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not staff:
         raise HTTPException(400, "Invalid staff_id")
@@ -144,7 +144,7 @@ async def assign_tasks(body: AssignIn,
 
 @router.post("/tasks/{task_id}/status")
 async def update_task_status(task_id: str, body: TaskStatusIn,
-                             user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                             user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     if body.status not in ("pending", "in_progress", "completed", "missed"):
         raise HTTPException(400, "Invalid status")
     t = await db.tasks.find_one({"id": task_id, "tenant_id": user["tenant_id"]}, {"_id": 0})
@@ -174,7 +174,7 @@ async def update_task_status(task_id: str, body: TaskStatusIn,
 
 @router.post("/routes")
 async def create_route(body: RouteIn,
-                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     route = {
         "id": new_id(), "tenant_id": user["tenant_id"],
         **body.model_dump(), "locked": False, "created_at": now_iso(),
@@ -205,7 +205,7 @@ async def list_routes(date: Optional[str] = None, staff_id: Optional[str] = None
 
 @router.post("/routes/{rid}/lock")
 async def lock_route(rid: str,
-                     user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                     user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     r = await db.routes.update_one(
         {"id": rid, "tenant_id": user["tenant_id"]},
         {"$set": {"locked": True, "locked_at": now_iso()}},

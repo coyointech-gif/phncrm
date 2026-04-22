@@ -15,12 +15,13 @@ class StaffIn(BaseModel):
     name: str
     phone: str = Field(min_length=6, max_length=20)
     email: Optional[str] = None
-    role: str = "collector"  # collector, driver, supervisor
+    role: str = "field_staff"  # field_staff | supervisor
     zone_id: Optional[str] = None
     device_id: Optional[str] = None
     status: str = "active"  # active, inactive, on_duty
     hourly_rate: float = 0.0
     base_salary: float = 0.0
+    daily_hours: Optional[float] = None  # per-staff override; falls back to tenant default
     address: Optional[str] = None
     emergency_contact: Optional[str] = None
     date_of_joining: Optional[str] = None

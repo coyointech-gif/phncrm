@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 from typing import Optional, List
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
-    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
 )
 
 router = APIRouter(tags=["crm"])
@@ -54,7 +54,7 @@ class TicketUpdateIn(BaseModel):
 # ============= LEADS =============
 @router.post("/leads")
 async def create_lead(body: LeadIn,
-                      user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                      user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     if body.status not in LEAD_STATUSES:
         raise HTTPException(400, "Invalid status")
     # Prevent duplicate by phone within tenant
@@ -93,7 +93,7 @@ async def pipeline(user: dict = Depends(get_current_user)):
 
 @router.put("/leads/{lid}")
 async def update_lead(lid: str, body: LeadIn,
-                      user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                      user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     if body.status not in LEAD_STATUSES:
         raise HTTPException(400, "Invalid status")
     res = await db.leads.update_one(
@@ -108,7 +108,7 @@ async def update_lead(lid: str, body: LeadIn,
 
 @router.post("/leads/{lid}/status")
 async def update_lead_status(lid: str, body: LeadStatusIn,
-                              user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                              user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     if body.status not in LEAD_STATUSES:
         raise HTTPException(400, "Invalid status")
     res = await db.leads.update_one(
@@ -132,7 +132,7 @@ async def delete_lead(lid: str,
 # ============= FOLLOWUPS =============
 @router.post("/followups")
 async def create_followup(body: FollowupIn,
-                           user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                           user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     lead = await db.leads.find_one({"id": body.lead_id, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not lead:
         raise HTTPException(404, "Lead not found")
@@ -158,7 +158,7 @@ async def list_followups(lead_id: Optional[str] = None, pending_only: bool = Fal
 
 @router.post("/followups/{fid}/done")
 async def mark_followup_done(fid: str,
-                              user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                              user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     res = await db.followups.update_one(
         {"id": fid, "tenant_id": user["tenant_id"]},
         {"$set": {"done": True, "done_at": now_iso()}},
@@ -172,7 +172,7 @@ async def mark_followup_done(fid: str,
 # ============= TICKETS =============
 @router.post("/tickets")
 async def create_ticket(body: TicketIn,
-                         user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                         user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     if body.status not in TICKET_STATUSES:
         raise HTTPException(400, "Invalid status")
     if not body.customer_id and not body.customer_name:
@@ -209,7 +209,7 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
 
 @router.put("/tickets/{tid}")
 async def update_ticket(tid: str, body: TicketUpdateIn,
-                         user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                         user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     update = {k: v for k, v in body.model_dump().items() if v is not None}
     if "status" in update and update["status"] not in TICKET_STATUSES:
         raise HTTPException(400, "Invalid status")

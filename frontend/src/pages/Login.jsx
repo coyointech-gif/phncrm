@@ -18,7 +18,7 @@ export default function Login() {
     setErr("");
     try {
       const u = await login(email, password);
-      nav(u?.role === "govt" ? "/gov" : "/dashboard");
+      nav(u?.role === "govt" ? "/gov" : u?.role === "service_coordinator" ? "/coordinator" : "/dashboard");
     } catch (e) {
       setErr(formatApiError(e));
     } finally {

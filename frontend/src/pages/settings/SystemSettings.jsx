@@ -43,6 +43,7 @@ function TenantTab() {
         ["name", "Tenant name"], ["display_name", "Display name"],
         ["support_email", "Support email"], ["support_phone", "Support phone"],
         ["logo_url", "Logo URL"], ["timezone", "Timezone"], ["currency", "Currency"],
+        ["default_daily_hours", "Default Daily Duty Hours"],
       ].map(([k, lbl]) => (
         <div key={k}>
           <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{lbl}</label>

@@ -18,9 +18,11 @@ from core import db, new_id
 
 _MONTH_ALPHA = "ABCDEFGHIJKL"
 _ROLE_PREFIX = {
-    "collector": "CO",
-    "driver": "DR",
+    "field_staff": "FS",
     "supervisor": "SU",
+    # Legacy aliases — still work for any stale records
+    "collector": "FS",
+    "driver": "FS",
 }
 
 

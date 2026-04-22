@@ -1,0 +1,42 @@
+{
+  "summary": "Iter-12 — Service Coordinator role + field_staff/supervisor merge + per-staff daily_hours + payroll OT/UT/OT-bonus — fully validated. Backend: 17/17 pytest pass. Frontend: all functional checks pass (coordinator login → /dashboard, Coordinator Panel sidebar branding with filtered nav hiding Master/Pricing/Admin/Payroll/Shifts, /master/locations returns 403 page showing 'Your role (service_coordinator) cannot access this page', admin /staff shows FS26D0001-0003 + SU26D0001 with field_staff/supervisor badges, /workforce/payroll renders 14 columns including OT/UT/OT BONUS/GROSS, /settings Tenant tab has 'Default Daily Duty Hours' input).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Dashboard (all pages)", "issues": ["Recharts width(-1) height(-1) console warning persists — cosmetic, carry-over from iter-11."]},
+      {"screen": "Payroll 'Exp. Hrs' column", "issues": ["Values render as '0.0' in light grey even when non-zero because of cell styling — low contrast. Visible but dim."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter12_coordinator_staff.py",
+    "/app/test_reports/pytest/iter12_coord_staff.xml"
+  ],
+  "action_items": [
+    "None. All iter-12 functional requirements verified. Optional: increase contrast on Exp. Hrs column in payroll; investigate Recharts 0-size warning (carry-over)."
+  ],
+  "critical_code_review_comments": [
+    "seed.py only re-seeds staff if ANY legacy role (collector/driver) detected — safe idempotent. However, admins who manually created a 'collector' row to test the CSV normalisation will trigger a full re-seed on next boot. Consider only deleting the legacy-role rows instead of the whole collection.",
+    "staff_id_service._ROLE_PREFIX still maps 'collector'→'FS' and 'driver'→'FS' as legacy aliases — correct behaviour, but no explicit deprecation log when generating codes for those legacy inputs. Minor hygiene.",
+    "settings_routes.TenantCfgIn.default_daily_hours has no Pydantic constraint (ge/le) — accepts any float including negatives or absurd values (e.g., 100). Recommend Field(ge=1, le=24).",
+    "workforce_routes.payroll OT formula `ot_hours * hourly_rate * 0.5` = 0.5× extra (total 1.5× for OT). Labour-law convention in India is 2× for OT; confirm this is a product decision, not a bug.",
+    "workforce_routes.staff_import silently normalizes collector/driver to field_staff without returning a warning count to the admin — the UI import dialog should show 'X rows normalized from legacy roles' for transparency.",
+    "CustomerIn requires latitude/longitude as non-null floats with no default — coordinator UI flows must ensure map-picker always resolves coords before POST. If the admin manually types an address without geocoding, 422 will bubble up.",
+    "No migration script for existing tenants whose default_daily_hours was never set — /api/settings/tenant GET will return a document without default_daily_hours until PUT is called. Payroll handles this via `float(tenant.get('default_daily_hours') or 8.0)` — graceful but implicit."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter12_coordinator_staff.py"
+  ],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100% functional — all UI elements render, coordinator auth+403 flow works, staff codes+roles display correctly, payroll shows all 14 cols, settings has daily-hours input"},
+  "test_credentials": "coordinator@rescigo.health / Coord@123 ; admin@rescigo.health / Admin@123",
+  "seed_data_creation": "Created a TEST_ tagged customer, ticket and staff (via CSV import — legacy 'collector' role normalized to field_staff) during tests; all cleaned up via DELETE at end of each test. Tenant default_daily_hours was set to 8.5 then reset to 8.0.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend tests: /app/backend/tests/test_iter12_coordinator_staff.py (17 cases, ~4.5s). Key endpoint paths: franchise is SINGULAR (/api/franchise not /franchises); no direct POST /api/tasks (tasks are generated via /api/ops/plan); tickets uses 'issue' field (not subject/description). /api/workforce/duty/current requires STAFF token, not admin. Coordinator login response shape: {access_token, user:{role:'service_coordinator'}}. Seeded staff codes: FS26D0001 Arun, FS26D0002 Meera (on_duty), FS26D0003 Suresh, SU26D0001 Priya V. Payroll column headers render in CSS uppercase — use case-insensitive matching. All sidebar filtering is driven by Sidebar.jsx role matrix; /coordinator route just forwards to /dashboard.",
+  "rca of the issue": "No iter-12 functional bugs found. Initial test-script failures were: (1) CustomerIn requires latitude/longitude+lsgd_id (not documented in review_request) — fixed by fetching lsgd and passing coords; (2) TicketIn expects 'issue' field, not subject/description — fixed; (3) no POST /api/tasks exists, tasks are generated via /ops/plan — switched to /tasks/assign for coordinator role check; (4) /api/franchise is singular; (5) /workforce/duty/current requires staff token. All resolved in the test file."
+}

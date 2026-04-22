@@ -5,9 +5,11 @@ import { toast } from "sonner";
 import { Plus, PencilSimple, Trash, X, UserCircle } from "@phosphor-icons/react";
 
 const ROLE_STYLE = {
+  field_staff: "bg-[#D4E0D1] text-[#1A3317]",
+  supervisor: "bg-[#F4C7B9] text-[#7A2E18]",
+  // Legacy rendering
   collector: "bg-[#D4E0D1] text-[#1A3317]",
   driver: "bg-[#F9E4B7] text-[#7A5A11]",
-  supervisor: "bg-[#F4C7B9] text-[#7A2E18]",
 };
 const STATUS_STYLE = {
   active: "bg-[#D4E0D1] text-[#1A3317]",
@@ -21,9 +23,9 @@ export default function StaffList() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({
-    name: "", phone: "", email: "", role: "collector",
+    name: "", phone: "", email: "", role: "field_staff",
     zone_id: "", device_id: "", status: "active",
-    hourly_rate: 0, base_salary: 0,
+    hourly_rate: 0, base_salary: 0, daily_hours: 8,
     address: "", emergency_contact: "", date_of_joining: "", staff_code: "",
   });
 
@@ -37,9 +39,9 @@ export default function StaffList() {
 
   const openNew = () => {
     setEditing(null);
-    setForm({ name: "", phone: "", email: "", role: "collector",
+    setForm({ name: "", phone: "", email: "", role: "field_staff",
               zone_id: "", device_id: "", status: "active",
-              hourly_rate: 0, base_salary: 0,
+              hourly_rate: 0, base_salary: 0, daily_hours: 8,
               address: "", emergency_contact: "", date_of_joining: "", staff_code: "" });
     setOpen(true);
   };
@@ -49,6 +51,7 @@ export default function StaffList() {
       ...s,
       email: s.email || "", zone_id: s.zone_id || "", device_id: s.device_id || "",
       hourly_rate: s.hourly_rate || 0, base_salary: s.base_salary || 0,
+      daily_hours: s.daily_hours ?? 8,
       address: s.address || "", emergency_contact: s.emergency_contact || "",
       date_of_joining: s.date_of_joining || "", staff_code: s.staff_code || "",
     });
@@ -63,6 +66,7 @@ export default function StaffList() {
         device_id: form.device_id || null,
         hourly_rate: Number(form.hourly_rate) || 0,
         base_salary: Number(form.base_salary) || 0,
+        daily_hours: form.daily_hours === "" || form.daily_hours === null ? null : Number(form.daily_hours),
         address: form.address || null,
         emergency_contact: form.emergency_contact || null,
         date_of_joining: form.date_of_joining || null,
@@ -147,7 +151,10 @@ export default function StaffList() {
               <Field label="Email" value={form.email} onChange={v => setForm(f=>({...f,email:v}))}/>
               <Field label="Device ID" value={form.device_id} onChange={v => setForm(f=>({...f,device_id:v}))}/>
               <Select label="Role" value={form.role} onChange={v => setForm(f=>({...f,role:v}))}
-                      options={["collector","driver","supervisor"].map(r=>({value:r,label:r}))} testid="sf-role"/>
+                      options={[
+                        {value:"field_staff",label:"Field Staff (mobile)"},
+                        {value:"supervisor",label:"Supervisor (mobile)"},
+                      ]} testid="sf-role"/>
               <Select label="Status" value={form.status} onChange={v => setForm(f=>({...f,status:v}))}
                       options={["active","on_duty","inactive"].map(r=>({value:r,label:r}))}/>
               <Select label="Zone" value={form.zone_id} onChange={v => setForm(f=>({...f,zone_id:v}))}
@@ -155,6 +162,7 @@ export default function StaffList() {
               <Field label="Staff Code" value={form.staff_code} onChange={v => setForm(f=>({...f,staff_code:v}))}/>
               <Field label="Hourly Rate (₹/hr)" value={form.hourly_rate} onChange={v => setForm(f=>({...f,hourly_rate:v}))} testid="sf-hourly"/>
               <Field label="Base Salary (₹/mo)" value={form.base_salary} onChange={v => setForm(f=>({...f,base_salary:v}))} testid="sf-base"/>
+              <Field label="Daily Duty Hours" value={form.daily_hours} onChange={v => setForm(f=>({...f,daily_hours:v}))} testid="sf-daily-hours"/>
               <Field label="Date of Joining" value={form.date_of_joining} onChange={v => setForm(f=>({...f,date_of_joining:v}))}/>
               <Field label="Emergency Contact" value={form.emergency_contact} onChange={v => setForm(f=>({...f,emergency_contact:v}))}/>
               <div className="col-span-2">

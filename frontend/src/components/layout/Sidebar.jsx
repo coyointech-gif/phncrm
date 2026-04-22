@@ -5,6 +5,20 @@ import {
   Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
   Handshake, CaretLeft, CaretRight, Leaf,
 } from "@phosphor-icons/react";
+import { useAuth } from "../../lib/auth";
+
+const COORDINATOR_HIDDEN_ITEMS = new Set([
+  "/workforce/shifts",
+  "/workforce/payroll",
+]);
+// Groups hidden for Service Coordinator (they manage ops, not config)
+const COORDINATOR_HIDDEN_GROUPS = new Set([
+  "1. Master Control",
+  "2. Service & Pricing",
+  "8. Risk & Finance",
+  "10. Administration",
+  "System",
+]);
 
 const MODULES = [
   {
@@ -109,6 +123,13 @@ const MODULES = [
 export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
+  const { user } = useAuth();
+  const isCoordinator = user?.role === "service_coordinator";
+  const visibleModules = isCoordinator
+    ? MODULES
+        .filter(g => !COORDINATOR_HIDDEN_GROUPS.has(g.group))
+        .map(g => ({ ...g, items: g.items.filter(it => !COORDINATOR_HIDDEN_ITEMS.has(it.to)) }))
+    : MODULES;
 
   return (
     <aside
@@ -116,13 +137,15 @@ export default function Sidebar() {
       className={`${collapsed ? "w-16" : "w-64"} shrink-0 border-r border-[#E5E2D9] bg-white sticky top-0 h-screen overflow-y-auto transition-[width] duration-200`}
     >
       <div className="flex items-center gap-2 p-4 border-b border-[#E5E2D9] h-16">
-        <div className="w-9 h-9 rounded-md bg-[#2D5A27] flex items-center justify-center shrink-0">
+        <div className={`w-9 h-9 rounded-md ${isCoordinator ? "bg-[#4A7C59]" : "bg-[#2D5A27]"} flex items-center justify-center shrink-0`}>
           <Leaf size={20} color="#FFFFFF" weight="fill" />
         </div>
         {!collapsed && (
           <div className="flex-1">
             <div className="font-heading font-semibold text-[15px] leading-tight text-[#1A1A1A]">Rescigo</div>
-            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Admin Control</div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">
+              {isCoordinator ? "Coordinator Panel" : "Admin Control"}
+            </div>
           </div>
         )}
         <button
@@ -136,7 +159,7 @@ export default function Sidebar() {
       </div>
 
       <nav className="pb-6">
-        {MODULES.map((group) => (
+        {visibleModules.map((group) => (
           <div key={group.group}>
             {!collapsed && <div className="sidebar-group-label">{group.group}</div>}
             {collapsed && <div className="h-3" />}

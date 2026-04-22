@@ -40,6 +40,8 @@ async def seed():
     test_users = [
         ("manager@rescigo.health", "Manager@123", "Ops Manager", "manager"),
         ("office@rescigo.health", "Office@123", "Office Staff", "office_staff"),
+        ("coordinator@rescigo.health", "Coord@123", "Service Coordinator",
+         "service_coordinator"),
     ]
     for email, pw, name, role in test_users:
         if not await db.users.find_one({"email": email}):
@@ -127,20 +129,31 @@ async def seed():
                 "price": p, "stock": s, "created_at": now_iso(),
             })
 
-    # Sample field staff
+    # Sample field staff (iter-14: merged collector/driver → field_staff + supervisor)
+    # Force re-seed if any legacy role found
+    has_legacy = await db.field_staff.count_documents(
+        {"tenant_id": default_tid, "role": {"$in": ["collector", "driver"]}}
+    )
+    if has_legacy:
+        await db.field_staff.delete_many({"tenant_id": default_tid})
     if await db.field_staff.count_documents({"tenant_id": default_tid}) == 0:
+        from staff_id_service import generate_staff_code
         staff_samples = [
-            ("Arun Kumar", "9000000001", "collector", "active"),
-            ("Meera Nair", "9000000002", "collector", "on_duty"),
-            ("Suresh T", "9000000003", "driver", "active"),
-            ("Priya V", "9000000004", "supervisor", "active"),
+            ("Arun Kumar", "9000000001", "field_staff", "active", 40.0, 8.0),
+            ("Meera Nair", "9000000002", "field_staff", "on_duty", 40.0, 8.0),
+            ("Suresh T", "9000000003", "field_staff", "active", 45.0, 8.0),
+            ("Priya V", "9000000004", "supervisor", "active", 0.0, 9.0),
         ]
-        for name, phone, role, status in staff_samples:
+        for name, phone, role, status, hr, dh in staff_samples:
+            code = await generate_staff_code(default_tid, role)
             await db.field_staff.insert_one({
                 "id": new_id(), "tenant_id": default_tid,
                 "name": name, "phone": phone, "email": None,
                 "role": role, "zone_id": None, "device_id": None,
-                "status": status, "created_at": now_iso(),
+                "status": status, "staff_code": code,
+                "hourly_rate": hr, "base_salary": 18000.0 if role == "supervisor" else 0.0,
+                "daily_hours": dh,
+                "created_at": now_iso(),
             })
 
     # Sample vehicles

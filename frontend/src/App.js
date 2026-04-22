@@ -100,23 +100,24 @@ function App() {
               </Route>
 
               <Route path="/dashboard" element={<P><Dashboard /></P>} />
+              <Route path="/coordinator" element={<Navigate to="/dashboard" replace />} />
 
-            {/* Master Control */}
-            <Route path="/master/locations" element={<P><Locations /></P>} />
-            <Route path="/master/zones" element={<P><Zones /></P>} />
-            <Route path="/master/schedules" element={<P><Schedules /></P>} />
-            <Route path="/master/drop-locations" element={<P><DropLocations /></P>} />
+            {/* Master Control (admin/manager only) */}
+            <Route path="/master/locations" element={<P roles={["superadmin","admin","manager"]}><Locations /></P>} />
+            <Route path="/master/zones" element={<P roles={["superadmin","admin","manager"]}><Zones /></P>} />
+            <Route path="/master/schedules" element={<P roles={["superadmin","admin","manager"]}><Schedules /></P>} />
+            <Route path="/master/drop-locations" element={<P roles={["superadmin","admin","manager"]}><DropLocations /></P>} />
 
-            {/* Pricing */}
-            <Route path="/pricing/service-categories" element={<P><ServiceCategoriesPage /></P>} />
-            <Route path="/pricing/services" element={<P><ServicesPage /></P>} />
-            <Route path="/pricing/waste-types" element={<P><WasteTypesPage /></P>} />
-            <Route path="/pricing/waste-report" element={<P><WasteReport /></P>} />
-            <Route path="/pricing/charges" element={<P><ChargesPage /></P>} />
-            <Route path="/pricing/products" element={<P><ProductsPage /></P>} />
-            <Route path="/pricing/packages" element={<P><Packages /></P>} />
-            <Route path="/pricing/distance" element={<P><DistancePricing /></P>} />
-            <Route path="/pricing/calculator" element={<P><Calculator /></P>} />
+            {/* Pricing (admin/manager only) */}
+            <Route path="/pricing/service-categories" element={<P roles={["superadmin","admin","manager"]}><ServiceCategoriesPage /></P>} />
+            <Route path="/pricing/services" element={<P roles={["superadmin","admin","manager"]}><ServicesPage /></P>} />
+            <Route path="/pricing/waste-types" element={<P roles={["superadmin","admin","manager"]}><WasteTypesPage /></P>} />
+            <Route path="/pricing/waste-report" element={<P roles={["superadmin","admin","manager"]}><WasteReport /></P>} />
+            <Route path="/pricing/charges" element={<P roles={["superadmin","admin","manager"]}><ChargesPage /></P>} />
+            <Route path="/pricing/products" element={<P roles={["superadmin","admin","manager"]}><ProductsPage /></P>} />
+            <Route path="/pricing/packages" element={<P roles={["superadmin","admin","manager"]}><Packages /></P>} />
+            <Route path="/pricing/distance" element={<P roles={["superadmin","admin","manager"]}><DistancePricing /></P>} />
+            <Route path="/pricing/calculator" element={<P roles={["superadmin","admin","manager"]}><Calculator /></P>} />
 
             {/* Customers */}
             <Route path="/customers" element={<P><CustomerList /></P>} />

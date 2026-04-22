@@ -373,6 +373,22 @@ async def payroll(sid: str, month: Optional[str] = None,
     active_hours = round(active_ms / 3_600_000, 2)
     hourly_rate = float(staff.get("hourly_rate") or 0)
     base_salary = float(staff.get("base_salary") or 0)
+
+    # OT / UT calculation using daily_hours (per-staff override → tenant default → 8)
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0}) or {}
+    tenant_default = float(tenant.get("default_daily_hours") or 8.0)
+    daily_hours = float(staff.get("daily_hours") or tenant_default)
+
+    # Bucket active hours per calendar day → sum over/under deviation
+    by_day: dict = {}
+    for s in sessions:
+        day = (s.get("start_time") or "")[:10]
+        by_day[day] = by_day.get(day, 0.0) + (int(s.get("active_ms") or 0) / 3_600_000.0)
+    ot_hours = round(sum(max(0.0, h - daily_hours) for h in by_day.values()), 2)
+    ut_hours = round(sum(max(0.0, daily_hours - h) for h in by_day.values() if h > 0), 2)
+    days_worked = len([h for h in by_day.values() if h > 0])
+    expected_hours = round(days_worked * daily_hours, 2)
+
     hours_pay = round(active_hours * hourly_rate, 2)
     # Incentive = ₹10/task completed
     tasks_done = await db.tasks.count_documents({
@@ -380,15 +396,23 @@ async def payroll(sid: str, month: Optional[str] = None,
         "end_time": {"$gte": from_iso, "$lt": to_iso},
     })
     incentive = tasks_done * 10.0
-    gross = round(base_salary + hours_pay + incentive, 2)
+    # OT bonus: 1.5× hourly for OT hours on top of regular hours_pay
+    ot_bonus = round(ot_hours * hourly_rate * 0.5, 2)  # 0.5× extra = total 1.5× for OT
+    gross = round(base_salary + hours_pay + incentive + ot_bonus, 2)
     return {
         "staff_id": sid, "name": staff.get("name"), "staff_code": staff.get("staff_code"),
         "month": f"{y:04d}-{m:02d}",
         "sessions": len(sessions),
+        "days_worked": days_worked,
+        "daily_hours_expected": daily_hours,
+        "expected_hours": expected_hours,
         "active_hours": active_hours,
+        "ot_hours": ot_hours,
+        "ut_hours": ut_hours,
         "hourly_rate": hourly_rate,
         "base_salary": base_salary,
         "hours_pay": hours_pay,
+        "ot_bonus": ot_bonus,
         "tasks_done": tasks_done,
         "incentive": incentive,
         "gross": gross,
@@ -527,10 +551,10 @@ async def checkout(body: CheckinIn, staff: dict = Depends(get_current_staff)):
 async def staff_template(user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["name", "phone", "email", "role", "hourly_rate", "base_salary"])
-    w.writerow(["Ravi Kumar", "9876500001", "ravi@example.com", "collector", 40, 0])
-    w.writerow(["Manju S", "9876500002", "manju@example.com", "driver", 50, 0])
-    w.writerow(["Priya R", "9876500003", "priya@example.com", "supervisor", 0, 18000])
+    w.writerow(["name", "phone", "email", "role", "hourly_rate", "base_salary", "daily_hours"])
+    w.writerow(["Ravi Kumar", "9876500001", "ravi@example.com", "field_staff", 40, 0, 8])
+    w.writerow(["Manju S", "9876500002", "manju@example.com", "field_staff", 50, 0, 8])
+    w.writerow(["Priya R", "9876500003", "priya@example.com", "supervisor", 0, 18000, 9])
     return StreamingResponse(io.BytesIO(buf.getvalue().encode("utf-8")),
                               media_type="text/csv",
                               headers={"Content-Disposition": 'attachment; filename="staff_template.csv"'})
@@ -551,9 +575,11 @@ async def staff_import(file: UploadFile = File(...),
             phone = (row.get("phone") or "").strip()
             if not name or not phone:
                 raise ValueError("name and phone required")
-            role = (row.get("role") or "collector").strip().lower()
-            if role not in ("collector", "driver", "supervisor"):
-                raise ValueError("role must be collector|driver|supervisor")
+            role = (row.get("role") or "field_staff").strip().lower()
+            if role in ("collector", "driver"):
+                role = "field_staff"
+            if role not in ("field_staff", "supervisor"):
+                raise ValueError("role must be field_staff|supervisor")
             existing = await db.field_staff.find_one(
                 {"tenant_id": tid, "phone": phone}, {"_id": 0}
             )
@@ -563,6 +589,7 @@ async def staff_import(file: UploadFile = File(...),
                 "role": role,
                 "hourly_rate": float(row.get("hourly_rate") or 0),
                 "base_salary": float(row.get("base_salary") or 0),
+                "daily_hours": float(row["daily_hours"]) if row.get("daily_hours") else None,
                 "status": "active",
             }
             if existing:

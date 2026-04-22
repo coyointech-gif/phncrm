@@ -15,7 +15,7 @@ from typing import Optional, List, Literal
 import random
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
-    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_COORDINATOR,
 )
 from customer_id_service import generate_customer_code
 from customer_normalize import normalize_phone, normalize_email, normalize_name
@@ -140,7 +140,7 @@ async def _build_normalized_and_detect(
 # ============= Admin-side =============
 @router.post("/customers")
 async def admin_create_customer(body: CustomerIn,
-                                user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE))):
+                                user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_COORDINATOR))):
     if not (-90 <= body.latitude <= 90) or not (-180 <= body.longitude <= 180):
         raise HTTPException(400, "Invalid GPS")
     norm, hard, soft = await _build_normalized_and_detect(user["tenant_id"], body)
@@ -254,7 +254,7 @@ async def validate_customer_inputs(body: ValidateIn,
 @router.get("/customers/verification-queue")
 async def verification_queue(
     include_rejected: bool = False,
-    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE)),
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_COORDINATOR)),
 ):
     statuses = ["pending_verification", "pending"]  # pending = legacy alias
     if include_rejected:
@@ -279,7 +279,7 @@ async def get_customer(cid: str, user: dict = Depends(get_current_user)):
 
 @router.put("/customers/{cid}")
 async def update_customer(cid: str, body: CustomerIn,
-                          user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                          user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     existing = await db.customers.find_one({"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not existing:
         raise HTTPException(404, "Not found")
@@ -308,7 +308,7 @@ async def update_customer(cid: str, body: CustomerIn,
 
 @router.post("/customers/{cid}/verify")
 async def verify_customer(cid: str, body: VerifyIn,
-                          user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                          user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     # Accept legacy "approved" for backward compat from older frontends.
     raw = (body.decision or "").lower()
     decision = "active" if raw in ("approved", "active") else raw
@@ -355,7 +355,7 @@ _PROTECTED_FIELDS = {
 
 @router.post("/customers/{cid}/merge")
 async def merge_customer(cid: str, body: MergeIn,
-                         user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                         user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     if cid == body.target_id:
         raise HTTPException(400, "Cannot merge customer into itself")
     tid = user["tenant_id"]
@@ -540,7 +540,7 @@ async def list_notes(cid: str, user: dict = Depends(get_current_user)):
 
 @router.post("/customers/{cid}/notes")
 async def create_note(cid: str, body: NoteIn,
-                      user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE))):
+                      user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_COORDINATOR))):
     c = await db.customers.find_one({"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not c:
         raise HTTPException(404, "Customer not found")
@@ -563,7 +563,7 @@ async def create_note(cid: str, body: NoteIn,
 
 @router.delete("/customers/{cid}/notes/{nid}")
 async def delete_note(cid: str, nid: str,
-                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     await db.customer_notes.delete_one(
         {"id": nid, "tenant_id": user["tenant_id"], "customer_id": cid}
     )
