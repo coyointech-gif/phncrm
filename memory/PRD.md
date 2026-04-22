@@ -91,6 +91,15 @@
 
 ## Backlog
 
+### Iter 18 (2026-04-22) — Auto-WhatsApp + module split
+- **Auto-trigger WhatsApp on staff assignment** — `POST /service-requests/{rid}/schedule` and `.../reassign` now fire a WhatsApp notification automatically when a staff is assigned (or re-assigned). Responses include `whatsapp: { sent, url, message, phone, trigger }`. Trigger values: `auto_schedule`, `auto_reassign`, `manual`. Event type `whatsapp_auto_sent` vs `whatsapp_sent` (manual). Still mocked (wa.me link) — ready for Twilio hook.
+- Missing phone on auto triggers → `sent=false, reason="no_phone"` (no error thrown). Messages capped at 1000 chars before URL-encoding.
+- **Module split** — `service_requests_routes.py` reduced from 1099 → 845 lines:
+  - `sr_scheduler_routes.py` (169 LOC) — `GET /daily-service-requests`, `POST /service-requests-auto-generate`.
+  - `me_service_requests_routes.py` (157 LOC) — all `/me/service-requests*` + `CustomerRequestIn`.
+  - All three files share helpers via import from `service_requests_routes` (single source of truth).
+- **42/42 backend regression passing**; auto-WhatsApp verified end-to-end via curl on both schedule and reassign.
+
 ### Iter 17 (2026-04-22) — Service Request Management (full module)
 - **Customer auto-fill**: `/api/service-requests-autofill/{cid}` returns address, lat/lng, `map_url`, vehicle_access, zone/ward, recommended package, and `next_collection_date` (computed from zone/ward collection schedules).
 - **Create/Update auto-filled**: `ServiceRequestIn` no longer accepts a manual address. `create_request` AND `update_request` mirror auto-fill from the customer record; `preferred_date` is computed from the schedule unless an admin/superadmin passes `override_date=true`. Rejects customers with no zone/schedule (400) and inactive customers (400).

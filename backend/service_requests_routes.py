@@ -623,7 +623,13 @@ async def schedule_request(rid: str, body: ScheduleIn,
     await audit(tid, user["id"], "service_request.schedule", rid,
                 meta={"date": body.scheduled_date, "task_id": task_id,
                        "staff": body.assigned_staff_id, "vehicle": body.assigned_vehicle_id})
-    return {"success": True, "task_id": task_id}
+    # Auto-WhatsApp when staff is assigned (fire-and-log; never raises)
+    wa_result = {"sent": False}
+    if body.assigned_staff_id:
+        merged = {**sr, **upd, "id": rid}
+        wa_result = await _send_whatsapp(tid, merged, actor=user,
+                                           trigger="auto_schedule")
+    return {"success": True, "task_id": task_id, "whatsapp": wa_result}
 
 
 @router.post("/service-requests/{rid}/reassign")
@@ -679,7 +685,14 @@ async def reassign_request(rid: str, body: ReassignIn,
                               "reason": body.reason})
     await audit(tid, user["id"], "service_request.reassign", rid,
                 meta={"reason": body.reason})
-    return {"success": True}
+    # Auto-WhatsApp when a (new) staff is assigned on reassign
+    wa_result = {"sent": False}
+    new_staff_id = upd.get("assigned_staff_id")
+    if new_staff_id and new_staff_id != sr.get("assigned_staff_id"):
+        merged = {**sr, **upd, "id": rid}
+        wa_result = await _send_whatsapp(tid, merged, actor=user,
+                                           trigger="auto_reassign")
+    return {"success": True, "whatsapp": wa_result}
 
 
 @router.post("/service-requests/{rid}/mark-missed")
@@ -707,158 +720,10 @@ async def mark_missed(rid: str, body: CancelIn,
     return {"success": True}
 
 
-@router.get("/daily-service-requests")
-async def daily_list(date: Optional[str] = None,
-                      user: dict = Depends(get_current_user)):
-    """Date-wise list grouped by health zone, sorted by route/location.
-
-    Returns:  { date, zones: [ {zone_id, zone_name, count, rows:[...] } ] }
-    """
-    d = date or _utcnow().strftime("%Y-%m-%d")
-    tid = user["tenant_id"]
-    rows = await db.service_requests.find(
-        {"tenant_id": tid,
-         "$or": [{"scheduled_date": d}, {"preferred_date": d, "status": "NEW"}],
-         "status": {"$nin": ["COMPLETED", "CANCELLED", "REJECTED", "MISSED"]}},
-        {"_id": 0},
-    ).to_list(5000)
-    # Resolve zone names
-    zids = {r.get("zone_id") for r in rows if r.get("zone_id")}
-    znames: dict = {}
-    if zids:
-        async for z in db.zones.find({"tenant_id": tid, "id": {"$in": list(zids)}},
-                                       {"_id": 0, "id": 1, "name": 1}):
-            znames[z["id"]] = z["name"]
-    groups: dict = {}
-    for r in rows:
-        zid = r.get("zone_id") or "__unassigned__"
-        groups.setdefault(zid, []).append(r)
-    out = []
-    for zid, lst in groups.items():
-        lst.sort(key=lambda x: (x.get("preferred_slot") or "",
-                                   x.get("customer_name") or ""))
-        out.append({
-            "zone_id": None if zid == "__unassigned__" else zid,
-            "zone_name": "Unassigned" if zid == "__unassigned__" else
-                           znames.get(zid, "—"),
-            "count": len(lst),
-            "rows": [await _enrich(r) for r in lst],
-        })
-    out.sort(key=lambda x: x["zone_name"])
-    return {"date": d, "zones": out,
-             "total": sum(z["count"] for z in out)}
-
-
-@router.post("/service-requests-auto-generate")
-async def auto_generate(date: Optional[str] = None,
-                         user: dict = Depends(require_roles(*_MANAGE))):
-    """Daily scheduler — create service requests for every customer whose zone
-    schedule matches the target date (default = tomorrow).
-
-    Skips customers that already have a NEW/SCHEDULED request on that date.
-    """
-    tid = user["tenant_id"]
-    target = _utcnow().date() + timedelta(days=1)
-    if date:
-        try:
-            target = datetime.fromisoformat(date).date()
-        except (ValueError, TypeError):
-            raise HTTPException(400, "Invalid date — expected YYYY-MM-DD")
-    day_name = _WEEKDAYS[target.weekday()]
-    target_iso = target.isoformat()
-
-    # Find schedules matching the target weekday
-    zones_matching: set = set()
-    wards_matching: set = set()
-    async for s in db.collection_schedules.find(
-        {"tenant_id": tid, "days": day_name}, {"_id": 0}
-    ):
-        if s.get("zone_id"):
-            zones_matching.add(s["zone_id"])
-        if s.get("ward_id"):
-            wards_matching.add(s["ward_id"])
-
-    if not zones_matching and not wards_matching:
-        return {"date": target_iso, "created": 0, "skipped": 0,
-                 "reason": "no schedules for this weekday"}
-
-    cust_q = {"tenant_id": tid, "status": {"$in": ["active", "approved"]},
-              "$or": []}
-    if zones_matching:
-        cust_q["$or"].append({"zone_id": {"$in": list(zones_matching)}})
-    if wards_matching:
-        cust_q["$or"].append({"ward_id": {"$in": list(wards_matching)}})
-
-    cfg = await _sla_cfg(tid)
-    created, skipped = 0, 0
-    async for c in db.customers.find(cust_q, {"_id": 0}):
-        # Skip if a live request already exists for this date
-        exists = await db.service_requests.find_one(
-            {"tenant_id": tid, "customer_id": c["id"],
-             "preferred_date": target_iso,
-             "status": {"$in": ["NEW", "QUOTED", "APPROVED", "SCHEDULED", "IN_PROGRESS"]}},
-            {"_id": 0, "id": 1},
-        )
-        if exists:
-            skipped += 1
-            continue
-        pkg_id = c.get("package_id")
-        pkg_name = None
-        if pkg_id:
-            pkg = await db.packages.find_one(
-                {"id": pkg_id, "tenant_id": tid}, {"_id": 0, "name": 1}
-            )
-            pkg_name = (pkg or {}).get("name")
-        now = _utcnow()
-        doc = {
-            "id": new_id(), "tenant_id": tid,
-            "request_no": await _next_request_no(tid),
-            "customer_id": c["id"], "customer_name": c.get("name"),
-            "customer_code": c.get("customer_code"),
-            "customer_phone": c.get("phone"),
-            "service_category": "scheduled_pickup",
-            "package_id": pkg_id, "package_name": pkg_name,
-            "preferred_date": target_iso, "preferred_slot": None,
-            "address": c.get("address") or "",
-            "latitude": c.get("latitude"), "longitude": c.get("longitude"),
-            "map_url": _gmap_url(c.get("latitude"), c.get("longitude")),
-            "vehicle_access": c.get("vehicle_access"),
-            "ward_id": c.get("ward_id"), "zone_id": c.get("zone_id"),
-            "computed_collection_date": target_iso,
-            "date_override": False,
-            "priority": "NORMAL",
-            "description": None, "photos": [],
-            "estimated_weight_kg": None,
-            "source": "auto_scheduler",
-            "status": "NEW",
-            "quote_amount": None, "quote_notes": None, "quote_valid_until": None,
-            "scheduled_date": None, "scheduled_slot": None,
-            "assigned_staff_id": None, "assigned_staff_name": None,
-            "assigned_vehicle_id": None, "assigned_vehicle_no": None,
-            "task_id": None,
-            "response_sla_hours": cfg["response_sla_hours"],
-            "completion_sla_hours": cfg["completion_sla_hours"],
-            "response_due_at": (now + timedelta(hours=cfg["response_sla_hours"])).isoformat(),
-            "completion_due_at": (now + timedelta(hours=cfg["completion_sla_hours"])).isoformat(),
-            "responded_at": None, "completed_at": None, "cancelled_at": None,
-            "whatsapp_sent_at": None, "whatsapp_count": 0,
-            "created_at": now.isoformat(),
-            "created_by": "system",
-            "created_by_name": "auto_scheduler",
-            "events": [{"ts": now.isoformat(), "type": "auto_created",
-                         "actor": "system", "actor_name": "auto_scheduler"}],
-        }
-        await db.service_requests.insert_one(doc)
-        created += 1
-    await audit(tid, user["id"], "service_request.auto_generate",
-                meta={"date": target_iso, "created": created, "skipped": skipped})
-    return {"date": target_iso, "created": created, "skipped": skipped}
-
-
 @router.post("/service-requests/{rid}/whatsapp")
 async def send_whatsapp(rid: str, body: WhatsAppIn,
                          user: dict = Depends(require_roles(*_MANAGE))):
-    """Currently MANUAL: returns a wa.me link the admin can open.
+    """Manual WhatsApp — returns a wa.me link the admin can open.
     Future: trigger Twilio/WhatsApp Business API from this same endpoint.
     """
     tid = user["tenant_id"]
@@ -868,26 +733,51 @@ async def send_whatsapp(rid: str, body: WhatsAppIn,
     phone = (sr.get("customer_phone") or "").lstrip("+").strip()
     if not phone:
         raise HTTPException(400, "Customer has no phone")
+    result = await _send_whatsapp(tid, sr, actor=user, trigger="manual",
+                                   override_message=body.message)
+    return {"success": True, **result}
+
+
+def _build_whatsapp_message(sr: dict) -> str:
     date = sr.get("scheduled_date") or sr.get("preferred_date") or "—"
     slot = sr.get("scheduled_slot") or sr.get("preferred_slot") or "—"
     staff = sr.get("assigned_staff_name") or "Team"
-    default_msg = (
+    return (
         "Your waste pickup is scheduled.\n\n"
         f"Date: {date}\nTime: {slot}\nStaff: {staff}\n\n"
         "Please keep waste ready.\n\nThank you — Rescigo Health"
     )
-    message = body.message or default_msg
+
+
+async def _send_whatsapp(tid: str, sr: dict, *, actor: dict,
+                          trigger: str = "manual",
+                          override_message: Optional[str] = None) -> dict:
+    """Internal WhatsApp dispatcher. Returns {url, message, phone, sent: bool}.
+    `trigger` is one of: manual, auto_schedule, auto_reassign. MOCKED — future Twilio hook.
+    Never raises for missing phone on auto triggers — just returns sent=false.
+    """
     import urllib.parse
+    phone = (sr.get("customer_phone") or "").lstrip("+").strip()
+    rid = sr["id"]
+    if not phone:
+        return {"sent": False, "url": None, "message": None, "phone": None,
+                "reason": "no_phone"}
+    message = override_message or _build_whatsapp_message(sr)
+    if len(message) > 1000:
+        message = message[:997] + "..."
     wa_url = f"https://wa.me/{phone}?text={urllib.parse.quote(message)}"
+    event_type = "whatsapp_sent" if trigger == "manual" else "whatsapp_auto_sent"
     await db.service_requests.update_one(
         {"id": rid},
-        {"$set": {"whatsapp_sent_at": _utcnow().isoformat()},
+        {"$set": {"whatsapp_sent_at": _utcnow().isoformat(),
+                   "last_whatsapp_trigger": trigger},
          "$inc": {"whatsapp_count": 1}},
     )
-    await _push_event(rid, "whatsapp_sent", actor=user,
-                      extra={"phone": phone})
-    await audit(tid, user["id"], "service_request.whatsapp", rid)
-    return {"success": True, "url": wa_url, "message": message, "phone": phone}
+    await _push_event(rid, event_type, actor=actor,
+                      extra={"phone": phone, "trigger": trigger})
+    await audit(tid, actor["id"], f"service_request.whatsapp.{trigger}", rid)
+    return {"sent": True, "url": wa_url, "message": message, "phone": phone,
+            "trigger": trigger}
 
 
 @router.get("/service-requests-autofill/{cid}")
@@ -953,146 +843,3 @@ async def stats(user: dict = Depends(get_current_user)):
              "overdue_response": overdue_response,
              "overdue_completion": overdue_completion}
 
-
-# ============================================================
-# Customer self-service
-# ============================================================
-
-class CustomerRequestIn(BaseModel):
-    service_category: str
-    preferred_date: str
-    preferred_slot: Optional[str] = None
-    address: str
-    priority: str = "NORMAL"
-    package_id: str
-    description: Optional[str] = None
-    photos: List[str] = Field(default_factory=list)
-    estimated_weight_kg: Optional[float] = None
-
-
-async def _get_current_customer(request) -> dict:
-    """Legacy helper — prefer core.get_current_customer dep."""
-    return await get_current_customer(request)
-
-
-@router.post("/me/service-requests")
-async def me_create(body: CustomerRequestIn,
-                     c: dict = Depends(get_current_customer)):
-    tid = c["tenant_id"]
-    pkg = await db.packages.find_one({"id": body.package_id, "tenant_id": tid}, {"_id": 0})
-    if not pkg:
-        raise HTTPException(404, "Package not found")
-    cfg = await _sla_cfg(tid)
-    now = _utcnow()
-    doc = {
-        "id": new_id(), "tenant_id": tid,
-        "request_no": await _next_request_no(tid),
-        "customer_id": c["id"], "customer_name": c.get("name"),
-        "customer_code": c.get("customer_code"),
-        "customer_phone": c.get("phone"),
-        "service_category": body.service_category,
-        "package_id": body.package_id, "package_name": pkg.get("name"),
-        "preferred_date": body.preferred_date,
-        "preferred_slot": body.preferred_slot,
-        "address": body.address,
-        "priority": body.priority if body.priority in PRIORITIES else "NORMAL",
-        "description": body.description,
-        "photos": body.photos,
-        "estimated_weight_kg": body.estimated_weight_kg,
-        "source": "customer_app",
-        "status": "NEW",
-        "quote_amount": None, "quote_notes": None,
-        "quote_valid_until": None,
-        "scheduled_date": None, "scheduled_slot": None,
-        "assigned_staff_id": None, "assigned_staff_name": None,
-        "zone_id": c.get("zone_id"),
-        "task_id": None,
-        "response_sla_hours": cfg["response_sla_hours"],
-        "completion_sla_hours": cfg["completion_sla_hours"],
-        "response_due_at": (now + timedelta(hours=cfg["response_sla_hours"])).isoformat(),
-        "completion_due_at": (now + timedelta(hours=cfg["completion_sla_hours"])).isoformat(),
-        "responded_at": None, "completed_at": None, "cancelled_at": None,
-        "created_at": now.isoformat(),
-        "created_by": c["id"],
-        "created_by_name": c.get("name"),
-        "events": [{"ts": now.isoformat(), "type": "created",
-                     "actor": c["id"], "actor_name": c.get("name"),
-                     "source": "customer_app"}],
-    }
-    await db.service_requests.insert_one(doc)
-    return await _enrich(doc)
-
-
-@router.get("/me/service-requests")
-async def me_list(c: dict = Depends(get_current_customer)):
-    rows = await db.service_requests.find(
-        {"tenant_id": c["tenant_id"], "customer_id": c["id"]}, {"_id": 0},
-    ).sort("created_at", -1).to_list(500)
-    return [await _enrich(r) for r in rows]
-
-
-@router.post("/me/service-requests/{rid}/approve")
-async def me_approve(rid: str, c: dict = Depends(get_current_customer)):
-    sr = await db.service_requests.find_one(
-        {"id": rid, "tenant_id": c["tenant_id"], "customer_id": c["id"]},
-        {"_id": 0},
-    )
-    if not sr:
-        raise HTTPException(404, "Not found")
-    if sr["status"] != "QUOTED":
-        raise HTTPException(400, f"Cannot approve in state {sr['status']}")
-    await db.service_requests.update_one(
-        {"id": rid},
-        {"$set": {"status": "APPROVED",
-                   "approved_at": _utcnow().isoformat(),
-                   "approved_by": c["id"]}},
-    )
-    await _push_event(rid, "approved_by_customer",
-                      actor={"id": c["id"], "name": c.get("name")})
-    return {"success": True}
-
-
-@router.post("/me/service-requests/{rid}/reject")
-async def me_reject(rid: str, body: CancelIn,
-                     c: dict = Depends(get_current_customer)):
-    sr = await db.service_requests.find_one(
-        {"id": rid, "tenant_id": c["tenant_id"], "customer_id": c["id"]},
-        {"_id": 0},
-    )
-    if not sr:
-        raise HTTPException(404, "Not found")
-    if sr["status"] != "QUOTED":
-        raise HTTPException(400, f"Cannot reject in state {sr['status']}")
-    await db.service_requests.update_one(
-        {"id": rid},
-        {"$set": {"status": "REJECTED",
-                   "cancel_reason": body.reason,
-                   "cancelled_at": _utcnow().isoformat()}},
-    )
-    await _push_event(rid, "rejected_by_customer",
-                      actor={"id": c["id"], "name": c.get("name")},
-                      extra={"reason": body.reason})
-    return {"success": True}
-
-
-@router.post("/me/service-requests/{rid}/cancel")
-async def me_cancel(rid: str, body: CancelIn,
-                     c: dict = Depends(get_current_customer)):
-    sr = await db.service_requests.find_one(
-        {"id": rid, "tenant_id": c["tenant_id"], "customer_id": c["id"]},
-        {"_id": 0},
-    )
-    if not sr:
-        raise HTTPException(404, "Not found")
-    if sr["status"] in ("COMPLETED", "CANCELLED", "REJECTED", "IN_PROGRESS"):
-        raise HTTPException(400, f"Cannot cancel in state {sr['status']}")
-    await db.service_requests.update_one(
-        {"id": rid},
-        {"$set": {"status": "CANCELLED",
-                   "cancel_reason": body.reason,
-                   "cancelled_at": _utcnow().isoformat()}},
-    )
-    await _push_event(rid, "cancelled_by_customer",
-                      actor={"id": c["id"], "name": c.get("name")},
-                      extra={"reason": body.reason})
-    return {"success": True}
