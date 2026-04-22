@@ -91,6 +91,29 @@
 
 ## Backlog
 
+### Iter 19 (2026-04-22) — Route Scheduling & Optimization Module
+- **Goal**: operations team filters customers → optimizes route → creates a route job → assigns staff/vehicle (locks job, auto-creates sequenced tasks) → staff navigates step-by-step.
+- **Backend (`route_routes.py`, new)**:
+  - `POST /api/routes/filter-customers` — LSGD required; multi-select zones/wards; service_frequency, vehicle_access (any|2|3|4|6-wheeler), limit. Returns `has_gps` flag per row.
+  - `POST /api/routes/optimize` — preview endpoint. Two engines:
+    - `haversine` (in-house nearest-neighbor, O(n²), ~25 km/h duration estimate).
+    - `google` — calls **Google Directions API** with `waypoints=optimize:true` + `mode=driving`; reads `GOOGLE_MAPS_API_KEY` from env. Clean 502 propagation if the key's Directions API isn't enabled.
+  - `POST /api/routes/jobs` — creates DRAFT job with ordered stops; job_no `RJ{yy}{00001..}` via atomic sequence.
+  - `GET /api/routes/jobs` (filters: date/status/staff_id) · `GET /api/routes/jobs/{id}`.
+  - `POST /api/routes/jobs/{id}/assign` — staff required, vehicle optional; sets `status=assigned`, `locked=true`, and spawns one `tasks` row per stop (carries `route_id`, `sequence`, `nav_url`).
+  - `POST /api/routes/jobs/{id}/reassign` — reason ≥3 chars required; cascades staff/vehicle to still-pending tasks. Admin-only, works on assigned/in_progress.
+  - `POST /api/routes/jobs/{id}/stops/{seq}/skip` — reason required; sets stop status=skipped and cascades task → missed.
+  - `DELETE /api/routes/jobs/{id}` — draft only.
+- **Rules enforced**: no manual ordering (optimizer output only), GPS required (400 if missing), job locked after assignment (only admin-side reassign/skip allowed; stop order immutable), `end` defaults to `start` (round trip) — admin can override.
+- **Frontend**:
+  - Sidebar "5. Operations" → new item **Route Schedule** (`/operations/routes`).
+  - `RouteJobsList.jsx` — table with job_no, date, stops, distance, engine, staff/vehicle, lock icon + status chip.
+  - `RouteCreate.jsx` — 3-step wizard (filters · customer picker with GPS flag · start/end + engine + date) and optimized preview panel with sequenced stops and navigate links.
+  - `RouteJobDetail.jsx` — summary panel (incl. lock icon, staff, vehicle, distance/duration, stop counts), sequenced stops with "navigate" deeplink + admin "skip" button when locked, Assign/Reassign modals, Skip modal (reason required), event timeline.
+- **Staff-app**: `StaffTasks.jsx` adds inline "Navigate" button (green pill) per task card when `task.nav_url` exists — opens Google Maps turn-by-turn in a new tab. Task list already sorted by `sequence`.
+- **Config**: added `GOOGLE_MAPS_API_KEY` to `/app/backend/.env`. User must enable Directions API in GCP for the key before `engine='google'` starts returning routes (backend surfaces the REQUEST_DENIED error clearly).
+- **18/18 backend pytest + 100% frontend** (iteration_16). 42/42 iter-17/18 regression still green.
+
 ### Iter 18 (2026-04-22) — Auto-WhatsApp + module split
 - **Auto-trigger WhatsApp on staff assignment** — `POST /service-requests/{rid}/schedule` and `.../reassign` now fire a WhatsApp notification automatically when a staff is assigned (or re-assigned). Responses include `whatsapp: { sent, url, message, phone, trigger }`. Trigger values: `auto_schedule`, `auto_reassign`, `manual`. Event type `whatsapp_auto_sent` vs `whatsapp_sent` (manual). Still mocked (wa.me link) — ready for Twilio hook.
 - Missing phone on auto triggers → `sent=false, reason="no_phone"` (no error thrown). Messages capped at 1000 chars before URL-encoding.
