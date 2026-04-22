@@ -91,6 +91,13 @@
 
 ## Backlog
 
+### Iter 14 (2026-04-22) — Role refactor + Service Coordinator + Daily Duty Hours
+- **New role `ROLE_COORDINATOR` (`service_coordinator`)**: office user managing all operations. Login at `/login` → auto-redirect `/coordinator` → `/dashboard` with filtered sidebar branded "Coordinator Panel". Hidden groups: Master Control · Service & Pricing · Risk & Finance · Administration · System. Hidden items: Workforce Shifts/Payroll. Can edit: Operations · Customers · CRM · Complaints. Backend `require_roles` extended in `operations_routes`, `customer_routes`, `crm_routes`.
+- **Field staff role merge**: `collector` + `driver` → single `field_staff`. `supervisor` kept as separate field-staff role (mobile). Admin dropdown shows only these two. Legacy CSV imports auto-normalise collector/driver → field_staff. `staff_id_service`: `field_staff` → `FS`, `supervisor` → `SU`. Seed re-seeds idempotently when legacy roles detected.
+- **Daily duty hours**: tenant-level `default_daily_hours` (default 8) + per-staff override `daily_hours`. Settings UI has "Default Daily Duty Hours"; Staff form has "Daily Duty Hours"; 360 profile shows effective value.
+- **Payroll OT/UT**: per-day bucket active_hours; `ot_hours = Σ max(0, h_day − daily_hours)`, `ut_hours = Σ max(0, daily_hours − h_day)` on worked days. `ot_bonus = ot_hours × hourly_rate × 0.5` (1.5× for OT). Payroll response adds `days_worked`, `daily_hours_expected`, `expected_hours`, `ot_hours`, `ut_hours`, `ot_bonus`. Admin table 14 columns.
+- **17/17 backend pytest + 100 % frontend** (iter_12).
+
 ### P0
 - (none — iter 13 closed Workforce + Gov P0)
 
