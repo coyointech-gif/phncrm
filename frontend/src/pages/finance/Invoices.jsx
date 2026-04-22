@@ -4,6 +4,7 @@ import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
+  Link as LinkIcon,
 } from "@phosphor-icons/react";
 
 const STATUS_STYLE = {
@@ -85,6 +86,17 @@ export default function Invoices() {
                   <td className="px-6 py-3 text-right whitespace-nowrap">
                     <button onClick={() => pdf(inv)} data-testid={`inv-pdf-${inv.id}`}
                             className="text-[#2D5A27] text-xs inline-flex items-center gap-1 mr-3"><Download size={12}/>PDF</button>
+                    {inv.ebill_url && (
+                      <button
+                        data-testid={`inv-ebill-${inv.id}`}
+                        onClick={() => {
+                          navigator.clipboard?.writeText(inv.ebill_url);
+                          toast.success("ebill URL copied");
+                        }}
+                        className="text-[#5C5A55] text-xs inline-flex items-center gap-1 mr-3">
+                        <LinkIcon size={12}/>ebill
+                      </button>
+                    )}
                     {inv.payment_status === "unpaid" && (
                       <button onClick={() => setOpenPay(inv)} data-testid={`inv-pay-${inv.id}`}
                               className="text-[#C25D38] text-xs inline-flex items-center gap-1"><CreditCard size={12}/>Payment</button>
@@ -109,12 +121,14 @@ function InvoiceBuilder({ onClose, onSaved }) {
   const [wasteTypes, setWasteTypes] = useState([]);
   const [charges, setCharges] = useState([]);
   const [products, setProducts] = useState([]);
+  const [packages, setPackages] = useState([]);
   const [settings, setSettings] = useState(null);
 
   const [mode, setMode] = useState("walkin"); // walkin or existing
   const [customerId, setCustomerId] = useState("");
   const [walkinName, setWalkinName] = useState("");
   const [serviceId, setServiceId] = useState("");
+  const [packageId, setPackageId] = useState("");
   const [wasteLines, setWasteLines] = useState([]);
   const [productLines, setProductLines] = useState([]);
   const [extraIds, setExtraIds] = useState([]);
@@ -124,13 +138,21 @@ function InvoiceBuilder({ onClose, onSaved }) {
     Promise.all([
       api.get("/customers?status=approved"),
       api.get("/services"), api.get("/waste-types"),
-      api.get("/charges"), api.get("/products"),
+      api.get("/charges"), api.get("/products"), api.get("/packages"),
       api.get("/finance/settings"),
-    ]).then(([c, s, w, ch, p, st]) => {
+    ]).then(([c, s, w, ch, p, pkgs, st]) => {
       setCustomers(c.data); setServices(s.data); setWasteTypes(w.data);
-      setCharges(ch.data); setProducts(p.data); setSettings(st.data);
+      setCharges(ch.data); setProducts(p.data); setPackages(pkgs.data);
+      setSettings(st.data);
     });
   }, []);
+
+  // Default the package to the customer's mapped package when customer is selected
+  useEffect(() => {
+    if (mode !== "existing" || !customerId) return;
+    const c = customers.find((x) => x.id === customerId);
+    if (c?.package_id) setPackageId(c.package_id);
+  }, [customerId, customers, mode]);
 
   const addWaste = () => setWasteLines(w => [...w, { waste_type_id: wasteTypes[0]?.id || "", quantity_kg: 1 }]);
   const addProduct = () => setProductLines(p => [...p, { product_id: products[0]?.id || "", quantity: 1 }]);
@@ -142,6 +164,12 @@ function InvoiceBuilder({ onClose, onSaved }) {
     if (!settings) return;
     let items = [];
     let sub = 0;
+    const pkg = packages.find((p) => p.id === packageId);
+    if (pkg) {
+      const amt = Number(pkg.price);
+      items.push({ label: `Package: ${pkg.name}`, qty: 1, rate: amt, amount: amt });
+      sub += amt;
+    }
     const svc = services.find(s => s.id === serviceId);
     if (svc) {
       const amt = Number(svc.base_charge);
@@ -170,21 +198,22 @@ function InvoiceBuilder({ onClose, onSaved }) {
     });
     const gst = sub * Number(settings.gst_rate) / 100;
     setPreview({ items, subtotal: sub, gst_amount: gst, total: sub + gst });
-  }, [serviceId, wasteLines, productLines, extraIds, services, wasteTypes, products, charges, settings]);
+  }, [serviceId, packageId, packages, wasteLines, productLines, extraIds, services, wasteTypes, products, charges, settings]);
 
   const submit = async (e) => {
     e.preventDefault();
     try {
-      await api.post("/finance/invoices", {
+      const r = await api.post("/finance/invoices", {
         customer_id: mode === "existing" ? customerId : null,
         walkin_name: mode === "walkin" ? walkinName : null,
         service_type_id: serviceId || null,
+        package_id: packageId || null,
         waste_lines: wasteLines.map(l => ({ waste_type_id: l.waste_type_id, quantity_kg: Number(l.quantity_kg) })),
         product_lines: productLines.map(l => ({ product_id: l.product_id, quantity: Number(l.quantity) })),
         extra_charge_ids: extraIds,
         distance_km: Number(distance),
       });
-      toast.success("Invoice created");
+      toast.success(`Invoice ${r.data.invoice_no} created`);
       onSaved?.(); onClose?.();
     } catch (e) { toast.error(formatApiError(e)); }
   };
@@ -232,6 +261,25 @@ function InvoiceBuilder({ onClose, onSaved }) {
                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
                 <option value="">— none —</option>
                 {services.map(s => <option key={s.id} value={s.id}>{s.name} (₹{s.base_charge})</option>)}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2 flex items-center gap-2">
+                Package
+                {mode === "existing" && customerId && customers.find((c) => c.id === customerId)?.package_id && (
+                  <span className="text-[10px] text-[#2D5A27] normal-case tracking-normal font-medium">· auto-applied from customer</span>
+                )}
+              </label>
+              <select value={packageId} onChange={e => setPackageId(e.target.value)}
+                      data-testid="inv-package"
+                      className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+                <option value="">— no package —</option>
+                {packages.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} · ₹{Number(p.price).toFixed(0)}{p.gst_percent > 0 ? ` · ${p.gst_percent}% ${p.gst_inclusive ? "incl" : "excl"}` : ""}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -373,6 +421,12 @@ function PaymentModal({ invoice, onClose, onDone }) {
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Amount due</div>
           <div className="font-heading text-4xl text-[#2D5A27]">₹{invoice.total.toFixed(2)}</div>
           <div className="text-xs text-[#5C5A55]">{invoice.customer?.name}</div>
+          {invoice.created_by_name && (
+            <div className="text-[10px] text-[#8A8780] mt-1">Billed by {invoice.created_by_name}</div>
+          )}
+          {invoice.ebill_url && (
+            <div className="text-[10px] text-[#2D5A27] mt-1 font-mono break-all">ebill: {invoice.ebill_url}</div>
+          )}
         </div>
         {!order && (
           <>

@@ -158,20 +158,66 @@ export default function CustomerDetail() {
 
 // ---------- Tabs ----------
 
-const OverviewTab = ({ c, data }) => (
-  <div className="grid grid-cols-2 gap-4 text-sm">
-    <Cell label="Service frequency">{c.service_frequency}</Cell>
-    <Cell label="Vehicle access">{c.vehicle_access ? "Yes" : "No"}</Cell>
-    <Cell label="Haritha Mithram ID">{c.haritha_mithram_id || "—"}</Cell>
-    <Cell label="Source">{c.source || "admin"}</Cell>
-    <Cell label="Created">{c.created_at ? new Date(c.created_at).toLocaleString() : "—"}</Cell>
-    <Cell label="Verified at">{c.verified_at ? new Date(c.verified_at).toLocaleString() : "—"}</Cell>
-    <Cell label="Total bags">{data.waste.total_bags}</Cell>
-    <Cell label="Total waste kg">{data.waste.total_kg}</Cell>
-    <Cell label="Open tickets">{data.complaints.filter(t => ["open","in_progress"].includes(t.status)).length}</Cell>
-    <Cell label="Compliance score">{data.risk.score}/100</Cell>
-  </div>
-);
+const OverviewTab = ({ c, data }) => {
+  const labelVT = (v) => v ? v.replace(/_/g, " ") : "—";
+  const labelCat = (v) => v === "drop" ? "Drop"
+    : v === "home_service" ? "Home collection"
+    : v === "both" ? "Both" : "—";
+  const labelSvc = (v) => v ? v.replace(/_/g, " ") : "active";
+  return (
+    <div className="space-y-6" data-testid="overview-body">
+      <div>
+        <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Registration</div>
+        <div className="grid grid-cols-2 gap-4 text-sm">
+          <Cell label="Registered on">{c.registered_at ? new Date(c.registered_at).toLocaleString() : c.created_at ? new Date(c.created_at).toLocaleString() : "—"}</Cell>
+          <Cell label="Registered by">
+            {c.registered_by_type === "self" ? "Self (public registration)"
+              : (c.registered_by_name || c.registered_by_type || "—")}
+            {c.registered_by_type && c.registered_by_type !== "self" && (
+              <span className="text-[10px] text-[#8A8780] ml-1 capitalize">· {c.registered_by_type}</span>
+            )}
+          </Cell>
+          <Cell label="Approved on">{c.approved_at ? new Date(c.approved_at).toLocaleString() : "—"}</Cell>
+          <Cell label="Approved by">{c.approved_by_name || "—"}</Cell>
+        </div>
+      </div>
+      <div>
+        <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Service preferences</div>
+        <div className="grid grid-cols-2 gap-4 text-sm">
+          <Cell label="Preferred category">{labelCat(c.preferred_service_category)}</Cell>
+          <Cell label="Pickup frequency">{c.service_frequency?.replace("_", " ") || "—"}</Cell>
+          <Cell label="Package">{
+            c.package_id
+              ? (data.customer?.package_snapshot?.name || <span className="font-mono text-xs">{c.package_id}</span>)
+              : "—"
+          }</Cell>
+          <Cell label="Service status">
+            <span className={`inline-flex px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded capitalize ${
+              c.service_status === "active" ? "bg-[#D4E0D1] text-[#1A3317]" :
+              c.service_status === "inactive" ? "bg-[#E5E2D9] text-[#5C5A55]" :
+              c.service_status === "temporarily_unavailable" ? "bg-[#F9E4B7] text-[#7A5A11]" :
+              c.service_status === "stopped" ? "bg-[#F4C7B9] text-[#7A2E18]" :
+              "bg-[#D4E0D1] text-[#1A3317]"
+            }`}>{labelSvc(c.service_status)}</span>
+          </Cell>
+        </div>
+      </div>
+      <div>
+        <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Profile & compliance</div>
+        <div className="grid grid-cols-2 gap-4 text-sm">
+          <Cell label="Customer type">{c.customer_type}</Cell>
+          <Cell label="Vehicle access">{c.vehicle_access ? "Yes" : "No"}</Cell>
+          <Cell label="Vehicle type">{labelVT(c.vehicle_type)}</Cell>
+          <Cell label="Haritha Mithram ID">{c.haritha_mithram_id || "—"}</Cell>
+          <Cell label="Total bags">{data.waste.total_bags}</Cell>
+          <Cell label="Total waste (kg)">{data.waste.total_kg}</Cell>
+          <Cell label="Open tickets">{data.complaints.filter(t => ["open","in_progress"].includes(t.status)).length}</Cell>
+          <Cell label="Compliance score">{data.risk.score}/100</Cell>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const TimelineTab = ({ items }) => (
   items.length === 0 ? <Empty icon={Pulse} text="No activity recorded yet." /> :

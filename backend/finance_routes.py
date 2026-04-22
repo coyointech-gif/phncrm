@@ -1,4 +1,5 @@
 """Module 12: Finance & Payments — invoices, transactions, dues, provider abstraction."""
+import os
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -37,6 +38,7 @@ class ManualInvoiceIn(BaseModel):
     customer_id: Optional[str] = None
     walkin_name: Optional[str] = None
     service_type_id: Optional[str] = None
+    package_id: Optional[str] = None
     waste_lines: List[WasteItem] = []
     product_lines: List[ProductItem] = []
     extra_charge_ids: List[str] = []
@@ -124,6 +126,22 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
         items.append({"label": f"Service: {st['name']}", "qty": 1, "rate": amt, "amount": amt})
         subtotal += amt
 
+    if body.package_id:
+        pkg = await db.packages.find_one(
+            {"id": body.package_id, "tenant_id": tenant_id}, {"_id": 0}
+        )
+        if not pkg:
+            raise HTTPException(400, f"Invalid package_id {body.package_id}")
+        rate = float(pkg.get("price", 0))
+        items.append({
+            "label": f"Package: {pkg['name']}",
+            "qty": 1, "rate": rate, "amount": rate,
+            "package_id": pkg["id"],
+            "gst_percent": pkg.get("gst_percent", 0),
+            "gst_inclusive": pkg.get("gst_inclusive", True),
+        })
+        subtotal += rate
+
     for line in body.waste_lines:
         wt = await db.waste_types.find_one(
             {"id": line.waste_type_id, "tenant_id": tenant_id}, {"_id": 0}
@@ -170,13 +188,8 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
                                   user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
     tid = user["tenant_id"]
     settings = await _get_settings(tid)
-    calc = await _calc_items(tid, body)
-    subtotal = calc["subtotal"]
-    gst_rate = settings["gst_rate"]
-    gst_amount = round(subtotal * gst_rate / 100, 2)
-    total = round(subtotal + gst_amount, 2)
-
     customer_snapshot = None
+    customer_pkg_id = None
     if body.customer_id:
         c = await db.customers.find_one({"id": body.customer_id, "tenant_id": tid}, {"_id": 0})
         if not c:
@@ -185,10 +198,21 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
             "id": c["id"], "name": c["name"], "phone": c["phone"],
             "address": c.get("address", ""),
         }
+        customer_pkg_id = c.get("package_id")
     elif body.walkin_name:
         customer_snapshot = {"id": None, "name": body.walkin_name, "phone": "", "address": ""}
     else:
         raise HTTPException(400, "customer_id or walkin_name required")
+
+    # Auto-apply customer's mapped package if none explicitly sent
+    if not body.package_id and customer_pkg_id:
+        body.package_id = customer_pkg_id
+
+    calc = await _calc_items(tid, body)
+    subtotal = calc["subtotal"]
+    gst_rate = settings["gst_rate"]
+    gst_amount = round(subtotal * gst_rate / 100, 2)
+    total = round(subtotal + gst_amount, 2)
 
     invoice = {
         "id": new_id(),
@@ -196,6 +220,7 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         "invoice_no": await _next_invoice_no(tid, settings["invoice_prefix"]),
         "customer": customer_snapshot,
         "customer_id": body.customer_id,
+        "package_id": body.package_id,
         "items": calc["items"],
         "subtotal": subtotal,
         "gst_rate": gst_rate,
@@ -204,10 +229,15 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         "payment_status": "unpaid",  # unpaid, paid, refunded
         "manual_flag": True,
         "created_by": user["id"],
-        "created_by_name": user.get("name"),
+        "created_by_id": user["id"],
+        "created_by_name": user.get("name") or user.get("email"),
+        "created_by_role": user.get("role"),
         "created_at": now_iso(),
         "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     }
+    # Public ebill URL (no-auth verifier endpoint)
+    base = os.environ.get("PUBLIC_APP_URL", "").rstrip("/")
+    invoice["ebill_url"] = f"{base}/ebill/{invoice['invoice_no']}" if base else f"/ebill/{invoice['invoice_no']}"
     await db.invoices.insert_one(invoice)
     await audit(tid, user["id"], "finance.invoice.create", invoice["invoice_no"],
                 meta={"total": total, "manual": True})
@@ -263,6 +293,31 @@ async def verify_invoice(invoice_no: str):
         "customer_name": inv["customer"]["name"],
         "payment_status": inv["payment_status"],
         "verified": True,
+    }
+
+
+@router.get("/ebill/{invoice_no}")
+async def public_ebill(invoice_no: str):
+    """Public ebill view — no auth. Returns invoice JSON for downstream PDF/HTML rendering."""
+    inv = await db.invoices.find_one({"invoice_no": invoice_no}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    tenant = await db.tenants.find_one({"id": inv["tenant_id"]},
+                                         {"_id": 0, "name": 1, "address": 1, "gstin": 1}) or {}
+    return {
+        "invoice_no": inv["invoice_no"],
+        "date": inv.get("date"),
+        "customer": inv.get("customer"),
+        "items": inv.get("items", []),
+        "subtotal": inv.get("subtotal"),
+        "gst_rate": inv.get("gst_rate"),
+        "gst_amount": inv.get("gst_amount"),
+        "total": inv.get("total"),
+        "payment_status": inv.get("payment_status"),
+        "package_id": inv.get("package_id"),
+        "created_by_name": inv.get("created_by_name"),
+        "ebill_url": inv.get("ebill_url"),
+        "tenant": tenant,
     }
 
 

@@ -31,6 +31,7 @@ const VEHICLE_TYPES = [
 
 export default function CustomerForm({ onClose, onSaved, initial }) {
   const [locations, setLocations] = useState([]);
+  const [packages, setPackages] = useState([]);
   const [form, setForm] = useState(initial || {
     name: "", phone: "", alternate_phone: "", email: "",
     latitude: 10.0, longitude: 76.3,
@@ -39,10 +40,12 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     haritha_mithram_id: "",
     vehicle_access: true, vehicle_type: "",
     customer_type: "residential", service_frequency: "weekly",
+    preferred_service_category: "", package_id: "", service_status: "active",
   });
 
   useEffect(() => {
     api.get("/locations").then((r) => setLocations(r.data)).catch(() => {});
+    api.get("/packages").then((r) => setPackages(r.data)).catch(() => {});
   }, []);
 
   const states = useMemo(() => locations.filter((x) => x.type === "state"), [locations]);
@@ -86,6 +89,9 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
         vehicle_type: form.vehicle_type || null,
         customer_type: form.customer_type,
         service_frequency: form.service_frequency,
+        preferred_service_category: form.preferred_service_category || null,
+        package_id: form.package_id || null,
+        service_status: form.service_status || "active",
         waste_types: form.waste_types || [],
       };
       if (initial?.id) {
@@ -210,8 +216,42 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
           <div className="grid grid-cols-2 gap-4 pt-3 border-t border-[#E5E2D9]">
             <SelectField label="Customer type" value={form.customer_type} onChange={(v) => setForm(f => ({ ...f, customer_type: v }))}
                          options={[{ value: "residential", label: "Residential" }, { value: "commercial", label: "Commercial" }]} />
-            <SelectField label="Pickup frequency" value={form.service_frequency} onChange={(v) => setForm(f => ({ ...f, service_frequency: v }))}
-                         options={[{ value: "weekly", label: "Weekly" }, { value: "bi-weekly", label: "Bi-weekly" }, { value: "monthly", label: "Monthly" }]} />
+            <SelectField label="Pickup frequency" testid="cf-freq" value={form.service_frequency}
+                         onChange={(v) => setForm(f => ({ ...f, service_frequency: v }))}
+                         options={[
+                           { value: "weekly", label: "Weekly" },
+                           { value: "bi-weekly", label: "Bi-weekly" },
+                           { value: "monthly", label: "Monthly" },
+                           { value: "on_demand", label: "On demand" },
+                         ]} />
+            <SelectField label="Preferred service category" testid="cf-pref-cat"
+                         value={form.preferred_service_category || ""}
+                         onChange={(v) => setForm(f => ({ ...f, preferred_service_category: v }))}
+                         options={[
+                           { value: "", label: "— not set —" },
+                           { value: "drop", label: "Drop (customer drops)" },
+                           { value: "home_service", label: "Home collection" },
+                           { value: "both", label: "Both" },
+                         ]} />
+            <SelectField label="Service package" testid="cf-pkg"
+                         value={form.package_id || ""}
+                         onChange={(v) => setForm(f => ({ ...f, package_id: v }))}
+                         options={[
+                           { value: "", label: "— no package —" },
+                           ...packages.map((p) => ({
+                             value: p.id,
+                             label: `${p.name} · ₹${Number(p.price).toFixed(0)}${p.gst_percent > 0 ? ` · ${p.gst_percent}% ${p.gst_inclusive ? "incl" : "excl"}` : ""}`,
+                           })),
+                         ]} />
+            <SelectField label="Service status" testid="cf-svc-status"
+                         value={form.service_status || "active"}
+                         onChange={(v) => setForm(f => ({ ...f, service_status: v }))}
+                         options={[
+                           { value: "active", label: "Active" },
+                           { value: "inactive", label: "Inactive" },
+                           { value: "temporarily_unavailable", label: "Temporarily unavailable" },
+                           { value: "stopped", label: "Stopped" },
+                         ]} />
           </div>
 
           <div className="pt-4 flex gap-3 border-t border-[#E5E2D9]">

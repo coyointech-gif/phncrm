@@ -12,10 +12,10 @@ router = APIRouter(tags=["customer"])
 
 
 class CustomerIn(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=200)
     phone: str = Field(min_length=6, max_length=20)
     alternate_phone: Optional[str] = None
-    email: Optional[EmailStr] = None
+    email: Optional[str] = None
     latitude: float
     longitude: float
     address: str = ""
@@ -29,10 +29,14 @@ class CustomerIn(BaseModel):
     zone_id: Optional[str] = None
     haritha_mithram_id: Optional[str] = None
     vehicle_access: bool = True
-    vehicle_type: Optional[str] = None  # 2_wheeler, 3_wheeler, 4_wheeler, 6_wheeler_truck
+    vehicle_type: Optional[str] = None
     waste_types: List[str] = []
-    service_frequency: str = "weekly"  # weekly, bi-weekly, monthly
+    service_frequency: str = "weekly"  # weekly, bi-weekly, monthly, on_demand
     customer_type: str = "residential"  # residential, commercial
+    # New (iter 10)
+    preferred_service_category: Optional[str] = None  # drop | home_service | both
+    package_id: Optional[str] = None
+    service_status: str = "active"  # active | inactive | temporarily_unavailable | stopped
 
 
 class VerifyIn(BaseModel):
@@ -87,6 +91,13 @@ async def admin_create_customer(body: CustomerIn,
         "status": "approved",  # admin-created skips verification
         "source": "admin",
         "created_at": now_iso(),
+        "registered_at": now_iso(),
+        "registered_by_type": user["role"],  # admin / manager / etc.
+        "registered_by_id": user["id"],
+        "registered_by_name": user.get("name") or user.get("email"),
+        "approved_at": now_iso(),
+        "approved_by_id": user["id"],
+        "approved_by_name": user.get("name") or user.get("email"),
         "created_by": user["id"],
     }
     await db.customers.insert_one(doc)
@@ -147,10 +158,20 @@ async def verify_customer(cid: str, body: VerifyIn,
                           user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
     if body.decision not in ("approved", "rejected"):
         raise HTTPException(400, "decision must be approved or rejected")
+    now = now_iso()
+    update: dict = {
+        "status": body.decision,
+        "verified_by": user["id"],
+        "verified_at": now,
+        "verify_note": body.note,
+    }
+    if body.decision == "approved":
+        update["approved_at"] = now
+        update["approved_by_id"] = user["id"]
+        update["approved_by_name"] = user.get("name") or user.get("email")
     res = await db.customers.update_one(
         {"id": cid, "tenant_id": user["tenant_id"]},
-        {"$set": {"status": body.decision, "verified_by": user["id"],
-                  "verified_at": now_iso(), "verify_note": body.note}},
+        {"$set": update},
     )
     if res.matched_count == 0:
         raise HTTPException(404, "Not found")
@@ -179,6 +200,15 @@ async def customer_profile(cid: str, user: dict = Depends(get_current_user)):
     c = await db.customers.find_one({"id": cid, "tenant_id": tid}, {"_id": 0})
     if not c:
         raise HTTPException(404, "Not found")
+
+    if c.get("package_id"):
+        pkg = await db.packages.find_one(
+            {"id": c["package_id"], "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1, "price": 1,
+             "gst_percent": 1, "gst_inclusive": 1},
+        )
+        if pkg:
+            c["package_snapshot"] = pkg
 
     # Activity (audit logs)
     activity = await db.audit_logs.find(
@@ -391,6 +421,10 @@ async def public_register(body: PublicRegisterIn, request: Request):
         "status": "pending",
         "source": "self",
         "created_at": now_iso(),
+        "registered_at": now_iso(),
+        "registered_by_type": "self",
+        "registered_by_id": None,
+        "registered_by_name": body.name,
     }
     await db.customers.insert_one(doc)
     await audit(tenant_id, "public", "customer.self_register", doc["id"],
