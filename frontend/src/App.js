@@ -40,6 +40,9 @@ import OfficePayrollSummary from "./pages/admin/OfficePayrollSummary";
 import RolesPermissions from "./pages/admin/RolesPermissions";
 import BreakActivityLogs from "./pages/admin/BreakActivityLogs";
 import MyDuty from "./pages/admin/MyDuty";
+import ServiceRequestList from "./pages/operations/ServiceRequestList";
+import ServiceRequestForm from "./pages/operations/ServiceRequestForm";
+import ServiceRequestDetail from "./pages/operations/ServiceRequestDetail";
 import FleetMgmt from "./pages/fleet/FleetMgmt";
 import Operations from "./pages/operations/Operations";
 import LiveDashboard from "./pages/live/LiveDashboard";
@@ -63,6 +66,7 @@ import MeBookings from "./pages/me/MeBookings";
 import MeTracking, { MeTrackingList } from "./pages/me/MeTracking";
 import MeDues from "./pages/me/MeDues";
 import MeCertificates from "./pages/me/MeCertificates";
+import MeRequests from "./pages/me/MeRequests";
 import { CustomerAuthProvider } from "./lib/customerAuth";
 import { StaffAuthProvider } from "./lib/staffAuth";
 import StaffLogin from "./pages/staff-app/StaffLogin";
@@ -93,6 +97,7 @@ function App() {
               <Route path="/me" element={<MeLayout />}>
                 <Route index element={<MeDashboard />} />
                 <Route path="bookings" element={<MeBookings />} />
+                <Route path="requests" element={<MeRequests />} />
                 <Route path="tracking" element={<MeTrackingList />} />
                 <Route path="tracking/:id" element={<MeTracking />} />
                 <Route path="dues" element={<MeDues />} />
@@ -134,6 +139,10 @@ function App() {
 
             {/* Modules 5-10 */}
             <Route path="/operations" element={<P><Operations /></P>} />
+            <Route path="/operations/service-requests" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ServiceRequestList /></P>} />
+            <Route path="/operations/service-requests/new" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ServiceRequestForm /></P>} />
+            <Route path="/operations/service-requests/:id" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ServiceRequestDetail /></P>} />
+            <Route path="/operations/service-requests/:id/edit" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ServiceRequestForm /></P>} />
             <Route path="/live" element={<P><LiveDashboard /></P>} />
             <Route path="/staff" element={<P><StaffList /></P>} />
             <Route path="/workforce/leaderboard" element={<P><WorkforceLeaderboard /></P>} />

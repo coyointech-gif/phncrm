@@ -1,0 +1,295 @@
+import React, { useEffect, useState } from "react";
+import { useParams, useNavigate, Link } from "react-router-dom";
+import AppShell from "../../components/layout/AppShell";
+import { api, formatApiError } from "../../lib/api";
+import { toast } from "sonner";
+import {
+  ArrowLeft, PencilSimple, Warning, CheckCircle, XCircle, Calendar,
+  CurrencyInr, Clock, X,
+} from "@phosphor-icons/react";
+
+const STATE_STYLE = {
+  NEW: "bg-[#F9E4B7] text-[#7A5A11]",
+  QUOTED: "bg-[#D4E0D1] text-[#1A3317]",
+  APPROVED: "bg-[#C8E6C9] text-[#1B5E20]",
+  REJECTED: "bg-[#F4C7B9] text-[#7A2E18]",
+  SCHEDULED: "bg-[#BBDEFB] text-[#0D47A1]",
+  IN_PROGRESS: "bg-[#F9E4B7] text-[#7A5A11]",
+  COMPLETED: "bg-[#2D5A27] text-white",
+  CANCELLED: "bg-[#E5E2D9] text-[#5C5A55]",
+};
+
+export default function ServiceRequestDetail() {
+  const { id } = useParams();
+  const nav = useNavigate();
+  const [r, setR] = useState(null);
+  const [staff, setStaff] = useState([]);
+  const [modal, setModal] = useState(null);
+  const [form, setForm] = useState({});
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    try {
+      const [a, s] = await Promise.all([
+        api.get(`/service-requests/${id}`),
+        api.get("/staff"),
+      ]);
+      setR(a.data); setStaff(s.data);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
+
+  const act = async (endpoint, payload = null, msg) => {
+    setBusy(true);
+    try {
+      await api.post(`/service-requests/${id}/${endpoint}`, payload || {});
+      toast.success(msg);
+      setModal(null); setForm({});
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+
+  if (!r) return <AppShell title="Service Request"><div className="text-sm text-[#8A8780]">Loading…</div></AppShell>;
+
+  const overdue = r.is_overdue_response || r.is_overdue_completion;
+
+  return (
+    <AppShell title={r.request_no} subtitle={`${r.customer_name} · ${r.customer_code || ""}`}
+      actions={
+        <div className="flex gap-2">
+          {(r.status === "NEW" || r.status === "QUOTED") && (
+            <Link to={`/operations/service-requests/${id}/edit`} className="h-10 px-3 inline-flex items-center gap-2 border border-[#E5E2D9] rounded-md text-sm">
+              <PencilSimple size={14}/>Edit
+            </Link>
+          )}
+          <button onClick={() => nav("/operations/service-requests")} className="h-10 px-3 inline-flex items-center gap-2 border border-[#E5E2D9] rounded-md text-sm">
+            <ArrowLeft size={14}/>Back
+          </button>
+        </div>
+      }>
+      <div className="grid grid-cols-12 gap-5" data-testid="sr-detail">
+        {/* Left: status + actions */}
+        <div className="col-span-12 md:col-span-4 space-y-4">
+          <div className={`rounded-md p-5 ${overdue ? "border-l-4 border-[#C25D38] bg-white border border-[#E5E2D9]" : "bg-white border border-[#E5E2D9]"}`}>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Status</div>
+            <div className={`inline-block mt-2 px-3 py-1 rounded text-sm font-mono ${STATE_STYLE[r.status]}`}>
+              {r.status}
+            </div>
+            <div className="mt-4 space-y-2 text-sm">
+              <Row k="Priority" v={r.priority}/>
+              <Row k="Source" v={r.source}/>
+              <Row k="Created" v={new Date(r.created_at).toLocaleString()}/>
+              {r.responded_at && <Row k="Responded" v={`${r.response_minutes}m after create`}/>}
+              {r.completed_at && <Row k="Completed" v={new Date(r.completed_at).toLocaleString()}/>}
+              {r.status === "NEW" && (
+                <Row k="Response SLA" v={<span className={r.is_overdue_response ? "text-[#C25D38]" : ""}>{new Date(r.response_due_at).toLocaleString()}{r.is_overdue_response ? " ⚠" : ""}</span>}/>
+              )}
+              {["APPROVED","SCHEDULED","IN_PROGRESS"].includes(r.status) && (
+                <Row k="Completion SLA" v={<span className={r.is_overdue_completion ? "text-[#C25D38]" : ""}>{new Date(r.completion_due_at).toLocaleString()}{r.is_overdue_completion ? " ⚠" : ""}</span>}/>
+              )}
+            </div>
+          </div>
+
+          {/* Action buttons per state */}
+          <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-2" data-testid="sr-actions">
+            {r.status === "NEW" && (
+              <button onClick={() => { setModal("quote"); setForm({quote_amount: "", quote_notes: ""}); }}
+                      data-testid="act-quote" className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm inline-flex items-center justify-center gap-2">
+                <CurrencyInr size={14}/>Send quote
+              </button>
+            )}
+            {r.status === "QUOTED" && (
+              <>
+                <button onClick={() => act("approve", null, "Approved")} disabled={busy} data-testid="act-approve"
+                        className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm inline-flex items-center justify-center gap-2">
+                  <CheckCircle size={14}/>Approve on behalf
+                </button>
+                <button onClick={() => { setModal("reject"); setForm({reason: ""}); }} data-testid="act-reject"
+                        className="w-full h-10 border border-[#C25D38] text-[#C25D38] hover:bg-[#C25D38] hover:text-white rounded text-sm inline-flex items-center justify-center gap-2">
+                  <XCircle size={14}/>Reject quote
+                </button>
+              </>
+            )}
+            {(r.status === "APPROVED" || (r.status === "NEW" && r.quote_amount == null)) && (
+              <button onClick={() => { setModal("schedule");
+                      setForm({scheduled_date: r.preferred_date, scheduled_slot: r.preferred_slot || "",
+                                assigned_staff_id: "", auto_create_task: true}); }}
+                      data-testid="act-schedule"
+                      className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm inline-flex items-center justify-center gap-2">
+                <Calendar size={14}/>Schedule
+              </button>
+            )}
+            {r.status === "SCHEDULED" && !r.task_id && (
+              <button onClick={() => { setModal("schedule");
+                      setForm({scheduled_date: r.scheduled_date, scheduled_slot: r.scheduled_slot || "",
+                                assigned_staff_id: r.assigned_staff_id || "", auto_create_task: true}); }}
+                      data-testid="act-convert"
+                      className="w-full h-10 bg-[#2D5A27] text-white rounded text-sm">
+                Create Task
+              </button>
+            )}
+            {["SCHEDULED","IN_PROGRESS"].includes(r.status) && (
+              <button onClick={() => act("complete", null, "Marked completed")} disabled={busy} data-testid="act-complete"
+                      className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm">
+                Mark Completed
+              </button>
+            )}
+            {!["COMPLETED","CANCELLED","REJECTED"].includes(r.status) && (
+              <button onClick={() => { setModal("cancel"); setForm({reason: ""}); }} data-testid="act-cancel"
+                      className="w-full h-10 border border-[#E5E2D9] text-[#C25D38] hover:bg-[#F7F6F2] rounded text-sm">
+                Cancel Request
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Right: details + events */}
+        <div className="col-span-12 md:col-span-8 space-y-4">
+          <div className="bg-white border border-[#E5E2D9] rounded-md p-5">
+            <div className="font-heading text-lg mb-3">Request details</div>
+            <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+              <Row k="Service" v={r.service_category}/>
+              <Row k="Package" v={r.package_name || r.package_id}/>
+              <Row k="Preferred" v={`${r.preferred_date} ${r.preferred_slot || ""}`}/>
+              <Row k="Phone" v={r.customer_phone || "—"}/>
+              {r.scheduled_date && <Row k="Scheduled" v={`${r.scheduled_date} ${r.scheduled_slot || ""}`}/>}
+              {r.assigned_staff_name && <Row k="Assigned" v={r.assigned_staff_name}/>}
+              {r.estimated_weight_kg && <Row k="Est. Weight" v={`${r.estimated_weight_kg} kg`}/>}
+              {r.quote_amount != null && <Row k="Quote" v={`₹${r.quote_amount}`}/>}
+              {r.task_id && <Row k="Task" v={<Link to="/operations" className="text-[#2D5A27] underline">view task</Link>}/>}
+              {r.cancel_reason && <Row k="Cancel reason" v={r.cancel_reason}/>}
+            </div>
+            <div className="mt-4 pt-4 border-t border-[#E5E2D9]">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Address</div>
+              <div className="text-sm mt-1">{r.address}</div>
+            </div>
+            {r.description && (
+              <div className="mt-3">
+                <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Description</div>
+                <div className="text-sm mt-1">{r.description}</div>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white border border-[#E5E2D9] rounded-md">
+            <div className="px-5 py-3 border-b border-[#E5E2D9] text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] flex items-center gap-1">
+              <Clock size={11}/>Activity timeline
+            </div>
+            <div className="divide-y divide-[#E5E2D9]">
+              {(r.events || []).slice().reverse().map((ev, i) => (
+                <div key={i} className="px-5 py-3 flex items-start gap-3">
+                  <div className="w-1.5 h-1.5 rounded-full bg-[#2D5A27] mt-2 shrink-0"/>
+                  <div className="flex-1">
+                    <div className="text-xs font-mono text-[#2D5A27]">{ev.type}</div>
+                    <div className="text-[11px] text-[#8A8780]">
+                      by {ev.actor_name || "system"} · {new Date(ev.ts).toLocaleString()}
+                    </div>
+                    {ev.reason && <div className="text-xs text-[#C25D38] mt-1">Reason: {ev.reason}</div>}
+                    {ev.amount != null && <div className="text-xs text-[#5C5A55] mt-1">₹{ev.amount}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Modals */}
+      {modal && (
+        <Modal title={MODAL_TITLES[modal]} onClose={() => setModal(null)}>
+          {modal === "quote" && (
+            <>
+              <L>Quote amount (₹)</L>
+              <input type="number" step="0.01" value={form.quote_amount}
+                     onChange={e => setForm(f => ({...f, quote_amount: e.target.value}))}
+                     data-testid="quote-amount" className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+              <L>Notes (optional)</L>
+              <textarea rows={2} value={form.quote_notes}
+                        onChange={e => setForm(f => ({...f, quote_notes: e.target.value}))}
+                        className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
+              <button onClick={() => act("quote", {quote_amount: Number(form.quote_amount), quote_notes: form.quote_notes || null}, "Quote sent")} disabled={busy}
+                      data-testid="quote-save" className="mt-4 w-full h-10 bg-[#2D5A27] text-white rounded text-sm">
+                Send quote
+              </button>
+            </>
+          )}
+          {modal === "schedule" && (
+            <>
+              <L>Scheduled Date</L>
+              <input type="date" value={form.scheduled_date}
+                     onChange={e => setForm(f => ({...f, scheduled_date: e.target.value}))}
+                     data-testid="sched-date" className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+              <L>Slot</L>
+              <input placeholder="09:00-12:00" value={form.scheduled_slot}
+                     onChange={e => setForm(f => ({...f, scheduled_slot: e.target.value}))}
+                     className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+              <L>Assign staff (optional)</L>
+              <select value={form.assigned_staff_id}
+                      onChange={e => setForm(f => ({...f, assigned_staff_id: e.target.value}))}
+                      data-testid="sched-staff" className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+                <option value="">— unassigned —</option>
+                {staff.map(s => <option key={s.id} value={s.id}>{s.name} ({s.staff_code})</option>)}
+              </select>
+              <label className="flex items-center gap-2 text-sm mt-3 cursor-pointer" data-testid="sched-auto">
+                <input type="checkbox" checked={!!form.auto_create_task}
+                       onChange={e => setForm(f => ({...f, auto_create_task: e.target.checked}))}/>
+                <span>Auto-create task in Operations</span>
+              </label>
+              <button onClick={() => act("schedule", {
+                scheduled_date: form.scheduled_date,
+                scheduled_slot: form.scheduled_slot || null,
+                assigned_staff_id: form.assigned_staff_id || null,
+                auto_create_task: !!form.auto_create_task,
+              }, "Scheduled")} disabled={busy} data-testid="sched-save"
+                      className="mt-4 w-full h-10 bg-[#2D5A27] text-white rounded text-sm">
+                Schedule
+              </button>
+            </>
+          )}
+          {(modal === "cancel" || modal === "reject") && (
+            <>
+              <L>Reason</L>
+              <textarea rows={3} value={form.reason}
+                        onChange={e => setForm(f => ({...f, reason: e.target.value}))}
+                        data-testid={`${modal}-reason`}
+                        className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
+              <button onClick={() => act(modal, {reason: form.reason}, modal === "cancel" ? "Cancelled" : "Rejected")}
+                      disabled={busy || !form.reason.trim()}
+                      data-testid={`${modal}-confirm`}
+                      className="mt-4 w-full h-10 bg-[#C25D38] disabled:opacity-60 text-white rounded text-sm">
+                Confirm {modal}
+              </button>
+            </>
+          )}
+        </Modal>
+      )}
+    </AppShell>
+  );
+}
+
+const MODAL_TITLES = {
+  quote: "Send quote", schedule: "Schedule request",
+  cancel: "Cancel request", reject: "Reject quote",
+};
+
+const Row = ({ k, v }) => (
+  <div className="flex justify-between">
+    <span className="text-[11px] uppercase tracking-[0.18em] text-[#8A8780]">{k}</span>
+    <span className="font-mono text-xs text-[#2D2B26] text-right max-w-[60%] truncate">{v}</span>
+  </div>
+);
+const L = ({ children }) => (
+  <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mt-3 mb-2">{children}</div>
+);
+const Modal = ({ title, children, onClose }) => (
+  <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="bg-white rounded-md w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
+      <div className="flex items-center justify-between mb-2">
+        <div className="font-heading text-lg">{title}</div>
+        <button onClick={onClose}><X size={16}/></button>
+      </div>
+      {children}
+    </div>
+  </div>
+);

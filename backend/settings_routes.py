@@ -33,6 +33,8 @@ class TenantCfgIn(BaseModel):
     timezone: str = "Asia/Kolkata"
     currency: str = "INR"
     default_daily_hours: float = 8.0  # tenant-wide baseline for staff duty expectations
+    default_response_sla_hours: float = 4.0
+    default_completion_sla_hours: float = 48.0
 
 
 class FeaturesIn(BaseModel):

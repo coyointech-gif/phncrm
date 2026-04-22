@@ -82,6 +82,7 @@ const MODULES = [
     group: "5. Operations",
     items: [
       { to: "/operations", label: "Daily Planning & Tasks", icon: Path },
+      { to: "/operations/service-requests", label: "Service Requests", icon: ChatsCircle },
       { to: "/live", label: "Live Ops Dashboard", icon: MapTrifold },
     ],
   },
