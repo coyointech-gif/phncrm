@@ -123,7 +123,7 @@ export default function Zones() {
       fd.append("file", csvFile);
       const r = await api.post("/zones/import", fd, { headers: { "Content-Type": "multipart/form-data" } });
       setCsvResult(r.data);
-      toast.success(`Imported · ${r.data.created} new, ${r.data.skipped} skipped`);
+      toast.success(`Imported · ${r.data.created} new · ${r.data.updated || 0} updated · ${r.data.errors?.length || 0} errors`);
       await load();
     } catch (e) { toast.error(formatApiError(e)); }
     setCsvBusy(false);
@@ -329,14 +329,14 @@ export default function Zones() {
               </div>
             </div>
             <div className="text-xs text-[#5C5A55] bg-[#F7F6F2] border border-[#E5E2D9] rounded p-3 mb-4">
-              Columns: <code>zone_name, state_name, district_name, lsgd_name, ward_names</code>. Use <code>|</code> to separate multiple wards. Existing zones skipped.
+              Columns: <code>zone_name, state_name, district_name, lsgd_name, lsgd_type, ward_names</code>. Use <code>|</code> to separate multiple wards. Missing state/district/LSGD/wards are auto-created; existing zones are updated (ward links replaced).
             </div>
             <input type="file" accept=".csv,text/csv" data-testid="csv-zone-file"
                    onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
                    className="w-full text-sm mb-4" />
             {csvResult && (
               <div className="text-xs bg-[#D4E0D1]/40 border border-[#D4E0D1] rounded p-3 mb-4">
-                Created: <b>{csvResult.created}</b> · Skipped: <b>{csvResult.skipped}</b> · Errors: <b>{csvResult.errors?.length || 0}</b>
+                Created: <b>{csvResult.created}</b> · Updated: <b>{csvResult.updated || 0}</b> · Errors: <b>{csvResult.errors?.length || 0}</b>
               </div>
             )}
             <div className="flex gap-2">

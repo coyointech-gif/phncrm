@@ -179,6 +179,23 @@ async def _find_or_get(tid: str, name: str, type_: str, parent_id: Optional[str]
     return await db.locations.find_one(q, {"_id": 0})
 
 
+async def _find_or_create_location(tid: str, name: str, type_: str,
+                                     parent_id: Optional[str], extra: Optional[dict] = None):
+    """Find by (tenant, type, name, parent) or create a new location row."""
+    found = await _find_or_get(tid, name, type_, parent_id)
+    if found:
+        return found
+    doc = {
+        "id": new_id(), "tenant_id": tid, "name": name, "type": type_,
+        "parent_id": parent_id, "created_at": now_iso(),
+    }
+    if extra:
+        doc.update(extra)
+    await db.locations.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
 @router.post("/locations/import")
 async def import_locations(type: str, file: UploadFile = File(...),
                             user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
@@ -364,9 +381,9 @@ async def delete_zone(zone_id: str,
 async def zones_template(user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["zone_name", "state_name", "district_name", "lsgd_name", "ward_names"])
-    w.writerow(["North Zone", "Kerala", "Ernakulam", "Kochi Corporation", "Fort Kochi|Mattancherry"])
-    w.writerow(["South Zone", "Kerala", "Ernakulam", "Kochi Corporation", "Willingdon Island"])
+    w.writerow(["zone_name", "state_name", "district_name", "lsgd_name", "lsgd_type", "ward_names"])
+    w.writerow(["North Zone", "Kerala", "Ernakulam", "Kochi Corporation", "corporation", "Fort Kochi|Mattancherry"])
+    w.writerow(["South Zone", "Kerala", "Ernakulam", "Kochi Corporation", "corporation", "Willingdon Island"])
     return StreamingResponse(
         io.BytesIO(buf.getvalue().encode("utf-8")),
         media_type="text/csv",
@@ -381,52 +398,79 @@ async def import_zones(file: UploadFile = File(...),
     reader = csv.DictReader(io.StringIO(raw))
     tid = user["tenant_id"]
     created = 0
-    skipped = 0
+    updated = 0
     errors: list = []
     for i, row in enumerate(reader, start=2):
         try:
             zname = (row.get("zone_name") or "").strip()
             if not zname:
                 raise ValueError("zone_name empty")
+
+            # Resolve / auto-create hierarchy (state -> district -> lsgd -> wards)
+            state_name = (row.get("state_name") or "").strip()
+            if not state_name:
+                raise ValueError("state_name empty")
+            state = await _find_or_create_location(tid, state_name, "state", None)
+
+            dname = (row.get("district_name") or "").strip()
+            if not dname:
+                raise ValueError("district_name empty")
+            dst = await _find_or_create_location(tid, dname, "district", state["id"])
+
+            lname = (row.get("lsgd_name") or "").strip()
+            if not lname:
+                raise ValueError("lsgd_name empty")
+            lsgd_type = (row.get("lsgd_type") or "").strip().lower().replace(" ", "_") or None
+            if lsgd_type and lsgd_type not in LSGD_TYPES:
+                raise ValueError(f"lsgd_type must be one of {LSGD_TYPES}")
+            lsgd = await _find_or_create_location(
+                tid, lname, "lsgd", dst["id"],
+                extra={"lsgd_type": lsgd_type} if lsgd_type else None,
+            )
+
+            ward_names = [w.strip() for w in (row.get("ward_names") or "").split("|") if w.strip()]
+            ward_ids: list = []
+            for wn in ward_names:
+                wd = await _find_or_create_location(tid, wn, "ward", lsgd["id"])
+                ward_ids.append(wd["id"])
+
+            # Upsert zone — if it exists, update lsgd/district + replace ward links
             existing = await db.health_zones.find_one(
                 {"tenant_id": tid, "name": zname}, {"_id": 0}
             )
             if existing:
-                skipped += 1
-                continue
-            # resolve hierarchy
-            state = await _find_or_get(tid, (row.get("state_name") or "").strip(), "state", None)
-            dst = await _find_or_get(tid, (row.get("district_name") or "").strip(), "district",
-                                      state["id"] if state else None) if state else None
-            lsgd = await _find_or_get(tid, (row.get("lsgd_name") or "").strip(), "lsgd",
-                                       dst["id"] if dst else None) if dst else None
-            ward_names = [w.strip() for w in (row.get("ward_names") or "").split("|") if w.strip()]
-            ward_ids: list = []
-            if lsgd:
-                for wn in ward_names:
-                    wd = await _find_or_get(tid, wn, "ward", lsgd["id"])
-                    if wd:
-                        ward_ids.append(wd["id"])
-            zone = {"id": new_id(), "tenant_id": tid, "name": zname,
-                    "district_id": dst["id"] if dst else None,
-                    "lsgd_id": lsgd["id"] if lsgd else None,
-                    "created_at": now_iso()}
-            await db.health_zones.insert_one(zone)
-            for wid in ward_ids:
-                existing_link = await db.health_zone_wards.find_one(
-                    {"tenant_id": tid, "ward_id": wid}, {"_id": 0}
+                zone_id = existing["id"]
+                await db.health_zones.update_one(
+                    {"id": zone_id, "tenant_id": tid},
+                    {"$set": {"district_id": dst["id"], "lsgd_id": lsgd["id"],
+                              "updated_at": now_iso()}},
                 )
-                if not existing_link:
-                    await db.health_zone_wards.insert_one({
-                        "id": new_id(), "tenant_id": tid,
-                        "zone_id": zone["id"], "ward_id": wid,
-                    })
-            created += 1
+                updated += 1
+            else:
+                zone_id = new_id()
+                await db.health_zones.insert_one({
+                    "id": zone_id, "tenant_id": tid, "name": zname,
+                    "district_id": dst["id"], "lsgd_id": lsgd["id"],
+                    "created_at": now_iso(),
+                })
+                created += 1
+
+            # Replace ward links for this zone.
+            # A ward can only belong to one zone — if it's linked elsewhere, detach first.
+            await db.health_zone_wards.delete_many({"tenant_id": tid, "zone_id": zone_id})
+            for wid in ward_ids:
+                await db.health_zone_wards.delete_many(
+                    {"tenant_id": tid, "ward_id": wid}
+                )
+                await db.health_zone_wards.insert_one({
+                    "id": new_id(), "tenant_id": tid,
+                    "zone_id": zone_id, "ward_id": wid,
+                })
         except Exception as e:
             errors.append({"row": i, "error": str(e)})
     await audit(tid, user["id"], "master.zone.import",
-                meta={"created": created, "skipped": skipped, "errors": len(errors)})
-    return {"created": created, "skipped": skipped, "errors": errors}
+                meta={"created": created, "updated": updated, "errors": len(errors)})
+    return {"created": created, "updated": updated, "errors": errors}
 
 
 # ============= Collection Schedules =============
