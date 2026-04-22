@@ -56,8 +56,8 @@ class WasteTypeIn(BaseModel):
         # Validate enums
         if self.transaction_type.upper() not in ("PAY", "CHARGE"):
             raise ValueError("transaction_type must be PAY or CHARGE")
-        if self.type not in ("recyclable", "disposal", "hazardous"):
-            raise ValueError("type must be one of recyclable | disposal | hazardous")
+        if self.type not in ("recyclable", "disposal", "hazardous", "medical", "industrial", "organic"):
+            raise ValueError("type must be one of recyclable | disposal | hazardous | medical | industrial | organic")
         # Normalise
         object.__setattr__(self, "transaction_type", self.transaction_type.upper())
         # Mirror customer_rate <-> legacy rate_per_kg
@@ -245,8 +245,8 @@ async def import_waste_types(
                 raise ValueError("waste_name empty")
             if txn not in ("PAY", "CHARGE"):
                 raise ValueError("transaction_type must be PAY or CHARGE")
-            if wtype not in ("recyclable", "disposal", "hazardous"):
-                raise ValueError("type must be recyclable | disposal | hazardous")
+            if wtype not in ("recyclable", "disposal", "hazardous", "medical", "industrial", "organic"):
+                raise ValueError("type must be recyclable | disposal | hazardous | medical | industrial | organic")
 
             cust_rate = _num(row.get("customer_rate"), 0.0, "customer_rate")
             vend_rate = _num(row.get("vendor_rate"), 0.0, "vendor_rate")

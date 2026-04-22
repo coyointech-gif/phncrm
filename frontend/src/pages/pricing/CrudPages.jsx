@@ -62,7 +62,7 @@ export const WasteTypesPage = () => (
     csv: {
       path: "/waste-types",
       templateFile: "waste_types_template.csv",
-      helpText: "Columns: category, subcategory, transaction_type (PAY/CHARGE), waste_name, customer_rate, vendor_rate, type (recyclable/disposal/hazardous), profit_per_kg (optional override — auto-computed if blank), field_purpose, co2_factor. Rows matched by (category + subcategory + waste_name) are updated; others are created.",
+      helpText: "Columns: category, subcategory, transaction_type (PAY/CHARGE), waste_name, customer_rate, vendor_rate, type (recyclable/disposal/hazardous/medical/industrial/organic), profit_per_kg (optional override — auto-computed if blank), field_purpose, co2_factor. Rows matched by (category + subcategory + waste_name) are updated; others are created.",
     },
     columns: [
       { key: "waste_name", label: "Name" },
@@ -70,6 +70,9 @@ export const WasteTypesPage = () => (
       { key: "type", label: "Type", render: (r) => (
         <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${
           r.type === "hazardous" ? "bg-[#F4C7B9] text-[#7A2E18]"
+          : r.type === "medical" ? "bg-[#E8CFD8] text-[#7A1F3A]"
+          : r.type === "industrial" ? "bg-[#D6DDE6] text-[#1E3A5F]"
+          : r.type === "organic" ? "bg-[#D4E0D1] text-[#1A3317]"
           : r.type === "disposal" ? "bg-[#F9E4B7] text-[#7A5A11]"
           : "bg-[#D4E0D1] text-[#1A3317]"
         }`}>{r.type || "—"}</span>
@@ -96,6 +99,9 @@ export const WasteTypesPage = () => (
           { value: "recyclable", label: "Recyclable (resale value)" },
           { value: "disposal", label: "Disposal (landfill / incinerator)" },
           { value: "hazardous", label: "Hazardous" },
+          { value: "medical", label: "Medical (bio-medical)" },
+          { value: "industrial", label: "Industrial" },
+          { value: "organic", label: "Organic (compostable)" },
         ] },
       { key: "transaction_type", label: "Transaction", type: "select", default: "CHARGE",
         options: [
