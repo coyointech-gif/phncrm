@@ -1,0 +1,352 @@
+import React, { useEffect, useMemo, useState } from "react";
+import AppShell from "../../components/layout/AppShell";
+import { api, formatApiError } from "../../lib/api";
+import { toast } from "sonner";
+import {
+  Plus, Trash, PencilSimple, X, Package, CurrencyInr, Receipt,
+} from "@phosphor-icons/react";
+
+const KINDS = [
+  { value: "product", label: "Product" },
+  { value: "waste", label: "Waste type" },
+  { value: "service", label: "Service type" },
+];
+const PATH_BY_KIND = {
+  product: "/products",
+  waste: "/waste-types",
+  service: "/services",
+};
+
+function computeGst(price, pct, inclusive) {
+  const p = Number(price) || 0, g = Number(pct) || 0;
+  if (!p || !g) return 0;
+  return inclusive ? +(p - p / (1 + g / 100)).toFixed(2)
+                   : +(p * g / 100).toFixed(2);
+}
+
+const emptyItem = { kind: "waste", ref_id: "", name: "", allowed_quantity: 0, excess_rate: 0 };
+const emptyPkg = {
+  name: "", price: 0, gst_percent: 0, gst_inclusive: true,
+  items: [], description: "", status: "active",
+};
+
+export default function Packages() {
+  const [items, setItems] = useState([]);
+  const [catalog, setCatalog] = useState({ product: [], waste: [], service: [] });
+  const [form, setForm] = useState(emptyPkg);
+  const [editingId, setEditingId] = useState(null);
+  const [open, setOpen] = useState(false);
+
+  const load = async () => {
+    try {
+      const [pkgs, prd, wt, svc] = await Promise.all([
+        api.get("/packages"), api.get("/products"),
+        api.get("/waste-types"), api.get("/services"),
+      ]);
+      setItems(pkgs.data);
+      setCatalog({ product: prd.data, waste: wt.data, service: svc.data });
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, []);
+
+  const labelOf = (kind, id) => {
+    const rows = catalog[kind] || [];
+    const row = rows.find((r) => r.id === id);
+    if (!row) return "—";
+    if (kind === "product") return row.name;
+    if (kind === "waste") return `${row.waste_name} (${row.category})`;
+    if (kind === "service") return row.name;
+    return row.name;
+  };
+
+  const reset = () => { setForm(emptyPkg); setEditingId(null); };
+
+  const openNew = () => { reset(); setOpen(true); };
+  const openEdit = (p) => {
+    setEditingId(p.id);
+    setForm({
+      name: p.name, price: p.price, gst_percent: p.gst_percent,
+      gst_inclusive: p.gst_inclusive, items: p.items || [],
+      description: p.description || "", status: p.status || "active",
+    });
+    setOpen(true);
+  };
+
+  const addItem = () => setForm((f) => ({ ...f, items: [...f.items, { ...emptyItem }] }));
+  const updateItem = (i, patch) => setForm((f) => {
+    const items = [...f.items];
+    items[i] = { ...items[i], ...patch };
+    if (patch.ref_id !== undefined) {
+      items[i].name = labelOf(items[i].kind, patch.ref_id);
+    }
+    if (patch.kind !== undefined) {
+      items[i].ref_id = "";
+      items[i].name = "";
+    }
+    return { ...f, items };
+  });
+  const removeItem = (i) => setForm((f) => ({ ...f, items: f.items.filter((_, j) => j !== i) }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!form.name.trim()) { toast.error("Name required"); return; }
+    if ((form.items || []).length === 0) { toast.error("Add at least one item"); return; }
+    for (const it of form.items) {
+      if (!it.ref_id) { toast.error("Select item for every line"); return; }
+    }
+    try {
+      const payload = {
+        name: form.name,
+        price: Number(form.price) || 0,
+        gst_percent: Number(form.gst_percent) || 0,
+        gst_inclusive: !!form.gst_inclusive,
+        items: form.items.map((x) => ({
+          kind: x.kind, ref_id: x.ref_id, name: x.name,
+          allowed_quantity: Number(x.allowed_quantity) || 0,
+          excess_rate: Number(x.excess_rate) || 0,
+        })),
+        description: form.description || "",
+        status: form.status || "active",
+      };
+      if (editingId) {
+        await api.put(`/packages/${editingId}`, payload);
+        toast.success("Package updated");
+      } else {
+        await api.post("/packages", payload);
+        toast.success("Package created");
+      }
+      setOpen(false);
+      reset();
+      load();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+
+  const del = async (id) => {
+    if (!window.confirm("Delete this package?")) return;
+    try { await api.delete(`/packages/${id}`); toast.success("Deleted"); load(); }
+    catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  const gstAmt = useMemo(() => computeGst(form.price, form.gst_percent, form.gst_inclusive), [form.price, form.gst_percent, form.gst_inclusive]);
+  const totalWithGst = form.gst_inclusive
+    ? Number(form.price || 0)
+    : Number(form.price || 0) + gstAmt;
+
+  return (
+    <AppShell title="Packages" subtitle="Service & Pricing"
+      actions={
+        <button data-testid="btn-new-package" onClick={openNew}
+                className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+          <Plus size={14} weight="bold" />New package
+        </button>
+      }
+    >
+      <div className="bg-white border border-[#E5E2D9] rounded-md">
+        <div className="px-6 py-4 border-b border-[#E5E2D9]">
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">All packages</div>
+          <div className="font-heading text-lg">Bundled product / waste / service offers</div>
+        </div>
+        <table className="w-full text-sm" data-testid="packages-table">
+          <thead>
+            <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
+              <th className="px-6 py-3">Name</th>
+              <th className="px-6 py-3">Price</th>
+              <th className="px-6 py-3">GST</th>
+              <th className="px-6 py-3">Items</th>
+              <th className="px-6 py-3">Status</th>
+              <th className="px-6 py-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.length === 0 && (
+              <tr><td colSpan={6} className="px-6 py-12 text-center text-[#8A8780]">No packages yet.</td></tr>
+            )}
+            {items.map((p, idx) => (
+              <tr key={p.id} className={idx % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"} data-testid={`pkg-row-${p.id}`}>
+                <td className="px-6 py-3">
+                  <div className="flex items-center gap-2">
+                    <Package size={14} color="#2D5A27" weight="fill" />
+                    <span className="font-medium">{p.name}</span>
+                  </div>
+                  {p.description && <div className="text-xs text-[#8A8780] mt-0.5">{p.description}</div>}
+                </td>
+                <td className="px-6 py-3 font-mono">₹{Number(p.price).toFixed(2)}</td>
+                <td className="px-6 py-3 text-xs">
+                  {p.gst_percent > 0
+                    ? <>{Number(p.gst_percent).toFixed(1)}% · {p.gst_inclusive ? "incl." : "excl."}</>
+                    : <span className="text-[#8A8780]">—</span>}
+                </td>
+                <td className="px-6 py-3 text-xs text-[#5C5A55]">
+                  {(p.items || []).slice(0, 3).map((it, i) => (
+                    <div key={i}>
+                      • {it.name || labelOf(it.kind, it.ref_id)} — up to {it.allowed_quantity}{it.kind === "waste" ? "kg" : ""}
+                      {it.excess_rate > 0 && <span className="text-[#8A8780]"> · +₹{it.excess_rate}/{it.kind === "waste" ? "kg" : "unit"} over</span>}
+                    </div>
+                  ))}
+                  {(p.items || []).length > 3 && <div className="text-[#8A8780]">+{p.items.length - 3} more</div>}
+                </td>
+                <td className="px-6 py-3">
+                  <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${p.status === "active" ? "bg-[#D4E0D1] text-[#1A3317]" : "bg-[#E5E2D9] text-[#5C5A55]"}`}>{p.status}</span>
+                </td>
+                <td className="px-6 py-3 text-right">
+                  <button data-testid={`pkg-edit-${p.id}`} onClick={() => openEdit(p)} className="text-[#2D5A27] text-xs inline-flex items-center gap-1 mr-4"><PencilSimple size={12} />Edit</button>
+                  <button data-testid={`pkg-del-${p.id}`} onClick={() => del(p.id)} className="text-[#C25D38] text-xs inline-flex items-center gap-1"><Trash size={12} />Delete</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {open && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setOpen(false)}>
+          <div className="bg-white border border-[#E5E2D9] rounded-md w-full max-w-2xl p-6 max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Service & Pricing</div>
+                <div className="font-heading text-lg">{editingId ? "Edit" : "New"} package</div>
+              </div>
+              <button onClick={() => setOpen(false)} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16} /></button>
+            </div>
+
+            <form onSubmit={submit} className="space-y-4" data-testid="package-form">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Package name *</label>
+                  <input required value={form.name} onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
+                         data-testid="pkg-name" placeholder="e.g. RED Prime"
+                         className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md" />
+                </div>
+                <div>
+                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Price ₹ *</label>
+                  <div className="relative">
+                    <CurrencyInr size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8780]" />
+                    <input required type="number" step="any" min="0" value={form.price}
+                           onChange={(e) => setForm(f => ({ ...f, price: e.target.value }))}
+                           data-testid="pkg-price"
+                           className="w-full h-10 pl-9 pr-3 border border-[#E5E2D9] rounded-md font-mono" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">GST %</label>
+                  <input type="number" step="0.1" min="0" value={form.gst_percent}
+                         onChange={(e) => setForm(f => ({ ...f, gst_percent: e.target.value }))}
+                         data-testid="pkg-gst-pct"
+                         className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono" />
+                </div>
+                <div>
+                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">GST treatment</label>
+                  <select value={form.gst_inclusive ? "incl" : "excl"}
+                          onChange={(e) => setForm(f => ({ ...f, gst_inclusive: e.target.value === "incl" }))}
+                          data-testid="pkg-gst-mode"
+                          className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+                    <option value="incl">Inclusive (price contains GST)</option>
+                    <option value="excl">Exclusive (GST added on top)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Status</label>
+                  <select value={form.status} onChange={(e) => setForm(f => ({ ...f, status: e.target.value }))}
+                          className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </div>
+              </div>
+
+              {form.gst_percent > 0 && form.price > 0 && (
+                <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded p-3 text-xs font-mono text-[#5C5A55] flex items-center gap-2" data-testid="pkg-gst-preview">
+                  <Receipt size={14} color="#2D5A27" />
+                  GST amount: ₹{gstAmt.toFixed(2)} · Total billed: ₹{totalWithGst.toFixed(2)}
+                </div>
+              )}
+
+              <div>
+                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Description (optional)</label>
+                <input value={form.description}
+                       onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))}
+                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md" />
+              </div>
+
+              <div className="border-t border-[#E5E2D9] pt-4">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Items included</div>
+                  <button type="button" onClick={addItem} data-testid="pkg-add-item"
+                          className="h-8 px-2.5 text-xs border border-[#E5E2D9] rounded inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+                    <Plus size={11} weight="bold" />Add item
+                  </button>
+                </div>
+                {form.items.length === 0 && (
+                  <div className="text-xs text-[#8A8780] bg-[#F7F6F2] border border-[#E5E2D9] border-dashed rounded p-3 text-center">
+                    No items. Click "Add item" to bundle products, waste types or services.
+                  </div>
+                )}
+                <div className="space-y-2" data-testid="pkg-items">
+                  {form.items.map((it, i) => (
+                    <div key={i} className="grid grid-cols-12 gap-2 items-end" data-testid={`pkg-item-${i}`}>
+                      <div className="col-span-3">
+                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">Kind</label>
+                        <select value={it.kind} onChange={(e) => updateItem(i, { kind: e.target.value })}
+                                className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
+                          {KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
+                        </select>
+                      </div>
+                      <div className="col-span-4">
+                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">Item</label>
+                        <select value={it.ref_id} onChange={(e) => updateItem(i, { ref_id: e.target.value })}
+                                data-testid={`pkg-item-ref-${i}`}
+                                className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
+                          <option value="">— select —</option>
+                          {(catalog[it.kind] || []).map(r => (
+                            <option key={r.id} value={r.id}>
+                              {it.kind === "waste" ? `${r.waste_name} (${r.category})` : r.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="col-span-2">
+                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">Allowed qty</label>
+                        <input type="number" step="any" min="0" value={it.allowed_quantity}
+                               onChange={(e) => updateItem(i, { allowed_quantity: e.target.value })}
+                               data-testid={`pkg-item-qty-${i}`}
+                               className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm font-mono" />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">Extra/unit</label>
+                        <input type="number" step="any" min="0" value={it.excess_rate}
+                               onChange={(e) => updateItem(i, { excess_rate: e.target.value })}
+                               data-testid={`pkg-item-excess-${i}`}
+                               placeholder="₹"
+                               className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm font-mono" />
+                      </div>
+                      <div className="col-span-1 flex justify-end">
+                        <button type="button" onClick={() => removeItem(i)}
+                                data-testid={`pkg-item-del-${i}`}
+                                className="h-9 px-2 text-[#C25D38] hover:bg-[#C25D38]/8 rounded">
+                          <Trash size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {form.items.length > 0 && (
+                  <div className="text-[11px] text-[#8A8780] mt-2">
+                    Tip: "Extra/unit" is billed only when collected quantity exceeds the allowed amount for the period.
+                  </div>
+                )}
+              </div>
+
+              <button type="submit" data-testid="pkg-save"
+                      className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+                {editingId ? "Save changes" : "Create package"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

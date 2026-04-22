@@ -10,9 +10,17 @@ from core import (
 router = APIRouter(tags=["pricing"])
 
 
+class ServiceCategoryIn(BaseModel):
+    name: str
+    kind: str = "home_service"  # drop | home_service
+    description: str = ""
+    status: str = "active"
+
+
 class ServiceTypeIn(BaseModel):
     name: str
     type: str  # regular, emergency, drop
+    category_id: Optional[str] = None
     base_charge: float = Field(ge=0)
     status: str = "active"
 
@@ -40,6 +48,27 @@ class ProductIn(BaseModel):
     name: str
     price: float = Field(ge=0)
     stock: int = Field(ge=0, default=0)
+    gst_enabled: bool = False
+    gst_percent: float = Field(ge=0, default=0)
+    gst_inclusive: bool = True  # true: price already includes GST; false: add on top
+
+
+class PackageItem(BaseModel):
+    kind: str  # product | waste | service
+    ref_id: str
+    name: str = ""
+    allowed_quantity: float = Field(ge=0, default=0)
+    excess_rate: float = Field(ge=0, default=0)  # charged per unit above allowance
+
+
+class PackageIn(BaseModel):
+    name: str
+    price: float = Field(ge=0)
+    gst_percent: float = Field(ge=0, default=0)
+    gst_inclusive: bool = True
+    items: List[PackageItem] = []
+    description: str = ""
+    status: str = "active"
 
 
 class WasteLine(BaseModel):
@@ -100,10 +129,12 @@ def _crud_router(collection_name: str, model_cls, audit_prefix: str):
     return sub
 
 
+router.include_router(_crud_router("service_categories", ServiceCategoryIn, "pricing.service_category"), prefix="/service-categories")
 router.include_router(_crud_router("service_types", ServiceTypeIn, "pricing.service"), prefix="/services")
 router.include_router(_crud_router("waste_types", WasteTypeIn, "pricing.waste"), prefix="/waste-types")
 router.include_router(_crud_router("extra_charges", ExtraChargeIn, "pricing.charge"), prefix="/charges")
 router.include_router(_crud_router("products", ProductIn, "pricing.product"), prefix="/products")
+router.include_router(_crud_router("packages", PackageIn, "pricing.package"), prefix="/packages")
 
 
 # Distance pricing - singleton per tenant

@@ -45,6 +45,8 @@ class DropLocationIn(BaseModel):
     name: str
     latitude: float
     longitude: float
+    district_id: Optional[str] = None
+    lsgd_id: Optional[str] = None
     zone_id: Optional[str] = None
     available_days: List[str] = []
     start_time: str = "06:00"

@@ -11,7 +11,8 @@ import Locations from "./pages/master/Locations";
 import Zones from "./pages/master/Zones";
 import Schedules from "./pages/master/Schedules";
 import DropLocations from "./pages/master/DropLocations";
-import { ServicesPage, WasteTypesPage, ChargesPage, ProductsPage } from "./pages/pricing/CrudPages";
+import { ServiceCategoriesPage, ServicesPage, WasteTypesPage, ChargesPage, ProductsPage } from "./pages/pricing/CrudPages";
+import Packages from "./pages/pricing/Packages";
 import DistancePricing from "./pages/pricing/DistancePricing";
 import Calculator from "./pages/pricing/Calculator";
 import CustomerList from "./pages/customers/CustomerList";
@@ -96,10 +97,12 @@ function App() {
             <Route path="/master/drop-locations" element={<P><DropLocations /></P>} />
 
             {/* Pricing */}
+            <Route path="/pricing/service-categories" element={<P><ServiceCategoriesPage /></P>} />
             <Route path="/pricing/services" element={<P><ServicesPage /></P>} />
             <Route path="/pricing/waste-types" element={<P><WasteTypesPage /></P>} />
             <Route path="/pricing/charges" element={<P><ChargesPage /></P>} />
             <Route path="/pricing/products" element={<P><ProductsPage /></P>} />
+            <Route path="/pricing/packages" element={<P><Packages /></P>} />
             <Route path="/pricing/distance" element={<P><DistancePricing /></P>} />
             <Route path="/pricing/calculator" element={<P><Calculator /></P>} />
 

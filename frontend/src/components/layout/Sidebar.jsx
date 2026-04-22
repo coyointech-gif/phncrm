@@ -25,11 +25,13 @@ const MODULES = [
   {
     group: "2. Service & Pricing",
     items: [
+      { to: "/pricing/service-categories", label: "Service Categories", icon: CurrencyInr },
       { to: "/pricing/services", label: "Service Types", icon: CurrencyInr },
       { to: "/pricing/waste-types", label: "Waste Types", icon: Leaf },
       { to: "/pricing/distance", label: "Distance Pricing", icon: CurrencyInr },
       { to: "/pricing/charges", label: "Extra Charges", icon: CurrencyInr },
       { to: "/pricing/products", label: "Products", icon: CurrencyInr },
+      { to: "/pricing/packages", label: "Packages", icon: CurrencyInr },
       { to: "/pricing/calculator", label: "Price Calculator", icon: CurrencyInr },
     ],
   },

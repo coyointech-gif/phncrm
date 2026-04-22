@@ -1,21 +1,56 @@
 import React from "react";
 import CrudPage from "../common/CrudPage";
 
+export const ServiceCategoriesPage = () => (
+  <CrudPage schema={{
+    title: "Service Categories", subtitle: "Service & Pricing", path: "/service-categories",
+    columns: [
+      { key: "name", label: "Name" },
+      { key: "kind", label: "Kind", render: (r) => (
+        <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${r.kind === "drop" ? "bg-[#F9E4B7] text-[#7A5A11]" : "bg-[#D4E0D1] text-[#1A3317]"}`}>
+          {r.kind === "drop" ? "Drop" : "Home Service"}
+        </span>
+      )},
+      { key: "description", label: "Description" },
+      { key: "status", label: "Status" },
+    ],
+    fields: [
+      { key: "name", label: "Name", type: "text", required: true },
+      { key: "kind", label: "Kind", type: "select", default: "home_service",
+        options: [{ value: "drop", label: "Drop (customer drops at center)" },
+                   { value: "home_service", label: "Home Service (on-premises)" }] },
+      { key: "description", label: "Description", type: "text" },
+      { key: "status", label: "Status", type: "select", default: "active",
+        options: [{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }] },
+    ],
+  }}/>
+);
+
 export const ServicesPage = () => (
   <CrudPage schema={{
     title: "Service Types", subtitle: "Service & Pricing", path: "/services",
     columns: [
       { key: "name", label: "Name" },
-      { key: "type", label: "Type", render: (r) => <span className="px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] bg-[#D4E0D1] text-[#1A3317] rounded">{r.type}</span> },
+      { key: "type", label: "Type", render: (r) => (
+        <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${
+          r.type === "emergency" ? "bg-[#F4C7B9] text-[#7A2E18]" : "bg-[#D4E0D1] text-[#1A3317]"
+        }`}>{r.type}</span>
+      )},
+      { key: "category_id", label: "Category" },
       { key: "base_charge", label: "Base ₹", render: (r) => <span className="font-mono">₹{Number(r.base_charge).toFixed(2)}</span> },
       { key: "status", label: "Status" },
     ],
     fields: [
       { key: "name", label: "Name", type: "text", required: true },
-      { key: "type", label: "Type", type: "select",
-        options: [{ value: "regular", label: "Regular" }, { value: "emergency", label: "Emergency" }, { value: "drop", label: "Drop" }] },
+      { key: "category_id", label: "Service category",
+        type: "remote_select", path: "/service-categories",
+        labelFn: (o) => `${o.name} (${o.kind === "drop" ? "Drop" : "Home service"})`,
+        placeholder: "— select category —", required: true },
+      { key: "type", label: "Type", type: "select", default: "regular",
+        options: [{ value: "regular", label: "Regular" }, { value: "emergency", label: "Emergency" }, { value: "drop", label: "Drop" }],
+        helper: "For Home Service: Regular or Emergency. For Drop: use Drop." },
       { key: "base_charge", label: "Base charge ₹", type: "number", required: true },
-      { key: "status", label: "Status", type: "select",
+      { key: "status", label: "Status", type: "select", default: "active",
         options: [{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }] },
     ],
   }}/>
@@ -57,18 +92,38 @@ export const ChargesPage = () => (
   }}/>
 );
 
+const gstAmount = (price, pct, inclusive) => {
+  const p = Number(price) || 0;
+  const g = Number(pct) || 0;
+  if (!p || !g) return 0;
+  return inclusive ? +(p - p / (1 + g / 100)).toFixed(2)
+                   : +(p * g / 100).toFixed(2);
+};
+
 export const ProductsPage = () => (
   <CrudPage schema={{
     title: "Products", subtitle: "Service & Pricing", path: "/products",
     columns: [
       { key: "name", label: "Name" },
       { key: "price", label: "Price", render: (r) => <span className="font-mono">₹{Number(r.price).toFixed(2)}</span> },
+      { key: "gst", label: "GST", render: (r) => r.gst_enabled
+        ? <span className="text-xs font-mono">{Number(r.gst_percent).toFixed(1)}% · {r.gst_inclusive ? "incl" : "excl"}</span>
+        : <span className="text-xs text-[#8A8780]">—</span> },
       { key: "stock", label: "Stock" },
     ],
     fields: [
       { key: "name", label: "Name", type: "text", required: true },
       { key: "price", label: "Price ₹", type: "number", required: true },
       { key: "stock", label: "Stock", type: "number" },
+      { key: "gst_enabled", label: "GST applicable", type: "checkbox", default: false },
+      { key: "gst_percent", label: "GST %", type: "number", default: 0,
+        showIf: (f) => !!f.gst_enabled },
+      { key: "gst_inclusive", label: "Price is GST inclusive", type: "checkbox", default: true,
+        showIf: (f) => !!f.gst_enabled,
+        helper: (f) => {
+          const amt = gstAmount(f.price, f.gst_percent, f.gst_inclusive);
+          return `GST amount: ₹${amt.toFixed(2)} · ${f.gst_inclusive ? "extracted from price" : "added on top → total ₹" + (Number(f.price || 0) + amt).toFixed(2)}`;
+        } },
     ],
   }}/>
 );

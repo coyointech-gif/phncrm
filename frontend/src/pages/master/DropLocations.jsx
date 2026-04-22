@@ -36,19 +36,27 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export default function DropLocations() {
   const [items, setItems] = useState([]);
   const [zones, setZones] = useState([]);
+  const [locations, setLocations] = useState([]);
   const [form, setForm] = useState({
-    name: "", zone_id: "", latitude: 10.0, longitude: 76.3,
+    name: "", district_id: "", lsgd_id: "", zone_id: "",
+    latitude: 10.0, longitude: 76.3,
     days: new Set(), start_time: "06:00", end_time: "18:00",
   });
   const [editingId, setEditingId] = useState(null);
 
   const load = async () => {
     try {
-      const [d, z] = await Promise.all([api.get("/drop-locations"), api.get("/zones")]);
-      setItems(d.data); setZones(z.data);
+      const [d, z, l] = await Promise.all([
+        api.get("/drop-locations"), api.get("/zones"), api.get("/locations"),
+      ]);
+      setItems(d.data); setZones(z.data); setLocations(l.data);
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); }, []);
+
+  const districts = locations.filter((x) => x.type === "district");
+  const lsgds = locations.filter((x) => x.type === "lsgd" && (!form.district_id || x.parent_id === form.district_id));
+  const filteredZones = zones.filter((z) => !form.lsgd_id || z.lsgd_id === form.lsgd_id);
 
   const useCurrentLocation = () => {
     if (!navigator.geolocation) { toast.error("Geolocation unavailable"); return; }
@@ -65,7 +73,8 @@ export default function DropLocations() {
   };
 
   const reset = () => {
-    setForm({ name: "", zone_id: "", latitude: 10.0, longitude: 76.3,
+    setForm({ name: "", district_id: "", lsgd_id: "", zone_id: "",
+      latitude: 10.0, longitude: 76.3,
       days: new Set(), start_time: "06:00", end_time: "18:00" });
     setEditingId(null);
   };
@@ -75,6 +84,8 @@ export default function DropLocations() {
     try {
       const payload = {
         name: form.name,
+        district_id: form.district_id || null,
+        lsgd_id: form.lsgd_id || null,
         zone_id: form.zone_id || null,
         latitude: parseFloat(form.latitude),
         longitude: parseFloat(form.longitude),
@@ -97,7 +108,10 @@ export default function DropLocations() {
   const edit = (d) => {
     setEditingId(d.id);
     setForm({
-      name: d.name, zone_id: d.zone_id || "",
+      name: d.name,
+      district_id: d.district_id || "",
+      lsgd_id: d.lsgd_id || "",
+      zone_id: d.zone_id || "",
       latitude: d.latitude, longitude: d.longitude,
       days: new Set(d.available_days || []),
       start_time: d.start_time, end_time: d.end_time,
@@ -171,11 +185,25 @@ export default function DropLocations() {
             <input data-testid="drop-name" required placeholder="Name" value={form.name}
                    onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
                    className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md" />
+            <select data-testid="drop-district" value={form.district_id}
+                    onChange={(e) => setForm(f => ({ ...f, district_id: e.target.value, lsgd_id: "", zone_id: "" }))}
+                    className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+              <option value="">— select district —</option>
+              {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+            <select data-testid="drop-lsgd" value={form.lsgd_id}
+                    onChange={(e) => setForm(f => ({ ...f, lsgd_id: e.target.value, zone_id: "" }))}
+                    disabled={!form.district_id}
+                    className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white disabled:bg-[#F7F6F2]">
+              <option value="">{form.district_id ? "— select LSGD —" : "— select district first —"}</option>
+              {lsgds.map((l) => <option key={l.id} value={l.id}>{l.name}{l.lsgd_type ? ` (${l.lsgd_type.replace("_", " ")})` : ""}</option>)}
+            </select>
             <select data-testid="drop-zone" value={form.zone_id}
                     onChange={(e) => setForm(f => ({ ...f, zone_id: e.target.value }))}
-                    className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
-              <option value="">No zone</option>
-              {zones.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}
+                    disabled={!form.lsgd_id}
+                    className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white disabled:bg-[#F7F6F2]">
+              <option value="">{form.lsgd_id ? "— select health zone —" : "— select LSGD first —"}</option>
+              {filteredZones.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}
             </select>
             <div className="grid grid-cols-2 gap-2">
               <input data-testid="drop-lat" type="number" step="any" required placeholder="Latitude" value={form.latitude}
