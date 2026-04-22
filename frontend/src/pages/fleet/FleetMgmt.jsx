@@ -32,7 +32,7 @@ function Vehicles() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({
-    vehicle_no: "", type: "truck", capacity_kg: 0, status: "active",
+    vehicle_no: "", type: "4_wheeler", capacity_kg: 0, status: "active",
     assigned_staff_id: "", current_odometer: 0,
   });
 
@@ -44,7 +44,7 @@ function Vehicles() {
 
   const openNew = () => {
     setEditing(null);
-    setForm({ vehicle_no: "", type: "truck", capacity_kg: 0, status: "active",
+    setForm({ vehicle_no: "", type: "4_wheeler", capacity_kg: 0, status: "active",
               assigned_staff_id: "", current_odometer: 0 });
     setOpen(true);
   };
@@ -119,7 +119,12 @@ function Vehicles() {
             <form onSubmit={submit} className="grid grid-cols-2 gap-4" data-testid="vehicle-form">
               <Field label="Vehicle no" value={form.vehicle_no} onChange={v=>setForm(f=>({...f,vehicle_no:v}))} required testid="vf-no"/>
               <Sel label="Type" value={form.type} onChange={v=>setForm(f=>({...f,type:v}))}
-                   options={["truck","van","bike"].map(r=>({value:r,label:r}))}/>
+                   options={[
+                     {value:"2_wheeler",label:"2 Wheeler"},
+                     {value:"3_wheeler",label:"3 Wheeler"},
+                     {value:"4_wheeler",label:"4 Wheeler"},
+                     {value:"6_wheeler_truck",label:"6 Wheeler Truck"},
+                   ]}/>
               <Field label="Capacity (kg)" type="number" value={form.capacity_kg} onChange={v=>setForm(f=>({...f,capacity_kg:v}))} testid="vf-capacity"/>
               <Field label="Current odometer (km)" type="number" value={form.current_odometer} onChange={v=>setForm(f=>({...f,current_odometer:v}))} testid="vf-odometer"/>
               <Sel label="Assigned staff" value={form.assigned_staff_id} onChange={v=>setForm(f=>({...f,assigned_staff_id:v}))}

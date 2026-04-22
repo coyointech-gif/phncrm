@@ -28,19 +28,23 @@ export default function PublicRegister() {
   const [details, setDetails] = useState({
     name: "", alternate_phone: "", email: "",
     address: "", landmark: "", house_no: "", house_name: "",
-    ward_id: "", lsgd_id: "",
+    state_id: "", district_id: "", lsgd_id: "", ward_id: "",
+    haritha_mithram_id: "",
+    vehicle_access: true, vehicle_type: "",
     customer_type: "residential", service_frequency: "weekly",
   });
-  const [wards, setWards] = useState([]);
-  const [lsgds, setLsgds] = useState([]);
+  const [locations, setLocations] = useState([]);
   const [done, setDone] = useState(false);
   const nav = useNavigate();
 
   useEffect(() => {
-    Promise.all([api.get("/locations?type=ward"), api.get("/locations?type=lsgd")])
-      .then(([w, l]) => { setWards(w.data); setLsgds(l.data); })
-      .catch(() => {});
+    api.get("/public/locations").then((r) => setLocations(r.data)).catch(() => {});
   }, []);
+
+  const states = locations.filter((x) => x.type === "state");
+  const districts = locations.filter((x) => x.type === "district" && (!details.state_id || x.parent_id === details.state_id));
+  const lsgds = locations.filter((x) => x.type === "lsgd" && (!details.district_id || x.parent_id === details.district_id));
+  const wards = locations.filter((x) => x.type === "ward" && (!details.lsgd_id || x.parent_id === details.lsgd_id));
 
   const sendOtp = async () => {
     if (!phone) return toast.error("Phone required");
@@ -75,8 +79,14 @@ export default function PublicRegister() {
         latitude: Number(loc.latitude), longitude: Number(loc.longitude),
         address: details.address, landmark: details.landmark,
         house_no: details.house_no, house_name: details.house_name,
-        ward_id: details.ward_id || null, lsgd_id: details.lsgd_id || null,
-        vehicle_access: true, waste_types: [],
+        state_id: details.state_id || null,
+        district_id: details.district_id || null,
+        lsgd_id: details.lsgd_id || null,
+        ward_id: details.ward_id || null,
+        haritha_mithram_id: details.haritha_mithram_id || null,
+        vehicle_access: !!details.vehicle_access,
+        vehicle_type: details.vehicle_type || null,
+        waste_types: [],
         customer_type: details.customer_type,
         service_frequency: details.service_frequency,
       });
@@ -198,18 +208,62 @@ export default function PublicRegister() {
               <TxtField label="Full name" value={details.name} onChange={(v) => setDetails(d => ({ ...d, name: v }))} required />
               <TxtField label="Alt phone" value={details.alternate_phone} onChange={(v) => setDetails(d => ({ ...d, alternate_phone: v }))} />
               <TxtField label="Email" type="email" value={details.email} onChange={(v) => setDetails(d => ({ ...d, email: v }))} />
-              <TxtField label="Address" value={details.address} onChange={(v) => setDetails(d => ({ ...d, address: v }))} />
-              <TxtField label="Landmark" value={details.landmark} onChange={(v) => setDetails(d => ({ ...d, landmark: v }))} />
               <TxtField label="House no" value={details.house_no} onChange={(v) => setDetails(d => ({ ...d, house_no: v }))} />
               <TxtField label="House name" value={details.house_name} onChange={(v) => setDetails(d => ({ ...d, house_name: v }))} />
-              <SelField label="Ward" value={details.ward_id} onChange={(v) => setDetails(d => ({ ...d, ward_id: v }))}
-                        options={[{ value: "", label: "— none —" }, ...wards.map(w => ({ value: w.id, label: w.name }))]} />
-              <SelField label="LSGD" value={details.lsgd_id} onChange={(v) => setDetails(d => ({ ...d, lsgd_id: v }))}
-                        options={[{ value: "", label: "— none —" }, ...lsgds.map(w => ({ value: w.id, label: w.name }))]} />
-              <SelField label="Type" value={details.customer_type} onChange={(v) => setDetails(d => ({ ...d, customer_type: v }))}
+              <TxtField label="Landmark" value={details.landmark} onChange={(v) => setDetails(d => ({ ...d, landmark: v }))} />
+              <div className="col-span-2">
+                <TxtField label="Address" value={details.address} onChange={(v) => setDetails(d => ({ ...d, address: v }))} />
+              </div>
+
+              <SelField label="State" testid="reg-state" value={details.state_id}
+                        onChange={(v) => setDetails(d => ({ ...d, state_id: v, district_id: "", lsgd_id: "", ward_id: "" }))}
+                        options={[{ value: "", label: "— select —" }, ...states.map(s => ({ value: s.id, label: s.name }))]} />
+              <SelField label="District" testid="reg-district" value={details.district_id}
+                        disabled={!details.state_id}
+                        onChange={(v) => setDetails(d => ({ ...d, district_id: v, lsgd_id: "", ward_id: "" }))}
+                        options={[{ value: "", label: details.state_id ? "— select —" : "Select state first" }, ...districts.map(s => ({ value: s.id, label: s.name }))]} />
+              <SelField label="LSGD" testid="reg-lsgd" value={details.lsgd_id}
+                        disabled={!details.district_id}
+                        onChange={(v) => setDetails(d => ({ ...d, lsgd_id: v, ward_id: "" }))}
+                        options={[{ value: "", label: details.district_id ? "— select —" : "Select district first" }, ...lsgds.map(s => ({ value: s.id, label: `${s.name}${s.lsgd_type ? ` (${s.lsgd_type.replace("_", " ")})` : ""}` }))]} />
+              <SelField label="Ward" testid="reg-ward" value={details.ward_id}
+                        disabled={!details.lsgd_id}
+                        onChange={(v) => setDetails(d => ({ ...d, ward_id: v }))}
+                        options={[{ value: "", label: details.lsgd_id ? "— select —" : "Select LSGD first" }, ...wards.map(w => ({ value: w.id, label: `${w.ward_no ? `#${w.ward_no} · ` : ""}${w.name}` }))]} />
+
+              <TxtField label="Haritha Mithram ID (optional)" testid="reg-haritha"
+                        value={details.haritha_mithram_id}
+                        onChange={(v) => setDetails(d => ({ ...d, haritha_mithram_id: v }))} />
+
+              <SelField label="Customer type" testid="reg-ctype" value={details.customer_type} onChange={(v) => setDetails(d => ({ ...d, customer_type: v }))}
                         options={[{ value: "residential", label: "Residential" }, { value: "commercial", label: "Commercial" }]} />
-              <SelField label="Frequency" value={details.service_frequency} onChange={(v) => setDetails(d => ({ ...d, service_frequency: v }))}
+              <SelField label="Pickup frequency" value={details.service_frequency} onChange={(v) => setDetails(d => ({ ...d, service_frequency: v }))}
                         options={[{ value: "weekly", label: "Weekly" }, { value: "bi-weekly", label: "Bi-weekly" }, { value: "monthly", label: "Monthly" }]} />
+
+              <div className="col-span-2 pt-2 border-t border-[#E5E2D9]">
+                <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Vehicle access to premises</div>
+                <div className="flex gap-2 mb-3">
+                  {[{ v: true, l: "Yes, vehicle can reach" }, { v: false, l: "No vehicle access" }].map((x) => (
+                    <button type="button" key={String(x.v)}
+                            onClick={() => setDetails((d) => ({ ...d, vehicle_access: x.v, vehicle_type: x.v ? d.vehicle_type : "" }))}
+                            data-testid={`reg-vacc-${x.v ? "yes" : "no"}`}
+                            className={`flex-1 h-10 rounded-md text-sm border ${details.vehicle_access === x.v ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>
+                      {x.l}
+                    </button>
+                  ))}
+                </div>
+                {details.vehicle_access && (
+                  <SelField label="Vehicle type that can reach" testid="reg-vtype" value={details.vehicle_type} onChange={(v) => setDetails(d => ({ ...d, vehicle_type: v }))}
+                            options={[
+                              { value: "", label: "— select —" },
+                              { value: "2_wheeler", label: "2 Wheeler" },
+                              { value: "3_wheeler", label: "3 Wheeler" },
+                              { value: "4_wheeler", label: "4 Wheeler" },
+                              { value: "6_wheeler_truck", label: "6 Wheeler Truck" },
+                            ]} />
+                )}
+              </div>
+
               <div className="col-span-2 flex justify-end">
                 <button onClick={() => setStep(3)} disabled={!details.name}
                         className="h-11 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2 disabled:opacity-50">
@@ -243,18 +297,20 @@ export default function PublicRegister() {
   );
 }
 
-const TxtField = ({ label, value, onChange, type = "text", required }) => (
+const TxtField = ({ label, value, onChange, type = "text", required, testid }) => (
   <div>
     <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{label}</label>
     <input type={type} required={required} value={value || ""} onChange={(e) => onChange(e.target.value)}
+           data-testid={testid}
            className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md" />
   </div>
 );
-const SelField = ({ label, value, onChange, options }) => (
+const SelField = ({ label, value, onChange, options, disabled, testid }) => (
   <div>
     <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{label}</label>
     <select value={value || ""} onChange={(e) => onChange(e.target.value)}
-            className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+            disabled={disabled} data-testid={testid}
+            className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white disabled:bg-[#F7F6F2] disabled:opacity-60">
       {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
   </div>

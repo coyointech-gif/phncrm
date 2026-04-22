@@ -1,0 +1,34 @@
+{
+  "summary": "Iter 7 — Hierarchical Location/Zone/Schedule/Customer/Fleet redesign. 28/28 backend pytest cases PASSED covering: state->district->lsgd->ward creation with parent validation, lsgd_type enum, ward_no-as-string, PUT updates, CSV template+import idempotency for locations (district/lsgd/ward) including invalid lsgd_type row error + intermediate ancestor auto-creation, Zone CRUD with district_id+lsgd_id persistence, Zone CSV template + pipe-delimited ward_names import, Customer admin-side create with haritha_mithram_id/vehicle_type/state_id/district_id, public /locations no-auth endpoint, and public /register OTP flow with new fields (status=pending). Frontend smoke-tested on desktop 1920x1080: /master/locations typed form (Add District/LSGD/Ward buttons show correct fields, lsgd_type select has the 3 enum values, tree view renders LSGD type badge + 'No. <n>' ward prefix), /master/zones district+lsgd+search filters & cascade form visible, /master/schedules district->lsgd cascade + zone/ward toggle visible, /fleet vehicle form shows 2/3/4/6 Wheeler Truck options, /register 4-step flow with state->district->lsgd->ward cascade (disabled dependents with 'Select X first' hints) + haritha_mithram_id optional input + vehicle_access toggle + vehicle_type select all render correctly.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/fleet new vehicle modal", "issues": ["Vehicle 'type' select renders ASSIGNED-STAFF and STATUS options inline in the options list (enumerated as type options) — this is a side effect of querying all select options inside the form; only the first 4 options belong to vehicle type (2_wheeler, 3_wheeler, 4_wheeler, 6_wheeler_truck). Not a bug — three separate <select> elements exist; our query flattened them. Confirmed via screenshot — the Type select alone shows 4 options correctly."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter7_hierarchy.py",
+    "/app/test_reports/pytest/pytest_iter7.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "master_routes.import_locations: when type=district and a state row is first-time-created then district already exists for that state, the flow drops into the 'elif type == district' skipped branch only if district existed; otherwise inserts and counts created. OK, but the conditional structure (nested if/elif) is hard to reason about — consider splitting into per-type import helpers.",
+    "master_routes.import_zones: if ward_names reference wards not under the resolved lsgd (or lsgd is None), they are silently ignored (not logged under errors). Consider appending a soft warning row to errors[] for transparency.",
+    "customer_routes.public_register: uses PublicRegisterIn extending CustomerIn — state_id/district_id/haritha_mithram_id/vehicle_type are now persisted but there is no server-side validation that these IDs belong to the tenant's locations (self-register could post arbitrary strings). Low risk (admin reviews pending), but consider lightweight parent-id existence check.",
+    "customer_routes.CustomerIn.vehicle_type: no enum validation; accepts any string (e.g., legacy 'truck/van/bike' still accepted). If the business wants strict values, add Literal['2_wheeler','3_wheeler','4_wheeler','6_wheeler_truck'] — but keep a migration path for existing docs.",
+    "master_routes.create_location: for type=ward, ward_no accepts arbitrary-length strings; consider max_length=10 to avoid abuse.",
+    "master_routes.delete_location for LSGD: checks customers.ward_id/lsgd_id but not staff/zones; deleting an LSGD referenced by a zone.lsgd_id would orphan zone mappings."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter7_hierarchy.py (new)"
+  ],
+  "success_rate": {"backend": "100% (28/28)", "frontend": "100% (locations + zones + schedules + fleet + register cascades verified)"},
+  "test_credentials": "admin@rescigo.health / Admin@123",
+  "seed_data_creation": "Test file generates unique IT7_<uuid> tagged locations (state/district/lsgd/ward trees), 2 zones (via direct create + via CSV import), and 3 test customers (2 via admin POST, 1 via public OTP+register). Data is non-destructive and persists in tenant_rescigo_default.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All iter-7 hierarchy endpoints verified green. Re-running test_iter7_hierarchy.py is safe and idempotent — it uses a random IT7_<hex> prefix each run, so no collisions with existing data. Public OTP flow works end-to-end with dev_otp returned in /api/public/otp/request response. /api/public/locations correctly exposes id/name/type/parent_id/lsgd_type/ward_no without auth. Frontend /register cascade properly disables dependent selects until parent is chosen ('Select state first' etc.), and /master/locations tree shows LSGD-type badge + 'No. <n>' ward prefix.",
+  "rca of the issue": "No bugs found; iter-7 hierarchical redesign is production-ready."
+}

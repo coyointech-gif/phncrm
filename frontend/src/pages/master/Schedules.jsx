@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -9,23 +9,39 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export default function Schedules() {
   const [items, setItems] = useState([]);
   const [zones, setZones] = useState([]);
-  const [wards, setWards] = useState([]);
+  const [locations, setLocations] = useState([]);
   const [form, setForm] = useState({
+    district_id: "", lsgd_id: "", target: "zone",
     zone_id: "", ward_id: "",
     days: new Set(),
     start_time: "06:00", end_time: "10:00",
-    target: "zone",
   });
 
   const load = async () => {
     try {
-      const [s, z, w] = await Promise.all([
-        api.get("/schedules"), api.get("/zones"), api.get("/locations?type=ward"),
+      const [s, z, l] = await Promise.all([
+        api.get("/schedules"), api.get("/zones"), api.get("/locations"),
       ]);
-      setItems(s.data); setZones(z.data); setWards(w.data);
+      setItems(s.data); setZones(z.data); setLocations(l.data);
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); }, []);
+
+  const districts = useMemo(() => locations.filter((x) => x.type === "district"), [locations]);
+  const lsgds = useMemo(
+    () => locations.filter((x) => x.type === "lsgd" && (!form.district_id || x.parent_id === form.district_id)),
+    [locations, form.district_id],
+  );
+  const lsgdWards = useMemo(
+    () => locations.filter((w) => w.type === "ward" && (!form.lsgd_id || w.parent_id === form.lsgd_id)),
+    [locations, form.lsgd_id],
+  );
+  const lsgdZones = useMemo(
+    () => zones.filter((z) => !form.lsgd_id || z.lsgd_id === form.lsgd_id),
+    [zones, form.lsgd_id],
+  );
+
+  const wards = useMemo(() => locations.filter((x) => x.type === "ward"), [locations]);
 
   const toggleDay = (d) => {
     const s = new Set(form.days);
@@ -35,6 +51,7 @@ export default function Schedules() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (!form.lsgd_id) { toast.error("Select LSGD"); return; }
     if (form.days.size === 0) { toast.error("Select at least one day"); return; }
     try {
       const payload = {
@@ -45,11 +62,11 @@ export default function Schedules() {
         end_time: form.end_time,
       };
       if (!payload.zone_id && !payload.ward_id) {
-        toast.error("Pick a zone or ward"); return;
+        toast.error(`Pick a ${form.target}`); return;
       }
       await api.post("/schedules", payload);
       toast.success("Schedule added");
-      setForm({ ...form, days: new Set(), zone_id: "", ward_id: "" });
+      setForm((f) => ({ ...f, days: new Set(), zone_id: "", ward_id: "" }));
       load();
     } catch (e) { toast.error(formatApiError(e)); }
   };
@@ -114,25 +131,50 @@ export default function Schedules() {
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">New schedule</div>
           <div className="font-heading text-lg mb-4">Assign pickup slot</div>
           <form onSubmit={submit} className="space-y-4" data-testid="schedule-form">
+            <div>
+              <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">District *</label>
+              <select data-testid="sched-district" value={form.district_id}
+                      onChange={(e) => setForm(f => ({ ...f, district_id: e.target.value, lsgd_id: "", zone_id: "", ward_id: "" }))}
+                      className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+                <option value="">— select district —</option>
+                {districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">LSGD *</label>
+              <select data-testid="sched-lsgd" value={form.lsgd_id}
+                      onChange={(e) => setForm(f => ({ ...f, lsgd_id: e.target.value, zone_id: "", ward_id: "" }))}
+                      disabled={!form.district_id}
+                      className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white disabled:bg-[#F7F6F2]">
+                <option value="">{form.district_id ? "— select LSGD —" : "— select district first —"}</option>
+                {lsgds.map((l) => <option key={l.id} value={l.id}>{l.name}{l.lsgd_type ? ` (${l.lsgd_type.replace("_", " ")})` : ""}</option>)}
+              </select>
+            </div>
+
             <div className="flex gap-2">
-              <button type="button" onClick={() => setForm(f => ({ ...f, target: "zone" }))}
-                      className={`flex-1 h-9 rounded-md text-sm border ${form.target === "zone" ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>Zone</button>
-              <button type="button" onClick={() => setForm(f => ({ ...f, target: "ward" }))}
+              <button type="button" onClick={() => setForm(f => ({ ...f, target: "zone", ward_id: "" }))}
+                      data-testid="tgt-zone"
+                      className={`flex-1 h-9 rounded-md text-sm border ${form.target === "zone" ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>Health Zone</button>
+              <button type="button" onClick={() => setForm(f => ({ ...f, target: "ward", zone_id: "" }))}
+                      data-testid="tgt-ward"
                       className={`flex-1 h-9 rounded-md text-sm border ${form.target === "ward" ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>Ward</button>
             </div>
+
             {form.target === "zone" ? (
               <select data-testid="sched-zone" value={form.zone_id}
                       onChange={(e) => setForm(f => ({ ...f, zone_id: e.target.value }))}
-                      className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
-                <option value="">Select zone</option>
-                {zones.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}
+                      disabled={!form.lsgd_id}
+                      className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white disabled:bg-[#F7F6F2]">
+                <option value="">{form.lsgd_id ? "— select health zone —" : "— select LSGD first —"}</option>
+                {lsgdZones.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}
               </select>
             ) : (
               <select data-testid="sched-ward" value={form.ward_id}
                       onChange={(e) => setForm(f => ({ ...f, ward_id: e.target.value }))}
-                      className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
-                <option value="">Select ward</option>
-                {wards.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+                      disabled={!form.lsgd_id}
+                      className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white disabled:bg-[#F7F6F2]">
+                <option value="">{form.lsgd_id ? "— select ward —" : "— select LSGD first —"}</option>
+                {lsgdWards.map(w => <option key={w.id} value={w.id}>{w.ward_no ? `#${w.ward_no} ` : ""}{w.name}</option>)}
               </select>
             )}
             <div>

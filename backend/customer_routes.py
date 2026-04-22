@@ -24,8 +24,12 @@ class CustomerIn(BaseModel):
     house_name: str = ""
     ward_id: Optional[str] = None
     lsgd_id: Optional[str] = None
+    district_id: Optional[str] = None
+    state_id: Optional[str] = None
     zone_id: Optional[str] = None
+    haritha_mithram_id: Optional[str] = None
     vehicle_access: bool = True
+    vehicle_type: Optional[str] = None  # 2_wheeler, 3_wheeler, 4_wheeler, 6_wheeler_truck
     waste_types: List[str] = []
     service_frequency: str = "weekly"  # weekly, bi-weekly, monthly
     customer_type: str = "residential"  # residential, commercial
@@ -164,6 +168,19 @@ async def delete_customer(cid: str,
 
 
 # ============= Public OTP + Register (no auth) =============
+@router.get("/public/locations")
+async def public_locations(request: Request):
+    import os
+    tenant_id = request.headers.get("X-Tenant-Id") or os.environ.get(
+        "DEFAULT_TENANT_ID", "tenant_rescigo_default"
+    )
+    return await db.locations.find(
+        {"tenant_id": tenant_id},
+        {"_id": 0, "id": 1, "name": 1, "type": 1, "parent_id": 1,
+         "lsgd_type": 1, "ward_no": 1},
+    ).to_list(5000)
+
+
 @router.post("/public/otp/request")
 async def otp_request(body: OTPRequestIn, request: Request):
     tenant_id = request.headers.get("X-Tenant-Id")
