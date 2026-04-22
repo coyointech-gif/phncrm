@@ -187,47 +187,66 @@ function InvoiceBuilder({ onClose, onSaved }) {
       items.push({ label: `Service: ${svc.name}`, qty: 1, rate: amt, amount: amt });
       sub += amt;
     }
-    // Track per-category kg totals while iterating, to compute package excess at the end
+    // Track per-category kg totals. When a waste line's category is covered
+    // by the selected package, do NOT bill the per-kg customer_rate — the
+    // package price already covers it; only the excess (computed below) adds.
     const kgByCategory = {};
+    const packageCategories = new Set(
+      (pkg?.items || [])
+        .filter(pi => pi.kind === "waste" && pi.category)
+        .map(pi => pi.category),
+    );
     wasteLines.forEach(l => {
       const wt = wasteTypes.find(w => w.id === l.waste_type_id);
       if (!wt) return;
       const qty = Number(l.quantity_kg || 0);
       if (qty <= 0) return;
-      const txn = (wt.transaction_type || "CHARGE").toUpperCase();
-      const rate = Number(wt.customer_rate ?? wt.rate_per_kg ?? 0);
-      const dir = txn === "PAY" ? -1 : 1;
-      const amt = dir * rate * qty;
-      items.push({
-        label: `${txn === "PAY" ? "PAY " : ""}${wt.waste_name}`,
-        qty: `${qty}kg`, rate: dir > 0 ? rate : -rate,
-        amount: amt, transaction_type: txn,
-      });
-      sub += amt;
+      const covered = wt.category && packageCategories.has(wt.category);
+      if (covered) {
+        items.push({
+          label: `  ↳ ${wt.waste_name} (covered by package)`,
+          qty: `${qty}kg`, rate: 0, amount: 0,
+          transaction_type: "CHARGE",
+        });
+      } else {
+        const txn = (wt.transaction_type || "CHARGE").toUpperCase();
+        const rate = Number(wt.customer_rate ?? wt.rate_per_kg ?? 0);
+        const dir = txn === "PAY" ? -1 : 1;
+        const amt = dir * rate * qty;
+        items.push({
+          label: `${txn === "PAY" ? "PAY " : ""}${wt.waste_name}`,
+          qty: `${qty}kg`, rate: dir > 0 ? rate : -rate,
+          amount: amt, transaction_type: txn,
+        });
+        sub += amt;
+      }
       if (wt.category) {
         kgByCategory[wt.category] = (kgByCategory[wt.category] || 0) + qty;
       }
     });
-    // Package excess: only if a package is selected and its category waste item
-    // declares both an allowed_quantity and a positive excess_rate.
+    // Per-category quota summary + excess
     if (pkg && Array.isArray(pkg.items)) {
       pkg.items.forEach(pi => {
         if (pi.kind !== "waste" || !pi.category) return;
         const allowed = Number(pi.allowed_quantity || 0);
         const excessRate = Number(pi.excess_rate || 0);
-        if (allowed <= 0 || excessRate <= 0) return;
-        const collected = kgByCategory[pi.category] || 0;
-        const overage = collected - allowed;
-        if (overage <= 0) return;
-        const amt = Number((overage * excessRate).toFixed(2));
+        const collected = Number((kgByCategory[pi.category] || 0).toFixed(3));
+        const overage = Math.max(0, Number((collected - allowed).toFixed(3)));
+        // Informational quota summary
         items.push({
-          label: `Excess: ${pi.category} (${overage.toFixed(2)} kg over ${allowed} kg)`,
-          qty: `${overage.toFixed(2)}kg`,
-          rate: excessRate,
-          amount: amt,
+          label: `${pi.category} quota: ${collected} kg of ${allowed} kg allowed${overage > 0 ? ` · ${overage} kg over` : " · within"}`,
+          qty: "", rate: 0, amount: 0,
           transaction_type: "CHARGE",
         });
-        sub += amt;
+        if (excessRate > 0 && overage > 0) {
+          const amt = Number((overage * excessRate).toFixed(2));
+          items.push({
+            label: `Excess: ${pi.category} (${overage} kg × ₹${excessRate}/kg)`,
+            qty: `${overage}kg`, rate: excessRate, amount: amt,
+            transaction_type: "CHARGE",
+          });
+          sub += amt;
+        }
       });
     }
     productLines.forEach(l => {

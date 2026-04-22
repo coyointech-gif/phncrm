@@ -169,45 +169,80 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
             raise HTTPException(400, f"Invalid waste_type_id {line.waste_type_id}")
         txn_type = (wt.get("transaction_type") or "CHARGE").upper()
         cust_rate = float(wt.get("customer_rate") or wt.get("rate_per_kg") or 0)
-        # Direction: CHARGE -> bill customer (positive); PAY -> credit customer (negative)
-        direction = -1 if txn_type == "PAY" else 1
-        amt = direction * cust_rate * float(line.quantity_kg)
-        prefix = "PAY " if direction < 0 else ""
-        items.append({
-            "label": f"{prefix}{wt['waste_name']}",
-            "qty": f"{line.quantity_kg} kg",
-            "qty_kg": float(line.quantity_kg),
-            "rate": cust_rate if direction > 0 else -cust_rate,
-            "amount": round(amt, 2),
-            "transaction_type": txn_type,
-            "waste_type_id": wt["id"],
-        })
-        subtotal += amt
         cat = wt.get("category")
-        if cat and cat in pkg_allowances:
-            collected_per_category[cat] = collected_per_category.get(cat, 0.0) + float(line.quantity_kg)
+        covered = cat in pkg_allowances
+        qty_kg = float(line.quantity_kg)
 
-    # Emit an excess line per category where the allowance was exceeded
+        if covered:
+            # The package base price covers all waste in this category up to
+            # `allowed_kg`; excess is billed via the separate "Excess" line below.
+            # Do NOT charge (or credit) the per-kg customer rate here — that
+            # would double-bill alongside the package price.
+            items.append({
+                "label": f"  ↳ {wt['waste_name']} (covered by package)",
+                "qty": f"{qty_kg} kg",
+                "qty_kg": qty_kg,
+                "rate": 0,
+                "amount": 0,
+                "transaction_type": "CHARGE",
+                "waste_type_id": wt["id"],
+                "category": cat,
+                "package_covered": True,
+            })
+            # subtotal unchanged (0 contribution)
+        else:
+            # Direction: CHARGE -> bill customer (positive); PAY -> credit (negative)
+            direction = -1 if txn_type == "PAY" else 1
+            amt = direction * cust_rate * qty_kg
+            prefix = "PAY " if direction < 0 else ""
+            items.append({
+                "label": f"{prefix}{wt['waste_name']}",
+                "qty": f"{qty_kg} kg",
+                "qty_kg": qty_kg,
+                "rate": cust_rate if direction > 0 else -cust_rate,
+                "amount": round(amt, 2),
+                "transaction_type": txn_type,
+                "waste_type_id": wt["id"],
+            })
+            subtotal += amt
+
+        if cat and cat in pkg_allowances:
+            collected_per_category[cat] = collected_per_category.get(cat, 0.0) + qty_kg
+
+    # Emit a per-category summary (total / allowed / extra) + an excess line
+    # when the allowance was exceeded. Runs only when a package is attached.
     for cat, (allowed, excess_rate) in pkg_allowances.items():
-        collected = collected_per_category.get(cat, 0.0)
-        if excess_rate <= 0 or allowed <= 0:
-            continue
-        overage = collected - allowed
-        if overage <= 0:
-            continue
-        overage = round(overage, 3)
-        amt = round(overage * excess_rate, 2)
+        collected = round(collected_per_category.get(cat, 0.0), 3)
+        overage = round(max(0.0, collected - allowed), 3)
+        # Informational quota line (no amount) — so the invoice "clearly
+        # displays total weight / allowed weight / extra weight / charges".
         items.append({
-            "label": f"Excess: {cat} ({overage:g} kg over {allowed:g} kg allowance)",
-            "qty": f"{overage} kg",
-            "qty_kg": overage,
-            "rate": excess_rate,
-            "amount": amt,
+            "label": f"{cat} quota: {collected:g} kg of {allowed:g} kg allowed"
+                     + (f" · {overage:g} kg over" if overage > 0 else " · within"),
+            "qty": "",
+            "qty_kg": collected,
+            "rate": 0,
+            "amount": 0,
             "transaction_type": "CHARGE",
             "category": cat,
-            "package_excess": True,
+            "package_quota_summary": True,
+            "allowed_kg": allowed,
+            "collected_kg": collected,
+            "extra_kg": overage,
         })
-        subtotal += amt
+        if excess_rate > 0 and overage > 0:
+            amt = round(overage * excess_rate, 2)
+            items.append({
+                "label": f"Excess: {cat} ({overage:g} kg × Rs {excess_rate:g}/kg)",
+                "qty": f"{overage} kg",
+                "qty_kg": overage,
+                "rate": excess_rate,
+                "amount": amt,
+                "transaction_type": "CHARGE",
+                "category": cat,
+                "package_excess": True,
+            })
+            subtotal += amt
 
     if body.distance_km > 0:
         dp = await db.distance_pricing.find_one({"tenant_id": tenant_id}, {"_id": 0})
