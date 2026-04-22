@@ -1,54 +1,54 @@
 # Rescigo Health — Admin + Customer + Staff Mobile (Multi-tenant SaaS)
 
 ## Stack
-- Backend: FastAPI + MongoDB + reportlab + qrcode
+- Backend: FastAPI + MongoDB + reportlab + qrcode + python-multipart
 - Frontend: React 19 + React Router v7 + Tailwind + shadcn/ui + Leaflet + Phosphor + Recharts
-- Auth: JWT (Bearer) + bcrypt for admin; phone+OTP (type=customer) for `/me`; phone+OTP+device-binding (type=staff) for `/staff-app`
+- Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
 
-### Iter 1 — Foundation · Auth + RBAC + Modules 1-3 · 36/36 + 7/7
-### Iter 2 — Modules 5-10 Ops & Field Ops · 41/41 + 6/6
-### Iter 3 — Modules 11-12 Fraud + Finance · 29/29 + 5/5
-### Iter 4 — Modules 4/13/14/15/16 CRM, Analytics, Certs, Settings, Franchise · 43/43 + full frontend
-### Iter 5 — Customer Mobile App `/me` · 23/23 + full mobile flow
-### Iter 6 (2026-04-21) — Field Staff Mobile App `/staff-app`
-- **Phone+OTP login** with device-binding (first login binds, subsequent different device → 403)
-- **Duty lifecycle**: start-duty (attendance + staff.status=on_duty + initial GPS ping) → periodic ping (60s) → end-duty (aggregate bags/kg + notes + staff.status=active)
-- **Task flow**: list today's tasks grouped (In progress / Pending / Done) with customer snapshot · detail with tel: link + Google Maps directions · Start → Scan/Add bag (manual entry flag + fraud alert) → Complete/Miss
-- **QR collect**: writes qr_bags.status=collected, collected_by, collected_weight_kg, task_id; auto-computes co2_kg from waste_type_id; auto-starts pending task on first collect; rejects cross-customer QR
-- Separate `StaffAuthProvider` (coexists with admin/customer tokens); localStorage keys `rescigo_staff_token`, `rescigo_staff_device`
-- **24/24 backend pytest + full frontend mobile flow verified (100%)**
+### Iter 1-3 — Foundation + Ops + Fraud/Finance (Modules 1-3, 5-12) — 100% tested
+### Iter 4 — Modules 4/13/14/15/16 — 43/43 + frontend
+### Iter 5 — Customer Mobile App `/me` — 23/23
+### Iter 6 — Field Staff Mobile App `/staff-app` — 24/24
+### Iter 7 (2026-04-22) — Hierarchical Master Control redesign — 28/28
+- **Location Hierarchy**: typed cascading form (Add District ⇒ select State · Add LSGD ⇒ select District + lsgd_type ∈ {corporation, municipality, grama_panchayat} · Add Ward ⇒ select LSGD + ward_no + ward_name). Tree view shows LSGD type badges and `#<ward_no>` prefixes.
+- **CSV bulk import + template download**: `GET /api/locations/template?type={district|lsgd|ward}` and `POST /api/locations/import?type=` with idempotent upserts; intermediate ancestors auto-created. Same for zones (`/api/zones/template` + `/api/zones/import`).
+- **Health Zones**: create form cascades district → LSGD (type-aware search), ward picker auto-scoped; list has district + lsgd filter selects, search box, and sortable columns (name/lsgd/wards).
+- **Collection Schedule**: form cascades district → LSGD → (Health Zone | Ward); dependent selects disabled until parent chosen.
+- **Customer Registration**: 4-step flow now uses state → district → LSGD → ward cascade (no-auth `/api/public/locations` endpoint), optional `haritha_mithram_id`, vehicle_access Y/N toggle + vehicle_type select (2_wheeler, 3_wheeler, 4_wheeler, 6_wheeler_truck).
+- **Fleet Management**: vehicle form now uses the same 4-value enum.
 
-## Core Rules Enforced
-- Staff device binding is sticky; admin PUT /api/staff/{id} without device_id resets it
-- Cannot start duty twice the same day; cannot end-duty without start; cannot collect on completed task
-- QR status can only move forward on LIFECYCLE ordering; manual flag → alert row
-- Staff token cannot access admin or customer APIs (verified)
+## Core Rules (iter-7 additions)
+- Parent validation on every location create (district⊂state, lsgd⊂district, ward⊂lsgd) — invalid parent → 400
+- `lsgd_type` whitelisted; `ward_no` kept as string to allow "12A" style
+- CSV import re-upload is idempotent (match on name+parent)
+- Public locations endpoint returns only hierarchy fields (no tenant metadata leakage)
 
 ## Backlog
 
-### P0 — Next
+### P0
 - **Government Official public dashboard** (compliance map + public cert verify portal)
 
 ### P1
-- Replace 60s polling with WebSocket live ping
+- Replace 60s staff polling with WebSocket live ping
 - Real Razorpay/PhonePe/Zoho SDK calls (stubs in payment_providers.py, **MOCKED**)
-- Twilio SMS for all OTP flows (currently dev-only — `dev_otp` returned in API response)
-- Native QR camera scan (currently text entry; on mobile, user scans via OS and pastes)
+- Twilio SMS for all OTPs (currently dev-only — `dev_otp` returned in API)
+- Native QR camera scan in staff app
 - Online payment from `/me/dues` once gateway is live
-- Reconcile end-duty bags against disposal center received-weight (flag mismatch)
 
 ### P2
-- Gate `dev_otp` field behind `ENV != production`
-- Add pagination to CRM list endpoints · encrypt api_keys at rest · cache analytics · PDF Unicode font
+- Gate `dev_otp` behind `ENV != production`
+- Pagination on CRM · encrypt api_keys at rest · cache analytics · PDF Unicode
+- Back-fill existing vehicles with old type values (truck/van/bike) — currently left as-is
 
 ## Test Credentials
 See `/app/memory/test_credentials.md`
 
-## Key Endpoints (iter-6 delta)
-- `POST /api/public/staff/login/otp` · `/login/verify`
-- `GET /api/staff-app/me` · `GET /api/staff-app/summary`
-- `POST /api/staff-app/start-duty` · `POST /api/staff-app/ping` · `POST /api/staff-app/end-duty`
-- `GET /api/staff-app/tasks[/{id}]`
-- `POST /api/staff-app/tasks/{id}/{start|collect|complete|miss}`
+## Key Endpoints (iter-7 delta)
+- `GET/POST/PUT/DELETE /api/locations[...]` (now supports `lsgd_type`, `ward_no`)
+- `GET /api/locations/template?type=district|lsgd|ward`
+- `POST /api/locations/import?type=...` (multipart file)
+- `GET /api/zones/template` · `POST /api/zones/import` (multipart file)
+- `GET /api/public/locations` (no auth, for registration cascades)
+- `ZoneIn` + `CustomerIn` accept new hierarchy + meta fields
