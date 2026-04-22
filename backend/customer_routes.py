@@ -7,6 +7,7 @@ from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE,
 )
+from customer_id_service import generate_customer_code
 
 router = APIRouter(tags=["customer"])
 
@@ -75,6 +76,18 @@ async def _auto_map_zone(tenant_id: str, ward_id: Optional[str]) -> Optional[str
     return link["zone_id"] if link else None
 
 
+async def _resolve_lsgd_name(tenant_id: str, lsgd_id: Optional[str]) -> str:
+    if not lsgd_id:
+        raise HTTPException(400, "lsgd_id is required to generate customer ID")
+    lsgd = await db.locations.find_one(
+        {"id": lsgd_id, "tenant_id": tenant_id, "type": "lsgd"},
+        {"_id": 0, "name": 1},
+    )
+    if not lsgd or not lsgd.get("name"):
+        raise HTTPException(400, "LSGD not found for the given lsgd_id")
+    return lsgd["name"]
+
+
 # ============= Admin-side =============
 @router.post("/customers")
 async def admin_create_customer(body: CustomerIn,
@@ -82,11 +95,14 @@ async def admin_create_customer(body: CustomerIn,
     await _ensure_unique_phone(user["tenant_id"], body.phone)
     if not (-90 <= body.latitude <= 90) or not (-180 <= body.longitude <= 180):
         raise HTTPException(400, "Invalid GPS")
+    lsgd_name = await _resolve_lsgd_name(user["tenant_id"], body.lsgd_id)
+    customer_code = await generate_customer_code(user["tenant_id"], lsgd_name)
     zone_id = body.zone_id or await _auto_map_zone(user["tenant_id"], body.ward_id)
     doc = {
         "id": new_id(),
         "tenant_id": user["tenant_id"],
         **body.model_dump(),
+        "customer_code": customer_code,
         "zone_id": zone_id,
         "status": "approved",  # admin-created skips verification
         "source": "admin",
@@ -145,9 +161,12 @@ async def update_customer(cid: str, body: CustomerIn,
     if body.phone != existing["phone"]:
         await _ensure_unique_phone(user["tenant_id"], body.phone, exclude_id=cid)
     zone_id = body.zone_id or await _auto_map_zone(user["tenant_id"], body.ward_id)
+    update_payload = body.model_dump()
+    # Never regenerate/overwrite the immutable customer_code
+    update_payload.pop("customer_code", None)
     await db.customers.update_one(
         {"id": cid, "tenant_id": user["tenant_id"]},
-        {"$set": {**body.model_dump(), "zone_id": zone_id}},
+        {"$set": {**update_payload, "zone_id": zone_id}},
     )
     await audit(user["tenant_id"], user["id"], "customer.update", cid)
     return {"success": True}
@@ -411,12 +430,15 @@ async def public_register(body: PublicRegisterIn, request: Request):
     await _ensure_unique_phone(tenant_id, body.phone)
     if not (-90 <= body.latitude <= 90) or not (-180 <= body.longitude <= 180):
         raise HTTPException(400, "Invalid GPS")
+    lsgd_name = await _resolve_lsgd_name(tenant_id, body.lsgd_id)
+    customer_code = await generate_customer_code(tenant_id, lsgd_name)
     zone_id = body.zone_id or await _auto_map_zone(tenant_id, body.ward_id)
     payload = body.model_dump(exclude={"otp"})
     doc = {
         "id": new_id(),
         "tenant_id": tenant_id,
         **payload,
+        "customer_code": customer_code,
         "zone_id": zone_id,
         "status": "pending",
         "source": "self",

@@ -90,6 +90,11 @@ export default function CustomerList({ filterStatus }) {
                     <td className="px-6 py-3 font-medium">
                       <Link to={`/customers/${c.id}`} data-testid={`cust-name-${c.id}`}
                             className="text-[#2D5A27] hover:underline">{c.name}</Link>
+                      {c.customer_code && (
+                        <div className="text-[10px] font-mono text-[#8A8780] tracking-wider mt-0.5" data-testid={`cust-code-${c.id}`}>
+                          {c.customer_code}
+                        </div>
+                      )}
                     </td>
                     <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{c.phone}</td>
                     <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">

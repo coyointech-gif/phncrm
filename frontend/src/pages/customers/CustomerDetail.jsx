@@ -75,6 +75,11 @@ export default function CustomerDetail() {
             </div>
             <div className="min-w-0">
               <div className="font-heading text-xl truncate" data-testid="cd-name">{c.name}</div>
+              {c.customer_code && (
+                <div className="font-mono text-[11px] text-[#2D5A27] tracking-wider mt-0.5" data-testid="cd-code">
+                  {c.customer_code}
+                </div>
+              )}
               <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">{c.customer_type}</div>
             </div>
           </div>

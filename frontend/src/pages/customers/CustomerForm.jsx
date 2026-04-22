@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
 import { X, Target, MapPin } from "@phosphor-icons/react";
+import { fetchGps } from "../../lib/gps";
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -62,12 +63,18 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     [locations, form.lsgd_id],
   );
 
-  const useGps = () => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (p) => setForm(f => ({ ...f, latitude: p.coords.latitude, longitude: p.coords.longitude })),
-      () => toast.error("Location permission denied"),
-    );
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const useGps = async () => {
+    setGpsBusy(true);
+    try {
+      const pos = await fetchGps();
+      setForm(f => ({ ...f, latitude: pos.latitude, longitude: pos.longitude }));
+      toast.success(`Location set${pos.accuracy ? ` · ±${Math.round(pos.accuracy)} m` : ""}`);
+    } catch (e) {
+      toast.error(e.message || "Could not fetch GPS");
+    } finally {
+      setGpsBusy(false);
+    }
   };
 
   const submit = async (e) => {
@@ -206,9 +213,10 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
               <input type="number" step="any" required value={form.longitude}
                      onChange={(e) => setForm(f => ({ ...f, longitude: e.target.value }))}
                      className="h-9 px-2 border border-[#E5E2D9] rounded-md font-mono text-sm flex-1" />
-              <button type="button" onClick={useGps}
-                      className="h-9 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1.5">
-                <Target size={12} /> My location
+              <button type="button" onClick={useGps} disabled={gpsBusy}
+                      data-testid="cf-gps-btn"
+                      className="h-9 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1.5 disabled:opacity-60 hover:bg-[#F7F6F2]">
+                <Target size={12} /> {gpsBusy ? "Locating…" : "My location"}
               </button>
             </div>
           </div>

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
 import { Leaf, CheckCircle, ArrowRight, MapPin, Target } from "@phosphor-icons/react";
+import { fetchGps } from "../../lib/gps";
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -63,11 +64,18 @@ export default function PublicRegister() {
       setStep(1);
     } catch (e) { toast.error(formatApiError(e)); }
   };
-  const useGps = () => {
-    navigator.geolocation?.getCurrentPosition(
-      (p) => setLoc({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
-      () => toast.error("Location permission denied"),
-    );
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const useGps = async () => {
+    setGpsBusy(true);
+    try {
+      const pos = await fetchGps();
+      setLoc({ latitude: pos.latitude, longitude: pos.longitude });
+      toast.success(`Location set${pos.accuracy ? ` · ±${Math.round(pos.accuracy)} m` : ""}`);
+    } catch (e) {
+      toast.error(e.message || "Could not fetch GPS");
+    } finally {
+      setGpsBusy(false);
+    }
   };
   const submit = async () => {
     try {
@@ -190,9 +198,10 @@ export default function PublicRegister() {
                   <Marker position={[loc.latitude, loc.longitude]} />
                 </MapContainer>
               </div>
-              <button type="button" onClick={useGps}
-                      className="h-9 px-4 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-2">
-                <Target size={12} /> Use my current location
+              <button type="button" onClick={useGps} disabled={gpsBusy}
+                      data-testid="pr-gps-btn"
+                      className="h-9 px-4 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-2 disabled:opacity-60 hover:bg-[#F7F6F2]">
+                <Target size={12} /> {gpsBusy ? "Locating…" : "Use my current location"}
               </button>
               <div className="flex justify-end">
                 <button onClick={() => setStep(2)}
