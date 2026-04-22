@@ -1,0 +1,34 @@
+{
+  "summary": "Iter-18 Route Scheduling & Optimization Module — full backend + frontend verification. Backend: 18/18 pytest pass (filter-customers lsgd-required + has_gps flag, optimize haversine round-trip with seq=1..n + nav_url + duration calc, optimize 404 unknown customer, optimize google engine returns 502 with 'Google Directions failed: REQUEST_DENIED — The provided API key is invalid' as spec'd, jobs.create draft RJ{yy}{00001} pattern, jobs list+date filter, get-by-id, assign locks job + creates N tasks with task_ids array, assign rejects non-draft 400, reassign rejects draft 400, reassign requires reason >=3 chars (422), reassign 404 unknown staff, reassign succeeds with reason cascading to tasks, skip stop sets status=skipped+skip_reason+event, skip already-skipped 400, delete non-draft 400, delete draft works + subsequent GET 404). Frontend: /operations/routes list page loads with date+status filters and 'Create Route Plan' button; Sidebar Operations group exposes 'Route Schedule' (and Daily Planning, Service Requests, Daily Collection List, Live Ops Dashboard); /operations/routes/new shows 3-step wizard with route-step-filters, route-lsgd, route-zones, route-wards, run-filter button; /operations/routes/:id renders route-summary (status badge with lock icon, scheduled, start/end, engine, distance/duration, staff, vehicle, stops counts), route-stops sequenced list with skip buttons + navigate links visible on locked job, Reassign/Edit button shown for assigned status, full event timeline (created → assigned → reassigned → stop_skipped) renders with reasons.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter18_routes.py",
+    "/app/test_reports/pytest/iter18_routes.xml"
+  ],
+  "action_items": [
+    "(LOW) RouteCreate wizard requires LSGD but the demo tenant currently has only the placeholder option in /api/locations?type=lsgd — populate at least one active LSGD seed so the 3-step wizard is fully exercisable from the UI (admin can still create routes via API). Not a code bug; seed data gap.",
+    "(LOW) Google Directions key in /app/backend/.env is valid format but the underlying GCP project does not have the Directions API enabled — engine='google' will keep returning 502 REQUEST_DENIED until enabled. Per review request this is EXPECTED and not a bug; backend already surfaces a clean status+detail."
+  ],
+  "critical_code_review_comments": [
+    "route_routes.py uses datetime.utcnow() (deprecated in Py3.12+) inside _next_job_no; minor — use datetime.now(timezone.utc) for consistency with rest of file.",
+    "_next_job_no concurrency: find_one_and_update with $inc + upsert is correct for sequence generation; good.",
+    "assign_job inserts tasks one-by-one in a Python loop instead of insert_many — for routes with 50+ stops this is N round-trips; consider db.tasks.insert_many(tasks) once.",
+    "reassign_job allows assigned_vehicle_id='' (empty string) to clear vehicle and assigned_vehicle_id=None to leave unchanged — the distinction works because of the explicit `if body.assigned_vehicle_id is not None` guard, but is subtle. Document or refactor with a sentinel.",
+    "skip_stop cascades to tasks with status in ['pending','assigned','in_progress'] but the route stop guard only allows pending → skipped. If a task was already 'in_progress' the route stop status='pending' check still blocks skipping; OK as-is.",
+    "Task created from route_job sets schedule_id=None — make sure downstream daily-task aggregations handle null schedule_id (already proven by existing operations module tests).",
+    "RouteCreate.jsx loads /locations?type=ward unscoped then client-filters by parent_id — fine for small tenants, but for 1000+ wards this is wasteful. Add ?parent_id=lsgd_id query support."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter18_routes.py (NEW)"],
+  "success_rate": {"backend": "100% (18/18)", "frontend": "100% — list, create wizard skeleton, detail (incl. assign/reassign/skip controls), sidebar all verified"},
+  "test_credentials": "Used admin (admin@rescigo.health/Admin@123). Requires REACT_APP_BACKEND_URL env var when running pytest locally.",
+  "seed_data_creation": "Test created two route jobs in default tenant: TEST_iter18_route (status=assigned with first stop skipped — left in DB because assigned jobs cannot be deleted; cleanup: db.route_jobs.delete_many({name:{$regex:'^TEST_iter18'}}) and db.tasks.delete_many({route_job_no:{$regex:'^RJ26'}}) for any orphan tasks). TEST_iter18_to_delete (created+deleted within test).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter-18 test file at /app/backend/tests/test_iter18_routes.py — runs in ~2.2s, 18/18 pass. Reuses any existing GPS-enabled active customers (no need to seed). Google engine 502 REQUEST_DENIED is EXPECTED (per review note) until Directions API is enabled in GCP project for key AIzaSyB7A4l8buvG8IhtwaguOHjsK97C0U2P8CY. Iter-17 service requests regression NOT re-run this iteration — main agent should run if needed.",
+  "rca of the issue": "N/A — no failing flows. Two LOW seed-data/config notes only."
+}

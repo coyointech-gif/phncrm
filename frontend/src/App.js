@@ -44,6 +44,9 @@ import ServiceRequestList from "./pages/operations/ServiceRequestList";
 import ServiceRequestForm from "./pages/operations/ServiceRequestForm";
 import ServiceRequestDetail from "./pages/operations/ServiceRequestDetail";
 import DailyServiceRequests from "./pages/operations/DailyServiceRequests";
+import RouteJobsList from "./pages/operations/RouteJobsList";
+import RouteCreate from "./pages/operations/RouteCreate";
+import RouteJobDetail from "./pages/operations/RouteJobDetail";
 import FleetMgmt from "./pages/fleet/FleetMgmt";
 import Operations from "./pages/operations/Operations";
 import LiveDashboard from "./pages/live/LiveDashboard";
@@ -145,6 +148,9 @@ function App() {
             <Route path="/operations/service-requests/new" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ServiceRequestForm /></P>} />
             <Route path="/operations/service-requests/:id" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ServiceRequestDetail /></P>} />
             <Route path="/operations/service-requests/:id/edit" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ServiceRequestForm /></P>} />
+            <Route path="/operations/routes" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><RouteJobsList /></P>} />
+            <Route path="/operations/routes/new" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><RouteCreate /></P>} />
+            <Route path="/operations/routes/:id" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><RouteJobDetail /></P>} />
             <Route path="/live" element={<P><LiveDashboard /></P>} />
             <Route path="/staff" element={<P><StaffList /></P>} />
             <Route path="/workforce/leaderboard" element={<P><WorkforceLeaderboard /></P>} />

@@ -82,6 +82,14 @@ const Section = ({ title, tasks, muted }) => (
                   <Phone size={10} weight="fill" />{t.customer.phone}
                 </div>
               )}
+              {t.nav_url && (
+                <a href={t.nav_url} target="_blank" rel="noreferrer"
+                   onClick={(e) => e.stopPropagation()}
+                   data-testid={`staff-nav-${t.id}`}
+                   className="inline-flex items-center gap-1 mt-2 px-2 py-1 bg-[#2D5A27] text-white rounded text-[11px] font-medium">
+                  <MapPin size={10} weight="fill" />Navigate
+                </a>
+              )}
             </div>
           </div>
         </Link>
