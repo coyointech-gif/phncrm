@@ -153,9 +153,20 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
         )
         if not wt:
             raise HTTPException(400, f"Invalid waste_type_id {line.waste_type_id}")
-        rate = float(wt["rate_per_kg"])
-        amt = rate * line.quantity_kg
-        items.append({"label": wt["waste_name"], "qty": f"{line.quantity_kg} kg", "rate": rate, "amount": amt})
+        txn_type = (wt.get("transaction_type") or "CHARGE").upper()
+        cust_rate = float(wt.get("customer_rate") or wt.get("rate_per_kg") or 0)
+        # Direction: CHARGE -> bill customer (positive); PAY -> credit customer (negative)
+        direction = -1 if txn_type == "PAY" else 1
+        amt = direction * cust_rate * float(line.quantity_kg)
+        prefix = "PAY " if direction < 0 else ""
+        items.append({
+            "label": f"{prefix}{wt['waste_name']}",
+            "qty": f"{line.quantity_kg} kg",
+            "rate": cust_rate if direction > 0 else -cust_rate,
+            "amount": round(amt, 2),
+            "transaction_type": txn_type,
+            "waste_type_id": wt["id"],
+        })
         subtotal += amt
 
     if body.distance_km > 0:
@@ -248,8 +259,35 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
     base = os.environ.get("PUBLIC_APP_URL", "").rstrip("/")
     invoice["ebill_url"] = f"{base}/ebill/{invoice['invoice_no']}" if base else f"/ebill/{invoice['invoice_no']}"
     await db.invoices.insert_one(invoice)
+
+    # If this invoice has any PAY waste lines (customer sold to us), record a payout
+    # tracking the gross credit so ops can reconcile customer payouts separately.
+    pay_items = [it for it in invoice["items"] if it.get("transaction_type") == "PAY"]
+    if pay_items:
+        gross_payout = round(sum(abs(it["amount"]) for it in pay_items), 2)
+        payout_doc = {
+            "id": new_id(), "tenant_id": tid,
+            "invoice_id": invoice["id"], "invoice_no": invoice["invoice_no"],
+            "customer_id": body.customer_id,
+            "customer_name": (customer_snapshot or {}).get("name"),
+            "amount": gross_payout,
+            "status": "pending",
+            "source": "invoice_pay_line",
+            "items": pay_items,
+            "created_by": user["id"], "created_by_name": user.get("name") or user.get("email"),
+            "created_at": now_iso(),
+        }
+        await db.payouts.insert_one(payout_doc)
+        invoice["payout_id"] = payout_doc["id"]
+        invoice["payout_amount"] = gross_payout
+        await db.invoices.update_one(
+            {"id": invoice["id"], "tenant_id": tid},
+            {"$set": {"payout_id": payout_doc["id"], "payout_amount": gross_payout}},
+        )
+
     await audit(tid, user["id"], "finance.invoice.create", invoice["invoice_no"],
-                meta={"total": total, "manual": True})
+                meta={"total": total, "manual": True,
+                      "payout_amount": invoice.get("payout_amount", 0)})
     invoice.pop("_id", None)
     return invoice
 

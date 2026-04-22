@@ -32,8 +32,46 @@ class WasteTypeIn(BaseModel):
     category: str
     subcategory: str = ""
     waste_name: str
-    rate_per_kg: float = Field(ge=0)
+    # Transaction model (iter-12)
+    transaction_type: str = "CHARGE"  # PAY (we pay customer) | CHARGE (customer pays us)
+    customer_rate: float = Field(ge=0, default=0)  # rate vs customer
+    vendor_rate: float = Field(ge=0, default=0)    # rate vs vendor/disposal partner
+    type: str = "recyclable"  # recyclable | disposal | hazardous
+    field_purpose: str = ""
+    # Auto-computed unless explicitly overridden via CSV/form
+    profit_per_kg: Optional[float] = None
+    # Legacy — kept as alias of customer_rate for backward compat with older data & invoices
+    rate_per_kg: Optional[float] = Field(ge=0, default=None)
     co2_factor: float = Field(ge=0, default=0)
+
+    @staticmethod
+    def compute_profit(transaction_type: str, customer_rate: float, vendor_rate: float) -> float:
+        t = (transaction_type or "").upper()
+        if t == "PAY":
+            return round(vendor_rate - customer_rate, 4)
+        # CHARGE (default)
+        return round(customer_rate - vendor_rate, 4)
+
+    def model_post_init(self, __context) -> None:
+        # Validate enums
+        if self.transaction_type.upper() not in ("PAY", "CHARGE"):
+            raise ValueError("transaction_type must be PAY or CHARGE")
+        if self.type not in ("recyclable", "disposal", "hazardous"):
+            raise ValueError("type must be one of recyclable | disposal | hazardous")
+        # Normalise
+        object.__setattr__(self, "transaction_type", self.transaction_type.upper())
+        # Mirror customer_rate <-> legacy rate_per_kg
+        if (self.rate_per_kg is None) or self.rate_per_kg == 0:
+            object.__setattr__(self, "rate_per_kg", self.customer_rate)
+        elif self.customer_rate == 0:
+            object.__setattr__(self, "customer_rate", self.rate_per_kg)
+        # Auto-compute profit unless caller supplied an explicit override
+        if self.profit_per_kg is None:
+            object.__setattr__(
+                self, "profit_per_kg",
+                WasteTypeIn.compute_profit(self.transaction_type,
+                                             self.customer_rate, self.vendor_rate),
+            )
 
 
 class DistancePricingIn(BaseModel):
@@ -146,12 +184,20 @@ async def waste_types_template(
 ):
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["category", "subcategory", "waste_name", "rate_per_kg", "co2_factor"])
-    w.writerow(["Plastic", "PET", "PET Bottles", 18.0, 2.5])
-    w.writerow(["Plastic", "HDPE", "HDPE Containers", 16.0, 2.2])
-    w.writerow(["Paper", "", "Mixed Paper", 8.0, 1.1])
-    w.writerow(["Metal", "Aluminium", "Aluminium Cans", 80.0, 9.0])
-    w.writerow(["E-Waste", "", "Small Electronics", 50.0, 3.5])
+    w.writerow([
+        "category", "subcategory", "transaction_type", "waste_name",
+        "customer_rate", "vendor_rate", "type", "profit_per_kg",
+        "field_purpose", "co2_factor",
+    ])
+    # Examples showing both directions of the transaction
+    w.writerow(["Paper", "", "PAY", "Mixed Paper", 7, 10, "recyclable", "",
+                "Sold to recycling plant", 1.1])
+    w.writerow(["Plastic", "PET", "PAY", "PET Bottles", 15, 18, "recyclable", "",
+                "Sold to PET recycler", 2.5])
+    w.writerow(["Sanitary", "", "CHARGE", "Diapers", 50, 34, "disposal", "",
+                "Landfill / incinerator", 0.2])
+    w.writerow(["E-Waste", "", "CHARGE", "Small Electronics", 30, 18, "hazardous", "",
+                "Certified e-waste handler", 3.5])
     return StreamingResponse(
         io.BytesIO(buf.getvalue().encode("utf-8")),
         media_type="text/csv",
@@ -166,7 +212,7 @@ async def import_waste_types(
 ):
     raw = (await file.read()).decode("utf-8", errors="replace")
     reader = csv.DictReader(io.StringIO(raw))
-    expected = ["category", "waste_name", "rate_per_kg"]
+    expected = ["category", "transaction_type", "waste_name", "customer_rate", "vendor_rate"]
     missing = [c for c in expected if c not in (reader.fieldnames or [])]
     if missing:
         raise HTTPException(400, f"CSV missing required columns: {missing}")
@@ -174,25 +220,45 @@ async def import_waste_types(
     created = 0
     updated = 0
     errors: list = []
+
+    def _num(v, default=0.0, field=""):
+        s = (v or "").strip()
+        if s == "":
+            return default
+        try:
+            return float(s)
+        except ValueError:
+            raise ValueError(f"{field} must be a number")
+
     for i, row in enumerate(reader, start=2):
         try:
             category = (row.get("category") or "").strip()
             subcategory = (row.get("subcategory") or "").strip()
             waste_name = (row.get("waste_name") or "").strip()
+            txn = (row.get("transaction_type") or "").strip().upper()
+            wtype = (row.get("type") or "recyclable").strip().lower() or "recyclable"
+            field_purpose = (row.get("field_purpose") or "").strip()
+
             if not category:
                 raise ValueError("category empty")
             if not waste_name:
                 raise ValueError("waste_name empty")
-            try:
-                rate = float((row.get("rate_per_kg") or "0").strip())
-            except ValueError:
-                raise ValueError("rate_per_kg must be a number")
-            co2_raw = (row.get("co2_factor") or "").strip()
-            try:
-                co2 = float(co2_raw) if co2_raw else 0.0
-            except ValueError:
-                raise ValueError("co2_factor must be a number")
-            if rate < 0 or co2 < 0:
+            if txn not in ("PAY", "CHARGE"):
+                raise ValueError("transaction_type must be PAY or CHARGE")
+            if wtype not in ("recyclable", "disposal", "hazardous"):
+                raise ValueError("type must be recyclable | disposal | hazardous")
+
+            cust_rate = _num(row.get("customer_rate"), 0.0, "customer_rate")
+            vend_rate = _num(row.get("vendor_rate"), 0.0, "vendor_rate")
+            co2 = _num(row.get("co2_factor"), 0.0, "co2_factor")
+            # Optional explicit profit override; else auto-compute
+            explicit_profit = (row.get("profit_per_kg") or "").strip()
+            if explicit_profit:
+                profit = _num(explicit_profit, 0.0, "profit_per_kg")
+            else:
+                profit = WasteTypeIn.compute_profit(txn, cust_rate, vend_rate)
+
+            if cust_rate < 0 or vend_rate < 0 or co2 < 0:
                 raise ValueError("negative values not allowed")
 
             existing = await db.waste_types.find_one(
@@ -200,27 +266,218 @@ async def import_waste_types(
                  "category": category, "subcategory": subcategory},
                 {"_id": 0},
             )
+            doc = {
+                "category": category, "subcategory": subcategory,
+                "waste_name": waste_name,
+                "transaction_type": txn,
+                "customer_rate": cust_rate, "vendor_rate": vend_rate,
+                "rate_per_kg": cust_rate,   # legacy alias
+                "type": wtype, "field_purpose": field_purpose,
+                "profit_per_kg": profit, "co2_factor": co2,
+            }
             if existing:
+                doc["updated_at"] = now_iso()
                 await db.waste_types.update_one(
-                    {"id": existing["id"], "tenant_id": tid},
-                    {"$set": {"rate_per_kg": rate, "co2_factor": co2,
-                              "updated_at": now_iso()}},
+                    {"id": existing["id"], "tenant_id": tid}, {"$set": doc},
                 )
                 updated += 1
             else:
-                await db.waste_types.insert_one({
-                    "id": new_id(), "tenant_id": tid,
-                    "category": category, "subcategory": subcategory,
-                    "waste_name": waste_name,
-                    "rate_per_kg": rate, "co2_factor": co2,
-                    "created_at": now_iso(),
-                })
+                doc.update({"id": new_id(), "tenant_id": tid, "created_at": now_iso()})
+                await db.waste_types.insert_one(doc)
                 created += 1
         except Exception as e:
             errors.append({"row": i, "error": str(e)})
     await audit(tid, user["id"], "pricing.waste.import",
                 meta={"created": created, "updated": updated, "errors": len(errors)})
     return {"created": created, "updated": updated, "errors": errors}
+
+
+# ---- Waste Types Report ----
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+
+def _date_bounds(period: str, from_s: Optional[str], to_s: Optional[str]) -> tuple:
+    """Return (from_iso, to_iso) based on period or explicit range. Period is used
+    when from/to not provided."""
+    now = datetime.now(timezone.utc)
+    if from_s and to_s:
+        return from_s, to_s
+    if period == "daily":
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    elif period == "weekly":
+        start = (now - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
+    elif period == "yearly":
+        start = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+    else:  # monthly default
+        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return start.isoformat(), now.isoformat()
+
+
+async def _build_waste_report(tid: str, period: str,
+                                from_s: Optional[str], to_s: Optional[str]) -> dict:
+    """Aggregate collected (incoming) and processed (outgoing) weight per waste
+    type from qr_bags, then compute revenue/cost/profit using the waste type
+    master (customer_rate, vendor_rate, transaction_type).
+    """
+    f, t = _date_bounds(period, from_s, to_s)
+    # Incoming = received_at within range (bag received at disposal centre)
+    incoming_pipeline = [
+        {"$match": {"tenant_id": tid,
+                     "status": {"$in": ["received", "processed"]},
+                     "received_at": {"$gte": f, "$lte": t}}},
+        {"$group": {"_id": "$waste_type_id",
+                     "weight_kg": {"$sum": "$received_weight_kg"},
+                     "bags": {"$sum": 1}}},
+    ]
+    # Outgoing = processed (sent to vendor) within range
+    outgoing_pipeline = [
+        {"$match": {"tenant_id": tid, "status": "processed",
+                     "received_at": {"$gte": f, "$lte": t}}},
+        {"$group": {"_id": "$waste_type_id",
+                     "weight_kg": {"$sum": "$received_weight_kg"},
+                     "bags": {"$sum": 1}}},
+    ]
+    in_rows = await db.qr_bags.aggregate(incoming_pipeline).to_list(500)
+    out_rows = await db.qr_bags.aggregate(outgoing_pipeline).to_list(500)
+    in_by = {r["_id"]: r for r in in_rows if r["_id"]}
+    out_by = {r["_id"]: r for r in out_rows if r["_id"]}
+
+    wt_ids = list(set(in_by.keys()) | set(out_by.keys()))
+    wts = await db.waste_types.find({"tenant_id": tid, "id": {"$in": wt_ids}},
+                                      {"_id": 0}).to_list(500)
+    wt_by = {w["id"]: w for w in wts}
+
+    # Include any waste types with zero movement so the user sees a full catalogue snapshot
+    if not wt_ids:
+        all_wts = await db.waste_types.find({"tenant_id": tid}, {"_id": 0}).to_list(500)
+        for w in all_wts:
+            wt_by.setdefault(w["id"], w)
+
+    rows = []
+    totals = {"incoming_kg": 0.0, "outgoing_kg": 0.0,
+              "revenue": 0.0, "cost": 0.0, "profit": 0.0,
+              "co2_saved_kg": 0.0}
+    for wid, wt in wt_by.items():
+        inc = in_by.get(wid, {})
+        out = out_by.get(wid, {})
+        in_kg = float(inc.get("weight_kg", 0) or 0)
+        out_kg = float(out.get("weight_kg", 0) or 0)
+        txn = (wt.get("transaction_type") or "CHARGE").upper()
+        cust_rate = float(wt.get("customer_rate") or wt.get("rate_per_kg") or 0)
+        vend_rate = float(wt.get("vendor_rate") or 0)
+        profit_rate = float(wt.get("profit_per_kg") or
+                            WasteTypeIn.compute_profit(txn, cust_rate, vend_rate))
+        # Revenue vs cost mapping
+        if txn == "PAY":
+            # We pay customer (cost) @ customer_rate and sell to vendor (revenue) @ vendor_rate
+            revenue = out_kg * vend_rate
+            cost = in_kg * cust_rate
+        else:  # CHARGE
+            revenue = in_kg * cust_rate
+            cost = out_kg * vend_rate
+        profit = round(revenue - cost, 2)
+        co2_saved = round(in_kg * float(wt.get("co2_factor") or 0), 2)
+        rows.append({
+            "waste_type_id": wid,
+            "waste_name": wt.get("waste_name", ""),
+            "category": wt.get("category", ""),
+            "subcategory": wt.get("subcategory", ""),
+            "type": wt.get("type", ""),
+            "transaction_type": txn,
+            "customer_rate": cust_rate,
+            "vendor_rate": vend_rate,
+            "profit_per_kg": profit_rate,
+            "incoming_kg": round(in_kg, 2),
+            "incoming_bags": int(inc.get("bags", 0) or 0),
+            "outgoing_kg": round(out_kg, 2),
+            "outgoing_bags": int(out.get("bags", 0) or 0),
+            "revenue": round(revenue, 2),
+            "cost": round(cost, 2),
+            "profit": profit,
+            "co2_saved_kg": co2_saved,
+        })
+        totals["incoming_kg"] += in_kg
+        totals["outgoing_kg"] += out_kg
+        totals["revenue"] += revenue
+        totals["cost"] += cost
+        totals["profit"] += profit
+        totals["co2_saved_kg"] += co2_saved
+    # round totals
+    for k in totals:
+        totals[k] = round(totals[k], 2)
+    rows.sort(key=lambda r: (-r["profit"], r["waste_name"]))
+    return {"from": f, "to": t, "period": period, "rows": rows, "totals": totals}
+
+
+@router.get("/waste-types/report")
+async def waste_types_report(
+    period: str = "monthly",
+    from_: Optional[str] = None,
+    to: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    if period not in ("daily", "weekly", "monthly", "yearly", "custom"):
+        raise HTTPException(400, "invalid period")
+    return await _build_waste_report(user["tenant_id"], period, from_, to)
+
+
+@router.get("/waste-types/report.csv")
+async def waste_types_report_csv(
+    period: str = "monthly",
+    from_: Optional[str] = None,
+    to: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    data = await _build_waste_report(user["tenant_id"], period, from_, to)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Waste Report", f"{data['from']} to {data['to']}", f"period={period}"])
+    w.writerow([])
+    w.writerow([
+        "Waste name", "Category", "Subcategory", "Type", "Transaction",
+        "Customer rate", "Vendor rate", "Profit / kg",
+        "Incoming kg", "Incoming bags",
+        "Outgoing kg", "Outgoing bags",
+        "Revenue", "Cost", "Profit", "CO2 saved kg",
+    ])
+    for r in data["rows"]:
+        w.writerow([
+            r["waste_name"], r["category"], r["subcategory"],
+            r["type"], r["transaction_type"],
+            r["customer_rate"], r["vendor_rate"], r["profit_per_kg"],
+            r["incoming_kg"], r["incoming_bags"],
+            r["outgoing_kg"], r["outgoing_bags"],
+            r["revenue"], r["cost"], r["profit"], r["co2_saved_kg"],
+        ])
+    t = data["totals"]
+    w.writerow([])
+    w.writerow(["TOTALS", "", "", "", "", "", "", "",
+                t["incoming_kg"], "", t["outgoing_kg"], "",
+                t["revenue"], t["cost"], t["profit"], t["co2_saved_kg"]])
+    filename = f"waste_report_{period}_{data['from'][:10]}.csv"
+    return StreamingResponse(
+        io.BytesIO(buf.getvalue().encode("utf-8")),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/waste-types/report.pdf")
+async def waste_types_report_pdf(
+    period: str = "monthly",
+    from_: Optional[str] = None,
+    to: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    data = await _build_waste_report(user["tenant_id"], period, from_, to)
+    tenant = await db.tenants.find_one({"id": user["tenant_id"]}, {"_id": 0}) or {}
+    from pdf_service import generate_waste_report_pdf  # lazy import
+    pdf = generate_waste_report_pdf(data, tenant, period)
+    filename = f"waste_report_{period}_{data['from'][:10]}.pdf"
+    return StreamingResponse(
+        io.BytesIO(pdf), media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 router.include_router(_waste_extras, prefix="/waste-types")

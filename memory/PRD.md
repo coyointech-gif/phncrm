@@ -30,7 +30,21 @@
 - Payment modal / invoice row expose "Copy e-bill" + "Billed by" metadata.
 - 12/12 pytest cases + static UI review (preview sandbox was down during Playwright run).
 
-### Iter 11 (2026-04-22) — Polish + Demo reset
+### Iter 11 (2026-04-22) — Polish + Demo reset + Zone CSV fix + Waste CSV
+- Demo reset utility `/app/backend/reset_demo.py` (preserves users+tenants).
+- Finance GST-inclusive packages no longer double-taxed.
+- Invoice builder clears package_id on walk-in switch; preview mirrors inclusive-GST semantics.
+- `CustomerIn` / `PublicRegisterIn` use Pydantic `Literal[...]` for enum fields.
+- Health-zone CSV import now auto-creates missing state/district/lsgd/wards via `_find_or_create_location`, and **updates** existing zones (replaces ward links) instead of silently skipping.
+- Waste Types CSV template + import wired (`GET /api/waste-types/template` · `POST /api/waste-types/import`); generic `CrudPage` extended with opt-in `schema.csv` helper (Template + Import CSV buttons).
+
+### Iter 12 (2026-04-22) — Buy/Sell waste model + Waste Reports
+- **WasteType model** extended with `transaction_type` (PAY/CHARGE), `customer_rate`, `vendor_rate`, `type` (recyclable/disposal/hazardous), `field_purpose`, and auto-computed `profit_per_kg`. `customer_rate` mirrors to legacy `rate_per_kg` for backward compat. Profit = `vendor − customer` for PAY, `customer − vendor` for CHARGE. Operators can explicitly override.
+- **CSV template + import** updated with all 10 columns; idempotent upsert on (category + subcategory + waste_name).
+- **Invoice engine (`_calc_items`, `create_manual_invoice`)** now branches per waste line: CHARGE adds a positive line, PAY adds a negative "PAY" line (reduces total). Any invoice containing PAY lines auto-creates a matching **payouts** record (source = `invoice_pay_line`) tracking the gross credit owed to the customer. Tenant-level GST is applied only on the positive taxable portion of subtotal.
+- **Waste Reports** (`GET /api/waste-types/report[.csv|.pdf]`) — daily/weekly/monthly/yearly/custom periods; aggregates `qr_bags.received_weight_kg` into incoming (received|processed) vs outgoing (processed) per waste type, computes revenue/cost/profit using the master rates. Exports to CSV (inline) and PDF (reportlab) with a branded A4 summary + table.
+- **Frontend**: new `/pricing/waste-report` page with period chips, custom date range, direction filter (all/incoming/outgoing), summary cards, Recharts bar chart, CO₂ card, per-row profit table, CSV + PDF download buttons. `CrudPage` extended to support `uiOnly` and `clearWhen` field flags (used for the profit-override pattern). Sidebar gains "Waste Reports" under Service & Pricing.
+- 100% backend curl validation (template download · 4-row CSV upload mixing PAY/CHARGE · auto vs explicit profit override · 3 invoice scenarios A/B/C with correct subtotal & payout · report JSON/CSV/PDF).
 - **Demo data reset utility** `/app/backend/reset_demo.py` (preserves users + tenants, wipes all other collections, re-runs baseline seed+indexes).
 - **Fix**: `finance_routes._calc_items` + `create_manual_invoice` now respect `pkg.gst_inclusive` — inclusive package lines are excluded from tenant-level GST (no double tax). Verified: ₹380 incl pkg → subtotal 380 / gst 0 / total 380; ₹500 excl pkg @18% → 500 / 90 / 590.
 - **Fix**: `Invoices.jsx` InvoiceBuilder mode toggle now clears `package_id` (and customer_id when flipping to walk-in). Live preview mirrors backend inclusive-GST semantics.

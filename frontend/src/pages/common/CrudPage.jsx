@@ -60,10 +60,16 @@ export default function CrudPage({ schema }) {
     e.preventDefault();
     const payload = {};
     schema.fields.forEach(f => {
+      if (f.uiOnly) return;  // helper-only field, not sent to backend
       let v = form[f.key];
       if (f.type === "number") v = Number(v);
       if (f.type === "checkbox") v = !!v;
       payload[f.key] = v === "" ? null : v;
+    });
+    // If any field depends on another to be enabled (e.g. profit_per_kg needs profit_override),
+    // drop the dependent when its gating checkbox is false so backend auto-computes.
+    schema.fields.forEach(f => {
+      if (f.clearWhen && f.clearWhen(form)) delete payload[f.key];
     });
     try {
       if (editingId) { await api.put(`${schema.path}/${editingId}`, payload); toast.success("Updated"); }

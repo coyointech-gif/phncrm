@@ -15,6 +15,7 @@ import { ServiceCategoriesPage, ServicesPage, WasteTypesPage, ChargesPage, Produ
 import Packages from "./pages/pricing/Packages";
 import DistancePricing from "./pages/pricing/DistancePricing";
 import Calculator from "./pages/pricing/Calculator";
+import WasteReport from "./pages/pricing/WasteReport";
 import CustomerList from "./pages/customers/CustomerList";
 import CustomerDetail from "./pages/customers/CustomerDetail";
 import PublicRegister from "./pages/customers/PublicRegister";
@@ -100,6 +101,7 @@ function App() {
             <Route path="/pricing/service-categories" element={<P><ServiceCategoriesPage /></P>} />
             <Route path="/pricing/services" element={<P><ServicesPage /></P>} />
             <Route path="/pricing/waste-types" element={<P><WasteTypesPage /></P>} />
+            <Route path="/pricing/waste-report" element={<P><WasteReport /></P>} />
             <Route path="/pricing/charges" element={<P><ChargesPage /></P>} />
             <Route path="/pricing/products" element={<P><ProductsPage /></P>} />
             <Route path="/pricing/packages" element={<P><Packages /></P>} />

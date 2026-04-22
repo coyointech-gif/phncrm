@@ -28,6 +28,7 @@ const MODULES = [
       { to: "/pricing/service-categories", label: "Service Categories", icon: CurrencyInr },
       { to: "/pricing/services", label: "Service Types", icon: CurrencyInr },
       { to: "/pricing/waste-types", label: "Waste Types", icon: Leaf },
+      { to: "/pricing/waste-report", label: "Waste Reports", icon: ChartLine },
       { to: "/pricing/distance", label: "Distance Pricing", icon: CurrencyInr },
       { to: "/pricing/charges", label: "Extra Charges", icon: CurrencyInr },
       { to: "/pricing/products", label: "Products", icon: CurrencyInr },

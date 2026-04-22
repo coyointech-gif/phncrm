@@ -134,3 +134,93 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
     c.showPage()
     c.save()
     return buf.getvalue()
+
+
+def generate_waste_report_pdf(report: dict, tenant: dict, period: str) -> bytes:
+    """A4 landscape-friendly report: header band, totals strip, rows table."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    W, H = A4
+
+    # Header band
+    c.setFillColor(PRIMARY)
+    c.rect(0, H - 2.4 * cm, W, 2.4 * cm, fill=1, stroke=0)
+    c.setFillColor(white)
+    c.setFont("Helvetica-Bold", 16)
+    c.drawString(2 * cm, H - 1.3 * cm, "Waste Report")
+    c.setFont("Helvetica", 9)
+    c.drawString(2 * cm, H - 1.9 * cm,
+                 f"{tenant.get('name', 'Rescigo Health')}  ·  {period.title()}  ·  "
+                 f"{(report.get('from') or '')[:10]} to {(report.get('to') or '')[:10]}")
+
+    # Totals cards
+    t = report.get("totals", {})
+    y = H - 3.5 * cm
+    card_w = (W - 4 * cm) / 4
+    cards = [
+        ("Incoming", f"{t.get('incoming_kg', 0):.1f} kg"),
+        ("Outgoing", f"{t.get('outgoing_kg', 0):.1f} kg"),
+        ("Revenue", f"Rs {t.get('revenue', 0):,.2f}"),
+        ("Profit", f"Rs {t.get('profit', 0):,.2f}"),
+    ]
+    for i, (label, val) in enumerate(cards):
+        x = 2 * cm + i * card_w
+        c.setFillColor(BG)
+        c.setStrokeColor(BORDER)
+        c.rect(x, y - 1.6 * cm, card_w - 0.2 * cm, 1.6 * cm, fill=1, stroke=1)
+        c.setFillColor(MUTED)
+        c.setFont("Helvetica", 7)
+        c.drawString(x + 0.3 * cm, y - 0.4 * cm, label.upper())
+        c.setFillColor(black)
+        c.setFont("Helvetica-Bold", 12)
+        c.drawString(x + 0.3 * cm, y - 1.0 * cm, val)
+
+    # Table header
+    y = H - 6 * cm
+    c.setFillColor(BG)
+    c.rect(2 * cm, y, W - 4 * cm, 0.65 * cm, fill=1, stroke=0)
+    c.setFillColor(MUTED)
+    c.setFont("Helvetica-Bold", 7)
+    cols = [
+        ("WASTE", 2.2 * cm),
+        ("TXN", 7.0 * cm),
+        ("IN kg", 8.3 * cm),
+        ("OUT kg", 10.0 * cm),
+        ("REVENUE", 12.5 * cm),
+        ("COST", 15.0 * cm),
+        ("PROFIT", 17.0 * cm),
+    ]
+    for label, x in cols:
+        c.drawString(x, y + 0.22 * cm, label)
+
+    c.setFillColor(black)
+    c.setFont("Helvetica", 8)
+    row_y = y - 0.5 * cm
+    for r in report.get("rows", []):
+        if row_y < 2.5 * cm:
+            c.showPage()
+            row_y = H - 3 * cm
+        c.drawString(2.2 * cm, row_y, str(r.get("waste_name", ""))[:34])
+        c.drawString(7.0 * cm, row_y, str(r.get("transaction_type", "")))
+        c.drawRightString(9.2 * cm, row_y, f"{r.get('incoming_kg', 0):.1f}")
+        c.drawRightString(11.3 * cm, row_y, f"{r.get('outgoing_kg', 0):.1f}")
+        c.drawRightString(14.3 * cm, row_y, f"Rs {r.get('revenue', 0):,.2f}")
+        c.drawRightString(16.5 * cm, row_y, f"Rs {r.get('cost', 0):,.2f}")
+        profit_val = r.get("profit", 0)
+        c.setFillColor(PRIMARY if profit_val >= 0 else ACCENT)
+        c.drawRightString(19.0 * cm, row_y, f"Rs {profit_val:,.2f}")
+        c.setFillColor(black)
+        row_y -= 0.5 * cm
+
+    # Footer bar
+    c.setFillColor(PRIMARY)
+    c.rect(0, 0, W, 0.6 * cm, fill=1, stroke=0)
+    c.setFillColor(white)
+    c.setFont("Helvetica", 7)
+    c.drawString(2 * cm, 0.2 * cm,
+                 f"{tenant.get('name', 'Rescigo Health')}  ·  Generated "
+                 f"{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
+
+    c.showPage()
+    c.save()
+    return buf.getvalue()

@@ -62,21 +62,66 @@ export const WasteTypesPage = () => (
     csv: {
       path: "/waste-types",
       templateFile: "waste_types_template.csv",
-      helpText: "Columns: category, subcategory, waste_name, rate_per_kg, co2_factor. Rows matched by (category + subcategory + waste_name) are updated; others are created.",
+      helpText: "Columns: category, subcategory, transaction_type (PAY/CHARGE), waste_name, customer_rate, vendor_rate, type (recyclable/disposal/hazardous), profit_per_kg (optional override — auto-computed if blank), field_purpose, co2_factor. Rows matched by (category + subcategory + waste_name) are updated; others are created.",
     },
     columns: [
-      { key: "category", label: "Category" },
-      { key: "subcategory", label: "Subcategory" },
       { key: "waste_name", label: "Name" },
-      { key: "rate_per_kg", label: "Rate/kg", render: (r) => <span className="font-mono">₹{Number(r.rate_per_kg).toFixed(2)}</span> },
-      { key: "co2_factor", label: "CO₂ factor", render: (r) => <span className="font-mono text-[#2D5A27]">{Number(r.co2_factor).toFixed(2)}</span> },
+      { key: "category", label: "Category" },
+      { key: "type", label: "Type", render: (r) => (
+        <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${
+          r.type === "hazardous" ? "bg-[#F4C7B9] text-[#7A2E18]"
+          : r.type === "disposal" ? "bg-[#F9E4B7] text-[#7A5A11]"
+          : "bg-[#D4E0D1] text-[#1A3317]"
+        }`}>{r.type || "—"}</span>
+      )},
+      { key: "transaction_type", label: "Txn", render: (r) => (
+        <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded font-medium ${
+          r.transaction_type === "PAY" ? "bg-[#C25D38]/15 text-[#7A2E18]" : "bg-[#2D5A27]/15 text-[#1A3317]"
+        }`}>{r.transaction_type || "CHARGE"}</span>
+      )},
+      { key: "customer_rate", label: "Customer ₹/kg", render: (r) => <span className="font-mono">₹{Number(r.customer_rate ?? r.rate_per_kg ?? 0).toFixed(2)}</span> },
+      { key: "vendor_rate", label: "Vendor ₹/kg", render: (r) => <span className="font-mono">₹{Number(r.vendor_rate ?? 0).toFixed(2)}</span> },
+      { key: "profit_per_kg", label: "Profit ₹/kg", render: (r) => {
+        const p = Number(r.profit_per_kg ?? 0);
+        return <span className={`font-mono font-semibold ${p >= 0 ? "text-[#2D5A27]" : "text-[#C25D38]"}`}>₹{p.toFixed(2)}</span>;
+      }},
+      { key: "co2_factor", label: "CO₂", render: (r) => <span className="font-mono text-[#2D5A27]">{Number(r.co2_factor ?? 0).toFixed(2)}</span> },
     ],
     fields: [
+      { key: "waste_name", label: "Waste name", type: "text", required: true },
       { key: "category", label: "Category", type: "text", required: true },
       { key: "subcategory", label: "Subcategory", type: "text" },
-      { key: "waste_name", label: "Waste name", type: "text", required: true },
-      { key: "rate_per_kg", label: "Rate per kg ₹", type: "number", required: true },
-      { key: "co2_factor", label: "CO₂ factor (kg saved per kg)", type: "number" },
+      { key: "type", label: "Type", type: "select", default: "recyclable",
+        options: [
+          { value: "recyclable", label: "Recyclable (resale value)" },
+          { value: "disposal", label: "Disposal (landfill / incinerator)" },
+          { value: "hazardous", label: "Hazardous" },
+        ] },
+      { key: "transaction_type", label: "Transaction", type: "select", default: "CHARGE",
+        options: [
+          { value: "CHARGE", label: "CHARGE — customer pays us (e.g. diapers)" },
+          { value: "PAY", label: "PAY — we pay customer (e.g. paper, plastic)" },
+        ],
+        helper: (f) => f.transaction_type === "PAY"
+          ? "Customer brings this waste; we buy @ customer rate and resell @ vendor rate. Profit = vendor − customer."
+          : "Customer pays us for collection; we pay disposal partner. Profit = customer − vendor." },
+      { key: "customer_rate", label: "Customer rate ₹/kg", type: "number", required: true,
+        helper: (f) => f.transaction_type === "PAY" ? "Rate we pay the customer for their waste" : "Rate we charge the customer for collection" },
+      { key: "vendor_rate", label: "Vendor rate ₹/kg", type: "number", required: true,
+        helper: (f) => f.transaction_type === "PAY" ? "Rate we receive when we sell this to a vendor" : "Rate we pay the disposal partner" },
+      { key: "profit_override", label: "Override auto-computed profit", type: "checkbox", default: false, uiOnly: true },
+      { key: "profit_per_kg", label: "Profit ₹/kg (manual override)", type: "number",
+        helper: (f) => {
+          const cr = Number(f.customer_rate || 0);
+          const vr = Number(f.vendor_rate || 0);
+          const auto = f.transaction_type === "PAY" ? vr - cr : cr - vr;
+          return `Auto would be ₹${auto.toFixed(2)} — ${f.transaction_type === "PAY" ? "vendor − customer" : "customer − vendor"}. This override is saved as-is.`;
+        },
+        showIf: (f) => !!f.profit_override,
+        clearWhen: (f) => !f.profit_override },
+      { key: "field_purpose", label: "Field purpose / downstream use", type: "text",
+        helper: "Where does this waste go? e.g. 'Resold to PET recycler', 'Certified e-waste handler'" },
+      { key: "co2_factor", label: "CO₂ factor (kg saved per kg collected)", type: "number" },
     ],
   }}/>
 );
