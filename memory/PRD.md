@@ -14,6 +14,14 @@
 ### Iter 7 (2026-04-22) — Hierarchical Master Control redesign — 28/28
 
 ### Iter 8 (2026-04-22) — Drop cascade + Service Categories + Packages + GST
+
+### Iter 9 (2026-04-22) — 360° Customer Profile + clickable list
+- **Admin Add/Edit Customer form** rewritten to match public registration: state → district → LSGD → ward cascade (dependent-disabled), optional `haritha_mithram_id`, vehicle_access Y/N + vehicle_type select (2/3/4 wheeler, 6-wheeler truck), interactive GPS map with "my location" button.
+- **Clickable customer names** in list → open profile at `/customers/:id`.
+- **New `/api/customers/{id}/profile` aggregated endpoint** returning: customer, activity (audit), services (counts+items), waste (total/by type), payments (invoices/paid/due/tx), qr_bags, complaints, risk (compliance score formula), communications, notes.
+- **360° Profile page** with left identity card (KPIs + approve/reject if pending) and right 10-tab content: Overview · Activity Timeline · Service History · Waste Analytics · Payment Behaviour · QR Bag Tracking · Complaints & Issues · Risk & Compliance · Communication Logs · Notes & Actions.
+- **Customer Notes CRUD** (`GET/POST/DELETE /api/customers/{id}/notes`) with tags note/action/followup.
+- **8/8 backend pytest + full frontend round-trip (100%)**
 - **Drop Locations**: district → LSGD → Health Zone cascade (all three persisted).
 - **Service Categories** (new CRUD): `kind ∈ {drop, home_service}`. Seeded "Drop" + "Home Service".
 - **Service Types** now link to `category_id` (remote select; Home Service → type regular/emergency; Drop category → type drop).
