@@ -110,7 +110,7 @@ function App() {
 
             {/* Customers */}
             <Route path="/customers" element={<P><CustomerList /></P>} />
-            <Route path="/customers/verify" element={<P><CustomerList filterStatus="pending" /></P>} />
+            <Route path="/customers/verify" element={<P><CustomerList filterStatus="pending_verification" /></P>} />
             <Route path="/customers/:id" element={<P><CustomerDetail /></P>} />
 
             {/* Modules 5-10 */}

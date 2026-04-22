@@ -85,9 +85,47 @@ logger = logging.getLogger("rescigo")
 
 @app.on_event("startup")
 async def startup_event():
-    logger.info("Creating indexes & seeding data...")
-    await create_indexes()
+    logger.info("Starting up — seeding, backfilling, indexing...")
     await seed()
+    # Iter-15: backfill normalized customer fields BEFORE indexes are created,
+    # so the unique index on phone_normalized doesn't trip on legacy nulls.
+    try:
+        from customer_normalize import normalize_phone, normalize_email, normalize_name
+        from core import db as _db
+        cursor = _db.customers.find(
+            {"$or": [{"phone_normalized": {"$exists": False}},
+                      {"phone_normalized": None}]},
+            {"_id": 0, "id": 1, "tenant_id": 1, "phone": 1, "email": 1, "name": 1,
+             "status": 1},
+        )
+        count = 0
+        skipped = 0
+        async for c in cursor:
+            upd = {
+                "phone_normalized": normalize_phone(c.get("phone")),
+                "email_normalized": normalize_email(c.get("email")),
+                "name_normalized": normalize_name(c.get("name")),
+            }
+            s = c.get("status")
+            if s == "approved":
+                upd["status"] = "active"
+            elif s == "pending":
+                upd["status"] = "pending_verification"
+            try:
+                await _db.customers.update_one({"id": c["id"]}, {"$set": upd})
+                count += 1
+            except Exception as e:
+                # Legit duplicate in legacy data — leave the colliding row with
+                # null phone_normalized so the partial unique index still passes.
+                skipped += 1
+                logger.warning(f"Backfill skipped customer {c.get('id')}: {e}")
+        if count or skipped:
+            logger.info(
+                f"Backfilled {count} customer(s); skipped {skipped} due to conflicts"
+            )
+    except Exception as e:
+        logger.warning(f"Customer backfill skipped: {e}")
+    await create_indexes()
     fraud_start()
     logger.info("Startup complete. Fraud detection loop running.")
 

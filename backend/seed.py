@@ -161,7 +161,29 @@ async def create_indexes():
     await db.users.create_index("tenant_id")
     await db.locations.create_index([("tenant_id", 1), ("type", 1)])
     await db.locations.create_index([("tenant_id", 1), ("parent_id", 1)])
-    await db.customers.create_index([("tenant_id", 1), ("phone", 1)], unique=True)
+    # Iter-15 migration: older code created a unique index on (tenant_id, phone).
+    # Drop it (idempotent) before recreating as non-unique alongside the new
+    # normalized-phone unique index below.
+    try:
+        await db.customers.drop_index("tenant_id_1_phone_1")
+    except Exception:
+        pass
+    await db.customers.create_index([("tenant_id", 1), ("phone", 1)])
+    # Iter-15: hard-duplicate guard. partialFilterExpression (not sparse) so
+    # that existing rows with phone_normalized == null are excluded from the
+    # uniqueness check entirely.
+    await db.customers.create_index(
+        [("tenant_id", 1), ("phone_normalized", 1)],
+        unique=True,
+        partialFilterExpression={"phone_normalized": {"$type": "string"}},
+        name="uniq_phone_normalized",
+    )
+    await db.customers.create_index(
+        [("tenant_id", 1), ("email_normalized", 1)], sparse=True,
+    )
+    await db.customers.create_index(
+        [("tenant_id", 1), ("ward_id", 1), ("name_normalized", 1)], sparse=True,
+    )
     await db.customers.create_index([("tenant_id", 1), ("status", 1)])
     await db.audit_logs.create_index([("tenant_id", 1), ("timestamp", -1)])
     await db.login_attempts.create_index("identifier")

@@ -9,11 +9,17 @@ import {
 import CustomerForm from "./CustomerForm";
 
 const STATUS_STYLE = {
+  active: "bg-[#D4E0D1] text-[#1A3317]",
   approved: "bg-[#D4E0D1] text-[#1A3317]",
+  pending_verification: "bg-[#F9E4B7] text-[#7A5A11]",
   pending: "bg-[#F9E4B7] text-[#7A5A11]",
   rejected: "bg-[#F4C7B9] text-[#7A2E18]",
 };
-const STATUS_ICON = { approved: CheckCircle, pending: Clock, rejected: XCircle };
+const STATUS_ICON = {
+  active: CheckCircle, approved: CheckCircle,
+  pending_verification: Clock, pending: Clock,
+  rejected: XCircle,
+};
 
 export default function CustomerList({ filterStatus }) {
   const [items, setItems] = useState([]);
@@ -39,7 +45,7 @@ export default function CustomerList({ filterStatus }) {
 
   return (
     <AppShell
-      title={filterStatus === "pending" ? "Verification Queue" : "Customers"}
+      title={filterStatus === "pending_verification" ? "Verification Queue" : "Customers"}
       subtitle="Customer Management"
       actions={
         !filterStatus && (
@@ -108,9 +114,9 @@ export default function CustomerList({ filterStatus }) {
                       </span>
                     </td>
                     <td className="px-6 py-3 text-right">
-                      {c.status === "pending" && (
+                      {(c.status === "pending_verification" || c.status === "pending") && (
                         <>
-                          <button data-testid={`approve-${c.id}`} onClick={() => verify(c.id, "approved")}
+                          <button data-testid={`approve-${c.id}`} onClick={() => verify(c.id, "active")}
                                   className="text-[#2D5A27] text-xs inline-flex items-center gap-1 mr-3">
                             <CheckCircle size={12} />Approve
                           </button>
@@ -119,6 +125,11 @@ export default function CustomerList({ filterStatus }) {
                             <XCircle size={12} />Reject
                           </button>
                         </>
+                      )}
+                      {c.duplicate_flag?.soft && (
+                        <span data-testid={`dup-flag-${c.id}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#F9E4B7] text-[#7A5A11] mr-3" title="Possible duplicate">
+                          DUP
+                        </span>
                       )}
                       <Link to={`/customers/${c.id}`} className="text-[#5C5A55] text-xs underline">View</Link>
                     </td>

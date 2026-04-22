@@ -1,4 +1,14 @@
-"""Customer Management: list, create, verify, detail, register (public)."""
+"""Customer Management: list, create, verify, detail, register (public).
+
+Iter-15 — Duplicate Detection + Verification Queue.
+ - All new customers land in `status = "pending_verification"`.
+ - Hard duplicate (phone) is blocked at the DB level (unique index on
+   tenant_id + phone_normalized) and defensively at API layer.
+ - Soft duplicate (email match / name similarity in same ward) is flagged
+   via `duplicate_flag` on the customer doc but does NOT block.
+ - Activation only through `POST /customers/{id}/verify` → status "active".
+ - Merge endpoint absorbs duplicate into target and marks source "rejected".
+"""
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, EmailStr
 from typing import Optional, List, Literal
@@ -8,6 +18,16 @@ from core import (
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE,
 )
 from customer_id_service import generate_customer_code
+from customer_normalize import normalize_phone, normalize_email, normalize_name
+from customer_duplicate import detect_duplicates
+
+# Back-compat: some older docs have status in {"pending", "approved"}.
+# Canonical values going forward: "pending_verification" | "active" | "rejected".
+LEGACY_STATUS_MAP = {"pending": "pending_verification", "approved": "active"}
+
+
+def _canon_status(s: Optional[str]) -> str:
+    return LEGACY_STATUS_MAP.get(s or "", s or "pending_verification")
 
 router = APIRouter(tags=["customer"])
 
@@ -58,13 +78,20 @@ class PublicRegisterIn(CustomerIn):
     otp: str  # must be verified
 
 
-async def _ensure_unique_phone(tenant_id: str, phone: str, exclude_id: Optional[str] = None):
-    q = {"tenant_id": tenant_id, "phone": phone}
+async def _ensure_unique_phone(tenant_id: str, phone_normalized: Optional[str],
+                                 exclude_id: Optional[str] = None):
+    """Enforce hard-duplicate rule. Uses normalized phone."""
+    if not phone_normalized:
+        raise HTTPException(400, "Phone is required")
+    q: dict = {"tenant_id": tenant_id, "phone_normalized": phone_normalized}
     if exclude_id:
         q["id"] = {"$ne": exclude_id}
-    ex = await db.customers.find_one(q, {"_id": 0})
+    ex = await db.customers.find_one(q, {"_id": 0, "id": 1, "name": 1})
     if ex:
-        raise HTTPException(400, "Phone already registered")
+        raise HTTPException(
+            409,
+            f"Phone already registered (customer: {ex.get('name', '')} / {ex.get('id')})",
+        )
 
 
 async def _auto_map_zone(tenant_id: str, ward_id: Optional[str]) -> Optional[str]:
@@ -88,37 +115,70 @@ async def _resolve_lsgd_name(tenant_id: str, lsgd_id: Optional[str]) -> str:
     return lsgd["name"]
 
 
+async def _build_normalized_and_detect(
+    tenant_id: str, body: "CustomerIn", exclude_id: Optional[str] = None,
+) -> tuple[dict, dict, dict]:
+    """Returns (norm_fields, hard, soft). Raises 409 on hard duplicate."""
+    phone_n = normalize_phone(body.phone)
+    email_n = normalize_email(body.email)
+    name_n = normalize_name(body.name)
+    await _ensure_unique_phone(tenant_id, phone_n, exclude_id=exclude_id)
+    hard, soft = await detect_duplicates(
+        tenant_id, phone_n, email_n, name_n, body.ward_id, exclude_id=exclude_id,
+    )
+    # Hard is normally caught by _ensure_unique_phone; keep defensive return.
+    if hard["matched"]:
+        raise HTTPException(409, "Phone already registered")
+    norm = {
+        "phone_normalized": phone_n,
+        "email_normalized": email_n,
+        "name_normalized": name_n,
+    }
+    return norm, hard, soft
+
+
 # ============= Admin-side =============
 @router.post("/customers")
 async def admin_create_customer(body: CustomerIn,
-                                user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
-    await _ensure_unique_phone(user["tenant_id"], body.phone)
+                                user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE))):
     if not (-90 <= body.latitude <= 90) or not (-180 <= body.longitude <= 180):
         raise HTTPException(400, "Invalid GPS")
+    norm, hard, soft = await _build_normalized_and_detect(user["tenant_id"], body)
     lsgd_name = await _resolve_lsgd_name(user["tenant_id"], body.lsgd_id)
     customer_code = await generate_customer_code(user["tenant_id"], lsgd_name)
     zone_id = body.zone_id or await _auto_map_zone(user["tenant_id"], body.ward_id)
+    duplicate_flag = {
+        "hard": False,
+        "soft": soft["matched"],
+        "soft_matches": [
+            {"id": m["id"], "name": m.get("name"),
+             "customer_code": m.get("customer_code"),
+             "reasons": m.get("reasons", []),
+             "similarity": m.get("similarity")}
+            for m in soft.get("matches", [])
+        ],
+    }
     doc = {
         "id": new_id(),
         "tenant_id": user["tenant_id"],
         **body.model_dump(),
+        **norm,
         "customer_code": customer_code,
         "zone_id": zone_id,
-        "status": "approved",  # admin-created skips verification
+        # Iter-15: no direct activation — all entries go through the queue.
+        "status": "pending_verification",
         "source": "admin",
         "created_at": now_iso(),
         "registered_at": now_iso(),
-        "registered_by_type": user["role"],  # admin / manager / etc.
+        "registered_by_type": user["role"],
         "registered_by_id": user["id"],
         "registered_by_name": user.get("name") or user.get("email"),
-        "approved_at": now_iso(),
-        "approved_by_id": user["id"],
-        "approved_by_name": user.get("name") or user.get("email"),
         "created_by": user["id"],
+        "duplicate_flag": duplicate_flag,
     }
     await db.customers.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "customer.create", doc["id"],
-                meta={"source": "admin"})
+                meta={"source": "admin", "soft_dup": soft["matched"]})
     doc.pop("_id", None)
     return doc
 
@@ -131,7 +191,17 @@ async def list_customers(status: Optional[str] = None,
                           user: dict = Depends(get_current_user)):
     query = {"tenant_id": user["tenant_id"]}
     if status:
-        query["status"] = status
+        # Allow the caller to use canonical or legacy values interchangeably.
+        wanted = {status}
+        if status == "pending_verification":
+            wanted.add("pending")
+        elif status == "active":
+            wanted.add("approved")
+        elif status == "pending":
+            wanted.add("pending_verification")
+        elif status == "approved":
+            wanted.add("active")
+        query["status"] = {"$in": list(wanted)}
     if ward_id:
         query["ward_id"] = ward_id
     if zone_id:
@@ -140,8 +210,62 @@ async def list_customers(status: Optional[str] = None,
         query["$or"] = [
             {"name": {"$regex": q, "$options": "i"}},
             {"phone": {"$regex": q, "$options": "i"}},
+            {"customer_code": {"$regex": q, "$options": "i"}},
         ]
-    return await db.customers.find(query, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    rows = await db.customers.find(query, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    for r in rows:
+        r["status"] = _canon_status(r.get("status"))
+    return rows
+
+
+# -------- Duplicate validation (runs the same checks as create, no persist) --------
+# NOTE: Must be declared BEFORE /customers/{cid} so FastAPI's matcher doesn't
+# treat "validate" / "verification-queue" as a cid.
+class ValidateIn(BaseModel):
+    name: str
+    phone: str
+    email: Optional[str] = None
+    ward_id: Optional[str] = None
+    exclude_id: Optional[str] = None  # useful when editing an existing customer
+
+
+@router.post("/customers/validate")
+async def validate_customer_inputs(body: ValidateIn,
+                                     user: dict = Depends(get_current_user)):
+    phone_n = normalize_phone(body.phone)
+    email_n = normalize_email(body.email)
+    name_n = normalize_name(body.name)
+    hard, soft = await detect_duplicates(
+        user["tenant_id"], phone_n, email_n, name_n, body.ward_id, body.exclude_id,
+    )
+    return {
+        "normalized": {
+            "phone_normalized": phone_n,
+            "email_normalized": email_n,
+            "name_normalized": name_n,
+        },
+        "hard": hard,
+        "soft": soft,
+        "block": hard["matched"],
+        "warn": soft["matched"],
+    }
+
+
+@router.get("/customers/verification-queue")
+async def verification_queue(
+    include_rejected: bool = False,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE)),
+):
+    statuses = ["pending_verification", "pending"]  # pending = legacy alias
+    if include_rejected:
+        statuses.append("rejected")
+    rows = await db.customers.find(
+        {"tenant_id": user["tenant_id"], "status": {"$in": statuses}},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(500)
+    for r in rows:
+        r["status"] = _canon_status(r.get("status"))
+    return rows
 
 
 @router.get("/customers/{cid}")
@@ -149,6 +273,7 @@ async def get_customer(cid: str, user: dict = Depends(get_current_user)):
     c = await db.customers.find_one({"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not c:
         raise HTTPException(404, "Not found")
+    c["status"] = _canon_status(c.get("status"))
     return c
 
 
@@ -158,15 +283,24 @@ async def update_customer(cid: str, body: CustomerIn,
     existing = await db.customers.find_one({"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not existing:
         raise HTTPException(404, "Not found")
-    if body.phone != existing["phone"]:
-        await _ensure_unique_phone(user["tenant_id"], body.phone, exclude_id=cid)
+    phone_n = normalize_phone(body.phone)
+    email_n = normalize_email(body.email)
+    name_n = normalize_name(body.name)
+    if phone_n != existing.get("phone_normalized"):
+        await _ensure_unique_phone(user["tenant_id"], phone_n, exclude_id=cid)
     zone_id = body.zone_id or await _auto_map_zone(user["tenant_id"], body.ward_id)
     update_payload = body.model_dump()
     # Never regenerate/overwrite the immutable customer_code
     update_payload.pop("customer_code", None)
+    update_payload.update({
+        "phone_normalized": phone_n,
+        "email_normalized": email_n,
+        "name_normalized": name_n,
+        "zone_id": zone_id,
+    })
     await db.customers.update_one(
         {"id": cid, "tenant_id": user["tenant_id"]},
-        {"$set": {**update_payload, "zone_id": zone_id}},
+        {"$set": update_payload},
     )
     await audit(user["tenant_id"], user["id"], "customer.update", cid)
     return {"success": True}
@@ -175,28 +309,92 @@ async def update_customer(cid: str, body: CustomerIn,
 @router.post("/customers/{cid}/verify")
 async def verify_customer(cid: str, body: VerifyIn,
                           user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
-    if body.decision not in ("approved", "rejected"):
-        raise HTTPException(400, "decision must be approved or rejected")
+    # Accept legacy "approved" for backward compat from older frontends.
+    raw = (body.decision or "").lower()
+    decision = "active" if raw in ("approved", "active") else raw
+    if decision not in ("active", "rejected"):
+        raise HTTPException(400, "decision must be active (approved) or rejected")
     now = now_iso()
     update: dict = {
-        "status": body.decision,
+        "status": decision,
         "verified_by": user["id"],
         "verified_at": now,
         "verify_note": body.note,
     }
-    if body.decision == "approved":
+    if decision == "active":
         update["approved_at"] = now
         update["approved_by_id"] = user["id"]
         update["approved_by_name"] = user.get("name") or user.get("email")
+    else:
+        update["rejected_at"] = now
+        update["rejected_by_id"] = user["id"]
+        update["rejected_by_name"] = user.get("name") or user.get("email")
+        update["rejected_reason"] = body.note
     res = await db.customers.update_one(
         {"id": cid, "tenant_id": user["tenant_id"]},
         {"$set": update},
     )
     if res.matched_count == 0:
         raise HTTPException(404, "Not found")
-    await audit(user["tenant_id"], user["id"], f"customer.verify.{body.decision}", cid,
+    await audit(user["tenant_id"], user["id"], f"customer.verify.{decision}", cid,
                 meta={"note": body.note})
-    return {"success": True}
+    return {"success": True, "status": decision}
+
+
+# -------- Merge duplicate into target --------
+class MergeIn(BaseModel):
+    target_id: str  # existing customer to absorb into
+
+
+_PROTECTED_FIELDS = {
+    "id", "tenant_id", "customer_code", "created_at", "registered_at",
+    "registered_by_type", "registered_by_id", "registered_by_name",
+    "phone", "phone_normalized", "created_by",
+}
+
+
+@router.post("/customers/{cid}/merge")
+async def merge_customer(cid: str, body: MergeIn,
+                         user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    if cid == body.target_id:
+        raise HTTPException(400, "Cannot merge customer into itself")
+    tid = user["tenant_id"]
+    source = await db.customers.find_one({"id": cid, "tenant_id": tid}, {"_id": 0})
+    target = await db.customers.find_one({"id": body.target_id, "tenant_id": tid}, {"_id": 0})
+    if not source:
+        raise HTTPException(404, "Source not found")
+    if not target:
+        raise HTTPException(404, "Target not found")
+
+    # Fill any gaps on the target without overwriting existing truthy values
+    updates: dict = {}
+    for k, v in source.items():
+        if k in _PROTECTED_FIELDS:
+            continue
+        if v in (None, "", [], {}):
+            continue
+        if not target.get(k):
+            updates[k] = v
+    if updates:
+        await db.customers.update_one(
+            {"id": body.target_id, "tenant_id": tid},
+            {"$set": {**updates, "updated_at": now_iso()}},
+        )
+    # Flag source as merged-into target and rejected
+    await db.customers.update_one(
+        {"id": cid, "tenant_id": tid},
+        {"$set": {
+            "status": "rejected",
+            "merged_into": body.target_id,
+            "rejected_reason": "merged",
+            "rejected_at": now_iso(),
+            "rejected_by_id": user["id"],
+            "rejected_by_name": user.get("name") or user.get("email"),
+        }},
+    )
+    await audit(tid, user["id"], "customer.merge", cid,
+                meta={"target_id": body.target_id, "filled_fields": list(updates.keys())})
+    return {"success": True, "target_id": body.target_id, "filled_fields": list(updates.keys())}
 
 
 @router.delete("/customers/{cid}")
@@ -427,30 +625,43 @@ async def public_register(body: PublicRegisterIn, request: Request):
     otp_doc = await db.otps.find_one({"tenant_id": tenant_id, "phone": body.phone}, {"_id": 0})
     if not otp_doc or not otp_doc.get("verified") or otp_doc.get("otp") != body.otp:
         raise HTTPException(400, "OTP not verified")
-    await _ensure_unique_phone(tenant_id, body.phone)
     if not (-90 <= body.latitude <= 90) or not (-180 <= body.longitude <= 180):
         raise HTTPException(400, "Invalid GPS")
+    norm, hard, soft = await _build_normalized_and_detect(tenant_id, body)
     lsgd_name = await _resolve_lsgd_name(tenant_id, body.lsgd_id)
     customer_code = await generate_customer_code(tenant_id, lsgd_name)
     zone_id = body.zone_id or await _auto_map_zone(tenant_id, body.ward_id)
     payload = body.model_dump(exclude={"otp"})
+    duplicate_flag = {
+        "hard": False,
+        "soft": soft["matched"],
+        "soft_matches": [
+            {"id": m["id"], "name": m.get("name"),
+             "customer_code": m.get("customer_code"),
+             "reasons": m.get("reasons", []),
+             "similarity": m.get("similarity")}
+            for m in soft.get("matches", [])
+        ],
+    }
     doc = {
         "id": new_id(),
         "tenant_id": tenant_id,
         **payload,
+        **norm,
         "customer_code": customer_code,
         "zone_id": zone_id,
-        "status": "pending",
+        "status": "pending_verification",
         "source": "self",
         "created_at": now_iso(),
         "registered_at": now_iso(),
         "registered_by_type": "self",
         "registered_by_id": None,
         "registered_by_name": body.name,
+        "duplicate_flag": duplicate_flag,
     }
     await db.customers.insert_one(doc)
     await audit(tenant_id, "public", "customer.self_register", doc["id"],
-                meta={"phone": body.phone})
+                meta={"phone": body.phone, "soft_dup": soft["matched"]})
     doc.pop("_id", None)
     # clear OTP
     await db.otps.delete_one({"tenant_id": tenant_id, "phone": body.phone})
