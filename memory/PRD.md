@@ -12,6 +12,15 @@
 ### Iter 5 — Customer Mobile App `/me` — 23/23
 ### Iter 6 — Field Staff Mobile App `/staff-app` — 24/24
 ### Iter 7 (2026-04-22) — Hierarchical Master Control redesign — 28/28
+
+### Iter 8 (2026-04-22) — Drop cascade + Service Categories + Packages + GST
+- **Drop Locations**: district → LSGD → Health Zone cascade (all three persisted).
+- **Service Categories** (new CRUD): `kind ∈ {drop, home_service}`. Seeded "Drop" + "Home Service".
+- **Service Types** now link to `category_id` (remote select; Home Service → type regular/emergency; Drop category → type drop).
+- **Products** gain `gst_enabled` toggle + `gst_percent` + `gst_inclusive` with live-computed GST amount helper.
+- **Packages** (new module): name, price, GST%, GST inclusive/exclusive, dynamic items (kind product|waste|service, ref_id, allowed_quantity, excess_rate). Example: RED Prime · ₹380 · 5% incl · General Waste 5kg allowed · ₹20/kg overage.
+- CrudPage generalized with `remote_select`, `checkbox`, `showIf`, `helper` field types.
+- **7/7 backend pytest + full frontend round-trip verified (100%)**
 - **Location Hierarchy**: typed cascading form (Add District ⇒ select State · Add LSGD ⇒ select District + lsgd_type ∈ {corporation, municipality, grama_panchayat} · Add Ward ⇒ select LSGD + ward_no + ward_name). Tree view shows LSGD type badges and `#<ward_no>` prefixes.
 - **CSV bulk import + template download**: `GET /api/locations/template?type={district|lsgd|ward}` and `POST /api/locations/import?type=` with idempotent upserts; intermediate ancestors auto-created. Same for zones (`/api/zones/template` + `/api/zones/import`).
 - **Health Zones**: create form cascades district → LSGD (type-aware search), ward picker auto-scoped; list has district + lsgd filter selects, search box, and sortable columns (name/lsgd/wards).
