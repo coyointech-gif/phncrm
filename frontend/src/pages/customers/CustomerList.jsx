@@ -7,6 +7,7 @@ import {
   Plus, MagnifyingGlass, MapPin, CheckCircle, XCircle, Clock, Users,
 } from "@phosphor-icons/react";
 import CustomerForm from "./CustomerForm";
+import DuplicateReviewModal from "./DuplicateReviewModal";
 
 const STATUS_STYLE = {
   active: "bg-[#D4E0D1] text-[#1A3317]",
@@ -25,6 +26,7 @@ export default function CustomerList({ filterStatus }) {
   const [items, setItems] = useState([]);
   const [q, setQ] = useState("");
   const [openForm, setOpenForm] = useState(false);
+  const [dupReview, setDupReview] = useState(null);  // customer object being reviewed
 
   const load = async () => {
     const params = new URLSearchParams();
@@ -127,9 +129,12 @@ export default function CustomerList({ filterStatus }) {
                         </>
                       )}
                       {c.duplicate_flag?.soft && (
-                        <span data-testid={`dup-flag-${c.id}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#F9E4B7] text-[#7A5A11] mr-3" title="Possible duplicate">
-                          DUP
-                        </span>
+                        <button data-testid={`dup-flag-${c.id}`}
+                                onClick={() => setDupReview(c)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#F9E4B7] text-[#7A5A11] hover:bg-[#F4CF82] mr-3 cursor-pointer"
+                                title="Click to review potential duplicates">
+                          DUP · review
+                        </button>
                       )}
                       <Link to={`/customers/${c.id}`} className="text-[#5C5A55] text-xs underline">View</Link>
                     </td>
@@ -142,6 +147,13 @@ export default function CustomerList({ filterStatus }) {
       </div>
 
       {openForm && <CustomerForm onClose={() => setOpenForm(false)} onSaved={load} />}
+      {dupReview && (
+        <DuplicateReviewModal
+          customer={dupReview}
+          onClose={() => setDupReview(null)}
+          onResolved={load}
+        />
+      )}
     </AppShell>
   );
 }
