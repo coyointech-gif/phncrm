@@ -59,6 +59,11 @@ export const ServicesPage = () => (
 export const WasteTypesPage = () => (
   <CrudPage schema={{
     title: "Waste Types", subtitle: "Service & Pricing", path: "/waste-types",
+    csv: {
+      path: "/waste-types",
+      templateFile: "waste_types_template.csv",
+      helpText: "Columns: category, subcategory, waste_name, rate_per_kg, co2_factor. Rows matched by (category + subcategory + waste_name) are updated; others are created.",
+    },
     columns: [
       { key: "category", label: "Category" },
       { key: "subcategory", label: "Subcategory" },

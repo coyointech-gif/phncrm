@@ -1,5 +1,8 @@
 """Service & Pricing Engine: service types, waste types, distance, charges, products, calculator."""
-from fastapi import APIRouter, Depends, HTTPException
+import io
+import csv
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from typing import List, Optional
 from core import (
@@ -132,6 +135,95 @@ def _crud_router(collection_name: str, model_cls, audit_prefix: str):
 router.include_router(_crud_router("service_categories", ServiceCategoryIn, "pricing.service_category"), prefix="/service-categories")
 router.include_router(_crud_router("service_types", ServiceTypeIn, "pricing.service"), prefix="/services")
 router.include_router(_crud_router("waste_types", WasteTypeIn, "pricing.waste"), prefix="/waste-types")
+
+# ---- Waste Types CSV import / template ----
+_waste_extras = APIRouter()
+
+
+@_waste_extras.get("/template")
+async def waste_types_template(
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["category", "subcategory", "waste_name", "rate_per_kg", "co2_factor"])
+    w.writerow(["Plastic", "PET", "PET Bottles", 18.0, 2.5])
+    w.writerow(["Plastic", "HDPE", "HDPE Containers", 16.0, 2.2])
+    w.writerow(["Paper", "", "Mixed Paper", 8.0, 1.1])
+    w.writerow(["Metal", "Aluminium", "Aluminium Cans", 80.0, 9.0])
+    w.writerow(["E-Waste", "", "Small Electronics", 50.0, 3.5])
+    return StreamingResponse(
+        io.BytesIO(buf.getvalue().encode("utf-8")),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="waste_types_template.csv"'},
+    )
+
+
+@_waste_extras.post("/import")
+async def import_waste_types(
+    file: UploadFile = File(...),
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    raw = (await file.read()).decode("utf-8", errors="replace")
+    reader = csv.DictReader(io.StringIO(raw))
+    expected = ["category", "waste_name", "rate_per_kg"]
+    missing = [c for c in expected if c not in (reader.fieldnames or [])]
+    if missing:
+        raise HTTPException(400, f"CSV missing required columns: {missing}")
+    tid = user["tenant_id"]
+    created = 0
+    updated = 0
+    errors: list = []
+    for i, row in enumerate(reader, start=2):
+        try:
+            category = (row.get("category") or "").strip()
+            subcategory = (row.get("subcategory") or "").strip()
+            waste_name = (row.get("waste_name") or "").strip()
+            if not category:
+                raise ValueError("category empty")
+            if not waste_name:
+                raise ValueError("waste_name empty")
+            try:
+                rate = float((row.get("rate_per_kg") or "0").strip())
+            except ValueError:
+                raise ValueError("rate_per_kg must be a number")
+            co2_raw = (row.get("co2_factor") or "").strip()
+            try:
+                co2 = float(co2_raw) if co2_raw else 0.0
+            except ValueError:
+                raise ValueError("co2_factor must be a number")
+            if rate < 0 or co2 < 0:
+                raise ValueError("negative values not allowed")
+
+            existing = await db.waste_types.find_one(
+                {"tenant_id": tid, "waste_name": waste_name,
+                 "category": category, "subcategory": subcategory},
+                {"_id": 0},
+            )
+            if existing:
+                await db.waste_types.update_one(
+                    {"id": existing["id"], "tenant_id": tid},
+                    {"$set": {"rate_per_kg": rate, "co2_factor": co2,
+                              "updated_at": now_iso()}},
+                )
+                updated += 1
+            else:
+                await db.waste_types.insert_one({
+                    "id": new_id(), "tenant_id": tid,
+                    "category": category, "subcategory": subcategory,
+                    "waste_name": waste_name,
+                    "rate_per_kg": rate, "co2_factor": co2,
+                    "created_at": now_iso(),
+                })
+                created += 1
+        except Exception as e:
+            errors.append({"row": i, "error": str(e)})
+    await audit(tid, user["id"], "pricing.waste.import",
+                meta={"created": created, "updated": updated, "errors": len(errors)})
+    return {"created": created, "updated": updated, "errors": errors}
+
+
+router.include_router(_waste_extras, prefix="/waste-types")
 router.include_router(_crud_router("extra_charges", ExtraChargeIn, "pricing.charge"), prefix="/charges")
 router.include_router(_crud_router("products", ProductIn, "pricing.product"), prefix="/products")
 router.include_router(_crud_router("packages", PackageIn, "pricing.package"), prefix="/packages")

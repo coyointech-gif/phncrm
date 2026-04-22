@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Plus, Trash, PencilSimple, X } from "@phosphor-icons/react";
+import { Plus, Trash, PencilSimple, X, Download, UploadSimple, FileCsv } from "@phosphor-icons/react";
 
 /**
  * Generic CRUD page component.
@@ -78,15 +78,69 @@ export default function CrudPage({ schema }) {
     catch (e) { toast.error(formatApiError(e)); }
   };
 
+  // ---- CSV import / template (opt-in via schema.csv) ----
+  const csv = schema.csv;
+  const [csvOpen, setCsvOpen] = useState(false);
+  const [csvFile, setCsvFile] = useState(null);
+  const [csvBusy, setCsvBusy] = useState(false);
+  const [csvResult, setCsvResult] = useState(null);
+
+  const downloadTemplate = async () => {
+    try {
+      const r = await api.get(`${csv.path}/template`, { responseType: "blob" });
+      const url = URL.createObjectURL(new Blob([r.data], { type: "text/csv" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = csv.templateFile || "template.csv";
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  const uploadCsv = async () => {
+    if (!csvFile) { toast.error("Pick a CSV file"); return; }
+    setCsvBusy(true); setCsvResult(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", csvFile);
+      const r = await api.post(`${csv.path}/import`, fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      setCsvResult(r.data);
+      const parts = [
+        `${r.data.created || 0} created`,
+        `${r.data.updated || 0} updated`,
+        `${r.data.errors?.length || 0} errors`,
+      ];
+      toast.success(`Imported · ${parts.join(" · ")}`);
+      await load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setCsvBusy(false);
+  };
+
   return (
     <AppShell
       title={schema.title}
       subtitle={schema.subtitle}
       actions={
-        <button data-testid="crud-add" onClick={openNew}
-                className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium transition-colors">
-          <Plus size={14} weight="bold" /> Add new
-        </button>
+        <div className="flex items-center gap-2">
+          {csv && (
+            <>
+              <button data-testid="crud-csv-template" onClick={downloadTemplate}
+                      className="inline-flex items-center gap-2 h-10 px-4 border border-[#E5E2D9] hover:bg-[#F7F6F2] text-[#1A1A1A] rounded-md text-sm">
+                <Download size={14} /> Template
+              </button>
+              <button data-testid="crud-csv-upload-open" onClick={() => { setCsvOpen(true); setCsvResult(null); setCsvFile(null); }}
+                      className="inline-flex items-center gap-2 h-10 px-4 border border-[#E5E2D9] hover:bg-[#F7F6F2] text-[#1A1A1A] rounded-md text-sm">
+                <UploadSimple size={14} /> Import CSV
+              </button>
+            </>
+          )}
+          <button data-testid="crud-add" onClick={openNew}
+                  className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium transition-colors">
+            <Plus size={14} weight="bold" /> Add new
+          </button>
+        </div>
       }
     >
       <div className="bg-white border border-[#E5E2D9] rounded-md">
@@ -188,6 +242,46 @@ export default function CrudPage({ schema }) {
                 {editingId ? "Save changes" : "Create"}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+      {csvOpen && csv && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setCsvOpen(false)}>
+          <div className="bg-white border border-[#E5E2D9] rounded-md w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2 mb-4">
+              <FileCsv size={20} color="#2D5A27" weight="fill" />
+              <div>
+                <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">CSV import</div>
+                <div className="font-heading text-lg">{schema.title}</div>
+              </div>
+            </div>
+            <div className="text-xs text-[#5C5A55] bg-[#F7F6F2] border border-[#E5E2D9] rounded p-3 mb-4">
+              {csv.helpText || "Upload a CSV using the template layout. Existing rows are updated; new rows are created."}
+            </div>
+            <input type="file" accept=".csv,text/csv" data-testid="crud-csv-file"
+                   onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
+                   className="w-full text-sm mb-4" />
+            {csvResult && (
+              <div className="text-xs bg-[#D4E0D1]/40 border border-[#D4E0D1] rounded p-3 mb-4" data-testid="crud-csv-result">
+                Created: <b>{csvResult.created || 0}</b> · Updated: <b>{csvResult.updated || 0}</b> · Errors: <b>{csvResult.errors?.length || 0}</b>
+                {csvResult.errors?.length > 0 && (
+                  <ul className="mt-2 text-[11px] text-[#7A2E18] space-y-0.5">
+                    {csvResult.errors.slice(0, 5).map((er, i) => (
+                      <li key={i}>Row {er.row}: {er.error}</li>
+                    ))}
+                    {csvResult.errors.length > 5 && <li>… and {csvResult.errors.length - 5} more</li>}
+                  </ul>
+                )}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <button onClick={() => setCsvOpen(false)}
+                      className="flex-1 h-10 border border-[#E5E2D9] rounded-md text-sm">Close</button>
+              <button onClick={uploadCsv} disabled={csvBusy || !csvFile} data-testid="crud-csv-upload"
+                      className="flex-1 h-10 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                {csvBusy ? "Uploading…" : "Upload"}
+              </button>
+            </div>
           </div>
         </div>
       )}
