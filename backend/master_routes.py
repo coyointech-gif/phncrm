@@ -47,10 +47,34 @@ class DropLocationIn(BaseModel):
     longitude: float
     district_id: Optional[str] = None
     lsgd_id: Optional[str] = None
+    # Multi-zone support (iter-13); legacy zone_id kept for back-compat
     zone_id: Optional[str] = None
+    zone_ids: List[str] = []
+    # Access — public (open to customers) or private (staff-only godown)
+    access: str = "public"  # "public" | "private"
+    # Schedule fields (apply only when access == "public")
     available_days: List[str] = []
     start_time: str = "06:00"
     end_time: str = "18:00"
+    schedule_type: str = "weekly"  # "weekly" | "alternate_week"
+    start_date: Optional[str] = None  # anchor ISO date (YYYY-MM-DD), required for alternate_week
+    blocked_dates: List[str] = []     # holiday / temporarily closed dates (YYYY-MM-DD)
+
+    def model_post_init(self, __context) -> None:
+        if self.access not in ("public", "private"):
+            raise ValueError("access must be public or private")
+        if self.schedule_type not in ("weekly", "alternate_week"):
+            raise ValueError("schedule_type must be weekly or alternate_week")
+        # Normalise: if only legacy zone_id is supplied, mirror into zone_ids
+        if self.zone_id and not self.zone_ids:
+            object.__setattr__(self, "zone_ids", [self.zone_id])
+        # Mirror first multi-select back to legacy zone_id for back-compat readers
+        if self.zone_ids and not self.zone_id:
+            object.__setattr__(self, "zone_id", self.zone_ids[0])
+        # Private godowns don't need schedule payload — clear defaults
+        if self.access == "private":
+            object.__setattr__(self, "available_days", [])
+            object.__setattr__(self, "blocked_dates", [])
 
 
 # ============= Locations =============
