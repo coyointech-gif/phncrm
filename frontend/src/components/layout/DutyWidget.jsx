@@ -63,7 +63,7 @@ export default function DutyWidget({ user }) {
         <>
           <span className="text-xs">Off duty</span>
           <button onClick={() => act("/my-duty/start", "Duty started")} disabled={busy}
-                  data-testid="duty-start"
+                  data-testid="duty-widget-start"
                   className="ml-1 inline-flex items-center gap-1 h-7 px-2 text-xs bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded">
             <Play size={10} weight="fill"/>Start
           </button>
@@ -76,12 +76,12 @@ export default function DutyWidget({ user }) {
           {active && (
             <>
               <button onClick={() => act("/my-duty/break", "On break")} disabled={busy}
-                      data-testid="duty-break"
+                      data-testid="duty-widget-break"
                       className="inline-flex items-center gap-1 h-7 px-2 text-xs bg-white/20 hover:bg-white/30 rounded">
                 <Coffee size={10}/>Break
               </button>
               <button onClick={() => act("/my-duty/end", "Duty ended")} disabled={busy}
-                      data-testid="duty-end"
+                      data-testid="duty-widget-end"
                       className="inline-flex items-center gap-1 h-7 px-2 text-xs bg-white/20 hover:bg-white/30 rounded">
                 <Stop size={10} weight="fill"/>End
               </button>
@@ -89,7 +89,7 @@ export default function DutyWidget({ user }) {
           )}
           {onBreak && (
             <button onClick={() => act("/my-duty/resume", "Back to duty")} disabled={busy}
-                    data-testid="duty-resume"
+                    data-testid="duty-widget-resume"
                     className="inline-flex items-center gap-1 h-7 px-2 text-xs bg-white/30 hover:bg-white/40 rounded">
               <ArrowClockwise size={10}/>Resume
             </button>

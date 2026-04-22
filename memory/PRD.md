@@ -91,6 +91,17 @@
 
 ## Backlog
 
+### Iter 15 (2026-04-22) — Staff Management Module (superadmin/admin/HR)
+- **New role `ROLE_HR` (`hr`)** + canonical `ROLE_OFFICE_NEW = "office"` (legacy `office_staff` kept as alias). Added `DUTY_TRACKED_ROLES = [office, office_staff, manager, hr]`.
+- **New sidebar group "A. Staff Management"** visible only to superadmin/admin/hr. Items: Staff List · Create Staff · Attendance & Time · Break & Activity Logs · Payroll Summary · Roles & Permissions.
+- **CRUD `/api/office-staff*`**: create (auto `staff_code` `[OF|MG|HR]YY[A-L]####`), list (with current duty attached), get, update, activate/deactivate (force-ends active session). Manage roles: superadmin, admin, hr.
+- **Time tracking `/api/my-duty/*`** for tracked roles only (admin/superadmin get 403): `start / break / resume / activity / end / current / history`. Rule enforced: **ONE session per user** (second `/start` → 400). Collection `user_duty_sessions`; immutable (no manual-edit endpoints). 5-min auto-idle via heartbeat accumulating `inactive_ms_accum`.
+- **Admin views**: `/api/attendance/today` (status ON_DUTY/PRESENT/ABSENT + per-staff breakdown), `/api/office-staff/{id}/sessions` + `/activity-logs`, `/api/office-staff/{id}/payroll` (**payable = active_time × hourly_rate**, + OT bonus 0.5× over daily target + base), `/api/payroll/office-summary`, `/api/roles/matrix`.
+- **Top-bar DutyWidget** visible to office/manager/hr roles. One-tap Start/Break/Resume/End with live active + break counters; 30-s heartbeat fires `/my-duty/activity` to drive auto-idle.
+- **/admin/my-duty** dedicated page per user showing hero + 30-session history.
+- **Seeded HR user**: `hr@rescigo.health / Hr@123`. Legacy `office_staff` + `manager` users got backfilled `staff_code` + `daily_hours`.
+- **16/16 backend pytest + 100 % frontend** (iter_13). All test-ids `duty-widget-{start|break|resume|end}` aligned for test agents.
+
 ### Iter 14 (2026-04-22) — Role refactor + Service Coordinator + Daily Duty Hours
 - **New role `ROLE_COORDINATOR` (`service_coordinator`)**: office user managing all operations. Login at `/login` → auto-redirect `/coordinator` → `/dashboard` with filtered sidebar branded "Coordinator Panel". Hidden groups: Master Control · Service & Pricing · Risk & Finance · Administration · System. Hidden items: Workforce Shifts/Payroll. Can edit: Operations · Customers · CRM · Complaints. Backend `require_roles` extended in `operations_routes`, `customer_routes`, `crm_routes`.
 - **Field staff role merge**: `collector` + `driver` → single `field_staff`. `supervisor` kept as separate field-staff role (mobile). Admin dropdown shows only these two. Legacy CSV imports auto-normalise collector/driver → field_staff. `staff_id_service`: `field_staff` → `FS`, `supervisor` → `SU`. Seed re-seeds idempotently when legacy roles detected.
