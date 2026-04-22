@@ -22,6 +22,16 @@ import PublicRegister from "./pages/customers/PublicRegister";
 import AuditLogs from "./pages/AuditLogs";
 import ModuleStub from "./pages/ModuleStub";
 import StaffList from "./pages/staff/StaffList";
+import WorkforceLeaderboard from "./pages/workforce/WorkforceLeaderboard";
+import WorkforceShifts from "./pages/workforce/WorkforceShifts";
+import WorkforcePayroll from "./pages/workforce/WorkforcePayroll";
+import WorkforceStaffProfile from "./pages/workforce/WorkforceStaffProfile";
+import GovLayout from "./pages/gov/GovLayout";
+import GovDashboard from "./pages/gov/GovDashboard";
+import GovCustomers from "./pages/gov/GovCustomers";
+import GovWasteReport from "./pages/gov/GovWasteReport";
+import GovComplianceMap from "./pages/gov/GovComplianceMap";
+import GovComplaints from "./pages/gov/GovComplaints";
 import FleetMgmt from "./pages/fleet/FleetMgmt";
 import Operations from "./pages/operations/Operations";
 import LiveDashboard from "./pages/live/LiveDashboard";
@@ -117,9 +127,22 @@ function App() {
             <Route path="/operations" element={<P><Operations /></P>} />
             <Route path="/live" element={<P><LiveDashboard /></P>} />
             <Route path="/staff" element={<P><StaffList /></P>} />
+            <Route path="/workforce/leaderboard" element={<P><WorkforceLeaderboard /></P>} />
+            <Route path="/workforce/shifts" element={<P roles={["superadmin","admin","manager"]}><WorkforceShifts /></P>} />
+            <Route path="/workforce/payroll" element={<P roles={["superadmin","admin","manager"]}><WorkforcePayroll /></P>} />
+            <Route path="/workforce/staff/:id" element={<P><WorkforceStaffProfile /></P>} />
             <Route path="/fleet" element={<P><FleetMgmt /></P>} />
             <Route path="/qr" element={<P><QrInventory /></P>} />
             <Route path="/disposal" element={<P><DisposalCenter /></P>} />
+
+            {/* Government Portal (role=govt, read-only) */}
+            <Route path="/gov" element={<GovLayout/>}>
+              <Route index element={<GovDashboard/>}/>
+              <Route path="customers" element={<GovCustomers/>}/>
+              <Route path="map" element={<GovComplianceMap/>}/>
+              <Route path="waste" element={<GovWasteReport/>}/>
+              <Route path="complaints" element={<GovComplaints/>}/>
+            </Route>
 
             {/* Module 11 Fraud */}
             <Route path="/fraud" element={<P roles={["superadmin","admin","manager"]}><FraudDashboard /></P>} />

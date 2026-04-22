@@ -21,6 +21,12 @@ class RegisterIn(BaseModel):
     password: str
     name: str
     role: str = ROLE_ADMIN
+    # Government jurisdiction (only relevant when role=govt)
+    gov_state_id: str | None = None
+    gov_district_id: str | None = None
+    gov_lsgd_id: str | None = None
+    gov_department: str | None = None
+    phone: str | None = None
 
 
 def _sanitize_user(user: dict) -> dict:
@@ -133,6 +139,11 @@ async def register(body: RegisterIn, request: Request, response: Response,
         "password_hash": hash_password(body.password),
         "name": body.name,
         "role": body.role,
+        "gov_state_id": body.gov_state_id,
+        "gov_district_id": body.gov_district_id,
+        "gov_lsgd_id": body.gov_lsgd_id,
+        "gov_department": body.gov_department,
+        "phone": body.phone,
         "created_at": now_iso(),
     }
     await db.users.insert_one(user)

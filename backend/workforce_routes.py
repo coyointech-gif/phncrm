@@ -26,7 +26,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from core import (
-    db, get_current_user, audit, new_id, now_iso, require_roles,
+    db, get_current_user, get_current_staff, audit, new_id, now_iso, require_roles,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
 )
 from staff_id_service import generate_staff_code
@@ -126,11 +126,9 @@ class GpsIn(BaseModel):
 
 
 @router.post("/workforce/duty/start")
-async def start_duty(body: GpsIn, user: dict = Depends(get_current_user)):
-    if user.get("role") != "staff":
-        raise HTTPException(403, "staff token required")
-    tid = user["tenant_id"]
-    sid = user["id"]
+async def start_duty(body: GpsIn, staff: dict = Depends(get_current_staff)):
+    tid = staff["tenant_id"]
+    sid = staff["id"]
     if await _active_session(tid, sid):
         raise HTTPException(400, "Already on duty")
     now = _utcnow().isoformat()
@@ -152,10 +150,8 @@ async def start_duty(body: GpsIn, user: dict = Depends(get_current_user)):
 
 
 @router.post("/workforce/duty/break")
-async def start_break(user: dict = Depends(get_current_user)):
-    if user.get("role") != "staff":
-        raise HTTPException(403, "staff token required")
-    s = await _active_session(user["tenant_id"], user["id"])
+async def start_break(staff: dict = Depends(get_current_staff)):
+    s = await _active_session(staff["tenant_id"], staff["id"])
     if not s:
         raise HTTPException(400, "No active duty session")
     if s["status"] == "ON_BREAK":
@@ -166,15 +162,13 @@ async def start_break(user: dict = Depends(get_current_user)):
         {"id": s["id"]},
         {"$set": {"status": "ON_BREAK", "events": s["events"]}},
     )
-    await audit(user["tenant_id"], user["id"], "workforce.duty.break", s["id"])
+    await audit(staff["tenant_id"], staff["id"], "workforce.duty.break", s["id"])
     return {"success": True, "status": "ON_BREAK"}
 
 
 @router.post("/workforce/duty/resume")
-async def resume_duty(user: dict = Depends(get_current_user)):
-    if user.get("role") != "staff":
-        raise HTTPException(403, "staff token required")
-    s = await _active_session(user["tenant_id"], user["id"])
+async def resume_duty(staff: dict = Depends(get_current_staff)):
+    s = await _active_session(staff["tenant_id"], staff["id"])
     if not s:
         raise HTTPException(400, "No active duty session")
     if s["status"] not in ("ON_BREAK", "INACTIVE"):
@@ -187,16 +181,14 @@ async def resume_duty(user: dict = Depends(get_current_user)):
         {"$set": {"status": "ON_DUTY_ACTIVE",
                    "events": s["events"], "last_activity_ts": now}},
     )
-    await audit(user["tenant_id"], user["id"], "workforce.duty.resume", s["id"])
+    await audit(staff["tenant_id"], staff["id"], "workforce.duty.resume", s["id"])
     return {"success": True, "status": "ON_DUTY_ACTIVE"}
 
 
 @router.post("/workforce/duty/activity")
-async def heartbeat(body: GpsIn, user: dict = Depends(get_current_user)):
+async def heartbeat(body: GpsIn, staff: dict = Depends(get_current_staff)):
     """Staff app should call this every ~30s while active."""
-    if user.get("role") != "staff":
-        raise HTTPException(403, "staff token required")
-    s = await _active_session(user["tenant_id"], user["id"])
+    s = await _active_session(staff["tenant_id"], staff["id"])
     if not s:
         raise HTTPException(400, "No active duty session")
     now = _utcnow()
@@ -207,17 +199,16 @@ async def heartbeat(body: GpsIn, user: dict = Depends(get_current_user)):
     if s["status"] == "ON_DUTY_ACTIVE" and gap > IDLE_THRESHOLD_SEC:
         inactive_gap_ms = int((gap - IDLE_THRESHOLD_SEC) * 1000)
         upd["inactive_ms_accum"] = (s.get("inactive_ms_accum", 0) or 0) + inactive_gap_ms
-    # Status flips back to active on ping
-    upd["status"] = "ON_DUTY_ACTIVE"
+    # Status flips back to active on ping (unless on break)
+    if s["status"] != "ON_BREAK":
+        upd["status"] = "ON_DUTY_ACTIVE"
     await db.staff_duty_sessions.update_one({"id": s["id"]}, {"$set": upd})
-    return {"success": True, "status": "ON_DUTY_ACTIVE"}
+    return {"success": True, "status": upd.get("status", s["status"])}
 
 
 @router.post("/workforce/duty/end")
-async def end_duty(body: GpsIn, user: dict = Depends(get_current_user)):
-    if user.get("role") != "staff":
-        raise HTTPException(403, "staff token required")
-    s = await _active_session(user["tenant_id"], user["id"])
+async def end_duty(body: GpsIn, staff: dict = Depends(get_current_staff)):
+    s = await _active_session(staff["tenant_id"], staff["id"])
     if not s:
         raise HTTPException(400, "No active duty session")
     now = _utcnow().isoformat()
@@ -233,21 +224,19 @@ async def end_duty(body: GpsIn, user: dict = Depends(get_current_user)):
                    "active_ms": s["active_ms"], "total_ms": s["total_ms"]}},
     )
     await db.field_staff.update_one(
-        {"id": user["id"], "tenant_id": user["tenant_id"]},
+        {"id": staff["id"], "tenant_id": staff["tenant_id"]},
         {"$set": {"status": "active"}},
     )
-    await audit(user["tenant_id"], user["id"], "workforce.duty.end", s["id"],
+    await audit(staff["tenant_id"], staff["id"], "workforce.duty.end", s["id"],
                 meta={"active_ms": s["active_ms"], "total_ms": s["total_ms"]})
     s.pop("_id", None)
     return s
 
 
 @router.get("/workforce/duty/current")
-async def current_session(user: dict = Depends(get_current_user)):
+async def current_session(staff: dict = Depends(get_current_staff)):
     """Return the current/active session for the logged-in staff (or None)."""
-    if user.get("role") != "staff":
-        raise HTTPException(403, "staff token required")
-    s = await _active_session(user["tenant_id"], user["id"])
+    s = await _active_session(staff["tenant_id"], staff["id"])
     if not s:
         return None
     return await _recalc(s)
@@ -320,14 +309,18 @@ async def leaderboard(period: str = "monthly",
                      "invoice_count": {"$sum": 1},
                      "billed_total": {"$sum": "$total"}}},
     ]
-    inv_by = {r["_id"]: r async for r in db.invoices.aggregate(inv_pipeline)}
+    inv_by = {}
+    async for r in db.invoices.aggregate(inv_pipeline):
+        inv_by[r["_id"]] = r
 
     tasks_pipeline = [
         {"$match": {"tenant_id": tid, "status": "completed",
-                     "completed_at": {"$gte": from_iso, "$lte": to_iso}}},
+                     "end_time": {"$gte": from_iso, "$lte": to_iso}}},
         {"$group": {"_id": "$assigned_staff_id", "tasks_done": {"$sum": 1}}},
     ]
-    tasks_by = {r["_id"]: r async for r in db.tasks.aggregate(tasks_pipeline)}
+    tasks_by = {}
+    async for r in db.tasks.aggregate(tasks_pipeline):
+        tasks_by[r["_id"]] = r
 
     staff = await db.field_staff.find({"tenant_id": tid}, {"_id": 0}).to_list(2000)
     rows = []
@@ -384,7 +377,7 @@ async def payroll(sid: str, month: Optional[str] = None,
     # Incentive = ₹10/task completed
     tasks_done = await db.tasks.count_documents({
         "tenant_id": tid, "assigned_staff_id": sid, "status": "completed",
-        "completed_at": {"$gte": from_iso, "$lt": to_iso},
+        "end_time": {"$gte": from_iso, "$lt": to_iso},
     })
     incentive = tasks_done * 10.0
     gross = round(base_salary + hours_pay + incentive, 2)
@@ -481,41 +474,38 @@ class CheckinIn(BaseModel):
 
 
 @router.post("/workforce/attendance/checkin")
-async def checkin(body: CheckinIn, user: dict = Depends(get_current_user)):
-    if user.get("role") != "staff":
-        raise HTTPException(403, "staff token required")
+async def checkin(body: CheckinIn, staff: dict = Depends(get_current_staff)):
     today = _utcnow().strftime("%Y-%m-%d")
     existing = await db.attendance.find_one(
-        {"tenant_id": user["tenant_id"], "staff_id": user["id"], "date": today},
+        {"tenant_id": staff["tenant_id"], "staff_id": staff["id"], "date": today},
         {"_id": 0},
     )
     if existing and existing.get("checkin_ts"):
         return existing
     now = _utcnow().isoformat()
     doc = existing or {
-        "id": new_id(), "tenant_id": user["tenant_id"],
-        "staff_id": user["id"], "date": today,
+        "id": new_id(), "tenant_id": staff["tenant_id"],
+        "staff_id": staff["id"], "date": today,
     }
     doc.update({"checkin_ts": now, "checkin_gps": {"latitude": body.latitude,
                                                       "longitude": body.longitude},
                  "checkin_selfie": body.selfie_base64, "checkin_note": body.note,
                  "status": "present"})
     await db.attendance.update_one(
-        {"tenant_id": user["tenant_id"], "staff_id": user["id"], "date": today},
+        {"tenant_id": staff["tenant_id"], "staff_id": staff["id"], "date": today},
         {"$set": doc}, upsert=True,
     )
-    await audit(user["tenant_id"], user["id"], "workforce.attendance.checkin", doc["id"])
+    await audit(staff["tenant_id"], staff["id"], "workforce.attendance.checkin", doc["id"])
+    doc.pop("_id", None)
     return doc
 
 
 @router.post("/workforce/attendance/checkout")
-async def checkout(body: CheckinIn, user: dict = Depends(get_current_user)):
-    if user.get("role") != "staff":
-        raise HTTPException(403, "staff token required")
+async def checkout(body: CheckinIn, staff: dict = Depends(get_current_staff)):
     today = _utcnow().strftime("%Y-%m-%d")
     now = _utcnow().isoformat()
     existing = await db.attendance.find_one(
-        {"tenant_id": user["tenant_id"], "staff_id": user["id"], "date": today},
+        {"tenant_id": staff["tenant_id"], "staff_id": staff["id"], "date": today},
         {"_id": 0},
     )
     if not existing:
@@ -525,7 +515,7 @@ async def checkout(body: CheckinIn, user: dict = Depends(get_current_user)):
         {"$set": {"checkout_ts": now,
                    "checkout_gps": {"latitude": body.latitude, "longitude": body.longitude}}},
     )
-    await audit(user["tenant_id"], user["id"], "workforce.attendance.checkout", existing["id"])
+    await audit(staff["tenant_id"], staff["id"], "workforce.attendance.checkout", existing["id"])
     return {"success": True}
 
 

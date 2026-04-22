@@ -10,6 +10,12 @@ from pydantic import BaseModel, Field
 from core import (
     db, audit, new_id, now_iso, create_staff_token, get_current_staff,
 )
+from workforce_routes import (
+    _active_session as _workforce_active_session,
+    _recalc as _workforce_recalc,
+    _utcnow as _workforce_utcnow,
+    IDLE_THRESHOLD_SEC as _WORKFORCE_IDLE_SEC,
+)
 
 router = APIRouter(tags=["staff-app"])
 
@@ -219,6 +225,19 @@ async def start_duty(body: StartDutyIn, staff: dict = Depends(get_current_staff)
                   "activity": "active", "updated_at": now_iso()}},
         upsert=True,
     )
+    # Also create a workforce duty session (for breaks / idle / payroll tracking)
+    if not await _workforce_active_session(tid, staff["id"]):
+        now_ws = _workforce_utcnow().isoformat()
+        await db.staff_duty_sessions.insert_one({
+            "id": new_id(), "tenant_id": tid, "staff_id": staff["id"],
+            "start_time": now_ws, "end_time": None,
+            "events": [{"ts": now_ws, "type": "start_duty",
+                         "gps": {"latitude": body.latitude, "longitude": body.longitude}}],
+            "last_activity_ts": now_ws,
+            "status": "ON_DUTY_ACTIVE",
+            "break_ms": 0, "inactive_ms": 0, "active_ms": 0,
+            "inactive_ms_accum": 0,
+        })
     await audit(tid, staff["id"], "staff.duty.start")
     return {"success": True, "duty": doc}
 
@@ -234,7 +253,61 @@ async def ping(body: PingIn, staff: dict = Depends(get_current_staff)):
                   "activity": body.activity, "updated_at": now_iso()}},
         upsert=True,
     )
+    # Heartbeat into workforce session for 5-min auto-idle accounting
+    s = await _workforce_active_session(staff["tenant_id"], staff["id"])
+    if s:
+        from datetime import datetime as _dt, timezone as _tz
+        def _p(v):
+            try:
+                return _dt.fromisoformat((v or "").replace("Z", "+00:00"))
+            except Exception:
+                return None
+        now = _workforce_utcnow()
+        last = _p(s.get("last_activity_ts")) or now
+        gap = (now - last).total_seconds()
+        upd = {"last_activity_ts": now.isoformat()}
+        if s["status"] == "ON_DUTY_ACTIVE" and gap > _WORKFORCE_IDLE_SEC:
+            upd["inactive_ms_accum"] = (s.get("inactive_ms_accum", 0) or 0) + int(
+                (gap - _WORKFORCE_IDLE_SEC) * 1000
+            )
+        if s["status"] != "ON_BREAK":
+            upd["status"] = "ON_DUTY_ACTIVE"
+        await db.staff_duty_sessions.update_one({"id": s["id"]}, {"$set": upd})
     return {"success": True}
+
+
+@router.post("/staff-app/break")
+async def take_break(staff: dict = Depends(get_current_staff)):
+    s = await _workforce_active_session(staff["tenant_id"], staff["id"])
+    if not s:
+        raise HTTPException(400, "No active duty session")
+    if s["status"] == "ON_BREAK":
+        return {"success": True, "status": "ON_BREAK"}
+    now = _workforce_utcnow().isoformat()
+    events = s.get("events", []) + [{"ts": now, "type": "break_start"}]
+    await db.staff_duty_sessions.update_one(
+        {"id": s["id"]}, {"$set": {"status": "ON_BREAK", "events": events}}
+    )
+    await audit(staff["tenant_id"], staff["id"], "staff.duty.break", s["id"])
+    return {"success": True, "status": "ON_BREAK"}
+
+
+@router.post("/staff-app/resume")
+async def resume(staff: dict = Depends(get_current_staff)):
+    s = await _workforce_active_session(staff["tenant_id"], staff["id"])
+    if not s:
+        raise HTTPException(400, "No active duty session")
+    if s["status"] not in ("ON_BREAK", "INACTIVE"):
+        return {"success": True, "status": s["status"]}
+    now = _workforce_utcnow().isoformat()
+    ev_type = "break_end" if s["status"] == "ON_BREAK" else "activity"
+    events = s.get("events", []) + [{"ts": now, "type": ev_type}]
+    await db.staff_duty_sessions.update_one(
+        {"id": s["id"]},
+        {"$set": {"status": "ON_DUTY_ACTIVE", "events": events, "last_activity_ts": now}},
+    )
+    await audit(staff["tenant_id"], staff["id"], "staff.duty.resume", s["id"])
+    return {"success": True, "status": "ON_DUTY_ACTIVE"}
 
 
 @router.post("/staff-app/end-duty")
@@ -282,6 +355,23 @@ async def end_duty(body: EndDutyIn, staff: dict = Depends(get_current_staff)):
                   "latitude": body.latitude, "longitude": body.longitude,
                   "updated_at": now_iso()}},
     )
+    # Close workforce duty session
+    ws = await _workforce_active_session(tid, staff["id"])
+    if ws:
+        now_ws = _workforce_utcnow().isoformat()
+        ws["events"] = ws.get("events", []) + [
+            {"ts": now_ws, "type": "end_duty",
+             "gps": {"latitude": body.latitude, "longitude": body.longitude}},
+        ]
+        ws["end_time"] = now_ws
+        ws = await _workforce_recalc(ws)
+        await db.staff_duty_sessions.update_one(
+            {"id": ws["id"]},
+            {"$set": {"end_time": now_ws, "status": "OFF_DUTY",
+                       "events": ws["events"],
+                       "break_ms": ws["break_ms"], "inactive_ms": ws["inactive_ms"],
+                       "active_ms": ws["active_ms"], "total_ms": ws["total_ms"]}},
+        )
     await audit(tid, staff["id"], "staff.duty.end",
                 meta={"bags": bags, "kg": round(total_kg, 2)})
     return {"success": True, "bags": bags, "total_kg": round(total_kg, 2)}
@@ -335,6 +425,12 @@ async def task_detail(tid_: str, staff: dict = Depends(get_current_staff)):
 @router.post("/staff-app/tasks/{tid_}/start")
 async def start_task(tid_: str, staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
+    # Enforce: no check-in → no task
+    ws = await _workforce_active_session(tid, staff["id"])
+    if not ws or ws.get("status") in ("OFF_DUTY", None):
+        raise HTTPException(403, "You must start duty before working on tasks.")
+    if ws.get("status") == "ON_BREAK":
+        raise HTTPException(403, "You are on break. Tap Resume to continue.")
     t = await db.tasks.find_one(
         {"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]},
         {"_id": 0},
@@ -359,6 +455,12 @@ async def start_task(tid_: str, staff: dict = Depends(get_current_staff)):
 @router.post("/staff-app/tasks/{tid_}/collect")
 async def collect_bag(tid_: str, body: CollectIn, staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
+    # Enforce: no check-in → no task collection
+    ws = await _workforce_active_session(tid, staff["id"])
+    if not ws or ws.get("status") in ("OFF_DUTY", None):
+        raise HTTPException(403, "You must start duty before collecting bags.")
+    if ws.get("status") == "ON_BREAK":
+        raise HTTPException(403, "You are on break. Tap Resume to continue.")
     t = await db.tasks.find_one(
         {"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]},
         {"_id": 0},

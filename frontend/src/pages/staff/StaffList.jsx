@@ -23,6 +23,8 @@ export default function StaffList() {
   const [form, setForm] = useState({
     name: "", phone: "", email: "", role: "collector",
     zone_id: "", device_id: "", status: "active",
+    hourly_rate: 0, base_salary: 0,
+    address: "", emergency_contact: "", date_of_joining: "", staff_code: "",
   });
 
   const load = async () => {
@@ -36,19 +38,35 @@ export default function StaffList() {
   const openNew = () => {
     setEditing(null);
     setForm({ name: "", phone: "", email: "", role: "collector",
-              zone_id: "", device_id: "", status: "active" });
+              zone_id: "", device_id: "", status: "active",
+              hourly_rate: 0, base_salary: 0,
+              address: "", emergency_contact: "", date_of_joining: "", staff_code: "" });
     setOpen(true);
   };
   const openEdit = (s) => {
     setEditing(s.id);
-    setForm({ ...s, email: s.email || "", zone_id: s.zone_id || "", device_id: s.device_id || "" });
+    setForm({
+      ...s,
+      email: s.email || "", zone_id: s.zone_id || "", device_id: s.device_id || "",
+      hourly_rate: s.hourly_rate || 0, base_salary: s.base_salary || 0,
+      address: s.address || "", emergency_contact: s.emergency_contact || "",
+      date_of_joining: s.date_of_joining || "", staff_code: s.staff_code || "",
+    });
     setOpen(true);
   };
   const submit = async (e) => {
     e.preventDefault();
     try {
-      const payload = { ...form, email: form.email || null,
-                        zone_id: form.zone_id || null, device_id: form.device_id || null };
+      const payload = { ...form,
+        email: form.email || null,
+        zone_id: form.zone_id || null,
+        device_id: form.device_id || null,
+        hourly_rate: Number(form.hourly_rate) || 0,
+        base_salary: Number(form.base_salary) || 0,
+        address: form.address || null,
+        emergency_contact: form.emergency_contact || null,
+        date_of_joining: form.date_of_joining || null,
+        staff_code: form.staff_code || null };
       if (editing) await api.put(`/staff/${editing}`, payload);
       else await api.post("/staff", payload);
       toast.success("Saved");
@@ -75,6 +93,7 @@ export default function StaffList() {
           <thead>
             <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
               <th className="px-6 py-3">Name</th>
+              <th className="px-6 py-3">Code</th>
               <th className="px-6 py-3">Phone</th>
               <th className="px-6 py-3">Role</th>
               <th className="px-6 py-3">Status</th>
@@ -85,13 +104,14 @@ export default function StaffList() {
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 && <tr><td colSpan={8} className="px-6 py-12 text-center text-[#8A8780]">No staff yet.</td></tr>}
+            {items.length === 0 && <tr><td colSpan={9} className="px-6 py-12 text-center text-[#8A8780]">No staff yet.</td></tr>}
             {items.map((s, i) => (
               <tr key={s.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
                 <td className="px-6 py-3 flex items-center gap-2">
                   <UserCircle size={20} color="#2D5A27" weight="duotone" />
                   <span className="font-medium">{s.name}</span>
                 </td>
+                <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{s.staff_code || "—"}</td>
                 <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{s.phone}</td>
                 <td className="px-6 py-3">
                   <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${ROLE_STYLE[s.role] || "bg-[#E5E2D9]"}`}>{s.role}</span>
@@ -103,6 +123,8 @@ export default function StaffList() {
                 <td className="px-6 py-3 font-mono">{s.tasks_completed || 0}</td>
                 <td className="px-6 py-3 font-mono">{s.tasks_pending || 0}</td>
                 <td className="px-6 py-3 text-right">
+                  <a data-testid={`staff-profile-${s.id}`} href={`/workforce/staff/${s.id}`}
+                     className="text-[#2D5A27] text-xs mr-3 inline-flex items-center gap-1">Profile</a>
                   <button data-testid={`staff-edit-${s.id}`} onClick={() => openEdit(s)} className="text-[#2D5A27] text-xs mr-3 inline-flex items-center gap-1"><PencilSimple size={12}/>Edit</button>
                   <button data-testid={`staff-del-${s.id}`} onClick={() => del(s.id)} className="text-[#C25D38] text-xs inline-flex items-center gap-1"><Trash size={12}/>Delete</button>
                 </td>
@@ -130,7 +152,16 @@ export default function StaffList() {
                       options={["active","on_duty","inactive"].map(r=>({value:r,label:r}))}/>
               <Select label="Zone" value={form.zone_id} onChange={v => setForm(f=>({...f,zone_id:v}))}
                       options={[{value:"",label:"— none —"}, ...zones.map(z=>({value:z.id,label:z.name}))]}/>
-              <div/>
+              <Field label="Staff Code" value={form.staff_code} onChange={v => setForm(f=>({...f,staff_code:v}))}/>
+              <Field label="Hourly Rate (₹/hr)" value={form.hourly_rate} onChange={v => setForm(f=>({...f,hourly_rate:v}))} testid="sf-hourly"/>
+              <Field label="Base Salary (₹/mo)" value={form.base_salary} onChange={v => setForm(f=>({...f,base_salary:v}))} testid="sf-base"/>
+              <Field label="Date of Joining" value={form.date_of_joining} onChange={v => setForm(f=>({...f,date_of_joining:v}))}/>
+              <Field label="Emergency Contact" value={form.emergency_contact} onChange={v => setForm(f=>({...f,emergency_contact:v}))}/>
+              <div className="col-span-2">
+                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Address</label>
+                <textarea value={form.address} onChange={e => setForm(f=>({...f,address:e.target.value}))} rows={2}
+                          className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
+              </div>
               <button data-testid="sf-save" type="submit" className="col-span-2 h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">Save</button>
             </form>
           </div>

@@ -2,19 +2,49 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
-  Play, Stop, CheckCircle, Truck, Scales, Package, MapPin, ListChecks,
-  ArrowRight, Warning, Clock,
+  Play, Stop, CheckCircle, Truck, Scales, Package, ListChecks,
+  ArrowRight, Warning, Clock, Coffee, ArrowClockwise,
 } from "@phosphor-icons/react";
 import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
 
+function fmtMs(ms) {
+  if (!ms || ms < 0) return "0h 0m";
+  const h = Math.floor(ms / 3_600_000);
+  const m = Math.floor((ms % 3_600_000) / 60_000);
+  return `${h}h ${m}m`;
+}
+
 export default function StaffDuty() {
   const [s, setS] = useState(null);
+  const [ws, setWs] = useState(null); // workforce session
   const [busy, setBusy] = useState(false);
   const [endOpen, setEndOpen] = useState(false);
   const [endNotes, setEndNotes] = useState("");
 
-  const load = () => staffApi.get("/staff-app/summary").then((r) => setS(r.data));
-  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, []);
+  const load = async () => {
+    try {
+      const [r1, r2] = await Promise.all([
+        staffApi.get("/staff-app/summary"),
+        staffApi.get("/workforce/duty/current"),
+      ]);
+      setS(r1.data);
+      setWs(r2.data);
+    } catch (e) { /* swallow */ }
+  };
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 30000);
+    // Heartbeat every 30s while session is active — enables idle detection
+    const hb = setInterval(async () => {
+      try {
+        const gps = await getGps().catch(() => ({ latitude: 0, longitude: 0 }));
+        await staffApi.post("/staff-app/ping", {
+          latitude: gps.latitude, longitude: gps.longitude, activity: "active",
+        });
+      } catch {}
+    }, 30000);
+    return () => { clearInterval(t); clearInterval(hb); };
+  }, []);
 
   const start = async () => {
     setBusy(true);
@@ -22,6 +52,26 @@ export default function StaffDuty() {
       const gps = await getGps().catch(() => ({ latitude: 0, longitude: 0 }));
       await staffApi.post("/staff-app/start-duty", { latitude: gps.latitude, longitude: gps.longitude });
       toast.success("Duty started");
+      load();
+    } catch (e) { toast.error(formatStaffErr(e)); }
+    setBusy(false);
+  };
+
+  const takeBreak = async () => {
+    setBusy(true);
+    try {
+      await staffApi.post("/staff-app/break");
+      toast.success("Break started");
+      load();
+    } catch (e) { toast.error(formatStaffErr(e)); }
+    setBusy(false);
+  };
+
+  const resume = async () => {
+    setBusy(true);
+    try {
+      await staffApi.post("/staff-app/resume");
+      toast.success("Back to duty");
       load();
     } catch (e) { toast.error(formatStaffErr(e)); }
     setBusy(false);
@@ -44,20 +94,30 @@ export default function StaffDuty() {
   if (!s) return <div className="text-sm text-[#8A8780]">Loading…</div>;
   const onDuty = s.duty && s.duty.start_at && !s.duty.end_at;
   const endedToday = s.duty && s.duty.start_at && s.duty.end_at;
+  const dutyState = ws?.status || (onDuty ? "ON_DUTY_ACTIVE" : "OFF_DUTY");
+  const onBreak = dutyState === "ON_BREAK";
 
   return (
     <div className="space-y-5" data-testid="staff-duty">
       {/* Duty status hero */}
-      <div className={`rounded-xl p-5 relative overflow-hidden ${onDuty ? "bg-[#2D5A27] text-white" : endedToday ? "bg-[#E5E2D9]" : "bg-white border border-[#E5E2D9]"}`} data-testid="duty-hero">
+      <div className={`rounded-xl p-5 relative overflow-hidden ${onDuty && !onBreak ? "bg-[#2D5A27] text-white" : onBreak ? "bg-[#C89E3E] text-white" : endedToday ? "bg-[#E5E2D9]" : "bg-white border border-[#E5E2D9]"}`} data-testid="duty-hero">
         <div className="text-[10px] uppercase tracking-[0.24em] opacity-80">
-          {onDuty ? "On duty" : endedToday ? "Duty ended" : "Ready to start"}
+          {onBreak ? "On break" : onDuty ? "On duty" : endedToday ? "Duty ended" : "Ready to start"}
         </div>
         <div className="font-heading text-3xl mt-1">
-          {onDuty ? "Let's roll." : endedToday ? "Well done!" : "Start your day"}
+          {onBreak ? "Taking a break" : onDuty ? "Let's roll." : endedToday ? "Well done!" : "Start your day"}
         </div>
         {onDuty && s.duty?.start_at && (
           <div className="text-xs opacity-80 mt-1 flex items-center gap-1.5">
             <Clock size={12} /> Started {new Date(s.duty.start_at).toLocaleTimeString()}
+          </div>
+        )}
+
+        {ws && (
+          <div className="grid grid-cols-3 gap-3 mt-4" data-testid="duty-session-kpis">
+            <TinyKpi label="Active" v={fmtMs(ws.active_ms)} inverse={onDuty || onBreak}/>
+            <TinyKpi label="Break" v={fmtMs(ws.break_ms)} inverse={onDuty || onBreak}/>
+            <TinyKpi label="Idle" v={fmtMs(ws.inactive_ms)} inverse={onDuty || onBreak}/>
           </div>
         )}
 
@@ -67,10 +127,22 @@ export default function StaffDuty() {
             <Play size={14} weight="fill" />{busy ? "Starting…" : "Start duty"}
           </button>
         )}
-        {onDuty && (
-          <button onClick={() => setEndOpen(true)} data-testid="btn-end-duty"
-                  className="mt-5 w-full h-12 bg-white/15 hover:bg-white/25 text-white border border-white/20 rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
-            <Stop size={14} weight="fill" />End duty
+        {onDuty && !onBreak && (
+          <div className="flex gap-2 mt-5">
+            <button onClick={takeBreak} disabled={busy} data-testid="btn-break"
+                    className="flex-1 h-12 bg-white/15 hover:bg-white/25 text-white border border-white/20 rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+              <Coffee size={14}/>{busy ? "…" : "Break"}
+            </button>
+            <button onClick={() => setEndOpen(true)} data-testid="btn-end-duty"
+                    className="flex-1 h-12 bg-white/15 hover:bg-white/25 text-white border border-white/20 rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+              <Stop size={14} weight="fill" />End
+            </button>
+          </div>
+        )}
+        {onBreak && (
+          <button onClick={resume} disabled={busy} data-testid="btn-resume"
+                  className="mt-5 w-full h-12 bg-white/25 hover:bg-white/35 text-white border border-white/30 rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+            <ArrowClockwise size={14} weight="bold"/>{busy ? "…" : "Resume duty"}
           </button>
         )}
         {endedToday && (
@@ -161,5 +233,12 @@ const Kpi = ({ icon: Icon, label, value, sub }) => (
     <Icon size={16} color="#5C5A55" weight="duotone" />
     <div className="font-heading text-2xl mt-1.5 leading-tight">{value}</div>
     <div className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]">{label} · {sub}</div>
+  </div>
+);
+
+const TinyKpi = ({ label, v, inverse }) => (
+  <div className={`${inverse ? "bg-white/15 border-white/20 text-white" : "bg-white border-[#E5E2D9]"} border rounded px-2 py-1.5`}>
+    <div className="text-[9px] uppercase tracking-[0.18em] opacity-70">{label}</div>
+    <div className="font-mono text-xs font-semibold">{v}</div>
   </div>
 );

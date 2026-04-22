@@ -61,6 +61,9 @@ const MODULES = [
     group: "6. Field Workforce",
     items: [
       { to: "/staff", label: "Field Staff", icon: UsersThree },
+      { to: "/workforce/leaderboard", label: "Leaderboard", icon: ChartLine },
+      { to: "/workforce/shifts", label: "Shift Scheduler", icon: Gauge },
+      { to: "/workforce/payroll", label: "Payroll", icon: CurrencyInr },
       { to: "/fleet", label: "Fleet & Vehicles", icon: Truck },
     ],
   },

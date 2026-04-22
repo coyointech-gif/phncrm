@@ -6,6 +6,7 @@ from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
 )
+from staff_id_service import generate_staff_code
 
 router = APIRouter(tags=["staff"])
 
@@ -18,6 +19,12 @@ class StaffIn(BaseModel):
     zone_id: Optional[str] = None
     device_id: Optional[str] = None
     status: str = "active"  # active, inactive, on_duty
+    hourly_rate: float = 0.0
+    base_salary: float = 0.0
+    address: Optional[str] = None
+    emergency_contact: Optional[str] = None
+    date_of_joining: Optional[str] = None
+    staff_code: Optional[str] = None  # auto-generated if empty
 
 
 @router.post("/staff")
@@ -31,8 +38,11 @@ async def create_staff(body: StaffIn,
         )
         if existing:
             raise HTTPException(400, "Device already bound to another staff")
+    payload = body.model_dump()
+    if not payload.get("staff_code"):
+        payload["staff_code"] = await generate_staff_code(user["tenant_id"], body.role)
     doc = {"id": new_id(), "tenant_id": user["tenant_id"],
-           **body.model_dump(), "created_at": now_iso()}
+           **payload, "created_at": now_iso()}
     await db.field_staff.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "staff.create", doc["id"])
     doc.pop("_id", None)
@@ -72,9 +82,15 @@ async def update_staff(sid: str, body: StaffIn,
         )
         if clash:
             raise HTTPException(400, "Device already bound to another staff")
+    payload = body.model_dump()
+    # Preserve existing staff_code if none provided
+    if not payload.get("staff_code"):
+        payload["staff_code"] = existing.get("staff_code") or await generate_staff_code(
+            user["tenant_id"], body.role
+        )
     await db.field_staff.update_one(
         {"id": sid, "tenant_id": user["tenant_id"]},
-        {"$set": body.model_dump()},
+        {"$set": payload},
     )
     await audit(user["tenant_id"], user["id"], "staff.update", sid)
     return {"success": True}

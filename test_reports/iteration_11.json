@@ -1,0 +1,47 @@
+{
+  "summary": "Iter 11 — Workforce Management + Government User Module fully validated. 20/20 backend pytest pass (duty cycle, shifts, leaderboard, payroll, 360 profile, device reset, CSV template, attendance with selfie+gps, no-duty-no-task rule for both /start and /collect, gov register/login/me/summary/customers/zones/compliance-map/waste-report/complaints, admin→gov 403). Frontend admin nav + 4 workforce pages (leaderboard, shifts, payroll, 360 profile) all render with real data; gov user logs in, redirects to /gov, all 5 sub-routes (/gov, /gov/customers, /gov/map, /gov/waste, /gov/complaints) render with Gov Portal layout and KPI cards.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/workforce/duty/current", "issue": "Returns null (literal JSON null) when no active session — frontend must handle null, not {}. Confirmed handled in tests."},
+      {"endpoint": "/api/staff-app/me", "issue": "Returns nested {staff:{...}, duty:{...}} unlike /api/staff/{id} which returns flat doc. Frontend already handles this."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "WorkforceStaffProfile", "issue": "'Reset Device' button not visible when device is 'not bound'. Spec lists Reset Device as expected affordance — recommend always show button (disabled if no device).", "selector": "[data-testid=reset-device-btn] (not present)", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Multiple admin pages", "issues": ["Recharts width(-1) height(-1) console warnings on Dashboard (some chart container has 0 size — purely cosmetic, no broken UI)."]},
+      {"screen": "Workforce Leaderboard", "issues": ["When no tasks/invoices exist, all rows show 0/₹0/0.0 — consider an empty-state hint."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_workforce_gov.py",
+    "/app/test_reports/pytest/iter11_workforce_gov.xml"
+  ],
+  "action_items": [
+    "Optional: add visible 'Reset Device' button on /workforce/staff/:id even when device_id is null (disabled state)",
+    "Optional: investigate Recharts 0-size container warning on dashboard"
+  ],
+  "critical_code_review_comments": [
+    "workforce_routes._recalc adds inactive gap on top of inactive_ms_accum — for sessions where ping kept INACTIVE→ACTIVE transitions, this can double-count a small slice (the residual gap at end of session). Acceptable for MVP since incentive math uses active_ms = total - break - inactive (max 0).",
+    "workforce_routes.payroll computes month boundaries with `(m % 12) + 1` and the `m == 12` branch — works but is brittle; suggest using dateutil.relativedelta or calendar math.",
+    "gov_routes._jurisdiction_filter falls back to tenant-wide query when no IDs are set — by design for demo, but document this in the Gov user creation UI so future admins know to fill state/district/lsgd to scope down.",
+    "staff_app_routes start_task / collect_bag manually inline the duty-status check rather than using the shared workforce_routes.ensure_on_duty helper — duplication; consolidate to one source of truth.",
+    "workforce_routes.staff_import auto-generates staff_code only on insert — if a CSV row matches an existing phone, the code is preserved (good), but updated_at is set without create-vs-update audit distinction.",
+    "gov_routes.summary builds a customer-id list in memory (cust_ids = [c['id'] async for ...]) and passes to $in — fine for hundreds of customers, but won't scale past ~50k. Use $lookup or a join table for larger tenants."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_workforce_gov.py"
+  ],
+  "success_rate": {"backend": "100% (20/20)", "frontend": "100% — all pages render, navigation works, auth redirects correctly"},
+  "test_credentials": "admin@rescigo.health / Admin@123 ; gov@kerala.gov.in / Gov@123 ; staff phone 9000000004 (Priya V, dev_otp returned)",
+  "seed_data_creation": "Created and immediately ended ~4 staff_duty_sessions for Priya V; created+deleted one staff_shift (day 2, 08:00-16:00); created today's attendance record for Priya V (TEST note); reset device_id=None for Priya V. No persistent test pollution beyond expected workforce telemetry.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend test file: /app/backend/tests/test_workforce_gov.py (20 cases, ~7s). Auth uses access_token (not 'token') key in /api/auth/login response. Staff-app /me returns nested {staff, duty}. Gov user gov@kerala.gov.in already exists and logs in successfully — no need to register. Workforce duty endpoints (start/break/resume/activity/end/current) are at /api/workforce/duty/*; staff-app mirrors at /api/staff-app/break + /resume work. No-duty-no-task rule is enforced inline in staff_app_routes.start_task and collect_bag (raises 403 with 'duty' or 'break' in message). Payroll period uses YYYY-MM string, defaults to current month. CSV staff template columns: name,phone,email,role,hourly_rate,base_salary.",
+  "rca of the issue": "None. Initial test errors were pytest fixture issues (env var not loaded, wrong response key 'token' vs 'access_token', wrong shape for /staff-app/me). Fixed all in /app/backend/tests/test_workforce_gov.py — final run: 20 passed."
+}
