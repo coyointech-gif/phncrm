@@ -3,7 +3,7 @@ import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
-  FilePdf, FileCsv, ArrowDown, ArrowUp, Leaf, TrendUp, Coin,
+  FilePdf, FileCsv, Receipt, Coin, Leaf, TrendUp,
 } from "@phosphor-icons/react";
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
@@ -79,15 +79,17 @@ export default function WasteReport() {
 
   const filteredRows = useMemo(() => {
     if (!data?.rows) return [];
-    if (direction === "incoming") return data.rows.filter((r) => r.incoming_kg > 0);
-    if (direction === "outgoing") return data.rows.filter((r) => r.outgoing_kg > 0);
-    return data.rows;
+    if (direction === "charge") return data.rows.filter((r) => (r.charge_kg ?? 0) > 0);
+    if (direction === "pay") return data.rows.filter((r) => (r.pay_kg ?? 0) > 0);
+    return data.rows.filter((r) => (r.billed_kg ?? r.incoming_kg ?? 0) > 0);
   }, [data, direction]);
 
   const chartData = useMemo(
     () => filteredRows.slice(0, 12).map((r) => ({
       name: r.waste_name.length > 14 ? r.waste_name.slice(0, 13) + "…" : r.waste_name,
-      Incoming: r.incoming_kg, Outgoing: r.outgoing_kg, Profit: r.profit,
+      Charges: r.charge_kg ?? 0,
+      Payment: r.pay_kg ?? 0,
+      Profit: r.profit,
     })),
     [filteredRows],
   );
@@ -97,7 +99,7 @@ export default function WasteReport() {
   return (
     <AppShell
       title="Waste Reports"
-      subtitle="Service & Pricing"
+      subtitle="Service & Pricing · Based on invoices"
       actions={
         <div className="flex items-center gap-2">
           <button data-testid="wr-csv" onClick={() => downloadReport("csv")}
@@ -131,11 +133,11 @@ export default function WasteReport() {
             </div>
           )}
           <div className="ml-auto flex items-center gap-1 text-xs">
-            {["all", "incoming", "outgoing"].map((d) => (
+            {[["all", "All"], ["charge", "Charges"], ["pay", "Payment"]].map(([d, label]) => (
               <button key={d} data-testid={`wr-dir-${d}`} onClick={() => setDirection(d)}
                       className={`h-8 px-3 rounded-md border ${
                         direction === d ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "border-[#E5E2D9] text-[#5C5A55]"
-                      }`}>{d}</button>
+                      }`}>{label}</button>
             ))}
           </div>
         </div>
@@ -148,8 +150,8 @@ export default function WasteReport() {
 
       {/* Summary cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <StatCard icon={ArrowDown} label="Incoming" value={kg(totals.incoming_kg)} />
-        <StatCard icon={ArrowUp} label="Outgoing" value={kg(totals.outgoing_kg)} />
+        <StatCard icon={Receipt} label="Billed" value={kg(totals.billed_kg ?? totals.incoming_kg)} />
+        <StatCard icon={Receipt} label="Invoices" value={`${totals.invoices ?? 0}`} />
         <StatCard icon={Coin} label="Revenue" value={money(totals.revenue)} />
         <StatCard icon={TrendUp} label="Profit" value={money(totals.profit)}
                   tone={totals.profit >= 0 ? "positive" : "negative"} />
@@ -159,10 +161,10 @@ export default function WasteReport() {
         {/* Chart */}
         <div className="md:col-span-2 bg-white border border-[#E5E2D9] rounded-md p-5">
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mb-4">
-            Incoming vs Outgoing (kg) — top 12
+            Charges vs Customer Payment (kg) — top 12
           </div>
           {chartData.length === 0 ? (
-            <div className="h-60 flex items-center justify-center text-sm text-[#8A8780]">No movement recorded in this range.</div>
+            <div className="h-60 flex items-center justify-center text-sm text-[#8A8780]">No invoices in this range.</div>
           ) : (
             <ResponsiveContainer width="100%" height={280}>
               <BarChart data={chartData}>
@@ -171,8 +173,8 @@ export default function WasteReport() {
                 <YAxis tick={{ fontSize: 11, fill: "#5C5A55" }} />
                 <Tooltip />
                 <Legend wrapperStyle={{ fontSize: "12px" }} />
-                <Bar dataKey="Incoming" fill="#2D5A27" />
-                <Bar dataKey="Outgoing" fill="#C25D38" />
+                <Bar dataKey="Charges" fill="#2D5A27" />
+                <Bar dataKey="Payment" fill="#C25D38" />
               </BarChart>
             </ResponsiveContainer>
           )}
@@ -185,7 +187,7 @@ export default function WasteReport() {
               <Leaf size={20} color="#2D5A27" weight="duotone" />
               <div className="font-heading text-3xl text-[#2D5A27]">{kg(totals.co2_saved_kg)}</div>
             </div>
-            <div className="text-xs text-[#5C5A55]">CO₂ emissions avoided this period based on each waste type's CO₂ factor × incoming weight.</div>
+            <div className="text-xs text-[#5C5A55]">CO₂ emissions avoided based on each waste type's CO₂ factor × billed weight from invoices in this period.</div>
           </div>
           <div className="pt-4 mt-4 border-t border-[#E5E2D9] text-xs text-[#5C5A55]">
             Cost: <span className="font-mono text-[#1A1A1A]">{money(totals.cost)}</span>
@@ -201,17 +203,19 @@ export default function WasteReport() {
               <tr>
                 <th className="px-5 py-3 text-left">Waste</th>
                 <th className="px-5 py-3 text-left">Type · Txn</th>
-                <th className="px-5 py-3 text-right">In kg</th>
-                <th className="px-5 py-3 text-right">Out kg</th>
+                <th className="px-5 py-3 text-right">Billed kg</th>
+                <th className="px-5 py-3 text-right">Charge kg</th>
+                <th className="px-5 py-3 text-right">Pay kg</th>
+                <th className="px-5 py-3 text-right">Invoices</th>
                 <th className="px-5 py-3 text-right">Revenue</th>
                 <th className="px-5 py-3 text-right">Cost</th>
                 <th className="px-5 py-3 text-right">Profit</th>
               </tr>
             </thead>
             <tbody>
-              {busy && <tr><td colSpan={7} className="px-6 py-10 text-center text-sm text-[#8A8780]">Loading…</td></tr>}
+              {busy && <tr><td colSpan={9} className="px-6 py-10 text-center text-sm text-[#8A8780]">Loading…</td></tr>}
               {!busy && filteredRows.length === 0 && (
-                <tr><td colSpan={7} className="px-6 py-10 text-center text-sm text-[#8A8780]">No waste movement in this range.</td></tr>
+                <tr><td colSpan={9} className="px-6 py-10 text-center text-sm text-[#8A8780]">No invoices in this range.</td></tr>
               )}
               {filteredRows.map((r, i) => (
                 <tr key={r.waste_type_id} className={i % 2 ? "bg-[#FAFAF7]" : "bg-white"}>
@@ -225,8 +229,10 @@ export default function WasteReport() {
                       {r.transaction_type}
                     </span>
                   </td>
-                  <td className="px-5 py-3 text-right font-mono">{r.incoming_kg.toFixed(1)}</td>
-                  <td className="px-5 py-3 text-right font-mono">{r.outgoing_kg.toFixed(1)}</td>
+                  <td className="px-5 py-3 text-right font-mono">{(r.billed_kg ?? 0).toFixed(1)}</td>
+                  <td className="px-5 py-3 text-right font-mono text-[#2D5A27]">{(r.charge_kg ?? 0).toFixed(1)}</td>
+                  <td className="px-5 py-3 text-right font-mono text-[#7A2E18]">{(r.pay_kg ?? 0).toFixed(1)}</td>
+                  <td className="px-5 py-3 text-right font-mono">{r.invoice_count ?? 0}</td>
                   <td className="px-5 py-3 text-right font-mono">{money(r.revenue)}</td>
                   <td className="px-5 py-3 text-right font-mono">{money(r.cost)}</td>
                   <td className={`px-5 py-3 text-right font-mono font-semibold ${r.profit >= 0 ? "text-[#2D5A27]" : "text-[#C25D38]"}`}>

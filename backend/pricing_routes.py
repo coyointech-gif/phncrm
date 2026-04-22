@@ -315,98 +315,123 @@ def _date_bounds(period: str, from_s: Optional[str], to_s: Optional[str]) -> tup
 
 async def _build_waste_report(tid: str, period: str,
                                 from_s: Optional[str], to_s: Optional[str]) -> dict:
-    """Aggregate collected (incoming) and processed (outgoing) weight per waste
-    type from qr_bags, then compute revenue/cost/profit using the waste type
-    master (customer_rate, vendor_rate, transaction_type).
+    """Aggregate waste movement from invoices.items (the source of truth for
+    what's been billed — covers manual invoices, staff app, office/admin).
+    Revenue/cost/profit derive from actual billed amounts combined with
+    master `vendor_rate` for the disposal/resale side.
     """
     f, t = _date_bounds(period, from_s, to_s)
-    # Incoming = received_at within range (bag received at disposal centre)
-    incoming_pipeline = [
-        {"$match": {"tenant_id": tid,
-                     "status": {"$in": ["received", "processed"]},
-                     "received_at": {"$gte": f, "$lte": t}}},
-        {"$group": {"_id": "$waste_type_id",
-                     "weight_kg": {"$sum": "$received_weight_kg"},
-                     "bags": {"$sum": 1}}},
-    ]
-    # Outgoing = processed (sent to vendor) within range
-    outgoing_pipeline = [
-        {"$match": {"tenant_id": tid, "status": "processed",
-                     "received_at": {"$gte": f, "$lte": t}}},
-        {"$group": {"_id": "$waste_type_id",
-                     "weight_kg": {"$sum": "$received_weight_kg"},
-                     "bags": {"$sum": 1}}},
-    ]
-    in_rows = await db.qr_bags.aggregate(incoming_pipeline).to_list(500)
-    out_rows = await db.qr_bags.aggregate(outgoing_pipeline).to_list(500)
-    in_by = {r["_id"]: r for r in in_rows if r["_id"]}
-    out_by = {r["_id"]: r for r in out_rows if r["_id"]}
 
-    wt_ids = list(set(in_by.keys()) | set(out_by.keys()))
-    wts = await db.waste_types.find({"tenant_id": tid, "id": {"$in": wt_ids}},
-                                      {"_id": 0}).to_list(500)
-    wt_by = {w["id"]: w for w in wts}
+    pipeline = [
+        {"$match": {"tenant_id": tid, "created_at": {"$gte": f, "$lte": t}}},
+        {"$unwind": "$items"},
+        {"$match": {"items.waste_type_id": {"$ne": None}}},
+        {"$group": {
+            "_id": {
+                "waste_type_id": "$items.waste_type_id",
+                "txn": {"$ifNull": ["$items.transaction_type", "CHARGE"]},
+            },
+            "qty_kg": {"$sum": {"$ifNull": ["$items.qty_kg", 0]}},
+            "amount": {"$sum": "$items.amount"},
+            "invoices": {"$addToSet": "$id"},
+        }},
+    ]
+    agg = await db.invoices.aggregate(pipeline).to_list(1000)
 
-    # Include any waste types with zero movement so the user sees a full catalogue snapshot
-    if not wt_ids:
-        all_wts = await db.waste_types.find({"tenant_id": tid}, {"_id": 0}).to_list(500)
-        for w in all_wts:
-            wt_by.setdefault(w["id"], w)
+    # Regroup per waste_type_id with charge/pay split
+    by_wt: dict = {}
+    for row in agg:
+        wid = row["_id"]["waste_type_id"]
+        if not wid:
+            continue
+        txn = (row["_id"]["txn"] or "CHARGE").upper()
+        b = by_wt.setdefault(wid, {
+            "charge_kg": 0.0, "charge_amount": 0.0,
+            "pay_kg": 0.0, "pay_amount": 0.0,
+            "invoice_ids": set(),
+        })
+        if txn == "PAY":
+            b["pay_kg"] += float(row.get("qty_kg") or 0)
+            b["pay_amount"] += abs(float(row.get("amount") or 0))
+        else:
+            b["charge_kg"] += float(row.get("qty_kg") or 0)
+            b["charge_amount"] += float(row.get("amount") or 0)
+        for iid in (row.get("invoices") or []):
+            if iid:
+                b["invoice_ids"].add(iid)
+
+    # Load every waste type for labels + master rates (so zero-movement types
+    # still show up in the catalogue snapshot)
+    all_wts = await db.waste_types.find({"tenant_id": tid}, {"_id": 0}).to_list(1000)
+    wt_by = {w["id"]: w for w in all_wts}
+    for wid in by_wt.keys():
+        wt_by.setdefault(wid, {"id": wid})
 
     rows = []
-    totals = {"incoming_kg": 0.0, "outgoing_kg": 0.0,
+    totals = {"billed_kg": 0.0, "charge_kg": 0.0, "pay_kg": 0.0,
               "revenue": 0.0, "cost": 0.0, "profit": 0.0,
-              "co2_saved_kg": 0.0}
+              "co2_saved_kg": 0.0, "invoices": 0}
     for wid, wt in wt_by.items():
-        inc = in_by.get(wid, {})
-        out = out_by.get(wid, {})
-        in_kg = float(inc.get("weight_kg", 0) or 0)
-        out_kg = float(out.get("weight_kg", 0) or 0)
-        txn = (wt.get("transaction_type") or "CHARGE").upper()
+        b = by_wt.get(wid, {
+            "charge_kg": 0.0, "charge_amount": 0.0,
+            "pay_kg": 0.0, "pay_amount": 0.0, "invoice_ids": set(),
+        })
+        txn_master = (wt.get("transaction_type") or "CHARGE").upper()
         cust_rate = float(wt.get("customer_rate") or wt.get("rate_per_kg") or 0)
         vend_rate = float(wt.get("vendor_rate") or 0)
         profit_rate = float(wt.get("profit_per_kg") or
-                            WasteTypeIn.compute_profit(txn, cust_rate, vend_rate))
-        # Revenue vs cost mapping
-        if txn == "PAY":
-            # We pay customer (cost) @ customer_rate and sell to vendor (revenue) @ vendor_rate
-            revenue = out_kg * vend_rate
-            cost = in_kg * cust_rate
-        else:  # CHARGE
-            revenue = in_kg * cust_rate
-            cost = out_kg * vend_rate
+                            WasteTypeIn.compute_profit(txn_master, cust_rate, vend_rate))
+        billed_kg = b["charge_kg"] + b["pay_kg"]
+
+        # Revenue / cost derive from actual billed amounts + master vendor rate
+        # for the other side (disposal cost or vendor resale).
+        revenue = b["charge_amount"] + (b["pay_kg"] * vend_rate)
+        cost = b["pay_amount"] + (b["charge_kg"] * vend_rate)
         profit = round(revenue - cost, 2)
-        co2_saved = round(in_kg * float(wt.get("co2_factor") or 0), 2)
+        co2_saved = round(billed_kg * float(wt.get("co2_factor") or 0), 2)
         rows.append({
             "waste_type_id": wid,
             "waste_name": wt.get("waste_name", ""),
             "category": wt.get("category", ""),
             "subcategory": wt.get("subcategory", ""),
             "type": wt.get("type", ""),
-            "transaction_type": txn,
+            "transaction_type": txn_master,
             "customer_rate": cust_rate,
             "vendor_rate": vend_rate,
             "profit_per_kg": profit_rate,
-            "incoming_kg": round(in_kg, 2),
-            "incoming_bags": int(inc.get("bags", 0) or 0),
-            "outgoing_kg": round(out_kg, 2),
-            "outgoing_bags": int(out.get("bags", 0) or 0),
+            "billed_kg": round(billed_kg, 2),
+            "charge_kg": round(b["charge_kg"], 2),
+            "charge_amount": round(b["charge_amount"], 2),
+            "pay_kg": round(b["pay_kg"], 2),
+            "pay_amount": round(b["pay_amount"], 2),
+            "invoice_count": len(b["invoice_ids"]),
+            # Keep legacy keys for backward-compat on existing consumers
+            "incoming_kg": round(billed_kg, 2),
+            "outgoing_kg": round(billed_kg, 2),
+            "incoming_bags": len(b["invoice_ids"]),
+            "outgoing_bags": len(b["invoice_ids"]),
             "revenue": round(revenue, 2),
             "cost": round(cost, 2),
             "profit": profit,
             "co2_saved_kg": co2_saved,
         })
-        totals["incoming_kg"] += in_kg
-        totals["outgoing_kg"] += out_kg
+        totals["billed_kg"] += billed_kg
+        totals["charge_kg"] += b["charge_kg"]
+        totals["pay_kg"] += b["pay_kg"]
         totals["revenue"] += revenue
         totals["cost"] += cost
         totals["profit"] += profit
         totals["co2_saved_kg"] += co2_saved
-    # round totals
+        totals["invoices"] += len(b["invoice_ids"])
+    # Also expose legacy totals for back-compat
+    totals["incoming_kg"] = totals["billed_kg"]
+    totals["outgoing_kg"] = totals["billed_kg"]
     for k in totals:
-        totals[k] = round(totals[k], 2)
+        totals[k] = round(totals[k], 2) if isinstance(totals[k], float) else totals[k]
     rows.sort(key=lambda r: (-r["profit"], r["waste_name"]))
-    return {"from": f, "to": t, "period": period, "rows": rows, "totals": totals}
+    return {"from": f, "to": t, "period": period,
+            "source": "invoices",
+            "rows": rows, "totals": totals}
 
 
 @router.get("/waste-types/report")
@@ -431,13 +456,15 @@ async def waste_types_report_csv(
     data = await _build_waste_report(user["tenant_id"], period, from_, to)
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["Waste Report", f"{data['from']} to {data['to']}", f"period={period}"])
+    w.writerow(["Waste Report (from invoices)",
+                f"{data['from']} to {data['to']}", f"period={period}"])
     w.writerow([])
     w.writerow([
         "Waste name", "Category", "Subcategory", "Type", "Transaction",
         "Customer rate", "Vendor rate", "Profit / kg",
-        "Incoming kg", "Incoming bags",
-        "Outgoing kg", "Outgoing bags",
+        "Billed kg", "Invoices",
+        "Charge kg", "Charge amount",
+        "Pay kg", "Pay amount",
         "Revenue", "Cost", "Profit", "CO2 saved kg",
     ])
     for r in data["rows"]:
@@ -445,15 +472,17 @@ async def waste_types_report_csv(
             r["waste_name"], r["category"], r["subcategory"],
             r["type"], r["transaction_type"],
             r["customer_rate"], r["vendor_rate"], r["profit_per_kg"],
-            r["incoming_kg"], r["incoming_bags"],
-            r["outgoing_kg"], r["outgoing_bags"],
+            r.get("billed_kg", 0), r.get("invoice_count", 0),
+            r.get("charge_kg", 0), r.get("charge_amount", 0),
+            r.get("pay_kg", 0), r.get("pay_amount", 0),
             r["revenue"], r["cost"], r["profit"], r["co2_saved_kg"],
         ])
-    t = data["totals"]
+    tt = data["totals"]
     w.writerow([])
     w.writerow(["TOTALS", "", "", "", "", "", "", "",
-                t["incoming_kg"], "", t["outgoing_kg"], "",
-                t["revenue"], t["cost"], t["profit"], t["co2_saved_kg"]])
+                tt.get("billed_kg", 0), tt.get("invoices", 0),
+                tt.get("charge_kg", 0), "", tt.get("pay_kg", 0), "",
+                tt["revenue"], tt["cost"], tt["profit"], tt["co2_saved_kg"]])
     filename = f"waste_report_{period}_{data['from'][:10]}.csv"
     return StreamingResponse(
         io.BytesIO(buf.getvalue().encode("utf-8")),

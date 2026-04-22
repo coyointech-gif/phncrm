@@ -244,8 +244,8 @@ def generate_waste_report_pdf(report: dict, tenant: dict, period: str) -> bytes:
     y = H - 3.5 * cm
     card_w = (W - 4 * cm) / 4
     cards = [
-        ("Incoming", f"{t.get('incoming_kg', 0):.1f} kg"),
-        ("Outgoing", f"{t.get('outgoing_kg', 0):.1f} kg"),
+        ("Billed", f"{t.get('billed_kg', t.get('incoming_kg', 0)):.1f} kg"),
+        ("Invoices", f"{int(t.get('invoices', 0))}"),
         ("Revenue", f"Rs {t.get('revenue', 0):,.2f}"),
         ("Profit", f"Rs {t.get('profit', 0):,.2f}"),
     ]
@@ -270,8 +270,8 @@ def generate_waste_report_pdf(report: dict, tenant: dict, period: str) -> bytes:
     cols = [
         ("WASTE", 2.2 * cm),
         ("TXN", 7.0 * cm),
-        ("IN kg", 8.3 * cm),
-        ("OUT kg", 10.0 * cm),
+        ("BILLED kg", 8.3 * cm),
+        ("INVOICES", 10.0 * cm),
         ("REVENUE", 12.5 * cm),
         ("COST", 15.0 * cm),
         ("PROFIT", 17.0 * cm),
@@ -288,8 +288,8 @@ def generate_waste_report_pdf(report: dict, tenant: dict, period: str) -> bytes:
             row_y = H - 3 * cm
         c.drawString(2.2 * cm, row_y, str(r.get("waste_name", ""))[:34])
         c.drawString(7.0 * cm, row_y, str(r.get("transaction_type", "")))
-        c.drawRightString(9.2 * cm, row_y, f"{r.get('incoming_kg', 0):.1f}")
-        c.drawRightString(11.3 * cm, row_y, f"{r.get('outgoing_kg', 0):.1f}")
+        c.drawRightString(9.2 * cm, row_y, f"{r.get('billed_kg', r.get('incoming_kg', 0)):.1f}")
+        c.drawRightString(11.3 * cm, row_y, f"{int(r.get('invoice_count', r.get('incoming_bags', 0)))}")
         c.drawRightString(14.3 * cm, row_y, f"Rs {r.get('revenue', 0):,.2f}")
         c.drawRightString(16.5 * cm, row_y, f"Rs {r.get('cost', 0):,.2f}")
         profit_val = r.get("profit", 0)

@@ -162,6 +162,7 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
         items.append({
             "label": f"{prefix}{wt['waste_name']}",
             "qty": f"{line.quantity_kg} kg",
+            "qty_kg": float(line.quantity_kg),
             "rate": cust_rate if direction > 0 else -cust_rate,
             "amount": round(amt, 2),
             "transaction_type": txn_type,
