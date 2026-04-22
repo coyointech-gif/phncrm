@@ -63,7 +63,27 @@
 - **Customer Registration**: 4-step flow now uses state → district → LSGD → ward cascade (no-auth `/api/public/locations` endpoint), optional `haritha_mithram_id`, vehicle_access Y/N toggle + vehicle_type select (2_wheeler, 3_wheeler, 4_wheeler, 6_wheeler_truck).
 - **Fleet Management**: vehicle form now uses the same 4-value enum.
 
-## Core Rules (iter-7 additions)
+### Iter 13 (2026-04-22) — Workforce Management + Government User Module
+- **Duty Time Tracking (`staff_duty_sessions`)**: granular session with events, last_activity_ts, break_ms, inactive_ms, active_ms. States: `ON_DUTY_ACTIVE` / `ON_BREAK` / `INACTIVE` / `OFF_DUTY`. Auto-idle threshold 5 min (any ping gap > 5 min accumulates inactive_ms).
+- **Duty APIs** (`/api/workforce/duty/*` staff token): `start`, `break`, `resume`, `activity` (30 s heartbeat), `end`, `current`. Staff-app mirrors `/api/staff-app/break` + `/resume`; legacy `start-duty`/`end-duty`/`ping` now also update the workforce session.
+- **"No check-in → no task" rule**: enforced in `staff_app_routes.start_task` and `collect_bag` — 403 when session is `OFF_DUTY` / missing / `ON_BREAK`.
+- **Admin APIs** (admin token): `/api/workforce/shifts` CRUD (weekly roster), `/api/workforce/leaderboard?period=daily|weekly|monthly|yearly`, `/api/workforce/staff/{id}/payroll?month=YYYY-MM` (active_hours × hourly_rate + base_salary + ₹10/task incentive → gross), `/api/workforce/staff/{id}/profile` (360 view: staff / current session / tasks / shifts / sessions / audit), `/api/workforce/staff/{id}/device/reset`, `/api/workforce/staff/template` + `/api/workforce/staff/import` (CSV).
+- **Attendance selfie + GPS** (`/api/workforce/attendance/checkin` + `/checkout`): stores `selfie_base64`, `checkin_gps`, `checkout_gps`.
+- **Staff model extended** with `hourly_rate`, `base_salary`, `staff_code`, `address`, `emergency_contact`, `date_of_joining`. `staff_code` auto-generated `[CO|DR|SU]YY[A-L]####` via atomic `staff_id_sequences`.
+- **Government User Module** (`role=govt`): read-only, jurisdiction-filtered dashboards.
+  - Auth: `POST /api/auth/register` accepts `gov_state_id` / `gov_district_id` / `gov_lsgd_id` / `gov_department`.
+  - APIs: `/api/gov/me`, `/summary`, `/customers`, `/zones`, `/compliance-map`, `/waste-report?period=…`, `/complaints`. All require `role=govt`; admins get 403.
+  - Frontend: dedicated `/gov` portal (GovLayout) with sidebar (Dashboard / Citizens / Compliance Map / Waste Report / Complaints). Login auto-redirects govt users to `/gov`.
+- **Frontend additions**:
+  - `/workforce/leaderboard` (period chips, trophy ranking).
+  - `/workforce/shifts` (weekly grid, Add Shift modal).
+  - `/workforce/payroll` (auto-compute for all staff, totals, CSV export).
+  - `/workforce/staff/:id` (360 profile: live session KPIs, tasks, shifts, sessions history, audit trail, Reset Device).
+  - `/staff-app` mobile — Break / Resume buttons, 30 s activity heartbeat, live Active / Break / Idle KPIs on hero, on-break amber hero.
+  - Staff admin form extended (hourly rate, base salary, staff code, DoJ, emergency contact, address) + Profile link in list.
+- **20/20 backend pytest + 100 % frontend validation** (testing_agent iter_11).
+
+
 - Parent validation on every location create (district⊂state, lsgd⊂district, ward⊂lsgd) — invalid parent → 400
 - `lsgd_type` whitelisted; `ward_no` kept as string to allow "12A" style
 - CSV import re-upload is idempotent (match on name+parent)
@@ -72,14 +92,15 @@
 ## Backlog
 
 ### P0
-- **Government Official public dashboard** (compliance map + public cert verify portal)
+- (none — iter 13 closed Workforce + Gov P0)
 
 ### P1
-- Replace 60s staff polling with WebSocket live ping
 - Real Razorpay/PhonePe/Zoho SDK calls (stubs in payment_providers.py, **MOCKED**)
 - Twilio SMS for all OTPs (currently dev-only — `dev_otp` returned in API)
 - Native QR camera scan in staff app
 - Online payment from `/me/dues` once gateway is live
+- WebSocket live ping (replaces 60 s polling)
+- Gov jurisdiction UI on auth/users page (pick state/district/LSGD on create/edit)
 
 ### P2
 - Gate `dev_otp` behind `ENV != production`
