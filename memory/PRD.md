@@ -22,6 +22,19 @@
 - **360° Profile page** with left identity card (KPIs + approve/reject if pending) and right 10-tab content: Overview · Activity Timeline · Service History · Waste Analytics · Payment Behaviour · QR Bag Tracking · Complaints & Issues · Risk & Compliance · Communication Logs · Notes & Actions.
 - **Customer Notes CRUD** (`GET/POST/DELETE /api/customers/{id}/notes`) with tags note/action/followup.
 - **8/8 backend pytest + full frontend round-trip (100%)**
+
+### Iter 10 (2026-04-22) — Customer profile metadata + E-bill + package-aware invoices
+- Customer form: `registered_by_*`, `approved_by_*`, `preferred_service_category` (drop/home_service/both), `package_id` mapping, `service_frequency` (+on_demand), `service_status` (active/inactive/temporarily_unavailable/stopped).
+- Finance invoice builder auto-applies mapped customer package; invoice stores `created_by_name`, `created_by_role`, `ebill_url`.
+- Public e-bill endpoint `GET /api/ebill/{invoice_no}` (no auth, 404 on unknown).
+- Payment modal / invoice row expose "Copy e-bill" + "Billed by" metadata.
+- 12/12 pytest cases + static UI review (preview sandbox was down during Playwright run).
+
+### Iter 11 (2026-04-22) — Polish + Demo reset
+- **Demo data reset utility** `/app/backend/reset_demo.py` (preserves users + tenants, wipes all other collections, re-runs baseline seed+indexes).
+- **Fix**: `finance_routes._calc_items` + `create_manual_invoice` now respect `pkg.gst_inclusive` — inclusive package lines are excluded from tenant-level GST (no double tax). Verified: ₹380 incl pkg → subtotal 380 / gst 0 / total 380; ₹500 excl pkg @18% → 500 / 90 / 590.
+- **Fix**: `Invoices.jsx` InvoiceBuilder mode toggle now clears `package_id` (and customer_id when flipping to walk-in). Live preview mirrors backend inclusive-GST semantics.
+- **Fix**: `CustomerIn` / `PublicRegisterIn` now use Pydantic `Literal[...]` for `service_frequency`, `customer_type`, `preferred_service_category`, `service_status` — invalid enums now return 422 instead of silently stored.
 - **Drop Locations**: district → LSGD → Health Zone cascade (all three persisted).
 - **Service Categories** (new CRUD): `kind ∈ {drop, home_service}`. Seeded "Drop" + "Home Service".
 - **Service Types** now link to `category_id` (remote select; Home Service → type regular/emergency; Drop category → type drop).

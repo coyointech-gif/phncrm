@@ -1,7 +1,7 @@
 """Customer Management: list, create, verify, detail, register (public)."""
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, EmailStr
-from typing import Optional, List
+from typing import Optional, List, Literal
 import random
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
@@ -31,12 +31,12 @@ class CustomerIn(BaseModel):
     vehicle_access: bool = True
     vehicle_type: Optional[str] = None
     waste_types: List[str] = []
-    service_frequency: str = "weekly"  # weekly, bi-weekly, monthly, on_demand
-    customer_type: str = "residential"  # residential, commercial
+    service_frequency: Literal["weekly", "bi-weekly", "monthly", "on_demand"] = "weekly"
+    customer_type: Literal["residential", "commercial"] = "residential"
     # New (iter 10)
-    preferred_service_category: Optional[str] = None  # drop | home_service | both
+    preferred_service_category: Optional[Literal["drop", "home_service", "both"]] = None
     package_id: Optional[str] = None
-    service_status: str = "active"  # active | inactive | temporarily_unavailable | stopped
+    service_status: Literal["active", "inactive", "temporarily_unavailable", "stopped"] = "active"
 
 
 class VerifyIn(BaseModel):

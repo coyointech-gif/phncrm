@@ -115,6 +115,7 @@ async def _next_invoice_no(tenant_id: str, prefix: str) -> str:
 async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
     items = []
     subtotal = 0.0
+    inclusive_total = 0.0  # sum of package lines whose price already includes GST
 
     if body.service_type_id:
         st = await db.service_types.find_one(
@@ -133,14 +134,18 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
         if not pkg:
             raise HTTPException(400, f"Invalid package_id {body.package_id}")
         rate = float(pkg.get("price", 0))
+        gst_inclusive = bool(pkg.get("gst_inclusive", True))
         items.append({
-            "label": f"Package: {pkg['name']}",
+            "label": f"Package: {pkg['name']}"
+                     + (" (GST incl.)" if gst_inclusive else ""),
             "qty": 1, "rate": rate, "amount": rate,
             "package_id": pkg["id"],
             "gst_percent": pkg.get("gst_percent", 0),
-            "gst_inclusive": pkg.get("gst_inclusive", True),
+            "gst_inclusive": gst_inclusive,
         })
         subtotal += rate
+        if gst_inclusive:
+            inclusive_total += rate
 
     for line in body.waste_lines:
         wt = await db.waste_types.find_one(
@@ -179,7 +184,8 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
         items.append({"label": p["name"], "qty": pl.quantity, "rate": rate, "amount": amt})
         subtotal += amt
 
-    return {"items": items, "subtotal": round(subtotal, 2)}
+    return {"items": items, "subtotal": round(subtotal, 2),
+            "inclusive_total": round(inclusive_total, 2)}
 
 
 # ---------------- Invoices ----------------
@@ -210,8 +216,11 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
 
     calc = await _calc_items(tid, body)
     subtotal = calc["subtotal"]
+    inclusive_total = calc.get("inclusive_total", 0.0)
     gst_rate = settings["gst_rate"]
-    gst_amount = round(subtotal * gst_rate / 100, 2)
+    # Don't double-tax GST-inclusive package lines — exclude them from tenant-level GST
+    taxable = max(0.0, subtotal - inclusive_total)
+    gst_amount = round(taxable * gst_rate / 100, 2)
     total = round(subtotal + gst_amount, 2)
 
     invoice = {

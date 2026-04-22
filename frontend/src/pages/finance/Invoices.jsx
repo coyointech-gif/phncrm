@@ -154,6 +154,11 @@ function InvoiceBuilder({ onClose, onSaved }) {
     if (c?.package_id) setPackageId(c.package_id);
   }, [customerId, customers, mode]);
 
+  const switchMode = (m) => {
+    setMode(m);
+    setPackageId("");
+    if (m === "walkin") setCustomerId("");
+  };
   const addWaste = () => setWasteLines(w => [...w, { waste_type_id: wasteTypes[0]?.id || "", quantity_kg: 1 }]);
   const addProduct = () => setProductLines(p => [...p, { product_id: products[0]?.id || "", quantity: 1 }]);
   const toggleExtra = (id) => setExtraIds(l => l.includes(id) ? l.filter(x => x !== id) : [...l, id]);
@@ -164,11 +169,17 @@ function InvoiceBuilder({ onClose, onSaved }) {
     if (!settings) return;
     let items = [];
     let sub = 0;
+    let inclusive = 0;
     const pkg = packages.find((p) => p.id === packageId);
     if (pkg) {
       const amt = Number(pkg.price);
-      items.push({ label: `Package: ${pkg.name}`, qty: 1, rate: amt, amount: amt });
+      const isIncl = pkg.gst_inclusive !== false; // default incl
+      items.push({
+        label: `Package: ${pkg.name}${isIncl ? " (GST incl.)" : ""}`,
+        qty: 1, rate: amt, amount: amt,
+      });
       sub += amt;
+      if (isIncl) inclusive += amt;
     }
     const svc = services.find(s => s.id === serviceId);
     if (svc) {
@@ -196,7 +207,8 @@ function InvoiceBuilder({ onClose, onSaved }) {
       items.push({ label: `Extra: ${e.type}`, qty: 1, rate: e.amount, amount: Number(e.amount) });
       sub += Number(e.amount);
     });
-    const gst = sub * Number(settings.gst_rate) / 100;
+    const taxable = Math.max(0, sub - inclusive);
+    const gst = taxable * Number(settings.gst_rate) / 100;
     setPreview({ items, subtotal: sub, gst_amount: gst, total: sub + gst });
   }, [serviceId, packageId, packages, wasteLines, productLines, extraIds, services, wasteTypes, products, charges, settings]);
 
@@ -231,10 +243,10 @@ function InvoiceBuilder({ onClose, onSaved }) {
         <div className="grid grid-cols-3 gap-6 p-6">
           <form onSubmit={submit} className="col-span-2 space-y-5" data-testid="invoice-form">
             <div className="flex gap-2">
-              <button type="button" onClick={() => setMode("walkin")}
+              <button type="button" onClick={() => switchMode("walkin")}
                       data-testid="mode-walkin"
                       className={`flex-1 h-10 rounded-md text-sm border ${mode === "walkin" ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>Walk-in</button>
-              <button type="button" onClick={() => setMode("existing")}
+              <button type="button" onClick={() => switchMode("existing")}
                       data-testid="mode-existing"
                       className={`flex-1 h-10 rounded-md text-sm border ${mode === "existing" ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>Existing customer</button>
             </div>
