@@ -91,6 +91,20 @@
 
 ## Backlog
 
+### Iter 17 (2026-04-22) — Service Request Management (full module)
+- **Customer auto-fill**: `/api/service-requests-autofill/{cid}` returns address, lat/lng, `map_url`, vehicle_access, zone/ward, recommended package, and `next_collection_date` (computed from zone/ward collection schedules).
+- **Create/Update auto-filled**: `ServiceRequestIn` no longer accepts a manual address. `create_request` AND `update_request` mirror auto-fill from the customer record; `preferred_date` is computed from the schedule unless an admin/superadmin passes `override_date=true`. Rejects customers with no zone/schedule (400) and inactive customers (400).
+- **Daily auto-generation**: `POST /api/service-requests-auto-generate?date=YYYY-MM-DD` creates one SR per eligible customer whose zone/ward schedule matches the target weekday (skips duplicates, inactive, and zone-less customers). Invalid date → 400.
+- **Daily list UI**: `/operations/service-requests/daily` with date picker, Auto-generate button, zone-grouped tables, WhatsApp + Open buttons.
+- **Schedule with vehicle & reassign**: `/schedule` now accepts `assigned_staff_id` and `assigned_vehicle_id`; `/reassign` requires a reason (422 if missing) and cascades to linked task + event log.
+- **WhatsApp** (mocked): `POST /{rid}/whatsapp` returns `wa.me` URL with customer phone + message; increments `whatsapp_count`; appends event. Future: auto-trigger on assignment.
+- **Frontend form**: removed `address` field, added "Auto-filled from profile" panel, submit disabled when customer has no schedule (until a date is explicitly picked — mirrors backend 400).
+- **42/42 backend pytest (iter-17 + iter-16 regression) + 100% frontend** (iteration_15).
+- **Fixes after test report**:
+  - `update_request` (`PUT /api/service-requests/{rid}`) no longer references removed `body.address` — now mirrors `create_request` auto-fill and date-override logic (fixed latent 500).
+  - `auto_generate` wraps `datetime.fromisoformat` in try/except → 400 `"Invalid date — expected YYYY-MM-DD"`.
+  - Frontend submit disabled (with inline hint) when customer has no schedule and no date picked.
+
 ### Iter 16 (2026-04-22) — Service Requests (Operations)
 - **Collection `service_requests`** with state machine `NEW → QUOTED → APPROVED → SCHEDULED → IN_PROGRESS → COMPLETED` (with `REJECTED` and `CANCELLED` side-exits). Auto request_no `SR{YY}{nnnnn}` via atomic counter.
 - **Admin APIs** (admin/manager/coordinator/office): `POST /service-requests`, `GET /service-requests` (filters: status, priority, customer_id, from_date/to_date, overdue), `GET /{id}`, `PUT /{id}` (NEW/QUOTED only), `POST /{id}/quote`, `/approve`, `/reject`, `/schedule` (with `auto_create_task` flag creating linked `tasks` row), `/convert-to-task`, `/cancel` (cascades to linked task), `/complete`. `GET /service-requests-stats/summary`.

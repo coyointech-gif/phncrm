@@ -81,6 +81,7 @@ export default function ServiceRequestForm() {
 
   const dateMismatch = autofill?.next_collection_date && form.preferred_date &&
     form.preferred_date !== autofill.next_collection_date;
+  const noSchedule = !!autofill && !autofill.next_collection_date;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -228,9 +229,9 @@ export default function ServiceRequestForm() {
           <textarea value={form.description} onChange={e => setForm(f=>({...f, description: e.target.value}))} rows={2}
                     className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
         </div>
-        <button type="submit" disabled={busy || !form.customer_id} data-testid="sr-save"
+        <button type="submit" disabled={busy || !form.customer_id || (noSchedule && !form.preferred_date)} data-testid="sr-save"
                 className="col-span-2 h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium">
-          {busy ? "Saving…" : isEdit ? "Update request" : "Create request"}
+          {busy ? "Saving…" : noSchedule && !form.preferred_date ? "Customer has no schedule — pick a date to override" : isEdit ? "Update request" : "Create request"}
         </button>
       </form>
     </AppShell>

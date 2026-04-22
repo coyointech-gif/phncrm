@@ -360,13 +360,42 @@ async def update_request(rid: str, body: ServiceRequestIn,
         raise HTTPException(404, "Not found")
     _assert_state(sr, ["NEW", "QUOTED"])
     c, pkg = await _validate_request(tid, body)
+
+    # Mirror create_request auto-fill — never accept manual address
+    auto_address = c.get("address") or ""
+    latitude = c.get("latitude")
+    longitude = c.get("longitude")
+    map_url = _gmap_url(latitude, longitude)
+
+    # Recompute collection date with same override semantics as create
+    next_date = await _next_collection_date(tid, c)
+    if body.preferred_date:
+        if not body.override_date and next_date and body.preferred_date != next_date:
+            if user["role"] not in (ROLE_SUPERADMIN, ROLE_ADMIN):
+                raise HTTPException(400,
+                    f"Preferred date must match next collection {next_date}. "
+                    "Admin override required.")
+        preferred_date = body.preferred_date
+    else:
+        if not next_date:
+            raise HTTPException(400,
+                "Cannot compute collection date — customer zone has no schedule.")
+        preferred_date = next_date
+
     upd = {
         "customer_id": body.customer_id, "customer_name": c.get("name"),
         "customer_code": c.get("customer_code"), "customer_phone": c.get("phone"),
         "service_category": body.service_category,
         "package_id": body.package_id, "package_name": pkg.get("name"),
-        "preferred_date": body.preferred_date, "preferred_slot": body.preferred_slot,
-        "address": body.address, "priority": body.priority,
+        "preferred_date": preferred_date, "preferred_slot": body.preferred_slot,
+        "address": auto_address,
+        "latitude": latitude, "longitude": longitude, "map_url": map_url,
+        "vehicle_access": c.get("vehicle_access"),
+        "ward_id": c.get("ward_id"), "zone_id": c.get("zone_id"),
+        "computed_collection_date": next_date,
+        "date_override": bool(body.preferred_date and next_date and
+                              body.preferred_date != next_date),
+        "priority": body.priority,
         "description": body.description, "photos": body.photos,
         "estimated_weight_kg": body.estimated_weight_kg,
         "updated_at": now_iso(),
@@ -731,7 +760,10 @@ async def auto_generate(date: Optional[str] = None,
     tid = user["tenant_id"]
     target = _utcnow().date() + timedelta(days=1)
     if date:
-        target = datetime.fromisoformat(date).date()
+        try:
+            target = datetime.fromisoformat(date).date()
+        except (ValueError, TypeError):
+            raise HTTPException(400, "Invalid date — expected YYYY-MM-DD")
     day_name = _WEEKDAYS[target.weekday()]
     target_iso = target.isoformat()
 
