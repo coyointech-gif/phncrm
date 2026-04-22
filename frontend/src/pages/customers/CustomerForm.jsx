@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
@@ -22,22 +22,42 @@ function Recenter({ lat, lng }) {
   return null;
 }
 
+const VEHICLE_TYPES = [
+  { value: "2_wheeler", label: "2 Wheeler" },
+  { value: "3_wheeler", label: "3 Wheeler" },
+  { value: "4_wheeler", label: "4 Wheeler" },
+  { value: "6_wheeler_truck", label: "6 Wheeler Truck" },
+];
+
 export default function CustomerForm({ onClose, onSaved, initial }) {
-  const [wards, setWards] = useState([]);
-  const [lsgds, setLsgds] = useState([]);
+  const [locations, setLocations] = useState([]);
   const [form, setForm] = useState(initial || {
     name: "", phone: "", alternate_phone: "", email: "",
     latitude: 10.0, longitude: 76.3,
     address: "", landmark: "", house_no: "", house_name: "",
-    ward_id: "", lsgd_id: "",
-    vehicle_access: true, customer_type: "residential",
-    service_frequency: "weekly",
+    state_id: "", district_id: "", lsgd_id: "", ward_id: "",
+    haritha_mithram_id: "",
+    vehicle_access: true, vehicle_type: "",
+    customer_type: "residential", service_frequency: "weekly",
   });
 
   useEffect(() => {
-    Promise.all([api.get("/locations?type=ward"), api.get("/locations?type=lsgd")])
-      .then(([w, l]) => { setWards(w.data); setLsgds(l.data); });
+    api.get("/locations").then((r) => setLocations(r.data)).catch(() => {});
   }, []);
+
+  const states = useMemo(() => locations.filter((x) => x.type === "state"), [locations]);
+  const districts = useMemo(
+    () => locations.filter((x) => x.type === "district" && (!form.state_id || x.parent_id === form.state_id)),
+    [locations, form.state_id],
+  );
+  const lsgds = useMemo(
+    () => locations.filter((x) => x.type === "lsgd" && (!form.district_id || x.parent_id === form.district_id)),
+    [locations, form.district_id],
+  );
+  const wards = useMemo(
+    () => locations.filter((x) => x.type === "ward" && (!form.lsgd_id || x.parent_id === form.lsgd_id)),
+    [locations, form.lsgd_id],
+  );
 
   const useGps = () => {
     if (!navigator.geolocation) return;
@@ -51,15 +71,30 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     e.preventDefault();
     try {
       const payload = {
-        ...form,
-        latitude: Number(form.latitude), longitude: Number(form.longitude),
-        ward_id: form.ward_id || null, lsgd_id: form.lsgd_id || null,
+        name: form.name, phone: form.phone,
         alternate_phone: form.alternate_phone || null,
         email: form.email || null,
-        waste_types: [],
+        latitude: Number(form.latitude), longitude: Number(form.longitude),
+        address: form.address, landmark: form.landmark,
+        house_no: form.house_no, house_name: form.house_name,
+        state_id: form.state_id || null,
+        district_id: form.district_id || null,
+        lsgd_id: form.lsgd_id || null,
+        ward_id: form.ward_id || null,
+        haritha_mithram_id: form.haritha_mithram_id || null,
+        vehicle_access: !!form.vehicle_access,
+        vehicle_type: form.vehicle_type || null,
+        customer_type: form.customer_type,
+        service_frequency: form.service_frequency,
+        waste_types: form.waste_types || [],
       };
-      await api.post("/customers", payload);
-      toast.success("Customer created");
+      if (initial?.id) {
+        await api.put(`/customers/${initial.id}`, payload);
+        toast.success("Customer updated");
+      } else {
+        await api.post("/customers", payload);
+        toast.success("Customer created");
+      }
       onSaved?.();
       onClose?.();
     } catch (e) { toast.error(formatApiError(e)); }
@@ -68,27 +103,91 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-white border border-[#E5E2D9] rounded-md w-full max-w-3xl max-h-[92vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-6 border-b border-[#E5E2D9] sticky top-0 bg-white">
+        <div className="flex items-center justify-between p-6 border-b border-[#E5E2D9] sticky top-0 bg-white z-10">
           <div>
             <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Customer Mgmt</div>
-            <div className="font-heading text-lg">New customer</div>
+            <div className="font-heading text-lg">{initial?.id ? "Edit customer" : "New customer"}</div>
           </div>
           <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16} /></button>
         </div>
+
         <form onSubmit={submit} className="p-6 space-y-5" data-testid="customer-form">
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Name" data-testid="cf-name" value={form.name} onChange={(v) => setForm(f => ({ ...f, name: v }))} required />
-            <Field label="Phone" data-testid="cf-phone" value={form.phone} onChange={(v) => setForm(f => ({ ...f, phone: v }))} required />
+            <Field label="Full name *" testid="cf-name" value={form.name} onChange={(v) => setForm(f => ({ ...f, name: v }))} required />
+            <Field label="Phone *" testid="cf-phone" value={form.phone} onChange={(v) => setForm(f => ({ ...f, phone: v }))} required />
             <Field label="Alternate phone" value={form.alternate_phone} onChange={(v) => setForm(f => ({ ...f, alternate_phone: v }))} />
             <Field label="Email" type="email" value={form.email} onChange={(v) => setForm(f => ({ ...f, email: v }))} />
           </div>
-          <div>
-            <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2 flex items-center gap-2">
+
+          {/* Address block */}
+          <div className="pt-3 border-t border-[#E5E2D9]">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mb-3">Address</div>
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="House no" value={form.house_no} onChange={(v) => setForm(f => ({ ...f, house_no: v }))} />
+              <Field label="House name" value={form.house_name} onChange={(v) => setForm(f => ({ ...f, house_name: v }))} />
+              <Field label="Landmark" value={form.landmark} onChange={(v) => setForm(f => ({ ...f, landmark: v }))} />
+              <Field label="Area / Street" value={form.address} onChange={(v) => setForm(f => ({ ...f, address: v }))} />
+            </div>
+          </div>
+
+          {/* Location hierarchy cascade */}
+          <div className="pt-3 border-t border-[#E5E2D9]">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mb-3">Location hierarchy</div>
+            <div className="grid grid-cols-2 gap-4">
+              <SelectField label="State *" testid="cf-state" value={form.state_id}
+                onChange={(v) => setForm(f => ({ ...f, state_id: v, district_id: "", lsgd_id: "", ward_id: "" }))}
+                options={[{ value: "", label: "— select state —" }, ...states.map(s => ({ value: s.id, label: s.name }))]} />
+              <SelectField label="District *" testid="cf-district" value={form.district_id}
+                disabled={!form.state_id}
+                onChange={(v) => setForm(f => ({ ...f, district_id: v, lsgd_id: "", ward_id: "" }))}
+                options={[{ value: "", label: form.state_id ? "— select —" : "Select state first" }, ...districts.map(s => ({ value: s.id, label: s.name }))]} />
+              <SelectField label="LSGD *" testid="cf-lsgd" value={form.lsgd_id}
+                disabled={!form.district_id}
+                onChange={(v) => setForm(f => ({ ...f, lsgd_id: v, ward_id: "" }))}
+                options={[{ value: "", label: form.district_id ? "— select —" : "Select district first" }, ...lsgds.map(s => ({ value: s.id, label: `${s.name}${s.lsgd_type ? ` (${s.lsgd_type.replace("_", " ")})` : ""}` }))]} />
+              <SelectField label="Ward *" testid="cf-ward" value={form.ward_id}
+                disabled={!form.lsgd_id}
+                onChange={(v) => setForm(f => ({ ...f, ward_id: v }))}
+                options={[{ value: "", label: form.lsgd_id ? "— select —" : "Select LSGD first" }, ...wards.map(w => ({ value: w.id, label: `${w.ward_no ? `#${w.ward_no} · ` : ""}${w.name}` }))]} />
+            </div>
+          </div>
+
+          {/* Haritha Mithram */}
+          <div className="pt-3 border-t border-[#E5E2D9]">
+            <Field label="Haritha Mithram ID (optional)" testid="cf-haritha"
+                   value={form.haritha_mithram_id}
+                   onChange={(v) => setForm(f => ({ ...f, haritha_mithram_id: v }))} />
+          </div>
+
+          {/* Vehicle access */}
+          <div className="pt-3 border-t border-[#E5E2D9]">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mb-3">Vehicle access to premises</div>
+            <div className="flex gap-2 mb-3">
+              {[{ v: true, l: "Yes, vehicle can reach" }, { v: false, l: "No vehicle access" }].map((x) => (
+                <button type="button" key={String(x.v)}
+                        onClick={() => setForm((d) => ({ ...d, vehicle_access: x.v, vehicle_type: x.v ? d.vehicle_type : "" }))}
+                        data-testid={`cf-vacc-${x.v ? "yes" : "no"}`}
+                        className={`flex-1 h-10 rounded-md text-sm border transition-colors ${form.vehicle_access === x.v ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>
+                  {x.l}
+                </button>
+              ))}
+            </div>
+            {form.vehicle_access && (
+              <SelectField label="Vehicle type that can reach" testid="cf-vtype"
+                           value={form.vehicle_type}
+                           onChange={(v) => setForm(f => ({ ...f, vehicle_type: v }))}
+                           options={[{ value: "", label: "— select —" }, ...VEHICLE_TYPES]} />
+            )}
+          </div>
+
+          {/* Map GPS */}
+          <div className="pt-3 border-t border-[#E5E2D9]">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mb-2 flex items-center gap-2">
               <MapPin size={12} /> GPS Location (click map to pick)
             </div>
             <div className="h-64 border border-[#E5E2D9] rounded-md overflow-hidden">
               <MapContainer center={[form.latitude, form.longitude]} zoom={12} style={{ height: "100%", width: "100%" }}>
-                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OSM'/>
+                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OSM' />
                 <Click onPick={(lat, lng) => setForm(f => ({ ...f, latitude: lat, longitude: lng }))} />
                 <Recenter lat={form.latitude} lng={form.longitude} />
                 <Marker position={[form.latitude, form.longitude]} />
@@ -107,26 +206,18 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
               </button>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Address" value={form.address} onChange={(v) => setForm(f => ({ ...f, address: v }))} />
-            <Field label="Landmark" value={form.landmark} onChange={(v) => setForm(f => ({ ...f, landmark: v }))} />
-            <Field label="House no" value={form.house_no} onChange={(v) => setForm(f => ({ ...f, house_no: v }))} />
-            <Field label="House name" value={form.house_name} onChange={(v) => setForm(f => ({ ...f, house_name: v }))} />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <SelectField label="Ward" value={form.ward_id} onChange={(v) => setForm(f => ({ ...f, ward_id: v }))}
-                         options={[{ value: "", label: "— none —" }, ...wards.map(w => ({ value: w.id, label: w.name }))]} />
-            <SelectField label="LSGD" value={form.lsgd_id} onChange={(v) => setForm(f => ({ ...f, lsgd_id: v }))}
-                         options={[{ value: "", label: "— none —" }, ...lsgds.map(w => ({ value: w.id, label: w.name }))]} />
-            <SelectField label="Type" value={form.customer_type} onChange={(v) => setForm(f => ({ ...f, customer_type: v }))}
+
+          <div className="grid grid-cols-2 gap-4 pt-3 border-t border-[#E5E2D9]">
+            <SelectField label="Customer type" value={form.customer_type} onChange={(v) => setForm(f => ({ ...f, customer_type: v }))}
                          options={[{ value: "residential", label: "Residential" }, { value: "commercial", label: "Commercial" }]} />
-            <SelectField label="Service frequency" value={form.service_frequency} onChange={(v) => setForm(f => ({ ...f, service_frequency: v }))}
+            <SelectField label="Pickup frequency" value={form.service_frequency} onChange={(v) => setForm(f => ({ ...f, service_frequency: v }))}
                          options={[{ value: "weekly", label: "Weekly" }, { value: "bi-weekly", label: "Bi-weekly" }, { value: "monthly", label: "Monthly" }]} />
           </div>
-          <div className="pt-4 flex gap-3">
+
+          <div className="pt-4 flex gap-3 border-t border-[#E5E2D9]">
             <button type="submit" data-testid="cf-save"
                     className="flex-1 h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
-              Save customer
+              {initial?.id ? "Save changes" : "Save customer"}
             </button>
             <button type="button" onClick={onClose}
                     className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
@@ -137,23 +228,24 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
   );
 }
 
-function Field({ label, value, onChange, type = "text", required, ...rest }) {
+function Field({ label, value, onChange, type = "text", required, testid, ...rest }) {
   return (
     <div>
       <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{label}</label>
-      <input {...rest} type={type} value={value || ""}
+      <input {...rest} data-testid={testid} type={type} value={value || ""}
              required={required}
              onChange={(e) => onChange(e.target.value)}
              className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md" />
     </div>
   );
 }
-function SelectField({ label, value, onChange, options }) {
+function SelectField({ label, value, onChange, options, disabled, testid }) {
   return (
     <div>
       <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{label}</label>
-      <select value={value || ""} onChange={(e) => onChange(e.target.value)}
-              className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+      <select data-testid={testid} value={value || ""} onChange={(e) => onChange(e.target.value)}
+              disabled={disabled}
+              className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white disabled:bg-[#F7F6F2] disabled:opacity-60">
         {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </div>

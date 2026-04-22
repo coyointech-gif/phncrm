@@ -87,7 +87,10 @@ export default function CustomerList({ filterStatus }) {
                 const Icon = STATUS_ICON[c.status] || Clock;
                 return (
                   <tr key={c.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
-                    <td className="px-6 py-3 font-medium">{c.name}</td>
+                    <td className="px-6 py-3 font-medium">
+                      <Link to={`/customers/${c.id}`} data-testid={`cust-name-${c.id}`}
+                            className="text-[#2D5A27] hover:underline">{c.name}</Link>
+                    </td>
                     <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{c.phone}</td>
                     <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">
                       <MapPin size={10} className="inline mr-1 text-[#2D5A27]" />

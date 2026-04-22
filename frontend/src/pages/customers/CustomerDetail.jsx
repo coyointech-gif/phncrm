@@ -5,17 +5,34 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   MapPin, Phone, Envelope, User, House, ArrowLeft, CheckCircle, XCircle, Clock,
+  Receipt, Package, ChatsCircle, Warning, Note, Pulse, ShieldCheck, Leaf,
+  Truck, IdentificationCard, PencilSimple, Plus, Trash,
 } from "@phosphor-icons/react";
+import CustomerForm from "./CustomerForm";
 
 const STATUS_ICON = { approved: CheckCircle, pending: Clock, rejected: XCircle };
 
+const TABS = [
+  { key: "overview", label: "Overview", icon: User },
+  { key: "timeline", label: "Activity Timeline", icon: Pulse },
+  { key: "services", label: "Service History", icon: Truck },
+  { key: "waste", label: "Waste Analytics", icon: Leaf },
+  { key: "payments", label: "Payment Behaviour", icon: Receipt },
+  { key: "qr", label: "QR Bag Tracking", icon: Package },
+  { key: "complaints", label: "Complaints & Issues", icon: ChatsCircle },
+  { key: "risk", label: "Risk & Compliance", icon: ShieldCheck },
+  { key: "comms", label: "Communication Logs", icon: Envelope },
+  { key: "notes", label: "Notes & Actions", icon: Note },
+];
+
 export default function CustomerDetail() {
   const { id } = useParams();
-  const [c, setC] = useState(null);
+  const [data, setData] = useState(null);
   const [tab, setTab] = useState("overview");
+  const [editOpen, setEditOpen] = useState(false);
 
   const load = async () => {
-    try { const r = await api.get(`/customers/${id}`); setC(r.data); }
+    try { const r = await api.get(`/customers/${id}/profile`); setData(r.data); }
     catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
@@ -28,25 +45,36 @@ export default function CustomerDetail() {
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
-  if (!c) return <AppShell title="Customer" subtitle="Loading"><div className="p-6">Loading…</div></AppShell>;
+  if (!data) return <AppShell title="Customer" subtitle="Loading"><div className="p-6">Loading…</div></AppShell>;
 
+  const c = data.customer;
   const Icon = STATUS_ICON[c.status] || Clock;
+
   return (
     <AppShell
       title={c.name}
-      subtitle="Customer profile"
+      subtitle="360° Customer profile"
       actions={
-        <Link to="/customers" className="text-sm text-[#5C5A55] inline-flex items-center gap-1"><ArrowLeft size={12} />Back</Link>
+        <div className="flex gap-2">
+          <button data-testid="btn-edit-customer" onClick={() => setEditOpen(true)}
+                  className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+            <PencilSimple size={12} />Edit
+          </button>
+          <Link to="/customers" className="h-10 px-3 rounded-md text-sm text-[#5C5A55] inline-flex items-center gap-1 hover:bg-[#F7F6F2]">
+            <ArrowLeft size={12} />Back
+          </Link>
+        </div>
       }
     >
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+        {/* Left column — identity */}
         <div className="lg:col-span-1 bg-white border border-[#E5E2D9] rounded-md p-6">
           <div className="flex items-center gap-3">
             <div className="w-14 h-14 rounded-full bg-[#D4E0D1] flex items-center justify-center">
               <User size={26} color="#2D5A27" weight="fill" />
             </div>
-            <div>
-              <div className="font-heading text-xl">{c.name}</div>
+            <div className="min-w-0">
+              <div className="font-heading text-xl truncate" data-testid="cd-name">{c.name}</div>
               <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">{c.customer_type}</div>
             </div>
           </div>
@@ -57,13 +85,27 @@ export default function CustomerDetail() {
           }`}>
             <Icon size={11} weight="fill" /> {c.status}
           </div>
+
           <div className="mt-6 space-y-3 text-sm">
             <InfoRow icon={Phone} label="Phone" value={c.phone} />
             {c.alternate_phone && <InfoRow icon={Phone} label="Alt phone" value={c.alternate_phone} />}
             {c.email && <InfoRow icon={Envelope} label="Email" value={c.email} />}
             <InfoRow icon={MapPin} label="GPS" value={`${c.latitude?.toFixed(5)}, ${c.longitude?.toFixed(5)}`} />
-            <InfoRow icon={House} label="Address" value={c.address || "—"} />
+            <InfoRow icon={House} label="Address"
+                      value={[c.house_no, c.house_name, c.landmark, c.address].filter(Boolean).join(", ") || "—"} />
+            {c.haritha_mithram_id && <InfoRow icon={IdentificationCard} label="Haritha ID" value={c.haritha_mithram_id} />}
+            {c.vehicle_type && <InfoRow icon={Truck} label="Vehicle"
+              value={c.vehicle_type.replace(/_/g, " ").replace("6 wheeler truck", "6-wheeler truck")} />}
           </div>
+
+          <div className="mt-6 pt-6 border-t border-[#E5E2D9] grid grid-cols-2 gap-3 text-center">
+            <Kpi label="Services" value={data.services.counts.completed || 0} sub="completed" />
+            <Kpi label="CO₂ kg" value={data.waste.total_co2_kg || 0} sub="saved" />
+            <Kpi label="Paid" value={`₹${data.payments.total_paid}`} sub={`${data.payments.paid_count} invoices`} />
+            <Kpi label="Due" value={`₹${data.payments.total_due}`} sub={`${data.payments.unpaid_count} unpaid`}
+                  danger={data.payments.total_due > 0} />
+          </div>
+
           {c.status === "pending" && (
             <div className="mt-6 pt-6 border-t border-[#E5E2D9] space-y-2">
               <button data-testid="detail-approve" onClick={() => verify("approved")}
@@ -78,54 +120,385 @@ export default function CustomerDetail() {
           )}
         </div>
 
-        <div className="lg:col-span-2 bg-white border border-[#E5E2D9] rounded-md">
-          <div className="flex border-b border-[#E5E2D9]">
-            {["overview", "history", "payments", "inventory"].map(t => (
-              <button key={t} data-testid={`tab-${t}`} onClick={() => setTab(t)}
-                      className={`px-6 py-3 text-sm capitalize border-b-2 transition-colors ${tab === t ? "border-[#2D5A27] text-[#1A1A1A] font-medium" : "border-transparent text-[#5C5A55] hover:text-[#1A1A1A]"}`}>
-                {t}
+        {/* Right — tabs */}
+        <div className="lg:col-span-3 bg-white border border-[#E5E2D9] rounded-md">
+          <div className="flex overflow-x-auto border-b border-[#E5E2D9]">
+            {TABS.map(t => (
+              <button key={t.key} data-testid={`tab-${t.key}`} onClick={() => setTab(t.key)}
+                      className={`px-4 py-3 text-xs shrink-0 border-b-2 transition-colors inline-flex items-center gap-1.5 ${tab === t.key ? "border-[#2D5A27] text-[#1A1A1A] font-medium" : "border-transparent text-[#5C5A55] hover:text-[#1A1A1A]"}`}>
+                <t.icon size={13} weight="duotone" /> {t.label}
               </button>
             ))}
           </div>
-          <div className="p-6">
-            {tab === "overview" && (
-              <div className="grid grid-cols-2 gap-4 text-sm">
-                <Cell label="Landmark">{c.landmark || "—"}</Cell>
-                <Cell label="House No">{c.house_no || "—"}</Cell>
-                <Cell label="House Name">{c.house_name || "—"}</Cell>
-                <Cell label="Service frequency">{c.service_frequency}</Cell>
-                <Cell label="Vehicle access">{c.vehicle_access ? "Yes" : "No"}</Cell>
-                <Cell label="Source">{c.source || "admin"}</Cell>
-                <Cell label="Created">{new Date(c.created_at).toLocaleString()}</Cell>
-              </div>
-            )}
-            {tab === "history" && <EmptyTab label="No booking history yet. This appears in Operations module." />}
-            {tab === "payments" && <EmptyTab label="Payment records will appear here when Finance module is enabled." />}
-            {tab === "inventory" && <EmptyTab label="QR bag assignments will appear here when QR module is enabled." />}
+          <div className="p-6" data-testid={`tab-content-${tab}`}>
+            {tab === "overview" && <OverviewTab c={c} data={data} />}
+            {tab === "timeline" && <TimelineTab items={data.activity} />}
+            {tab === "services" && <ServicesTab services={data.services} />}
+            {tab === "waste" && <WasteTab waste={data.waste} />}
+            {tab === "payments" && <PaymentsTab payments={data.payments} />}
+            {tab === "qr" && <QrTab bags={data.qr_bags} />}
+            {tab === "complaints" && <ComplaintsTab tickets={data.complaints} />}
+            {tab === "risk" && <RiskTab risk={data.risk} />}
+            {tab === "comms" && <CommsTab items={data.communications} />}
+            {tab === "notes" && <NotesTab customerId={id} notes={data.notes} reload={load} />}
           </div>
         </div>
       </div>
+
+      {editOpen && (
+        <CustomerForm
+          initial={c}
+          onClose={() => setEditOpen(false)}
+          onSaved={() => { setEditOpen(false); load(); }}
+        />
+      )}
     </AppShell>
   );
 }
+
+// ---------- Tabs ----------
+
+const OverviewTab = ({ c, data }) => (
+  <div className="grid grid-cols-2 gap-4 text-sm">
+    <Cell label="Service frequency">{c.service_frequency}</Cell>
+    <Cell label="Vehicle access">{c.vehicle_access ? "Yes" : "No"}</Cell>
+    <Cell label="Haritha Mithram ID">{c.haritha_mithram_id || "—"}</Cell>
+    <Cell label="Source">{c.source || "admin"}</Cell>
+    <Cell label="Created">{c.created_at ? new Date(c.created_at).toLocaleString() : "—"}</Cell>
+    <Cell label="Verified at">{c.verified_at ? new Date(c.verified_at).toLocaleString() : "—"}</Cell>
+    <Cell label="Total bags">{data.waste.total_bags}</Cell>
+    <Cell label="Total waste kg">{data.waste.total_kg}</Cell>
+    <Cell label="Open tickets">{data.complaints.filter(t => ["open","in_progress"].includes(t.status)).length}</Cell>
+    <Cell label="Compliance score">{data.risk.score}/100</Cell>
+  </div>
+);
+
+const TimelineTab = ({ items }) => (
+  items.length === 0 ? <Empty icon={Pulse} text="No activity recorded yet." /> :
+  <div className="relative pl-6" data-testid="timeline-list">
+    <div className="absolute left-[9px] top-2 bottom-2 w-px bg-[#E5E2D9]" />
+    {items.slice(0, 50).map((a, i) => (
+      <div key={a.id || i} className="relative pb-5">
+        <div className="absolute -left-6 top-1.5 w-3 h-3 rounded-full bg-[#2D5A27] border-2 border-white ring-2 ring-[#D4E0D1]" />
+        <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">{new Date(a.at).toLocaleString()}</div>
+        <div className="font-medium text-sm text-[#1A1A1A]">{a.action}</div>
+        {a.meta && Object.keys(a.meta).length > 0 && (
+          <div className="text-xs text-[#5C5A55] mt-1 font-mono">{JSON.stringify(a.meta)}</div>
+        )}
+      </div>
+    ))}
+  </div>
+);
+
+const ServicesTab = ({ services }) => {
+  const { counts, items } = services;
+  return (
+    <div>
+      <div className="grid grid-cols-4 gap-2 mb-5">
+        <Tile label="Completed" value={counts.completed} tint="green" />
+        <Tile label="In progress" value={counts.in_progress} />
+        <Tile label="Pending" value={counts.pending} />
+        <Tile label="Missed" value={counts.missed} tint="red" />
+      </div>
+      {items.length === 0 ? <Empty icon={Truck} text="No service history yet." /> : (
+        <table className="w-full text-sm" data-testid="svc-table">
+          <thead>
+            <tr className="bg-[#F7F6F2] text-left text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
+              <th className="px-3 py-2">Date</th>
+              <th className="px-3 py-2">Status</th>
+              <th className="px-3 py-2">Staff</th>
+              <th className="px-3 py-2">Sequence</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((t, i) => (
+              <tr key={t.id} className={i % 2 ? "bg-[#FAFAF7]" : "bg-white"}>
+                <td className="px-3 py-2 font-mono">{t.date}</td>
+                <td className="px-3 py-2 capitalize">{t.status.replace("_", " ")}</td>
+                <td className="px-3 py-2 text-xs text-[#5C5A55]">{t.assigned_staff_id || "—"}</td>
+                <td className="px-3 py-2 text-xs font-mono">#{t.sequence || "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+};
+
+const WasteTab = ({ waste }) => {
+  const rows = Object.entries(waste.by_waste || {});
+  return (
+    <div>
+      <div className="grid grid-cols-3 gap-3 mb-5">
+        <Tile label="Total bags" value={waste.total_bags} />
+        <Tile label="Total kg" value={waste.total_kg} />
+        <Tile label="CO₂ saved (kg)" value={waste.total_co2_kg} tint="green" />
+      </div>
+      {rows.length === 0 ? <Empty icon={Leaf} text="No waste data collected yet." /> : (
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="bg-[#F7F6F2] text-left text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
+              <th className="px-3 py-2">Waste type</th>
+              <th className="px-3 py-2">Bags</th>
+              <th className="px-3 py-2">Kg</th>
+              <th className="px-3 py-2">CO₂ kg</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([name, v]) => (
+              <tr key={name} className="border-b border-[#E5E2D9]">
+                <td className="px-3 py-2">{name}</td>
+                <td className="px-3 py-2 font-mono">{v.bags}</td>
+                <td className="px-3 py-2 font-mono">{v.kg.toFixed(2)}</td>
+                <td className="px-3 py-2 font-mono text-[#2D5A27]">{v.co2.toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+};
+
+const PaymentsTab = ({ payments }) => (
+  <div>
+    <div className="grid grid-cols-4 gap-3 mb-5">
+      <Tile label="Paid" value={`₹${payments.total_paid}`} sub={`${payments.paid_count} inv`} tint="green" />
+      <Tile label="Outstanding" value={`₹${payments.total_due}`} sub={`${payments.unpaid_count} inv`} tint={payments.total_due > 0 ? "red" : undefined} />
+      <Tile label="Transactions" value={payments.transactions.length} />
+      <Tile label="Score" value={payments.total_due === 0 ? "A+" : payments.unpaid_count <= 1 ? "B" : "C"} />
+    </div>
+    {payments.invoices.length === 0 ? <Empty icon={Receipt} text="No invoices yet." /> : (
+      <table className="w-full text-sm" data-testid="pay-table">
+        <thead>
+          <tr className="bg-[#F7F6F2] text-left text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
+            <th className="px-3 py-2">Invoice</th>
+            <th className="px-3 py-2">Date</th>
+            <th className="px-3 py-2">Amount</th>
+            <th className="px-3 py-2">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {payments.invoices.map((inv, i) => (
+            <tr key={inv.id} className={i % 2 ? "bg-[#FAFAF7]" : "bg-white"}>
+              <td className="px-3 py-2 font-mono">{inv.invoice_no}</td>
+              <td className="px-3 py-2">{inv.date}</td>
+              <td className="px-3 py-2 font-mono">₹{Number(inv.total || 0).toFixed(2)}</td>
+              <td className="px-3 py-2">
+                <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${
+                  inv.payment_status === "paid" ? "bg-[#D4E0D1] text-[#1A3317]"
+                  : "bg-[#F4C7B9] text-[#7A2E18]"
+                }`}>{inv.payment_status}</span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )}
+  </div>
+);
+
+const QrTab = ({ bags }) => (
+  bags.length === 0 ? <Empty icon={Package} text="No QR bags recorded yet." /> : (
+    <table className="w-full text-sm" data-testid="qr-table">
+      <thead>
+        <tr className="bg-[#F7F6F2] text-left text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
+          <th className="px-3 py-2">QR</th>
+          <th className="px-3 py-2">Status</th>
+          <th className="px-3 py-2">Weight</th>
+          <th className="px-3 py-2">Collected</th>
+        </tr>
+      </thead>
+      <tbody>
+        {bags.map((b, i) => (
+          <tr key={b.id} className={i % 2 ? "bg-[#FAFAF7]" : "bg-white"}>
+            <td className="px-3 py-2 font-mono">{b.qr_code}</td>
+            <td className="px-3 py-2 capitalize">{b.status}
+              {b.manual_flag && <span className="ml-2 text-[9px] bg-[#F9E4B7] text-[#7A5A11] px-1.5 py-0.5 rounded">MANUAL</span>}
+            </td>
+            <td className="px-3 py-2 font-mono">{b.collected_weight_kg ?? b.weight_kg ?? "—"}</td>
+            <td className="px-3 py-2 text-xs">{b.collected_at ? new Date(b.collected_at).toLocaleString() : "—"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+);
+
+const ComplaintsTab = ({ tickets }) => (
+  tickets.length === 0 ? <Empty icon={ChatsCircle} text="No complaints or tickets." /> : (
+    <div className="space-y-2" data-testid="complaint-list">
+      {tickets.map((t) => (
+        <div key={t.id} className="border border-[#E5E2D9] rounded-md p-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-mono text-sm font-medium">{t.ticket_no}</span>
+            <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${
+              t.status === "resolved" ? "bg-[#D4E0D1]" :
+              t.status === "in_progress" ? "bg-[#F9E4B7]" :
+              t.status === "closed" ? "bg-[#E5E2D9]" : "bg-[#F4C7B9]"
+            }`}>{t.status}</span>
+            <span className="text-[10px] text-[#8A8780]">{t.priority}</span>
+            <span className="text-[10px] text-[#8A8780] ml-auto">{new Date(t.created_at).toLocaleDateString()}</span>
+          </div>
+          <div className="text-sm text-[#1A1A1A] mt-1">{t.issue}</div>
+        </div>
+      ))}
+    </div>
+  )
+);
+
+const RiskTab = ({ risk }) => (
+  <div>
+    <div className="grid grid-cols-3 gap-3 mb-5">
+      <div className={`rounded-md p-4 ${risk.score >= 80 ? "bg-[#D4E0D1]" : risk.score >= 50 ? "bg-[#F9E4B7]" : "bg-[#F4C7B9]"}`}>
+        <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Compliance score</div>
+        <div className="font-heading text-3xl" data-testid="risk-score">{risk.score}<span className="text-sm opacity-60">/100</span></div>
+      </div>
+      <Tile label="Open alerts" value={risk.open_alerts} tint={risk.open_alerts > 0 ? "red" : undefined} />
+      <Tile label="All alerts" value={risk.alerts.length} />
+    </div>
+    {risk.alerts.length === 0 ? <Empty icon={ShieldCheck} text="No risk alerts — clean record." /> : (
+      <div className="space-y-2" data-testid="risk-alert-list">
+        {risk.alerts.map((a) => (
+          <div key={a.id} className="border border-[#E5E2D9] rounded-md p-3 flex items-start gap-2">
+            <Warning size={16} weight="fill"
+                     color={a.severity === "high" ? "#C25D38" : a.severity === "medium" ? "#D49A44" : "#8A8780"} />
+            <div className="flex-1">
+              <div className="text-sm font-medium">{a.type || a.alert_type || "Alert"}</div>
+              <div className="text-xs text-[#5C5A55]">{a.message}</div>
+            </div>
+            <div className="text-[10px] text-[#8A8780]">{new Date(a.created_at).toLocaleDateString()}</div>
+          </div>
+        ))}
+      </div>
+    )}
+  </div>
+);
+
+const CommsTab = ({ items }) => (
+  items.length === 0 ? <Empty icon={Envelope} text="No communication logs yet. SMS/Email records will appear here." /> : (
+    <div className="space-y-2">
+      {items.map((m) => (
+        <div key={m.id} className="border border-[#E5E2D9] rounded-md p-3">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">{m.channel} · {new Date(m.created_at).toLocaleString()}</div>
+          <div className="text-sm mt-1">{m.content}</div>
+        </div>
+      ))}
+    </div>
+  )
+);
+
+const NotesTab = ({ customerId, notes, reload }) => {
+  const [body, setBody] = useState("");
+  const [tag, setTag] = useState("note");
+  const [busy, setBusy] = useState(false);
+
+  const add = async (e) => {
+    e.preventDefault();
+    if (!body.trim()) return;
+    setBusy(true);
+    try {
+      await api.post(`/customers/${customerId}/notes`, { body: body.trim(), tag });
+      toast.success("Note added");
+      setBody("");
+      reload();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+
+  const del = async (nid) => {
+    if (!window.confirm("Delete note?")) return;
+    try { await api.delete(`/customers/${customerId}/notes/${nid}`); reload(); }
+    catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  return (
+    <div>
+      <form onSubmit={add} className="bg-[#F7F6F2] border border-[#E5E2D9] rounded-md p-3 mb-5 flex items-start gap-2" data-testid="note-form">
+        <select value={tag} onChange={(e) => setTag(e.target.value)}
+                className="h-10 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
+          <option value="note">Note</option>
+          <option value="action">Action</option>
+          <option value="followup">Follow-up</option>
+        </select>
+        <input value={body} onChange={(e) => setBody(e.target.value)}
+               placeholder="Write a note or next action…"
+               data-testid="note-body"
+               className="flex-1 h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white" />
+        <button type="submit" disabled={busy || !body.trim()} data-testid="note-save"
+                className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center gap-1.5">
+          <Plus size={12} weight="bold" />Add
+        </button>
+      </form>
+      {notes.length === 0 ? <Empty icon={Note} text="No notes yet. Add the first one above." /> : (
+        <div className="space-y-2" data-testid="note-list">
+          {notes.map((n) => (
+            <div key={n.id} className="border border-[#E5E2D9] rounded-md p-3 flex items-start gap-3">
+              <div className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${
+                n.tag === "action" ? "bg-[#F9E4B7] text-[#7A5A11]" :
+                n.tag === "followup" ? "bg-[#F4C7B9] text-[#7A2E18]" :
+                "bg-[#D4E0D1] text-[#1A3317]"
+              }`}>{n.tag}</div>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm text-[#1A1A1A]">{n.body}</div>
+                <div className="text-[10px] text-[#8A8780] mt-1">
+                  {n.author_name} · {new Date(n.created_at).toLocaleString()}
+                </div>
+              </div>
+              <button onClick={() => del(n.id)} data-testid={`note-del-${n.id}`}
+                      className="p-1.5 text-[#C25D38] hover:bg-[#C25D38]/8 rounded"><Trash size={12} /></button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ---------- Shared ----------
 
 const InfoRow = ({ icon: Icon, label, value }) => (
   <div className="flex items-start gap-3">
     <div className="w-8 h-8 rounded bg-[#F7F6F2] flex items-center justify-center shrink-0">
       <Icon size={14} color="#2D5A27" />
     </div>
-    <div>
+    <div className="min-w-0">
       <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">{label}</div>
-      <div className="text-[#1A1A1A]">{value}</div>
+      <div className="text-[#1A1A1A] text-sm break-words">{value}</div>
     </div>
   </div>
 );
+
 const Cell = ({ label, children }) => (
   <div>
     <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">{label}</div>
     <div className="mt-1 text-[#1A1A1A]">{children}</div>
   </div>
 );
-const EmptyTab = ({ label }) => (
-  <div className="py-16 text-center text-sm text-[#8A8780]">{label}</div>
+
+const Kpi = ({ label, value, sub, danger }) => (
+  <div>
+    <div className={`font-heading text-xl ${danger ? "text-[#C25D38]" : "text-[#1A1A1A]"}`}>{value}</div>
+    <div className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]">{label}</div>
+    {sub && <div className="text-[10px] text-[#5C5A55]">{sub}</div>}
+  </div>
+);
+
+const Tile = ({ label, value, sub, tint }) => {
+  const bg = tint === "green" ? "bg-[#D4E0D1]" : tint === "red" ? "bg-[#F4C7B9]" : "bg-[#F7F6F2]";
+  return (
+    <div className={`${bg} border border-[#E5E2D9] rounded-md p-3`}>
+      <div className="text-[10px] uppercase tracking-[0.16em] text-[#5C5A55]">{label}</div>
+      <div className="font-heading text-xl mt-1">{value}</div>
+      {sub && <div className="text-[10px] text-[#8A8780]">{sub}</div>}
+    </div>
+  );
+};
+
+const Empty = ({ icon: Icon, text }) => (
+  <div className="py-14 text-center text-sm text-[#8A8780]">
+    <Icon size={28} className="inline-block mb-3 opacity-40" weight="duotone" />
+    <div>{text}</div>
+  </div>
 );

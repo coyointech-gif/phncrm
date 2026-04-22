@@ -5,7 +5,7 @@ from typing import Optional, List
 import random
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
-    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE,
 )
 
 router = APIRouter(tags=["customer"])
@@ -164,6 +164,162 @@ async def delete_customer(cid: str,
                           user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
     await db.customers.delete_one({"id": cid, "tenant_id": user["tenant_id"]})
     await audit(user["tenant_id"], user["id"], "customer.delete", cid)
+    return {"success": True}
+
+
+# ============= 360° Customer Profile =============
+class NoteIn(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+    tag: str = "note"  # note | action | followup
+
+
+@router.get("/customers/{cid}/profile")
+async def customer_profile(cid: str, user: dict = Depends(get_current_user)):
+    tid = user["tenant_id"]
+    c = await db.customers.find_one({"id": cid, "tenant_id": tid}, {"_id": 0})
+    if not c:
+        raise HTTPException(404, "Not found")
+
+    # Activity (audit logs)
+    activity = await db.audit_logs.find(
+        {"tenant_id": tid, "target_id": cid}, {"_id": 0}
+    ).sort("at", -1).to_list(200)
+
+    # Services / tasks
+    services = await db.tasks.find(
+        {"tenant_id": tid, "customer_id": cid}, {"_id": 0}
+    ).sort("date", -1).to_list(500)
+    svc_counts = {"pending": 0, "in_progress": 0, "completed": 0, "missed": 0}
+    for t in services:
+        svc_counts[t.get("status", "pending")] = svc_counts.get(t.get("status", "pending"), 0) + 1
+
+    # Waste (QR bags)
+    bags = await db.qr_bags.find(
+        {"tenant_id": tid, "customer_id": cid}, {"_id": 0}
+    ).sort("collected_at", -1).to_list(500)
+    total_kg = sum((b.get("collected_weight_kg") or b.get("weight_kg") or 0) for b in bags)
+    total_co2 = sum(b.get("co2_kg", 0) for b in bags)
+    by_waste: dict = {}
+    for b in bags:
+        wt_id = b.get("waste_type_id", "unknown")
+        by_waste.setdefault(wt_id, {"kg": 0, "co2": 0, "bags": 0})
+        by_waste[wt_id]["kg"] += b.get("collected_weight_kg") or b.get("weight_kg") or 0
+        by_waste[wt_id]["co2"] += b.get("co2_kg") or 0
+        by_waste[wt_id]["bags"] += 1
+    # resolve waste type names
+    wt_ids = list(by_waste.keys())
+    if wt_ids:
+        wts = await db.waste_types.find(
+            {"id": {"$in": wt_ids}, "tenant_id": tid}, {"_id": 0, "id": 1, "waste_name": 1, "category": 1}
+        ).to_list(100)
+        wt_map = {w["id"]: w.get("waste_name") or w.get("category") or "Waste" for w in wts}
+        for wid in list(by_waste.keys()):
+            by_waste[wt_map.get(wid, wid)] = by_waste.pop(wid)
+
+    # Payments
+    invoices = await db.invoices.find(
+        {"tenant_id": tid, "customer_id": cid}, {"_id": 0}
+    ).sort("created_at", -1).to_list(200)
+    paid = [i for i in invoices if i.get("payment_status") == "paid"]
+    unpaid = [i for i in invoices if i.get("payment_status") == "unpaid"]
+    total_paid = sum(i.get("total", 0) for i in paid)
+    total_due = sum(i.get("total", 0) for i in unpaid)
+    payments = await db.payments.find(
+        {"tenant_id": tid, "customer_id": cid}, {"_id": 0}
+    ).sort("created_at", -1).to_list(200)
+
+    # Complaints
+    tickets = await db.tickets.find(
+        {"tenant_id": tid, "customer_id": cid}, {"_id": 0}
+    ).sort("created_at", -1).to_list(100)
+
+    # Risk — use alerts targeted at this customer or their bags
+    bag_ids = [b["id"] for b in bags if b.get("id")]
+    alerts_q: dict = {"tenant_id": tid,
+                       "$or": [{"customer_id": cid}, {"target_id": cid}]}
+    if bag_ids:
+        alerts_q["$or"].append({"target_id": {"$in": bag_ids}})
+    alerts = await db.alerts.find(alerts_q, {"_id": 0}).sort("created_at", -1).to_list(100)
+    open_alerts = [a for a in alerts if a.get("status") != "resolved"]
+    # simple compliance score: 100 - (open_alerts * 10) - (missed_services * 5)
+    score = 100 - min(60, len(open_alerts) * 10) - min(30, svc_counts.get("missed", 0) * 5)
+    score = max(0, score)
+
+    # Communications
+    comms = await db.communications.find(
+        {"tenant_id": tid, "customer_id": cid}, {"_id": 0}
+    ).sort("created_at", -1).to_list(200)
+
+    # Notes
+    notes = await db.customer_notes.find(
+        {"tenant_id": tid, "customer_id": cid}, {"_id": 0}
+    ).sort("created_at", -1).to_list(200)
+
+    return {
+        "customer": c,
+        "activity": activity,
+        "services": {"counts": svc_counts, "items": services[:50]},
+        "waste": {
+            "total_kg": round(total_kg, 2),
+            "total_co2_kg": round(total_co2, 2),
+            "total_bags": len(bags),
+            "by_waste": by_waste,
+        },
+        "payments": {
+            "invoices": invoices,
+            "paid_count": len(paid), "unpaid_count": len(unpaid),
+            "total_paid": round(total_paid, 2),
+            "total_due": round(total_due, 2),
+            "transactions": payments,
+        },
+        "qr_bags": bags[:100],
+        "complaints": tickets,
+        "risk": {
+            "score": score,
+            "open_alerts": len(open_alerts),
+            "alerts": alerts,
+        },
+        "communications": comms,
+        "notes": notes,
+    }
+
+
+@router.get("/customers/{cid}/notes")
+async def list_notes(cid: str, user: dict = Depends(get_current_user)):
+    return await db.customer_notes.find(
+        {"tenant_id": user["tenant_id"], "customer_id": cid}, {"_id": 0}
+    ).sort("created_at", -1).to_list(200)
+
+
+@router.post("/customers/{cid}/notes")
+async def create_note(cid: str, body: NoteIn,
+                      user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE))):
+    c = await db.customers.find_one({"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not c:
+        raise HTTPException(404, "Customer not found")
+    doc = {
+        "id": new_id(),
+        "tenant_id": user["tenant_id"],
+        "customer_id": cid,
+        "body": body.body,
+        "tag": body.tag,
+        "author_id": user["id"],
+        "author_name": user.get("name") or user.get("email"),
+        "created_at": now_iso(),
+    }
+    await db.customer_notes.insert_one(doc)
+    await audit(user["tenant_id"], user["id"], "customer.note.add", cid,
+                meta={"tag": body.tag})
+    doc.pop("_id", None)
+    return doc
+
+
+@router.delete("/customers/{cid}/notes/{nid}")
+async def delete_note(cid: str, nid: str,
+                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    await db.customer_notes.delete_one(
+        {"id": nid, "tenant_id": user["tenant_id"], "customer_id": cid}
+    )
     return {"success": True}
 
 

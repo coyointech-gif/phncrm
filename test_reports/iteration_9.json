@@ -1,0 +1,37 @@
+{
+  "summary": "Iter 9 — Customer Mgmt 360° profile + notes + form cascade fully validated. All 8 backend pytest cases pass and all frontend flows (list → detail → 10 tabs → notes CRUD → edit → new-customer form cascade/vehicle fields) work end-to-end.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Dashboard (regression)", "issues": ["Recharts console warning: chart container width/height -1 on dashboard load (pre-existing, not introduced in iter 9)"]},
+      {"screen": "CustomerForm (Edit)", "issues": ["Legacy seeded customers have empty state_id/district_id/lsgd_id/ward_id/haritha_mithram_id, so dependent selects show '— select —' on edit. Data gap, not a form bug."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter9_customer_profile.py",
+    "/app/test_reports/pytest/pytest_iter9.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "customer_routes.list_notes has no role restriction (uses get_current_user) — any authenticated user of the tenant can read notes; fine if intended, but worth confirming RBAC intent for office_staff.",
+    "DELETE /customers/{cid}/notes/{nid} always returns success=true even when the note id doesn't exist or doesn't belong to cid. Consider returning 404 on delete_one matched_count==0 for better API semantics.",
+    "customer_profile risk formula does not factor unpaid invoices or overdue balances — product may want to extend for fuller compliance view later.",
+    "CustomerForm loads locations via /api/locations (auth route) — works for admin, but public registration flow uses /api/public/locations; keep separation intact."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter9_customer_profile.py"
+  ],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "100% (all critical flows)"},
+  "test_credentials": "admin@rescigo.health / Admin@123 (from /app/memory/test_credentials.md); seed customer phone 9123456789",
+  "seed_data_creation": "Created and deleted one TEST_iter9_cust customer with phone 9911887766 during round-trip test. Added and deleted a TEST_iter9 note on seeded customer. Added TEST_iter9_ui_note via UI (still present — consumer may want to clean up).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter 9 backend test file: /app/backend/tests/test_iter9_customer_profile.py (pytest, 8 tests). Auth endpoint returns 'access_token' (not 'token') — remember when writing new tests. 360° profile endpoint: GET /api/customers/{id}/profile returns 10 top-level keys. Notes CRUD under /api/customers/{id}/notes. UI tabs testid pattern: tab-{key}, content: tab-content-{key}. Customer name link testid: cust-name-{id}. Customer form fields testid prefix: cf- (cf-name, cf-phone, cf-state, cf-district, cf-lsgd, cf-ward, cf-haritha, cf-vacc-yes, cf-vacc-no, cf-vtype, cf-save).",
+  "rca of the issue": "None. Initial test failure was test-script bug — auth response key is 'access_token' not 'token'. Fixed in test fixture and all 8 tests pass."
+}
