@@ -530,3 +530,72 @@ async def delete_job(rid: str,
     await db.route_jobs.delete_one({"id": rid})
     await audit(user["tenant_id"], user["id"], "route_job.delete", rid)
     return {"success": True}
+
+
+
+class WhatsAppBroadcastIn(BaseModel):
+    message: Optional[str] = None   # if omitted, use default CPCB template
+    only_pending: bool = True        # skip completed/skipped stops
+
+
+@router.post("/routes/jobs/{rid}/whatsapp")
+async def whatsapp_broadcast(rid: str, body: WhatsAppBroadcastIn,
+                              user: dict = Depends(require_roles(*_MANAGE))):
+    """Send a WhatsApp wa.me link for every eligible stop in the route.
+    Currently MANUAL (admin clicks button). Future: auto-fire on assignment.
+    """
+    import urllib.parse
+    tid = user["tenant_id"]
+    j = await db.route_jobs.find_one({"id": rid, "tenant_id": tid}, {"_id": 0})
+    if not j:
+        raise HTTPException(404, "Route job not found")
+    if j["status"] not in ("assigned", "in_progress", "completed"):
+        raise HTTPException(400,
+            "Assign the route before sending notifications")
+    staff_name = j.get("assigned_staff_name") or "—"
+    # Staff phone (if available)
+    staff_phone = None
+    if j.get("assigned_staff_id"):
+        s = await db.field_staff.find_one(
+            {"id": j["assigned_staff_id"], "tenant_id": tid},
+            {"_id": 0, "phone": 1},
+        )
+        staff_phone = (s or {}).get("phone")
+    date = j.get("scheduled_date") or "—"
+    default_tpl = (
+        "Dear {name},\n\n"
+        "Your waste pickup is scheduled. Keep your waste properly packed as per "
+        "CPCB 2026 instructions shared.\n\n"
+        f"Date: {date}\n"
+        f"Staff: {staff_name}\n"
+        f"Staff Phone: {staff_phone or '—'}\n\n"
+        "Please keep waste ready.\n\n"
+        "— Rescigo Health"
+    )
+    sent, skipped = [], []
+    for stop in j.get("stops", []):
+        if body.only_pending and stop.get("status") != "pending":
+            skipped.append({"seq": stop["seq"], "reason": f"status={stop.get('status')}"})
+            continue
+        phone = (stop.get("customer_phone") or "").lstrip("+").strip()
+        if not phone:
+            skipped.append({"seq": stop["seq"], "reason": "no phone"})
+            continue
+        msg = (body.message or default_tpl).replace("{name}", stop.get("customer_name") or "Customer")
+        if len(msg) > 1000:
+            msg = msg[:997] + "..."
+        wa_url = f"https://wa.me/{phone}?text={urllib.parse.quote(msg)}"
+        sent.append({"seq": stop["seq"], "customer_name": stop.get("customer_name"),
+                      "phone": phone, "url": wa_url})
+    now = _now().isoformat()
+    await db.route_jobs.update_one({"id": rid}, {
+        "$set": {"whatsapp_sent_at": now,
+                  "whatsapp_last_count": len(sent)},
+        "$inc": {"whatsapp_count": 1},
+        "$push": {"events": {"ts": now, "type": "whatsapp_sent",
+                               "actor": user["id"], "actor_name": user.get("name"),
+                               "sent": len(sent), "skipped": len(skipped)}},
+    })
+    await audit(tid, user["id"], "route_job.whatsapp", rid,
+                meta={"sent": len(sent), "skipped": len(skipped)})
+    return {"success": True, "sent": sent, "skipped": skipped}

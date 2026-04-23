@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -16,7 +16,12 @@ const STATUS_STYLE = {
 export default function RouteJobsList() {
   const [jobs, setJobs] = useState([]);
   const [date, setDate] = useState("");
-  const [status, setStatus] = useState("");
+  const [sp, setSp] = useSearchParams();
+  const status = sp.get("status") || "";
+  const setStatus = (v) => {
+    if (v) sp.set("status", v); else sp.delete("status");
+    setSp(sp, { replace: true });
+  };
   const nav = useNavigate();
 
   const load = async () => {
@@ -30,8 +35,15 @@ export default function RouteJobsList() {
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [date, status]);
 
+  const title = status === "draft" ? "Optimized Routes"
+               : status === "assigned" ? "Route Jobs"
+               : "Route Schedule";
+  const subtitle = status === "draft" ? "Optimized but not yet assigned"
+                   : status === "assigned" ? "Assigned & in-progress jobs"
+                   : "All route plans";
+
   return (
-    <AppShell title="Route Schedule" subtitle="Optimized route jobs — one per collection run"
+    <AppShell title={title} subtitle={subtitle}
       actions={
         <button onClick={() => nav("/operations/routes/new")} data-testid="btn-new-route"
                 className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">

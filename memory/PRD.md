@@ -91,6 +91,37 @@
 
 ## Backlog
 
+### Iter 22 (2026-04-23) — Route Schedule Module rebuild
+- **Menu restructure (sidebar)** — 4 items under Operations:
+  - `Route · Daily View` → `/operations/routes/daily` — NEW
+  - `Route · Create Plan` → `/operations/routes/new`
+  - `Route · Optimized` → `/operations/routes?status=draft`
+  - `Route · Jobs` → `/operations/routes?status=assigned`
+- **Daily View** (`RouteDailyView.jsx`) — Mon-start week/month calendar with:
+  - Month/week nav + "Today" button.
+  - Per-day heatmap bubble showing pickup count for the month (single batched `/service-requests?from_date&to_date` query).
+  - Selected-day panel with **List | Map** toggle: list shows customer / zone / status / vehicle / staff per row; map plots all customers as pins.
+  - Shows linked route jobs for the selected date above the request list.
+- **Reusable `<RouteMap>`** component (`components/routes/RouteMap.jsx`) built on existing `react-leaflet`:
+  - Unsequenced pins (grey / green when selected) for the plan builder.
+  - Numbered sequenced pins + polyline for job detail.
+  - Auto-fits bounds when >1 points; supports start/end markers and click handler for list-map sync.
+  - Shared `leafletIcons.js` module ensures default marker icons render post-bundle.
+- **Create Route Plan** (`RouteCreate.jsx`) — full rewrite:
+  - **Default = ALL customers with GPS** (fetched on mount, no filter applied).
+  - **Map always visible** (Map | List toggle, map is default).
+  - Live client-side filter by LSGD / zones (multi) / wards (multi) / frequency / vehicle-access / limit + free-text search (name / phone / code).
+  - Clicking a pin or row toggles selection; selected pins turn green.
+  - Side panel summarises selection.
+  - **Rule enforced**: "Optimize Route" must succeed before "Create Route Plan" button enables; button tooltip + inline warning when skipped.
+  - Preview shows sequenced stops + polyline on a mini map + numbered list.
+- **Route Job Detail** — now renders the full route as a polyline on an embedded map (pins numbered by sequence, colored by stop status).
+- **Route-level WhatsApp broadcast**:
+  - Backend `POST /api/routes/jobs/{rid}/whatsapp` — requires `assigned/in_progress/completed` (rejects draft with 400); iterates eligible stops (pending + has phone), builds wa.me URLs with CPCB-compliant default template, audits + events. Returns `{sent:[], skipped:[]}`.
+  - Frontend green **Send WhatsApp** button on detail page (visible post-assignment) → modal with editable message + `{name}` placeholder + auto-opens first 3 links.
+- **Sidebar/Route list** now supports `?status=draft` or `?status=assigned` for the "Optimized" vs "Jobs" submenu distinction.
+- Verified: 38/38 iter-16/17/18 regression tests still pass (4 pre-existing fixture errors unrelated to route module). Screenshots confirm UI.
+
 ### Iter 21 (2026-04-23) — Superadmin bulk-delete tools (dummy data cleanup)
 - **New seeded role**: `superadmin@rescigo.health / Super@123` (role=`superadmin`) — destructive privileges for tearing down test data.
 - **Backend**:

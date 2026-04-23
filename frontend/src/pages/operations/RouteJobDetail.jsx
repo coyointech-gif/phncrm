@@ -5,8 +5,9 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   ArrowLeft, Lock, LockOpen, Truck, MapPin, CheckCircle,
-  XCircle, Clock, SkipForward, PencilSimple, Trash,
+  XCircle, Clock, SkipForward, PencilSimple, Trash, WhatsappLogo,
 } from "@phosphor-icons/react";
+import RouteMap from "../../components/routes/RouteMap";
 
 const STOP_STYLE = {
   pending: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -23,6 +24,7 @@ export default function RouteJobDetail() {
   const [assignOpen, setAssignOpen] = useState(false);
   const [reassignOpen, setReassignOpen] = useState(false);
   const [skipFor, setSkipFor] = useState(null);
+  const [waOpen, setWaOpen] = useState(false);
 
   const load = async () => {
     try {
@@ -76,6 +78,12 @@ export default function RouteJobDetail() {
               </button>
             </>
           )}
+          {(job.status === "assigned" || job.status === "in_progress" || job.status === "completed") && (
+            <button onClick={() => setWaOpen(true)} data-testid="route-whatsapp-btn"
+                    className="h-10 px-4 inline-flex items-center gap-2 bg-[#25D366] hover:bg-[#1DA851] text-white rounded-md text-sm">
+              <WhatsappLogo size={14} weight="fill"/>Send WhatsApp
+            </button>
+          )}
           {(job.status === "assigned" || job.status === "in_progress") && (
             <button onClick={() => setReassignOpen(true)} data-testid="route-reassign-btn"
                     className="h-10 px-4 inline-flex items-center gap-2 bg-white border border-[#2D5A27] text-[#2D5A27] hover:bg-[#EFF3EE] rounded-md text-sm">
@@ -112,8 +120,12 @@ export default function RouteJobDetail() {
           )}
         </div>
 
-        {/* Right — stops + events */}
+        {/* Right — map + stops + events */}
         <div className="col-span-12 lg:col-span-8 space-y-5">
+          <div className="bg-white border border-[#E5E2D9] rounded-md p-3" data-testid="route-job-map">
+            <RouteMap route={job.stops} start={job.start} end={job.end} height="360px"/>
+          </div>
+
           <div className="bg-white border border-[#E5E2D9] rounded-md p-5" data-testid="route-stops">
             <div className="text-[10px] uppercase tracking-[0.2em] text-[#2D5A27] mb-3">Sequenced Stops</div>
             <ol className="space-y-2">
@@ -193,6 +205,18 @@ export default function RouteJobDetail() {
                       toast.success("Stop skipped");
                       setSkipFor(null); load();
                     }}/>
+      )}
+      {waOpen && (
+        <WhatsAppModal job={job} onClose={() => setWaOpen(false)}
+                        onSubmit={async (message) => {
+                          const r = await api.post(`/routes/jobs/${id}/whatsapp`,
+                            { message: message || null, only_pending: true });
+                          toast.success(`${r.data.sent.length} sent · ${r.data.skipped.length} skipped`);
+                          setWaOpen(false); load();
+                          // Auto-open the first 3 links so operator can hit Send in WhatsApp Web
+                          (r.data.sent || []).slice(0, 3).forEach(s => window.open(s.url, "_blank"));
+                          return r.data;
+                        }}/>
       )}
     </AppShell>
   );
@@ -289,3 +313,55 @@ const SkipModal = ({ stop, onClose, onSubmit }) => {
 const L = ({ children }) => (
   <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{children}</label>
 );
+
+const WhatsAppModal = ({ job, onClose, onSubmit }) => {
+  const defaultTpl = (
+    "Dear {name},\n\n" +
+    "Your waste pickup is scheduled. Keep your waste properly packed as per " +
+    "CPCB 2026 instructions shared.\n\n" +
+    `Date: ${job.scheduled_date || "—"}\n` +
+    `Staff: ${job.assigned_staff_name || "—"}\n` +
+    "Staff Phone: (auto-filled)\n\n" +
+    "Please keep waste ready.\n\n" +
+    "— Rescigo Health"
+  );
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const eligible = (job.stops || []).filter(s => s.status === "pending" && s.customer_phone);
+  const go = async () => {
+    setBusy(true);
+    try { await onSubmit(message); } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-md max-w-lg w-full p-6" onClick={e => e.stopPropagation()} data-testid="whatsapp-modal">
+        <div className="flex items-center gap-2 font-heading text-lg mb-2">
+          <WhatsappLogo size={20} weight="fill" color="#25D366"/>
+          Send WhatsApp to Customers
+        </div>
+        <div className="text-sm text-[#5C5A55] mb-3">
+          {eligible.length} pending customer{eligible.length !== 1 ? "s" : ""} with phone.
+          We will open the first 3 wa.me links; the rest are returned in a list you can batch-open.
+        </div>
+        <L>Custom message (optional — leave empty for default CPCB template)</L>
+        <textarea value={message} onChange={e => setMessage(e.target.value)} rows={8}
+                  placeholder={defaultTpl}
+                  data-testid="whatsapp-message"
+                  className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-xs font-mono mb-4"/>
+        <div className="text-[11px] text-[#8A8780] mb-3">
+          Placeholder <code>{"{name}"}</code> is replaced per-customer.
+        </div>
+        <div className="flex justify-end gap-2">
+          <button onClick={onClose} className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+          <button onClick={go} disabled={busy || eligible.length === 0}
+                  data-testid="whatsapp-send"
+                  className="h-10 px-4 bg-[#25D366] hover:bg-[#1DA851] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+            <WhatsappLogo size={14} weight="fill"/>{busy ? "Sending..." : `Send to ${eligible.length}`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
