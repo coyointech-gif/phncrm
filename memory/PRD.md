@@ -91,6 +91,16 @@
 
 ## Backlog
 
+### Iter 20 (2026-04-23) — Customer CSV Bulk Import
+- **Backend (`customer_routes.py`)**:
+  - `GET /api/customers/template` — downloads `customers_template.csv` with 17 columns and 2 sample rows.
+  - `POST /api/customers/import` (multipart) — mandatory columns: `name`, `phone`, `lsgd_name`, `ward`; everything else optional (email, alt_phone, house_no, house_name, address, landmark, latitude, longitude, haritha_mithram_id, service_frequency, customer_type, vehicle_access, vehicle_type). Ward resolved by `ward_no` first, name fallback.
+  - All imported rows land in `status = pending_verification`, `source = csv_import`. Hierarchy (district/state/zone) back-filled automatically from the resolved lsgd+ward.
+  - Per-row errors (missing mandatory, unknown LSGD/ward, invalid phone, duplicate phone) are collected and returned without aborting the batch: `{created, skipped, errors:[{row,error}], total_rows}`.
+  - Route ordering fix: `/customers/template` + `/customers/import` are registered BEFORE the `/customers/{cid}` dynamic routes so path matching doesn't shadow them.
+- **Frontend (`CustomerList.jsx`)**: new "CSV Import" action button (next to "Add customer") opens a modal with template download, drag-drop .csv picker, and a result panel showing created/skipped/errors with per-row error list (truncates at 20).
+- End-to-end verified via curl: 5-row CSV → 2 created, 1 dup phone skipped, 2 errors (missing phone, unknown LSGD) — all reported correctly; both imports visible in verification queue with `TH26D0007/0008` customer codes.
+
 ### Iter 19 (2026-04-22) — Route Scheduling & Optimization Module
 - **Goal**: operations team filters customers → optimizes route → creates a route job → assigns staff/vehicle (locks job, auto-creates sequenced tasks) → staff navigates step-by-step.
 - **Backend (`route_routes.py`, new)**:

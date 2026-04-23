@@ -5,9 +5,12 @@ import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import {
   Plus, MagnifyingGlass, MapPin, CheckCircle, XCircle, Clock, Users,
+  UploadSimple, Download, File, Warning,
 } from "@phosphor-icons/react";
 import CustomerForm from "./CustomerForm";
 import DuplicateReviewModal from "./DuplicateReviewModal";
+
+const API_BASE = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const STATUS_STYLE = {
   active: "bg-[#D4E0D1] text-[#1A3317]",
@@ -27,6 +30,7 @@ export default function CustomerList({ filterStatus }) {
   const [q, setQ] = useState("");
   const [openForm, setOpenForm] = useState(false);
   const [dupReview, setDupReview] = useState(null);  // customer object being reviewed
+  const [csvOpen, setCsvOpen] = useState(false);
 
   const load = async () => {
     const params = new URLSearchParams();
@@ -51,10 +55,16 @@ export default function CustomerList({ filterStatus }) {
       subtitle="Customer Management"
       actions={
         !filterStatus && (
-          <button data-testid="btn-new-customer" onClick={() => setOpenForm(true)}
-                  className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
-            <Plus size={14} weight="bold" /> Add customer
-          </button>
+          <div className="flex gap-2">
+            <button data-testid="btn-import-customers" onClick={() => setCsvOpen(true)}
+                    className="inline-flex items-center gap-2 h-10 px-3 border border-[#E5E2D9] rounded-md text-xs hover:bg-[#F7F6F2]">
+              <UploadSimple size={12} weight="bold"/>CSV Import
+            </button>
+            <button data-testid="btn-new-customer" onClick={() => setOpenForm(true)}
+                    className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+              <Plus size={14} weight="bold" /> Add customer
+            </button>
+          </div>
         )
       }
     >
@@ -154,6 +164,98 @@ export default function CustomerList({ filterStatus }) {
           onResolved={load}
         />
       )}
+      {csvOpen && <CsvImportModal onClose={() => setCsvOpen(false)} onDone={load} />}
     </AppShell>
   );
 }
+
+const CsvImportModal = ({ onClose, onDone }) => {
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const download = async () => {
+    const token = localStorage.getItem("rescigo_token");
+    const r = await fetch(`${API_BASE}/customers/template`,
+      { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) { toast.error("Template download failed"); return; }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "customers_template.csv"; a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const upload = async () => {
+    if (!file) { toast.error("Pick a CSV file"); return; }
+    setBusy(true); setResult(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const r = await api.post("/customers/import", fd,
+        { headers: { "Content-Type": "multipart/form-data" } });
+      setResult(r.data);
+      toast.success(`${r.data.created} imported · ${r.data.skipped} skipped · ${r.data.errors?.length || 0} errors`);
+      onDone?.();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-md max-w-lg w-full p-6" onClick={e => e.stopPropagation()} data-testid="csv-import-modal">
+        <div className="font-heading text-lg mb-1">Import Customers from CSV</div>
+        <div className="text-xs text-[#5C5A55] mb-4">
+          Mandatory columns: <code className="font-mono">name</code>,{" "}
+          <code className="font-mono">phone</code>, <code className="font-mono">lsgd_name</code>,{" "}
+          <code className="font-mono">ward</code>. Everything else is optional. Imported rows land in the verification queue.
+        </div>
+
+        <button onClick={download} data-testid="csv-download-template"
+                className="w-full h-10 mb-3 border border-[#2D5A27] text-[#2D5A27] hover:bg-[#EFF3EE] rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+          <Download size={14}/>Download sample template
+        </button>
+
+        <label className="block">
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">CSV file</div>
+          <div className="border-2 border-dashed border-[#E5E2D9] rounded-md p-5 text-center hover:border-[#2D5A27] transition-colors cursor-pointer">
+            <input type="file" accept=".csv,text/csv" data-testid="csv-file-input"
+                   onChange={e => setFile(e.target.files?.[0] || null)}
+                   className="hidden" id="csv-file"/>
+            <label htmlFor="csv-file" className="cursor-pointer block">
+              <File size={24} className="mx-auto mb-2 text-[#8A8780]"/>
+              <div className="text-sm text-[#2D2B26]">{file ? file.name : "Click to pick a .csv file"}</div>
+              {file && <div className="text-[11px] text-[#8A8780] mt-1">{(file.size / 1024).toFixed(1)} KB</div>}
+            </label>
+          </div>
+        </label>
+
+        {result && (
+          <div className="mt-4 p-3 bg-[#F5F2EC] border border-[#E5E2D9] rounded-md text-xs space-y-1" data-testid="csv-result">
+            <div className="flex gap-4">
+              <span><CheckCircle size={11} className="inline mr-1 text-[#2D5A27]"/><b>{result.created}</b> created</span>
+              <span><Clock size={11} className="inline mr-1 text-[#7A5A11]"/><b>{result.skipped}</b> duplicate/skipped</span>
+              <span><Warning size={11} className="inline mr-1 text-[#C25D38]"/><b>{result.errors?.length || 0}</b> errors</span>
+            </div>
+            {result.errors?.length > 0 && (
+              <ul className="mt-2 max-h-32 overflow-y-auto text-[#7A2E18] text-[11px] space-y-0.5">
+                {result.errors.slice(0, 20).map((er, i) => (
+                  <li key={i}>Row {er.row}: {er.error}</li>
+                ))}
+                {result.errors.length > 20 && <li>… and {result.errors.length - 20} more</li>}
+              </ul>
+            )}
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 mt-5">
+          <button onClick={onClose} className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Close</button>
+          <button onClick={upload} disabled={!file || busy} data-testid="csv-upload-submit"
+                  className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+            <UploadSimple size={14}/>{busy ? "Uploading…" : "Upload & Import"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

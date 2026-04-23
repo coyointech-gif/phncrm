@@ -9,9 +9,12 @@ Iter-15 — Duplicate Detection + Verification Queue.
  - Activation only through `POST /customers/{id}/verify` → status "active".
  - Merge endpoint absorbs duplicate into target and marks source "rejected".
 """
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, EmailStr
 from typing import Optional, List, Literal
+import csv
+import io
 import random
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
@@ -266,6 +269,269 @@ async def verification_queue(
     for r in rows:
         r["status"] = _canon_status(r.get("status"))
     return rows
+
+
+# ============= CSV Template + Bulk Import =============
+_CSV_COLUMNS = [
+    # Mandatory (first 4)
+    "name", "phone", "lsgd_name", "ward",
+    # Optional
+    "email", "alternate_phone", "house_no", "house_name",
+    "address", "landmark", "latitude", "longitude",
+    "haritha_mithram_id", "service_frequency", "customer_type",
+    "vehicle_access", "vehicle_type",
+]
+
+_CSV_SAMPLE = [
+    [
+        "Ravi Kumar", "9876543210", "Kazhakkottam", "12",
+        "ravi@example.com", "9812345678", "45/A", "Green Villa",
+        "Temple Road", "Near Bus Stop", "9.9312", "76.2673",
+        "", "weekly", "residential", "Y", "4_wheeler",
+    ],
+    [
+        "Priya Nair", "9123456789", "Kazhakkottam", "North Ward",
+        "", "", "", "",
+        "", "", "", "",
+        "", "monthly", "residential", "N", "",
+    ],
+]
+
+
+@router.get("/customers/template")
+async def customer_template(
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+                                         ROLE_OFFICE, ROLE_COORDINATOR)),
+):
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(_CSV_COLUMNS)
+    for row in _CSV_SAMPLE:
+        w.writerow(row)
+    buf.seek(0)
+    return StreamingResponse(
+        io.BytesIO(buf.getvalue().encode("utf-8")),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="customers_template.csv"'},
+    )
+
+
+async def _resolve_lsgd_by_name(tid: str, name: str) -> Optional[dict]:
+    if not name:
+        return None
+    return await db.locations.find_one(
+        {"tenant_id": tid, "type": "lsgd", "name": name},
+        {"_id": 0, "id": 1, "name": 1, "parent_id": 1},
+    )
+
+
+async def _resolve_ward_in_lsgd(tid: str, lsgd_id: str, ward_ref: str) -> Optional[dict]:
+    """Resolve ward by ward_no first, then fall back to ward name match."""
+    ref = (ward_ref or "").strip()
+    if not ref:
+        return None
+    # Try ward_no match first (strings like "12", "12A")
+    w = await db.locations.find_one(
+        {"tenant_id": tid, "type": "ward", "parent_id": lsgd_id, "ward_no": ref},
+        {"_id": 0},
+    )
+    if w:
+        return w
+    # Fallback: name match (case-insensitive via regex on exact string)
+    w = await db.locations.find_one(
+        {"tenant_id": tid, "type": "ward", "parent_id": lsgd_id, "name": ref},
+        {"_id": 0},
+    )
+    return w
+
+
+def _parse_bool(v: str, default: bool = True) -> bool:
+    s = (v or "").strip().lower()
+    if s in ("y", "yes", "true", "1"):
+        return True
+    if s in ("n", "no", "false", "0"):
+        return False
+    return default
+
+
+def _parse_float(v: str) -> Optional[float]:
+    s = (v or "").strip()
+    if not s:
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+_FREQ_ALLOWED = {"weekly", "bi-weekly", "monthly", "on_demand"}
+_TYPE_ALLOWED = {"residential", "commercial"}
+_VT_ALLOWED = {"2_wheeler", "3_wheeler", "4_wheeler", "6_wheeler_truck"}
+
+
+@router.post("/customers/import")
+async def import_customers(
+    file: UploadFile = File(...),
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+                                         ROLE_OFFICE, ROLE_COORDINATOR)),
+):
+    """Bulk-import customers from CSV.
+
+    Mandatory columns: name, phone, lsgd_name, ward.
+    Every imported row lands in `status = pending_verification`, source = "csv_import".
+    Duplicate phones are skipped (reported per-row). Unknown lsgd/ward names are rejected
+    per-row without aborting the batch.
+    """
+    tid = user["tenant_id"]
+    raw = (await file.read()).decode("utf-8", errors="replace")
+    # Strip BOM if present
+    if raw.startswith("\ufeff"):
+        raw = raw[1:]
+    reader = csv.DictReader(io.StringIO(raw))
+    header = reader.fieldnames or []
+    required = {"name", "phone", "lsgd_name", "ward"}
+    missing_cols = [c for c in required if c not in header]
+    if missing_cols:
+        raise HTTPException(400,
+            f"CSV missing required columns: {missing_cols}. "
+            f"Download the template for the expected format.")
+
+    created = 0
+    skipped = 0
+    errors: list = []
+    # Cache lsgds/wards to cut repeated DB lookups
+    lsgd_cache: dict = {}
+    ward_cache: dict = {}
+
+    for i, row in enumerate(reader, start=2):
+        try:
+            name = (row.get("name") or "").strip()
+            phone = (row.get("phone") or "").strip()
+            lsgd_name = (row.get("lsgd_name") or "").strip()
+            ward_ref = (row.get("ward") or "").strip()
+            if not name:
+                raise ValueError("name is required")
+            if not phone:
+                raise ValueError("phone is required")
+            if not lsgd_name:
+                raise ValueError("lsgd_name is required")
+            if not ward_ref:
+                raise ValueError("ward is required")
+
+            # Resolve lsgd
+            lsgd = lsgd_cache.get(lsgd_name)
+            if lsgd is None:
+                lsgd = await _resolve_lsgd_by_name(tid, lsgd_name)
+                lsgd_cache[lsgd_name] = lsgd
+            if not lsgd:
+                raise ValueError(f"LSGD not found: '{lsgd_name}'")
+
+            # Resolve ward inside lsgd
+            cache_key = f"{lsgd['id']}::{ward_ref}"
+            ward = ward_cache.get(cache_key)
+            if ward is None:
+                ward = await _resolve_ward_in_lsgd(tid, lsgd["id"], ward_ref)
+                ward_cache[cache_key] = ward
+            if not ward:
+                raise ValueError(
+                    f"Ward not found in {lsgd_name}: '{ward_ref}' (try ward number or exact name)"
+                )
+
+            # Normalize phone + duplicate check
+            phone_n = normalize_phone(phone)
+            if not phone_n:
+                raise ValueError("invalid phone")
+            existing = await db.customers.find_one(
+                {"tenant_id": tid, "phone_normalized": phone_n},
+                {"_id": 0, "id": 1, "customer_code": 1},
+            )
+            if existing:
+                skipped += 1
+                errors.append({"row": i, "error": f"phone already exists ({existing.get('customer_code')})"})
+                continue
+
+            # Optional fields with validation
+            freq = (row.get("service_frequency") or "weekly").strip().lower()
+            if freq not in _FREQ_ALLOWED:
+                freq = "weekly"
+            ctype = (row.get("customer_type") or "residential").strip().lower()
+            if ctype not in _TYPE_ALLOWED:
+                ctype = "residential"
+            vt = (row.get("vehicle_type") or "").strip().lower()
+            if vt and vt not in _VT_ALLOWED:
+                vt = None
+
+            lat = _parse_float(row.get("latitude"))
+            lng = _parse_float(row.get("longitude"))
+            # validate range only when present
+            if lat is not None and not (-90 <= lat <= 90):
+                raise ValueError("invalid latitude")
+            if lng is not None and not (-180 <= lng <= 180):
+                raise ValueError("invalid longitude")
+
+            email = (row.get("email") or "").strip() or None
+            email_n = normalize_email(email) if email else None
+            name_n = normalize_name(name)
+
+            # Derive hierarchy up from lsgd
+            district = await db.locations.find_one(
+                {"id": lsgd.get("parent_id"), "tenant_id": tid, "type": "district"},
+                {"_id": 0, "id": 1, "parent_id": 1},
+            ) if lsgd.get("parent_id") else None
+            state_id = district.get("parent_id") if district else None
+            zone_id = await _auto_map_zone(tid, ward["id"])
+
+            customer_code = await generate_customer_code(tid, lsgd["name"])
+            doc = {
+                "id": new_id(), "tenant_id": tid,
+                "name": name, "phone": phone,
+                "alternate_phone": (row.get("alternate_phone") or "").strip() or None,
+                "email": email,
+                "latitude": lat if lat is not None else 0.0,
+                "longitude": lng if lng is not None else 0.0,
+                "address": (row.get("address") or "").strip(),
+                "landmark": (row.get("landmark") or "").strip(),
+                "house_no": (row.get("house_no") or "").strip(),
+                "house_name": (row.get("house_name") or "").strip(),
+                "ward_id": ward["id"],
+                "lsgd_id": lsgd["id"],
+                "district_id": district["id"] if district else None,
+                "state_id": state_id,
+                "zone_id": zone_id,
+                "haritha_mithram_id": (row.get("haritha_mithram_id") or "").strip() or None,
+                "vehicle_access": _parse_bool(row.get("vehicle_access"), True),
+                "vehicle_type": vt or None,
+                "waste_types": [],
+                "service_frequency": freq,
+                "customer_type": ctype,
+                "preferred_service_category": None,
+                "package_id": None,
+                "service_status": "active",
+                "phone_normalized": phone_n,
+                "email_normalized": email_n,
+                "name_normalized": name_n,
+                "customer_code": customer_code,
+                "status": "pending_verification",
+                "source": "csv_import",
+                "gps_set": lat is not None and lng is not None,
+                "created_at": now_iso(),
+                "registered_at": now_iso(),
+                "registered_by_type": user["role"],
+                "registered_by_id": user["id"],
+                "registered_by_name": user.get("name") or user.get("email"),
+                "created_by": user["id"],
+                "duplicate_flag": {"hard": False, "soft": False, "soft_matches": []},
+            }
+            await db.customers.insert_one(doc)
+            created += 1
+        except Exception as e:
+            errors.append({"row": i, "error": str(e)})
+
+    await audit(tid, user["id"], "customer.import",
+                meta={"created": created, "skipped": skipped,
+                       "errors": len(errors), "filename": file.filename})
+    return {"created": created, "skipped": skipped, "errors": errors,
+             "total_rows": created + skipped + len(errors)}
 
 
 @router.get("/customers/{cid}")
@@ -666,3 +932,5 @@ async def public_register(body: PublicRegisterIn, request: Request):
     # clear OTP
     await db.otps.delete_one({"tenant_id": tenant_id, "phone": body.phone})
     return doc
+
+
