@@ -38,6 +38,7 @@ async def seed():
 
     # Secondary test users (for role testing)
     test_users = [
+        ("superadmin@rescigo.health", "Super@123", "Super Admin", "superadmin"),
         ("manager@rescigo.health", "Manager@123", "Ops Manager", "manager"),
         ("office@rescigo.health", "Office@123", "Office Staff", "office_staff"),
         ("coordinator@rescigo.health", "Coord@123", "Service Coordinator",

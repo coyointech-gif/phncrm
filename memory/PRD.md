@@ -91,6 +91,19 @@
 
 ## Backlog
 
+### Iter 21 (2026-04-23) — Superadmin bulk-delete tools (dummy data cleanup)
+- **New seeded role**: `superadmin@rescigo.health / Super@123` (role=`superadmin`) — destructive privileges for tearing down test data.
+- **Backend**:
+  - `POST /api/customers/bulk-delete` (superadmin only) — `{ids?, all?, confirm}`; requires `confirm="DELETE"`.
+  - `POST /api/finance/invoices/bulk-delete` (superadmin only) — same contract; cascades to linked `payouts` + `transactions`.
+  - Both endpoints audit `customer.bulk_delete` / `finance.invoice.bulk_delete` with deleted count + invoice_nos sample.
+  - admin/manager/coordinator → 403; missing confirm → 400; empty body → 400.
+- **Frontend**:
+  - CustomerList: `Delete Selected (N)` + `Delete All` buttons and a checkbox column — all gated to `user.role === 'superadmin'`.
+  - Invoices list: same pattern.
+  - Shared-style confirm modal: warning icon, "Type DELETE to confirm" input, submit stays disabled until match.
+- Verified E2E via screenshot: superadmin sees controls + modal works; admin login shows NO delete buttons / checkboxes on either page.
+
 ### Iter 20 (2026-04-23) — Customer CSV Bulk Import
 - **Backend (`customer_routes.py`)**:
   - `GET /api/customers/template` — downloads `customers_template.csv` with 17 columns and 2 sample rows.

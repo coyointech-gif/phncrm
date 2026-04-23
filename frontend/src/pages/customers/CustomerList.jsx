@@ -5,10 +5,11 @@ import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import {
   Plus, MagnifyingGlass, MapPin, CheckCircle, XCircle, Clock, Users,
-  UploadSimple, Download, File, Warning,
+  UploadSimple, Download, File, Warning, Trash,
 } from "@phosphor-icons/react";
 import CustomerForm from "./CustomerForm";
 import DuplicateReviewModal from "./DuplicateReviewModal";
+import { useAuth } from "../../lib/auth";
 
 const API_BASE = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -31,6 +32,10 @@ export default function CustomerList({ filterStatus }) {
   const [openForm, setOpenForm] = useState(false);
   const [dupReview, setDupReview] = useState(null);  // customer object being reviewed
   const [csvOpen, setCsvOpen] = useState(false);
+  const [selected, setSelected] = useState(new Set());
+  const [deleteOpen, setDeleteOpen] = useState(false);  // { mode: 'selected' | 'all' }
+  const { user } = useAuth();
+  const isSuper = user?.role === "superadmin";
 
   const load = async () => {
     const params = new URLSearchParams();
@@ -56,6 +61,21 @@ export default function CustomerList({ filterStatus }) {
       actions={
         !filterStatus && (
           <div className="flex gap-2">
+            {isSuper && (
+              <>
+                <button data-testid="btn-delete-selected"
+                        disabled={selected.size === 0}
+                        onClick={() => setDeleteOpen({ mode: "selected" })}
+                        className="inline-flex items-center gap-2 h-10 px-3 border border-[#C25D38] text-[#C25D38] rounded-md text-xs hover:bg-[#F9EDE7] disabled:opacity-40 disabled:cursor-not-allowed">
+                  <Trash size={12} weight="bold"/>Delete Selected ({selected.size})
+                </button>
+                <button data-testid="btn-delete-all"
+                        onClick={() => setDeleteOpen({ mode: "all" })}
+                        className="inline-flex items-center gap-2 h-10 px-3 border border-[#C25D38] bg-[#C25D38] text-white rounded-md text-xs hover:bg-[#A74A29]">
+                  <Trash size={12} weight="bold"/>Delete All
+                </button>
+              </>
+            )}
             <button data-testid="btn-import-customers" onClick={() => setCsvOpen(true)}
                     className="inline-flex items-center gap-2 h-10 px-3 border border-[#E5E2D9] rounded-md text-xs hover:bg-[#F7F6F2]">
               <UploadSimple size={12} weight="bold"/>CSV Import
@@ -89,6 +109,13 @@ export default function CustomerList({ filterStatus }) {
           <table className="w-full text-sm" data-testid="customers-table">
             <thead>
               <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
+                {isSuper && (
+                  <th className="pl-6 pr-2 py-3 w-10">
+                    <input type="checkbox" data-testid="cust-select-all"
+                           checked={items.length > 0 && items.every(c => selected.has(c.id))}
+                           onChange={e => setSelected(e.target.checked ? new Set(items.map(c => c.id)) : new Set())}/>
+                  </th>
+                )}
                 <th className="px-6 py-3">Name</th>
                 <th className="px-6 py-3">Phone</th>
                 <th className="px-6 py-3">GPS</th>
@@ -98,13 +125,24 @@ export default function CustomerList({ filterStatus }) {
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 && <tr><td colSpan={6} className="px-6 py-16 text-center text-[#8A8780]">
+              {items.length === 0 && <tr><td colSpan={isSuper ? 7 : 6} className="px-6 py-16 text-center text-[#8A8780]">
                 <Users size={28} className="inline-block mb-3 opacity-50" /><br/>No customers yet.
               </td></tr>}
               {items.map((c, i) => {
                 const Icon = STATUS_ICON[c.status] || Clock;
                 return (
                   <tr key={c.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
+                    {isSuper && (
+                      <td className="pl-6 pr-2 py-3">
+                        <input type="checkbox" data-testid={`cust-select-${c.id}`}
+                               checked={selected.has(c.id)}
+                               onChange={e => {
+                                 const s = new Set(selected);
+                                 e.target.checked ? s.add(c.id) : s.delete(c.id);
+                                 setSelected(s);
+                               }}/>
+                      </td>
+                    )}
                     <td className="px-6 py-3 font-medium">
                       <Link to={`/customers/${c.id}`} data-testid={`cust-name-${c.id}`}
                             className="text-[#2D5A27] hover:underline">{c.name}</Link>
@@ -165,9 +203,64 @@ export default function CustomerList({ filterStatus }) {
         />
       )}
       {csvOpen && <CsvImportModal onClose={() => setCsvOpen(false)} onDone={load} />}
+      {deleteOpen && (
+        <BulkDeleteModal
+          mode={deleteOpen.mode}
+          count={deleteOpen.mode === "all" ? items.length : selected.size}
+          onClose={() => setDeleteOpen(false)}
+          onConfirm={async () => {
+            const body = { confirm: "DELETE" };
+            if (deleteOpen.mode === "all") body.all = true;
+            else body.ids = Array.from(selected);
+            const r = await api.post("/customers/bulk-delete", body);
+            toast.success(`${r.data.deleted} customer(s) deleted`);
+            setSelected(new Set()); setDeleteOpen(false); load();
+          }}
+        />
+      )}
     </AppShell>
   );
 }
+
+const BulkDeleteModal = ({ mode, count, onClose, onConfirm }) => {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const ok = typed === "DELETE";
+  const go = async () => {
+    if (!ok) return;
+    setBusy(true);
+    try { await onConfirm(); } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-md max-w-md w-full p-6" onClick={e => e.stopPropagation()} data-testid="bulk-delete-modal">
+        <div className="w-12 h-12 rounded-full bg-[#F9EDE7] flex items-center justify-center mb-4">
+          <Warning size={22} weight="fill" color="#C25D38"/>
+        </div>
+        <div className="font-heading text-lg mb-2">
+          {mode === "all" ? "Delete ALL customers?" : `Delete ${count} selected customer(s)?`}
+        </div>
+        <div className="text-sm text-[#5C5A55] mb-4">
+          This action is <b>permanent</b> and cannot be undone.
+          {mode === "all" && " Every customer in this tenant will be wiped."}
+          <br/>Type <code className="font-mono bg-[#F5F2EC] px-1.5 py-0.5 rounded text-[#C25D38]">DELETE</code> to confirm.
+        </div>
+        <input value={typed} onChange={e => setTyped(e.target.value)} autoFocus
+               data-testid="bulk-delete-confirm"
+               placeholder="Type DELETE"
+               className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm mb-4 font-mono"/>
+        <div className="flex justify-end gap-2">
+          <button onClick={onClose} className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+          <button onClick={go} disabled={!ok || busy} data-testid="bulk-delete-submit"
+                  className="h-10 px-4 bg-[#C25D38] hover:bg-[#A74A29] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+            <Trash size={14}/>{busy ? "Deleting…" : "Delete"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const CsvImportModal = ({ onClose, onDone }) => {
   const [file, setFile] = useState(null);

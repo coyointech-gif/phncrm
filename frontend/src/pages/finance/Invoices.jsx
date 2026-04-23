@@ -4,8 +4,9 @@ import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
-  Link as LinkIcon,
+  Link as LinkIcon, Trash, Warning,
 } from "@phosphor-icons/react";
+import { useAuth } from "../../lib/auth";
 
 const STATUS_STYLE = {
   unpaid: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -17,6 +18,10 @@ export default function Invoices() {
   const [items, setItems] = useState([]);
   const [openNew, setOpenNew] = useState(false);
   const [openPay, setOpenPay] = useState(null);
+  const [selected, setSelected] = useState(new Set());
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const { user } = useAuth();
+  const isSuper = user?.role === "superadmin";
 
   const load = async () => {
     try { const r = await api.get("/finance/invoices"); setItems(r.data); }
@@ -43,10 +48,27 @@ export default function Invoices() {
   return (
     <AppShell title="Invoices" subtitle="Module 12 · Finance"
       actions={
-        <button data-testid="btn-new-invoice" onClick={() => setOpenNew(true)}
-                className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
-          <Plus size={14} weight="bold"/>Manual invoice
-        </button>
+        <div className="flex gap-2">
+          {isSuper && (
+            <>
+              <button data-testid="btn-delete-selected-invoices"
+                      disabled={selected.size === 0}
+                      onClick={() => setDeleteOpen({ mode: "selected" })}
+                      className="inline-flex items-center gap-2 h-10 px-3 border border-[#C25D38] text-[#C25D38] rounded-md text-xs hover:bg-[#F9EDE7] disabled:opacity-40 disabled:cursor-not-allowed">
+                <Trash size={12} weight="bold"/>Delete Selected ({selected.size})
+              </button>
+              <button data-testid="btn-delete-all-invoices"
+                      onClick={() => setDeleteOpen({ mode: "all" })}
+                      className="inline-flex items-center gap-2 h-10 px-3 border border-[#C25D38] bg-[#C25D38] text-white rounded-md text-xs hover:bg-[#A74A29]">
+                <Trash size={12} weight="bold"/>Delete All
+              </button>
+            </>
+          )}
+          <button data-testid="btn-new-invoice" onClick={() => setOpenNew(true)}
+                  className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+            <Plus size={14} weight="bold"/>Manual invoice
+          </button>
+        </div>
       }
     >
       <div className="bg-white border border-[#E5E2D9] rounded-md">
@@ -54,6 +76,13 @@ export default function Invoices() {
           <table className="w-full text-sm" data-testid="invoices-table">
             <thead>
               <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
+                {isSuper && (
+                  <th className="pl-6 pr-2 py-3 w-10">
+                    <input type="checkbox" data-testid="inv-select-all"
+                           checked={items.length > 0 && items.every(i => selected.has(i.id))}
+                           onChange={e => setSelected(e.target.checked ? new Set(items.map(i => i.id)) : new Set())}/>
+                  </th>
+                )}
                 <th className="px-6 py-3">Invoice No</th>
                 <th className="px-6 py-3">Date</th>
                 <th className="px-6 py-3">Customer</th>
@@ -66,9 +95,20 @@ export default function Invoices() {
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 && <tr><td colSpan={9} className="px-6 py-16 text-center text-[#8A8780]"><ReceiptX size={28} className="inline-block mb-3 opacity-50"/><br/>No invoices yet.</td></tr>}
+              {items.length === 0 && <tr><td colSpan={isSuper ? 10 : 9} className="px-6 py-16 text-center text-[#8A8780]"><ReceiptX size={28} className="inline-block mb-3 opacity-50"/><br/>No invoices yet.</td></tr>}
               {items.map((inv, i) => (
                 <tr key={inv.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
+                  {isSuper && (
+                    <td className="pl-6 pr-2 py-3">
+                      <input type="checkbox" data-testid={`inv-select-${inv.id}`}
+                             checked={selected.has(inv.id)}
+                             onChange={e => {
+                               const s = new Set(selected);
+                               e.target.checked ? s.add(inv.id) : s.delete(inv.id);
+                               setSelected(s);
+                             }}/>
+                    </td>
+                  )}
                   <td className="px-6 py-3 font-mono font-medium">{inv.invoice_no}</td>
                   <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{inv.date}</td>
                   <td className="px-6 py-3">
@@ -111,9 +151,63 @@ export default function Invoices() {
 
       {openNew && <InvoiceBuilder onClose={() => setOpenNew(false)} onSaved={load}/>}
       {openPay && <PaymentModal invoice={openPay} onClose={() => setOpenPay(null)} onDone={load}/>}
+      {deleteOpen && (
+        <InvoiceBulkDeleteModal
+          mode={deleteOpen.mode}
+          count={deleteOpen.mode === "all" ? items.length : selected.size}
+          onClose={() => setDeleteOpen(false)}
+          onConfirm={async () => {
+            const body = { confirm: "DELETE" };
+            if (deleteOpen.mode === "all") body.all = true;
+            else body.ids = Array.from(selected);
+            const r = await api.post("/finance/invoices/bulk-delete", body);
+            toast.success(`${r.data.deleted} invoice(s) deleted`);
+            setSelected(new Set()); setDeleteOpen(false); load();
+          }}
+        />
+      )}
     </AppShell>
   );
 }
+
+const InvoiceBulkDeleteModal = ({ mode, count, onClose, onConfirm }) => {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const ok = typed === "DELETE";
+  const go = async () => {
+    if (!ok) return;
+    setBusy(true);
+    try { await onConfirm(); } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-md max-w-md w-full p-6" onClick={e => e.stopPropagation()} data-testid="inv-bulk-delete-modal">
+        <div className="w-12 h-12 rounded-full bg-[#F9EDE7] flex items-center justify-center mb-4">
+          <Warning size={22} weight="fill" color="#C25D38"/>
+        </div>
+        <div className="font-heading text-lg mb-2">
+          {mode === "all" ? "Delete ALL invoices?" : `Delete ${count} selected invoice(s)?`}
+        </div>
+        <div className="text-sm text-[#5C5A55] mb-4">
+          This action is <b>permanent</b>. Linked payouts and transactions will also be removed.
+          <br/>Type <code className="font-mono bg-[#F5F2EC] px-1.5 py-0.5 rounded text-[#C25D38]">DELETE</code> to confirm.
+        </div>
+        <input value={typed} onChange={e => setTyped(e.target.value)} autoFocus
+               data-testid="inv-bulk-delete-confirm"
+               placeholder="Type DELETE"
+               className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm mb-4 font-mono"/>
+        <div className="flex justify-end gap-2">
+          <button onClick={onClose} className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+          <button onClick={go} disabled={!ok || busy} data-testid="inv-bulk-delete-submit"
+                  className="h-10 px-4 bg-[#C25D38] hover:bg-[#A74A29] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+            <Trash size={14}/>{busy ? "Deleting…" : "Delete"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 function InvoiceBuilder({ onClose, onSaved }) {
   const [customers, setCustomers] = useState([]);

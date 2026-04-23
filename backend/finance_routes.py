@@ -380,6 +380,44 @@ async def list_invoices(payment_status: Optional[str] = None,
     return await db.invoices.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
 
 
+class InvoiceBulkDeleteIn(BaseModel):
+    ids: List[str] = Field(default_factory=list)
+    all: bool = False
+    confirm: str = Field(min_length=1)
+
+
+@router.post("/finance/invoices/bulk-delete")
+async def bulk_delete_invoices(
+    body: InvoiceBulkDeleteIn,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN)),
+):
+    """SUPERADMIN ONLY — delete selected or all invoices.
+    Cascades to linked payouts/transactions owned by the invoice.
+    For dummy/test data cleanup only.
+    """
+    if body.confirm != "DELETE":
+        raise HTTPException(400, "confirm must equal 'DELETE' to proceed")
+    if not body.all and not body.ids:
+        raise HTTPException(400, "Provide ids[] or set all=true")
+    tid = user["tenant_id"]
+    # Collect invoice_nos before delete so we can cascade to payouts/transactions
+    q: dict = {"tenant_id": tid}
+    if not body.all:
+        q["id"] = {"$in": body.ids}
+    invs = await db.invoices.find(q, {"_id": 0, "id": 1, "invoice_no": 1}).to_list(100000)
+    ids = [i["id"] for i in invs]
+    nos = [i.get("invoice_no") for i in invs if i.get("invoice_no")]
+    r = await db.invoices.delete_many(q)
+    # Cascade to payouts + transactions that reference these invoices
+    if ids:
+        await db.payouts.delete_many({"tenant_id": tid, "invoice_id": {"$in": ids}})
+        await db.transactions.delete_many({"tenant_id": tid, "invoice_id": {"$in": ids}})
+    await audit(tid, user["id"], "finance.invoice.bulk_delete",
+                meta={"deleted": r.deleted_count, "all": body.all,
+                       "invoice_nos": nos[:10]})
+    return {"deleted": r.deleted_count}
+
+
 @router.get("/finance/invoices/{iid}")
 async def get_invoice(iid: str, user: dict = Depends(get_current_user)):
     inv = await db.invoices.find_one({"id": iid, "tenant_id": user["tenant_id"]}, {"_id": 0})

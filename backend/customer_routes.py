@@ -671,6 +671,36 @@ async def delete_customer(cid: str,
     return {"success": True}
 
 
+class BulkDeleteIn(BaseModel):
+    ids: List[str] = Field(default_factory=list)
+    all: bool = False
+    confirm: str = Field(min_length=1)  # client must echo "DELETE" to proceed
+
+
+@router.post("/customers/bulk-delete")
+async def bulk_delete_customers(
+    body: BulkDeleteIn,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN)),
+):
+    """SUPERADMIN ONLY — wipe selected or all customers in the tenant.
+    Client must pass `confirm='DELETE'`. Use with extreme care — this is
+    intended for clearing dummy/test data.
+    """
+    if body.confirm != "DELETE":
+        raise HTTPException(400, "confirm must equal 'DELETE' to proceed")
+    if not body.all and not body.ids:
+        raise HTTPException(400, "Provide ids[] or set all=true")
+    tid = user["tenant_id"]
+    q: dict = {"tenant_id": tid}
+    if not body.all:
+        q["id"] = {"$in": body.ids}
+    r = await db.customers.delete_many(q)
+    await audit(tid, user["id"], "customer.bulk_delete",
+                meta={"deleted": r.deleted_count, "all": body.all,
+                       "count_requested": len(body.ids)})
+    return {"deleted": r.deleted_count}
+
+
 # ============= 360° Customer Profile =============
 class NoteIn(BaseModel):
     body: str = Field(min_length=1, max_length=2000)
