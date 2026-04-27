@@ -91,6 +91,31 @@
 
 ## Backlog
 
+### Iter 35 (2026-04-27) — Strict Health Zone enforcement on registration
+
+**Problem**: 660 customers had `zone_id = null`, breaking scheduling/routing/operations. Public-register & admin-create allowed registration without a zone match.
+
+**Backend (`customer_routes.py`)**:
+- New helper `_require_ward_zone(tenant, ward_id, lsgd_id)` enforces:
+  - LSGD must be selected (400 "LSGD must be selected")
+  - Ward must be selected (400 "Ward must be selected")
+  - Ward must be mapped to a Health Zone (400 "Selected ward 'KAZHAKKUTTOM' is not mapped to any Health Zone. Please ask admin to map it under Master Control → Operational Zones.")
+- Wired into **all 3** registration paths: admin `POST /customers`, admin `PUT /customers/{cid}`, public `POST /public/register`. Admin can still pass an explicit `zone_id` (e.g. for special cases) but only if the zone exists for the tenant.
+- New `POST /customers/backfill-zones` (super-admin/admin) — sweeps every customer in the tenant, sets `zone_id` from `health_zone_wards` mapping, clears stale `zone_id`s when the ward is no longer mapped, and returns precise diagnostics (`fixed`, `cleared`, `no_ward`, `unmapped_wards_count`, top-20 unmapped wards with customer counts).
+- New `GET /public/ward-zone/{ward_id}` (no-auth) — resolves a ward → zone name. Drives the read-only zone field on the registration UI.
+
+**Frontend**:
+- **`CustomerForm.jsx` (admin)** — new auto-derived **"Health Zone (auto)"** read-only display below the Ward dropdown. Three states: idle (gray "Select a ward first"), success (green badge "*<zone name>* — auto-assigned"), and missing (red "⚠ This ward is not mapped to any Health Zone — admin must map this ward"). Submit handler blocks save when zone is missing.
+- **`PublicRegister.jsx`** — same auto-derived Health Zone field on Step 2 (Location). Submit blocked when zone is missing.
+- **`CustomerList.jsx`** — new toolbar button **"Auto-fix zones"** (admin/superadmin) — calls the backfill endpoint and surfaces the diagnostics in a long-duration toast (e.g. "Fixed 32, cleared 0, no-ward 3. 54 wards still need mapping (top: PATTOM ×54, KARAMANA ×45, KOWDIAR ×42).").
+
+**Verified**:
+- Test 1 — register without ward → 400 "Ward must be selected" ✓
+- Test 2 — register with unmapped KAZHAKKUTTOM ward → 400 "Selected ward 'KAZHAKKUTTOM' is not mapped to any Health Zone..." ✓
+- Test 3 — register after mapping KAZHAKKUTTOM to "TVPM West" zone → 200 with `zone_id = d80ba788-...` ✓
+- Backfill API returns: `{fixed: 3, cleared: 0, no_ward: 3, unmapped_wards_count: 54, unmapped_wards_top: [...]}` ✓
+- After mapping → all 3 customers in KAZHAKKUTTOM ward auto-stamped with the new zone.
+
 ### Iter 34 (2026-04-27) — Auto-zone assignment + Package "Service Category & Type" step
 
 **Backend**:

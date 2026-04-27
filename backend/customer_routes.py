@@ -109,6 +109,34 @@ async def _auto_map_zone(tenant_id: str, ward_id: Optional[str]) -> Optional[str
     return link["zone_id"] if link else None
 
 
+async def _require_ward_zone(tenant_id: str, ward_id: Optional[str],
+                              lsgd_id: Optional[str]) -> str:
+    """Strict registration gate — every customer MUST end up with a Health Zone.
+    Validates that:
+      - lsgd_id is present
+      - ward_id is present
+      - that ward has a Health Zone mapping in `health_zone_wards`
+    Returns the resolved zone_id. Raises 400 with a precise message otherwise."""
+    if not lsgd_id:
+        raise HTTPException(400, "LSGD must be selected")
+    if not ward_id:
+        raise HTTPException(400, "Ward must be selected")
+    zone_id = await _auto_map_zone(tenant_id, ward_id)
+    if not zone_id:
+        # Resolve ward name for a friendlier message.
+        w = await db.locations.find_one(
+            {"id": ward_id, "tenant_id": tenant_id, "type": "ward"},
+            {"_id": 0, "name": 1},
+        )
+        ward_label = (w or {}).get("name") or ward_id
+        raise HTTPException(
+            400,
+            f"Selected ward '{ward_label}' is not mapped to any Health Zone. "
+            f"Please ask admin to map it under Master Control → Operational Zones.",
+        )
+    return zone_id
+
+
 async def _resolve_lsgd_name(tenant_id: str, lsgd_id: Optional[str]) -> str:
     if not lsgd_id:
         raise HTTPException(400, "lsgd_id is required to generate customer ID")
@@ -152,7 +180,20 @@ async def admin_create_customer(body: CustomerIn,
     norm, hard, soft = await _build_normalized_and_detect(user["tenant_id"], body)
     lsgd_name = await _resolve_lsgd_name(user["tenant_id"], body.lsgd_id)
     customer_code = await generate_customer_code(user["tenant_id"], lsgd_name)
-    zone_id = body.zone_id or await _auto_map_zone(user["tenant_id"], body.ward_id)
+    # Strict gate — every customer must end up with a Health Zone.
+    # Admin can override an explicit `body.zone_id` only if it is provided AND valid.
+    if body.zone_id:
+        # Verify it exists for this tenant
+        z = await db.zones.find_one(
+            {"id": body.zone_id, "tenant_id": user["tenant_id"]},
+            {"_id": 0, "id": 1},
+        )
+        if not z:
+            raise HTTPException(400, "zone_id not found")
+        zone_id = body.zone_id
+    else:
+        zone_id = await _require_ward_zone(
+            user["tenant_id"], body.ward_id, body.lsgd_id)
     duplicate_flag = {
         "hard": False,
         "soft": soft["matched"],
@@ -564,7 +605,18 @@ async def update_customer(cid: str, body: CustomerIn,
     name_n = normalize_name(body.name)
     if phone_n != existing.get("phone_normalized"):
         await _ensure_unique_phone(user["tenant_id"], phone_n, exclude_id=cid)
-    zone_id = body.zone_id or await _auto_map_zone(user["tenant_id"], body.ward_id)
+    # Strict gate on update too.
+    if body.zone_id:
+        z = await db.zones.find_one(
+            {"id": body.zone_id, "tenant_id": user["tenant_id"]},
+            {"_id": 0, "id": 1},
+        )
+        if not z:
+            raise HTTPException(400, "zone_id not found")
+        zone_id = body.zone_id
+    else:
+        zone_id = await _require_ward_zone(
+            user["tenant_id"], body.ward_id, body.lsgd_id)
     update_payload = body.model_dump()
     # Never regenerate/overwrite the immutable customer_code
     update_payload.pop("customer_code", None)
@@ -941,6 +993,70 @@ async def create_note(cid: str, body: NoteIn,
     return doc
 
 
+
+@router.post("/customers/backfill-zones")
+async def backfill_zones(
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN)),
+):
+    """Sweep over every customer in the tenant and assign `zone_id` from
+    `health_zone_wards` whenever a mapping exists. Returns counts so the admin
+    can see exactly how many were fixed and how many wards still need mapping.
+
+    Use this after adding new wards to operational zones."""
+    tid = user["tenant_id"]
+    fixed = 0
+    cleared = 0  # zone_id set but ward no longer mapped
+    no_ward = 0
+    unmapped_wards: dict[str, int] = {}
+    cursor = db.customers.find(
+        {"tenant_id": tid},
+        {"_id": 0, "id": 1, "ward_id": 1, "zone_id": 1, "ward_name": 1},
+    )
+    async for c in cursor:
+        if not c.get("ward_id"):
+            no_ward += 1
+            continue
+        link = await db.health_zone_wards.find_one(
+            {"tenant_id": tid, "ward_id": c["ward_id"]},
+            {"_id": 0, "zone_id": 1},
+        )
+        if link:
+            target = link["zone_id"]
+            if c.get("zone_id") != target:
+                await db.customers.update_one(
+                    {"id": c["id"]}, {"$set": {"zone_id": target}})
+                fixed += 1
+        else:
+            if c.get("zone_id"):
+                await db.customers.update_one(
+                    {"id": c["id"]}, {"$set": {"zone_id": None}})
+                cleared += 1
+            unmapped_wards[c["ward_id"]] = unmapped_wards.get(c["ward_id"], 0) + 1
+    # Resolve names for unmapped wards (top 20 only, for the response)
+    top = sorted(unmapped_wards.items(), key=lambda x: -x[1])[:20]
+    name_map: dict[str, str] = {}
+    if top:
+        rows = await db.locations.find(
+            {"tenant_id": tid, "id": {"$in": [w for w, _ in top]}},
+            {"_id": 0, "id": 1, "name": 1},
+        ).to_list(50)
+        name_map = {r["id"]: r.get("name") for r in rows}
+    await audit(tid, user["id"], "customers.backfill_zones", "tenant",
+                meta={"fixed": fixed, "cleared": cleared, "no_ward": no_ward,
+                       "unmapped_wards_count": len(unmapped_wards)})
+    return {
+        "fixed": fixed,
+        "cleared": cleared,
+        "no_ward": no_ward,
+        "unmapped_wards_count": len(unmapped_wards),
+        "unmapped_wards_top": [
+            {"ward_id": wid, "ward_name": name_map.get(wid, wid),
+              "customer_count": cnt}
+            for wid, cnt in top
+        ],
+    }
+
+
 @router.delete("/customers/{cid}/notes/{nid}")
 async def delete_note(cid: str, nid: str,
                        user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
@@ -977,6 +1093,30 @@ async def public_customer_name(cid: str, request: Request):
         raise HTTPException(404, "Not found")
     full = (c.get("name") or "").strip()
     first = full.split()[0] if full else "a Rescigo customer"
+
+
+@router.get("/public/ward-zone/{ward_id}")
+async def public_ward_zone(ward_id: str, request: Request):
+    """No-auth resolver — given a ward_id, returns the linked Health Zone name
+    (or 404 if not mapped). Drives the auto-filled "Health Zone" field on the
+    public registration page and admin Customer form."""
+    import os as _os
+    tenant_id = request.headers.get("X-Tenant-Id") or _os.environ.get(
+        "DEFAULT_TENANT_ID", "tenant_rescigo_default")
+    link = await db.health_zone_wards.find_one(
+        {"tenant_id": tenant_id, "ward_id": ward_id},
+        {"_id": 0, "zone_id": 1},
+    )
+    if not link:
+        raise HTTPException(404, "This ward is not mapped to any Health Zone")
+    z = await db.zones.find_one(
+        {"id": link["zone_id"], "tenant_id": tenant_id},
+        {"_id": 0, "id": 1, "name": 1},
+    )
+    if not z:
+        raise HTTPException(404, "Mapped zone is missing — contact admin")
+    return {"zone_id": z["id"], "zone_name": z.get("name")}
+
     return {"name": first}
 
 
@@ -1027,7 +1167,7 @@ async def public_register(body: PublicRegisterIn, request: Request):
     norm, hard, soft = await _build_normalized_and_detect(tenant_id, body)
     lsgd_name = await _resolve_lsgd_name(tenant_id, body.lsgd_id)
     customer_code = await generate_customer_code(tenant_id, lsgd_name)
-    zone_id = body.zone_id or await _auto_map_zone(tenant_id, body.ward_id)
+    zone_id = await _require_ward_zone(tenant_id, body.ward_id, body.lsgd_id)
     payload = body.model_dump(exclude={"otp"})
     # Pop the referral inputs — `attach_referral_meta` resolves them into
     # `referred_by_customer_id` / `partner_*` / `registration_source`.

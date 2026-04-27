@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import {
   Plus, MagnifyingGlass, MapPin, CheckCircle, XCircle, Clock, Users,
-  UploadSimple, Download, File, Warning, Trash,
+  UploadSimple, Download, File, Warning, Trash, ArrowsClockwise,
 } from "@phosphor-icons/react";
 import CustomerForm from "./CustomerForm";
 import DuplicateReviewModal from "./DuplicateReviewModal";
@@ -79,6 +79,23 @@ export default function CustomerList({ filterStatus }) {
             <button data-testid="btn-import-customers" onClick={() => setCsvOpen(true)}
                     className="inline-flex items-center gap-2 h-10 px-3 border border-[#E5E2D9] rounded-md text-xs hover:bg-[#F7F6F2]">
               <UploadSimple size={12} weight="bold"/>CSV Import
+            </button>
+            <button data-testid="btn-backfill-zones"
+                    onClick={async () => {
+                      if (!window.confirm("Sweep all customers and auto-assign Health Zone from ward → zone master mapping?")) return;
+                      try {
+                        const r = await api.post("/customers/backfill-zones");
+                        const d = r.data;
+                        let msg = `Fixed ${d.fixed}, cleared ${d.cleared}, no-ward ${d.no_ward}.`;
+                        if (d.unmapped_wards_count > 0) {
+                          msg += ` ${d.unmapped_wards_count} wards still need mapping (top: ${(d.unmapped_wards_top || []).slice(0,3).map(w => `${w.ward_name} ×${w.customer_count}`).join(", ")}).`;
+                        }
+                        toast.success(msg, { duration: 8000 });
+                        load();
+                      } catch (e) { toast.error(formatApiError(e)); }
+                    }}
+                    className="inline-flex items-center gap-2 h-10 px-3 border border-[#E5E2D9] rounded-md text-xs hover:bg-[#F7F6F2]">
+              <ArrowsClockwise size={12} weight="bold"/>Auto-fix zones
             </button>
             <button data-testid="btn-new-customer" onClick={() => setOpenForm(true)}
                     className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">

@@ -63,6 +63,16 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     [locations, form.lsgd_id],
   );
 
+  // Auto-resolve Health Zone from ward → master mapping
+  const [zoneInfo, setZoneInfo] = useState({ status: "idle", name: null, error: null });
+  useEffect(() => {
+    if (!form.ward_id) { setZoneInfo({ status: "idle", name: null, error: null }); return; }
+    setZoneInfo({ status: "loading", name: null, error: null });
+    api.get(`/public/ward-zone/${form.ward_id}`)
+      .then(r => setZoneInfo({ status: "ok", name: r.data.zone_name, error: null, id: r.data.zone_id }))
+      .catch(e => setZoneInfo({ status: "missing", name: null, error: e?.response?.data?.detail || "Not mapped" }));
+  }, [form.ward_id]);
+
   const [gpsBusy, setGpsBusy] = useState(false);
   const useGps = async () => {
     setGpsBusy(true);
@@ -79,6 +89,12 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (!form.lsgd_id) { toast.error("LSGD is required"); return; }
+    if (!form.ward_id) { toast.error("Ward is required"); return; }
+    if (zoneInfo.status === "missing") {
+      toast.error("Selected ward is not mapped to any Health Zone — please map it first via Master Control → Operational Zones");
+      return;
+    }
     try {
       const payload = {
         name: form.name, phone: form.phone,
@@ -162,6 +178,21 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
                 disabled={!form.lsgd_id}
                 onChange={(v) => setForm(f => ({ ...f, ward_id: v }))}
                 options={[{ value: "", label: form.lsgd_id ? "— select —" : "Select LSGD first" }, ...wards.map(w => ({ value: w.id, label: `${w.ward_no ? `#${w.ward_no} · ` : ""}${w.name}` }))]} />
+            </div>
+
+            {/* Auto-derived Health Zone (read-only) */}
+            <div className="mt-3" data-testid="cf-zone-block">
+              <label className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] block mb-1.5">Health Zone (auto)</label>
+              <div className={`h-10 px-3 inline-flex items-center gap-2 rounded-md border w-full text-sm ${
+                zoneInfo.status === "ok" ? "bg-[#EFF3EE] border-[#2D5A27] text-[#2D5A27]" :
+                zoneInfo.status === "missing" ? "bg-[#F4C7B9] border-[#C25D38] text-[#7A2E18]" :
+                "bg-[#F7F6F2] border-[#E5E2D9] text-[#8A8780]"
+              }`} data-testid="cf-zone-display">
+                {!form.ward_id && <span>Select a ward first</span>}
+                {form.ward_id && zoneInfo.status === "loading" && <span>Resolving…</span>}
+                {zoneInfo.status === "ok" && <span><strong>{zoneInfo.name}</strong> — auto-assigned</span>}
+                {zoneInfo.status === "missing" && <span>⚠ {zoneInfo.error} — admin must map this ward</span>}
+              </div>
             </div>
           </div>
 

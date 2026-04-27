@@ -66,6 +66,16 @@ export default function PublicRegister() {
   const lsgds = locations.filter((x) => x.type === "lsgd" && (!details.district_id || x.parent_id === details.district_id));
   const wards = locations.filter((x) => x.type === "ward" && (!details.lsgd_id || x.parent_id === details.lsgd_id));
 
+  // Auto-resolve Health Zone from ward → master mapping
+  const [zoneInfo, setZoneInfo] = useState({ status: "idle", name: null, error: null });
+  useEffect(() => {
+    if (!details.ward_id) { setZoneInfo({ status: "idle", name: null, error: null }); return; }
+    setZoneInfo({ status: "loading", name: null, error: null });
+    api.get(`/public/ward-zone/${details.ward_id}`)
+      .then(r => setZoneInfo({ status: "ok", name: r.data.zone_name, error: null, id: r.data.zone_id }))
+      .catch(e => setZoneInfo({ status: "missing", name: null, error: e?.response?.data?.detail || "Not mapped" }));
+  }, [details.ward_id]);
+
   const sendOtp = async () => {
     if (!phone) return toast.error("Phone required");
     try {
@@ -97,6 +107,11 @@ export default function PublicRegister() {
     }
   };
   const submit = async () => {
+    if (!details.lsgd_id) return toast.error("LSGD is required");
+    if (!details.ward_id) return toast.error("Ward is required");
+    if (zoneInfo.status === "missing") {
+      return toast.error("Selected ward is not mapped to any Health Zone — please contact support");
+    }
     try {
       await api.post("/public/register", {
         phone, otp,
@@ -278,6 +293,21 @@ export default function PublicRegister() {
                         disabled={!details.lsgd_id}
                         onChange={(v) => setDetails(d => ({ ...d, ward_id: v }))}
                         options={[{ value: "", label: details.lsgd_id ? "— select —" : "Select LSGD first" }, ...wards.map(w => ({ value: w.id, label: `${w.ward_no ? `#${w.ward_no} · ` : ""}${w.name}` }))]} />
+
+              {/* Auto-derived Health Zone (read-only) */}
+              <div className="sm:col-span-2 mt-1" data-testid="reg-zone-block">
+                <label className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] block mb-1.5">Health Zone (auto)</label>
+                <div className={`h-10 px-3 inline-flex items-center gap-2 rounded-md border w-full text-sm ${
+                  zoneInfo.status === "ok" ? "bg-[#EFF3EE] border-[#2D5A27] text-[#2D5A27]" :
+                  zoneInfo.status === "missing" ? "bg-[#F4C7B9] border-[#C25D38] text-[#7A2E18]" :
+                  "bg-[#F7F6F2] border-[#E5E2D9] text-[#8A8780]"
+                }`} data-testid="reg-zone-display">
+                  {!details.ward_id && <span>Select a ward first</span>}
+                  {details.ward_id && zoneInfo.status === "loading" && <span>Resolving…</span>}
+                  {zoneInfo.status === "ok" && <span><strong>{zoneInfo.name}</strong> — auto-assigned</span>}
+                  {zoneInfo.status === "missing" && <span>⚠ {zoneInfo.error}</span>}
+                </div>
+              </div>
 
               <TxtField label="Haritha Mithram ID (optional)" testid="reg-haritha"
                         value={details.haritha_mithram_id}
