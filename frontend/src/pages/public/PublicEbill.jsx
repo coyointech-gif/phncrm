@@ -1,7 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import axios from "axios";
-import { CheckCircle, Clock, Receipt, ArrowDown, Printer } from "@phosphor-icons/react";
+import {
+  CheckCircle, Clock, Receipt, Printer, CreditCard, ShieldCheck,
+  Money,
+} from "@phosphor-icons/react";
+import { toast } from "sonner";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -9,21 +13,47 @@ export default function PublicEbill() {
   const { invoiceNo } = useParams();
   const [bill, setBill] = useState(null);
   const [err, setErr] = useState(null);
+  const [paying, setPaying] = useState(false);
 
+  const load = () => axios.get(`${API}/ebill/${invoiceNo}`)
+    .then(r => setBill(r.data))
+    .catch(e => setErr(e.response?.data?.detail || "Could not load invoice"));
+
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [invoiceNo]);
+
+  // Tab title — never "Emergent"
   useEffect(() => {
-    axios.get(`${API}/ebill/${invoiceNo}`)
-      .then(r => setBill(r.data))
-      .catch(e => setErr(e.response?.data?.detail || "Could not load invoice"));
-  }, [invoiceNo]);
+    if (bill) {
+      document.title = `${bill.invoice_no} · ${bill.tenant?.name || "Rescigo Health"}`;
+    } else {
+      document.title = "Rescigo Health · e-Bill";
+    }
+  }, [bill]);
 
   if (err) return <Center>{err}</Center>;
   if (!bill) return <Center>Loading…</Center>;
 
   const paid = bill.payment_status === "paid";
+  const provider = bill.default_provider;
+  const showPayNow = !paid && provider;
+
+  const payNow = async () => {
+    setPaying(true);
+    try {
+      const r = await axios.post(`${API}/ebill/${invoiceNo}/pay?provider=${provider}`);
+      const url = r.data?.checkout?.checkout_url;
+      if (url) window.location.href = url;
+      else toast.error("Provider did not return a checkout URL");
+    } catch (e) {
+      toast.error(e.response?.data?.detail || "Could not start payment");
+    }
+    setPaying(false);
+  };
 
   return (
     <div className="min-h-screen bg-[#FAF9F4] py-10 px-4 print:bg-white print:py-0">
       <div className="max-w-3xl mx-auto bg-white border border-[#E5E2D9] rounded-md shadow-sm print:shadow-none print:border-none">
+        {/* Header */}
         <div className="px-8 py-6 border-b border-[#E5E2D9] flex items-center justify-between">
           <div>
             <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Tax Invoice / e-Bill</div>
@@ -37,6 +67,7 @@ export default function PublicEbill() {
           </div>
         </div>
 
+        {/* Bill-to + status */}
         <div className="px-8 py-5 grid grid-cols-2 gap-6 border-b border-[#E5E2D9]">
           <div>
             <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Bill To</div>
@@ -59,6 +90,7 @@ export default function PublicEbill() {
           </div>
         </div>
 
+        {/* Items */}
         <table className="w-full text-sm">
           <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
             <tr>
@@ -83,6 +115,7 @@ export default function PublicEbill() {
           </tbody>
         </table>
 
+        {/* Totals */}
         <div className="px-8 py-5 border-t border-[#E5E2D9]">
           <div className="ml-auto max-w-xs space-y-2 text-sm">
             <Row k="Subtotal" v={bill.subtotal}/>
@@ -90,16 +123,73 @@ export default function PublicEbill() {
             <div className="border-t border-[#E5E2D9] pt-2"/>
             <Row k="Total" v={bill.total} bold/>
           </div>
+          {bill.total_in_words && (
+            <div className="mt-3 pt-3 border-t border-[#F0ECE3] text-xs text-[#5C5A55] italic" data-testid="ebill-total-words">
+              Total in words: <span className="text-[#2D2B26] not-italic font-medium">{bill.total_in_words}</span>
+            </div>
+          )}
         </div>
 
-        <div className="px-8 py-4 border-t border-[#E5E2D9] flex items-center justify-between bg-[#FAFAF7] rounded-b-md print:hidden">
-          <div className="text-[10px] text-[#8A8780] flex items-center gap-1.5">
-            <Receipt size={12}/>{bill.ebill_url}
+        {/* Payment trail (only when paid) */}
+        {paid && (
+          <div className="px-8 py-4 border-t border-[#E5E2D9] bg-[#F4F8F2]" data-testid="ebill-payment-trail">
+            <div className="flex items-center gap-2 mb-2">
+              <ShieldCheck size={14} weight="fill" color="#2D5A27"/>
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#2D5A27]">Payment Verified</div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <KV k="Method" v={(bill.payment_method || "—").toUpperCase()}/>
+              <KV k="Txn No" v={bill.payment_txn_no || "—"} mono/>
+              <KV k="Txn Date" v={bill.payment_txn_date || bill.paid_at?.slice(0,10) || "—"}/>
+              <KV k="Staff in-charge" v={bill.payment_staff_in_charge_name || "—"}/>
+              <KV k="Verified by" v={bill.payment_verified_by || "—"}/>
+              <KV k="Verified at" v={bill.payment_verified_at?.replace("T", " ").slice(0,16) || "—"}/>
+            </div>
           </div>
-          <button onClick={() => window.print()} data-testid="ebill-print"
-                  className="h-9 px-3 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-xs font-medium inline-flex items-center gap-1.5">
-            <Printer size={12} weight="bold"/>Print / Save PDF
-          </button>
+        )}
+
+        {/* Footer band — UPI QR + invoice generated by + Pay Now */}
+        <div className="px-8 py-5 border-t border-[#E5E2D9] grid grid-cols-3 gap-4 items-end bg-[#FAFAF7] rounded-b-md print:bg-white">
+          {/* Bottom-left: UPI QR */}
+          <div className="col-span-1" data-testid="ebill-upi-block">
+            {bill.upi_qr_image ? (
+              <div>
+                <img src={bill.upi_qr_image} alt="UPI QR"
+                     className="w-28 h-28 border border-[#E5E2D9] rounded-md bg-white object-contain p-1"
+                     data-testid="ebill-upi-qr"/>
+                <div className="text-[10px] text-[#5C5A55] mt-1">Scan to pay via UPI</div>
+                {bill.upi_id && <div className="text-[10px] font-mono text-[#2D5A27]">{bill.upi_id}</div>}
+                {bill.business_name_for_upi && <div className="text-[10px] text-[#5C5A55]">to {bill.business_name_for_upi}</div>}
+              </div>
+            ) : (
+              <div className="text-[10px] text-[#8A8780] italic">No UPI QR configured</div>
+            )}
+          </div>
+
+          {/* Center: Invoice generated by */}
+          <div className="col-span-1 text-center text-[10px]">
+            <div className="uppercase tracking-[0.2em] text-[#8A8780] mb-1">Invoice generated by</div>
+            <div className="text-sm text-[#2D2B26]">{bill.created_by_name || "—"}</div>
+            {bill.created_by_role && <div className="text-[#5C5A55]">{bill.created_by_role}</div>}
+          </div>
+
+          {/* Right: actions */}
+          <div className="col-span-1 flex flex-col gap-2 items-end print:hidden">
+            {showPayNow && (
+              <button onClick={payNow} disabled={paying} data-testid="ebill-paynow"
+                      className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center gap-1.5 w-full justify-center">
+                <CreditCard size={14} weight="bold"/>{paying ? "Starting…" : `Pay ₹${(bill.total ?? 0).toFixed(2)} Now`}
+              </button>
+            )}
+            <button onClick={() => window.print()} data-testid="ebill-print"
+                    className="h-10 px-4 bg-white border border-[#E5E2D9] hover:bg-[#F7F6F2] rounded-md text-xs font-medium inline-flex items-center gap-1.5 w-full justify-center">
+              <Printer size={12} weight="bold"/>Print / Save PDF
+            </button>
+          </div>
+        </div>
+
+        <div className="px-8 py-3 border-t border-[#F0ECE3] text-[10px] text-[#8A8780] flex items-center gap-1.5 print:bg-white" data-testid="ebill-url">
+          <Receipt size={11}/>{bill.ebill_url}
         </div>
       </div>
 
@@ -114,6 +204,13 @@ const Row = ({ k, v, bold }) => (
   <div className={`flex justify-between ${bold ? "text-base font-semibold" : ""}`}>
     <span className="text-[#5C5A55]">{k}</span>
     <span className="font-mono">₹{(v ?? 0).toFixed(2)}</span>
+  </div>
+);
+
+const KV = ({ k, v, mono }) => (
+  <div>
+    <div className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]">{k}</div>
+    <div className={`text-[#2D2B26] ${mono ? "font-mono" : ""}`}>{v}</div>
   </div>
 );
 

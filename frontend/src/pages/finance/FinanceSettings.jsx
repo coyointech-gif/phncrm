@@ -32,10 +32,22 @@ export default function FinanceSettings() {
         invoice_prefix: form.invoice_prefix,
         providers_enabled: form.providers_enabled,
         default_provider: form.default_provider,
+        upi_qr_image: form.upi_qr_image || null,
+        upi_id: form.upi_id || null,
+        business_name_for_upi: form.business_name_for_upi || null,
       });
       toast.success("Settings saved");
       load();
     } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  const onUpiUpload = (file) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) { toast.error("Pick an image file"); return; }
+    if (file.size > 1024 * 1024) { toast.error("Max 1 MB"); return; }
+    const reader = new FileReader();
+    reader.onload = () => setForm(f => ({ ...f, upi_qr_image: reader.result }));
+    reader.readAsDataURL(file);
   };
 
   if (!form) return <AppShell title="Finance Settings"><div className="p-6">Loading…</div></AppShell>;
@@ -95,6 +107,49 @@ export default function FinanceSettings() {
                   </div>
                 );
               })}
+            </div>
+          </div>
+
+          <div className="border-t border-[#E5E2D9] pt-5">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">UPI / QR for printed bills</div>
+            <div className="grid grid-cols-2 gap-3 mb-3">
+              <div>
+                <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">UPI ID</label>
+                <input value={form.upi_id || ""} data-testid="upi-id"
+                       onChange={e => setForm(f => ({ ...f, upi_id: e.target.value }))}
+                       placeholder="rescigo@okhdfcbank"
+                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
+              </div>
+              <div>
+                <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">Business name (PayTo)</label>
+                <input value={form.business_name_for_upi || ""} data-testid="upi-business-name"
+                       onChange={e => setForm(f => ({ ...f, business_name_for_upi: e.target.value }))}
+                       placeholder="Rescigo Health"
+                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+              </div>
+            </div>
+            <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">UPI QR image</label>
+            <div className="flex items-start gap-3">
+              <div className="w-32 h-32 border-2 border-dashed border-[#E5E2D9] rounded-md flex items-center justify-center bg-white overflow-hidden">
+                {form.upi_qr_image ? (
+                  <img src={form.upi_qr_image} alt="UPI QR preview" className="max-w-full max-h-full object-contain p-1" data-testid="upi-qr-preview"/>
+                ) : (
+                  <span className="text-[10px] text-[#8A8780]">No QR</span>
+                )}
+              </div>
+              <div className="flex-1 space-y-2">
+                <input type="file" accept="image/*" onChange={e => onUpiUpload(e.target.files?.[0])}
+                       data-testid="upi-qr-upload"
+                       className="text-xs"/>
+                <div className="text-[10px] text-[#8A8780]">PNG/JPG up to 1 MB · printed bottom-left of every PDF & e-bill.</div>
+                {form.upi_qr_image && (
+                  <button type="button" onClick={() => setForm(f => ({ ...f, upi_qr_image: null }))}
+                          data-testid="upi-qr-remove"
+                          className="h-8 px-3 text-[11px] border border-[#C25D38] text-[#C25D38] rounded-md hover:bg-[#F9EDE7]">
+                    Remove
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 

@@ -3,7 +3,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List, Literal
 import io
 from datetime import datetime, timezone
 from core import (
@@ -22,6 +22,19 @@ class SettingsIn(BaseModel):
     invoice_prefix: str = "RSG-INV"
     providers_enabled: List[str] = ["razorpay"]
     default_provider: str = "razorpay"
+    upi_qr_image: Optional[str] = None    # data URL or absolute URL — printed on bills
+    upi_id: Optional[str] = None           # e.g., "rescigo@okhdfcbank"
+    business_name_for_upi: Optional[str] = None  # PayTo name
+
+
+class ManualPaymentIn(BaseModel):
+    method: Literal["cash", "upi", "cheque", "bank_transfer", "other"] = "cash"
+    txn_no: Optional[str] = None
+    txn_date: str  # YYYY-MM-DD
+    staff_in_charge_id: Optional[str] = None
+    staff_in_charge_name: Optional[str] = None
+    amount: Optional[float] = None  # defaults to invoice total
+    notes: Optional[str] = None
 
 
 class WasteItem(BaseModel):
@@ -457,13 +470,16 @@ async def get_invoice(iid: str, request: Request,
 
 
 @router.get("/finance/invoices/{iid}/pdf")
-async def invoice_pdf(iid: str, user: dict = Depends(get_current_user)):
+async def invoice_pdf(iid: str, request: Request,
+                       user: dict = Depends(get_current_user)):
     inv = await db.invoices.find_one({"id": iid, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not inv:
         raise HTTPException(404, "Not found")
     tenant = await db.tenants.find_one({"id": user["tenant_id"]}, {"_id": 0}) or {}
-    verify_url = f"/verify/invoice/{inv['invoice_no']}"
-    pdf = generate_invoice_pdf(inv, tenant, inv["customer"], verify_url)
+    settings = await _get_settings(user["tenant_id"])
+    base = _public_base_url(request)
+    verify_url = f"{base}/ebill/{inv['invoice_no']}"
+    pdf = generate_invoice_pdf(inv, tenant, inv["customer"], verify_url, settings=settings)
     return StreamingResponse(
         io.BytesIO(pdf), media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{inv["invoice_no"]}.pdf"'},
@@ -489,11 +505,14 @@ async def verify_invoice(invoice_no: str):
 @router.get("/ebill/{invoice_no}")
 async def public_ebill(invoice_no: str, request: Request):
     """Public ebill view — no auth. Returns invoice JSON for downstream PDF/HTML rendering."""
+    from num_to_words import amount_in_words
     inv = await db.invoices.find_one({"invoice_no": invoice_no}, {"_id": 0})
     if not inv:
         raise HTTPException(404, "Invoice not found")
-    tenant = await db.tenants.find_one({"id": inv["tenant_id"]},
+    tid = inv["tenant_id"]
+    tenant = await db.tenants.find_one({"id": tid},
                                          {"_id": 0, "name": 1, "address": 1, "gstin": 1}) or {}
+    settings = await _get_settings(tid)
     ebill_url = inv.get("ebill_url") or ""
     if not ebill_url or ebill_url.startswith("/"):
         ebill_url = _build_ebill_url(_public_base_url(request), invoice_no)
@@ -506,12 +525,138 @@ async def public_ebill(invoice_no: str, request: Request):
         "gst_rate": inv.get("gst_rate"),
         "gst_amount": inv.get("gst_amount"),
         "total": inv.get("total"),
+        "total_in_words": amount_in_words(inv.get("total") or 0),
         "payment_status": inv.get("payment_status"),
         "package_id": inv.get("package_id"),
         "created_by_name": inv.get("created_by_name"),
+        "created_by_role": inv.get("created_by_role"),
+        # Verification trail
+        "payment_method": inv.get("payment_method"),
+        "payment_txn_no": inv.get("payment_txn_no"),
+        "payment_txn_date": inv.get("payment_txn_date"),
+        "payment_staff_in_charge_name": inv.get("payment_staff_in_charge_name"),
+        "payment_verified_by": inv.get("payment_verified_by"),
+        "payment_verified_at": inv.get("payment_verified_at"),
+        "paid_at": inv.get("paid_at"),
         "ebill_url": ebill_url,
         "tenant": tenant,
+        # Tenant-level UPI / payment helpers for the bill footer
+        "upi_qr_image": settings.get("upi_qr_image"),
+        "upi_id": settings.get("upi_id"),
+        "business_name_for_upi": settings.get("business_name_for_upi"),
+        "providers_enabled": settings.get("providers_enabled") or [],
+        "default_provider": settings.get("default_provider"),
     }
+
+
+@router.post("/finance/invoices/{iid}/manual-payment")
+async def manual_payment(iid: str, body: ManualPaymentIn, request: Request,
+                          user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN,
+                                                              ROLE_MANAGER))):
+    """Mark an invoice paid via cash / UPI / cheque / bank_transfer.
+    The currently-logged-in user is recorded as the verifier (auto, server-side)
+    so this can't be spoofed from the client.
+    """
+    tid = user["tenant_id"]
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    if inv.get("payment_status") == "paid":
+        raise HTTPException(400, "Invoice already marked paid")
+    # Resolve staff name if id supplied
+    staff_name = body.staff_in_charge_name
+    if body.staff_in_charge_id and not staff_name:
+        s = await db.field_staff.find_one(
+            {"id": body.staff_in_charge_id, "tenant_id": tid},
+            {"_id": 0, "name": 1},
+        )
+        staff_name = (s or {}).get("name")
+    txn_id = new_id()
+    now = now_iso()
+    txn_doc = {
+        "id": txn_id, "tenant_id": tid,
+        "invoice_id": iid, "invoice_no": inv["invoice_no"],
+        "txn_no": f"MAN-{int(datetime.now(timezone.utc).timestamp())}",
+        "amount": body.amount if body.amount is not None else inv["total"],
+        "status": "paid",
+        "provider": "manual",
+        "method": body.method,
+        "external_txn_no": body.txn_no,
+        "txn_date": body.txn_date,
+        "staff_in_charge_id": body.staff_in_charge_id,
+        "staff_in_charge_name": staff_name,
+        "verified_by_id": user["id"],
+        "verified_by_name": user.get("name") or user.get("email"),
+        "verified_by_role": user.get("role"),
+        "verified_at": now,
+        "paid_at": now,
+        "notes": body.notes,
+        "created_at": now,
+    }
+    await db.transactions.insert_one(txn_doc)
+    await db.invoices.update_one(
+        {"id": iid, "tenant_id": tid},
+        {"$set": {
+            "payment_status": "paid",
+            "paid_at": now,
+            "paid_txn_id": txn_id,
+            "payment_method": body.method,
+            "payment_txn_no": body.txn_no,
+            "payment_txn_date": body.txn_date,
+            "payment_staff_in_charge_id": body.staff_in_charge_id,
+            "payment_staff_in_charge_name": staff_name,
+            "payment_verified_by_id": user["id"],
+            "payment_verified_by": user.get("name") or user.get("email"),
+            "payment_verified_at": now,
+            "payment_notes": body.notes,
+        }},
+    )
+    await audit(tid, user["id"], "finance.payment.manual_verify", inv["invoice_no"],
+                meta={"method": body.method, "txn_no": body.txn_no,
+                       "amount": txn_doc["amount"]})
+    return {"success": True, "txn_id": txn_id, "invoice_no": inv["invoice_no"]}
+
+
+@router.post("/ebill/{invoice_no}/pay")
+async def public_create_order(invoice_no: str,
+                                provider: Optional[str] = None):
+    """Public no-auth endpoint — creates a payment order from the e-bill page so
+    customers can click Pay Now directly. Locks to the tenant of the invoice.
+    """
+    inv = await db.invoices.find_one({"invoice_no": invoice_no}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    if inv["payment_status"] == "paid":
+        raise HTTPException(400, "Already paid")
+    tid = inv["tenant_id"]
+    settings = await _get_settings(tid)
+    provider_key = provider or settings["default_provider"]
+    if provider_key not in (settings["providers_enabled"] or []):
+        raise HTTPException(400, f"Provider '{provider_key}' not enabled")
+    provider_impl = get_provider(provider_key)
+    if not provider_impl:
+        raise HTTPException(400, "Unknown provider")
+    order = await provider_impl.create_order(
+        amount=round(inv["total"] * 100), currency="INR",
+        meta={"invoice_id": inv["id"], "invoice_no": invoice_no},
+    )
+    txn = {
+        "id": new_id(), "tenant_id": tid,
+        "txn_no": f"TXN-{new_id()[:10].upper()}",
+        "invoice_id": inv["id"], "invoice_no": invoice_no,
+        "customer_id": inv.get("customer_id"),
+        "amount": inv["total"], "currency": "INR",
+        "provider": provider_key,
+        "provider_order_id": order["order_id"],
+        "status": "created",
+        "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "created_at": now_iso(),
+        "source": "ebill_public",
+        "demo": True,
+    }
+    await db.transactions.insert_one(txn)
+    txn.pop("_id", None)
+    return {"transaction": txn, "checkout": order, "provider": provider_key}
 
 
 # ---------------- Payments ----------------
@@ -567,11 +712,17 @@ async def confirm_demo_payment(txn_id: str,
         return {"already": True}
     await db.transactions.update_one(
         {"id": txn_id, "tenant_id": tid},
-        {"$set": {"status": "paid", "paid_at": now_iso()}},
+        {"$set": {"status": "paid", "paid_at": now_iso(),
+                   "verified_by_name": "auto · payment-gateway",
+                   "verified_at": now_iso()}},
     )
     await db.invoices.update_one(
         {"id": txn["invoice_id"], "tenant_id": tid},
-        {"$set": {"payment_status": "paid", "paid_at": now_iso(), "paid_txn_id": txn_id}},
+        {"$set": {"payment_status": "paid", "paid_at": now_iso(),
+                   "paid_txn_id": txn_id,
+                   "payment_method": txn.get("provider"),
+                   "payment_verified_by": "auto · payment-gateway",
+                   "payment_verified_at": now_iso()}},
     )
     await audit(tid, user["id"], "finance.payment.demo_confirm", txn["txn_no"])
     return {"success": True}

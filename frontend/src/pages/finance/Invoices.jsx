@@ -671,6 +671,15 @@ function PaymentModal({ invoice, onClose, onDone }) {
   const [provider, setProvider] = useState("");
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState("gateway");  // gateway | manual
+  // Manual fields
+  const [mMethod, setMMethod] = useState("cash");
+  const [mTxnNo, setMTxnNo] = useState("");
+  const [mTxnDate, setMTxnDate] = useState(new Date().toISOString().slice(0, 10));
+  const [mStaff, setMStaff] = useState("");
+  const [mAmount, setMAmount] = useState("");
+  const [mNotes, setMNotes] = useState("");
+  const [mBusy, setMBusy] = useState(false);
 
   useEffect(() => {
     api.get("/finance/providers").then(r => {
@@ -765,7 +774,18 @@ function PaymentModal({ invoice, onClose, onDone }) {
             <div className="text-[10px] text-[#2D5A27] mt-1 font-mono break-all">ebill: {invoice.ebill_url}</div>
           )}
         </div>
-        {!order && (
+        <div className="flex gap-0 mb-4 border border-[#E5E2D9] rounded-md overflow-hidden" data-testid="pm-tabs">
+          <button onClick={() => setTab("gateway")} data-testid="pm-tab-gateway"
+                  className={`flex-1 h-10 text-xs font-medium ${tab === "gateway" ? "bg-[#2D5A27] text-white" : "bg-white text-[#5C5A55]"}`}>
+            Online Gateway
+          </button>
+          <button onClick={() => setTab("manual")} data-testid="pm-tab-manual"
+                  className={`flex-1 h-10 text-xs font-medium border-l border-[#E5E2D9] ${tab === "manual" ? "bg-[#2D5A27] text-white" : "bg-white text-[#5C5A55]"}`}>
+            Manual Verify (Cash / UPI / Cheque)
+          </button>
+        </div>
+
+        {tab === "gateway" && !order && (
           <>
             <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Select provider</div>
             <div className="grid grid-cols-3 gap-2 mb-4" data-testid="provider-grid">
@@ -783,7 +803,87 @@ function PaymentModal({ invoice, onClose, onDone }) {
             </button>
           </>
         )}
-        {order && (
+
+        {tab === "manual" && (
+          <div className="space-y-3" data-testid="pm-manual-form">
+            <div>
+              <ML>Method *</ML>
+              <div className="grid grid-cols-4 gap-2">
+                {["cash", "upi", "cheque", "bank_transfer"].map(m => (
+                  <button key={m} onClick={() => setMMethod(m)}
+                          data-testid={`pm-manual-method-${m}`}
+                          className={`h-10 rounded-md border text-xs font-medium ${mMethod === m ? "bg-[#2D5A27] border-[#2D5A27] text-white" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
+                    {m === "bank_transfer" ? "Bank" : m.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <ML>{mMethod === "cheque" ? "Cheque #" : mMethod === "upi" ? "UPI Ref / RRN" : "Reference / Txn #"}</ML>
+                <input value={mTxnNo} onChange={e => setMTxnNo(e.target.value)}
+                       placeholder={mMethod === "cash" ? "optional" : "required"}
+                       data-testid="pm-manual-txnno"
+                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
+              </div>
+              <div>
+                <ML>Txn Date *</ML>
+                <input type="date" value={mTxnDate} onChange={e => setMTxnDate(e.target.value)}
+                       data-testid="pm-manual-txndate"
+                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+              </div>
+              <div>
+                <ML>Staff in-charge</ML>
+                <input value={mStaff} onChange={e => setMStaff(e.target.value)}
+                       placeholder="Field staff who collected"
+                       data-testid="pm-manual-staff"
+                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+              </div>
+              <div>
+                <ML>Amount</ML>
+                <input type="number" value={mAmount} onChange={e => setMAmount(e.target.value)}
+                       placeholder={`Default ₹${Number(invoice.total || 0).toFixed(2)}`}
+                       data-testid="pm-manual-amount"
+                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
+              </div>
+            </div>
+            <div>
+              <ML>Notes</ML>
+              <textarea value={mNotes} onChange={e => setMNotes(e.target.value)} rows={2}
+                        placeholder="Anything worth recording"
+                        data-testid="pm-manual-notes"
+                        className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-xs"/>
+            </div>
+            <div className="bg-[#F4F8F2] border border-[#D4E0D1] rounded-md p-3 text-xs text-[#2D5A27] flex items-center gap-2">
+              <CheckCircle size={14} weight="fill"/>
+              Verified by <b>you</b> ({/* will be auto-set on backend from token */} logged-in user)
+            </div>
+            <button onClick={async () => {
+                      if (mMethod !== "cash" && !mTxnNo.trim()) { toast.error("Reference number is required for non-cash"); return; }
+                      setMBusy(true);
+                      try {
+                        const body = {
+                          method: mMethod,
+                          txn_no: mTxnNo || null,
+                          txn_date: mTxnDate,
+                          staff_in_charge_name: mStaff || null,
+                          amount: mAmount ? Number(mAmount) : null,
+                          notes: mNotes || null,
+                        };
+                        await api.post(`/finance/invoices/${invoice.id}/manual-payment`, body);
+                        toast.success("Payment verified");
+                        onDone?.(); onClose?.();
+                      } catch (e) { toast.error(formatApiError(e)); }
+                      setMBusy(false);
+                    }}
+                    disabled={mBusy} data-testid="pm-manual-submit"
+                    className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+              <CheckCircle size={14} weight="bold"/>{mBusy ? "Verifying…" : "Verify & Mark Paid"}
+            </button>
+          </div>
+        )}
+
+        {tab === "gateway" && order && (
           <div>
             <div className="border border-[#E5E2D9] rounded-md p-4 mb-4">
               <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Order created</div>
@@ -804,3 +904,8 @@ function PaymentModal({ invoice, onClose, onDone }) {
     </div>
   );
 }
+
+const ML = ({ children }) => (
+  <label className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5">{children}</label>
+);
+
