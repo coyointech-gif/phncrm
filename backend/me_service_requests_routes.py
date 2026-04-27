@@ -6,8 +6,8 @@ admin module to avoid duplication.
 """
 from __future__ import annotations
 
-from datetime import timedelta
-from typing import List, Optional
+from datetime import timedelta, datetime
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -16,15 +16,19 @@ from core import db, get_current_customer, new_id
 
 from service_requests_routes import (
     CancelIn, PRIORITIES, _enrich, _next_request_no, _push_event, _sla_cfg,
-    _utcnow,
+    _utcnow, _next_collection_date, _WEEKDAYS,
 )
 
 router = APIRouter(tags=["me-service-requests"])
 
 
 class CustomerRequestIn(BaseModel):
-    service_category: str
-    preferred_date: str
+    # New "Service Type" selector (Home / Drop) — overrides the package's default
+    service_category_type: Optional[Literal["home_service", "drop"]] = None
+    # Waste category drives the package filter
+    waste_category: Optional[str] = None
+    service_category: str = "bulk_pickup"  # legacy/back-compat
+    preferred_date: Optional[str] = None  # auto-computed for NORMAL if missing
     preferred_slot: Optional[str] = None
     address: str
     priority: str = "NORMAL"
@@ -43,6 +47,31 @@ async def me_create(body: CustomerRequestIn,
         raise HTTPException(404, "Package not found")
     cfg = await _sla_cfg(tid)
     now = _utcnow()
+    priority = body.priority if body.priority in PRIORITIES else "NORMAL"
+
+    # Date logic — strict per spec:
+    #   NORMAL → preferred_date required (compute next available if missing)
+    #   HIGH/URGENT → no date selection; admin schedules manually
+    requires_admin_confirmation = priority in ("HIGH", "URGENT")
+    if requires_admin_confirmation:
+        preferred_date = None
+    else:
+        preferred_date = body.preferred_date
+        if not preferred_date:
+            preferred_date = await _next_collection_date(tid, c)
+        if not preferred_date:
+            raise HTTPException(
+                400,
+                "Cannot compute next collection date — no health-zone schedule mapped. "
+                "Please contact support.",
+            )
+
+    # Auto-attach the priority-mapped extra charge, if one exists.
+    auto_charge = await db.extra_charges.find_one(
+        {"tenant_id": tid, "priority": priority}, {"_id": 0},
+    )
+    extra_charge_ids = [auto_charge["id"]] if auto_charge else []
+
     doc = {
         "id": new_id(), "tenant_id": tid,
         "request_no": await _next_request_no(tid),
@@ -50,11 +79,17 @@ async def me_create(body: CustomerRequestIn,
         "customer_code": c.get("customer_code"),
         "customer_phone": c.get("phone"),
         "service_category": body.service_category,
+        "service_category_type": body.service_category_type
+                                  or pkg.get("service_category_type")
+                                  or "home_service",
+        "waste_category": body.waste_category,
         "package_id": body.package_id, "package_name": pkg.get("name"),
-        "preferred_date": body.preferred_date,
+        "preferred_date": preferred_date,
         "preferred_slot": body.preferred_slot,
         "address": body.address,
-        "priority": body.priority if body.priority in PRIORITIES else "NORMAL",
+        "priority": priority,
+        "requires_admin_confirmation": requires_admin_confirmation,
+        "extra_charge_ids": extra_charge_ids,
         "description": body.description,
         "photos": body.photos,
         "estimated_weight_kg": body.estimated_weight_kg,
@@ -80,6 +115,109 @@ async def me_create(body: CustomerRequestIn,
     }
     await db.service_requests.insert_one(doc)
     return await _enrich(doc)
+
+
+# --------------------------------------------------------------
+# CUSTOMER-FACING HELPERS for the create-request flow
+# --------------------------------------------------------------
+@router.get("/me/next-collection-dates")
+async def me_next_dates(c: dict = Depends(get_current_customer)):
+    """Return up to 5 upcoming collection dates the customer can pick from
+    based on their health-zone schedule. Used by the new request UI for
+    NORMAL-priority requests."""
+    tid = c["tenant_id"]
+    zone_id = c.get("zone_id")
+    ward_id = c.get("ward_id")
+    if not zone_id and not ward_id:
+        return {"dates": [], "warning": "No health zone mapped"}
+    q = {"tenant_id": tid}
+    if zone_id and ward_id:
+        q["$or"] = [{"zone_id": zone_id}, {"ward_id": ward_id}]
+    elif zone_id:
+        q["zone_id"] = zone_id
+    else:
+        q["ward_id"] = ward_id
+    sched_days: set = set()
+    async for s in db.collection_schedules.find(q, {"_id": 0, "days": 1}):
+        for d in s.get("days", []):
+            sched_days.add(str(d).strip().lower())
+    if not sched_days:
+        return {"dates": [], "warning": "Zone has no schedule"}
+    today = _utcnow().date()
+    dates = []
+    for i in range(1, 30):
+        candidate = today + timedelta(days=i)
+        if _WEEKDAYS[candidate.weekday()] in sched_days:
+            dates.append(candidate.isoformat())
+            if len(dates) >= 5:
+                break
+    return {"dates": dates, "schedule_days": sorted(sched_days)}
+
+
+@router.get("/me/extra-charges")
+async def me_extra_charges(c: dict = Depends(get_current_customer)):
+    """Return tenant-wide extra charges grouped by priority — so the customer-app
+    can show the user exactly what surcharge applies at each priority level."""
+    rows = await db.extra_charges.find(
+        {"tenant_id": c["tenant_id"]}, {"_id": 0},
+    ).to_list(200)
+    by_priority = {"NORMAL": None, "HIGH": None, "URGENT": None}
+    for r in rows:
+        p = r.get("priority") or "NORMAL"
+        if p in by_priority and by_priority[p] is None:
+            by_priority[p] = {
+                "id": r["id"], "type": r.get("type"),
+                "amount": r.get("amount", 0),
+                "description": r.get("description") or "",
+            }
+    return by_priority
+
+
+@router.get("/me/waste-categories")
+async def me_waste_categories(c: dict = Depends(get_current_customer)):
+    """Aggregate distinct waste categories from active waste-types under the tenant.
+    Returns: [{category, types: [{id, name}]}, …]"""
+    tid = c["tenant_id"]
+    rows = await db.waste_types.find(
+        {"tenant_id": tid}, {"_id": 0, "id": 1, "category": 1,
+                              "subcategory": 1, "waste_name": 1, "name": 1},
+    ).to_list(2000)
+    out: dict = {}
+    for r in rows:
+        cat = (r.get("category") or "Other").strip() or "Other"
+        out.setdefault(cat, []).append({
+            "id": r["id"],
+            "name": r.get("waste_name") or r.get("name") or r.get("subcategory") or cat,
+        })
+    return [{"category": k, "types": v} for k, v in sorted(out.items())]
+
+
+@router.get("/me/packages")
+async def me_packages(c: dict = Depends(get_current_customer),
+                       waste_category: Optional[str] = None):
+    """Return active packages, optionally filtered by waste_category.
+    A package matches a category if:
+      - any item in `items[]` has kind='waste' AND
+      - that item's `category` (case-insensitive) equals the requested category
+    If no `waste_category` is provided, all active packages are returned."""
+    tid = c["tenant_id"]
+    rows = await db.packages.find(
+        {"tenant_id": tid, "status": {"$ne": "inactive"}}, {"_id": 0},
+    ).sort("price", 1).to_list(500)
+    if not waste_category:
+        return rows
+    needle = waste_category.strip().lower()
+    matches = []
+    for p in rows:
+        for it in (p.get("items") or []):
+            if (it.get("kind") == "waste"
+                  and (it.get("category") or "").strip().lower() == needle):
+                matches.append(p)
+                break
+    return matches
+
+
+# Keep the rest of the module unchanged.
 
 
 @router.get("/me/service-requests")

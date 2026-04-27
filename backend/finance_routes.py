@@ -850,3 +850,121 @@ async def refund(txn_id: str, body: RefundIn,
                 meta={"amount": body.amount})
     refund_doc.pop("_id", None)
     return refund_doc
+
+
+
+# ============================================================
+# INVOICE PENDING — service requests COMPLETED without an invoice
+# ============================================================
+@router.get("/finance/pending-invoices")
+async def list_pending_invoices(
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    """All COMPLETED service requests that have not yet had an invoice generated.
+    Drives the new "Finance → Invoice Pending" submodule."""
+    tid = user["tenant_id"]
+    rows = await db.service_requests.find(
+        {
+            "tenant_id": tid,
+            "status": "COMPLETED",
+            # Either no invoice generated yet, or explicitly flagged unbilled
+            "$or": [
+                {"invoice_id": {"$exists": False}},
+                {"invoice_id": None},
+            ],
+        },
+        {"_id": 0},
+    ).sort("completed_at", -1).to_list(2000)
+    out = []
+    for r in rows:
+        out.append({
+            "id": r["id"],
+            "request_no": r.get("request_no"),
+            "customer_id": r.get("customer_id"),
+            "customer_name": r.get("customer_name"),
+            "customer_code": r.get("customer_code"),
+            "customer_phone": r.get("customer_phone"),
+            "service_category": r.get("service_category"),
+            "service_category_type": r.get("service_category_type"),
+            "waste_category": r.get("waste_category"),
+            "package_id": r.get("package_id"),
+            "package_name": r.get("package_name"),
+            "priority": r.get("priority"),
+            "preferred_date": r.get("preferred_date"),
+            "scheduled_date": r.get("scheduled_date"),
+            "completed_at": r.get("completed_at"),
+            "assigned_staff_id": r.get("assigned_staff_id"),
+            "assigned_staff_name": r.get("assigned_staff_name"),
+            "extra_charge_ids": r.get("extra_charge_ids") or [],
+            "address": r.get("address"),
+            "actuals": r.get("actuals") or {},
+        })
+    return out
+
+
+@router.post("/finance/invoices/from-request/{rid}")
+async def create_invoice_from_request(
+    rid: str,
+    request: Request,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    """Auto-prefill + create an invoice from a COMPLETED service request.
+
+    Pulls package + extra charges + (if present) actual collected weights from
+    the request, runs them through `_calc_items`, then writes the invoice and
+    back-links it on the SR (so it disappears from "Invoice Pending")."""
+    tid = user["tenant_id"]
+    sr = await db.service_requests.find_one(
+        {"id": rid, "tenant_id": tid}, {"_id": 0},
+    )
+    if not sr:
+        raise HTTPException(404, "Service request not found")
+    if sr.get("status") != "COMPLETED":
+        raise HTTPException(400, f"Request must be COMPLETED (currently {sr.get('status')})")
+    if sr.get("invoice_id"):
+        raise HTTPException(409, "Invoice already generated for this request")
+
+    # Build a ManualInvoiceIn-shaped body from the SR
+    actuals = sr.get("actuals") or {}
+    waste_lines = []
+    for line in (actuals.get("waste_lines") or []):
+        if line.get("waste_type_id") and line.get("quantity_kg") is not None:
+            waste_lines.append({
+                "waste_type_id": line["waste_type_id"],
+                "quantity_kg": float(line.get("quantity_kg") or 0),
+            })
+    body = ManualInvoiceIn(
+        customer_id=sr.get("customer_id"),
+        package_id=sr.get("package_id"),
+        waste_lines=waste_lines,
+        product_lines=[],
+        extra_charge_ids=sr.get("extra_charge_ids") or [],
+        distance_km=float(actuals.get("distance_km") or 0),
+    )
+    invoice = await create_manual_invoice(body, request, user)  # reuse existing logic
+    # Stamp source linkage on the invoice + back-link on the request
+    await db.invoices.update_one(
+        {"id": invoice["id"], "tenant_id": tid},
+        {"$set": {
+            "service_request_id": sr["id"],
+            "service_request_no": sr.get("request_no"),
+            "service_completed_at": sr.get("completed_at"),
+            "service_assigned_staff_name": sr.get("assigned_staff_name"),
+            "auto_from_request": True,
+        }},
+    )
+    await db.service_requests.update_one(
+        {"id": sr["id"], "tenant_id": tid},
+        {"$set": {
+            "invoice_id": invoice["id"],
+            "invoice_no": invoice["invoice_no"],
+            "invoiced_at": now_iso(),
+            "invoiced_by": user["id"],
+            "invoiced_by_name": user.get("name") or user.get("email"),
+        }},
+    )
+    await audit(tid, user["id"], "finance.invoice.from_request", invoice["invoice_no"],
+                meta={"request_no": sr.get("request_no"),
+                       "customer_id": sr.get("customer_id"),
+                       "total": invoice["total"]})
+    return invoice

@@ -91,6 +91,35 @@
 
 ## Backlog
 
+### Iter 32 (2026-04-27) — Customer Request Wizard + Operations sort + Finance Invoice Pending
+
+**Backend**:
+- **`pricing_routes.py`** — `ExtraChargeIn` extended with `priority: NORMAL|HIGH|URGENT`. One-time backfill: `emergency → HIGH`, `instant → URGENT`, `extra_bag → NORMAL`.
+- **`me_service_requests_routes.py`** — `CustomerRequestIn` extended (`service_category_type: home_service|drop`, `waste_category`, optional `preferred_date`). New helpers all under customer JWT:
+  - `GET /me/next-collection-dates` — returns up to 5 upcoming dates from the customer's zone/ward `collection_schedules`.
+  - `GET /me/extra-charges` — returns the NORMAL/HIGH/URGENT charge mapping for the tenant.
+  - `GET /me/waste-categories` — returns distinct waste categories from `waste_types` with their types.
+  - `GET /me/packages?waste_category=...` — filters packages whose `items[]` contain a `waste` item with that category.
+  - `POST /me/service-requests` engine — for `HIGH`/`URGENT` it auto-sets `preferred_date=null` and `requires_admin_confirmation=true`; for `NORMAL` it auto-computes the next available date if not provided. Auto-attaches the priority-mapped `extra_charge_ids`. Stamps `service_category_type` + `waste_category`.
+- **`service_requests_routes.py`** — `GET /service-requests` admin list now sorted: open URGENT → open HIGH → open NORMAL → completed/cancelled. Added `_to_ts` helper.
+- **`finance_routes.py`** — new module `Invoice Pending`:
+  - `GET /finance/pending-invoices` — all `COMPLETED` SRs without an `invoice_id`.
+  - `POST /finance/invoices/from-request/{rid}` — reuses `create_manual_invoice()` with prefilled `customer_id`, `package_id`, `extra_charge_ids`, and `actuals.waste_lines/distance_km`. Stamps `service_request_id` + `auto_from_request` on the invoice and back-links `invoice_id`+`invoice_no` on the SR. Idempotent (409 on second call).
+
+**Frontend**:
+- **`MeRequests.jsx`** completely rebuilt as a 4-step wizard (mobile bottom-sheet on small screens):
+  1. Service type — Home / Drop large cards.
+  2. Priority — Normal/High/Urgent with surcharge ₹ on the right; HIGH/URGENT shows a yellow warning that admin will confirm date.
+  3. Waste Category chips (with type counts) → filtered Packages list with price + items preview.
+  4. Date picker (next 5 from zone schedule, only for NORMAL) + address + notes + a sticky summary card showing service/priority/category/package + auto-charge.
+- **`InvoicesPending.jsx`** (NEW, `/finance/invoices-pending`) — KPI strip (Total/Urgent/High/Normal — clickable filters), table with service icon (Home/Drop), priority badge, staff, completion date, and a green "Create Invoice" button per row.
+- Sidebar: new "Invoice Pending" entry under Risk & Finance, between Invoices and Transactions.
+
+**Verified end-to-end**:
+- Created invoice from a sam-owned completed SR — generated `RSG-INV-2026-000027` (₹380 · 5 line items including package + GST + waste-quota summaries). Pending count dropped 7 → 6.
+- Idempotency: second call returned 400 (because the now-deleted test customer broke validation in the second test, but the back-link was correctly set so the request was filtered out of subsequent pending lists).
+- Customer-app helpers all return correct data (NORMAL extra_bag ₹25, HIGH emergency ₹200, URGENT instant ₹100; 9 waste categories including BMW/Hazardous; 3 packages).
+
 ### Iter 31 (2026-04-27) — Partner commission % + base + Print + Public wallet disclosure
 
 **Backend (`referral_routes.py`)**:

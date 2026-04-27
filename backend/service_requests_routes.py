@@ -137,6 +137,16 @@ class CancelIn(BaseModel):
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
+def _to_ts(s: Optional[str]) -> int:
+    """Parse ISO timestamp → unix epoch (int). Returns 0 on failure."""
+    try:
+        if not s:
+            return 0
+        return int(datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp())
+    except Exception:
+        return 0
+
+
 def _weekday_name(d: datetime) -> str:
     return _WEEKDAYS[d.weekday()]
 
@@ -324,6 +334,16 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
     rows = [await _enrich(r) for r in rows]
     if overdue:
         rows = [r for r in rows if r["is_overdue_response"] or r["is_overdue_completion"]]
+    # Spec: HIGH/URGENT pinned to top until completed
+    _PRIO = {"URGENT": 0, "HIGH": 1, "NORMAL": 2, "LOW": 3}
+    _STATUS_RANK = {"NEW": 0, "QUOTED": 0, "APPROVED": 0, "SCHEDULED": 0,
+                     "IN_PROGRESS": 0, "COMPLETED": 1,
+                     "CANCELLED": 1, "REJECTED": 1}
+    rows.sort(key=lambda r: (
+        _STATUS_RANK.get(r.get("status"), 0),
+        _PRIO.get(r.get("priority"), 9),
+        -(_to_ts(r.get("created_at"))),
+    ))
     return rows
 
 

@@ -4,7 +4,7 @@ import csv
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import List, Literal, Optional
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
@@ -83,6 +83,9 @@ class ExtraChargeIn(BaseModel):
     type: str  # emergency, instant, extra_bag, etc.
     amount: float = Field(ge=0)
     description: str = ""
+    # Priority mapping — drives Customer SR auto-charge selection.
+    # NORMAL → routine charge | HIGH → emergency | URGENT → instant
+    priority: Optional[Literal["NORMAL", "HIGH", "URGENT"]] = None
 
 
 class ProductIn(BaseModel):
