@@ -100,6 +100,21 @@ async def _ensure_unique_phone(tenant_id: str, phone_normalized: Optional[str],
         )
 
 
+async def _resolve_zone(tenant_id: str, zone_id: str) -> Optional[dict]:
+    """Return the zone doc from EITHER `health_zones` (Master Control) OR
+    the legacy `zones` collection. Both are referenced by `health_zone_wards`."""
+    z = await db.health_zones.find_one(
+        {"id": zone_id, "tenant_id": tenant_id},
+        {"_id": 0, "id": 1, "name": 1},
+    )
+    if z:
+        return z
+    return await db.zones.find_one(
+        {"id": zone_id, "tenant_id": tenant_id},
+        {"_id": 0, "id": 1, "name": 1},
+    )
+
+
 async def _auto_map_zone(tenant_id: str, ward_id: Optional[str]) -> Optional[str]:
     if not ward_id:
         return None
@@ -183,11 +198,8 @@ async def admin_create_customer(body: CustomerIn,
     # Strict gate — every customer must end up with a Health Zone.
     # Admin can override an explicit `body.zone_id` only if it is provided AND valid.
     if body.zone_id:
-        # Verify it exists for this tenant
-        z = await db.zones.find_one(
-            {"id": body.zone_id, "tenant_id": user["tenant_id"]},
-            {"_id": 0, "id": 1},
-        )
+        # Verify it exists for this tenant (in either zones or health_zones)
+        z = await _resolve_zone(user["tenant_id"], body.zone_id)
         if not z:
             raise HTTPException(400, "zone_id not found")
         zone_id = body.zone_id
@@ -607,10 +619,7 @@ async def update_customer(cid: str, body: CustomerIn,
         await _ensure_unique_phone(user["tenant_id"], phone_n, exclude_id=cid)
     # Strict gate on update too.
     if body.zone_id:
-        z = await db.zones.find_one(
-            {"id": body.zone_id, "tenant_id": user["tenant_id"]},
-            {"_id": 0, "id": 1},
-        )
+        z = await _resolve_zone(user["tenant_id"], body.zone_id)
         if not z:
             raise HTTPException(400, "zone_id not found")
         zone_id = body.zone_id
@@ -837,10 +846,7 @@ async def customer_profile(cid: str, user: dict = Depends(get_current_user)):
         c["lsgd_name"] = (by_id.get(c.get("lsgd_id")) or {}).get("name")
         c["ward_name"] = (by_id.get(c.get("ward_id")) or {}).get("name")
     if c.get("zone_id"):
-        z = await db.zones.find_one(
-            {"id": c["zone_id"], "tenant_id": tid},
-            {"_id": 0, "id": 1, "name": 1},
-        )
+        z = await _resolve_zone(tid, c["zone_id"])
         if z:
             c["zone_name"] = z.get("name")
     # Collection schedule for the customer's zone (if any) — drives service-date logic
@@ -1093,6 +1099,7 @@ async def public_customer_name(cid: str, request: Request):
         raise HTTPException(404, "Not found")
     full = (c.get("name") or "").strip()
     first = full.split()[0] if full else "a Rescigo customer"
+    return {"name": first}
 
 
 @router.get("/public/ward-zone/{ward_id}")
@@ -1109,16 +1116,10 @@ async def public_ward_zone(ward_id: str, request: Request):
     )
     if not link:
         raise HTTPException(404, "This ward is not mapped to any Health Zone")
-    z = await db.zones.find_one(
-        {"id": link["zone_id"], "tenant_id": tenant_id},
-        {"_id": 0, "id": 1, "name": 1},
-    )
+    z = await _resolve_zone(tenant_id, link["zone_id"])
     if not z:
         raise HTTPException(404, "Mapped zone is missing — contact admin")
     return {"zone_id": z["id"], "zone_name": z.get("name")}
-
-    return {"name": first}
-
 
 
 @router.post("/public/otp/request")
