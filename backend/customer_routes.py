@@ -890,6 +890,23 @@ async def public_locations(request: Request):
     ).to_list(5000)
 
 
+@router.get("/public/customer-name/{cid}")
+async def public_customer_name(cid: str, request: Request):
+    """No-auth lookup so the public registration page can show the
+    referrer's name in the welcome banner. Returns first name only for privacy."""
+    import os
+    tenant_id = request.headers.get("X-Tenant-Id") or os.environ.get(
+        "DEFAULT_TENANT_ID", "tenant_rescigo_default")
+    c = await db.customers.find_one(
+        {"id": cid, "tenant_id": tenant_id}, {"_id": 0, "name": 1, "id": 1})
+    if not c:
+        raise HTTPException(404, "Not found")
+    full = (c.get("name") or "").strip()
+    first = full.split()[0] if full else "a Rescigo customer"
+    return {"name": first}
+
+
+
 @router.post("/public/otp/request")
 async def otp_request(body: OTPRequestIn, request: Request):
     tenant_id = request.headers.get("X-Tenant-Id")
@@ -938,6 +955,10 @@ async def public_register(body: PublicRegisterIn, request: Request):
     customer_code = await generate_customer_code(tenant_id, lsgd_name)
     zone_id = body.zone_id or await _auto_map_zone(tenant_id, body.ward_id)
     payload = body.model_dump(exclude={"otp"})
+    # Pop the referral inputs — `attach_referral_meta` resolves them into
+    # `referred_by_customer_id` / `partner_*` / `registration_source`.
+    ref_code = payload.pop("referred_by_code", None)
+    partner_id_in = payload.pop("partner_id", None)
     duplicate_flag = {
         "hard": False,
         "soft": soft["matched"],
@@ -965,9 +986,15 @@ async def public_register(body: PublicRegisterIn, request: Request):
         "registered_by_name": body.name,
         "duplicate_flag": duplicate_flag,
     }
+    # Attribute referral / partner from URL params (sets registration_source).
+    from referral_routes import attach_referral_meta
+    await attach_referral_meta(tenant_id, doc, ref_code, partner_id_in)
     await db.customers.insert_one(doc)
     await audit(tenant_id, "public", "customer.self_register", doc["id"],
-                meta={"phone": body.phone, "soft_dup": soft["matched"]})
+                meta={"phone": body.phone, "soft_dup": soft["matched"],
+                       "referred_by": doc.get("referred_by_customer_id"),
+                       "partner_id": doc.get("partner_id"),
+                       "registration_source": doc.get("registration_source")})
     doc.pop("_id", None)
     # clear OTP
     await db.otps.delete_one({"tenant_id": tenant_id, "phone": body.phone})

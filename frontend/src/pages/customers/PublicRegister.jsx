@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
@@ -37,6 +37,25 @@ export default function PublicRegister() {
   const [locations, setLocations] = useState([]);
   const [done, setDone] = useState(false);
   const nav = useNavigate();
+  const [searchParams] = useSearchParams();
+  // Capture referral context once on first render — never change after mount.
+  const refContext = useMemo(() => ({
+    referred_by_code: searchParams.get("ref") || null,
+    partner_id: searchParams.get("partner") || null,
+  }), []);  // eslint-disable-line react-hooks/exhaustive-deps
+  // Optional: fetch a friendly label for the URL so the user sees who invited them.
+  const [refLabel, setRefLabel] = useState(null);
+  useEffect(() => {
+    if (refContext.referred_by_code) {
+      api.get(`/public/customer-name/${refContext.referred_by_code}`)
+        .then(r => setRefLabel({ kind: "affiliate", name: r.data.name }))
+        .catch(() => setRefLabel({ kind: "affiliate", name: "a Rescigo customer" }));
+    } else if (refContext.partner_id) {
+      api.get(`/public/partners/${refContext.partner_id}`)
+        .then(r => setRefLabel({ kind: "partner", name: r.data.partner.name, type: r.data.partner.type }))
+        .catch(() => setRefLabel({ kind: "partner", name: "a Rescigo partner" }));
+    }
+  }, [refContext]);
 
   useEffect(() => {
     api.get("/public/locations").then((r) => setLocations(r.data)).catch(() => {});
@@ -97,6 +116,9 @@ export default function PublicRegister() {
         waste_types: [],
         customer_type: details.customer_type,
         service_frequency: details.service_frequency,
+        // Referral / Partner attribution from URL query
+        referred_by_code: refContext.referred_by_code,
+        partner_id: refContext.partner_id,
       });
       setDone(true);
     } catch (e) { toast.error(formatApiError(e)); }
@@ -138,6 +160,23 @@ export default function PublicRegister() {
         <div className="text-[11px] uppercase tracking-[0.22em] text-[#8A8780] mb-2">Customer self-registration</div>
         <h1 className="font-heading text-3xl sm:text-4xl leading-none tracking-tight">Join Rescigo.</h1>
         <p className="text-[#5C5A55] mt-3">Register your household for regular waste collection.</p>
+
+        {refLabel && (
+          <div className="mt-5 p-3 rounded-md border border-[#2D5A27] bg-[#EFF3EE] flex items-start gap-3" data-testid="ref-banner">
+            <div className="w-8 h-8 rounded-full bg-[#2D5A27] flex items-center justify-center shrink-0">
+              <Leaf size={14} color="#fff" weight="fill"/>
+            </div>
+            <div className="text-sm flex-1">
+              <div className="font-medium text-[#1A3317]">
+                {refLabel.kind === "partner"
+                  ? <>Welcome via <span className="text-[#2D5A27]">{refLabel.name}</span>{refLabel.type ? ` (${refLabel.type})` : ""} — partner referral</>
+                  : <>Invited by <span className="text-[#2D5A27]">{refLabel.name}</span> — customer referral</>
+                }
+              </div>
+              <div className="text-xs text-[#5C5A55] mt-0.5">Your registration will be tagged automatically — no action needed.</div>
+            </div>
+          </div>
+        )}
 
         {/* Stepper */}
         <div className="flex items-center gap-3 mt-8 mb-8">

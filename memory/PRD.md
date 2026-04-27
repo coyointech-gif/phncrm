@@ -91,6 +91,29 @@
 
 ## Backlog
 
+### Iter 30 (2026-04-27) — Public registration: referral & partner attribution fix
+
+**Critical bug**: Public self-registration (`/register?ref=...` or `?partner=...`) was treating every signup as direct/self because:
+1. Frontend `PublicRegister.jsx` never read URL query params or sent `referred_by_code`/`partner_id` to the backend.
+2. Backend `/api/public/register` ignored those fields even if sent — `attach_referral_meta()` was called only by the admin `create_customer` route.
+
+**Fixes**:
+- **Frontend**:
+  - Added `useSearchParams` to capture `?ref=...` and `?partner=...` once on mount, immutable thereafter.
+  - Submit body now includes `referred_by_code` + `partner_id`.
+  - Welcome banner above the stepper resolves the inviter's name on page-load:
+    - `?ref=` → "Invited by *Sam* — customer referral" (uses new `GET /api/public/customer-name/{cid}` — first name only for privacy).
+    - `?partner=` → "Welcome via *Marketing Agency Demo* (ServiceProvider) — partner referral" (uses existing `/api/public/partners/{pid}`).
+- **Backend**:
+  - `/public/register` now extracts `referred_by_code`/`partner_id` from the body and calls `attach_referral_meta()` so `referred_by_*`, `partner_*`, and `registration_source` fields are stamped on the customer doc.
+  - Audit log now includes the referral/partner/source for every self-registration.
+  - New no-auth `GET /public/customer-name/{cid}` returns just the referrer's first name (no other PII).
+
+**Verified end-to-end via curl**:
+- `?partner=22fbdda3...` → customer doc has `partner_id`, `partner_name=Marketing Agency Demo`, `partner_type=ServiceProvider`, `registration_source=partner`.
+- `?ref=bcc419e4...` (sam) → `referred_by_customer_id`, `referred_by_customer_name=sam`, `registration_source=affiliate`.
+- Now also confirmed the green banner renders correctly with both URL forms in screenshots.
+
 ### Iter 29 (2026-04-27) — Customer Profile · Registration Details section
 
 **Goal**: Make the customer's registration source explicit on the Overview tab.
