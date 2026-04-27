@@ -91,6 +91,11 @@
 
 ## Backlog
 
+### Iter 26.1 (2026-04-27) — Affiliate Summary outstanding fix
+- **Bug**: `/api/referrals/affiliate-summary` returned `outstanding = rewards_total − payouts_total`, which goes **negative** when wallets carry any seed/manual credit beyond the auto-reward `referrals` collection (e.g. test data showed `-162`).
+- **Fix**: outstanding now aggregates the actual sum of `customers.reward_wallet.available` across the tenant — the true "amount currently owed to referrers". Added `wallet_earned_total` + `wallet_paid_total` to the response. Verified: now reads `300` (matches single referrer's `available`).
+- Frontend (`ReferralAffiliate.jsx`) consumes the same `outstanding` field — no UI change required.
+
 ### Iter 26 (2026-04-27) — Referral & Partner Program (Customer Mgmt submodule)
 - **Backend (`referral_routes.py`, new + finance hooks)**:
   - **Auto-link at registration** — `POST /api/customers` accepts optional `referred_by_code` + `partner_id`; helper `attach_referral_meta()` resolves them, stamps the customer doc with `referred_by_customer_id/name/code` and `partner_id/name/type`, and initialises `reward_wallet` (`total_earned/available/total_paid/pending`). Each customer's `referral_code` = their own id.

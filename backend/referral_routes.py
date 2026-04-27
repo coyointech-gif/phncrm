@@ -443,6 +443,19 @@ async def affiliate_summary(user: dict = Depends(require_roles(*_MANAGE))):
     ]
     pagg = await db.reward_payouts.aggregate(payout_pipe).to_list(1)
     payouts = pagg[0] if pagg else {"paid": 0, "count": 0}
+    # Outstanding = actual sum of customer wallet `available` balances
+    # (what the business currently owes referrers right now)
+    wallet_pipe = [
+        {"$match": {"tenant_id": tid}},
+        {"$group": {
+            "_id": None,
+            "available_sum": {"$sum": {"$ifNull": ["$reward_wallet.available", 0]}},
+            "earned_sum": {"$sum": {"$ifNull": ["$reward_wallet.total_earned", 0]}},
+            "paid_sum": {"$sum": {"$ifNull": ["$reward_wallet.total_paid", 0]}},
+        }},
+    ]
+    wagg = await db.customers.aggregate(wallet_pipe).to_list(1)
+    wallets = wagg[0] if wagg else {"available_sum": 0, "earned_sum": 0, "paid_sum": 0}
     recent = await db.referrals.find(
         {"tenant_id": tid}, {"_id": 0}
     ).sort("rewarded_at", -1).to_list(50)
@@ -451,8 +464,9 @@ async def affiliate_summary(user: dict = Depends(require_roles(*_MANAGE))):
         "rewards_count": summary.get("count", 0),
         "payouts_total": payouts.get("paid", 0),
         "payouts_count": payouts.get("count", 0),
-        "outstanding": (summary.get("total_rewarded", 0)
-                          - payouts.get("paid", 0)),
+        "wallet_earned_total": wallets.get("earned_sum", 0),
+        "wallet_paid_total": wallets.get("paid_sum", 0),
+        "outstanding": max(0.0, wallets.get("available_sum", 0)),
         "recent": recent,
         "reward_pct": REWARD_PCT,
         "payout_min": PAYOUT_MIN,
