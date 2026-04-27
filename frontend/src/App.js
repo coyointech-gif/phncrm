@@ -48,6 +48,7 @@ import RouteJobsList from "./pages/operations/RouteJobsList";
 import RouteCreate from "./pages/operations/RouteCreate";
 import RouteJobDetail from "./pages/operations/RouteJobDetail";
 import RouteDailyView from "./pages/operations/RouteDailyView";
+import PublicEbill from "./pages/public/PublicEbill";
 import FleetMgmt from "./pages/fleet/FleetMgmt";
 import Operations from "./pages/operations/Operations";
 import LiveDashboard from "./pages/live/LiveDashboard";
@@ -96,6 +97,9 @@ function App() {
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<PublicRegister />} />
+
+              {/* Public e-bill (no auth) */}
+              <Route path="/ebill/:invoiceNo" element={<PublicEbill />} />
 
               {/* Customer mobile app */}
               <Route path="/me/login" element={<MeLogin />} />

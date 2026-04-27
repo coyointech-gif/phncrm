@@ -275,6 +275,25 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
 
 
 # ---------------- Invoices ----------------
+def _public_base_url(request: Request) -> str:
+    """Derive the public-facing base URL from the request.
+    Honours `X-Forwarded-Proto` + `X-Forwarded-Host` set by Kubernetes ingress.
+    Falls back to env `PUBLIC_APP_URL` for cron/internal contexts.
+    """
+    env = os.environ.get("PUBLIC_APP_URL", "").rstrip("/")
+    if env:
+        return env
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+    host = (request.headers.get("x-forwarded-host")
+            or request.headers.get("host")
+            or request.url.netloc)
+    return f"{proto}://{host}"
+
+
+def _build_ebill_url(base: str, invoice_no: str) -> str:
+    return f"{base.rstrip('/')}/ebill/{invoice_no}"
+
+
 @router.post("/finance/invoices")
 async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
                                   user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
@@ -330,9 +349,10 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         "created_at": now_iso(),
         "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     }
-    # Public ebill URL (no-auth verifier endpoint)
-    base = os.environ.get("PUBLIC_APP_URL", "").rstrip("/")
-    invoice["ebill_url"] = f"{base}/ebill/{invoice['invoice_no']}" if base else f"/ebill/{invoice['invoice_no']}"
+    # Public ebill URL — full URL with domain, derived from the live request
+    base = _public_base_url(request)
+    invoice["ebill_url"] = _build_ebill_url(base, invoice["invoice_no"])
+    invoice["ebill_base_url"] = base
     await db.invoices.insert_one(invoice)
 
     # If this invoice has any PAY waste lines (customer sold to us), record a payout
@@ -368,7 +388,7 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
 
 
 @router.get("/finance/invoices")
-async def list_invoices(payment_status: Optional[str] = None,
+async def list_invoices(request: Request, payment_status: Optional[str] = None,
                          customer_id: Optional[str] = None,
                          limit: int = 200,
                          user: dict = Depends(get_current_user)):
@@ -377,7 +397,13 @@ async def list_invoices(payment_status: Optional[str] = None,
         q["payment_status"] = payment_status
     if customer_id:
         q["customer_id"] = customer_id
-    return await db.invoices.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    rows = await db.invoices.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    base = _public_base_url(request)
+    for r in rows:
+        url = r.get("ebill_url") or ""
+        if not url or url.startswith("/"):
+            r["ebill_url"] = _build_ebill_url(base, r["invoice_no"])
+    return rows
 
 
 class InvoiceBulkDeleteIn(BaseModel):
@@ -419,10 +445,14 @@ async def bulk_delete_invoices(
 
 
 @router.get("/finance/invoices/{iid}")
-async def get_invoice(iid: str, user: dict = Depends(get_current_user)):
+async def get_invoice(iid: str, request: Request,
+                       user: dict = Depends(get_current_user)):
     inv = await db.invoices.find_one({"id": iid, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not inv:
         raise HTTPException(404, "Not found")
+    url = inv.get("ebill_url") or ""
+    if not url or url.startswith("/"):
+        inv["ebill_url"] = _build_ebill_url(_public_base_url(request), inv["invoice_no"])
     return inv
 
 
@@ -457,13 +487,16 @@ async def verify_invoice(invoice_no: str):
 
 
 @router.get("/ebill/{invoice_no}")
-async def public_ebill(invoice_no: str):
+async def public_ebill(invoice_no: str, request: Request):
     """Public ebill view — no auth. Returns invoice JSON for downstream PDF/HTML rendering."""
     inv = await db.invoices.find_one({"invoice_no": invoice_no}, {"_id": 0})
     if not inv:
         raise HTTPException(404, "Invoice not found")
     tenant = await db.tenants.find_one({"id": inv["tenant_id"]},
                                          {"_id": 0, "name": 1, "address": 1, "gstin": 1}) or {}
+    ebill_url = inv.get("ebill_url") or ""
+    if not ebill_url or ebill_url.startswith("/"):
+        ebill_url = _build_ebill_url(_public_base_url(request), invoice_no)
     return {
         "invoice_no": inv["invoice_no"],
         "date": inv.get("date"),
@@ -476,7 +509,7 @@ async def public_ebill(invoice_no: str):
         "payment_status": inv.get("payment_status"),
         "package_id": inv.get("package_id"),
         "created_by_name": inv.get("created_by_name"),
-        "ebill_url": inv.get("ebill_url"),
+        "ebill_url": ebill_url,
         "tenant": tenant,
     }
 

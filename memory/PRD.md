@@ -91,6 +91,19 @@
 
 ## Backlog
 
+### Iter 23 (2026-04-27) — Complete e-bill URLs + Public e-bill page
+- **Backend (`finance_routes.py`)**:
+  - New helper `_public_base_url(request)` derives the live public-facing URL from `X-Forwarded-Proto` + `X-Forwarded-Host` (Kubernetes-aware) with `PUBLIC_APP_URL` env override.
+  - `POST /api/finance/invoices` now stores **complete** `ebill_url` (`https://<domain>/ebill/<invoice_no>`) and an `ebill_base_url` field.
+  - `GET /api/finance/invoices`, `GET /api/finance/invoices/{iid}`, and `GET /api/ebill/{invoice_no}` auto-backfill any legacy invoice whose stored `ebill_url` is empty or relative — every list/detail response now ships full URLs without a manual migration.
+- **Frontend**:
+  - New public page `/ebill/:invoiceNo` (`PublicEbill.jsx`) — no-auth, fetches `/api/ebill/{no}`, renders Tax Invoice / e-Bill header, customer block, paid/unpaid badge, full itemized table (renders `it.label || it.name || it.description`), GST + total, footer with complete URL + Print / Save PDF button. Print-friendly via `@media print` classes.
+  - Wired `/ebill/:invoiceNo` into `App.js` outside the protected layout.
+- **Verified**:
+  - List endpoint now returns `https://rescigo-master-panel.preview.emergentagent.com/ebill/RSG-INV-2026-000021` (full URL).
+  - Public ebill page renders all line items including service, package, waste lines, and extras with the complete URL in the footer.
+  - Existing "ebill" copy button in Invoices list now copies the complete URL automatically.
+
 ### Iter 22 (2026-04-23) — Route Schedule Module rebuild
 - **Menu restructure (sidebar)** — 4 items under Operations:
   - `Route · Daily View` → `/operations/routes/daily` — NEW
