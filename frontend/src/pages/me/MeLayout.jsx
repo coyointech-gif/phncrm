@@ -1,6 +1,6 @@
 import React from "react";
-import { NavLink, Outlet, Navigate, useNavigate } from "react-router-dom";
-import { House, Calendar, Truck, Receipt, Certificate, SignOut, Leaf, PaperPlaneTilt, Coins } from "@phosphor-icons/react";
+import { NavLink, Outlet, Navigate, Link } from "react-router-dom";
+import { House, Calendar, Truck, Receipt, Certificate, Leaf, PaperPlaneTilt, Coins, User } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
 
 const TABS = [
@@ -14,8 +14,7 @@ const TABS = [
 ];
 
 export default function MeLayout() {
-  const { customer, logout, ready } = useCustAuth();
-  const nav = useNavigate();
+  const { customer, ready } = useCustAuth();
   if (!ready) return null;
   if (!customer) return <Navigate to="/me/login" replace />;
 
@@ -26,16 +25,15 @@ export default function MeLayout() {
           <div className="w-8 h-8 rounded-md bg-[#2D5A27] flex items-center justify-center">
             <Leaf size={16} color="#FFFFFF" weight="fill" />
           </div>
-          <div className="flex-1">
+          <div className="flex-1 min-w-0">
             <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] leading-none">Welcome</div>
             <div className="font-heading text-[15px] leading-tight truncate" data-testid="me-name">{customer.name}</div>
           </div>
-          <button
-            data-testid="me-logout"
-            onClick={() => { logout(); nav("/me/login"); }}
-            className="p-2 rounded hover:bg-[#F7F6F2] text-[#5C5A55]"
-            title="Sign out"
-          ><SignOut size={18} /></button>
+          <Link to="/me/profile" data-testid="me-profile-btn"
+                className="w-9 h-9 rounded-full bg-[#EFF3EE] hover:bg-[#D4E0D1] flex items-center justify-center text-[#2D5A27] transition"
+                title="My profile">
+            <User size={18} weight="fill"/>
+          </Link>
         </div>
       </header>
 

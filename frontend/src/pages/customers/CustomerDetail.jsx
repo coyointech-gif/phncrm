@@ -252,6 +252,39 @@ const OverviewTab = ({ c, data }) => {
           )}
         </div>
       </div>
+      <div data-testid="location-block">
+        <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Location & Health Zone</div>
+        <div className="grid grid-cols-2 gap-4 text-sm">
+          <Cell label="State">{c.state_name || (c.state_id ? <span className="font-mono text-[10px]">{c.state_id}</span> : "—")}</Cell>
+          <Cell label="District">{c.district_name || (c.district_id ? <span className="font-mono text-[10px]">{c.district_id}</span> : "—")}</Cell>
+          <Cell label="LSGD">{c.lsgd_name || (c.lsgd_id ? <span className="font-mono text-[10px]">{c.lsgd_id}</span> : "—")}</Cell>
+          <Cell label="Ward">{c.ward_name || (c.ward_id ? <span className="font-mono text-[10px]">{c.ward_id}</span> : "—")}</Cell>
+          <Cell label="Health zone">
+            {c.zone_name ? (
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#D4E0D1] text-[#2D5A27]">
+                {c.zone_name}
+              </span>
+            ) : c.zone_id ? <span className="font-mono text-[10px]">{c.zone_id}</span>
+              : <span className="text-[10px] text-[#7A2E18] bg-[#F4C7B9] px-2 py-0.5 rounded uppercase tracking-wider">No zone mapped</span>}
+          </Cell>
+          <Cell label="Collection schedule">
+            {(c.collection_schedule_days || []).length === 0 ? "—" : (
+              <span className="capitalize text-[#5C5A55]">
+                {(c.collection_schedule_days || []).join(", ")}
+              </span>
+            )}
+          </Cell>
+          <Cell label="Address">{c.address || "—"}{c.house_no ? ` · #${c.house_no}` : ""}{c.house_name ? ` · ${c.house_name}` : ""}</Cell>
+          <Cell label="Coordinates">
+            {c.latitude && c.longitude
+              ? <a href={`https://www.google.com/maps?q=${c.latitude},${c.longitude}`}
+                    target="_blank" rel="noopener" className="text-[#2D5A27] hover:underline font-mono text-[11px]">
+                  {Number(c.latitude).toFixed(5)}, {Number(c.longitude).toFixed(5)} ↗
+                </a>
+              : "—"}
+          </Cell>
+        </div>
+      </div>
       <div>
         <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Service preferences</div>
         <div className="grid grid-cols-2 gap-4 text-sm">

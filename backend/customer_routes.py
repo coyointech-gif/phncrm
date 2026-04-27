@@ -578,8 +578,45 @@ async def update_customer(cid: str, body: CustomerIn,
         {"id": cid, "tenant_id": user["tenant_id"]},
         {"$set": update_payload},
     )
-    await audit(user["tenant_id"], user["id"], "customer.update", cid)
-    return {"success": True}
+    # Sync location/zone changes onto open service requests + tasks so
+    # Operations & routing reflect the new mapping immediately.
+    location_changed = (
+        existing.get("zone_id") != zone_id
+        or existing.get("ward_id") != body.ward_id
+        or existing.get("lsgd_id") != body.lsgd_id
+        or existing.get("district_id") != body.district_id
+        or existing.get("address") != body.address
+        or existing.get("latitude") != body.latitude
+        or existing.get("longitude") != body.longitude
+    )
+    if location_changed:
+        sr_patch = {
+            "zone_id": zone_id,
+            "ward_id": body.ward_id,
+            "lsgd_id": body.lsgd_id,
+            "district_id": body.district_id,
+            "customer_address": body.address,
+            "customer_latitude": body.latitude,
+            "customer_longitude": body.longitude,
+            "address_synced_at": now_iso(),
+        }
+        await db.service_requests.update_many(
+            {"tenant_id": user["tenant_id"],
+              "customer_id": cid,
+              "status": {"$in": ["NEW", "QUOTED", "APPROVED",
+                                  "SCHEDULED", "IN_PROGRESS"]}},
+            {"$set": sr_patch},
+        )
+        await db.tasks.update_many(
+            {"tenant_id": user["tenant_id"],
+              "customer_id": cid,
+              "status": {"$in": ["pending", "in_progress"]}},
+            {"$set": {"zone_id": zone_id, "ward_id": body.ward_id,
+                       "address": body.address}},
+        )
+    await audit(user["tenant_id"], user["id"], "customer.update", cid,
+                meta={"location_synced": location_changed})
+    return {"success": True, "location_synced": location_changed}
 
 
 @router.post("/customers/{cid}/verify")
@@ -732,6 +769,43 @@ async def customer_profile(cid: str, user: dict = Depends(get_current_user)):
         )
         if pkg:
             c["package_snapshot"] = pkg
+
+    # Resolve location + zone names so the UI doesn't need extra round-trips.
+    loc_ids = [c.get(k) for k in
+                ("state_id", "district_id", "lsgd_id", "ward_id")
+                if c.get(k)]
+    if loc_ids:
+        loc_rows = await db.locations.find(
+            {"tenant_id": tid, "id": {"$in": loc_ids}},
+            {"_id": 0, "id": 1, "name": 1, "type": 1},
+        ).to_list(20)
+        by_id = {r["id"]: r for r in loc_rows}
+        c["state_name"] = (by_id.get(c.get("state_id")) or {}).get("name")
+        c["district_name"] = (by_id.get(c.get("district_id")) or {}).get("name")
+        c["lsgd_name"] = (by_id.get(c.get("lsgd_id")) or {}).get("name")
+        c["ward_name"] = (by_id.get(c.get("ward_id")) or {}).get("name")
+    if c.get("zone_id"):
+        z = await db.zones.find_one(
+            {"id": c["zone_id"], "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1},
+        )
+        if z:
+            c["zone_name"] = z.get("name")
+    # Collection schedule for the customer's zone (if any) — drives service-date logic
+    if c.get("zone_id") or c.get("ward_id"):
+        sch_q: dict = {"tenant_id": tid}
+        ors = []
+        if c.get("zone_id"):
+            ors.append({"zone_id": c["zone_id"]})
+        if c.get("ward_id"):
+            ors.append({"ward_id": c["ward_id"]})
+        sch_q["$or"] = ors
+        days: set = set()
+        async for s in db.collection_schedules.find(sch_q, {"_id": 0, "days": 1}):
+            for d in s.get("days", []):
+                days.add(str(d).strip().lower())
+        if days:
+            c["collection_schedule_days"] = sorted(days)
 
     # Activity (audit logs)
     activity = await db.audit_logs.find(

@@ -132,17 +132,107 @@ async def login_verify(body: OTPVerifyIn, request: Request):
 # ---------------- Profile ----------------
 @router.get("/me")
 async def me(cust: dict = Depends(get_current_customer)):
+    """Return the customer's full profile with resolved location names + schedule."""
+    tid = cust["tenant_id"]
+    loc_ids = [cust.get(k) for k in ("state_id", "district_id",
+                                       "lsgd_id", "ward_id") if cust.get(k)]
+    by_id = {}
+    if loc_ids:
+        rows = await db.locations.find(
+            {"tenant_id": tid, "id": {"$in": loc_ids}},
+            {"_id": 0, "id": 1, "name": 1},
+        ).to_list(20)
+        by_id = {r["id"]: r["name"] for r in rows}
+    zone_name = None
+    if cust.get("zone_id"):
+        z = await db.zones.find_one(
+            {"id": cust["zone_id"], "tenant_id": tid}, {"_id": 0, "name": 1})
+        if z:
+            zone_name = z.get("name")
     return {
-        "id": cust["id"], "name": cust["name"], "phone": cust["phone"],
-        "email": cust.get("email"), "address": cust.get("address", ""),
-        "landmark": cust.get("landmark", ""), "house_no": cust.get("house_no", ""),
-        "zone_id": cust.get("zone_id"), "ward_id": cust.get("ward_id"),
+        "id": cust["id"], "name": cust["name"],
+        "customer_code": cust.get("customer_code"),
+        "phone": cust["phone"],
+        "alternate_phone": cust.get("alternate_phone"),
+        "email": cust.get("email"),
+        "address": cust.get("address", ""),
+        "landmark": cust.get("landmark", ""),
+        "house_no": cust.get("house_no", ""),
+        "house_name": cust.get("house_name", ""),
+        "state_id": cust.get("state_id"),
+        "state_name": by_id.get(cust.get("state_id")),
+        "district_id": cust.get("district_id"),
+        "district_name": by_id.get(cust.get("district_id")),
+        "lsgd_id": cust.get("lsgd_id"),
+        "lsgd_name": by_id.get(cust.get("lsgd_id")),
+        "ward_id": cust.get("ward_id"),
+        "ward_name": by_id.get(cust.get("ward_id")),
+        "zone_id": cust.get("zone_id"),
+        "zone_name": zone_name,
+        "haritha_mithram_id": cust.get("haritha_mithram_id"),
         "latitude": cust.get("latitude"), "longitude": cust.get("longitude"),
         "customer_type": cust.get("customer_type"),
         "service_frequency": cust.get("service_frequency"),
+        "vehicle_access": cust.get("vehicle_access", False),
+        "vehicle_type": cust.get("vehicle_type"),
         "waste_types": cust.get("waste_types", []),
+        "package_id": cust.get("package_id"),
+        "status": cust.get("status"),
+        "service_status": cust.get("service_status", "active"),
         "created_at": cust.get("created_at"),
     }
+
+
+class CustomerProfileUpdateIn(BaseModel):
+    name: Optional[str] = None
+    alternate_phone: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    landmark: Optional[str] = None
+    house_no: Optional[str] = None
+    house_name: Optional[str] = None
+    haritha_mithram_id: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    vehicle_access: Optional[bool] = None
+    vehicle_type: Optional[str] = None
+
+
+@router.put("/me")
+async def update_me(body: CustomerProfileUpdateIn,
+                     cust: dict = Depends(get_current_customer)):
+    """Customers can edit their own profile (limited safe fields).
+    Anything that affects billing / zone / status is admin-only on purpose."""
+    update = {k: v for k, v in body.model_dump(exclude_unset=True).items()
+                if v is not None or k in ("alternate_phone", "email",
+                                            "landmark", "house_name",
+                                            "haritha_mithram_id")}
+    if not update:
+        return {"updated": 0}
+    update["updated_at"] = now_iso()
+    await db.customers.update_one(
+        {"id": cust["id"], "tenant_id": cust["tenant_id"]},
+        {"$set": update},
+    )
+    # Sync addr / coords to active service requests + tasks (same logic as admin path)
+    addr_changed = any(k in update for k in
+                        ("address", "landmark", "house_no", "house_name",
+                          "latitude", "longitude"))
+    if addr_changed:
+        await db.service_requests.update_many(
+            {"tenant_id": cust["tenant_id"], "customer_id": cust["id"],
+              "status": {"$in": ["NEW", "QUOTED", "APPROVED",
+                                  "SCHEDULED", "IN_PROGRESS"]}},
+            {"$set": {
+                "customer_address": update.get("address", cust.get("address")),
+                "customer_latitude": update.get("latitude", cust.get("latitude")),
+                "customer_longitude": update.get("longitude", cust.get("longitude")),
+                "address_synced_at": now_iso(),
+            }},
+        )
+    await audit(cust["tenant_id"], cust["id"], "customer.self_update",
+                cust["id"], meta={"fields": list(update.keys())})
+    return {"updated": 1, "fields": list(update.keys())}
 
 
 # ---------------- Dashboard summary ----------------

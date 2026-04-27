@@ -91,6 +91,28 @@
 
 ## Backlog
 
+### Iter 33 (2026-04-27) — Admin Customer profile · Location & Zone + Customer self-profile + Sync
+
+**Backend**:
+- **`customer_routes.py`** — `GET /customers/{cid}/profile` now resolves location names (`state_name`, `district_name`, `lsgd_name`, `ward_name`) via a single batched lookup against `locations`, plus `zone_name` and the customer's `collection_schedule_days` (from `collection_schedules`).
+- **`update_customer`** now detects location/zone changes and **syncs them to all open service requests** (`NEW`/`QUOTED`/`APPROVED`/`SCHEDULED`/`IN_PROGRESS`) and active tasks. Each sync stamps `address_synced_at`. Audit log includes `location_synced` flag.
+- **`customer_app_routes.py`**:
+  - `GET /me` now returns the full profile with resolved names, GPS, vehicle access, customer code, status, etc.
+  - **`PUT /me`** (NEW, `CustomerProfileUpdateIn`) — customers can edit safe fields (name, alternate_phone, email, address, landmark, house_no/name, lat/lng, vehicle_access/type, haritha_mithram_id). Anything zone/billing/status-affecting stays admin-only. Address changes propagate to active SRs. Audit `customer.self_update`.
+
+**Frontend**:
+- **Admin Customer 360 / Overview tab** — new **"Location & Health Zone"** section (right above Service Preferences) with State · District · LSGD · Ward · Health zone (green badge or red "No zone mapped" warning) · Collection schedule · Address · GPS (clickable Google Maps link). Falls back to bare ID + "—" gracefully.
+- **`MeProfile.jsx`** (NEW, `/me/profile`) — full mobile-first self-service profile with 5 sections:
+  - Personal · Address · Health Zone & LSGD (read-only) · Service prefs · Compliance.
+  - Edit/Save/Cancel toggle. "Use my current location" GPS capture on the Address card. Phone (login) is read-only with helper text.
+- **`MeLayout.jsx`** — profile avatar button replaces the redundant Sign-Out icon in the top header (logout moved into the profile page itself).
+- App.js wires `/me/profile`.
+
+**Verified end-to-end**:
+- Admin profile screenshot now shows Kerala · Trivandrum · Thiruvananthapuram Corporation · NEMOM with the (red) "No zone mapped" badge for sam. Coordinates render as a Google Maps link.
+- Customer-side `/me` returns 23 fields including resolved names; `PUT /me` with `{alternate_phone, landmark}` returns `{updated:1, fields:[...]}` and writes audit row.
+- Customer profile page renders with all 5 sections + green hero + edit/logout actions.
+
 ### Iter 32 (2026-04-27) — Customer Request Wizard + Operations sort + Finance Invoice Pending
 
 **Backend**:

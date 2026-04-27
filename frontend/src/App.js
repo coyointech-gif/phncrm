@@ -80,6 +80,7 @@ import MeDues from "./pages/me/MeDues";
 import MeCertificates from "./pages/me/MeCertificates";
 import MeRequests from "./pages/me/MeRequests";
 import MeAffiliate from "./pages/me/MeAffiliate";
+import MeProfile from "./pages/me/MeProfile";
 import PublicPartner from "./pages/public/PublicPartner";
 import { CustomerAuthProvider } from "./lib/customerAuth";
 import { StaffAuthProvider } from "./lib/staffAuth";
@@ -122,6 +123,7 @@ function App() {
                 <Route path="tracking/:id" element={<MeTracking />} />
                 <Route path="dues" element={<MeDues />} />
                 <Route path="affiliate" element={<MeAffiliate />} />
+                <Route path="profile" element={<MeProfile />} />
                 <Route path="certificates" element={<MeCertificates />} />
               </Route>
 
