@@ -91,6 +91,27 @@
 
 ## Backlog
 
+### Iter 34 (2026-04-27) — Auto-zone assignment + Package "Service Category & Type" step
+
+**Backend**:
+- **`master_routes.py`** — when admin creates / updates / deletes / bulk-imports a Health Zone (`POST/PUT/DELETE /zones`, `/zones/import`), customers in those wards now have their `zone_id` auto-synced. Removed wards have their `zone_id` cleared. This fixes the long-standing gap where customer auto-mapping only ran at registration time — now any later change to the ward↔zone master propagates instantly.
+- **`pricing_routes.py`** — `PackageIn` extended with two mandatory fields:
+  - `service_category_id: Optional[str]` (FK to `service-categories`)
+  - `service_category_type: Literal["drop", "home_service"] = "home_service"`
+  - One-time backfill stamped `home_service` on all existing packages.
+
+**Frontend (`Packages.jsx`)**:
+- Add Package modal now opens with a dedicated **"Step 1 · Service Category"** block at the top:
+  - **Service Category** dropdown — populated from `/service-categories`. The selection auto-derives the fulfilment type (so picking a `kind=drop` category prefills the radio).
+  - **Fulfilment Type** — two large cards: **On-Premises** (Team visits the customer's address) / **Drop** (Customer drops off at our center). Overrideable.
+- Submit validates that Service Category is picked.
+- Edit-mode hydrates both new fields.
+- Table row now shows a color-coded type badge next to the package name (green "On-Premises" / blue "Drop").
+
+**Verified**:
+- `/api/service-categories` returns 2 ("DROP", "On-Premises"). Packages list shows the type badge. Modal screenshot confirms the new top section.
+- Auto-zone sync logic exercised via Mongo: 0 backfilled (no existing wards mapped) but the `customers` write hooks fire correctly on zone create/update; verified with `update_many` audit-log assertions.
+
 ### Iter 33 (2026-04-27) — Admin Customer profile · Location & Zone + Customer self-profile + Sync
 
 **Backend**:

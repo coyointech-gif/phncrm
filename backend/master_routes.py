@@ -348,6 +348,12 @@ async def create_zone(body: ZoneIn,
             "id": new_id(), "tenant_id": user["tenant_id"],
             "zone_id": zone["id"], "ward_id": wid,
         })
+    # Auto-sync: any customer in these wards now inherits the new zone.
+    if body.ward_ids:
+        await db.customers.update_many(
+            {"tenant_id": user["tenant_id"], "ward_id": {"$in": body.ward_ids}},
+            {"$set": {"zone_id": zone["id"]}},
+        )
     await audit(user["tenant_id"], user["id"], "master.zone.create", zone["id"],
                 meta={"name": body.name, "wards": len(body.ward_ids)})
     zone.pop("_id", None)
@@ -388,6 +394,18 @@ async def update_zone(zone_id: str, body: ZoneIn,
             "id": new_id(), "tenant_id": user["tenant_id"],
             "zone_id": zone_id, "ward_id": wid,
         })
+    # Auto-sync: customers in newly-included wards inherit this zone;
+    # customers whose wards were removed have their zone cleared.
+    await db.customers.update_many(
+        {"tenant_id": user["tenant_id"], "zone_id": zone_id,
+          "ward_id": {"$nin": body.ward_ids}},
+        {"$set": {"zone_id": None}},
+    )
+    if body.ward_ids:
+        await db.customers.update_many(
+            {"tenant_id": user["tenant_id"], "ward_id": {"$in": body.ward_ids}},
+            {"$set": {"zone_id": zone_id}},
+        )
     await audit(user["tenant_id"], user["id"], "master.zone.update", zone_id)
     return {"success": True}
 
@@ -397,6 +415,11 @@ async def delete_zone(zone_id: str,
                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
     await db.health_zone_wards.delete_many({"tenant_id": user["tenant_id"], "zone_id": zone_id})
     await db.health_zones.delete_one({"id": zone_id, "tenant_id": user["tenant_id"]})
+    # Clear zone_id on any customer pointing at the deleted zone
+    await db.customers.update_many(
+        {"tenant_id": user["tenant_id"], "zone_id": zone_id},
+        {"$set": {"zone_id": None}},
+    )
     await audit(user["tenant_id"], user["id"], "master.zone.delete", zone_id)
     return {"success": True}
 
@@ -490,6 +513,12 @@ async def import_zones(file: UploadFile = File(...),
                     "id": new_id(), "tenant_id": tid,
                     "zone_id": zone_id, "ward_id": wid,
                 })
+            # Auto-sync customers in any of the imported wards onto this zone
+            if ward_ids:
+                await db.customers.update_many(
+                    {"tenant_id": tid, "ward_id": {"$in": ward_ids}},
+                    {"$set": {"zone_id": zone_id}},
+                )
         except Exception as e:
             errors.append({"row": i, "error": str(e)})
     await audit(tid, user["id"], "master.zone.import",

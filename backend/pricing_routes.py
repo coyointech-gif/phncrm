@@ -116,6 +116,12 @@ class PackageItem(BaseModel):
 
 class PackageIn(BaseModel):
     name: str
+    # Mandatory linkage — drives "what service this package fulfils".
+    # `service_category_id` references a row from /service-categories.
+    # `service_category_type` is the kind of fulfilment (drop / home_service)
+    # — usually copied from the category but can be overridden per package.
+    service_category_id: Optional[str] = None
+    service_category_type: Literal["drop", "home_service"] = "home_service"
     price: float = Field(ge=0)
     gst_percent: float = Field(ge=0, default=0)
     gst_inclusive: bool = True

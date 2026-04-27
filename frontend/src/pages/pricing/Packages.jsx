@@ -27,24 +27,28 @@ function computeGst(price, pct, inclusive) {
 const emptyItem = { kind: "waste", ref_id: "", category: "", name: "", allowed_quantity: 0, excess_rate: 0 };
 const emptyPkg = {
   name: "", price: 0, gst_percent: 0, gst_inclusive: true,
+  service_category_id: "", service_category_type: "home_service",
   items: [], description: "", status: "active",
 };
 
 export default function Packages() {
   const [items, setItems] = useState([]);
   const [catalog, setCatalog] = useState({ product: [], waste: [], service: [] });
+  const [serviceCats, setServiceCats] = useState([]);
   const [form, setForm] = useState(emptyPkg);
   const [editingId, setEditingId] = useState(null);
   const [open, setOpen] = useState(false);
 
   const load = async () => {
     try {
-      const [pkgs, prd, wt, svc] = await Promise.all([
+      const [pkgs, prd, wt, svc, cats] = await Promise.all([
         api.get("/packages"), api.get("/products"),
         api.get("/waste-types"), api.get("/services"),
+        api.get("/service-categories"),
       ]);
       setItems(pkgs.data);
       setCatalog({ product: prd.data, waste: wt.data, service: svc.data });
+      setServiceCats(cats.data || []);
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); }, []);
@@ -67,6 +71,8 @@ export default function Packages() {
     setForm({
       name: p.name, price: p.price, gst_percent: p.gst_percent,
       gst_inclusive: p.gst_inclusive, items: p.items || [],
+      service_category_id: p.service_category_id || "",
+      service_category_type: p.service_category_type || "home_service",
       description: p.description || "", status: p.status || "active",
     });
     setOpen(true);
@@ -94,6 +100,7 @@ export default function Packages() {
   const submit = async (e) => {
     e.preventDefault();
     if (!form.name.trim()) { toast.error("Name required"); return; }
+    if (!form.service_category_id) { toast.error("Select a Service Category"); return; }
     if ((form.items || []).length === 0) { toast.error("Add at least one item"); return; }
     for (const it of form.items) {
       if (it.kind === "waste") {
@@ -103,6 +110,8 @@ export default function Packages() {
     try {
       const payload = {
         name: form.name,
+        service_category_id: form.service_category_id || null,
+        service_category_type: form.service_category_type || "home_service",
         price: Number(form.price) || 0,
         gst_percent: Number(form.gst_percent) || 0,
         gst_inclusive: !!form.gst_inclusive,
@@ -173,9 +182,14 @@ export default function Packages() {
             {items.map((p, idx) => (
               <tr key={p.id} className={idx % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"} data-testid={`pkg-row-${p.id}`}>
                 <td className="px-6 py-3">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <Package size={14} color="#2D5A27" weight="fill" />
                     <span className="font-medium">{p.name}</span>
+                    <span className={`px-1.5 py-0.5 text-[9px] uppercase tracking-[0.16em] rounded ${
+                      p.service_category_type === "drop"
+                        ? "bg-[#D6E4F5] text-[#1F4E8C]"
+                        : "bg-[#D4E0D1] text-[#1A3317]"
+                    }`}>{p.service_category_type === "drop" ? "Drop" : "On-Premises"}</span>
                   </div>
                   {p.description && <div className="text-xs text-[#8A8780] mt-0.5">{p.description}</div>}
                 </td>
@@ -221,6 +235,54 @@ export default function Packages() {
             </div>
 
             <form onSubmit={submit} className="space-y-4" data-testid="package-form">
+              {/* Step 1 — Service Category & Type (mandatory) */}
+              <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded-md p-3 space-y-3" data-testid="pkg-svc-block">
+                <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Step 1 · Service Category</div>
+                <div>
+                  <label className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] block mb-1.5">Service Category *</label>
+                  <select required value={form.service_category_id || ""}
+                          onChange={(e) => {
+                            const cat = serviceCats.find(c => c.id === e.target.value);
+                            setForm(f => ({
+                              ...f,
+                              service_category_id: e.target.value,
+                              // Auto-derive type from selected category (still overrideable below).
+                              service_category_type: cat?.kind || f.service_category_type,
+                            }));
+                          }}
+                          data-testid="pkg-svc-cat"
+                          className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+                    <option value="">— select category —</option>
+                    {serviceCats.map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} {c.kind === "drop" ? "(Drop)" : "(Home Service)"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] block mb-1.5">Fulfilment Type *</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { v: "home_service", l: "On-Premises", d: "Team visits the customer's address" },
+                      { v: "drop", l: "Drop", d: "Customer drops off at our center" },
+                    ].map(opt => (
+                      <button key={opt.v} type="button"
+                              onClick={() => setForm(f => ({ ...f, service_category_type: opt.v }))}
+                              data-testid={`pkg-type-${opt.v}`}
+                              className={`text-left p-2.5 rounded-md border transition ${
+                                form.service_category_type === opt.v
+                                  ? "border-[#2D5A27] bg-[#EFF3EE]"
+                                  : "border-[#E5E2D9] bg-white hover:bg-[#F7F6F2]"
+                              }`}>
+                        <div className="text-sm font-medium">{opt.l}</div>
+                        <div className="text-[10px] text-[#5C5A55]">{opt.d}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Package name *</label>
