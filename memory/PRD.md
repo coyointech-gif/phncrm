@@ -91,6 +91,37 @@
 
 ## Backlog
 
+### Iter 28 (2026-04-27) — Partner Commission & Performance System
+
+Self-contained commission engine for **Partners** (LSGD / Retail / Staff / Service Provider), completely separate from the existing customer-affiliate program. Both can fire on the same paid invoice.
+
+**Backend (`referral_routes.py` + `finance_routes.py`)**:
+- **`PartnerIn` extended** with mandatory `commission_enabled: bool = True`. New `PartnerUpdateIn` for editing.
+- **Partner doc** stamped with `commission_wallet = {total_earned, available, total_paid, pending}` on create.
+- **`maybe_credit_partner_commission(tid, invoice)`** — sibling engine to `maybe_credit_referral`. Credits 10% of invoice total to the partner's wallet ONLY when:
+  1. Invoice has `package_id` (Service & Pricing → Packages)
+  2. Customer has `partner_id`
+  3. Partner has `commission_enabled = True` (toggle gate strictly enforced)
+  4. No existing `partner_referrals` row with `status = "rewarded"` for this customer (one-customer = one-commission, lifetime)
+- **Hooked into both finance triggers**: `manual-payment` and `confirm-demo-payment` now call referral + partner-commission engines back-to-back.
+- **New collections**: `partner_referrals`, `partner_payouts`, `partner_ledger`. All audit-logged (`partner.commission_credited`, `partner.payout`, `partner.update`).
+- **New endpoints**:
+  - `GET /api/partners/{pid}` — admin profile aggregator (basic info + wallet + customers + commissions + payouts + ledger).
+  - `PUT /api/partners/{pid}` — edit name/phone/type/notes/commission toggle/active.
+  - `POST /api/partners/{pid}/payout` — manual UPI/Cash payout. Validates: amount ≤ available, available ≥ ₹100, UPI requires `upi_txn_id`, refuses if `commission_enabled = false`.
+  - `GET /api/referrals/performance/partners` — augmented with `commission_enabled`, `total_earned`, `total_paid`, `available`, `commission_count`.
+
+**Frontend**:
+- **PartnersList**: Commission column ("ON · 10%" / "OFF" badge), partner name links to profile, Open / Signup / Public link / Deactivate actions. Add Partner modal includes a Commission toggle with explanatory copy.
+- **PartnerProfile** (NEW, `/customers/referrals/partners/:id`): basic-info card with inline Turn ON/OFF toggle, Commission Wallet (4 stats), mini counters (Customers · Commissions · Payouts), and 4 detail tables — Customer List · Commission History · Payment/Disbursement History · Wallet Ledger. "Process Payout" button opens a modal (UPI/Cash chips, amount, UTR, date, notes); auto-disabled when balance < ₹100 or commission toggle OFF.
+- **ReferralPerformance partners tab**: now shows Comm toggle, Customers (incl. active count), Earned, Paid, Balance, plus a deep-link to the partner profile.
+
+**Verified end-to-end**:
+- Commission credit fires on first package payment when `commission_enabled = True`. Idempotent (second invoice same customer → no double credit).
+- Toggle OFF strictly blocks credit (verified via direct engine call AND via API toggle + another payment).
+- Manual payout deducts available, increments paid, audits the trail. Payout when toggle OFF → 400 "Commission is disabled".
+- Demo data: Marketing Agency Demo (ServiceProvider, ON · 10%) — 3 customers, ₹114 earned, ₹100 paid (UPI · UPI-DEMO-9999), ₹14 available.
+
 ### Iter 27 (2026-04-27) — Customer-app Affiliate + Public Partner Profile + Login fixes
 
 **Bug fixes**:

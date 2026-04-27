@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -49,21 +50,33 @@ export default function PartnersList() {
               <th className="text-left px-5 py-2.5">Name</th>
               <th className="text-left px-3 py-2.5">Type</th>
               <th className="text-left px-3 py-2.5">Phone</th>
+              <th className="text-left px-3 py-2.5">Commission</th>
               <th className="text-left px-3 py-2.5">Status</th>
               <th className="text-right px-5 py-2.5">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={5} className="px-5 py-12 text-center text-[#8A8780]">
+            {rows.length === 0 && <tr><td colSpan={6} className="px-5 py-12 text-center text-[#8A8780]">
               <Handshake size={28} className="inline-block mb-3 opacity-50"/><br/>No partners yet.
             </td></tr>}
             {rows.map(p => (
               <tr key={p.id} className="border-t border-[#F0ECE3]" data-testid={`partner-${p.id}`}>
-                <td className="px-5 py-3 font-medium">{p.name}</td>
+                <td className="px-5 py-3 font-medium">
+                  <Link to={`/customers/referrals/partners/${p.id}`} className="hover:underline text-[#1A1A1A]" data-testid={`open-${p.id}`}>
+                    {p.name}
+                  </Link>
+                </td>
                 <td className="px-3 py-3">
                   <span className="px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded bg-[#D4E0D1] text-[#2D5A27]">{p.type}</span>
                 </td>
                 <td className="px-3 py-3 font-mono text-xs">{p.phone}</td>
+                <td className="px-3 py-3">
+                  {p.commission_enabled === false ? (
+                    <span className="px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded bg-[#F7F6F2] text-[#8A8780] border border-[#E5E2D9]">OFF</span>
+                  ) : (
+                    <span className="px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded bg-[#D4E0D1] text-[#2D5A27]">ON · 10%</span>
+                  )}
+                </td>
                 <td className="px-3 py-3">
                   {p.active === false ? (
                     <span className="text-xs text-[#C25D38]">Inactive</span>
@@ -72,19 +85,18 @@ export default function PartnersList() {
                   )}
                 </td>
                 <td className="px-5 py-3 text-right space-x-3">
+                  <Link to={`/customers/referrals/partners/${p.id}`} data-testid={`profileview-${p.id}`}
+                        className="inline-flex items-center gap-1 text-xs text-[#2D5A27] hover:underline font-medium">
+                    Open
+                  </Link>
                   <button onClick={() => copyLink(p.id, "register")} data-testid={`copy-${p.id}`}
                           className="inline-flex items-center gap-1 text-xs text-[#2D5A27] hover:underline">
-                    <Copy size={12}/>Signup link
+                    <Copy size={12}/>Signup
                   </button>
                   <button onClick={() => copyLink(p.id, "profile")} data-testid={`profile-${p.id}`}
                           className="inline-flex items-center gap-1 text-xs text-[#2D5A27] hover:underline">
-                    <Copy size={12}/>Profile link
+                    <Copy size={12}/>Public link
                   </button>
-                  <a href={`/p/${p.id}`} target="_blank" rel="noopener noreferrer"
-                     data-testid={`view-${p.id}`}
-                     className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:underline">
-                    View
-                  </a>
                   {p.active !== false && (
                     <button onClick={() => deactivate(p.id)} data-testid={`deact-${p.id}`}
                             className="inline-flex items-center gap-1 text-xs text-[#C25D38] hover:underline">
@@ -104,7 +116,7 @@ export default function PartnersList() {
 }
 
 const PartnerForm = ({ onClose, onSaved }) => {
-  const [f, setF] = useState({ name: "", phone: "", type: "Retail", notes: "" });
+  const [f, setF] = useState({ name: "", phone: "", type: "Retail", notes: "", commission_enabled: true });
   const [busy, setBusy] = useState(false);
   const save = async () => {
     if (f.name.trim().length < 2) { toast.error("Name required"); return; }
@@ -129,6 +141,25 @@ const PartnerForm = ({ onClose, onSaved }) => {
                 data-testid="pf-type" className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm mb-3">
           {TYPES.map(t => <option key={t} value={t}>{t}</option>)}
         </select>
+
+        {/* Commission toggle — MANDATORY */}
+        <L>Commission Reward *</L>
+        <div className={`flex items-center gap-3 p-3 border rounded-md mb-3 ${f.commission_enabled ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] bg-[#F7F6F2]"}`}>
+          <button type="button" onClick={() => setF(s => ({ ...s, commission_enabled: !s.commission_enabled }))}
+                  data-testid="pf-commission"
+                  className={`relative w-12 h-6 rounded-full transition-colors ${f.commission_enabled ? "bg-[#2D5A27]" : "bg-[#C7C3B7]"}`}>
+            <div className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-all ${f.commission_enabled ? "left-6" : "left-0.5"}`}/>
+          </button>
+          <div className="flex-1">
+            <div className="text-sm font-medium text-[#1A1A1A]">{f.commission_enabled ? "Commission ENABLED" : "Commission DISABLED"}</div>
+            <div className="text-[11px] text-[#5C5A55]">
+              {f.commission_enabled
+                ? "Partner earns 10% of every referred customer's first package payment."
+                : "Partner gets the link only — no commission will be credited."}
+            </div>
+          </div>
+        </div>
+
         <L>Notes</L>
         <textarea value={f.notes} onChange={e => setF(s => ({ ...s, notes: e.target.value }))} rows={2}
                   data-testid="pf-notes" className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-xs mb-4"/>

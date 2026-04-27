@@ -44,6 +44,16 @@ class PartnerIn(BaseModel):
     phone: str = Field(min_length=8, max_length=20)
     type: Literal["LSGD", "Retail", "Staff", "ServiceProvider"]
     notes: Optional[str] = None
+    commission_enabled: bool = True   # mandatory toggle (default ON)
+
+
+class PartnerUpdateIn(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    phone: Optional[str] = Field(default=None, min_length=8, max_length=20)
+    type: Optional[Literal["LSGD", "Retail", "Staff", "ServiceProvider"]] = None
+    notes: Optional[str] = None
+    commission_enabled: Optional[bool] = None
+    active: Optional[bool] = None
 
 
 class PayoutIn(BaseModel):
@@ -57,6 +67,13 @@ class PayoutIn(BaseModel):
 # ---------------------------- Helpers ---------------------------
 def _ensure_wallet(c: dict) -> dict:
     return c.get("reward_wallet") or {
+        "total_earned": 0.0, "available": 0.0,
+        "total_paid": 0.0, "pending": 0.0,
+    }
+
+
+def _ensure_partner_wallet(p: dict) -> dict:
+    return p.get("commission_wallet") or {
         "total_earned": 0.0, "available": 0.0,
         "total_paid": 0.0, "pending": 0.0,
     }
@@ -187,6 +204,101 @@ async def maybe_credit_referral(tid: str, invoice: dict) -> Optional[dict]:
         return ref_row
     except Exception as e:  # pragma: no cover
         await audit(tid, "system", "referral.reward_error",
+                    invoice.get("invoice_no"),
+                    meta={"error": str(e)})
+        return None
+
+
+# ============================================================
+# PARTNER COMMISSION ENGINE — credits a partner 10% commission
+# (idempotent first-package-payment only; toggle-gated)
+# ============================================================
+async def maybe_credit_partner_commission(tid: str, invoice: dict) -> Optional[dict]:
+    """Credit a partner 10% of `invoice.total` when:
+      - invoice.package_id is set (Package payment only)
+      - referred customer has `partner_id`
+      - that partner has `commission_enabled = True`
+      - no `partner_referrals` row already exists for this customer
+        with status='rewarded' (one-customer = one-commission, lifetime).
+    Returns the created `partner_referrals` row or None.
+    Never raises — failures fall through to audit only.
+    Completely separate from the customer-affiliate engine (both can
+    fire on the same invoice).
+    """
+    try:
+        if not invoice.get("package_id"):
+            return None
+        cust_id = invoice.get("customer_id")
+        if not cust_id:
+            return None
+        c = await db.customers.find_one(
+            {"id": cust_id, "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1, "customer_code": 1, "partner_id": 1},
+        )
+        if not c or not c.get("partner_id"):
+            return None
+        partner = await db.partners.find_one(
+            {"id": c["partner_id"], "tenant_id": tid}, {"_id": 0},
+        )
+        if not partner:
+            return None
+        # Toggle gate — strict
+        if not partner.get("commission_enabled", True):
+            return None
+        # First-package-only — idempotent on customer_id
+        existing = await db.partner_referrals.find_one(
+            {"tenant_id": tid, "customer_id": cust_id, "status": "rewarded"},
+            {"_id": 0, "id": 1},
+        )
+        if existing:
+            return None
+        amount = round(float(invoice.get("total") or 0) * REWARD_PCT, 2)
+        if amount <= 0:
+            return None
+        pid = partner["id"]
+        ref_row = {
+            "id": new_id(), "tenant_id": tid,
+            "partner_id": pid,
+            "partner_name": partner.get("name"),
+            "customer_id": cust_id,
+            "customer_name": c.get("name"),
+            "customer_code": c.get("customer_code"),
+            "invoice_id": invoice.get("id"),
+            "invoice_no": invoice.get("invoice_no"),
+            "package_id": invoice.get("package_id"),
+            "invoice_total": invoice.get("total"),
+            "commission_pct": REWARD_PCT,
+            "commission_amount": amount,
+            "status": "rewarded",
+            "rewarded_at": now_iso(),
+            "created_at": now_iso(),
+        }
+        await db.partner_referrals.insert_one(ref_row)
+        await db.partners.update_one(
+            {"id": pid, "tenant_id": tid},
+            {"$inc": {
+                "commission_wallet.total_earned": amount,
+                "commission_wallet.available": amount,
+            }},
+        )
+        await db.partner_ledger.insert_one({
+            "id": new_id(), "tenant_id": tid,
+            "partner_id": pid,
+            "type": "credit",
+            "amount": amount,
+            "source": "commission",
+            "partner_referral_id": ref_row["id"],
+            "invoice_no": invoice.get("invoice_no"),
+            "ts": now_iso(),
+        })
+        await audit(tid, "system", "partner.commission_credited",
+                    invoice.get("invoice_no"),
+                    meta={"amount": amount, "partner_id": pid,
+                           "customer_id": cust_id})
+        ref_row.pop("_id", None)
+        return ref_row
+    except Exception as e:  # pragma: no cover
+        await audit(tid, "system", "partner.commission_error",
                     invoice.get("invoice_no"),
                     meta={"error": str(e)})
         return None
@@ -369,15 +481,143 @@ async def create_partner(body: PartnerIn,
         "id": new_id(), "tenant_id": tid,
         **body.model_dump(),
         "active": True,
+        "commission_wallet": {
+            "total_earned": 0.0, "available": 0.0,
+            "total_paid": 0.0, "pending": 0.0,
+        },
         "created_at": now_iso(),
         "created_by": user["id"],
         "created_by_name": user.get("name") or user.get("email"),
     }
     await db.partners.insert_one(doc)
     await audit(tid, user["id"], "partner.create", doc["id"],
-                meta={"name": body.name, "type": body.type})
+                meta={"name": body.name, "type": body.type,
+                       "commission_enabled": body.commission_enabled})
     doc.pop("_id", None)
     return doc
+
+
+@router.get("/partners/{pid}")
+async def get_partner_profile(pid: str,
+                                user: dict = Depends(require_roles(*_MANAGE))):
+    """Detailed partner profile (admin) — basic info + wallet + customers
+    + commission history + payout history. One round-trip for the UI."""
+    tid = user["tenant_id"]
+    p = await db.partners.find_one({"id": pid, "tenant_id": tid}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Partner not found")
+    wallet = _ensure_partner_wallet(p)
+    p["commission_wallet"] = wallet  # back-fill for older docs
+    customers = await db.customers.find(
+        {"tenant_id": tid, "partner_id": pid},
+        {"_id": 0, "id": 1, "name": 1, "customer_code": 1, "phone": 1,
+          "status": 1, "service_status": 1, "created_at": 1,
+          "lsgd_name": 1, "ward_name": 1, "ward_no": 1},
+    ).sort("created_at", -1).to_list(5000)
+    commissions = await db.partner_referrals.find(
+        {"tenant_id": tid, "partner_id": pid}, {"_id": 0},
+    ).sort("rewarded_at", -1).to_list(2000)
+    payouts = await db.partner_payouts.find(
+        {"tenant_id": tid, "partner_id": pid}, {"_id": 0},
+    ).sort("paid_at", -1).to_list(500)
+    ledger = await db.partner_ledger.find(
+        {"tenant_id": tid, "partner_id": pid}, {"_id": 0},
+    ).sort("ts", -1).to_list(1000)
+    return {
+        "partner": p,
+        "wallet": wallet,
+        "payout_enabled": (
+            wallet["available"] >= PAYOUT_MIN
+            and p.get("commission_enabled", True)
+        ),
+        "payout_min": PAYOUT_MIN,
+        "commission_pct": REWARD_PCT,
+        "customers": customers,
+        "commissions": commissions,
+        "payouts": payouts,
+        "ledger": ledger,
+    }
+
+
+@router.put("/partners/{pid}")
+async def update_partner(pid: str, body: PartnerUpdateIn,
+                          user: dict = Depends(require_roles(*_MANAGE))):
+    """Edit partner details — allowed: name, phone, type, notes, commission toggle.
+    `active` is also editable (true/false)."""
+    tid = user["tenant_id"]
+    p = await db.partners.find_one({"id": pid, "tenant_id": tid}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Partner not found")
+    update: dict = {}
+    for k, v in body.model_dump(exclude_unset=True).items():
+        if v is not None:
+            update[k] = v
+    # phone uniqueness check on change
+    if "phone" in update and update["phone"] != p.get("phone"):
+        clash = await db.partners.find_one(
+            {"tenant_id": tid, "phone": update["phone"], "id": {"$ne": pid}},
+            {"_id": 0, "id": 1, "name": 1})
+        if clash:
+            raise HTTPException(409,
+                f"Partner with this phone already exists ({clash.get('name')})")
+    if not update:
+        return {"updated": 0}
+    await db.partners.update_one({"id": pid, "tenant_id": tid}, {"$set": update})
+    await audit(tid, user["id"], "partner.update", pid, meta=update)
+    return {"updated": 1, "fields": list(update.keys())}
+
+
+@router.post("/partners/{pid}/payout")
+async def create_partner_payout(pid: str, body: PayoutIn,
+                                  user: dict = Depends(require_roles(*_PAYOUT))):
+    """Manual partner commission payout (UPI/Cash). Decrements `available`,
+    increments `total_paid`, writes `partner_payouts` + `partner_ledger.debit`."""
+    tid = user["tenant_id"]
+    p = await db.partners.find_one({"id": pid, "tenant_id": tid}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Partner not found")
+    if not p.get("commission_enabled", True):
+        raise HTTPException(400, "Commission is disabled for this partner")
+    wallet = _ensure_partner_wallet(p)
+    if body.amount > wallet["available"]:
+        raise HTTPException(400,
+            f"Amount exceeds available balance (₹{wallet['available']:.2f})")
+    if wallet["available"] < PAYOUT_MIN:
+        raise HTTPException(400,
+            f"Payout disabled — available balance below ₹{PAYOUT_MIN:.0f}")
+    if body.method == "upi" and not (body.upi_txn_id or "").strip():
+        raise HTTPException(400, "upi_txn_id required for UPI payout")
+    payout = {
+        "id": new_id(), "tenant_id": tid, "partner_id": pid,
+        "partner_name": p.get("name"),
+        "amount": body.amount,
+        "method": body.method,
+        "upi_txn_id": body.upi_txn_id,
+        "paid_date": body.paid_date,
+        "notes": body.notes,
+        "paid_by_id": user["id"],
+        "paid_by_name": user.get("name") or user.get("email"),
+        "paid_at": now_iso(),
+    }
+    await db.partner_payouts.insert_one(payout)
+    await db.partners.update_one(
+        {"id": pid, "tenant_id": tid},
+        {"$inc": {
+            "commission_wallet.available": -body.amount,
+            "commission_wallet.total_paid": body.amount,
+        }},
+    )
+    await db.partner_ledger.insert_one({
+        "id": new_id(), "tenant_id": tid, "partner_id": pid,
+        "type": "debit", "amount": body.amount,
+        "source": "payout", "payout_id": payout["id"],
+        "method": body.method, "ts": now_iso(),
+    })
+    await audit(tid, user["id"], "partner.payout", pid,
+                meta={"amount": body.amount, "method": body.method,
+                       "upi_txn_id": body.upi_txn_id})
+    payout.pop("_id", None)
+    return payout
 
 
 @router.get("/partners/{pid}/link")
@@ -445,7 +685,7 @@ async def perf_customers(user: dict = Depends(require_roles(*_MANAGE))):
 
 @router.get("/referrals/performance/partners")
 async def perf_partners(user: dict = Depends(require_roles(*_MANAGE))):
-    """Partner Performance — counts customers tagged to each active partner."""
+    """Partner Performance — customers tagged + commission wallet snapshot."""
     tid = user["tenant_id"]
     partners = await db.partners.find({"tenant_id": tid}, {"_id": 0}).to_list(5000)
     out = []
@@ -455,12 +695,20 @@ async def perf_partners(user: dict = Depends(require_roles(*_MANAGE))):
         active_count = await db.customers.count_documents(
             {"tenant_id": tid, "partner_id": p["id"],
              "status": {"$in": ["active", "approved"]}})
+        wallet = _ensure_partner_wallet(p)
+        commission_count = await db.partner_referrals.count_documents(
+            {"tenant_id": tid, "partner_id": p["id"], "status": "rewarded"})
         out.append({
             "partner_id": p["id"], "name": p["name"], "type": p["type"],
             "phone": p.get("phone"),
             "active": p.get("active", True),
+            "commission_enabled": p.get("commission_enabled", True),
             "customers_count": c,
             "active_customers": active_count,
+            "commission_count": commission_count,
+            "total_earned": wallet["total_earned"],
+            "total_paid": wallet["total_paid"],
+            "available": wallet["available"],
             "created_at": p.get("created_at"),
         })
     out.sort(key=lambda x: x["customers_count"], reverse=True)

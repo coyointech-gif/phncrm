@@ -51,6 +51,7 @@ import RouteDailyView from "./pages/operations/RouteDailyView";
 import PublicEbill from "./pages/public/PublicEbill";
 import ReferralAffiliate from "./pages/customers/ReferralAffiliate";
 import PartnersList from "./pages/customers/PartnersList";
+import PartnerProfile from "./pages/customers/PartnerProfile";
 import ReferralPerformance from "./pages/customers/ReferralPerformance";
 import CustomerRewards from "./pages/customers/CustomerRewards";
 import FleetMgmt from "./pages/fleet/FleetMgmt";
@@ -156,6 +157,7 @@ function App() {
             <Route path="/customers/verify" element={<P><CustomerList filterStatus="pending_verification" /></P>} />
             <Route path="/customers/referrals/affiliate" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><ReferralAffiliate /></P>} />
             <Route path="/customers/referrals/partners" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><PartnersList /></P>} />
+            <Route path="/customers/referrals/partners/:id" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><PartnerProfile /></P>} />
             <Route path="/customers/referrals/performance" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><ReferralPerformance /></P>} />
             <Route path="/customers/:id/rewards" element={<P><CustomerRewards /></P>} />
             <Route path="/customers/:id" element={<P><CustomerDetail /></P>} />
