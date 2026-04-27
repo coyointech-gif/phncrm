@@ -526,6 +526,176 @@ async def import_zones(file: UploadFile = File(...),
     return {"created": created, "updated": updated, "errors": errors}
 
 
+# ---------- Zone exports (CSV / PDF) ----------
+async def _zones_export_rows(tid: str) -> list:
+    """Build the [zone, district, lsgd, lsgd_type, ward_no, ward_name] rows
+    consumed by both CSV and PDF exporters."""
+    zones = await db.health_zones.find(
+        {"tenant_id": tid}, {"_id": 0}
+    ).sort("name", 1).to_list(2000)
+    locs = await db.locations.find(
+        {"tenant_id": tid}, {"_id": 0, "id": 1, "name": 1, "type": 1,
+                              "parent_id": 1, "lsgd_type": 1, "ward_no": 1},
+    ).to_list(20000)
+    by_id = {loc["id"]: loc for loc in locs}
+    links = await db.health_zone_wards.find(
+        {"tenant_id": tid}, {"_id": 0, "zone_id": 1, "ward_id": 1},
+    ).to_list(20000)
+    wards_by_zone: dict = {}
+    for lnk in links:
+        wards_by_zone.setdefault(lnk["zone_id"], []).append(lnk["ward_id"])
+
+    rows = []
+    for z in zones:
+        lsgd = by_id.get(z.get("lsgd_id") or "") or {}
+        district = by_id.get(z.get("district_id") or lsgd.get("parent_id") or "") or {}
+        ward_ids = wards_by_zone.get(z["id"], [])
+        if not ward_ids:
+            rows.append({
+                "zone_name": z.get("name", ""),
+                "district_name": district.get("name", ""),
+                "lsgd_name": lsgd.get("name", ""),
+                "lsgd_type": lsgd.get("lsgd_type", ""),
+                "ward_no": "",
+                "ward_name": "",
+            })
+            continue
+        wlist = []
+        for wid in ward_ids:
+            w = by_id.get(wid) or {}
+            wlist.append((
+                str(w.get("ward_no") or ""),
+                w.get("name") or "",
+            ))
+        wlist.sort(key=lambda x: (x[0] or "", x[1]))
+        for ward_no, ward_name in wlist:
+            rows.append({
+                "zone_name": z.get("name", ""),
+                "district_name": district.get("name", ""),
+                "lsgd_name": lsgd.get("name", ""),
+                "lsgd_type": lsgd.get("lsgd_type", ""),
+                "ward_no": ward_no,
+                "ward_name": ward_name,
+            })
+    return rows
+
+
+@router.get("/zones/export.csv")
+async def zones_export_csv(
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE)),
+):
+    """Download all zones with their wards as a flat CSV — one row per ward."""
+    rows = await _zones_export_rows(user["tenant_id"])
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["zone_name", "district_name", "lsgd_name", "lsgd_type",
+                "ward_no", "ward_name"])
+    for r in rows:
+        w.writerow([r["zone_name"], r["district_name"], r["lsgd_name"],
+                    r["lsgd_type"], r["ward_no"], r["ward_name"]])
+    fname = f"health_zones_{now_iso()[:10]}.csv"
+    return StreamingResponse(
+        io.BytesIO(buf.getvalue().encode("utf-8")),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@router.get("/zones/export.pdf")
+async def zones_export_pdf(
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE)),
+):
+    """Download all zones with their wards as a printable PDF, grouped by zone."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import (
+        SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer,
+    )
+    tid = user["tenant_id"]
+    rows = await _zones_export_rows(tid)
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0}) or {}
+
+    # Group rows per zone
+    by_zone: dict = {}
+    for r in rows:
+        by_zone.setdefault(r["zone_name"], []).append(r)
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4,
+        leftMargin=14 * mm, rightMargin=14 * mm,
+        topMargin=14 * mm, bottomMargin=14 * mm,
+        title="Health Zones",
+    )
+    styles = getSampleStyleSheet()
+    h1 = ParagraphStyle("h1", parent=styles["Title"], fontSize=18, leading=22,
+                          textColor=colors.HexColor("#2D5A27"))
+    h2 = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=12,
+                          leading=16, textColor=colors.HexColor("#1A1A1A"),
+                          spaceAfter=4)
+    sub = ParagraphStyle("sub", parent=styles["Normal"], fontSize=9,
+                           textColor=colors.HexColor("#5C5A55"))
+    body = ParagraphStyle("body", parent=styles["Normal"], fontSize=10)
+    elements = []
+    title = (tenant.get("name") or "Rescigo Health") + " — Health Zones"
+    elements.append(Paragraph(title, h1))
+    elements.append(Paragraph(
+        f"Generated {now_iso()[:19].replace('T', ' ')} · {len(by_zone)} zones · {len(rows)} ward rows",
+        sub,
+    ))
+    elements.append(Spacer(1, 8))
+
+    if not by_zone:
+        elements.append(Paragraph("No zones configured.", body))
+    else:
+        for zname in sorted(by_zone):
+            grp = by_zone[zname]
+            first = grp[0]
+            district = first.get("district_name") or "—"
+            lsgd = first.get("lsgd_name") or "—"
+            lsgd_type = first.get("lsgd_type") or ""
+            sub_line = f"{district} · {lsgd}" + (f" ({lsgd_type})" if lsgd_type else "")
+            ward_count = sum(1 for x in grp if x.get("ward_name"))
+            elements.append(Paragraph(
+                f"<b>{zname}</b> &nbsp;<font color='#8A8780' size='9'>"
+                f"{ward_count} ward{'s' if ward_count != 1 else ''}</font>",
+                h2,
+            ))
+            elements.append(Paragraph(sub_line, sub))
+            data = [["#", "Ward No.", "Ward Name"]]
+            for i, r in enumerate(grp, start=1):
+                if not r.get("ward_name"):
+                    data.append([i, "—", "(no wards mapped)"])
+                else:
+                    data.append([i, r["ward_no"] or "—", r["ward_name"]])
+            tbl = Table(data, colWidths=[12 * mm, 28 * mm, 130 * mm])
+            tbl.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F7F6F2")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#5C5A55")),
+                ("FONTSIZE", (0, 0), (-1, 0), 8),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 1), (-1, -1), 9),
+                ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#E5E2D9")),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]))
+            elements.append(tbl)
+            elements.append(Spacer(1, 8))
+
+    doc.build(elements)
+    buf.seek(0)
+    fname = f"health_zones_{now_iso()[:10]}.pdf"
+    return StreamingResponse(
+        buf, media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
 # ============= Collection Schedules =============
 @router.post("/schedules")
 async def create_schedule(body: ScheduleIn,

@@ -115,6 +115,27 @@ export default function Zones() {
     URL.revokeObjectURL(url);
   };
 
+  const exportZones = async (kind) => {
+    const token = localStorage.getItem("rescigo_token");
+    const ext = kind === "pdf" ? "pdf" : "csv";
+    try {
+      const r = await fetch(`${API_BASE}/zones/export.${ext}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!r.ok) { toast.error("Export failed"); return; }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `health_zones_${new Date().toISOString().slice(0, 10)}.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success(`${kind.toUpperCase()} downloaded`);
+    } catch (e) {
+      toast.error(formatApiError(e));
+    }
+  };
+
   const uploadCsv = async () => {
     if (!csvFile) { toast.error("Pick a CSV file"); return; }
     setCsvBusy(true); setCsvResult(null);
@@ -150,10 +171,20 @@ export default function Zones() {
   return (
     <AppShell title="Health Zones" subtitle="Master Control"
       actions={
-        <button data-testid="btn-import-zones" onClick={() => { setCsvOpen(true); setCsvFile(null); setCsvResult(null); }}
-                className="h-10 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
-          <UploadSimple size={12} weight="bold" />CSV import
-        </button>
+        <div className="flex items-center gap-2">
+          <button data-testid="btn-export-zones-csv" onClick={() => exportZones("csv")}
+                  className="h-10 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+            <FileCsv size={12} weight="bold" />Export CSV
+          </button>
+          <button data-testid="btn-export-zones-pdf" onClick={() => exportZones("pdf")}
+                  className="h-10 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+            <Download size={12} weight="bold" />Export PDF
+          </button>
+          <button data-testid="btn-import-zones" onClick={() => { setCsvOpen(true); setCsvFile(null); setCsvResult(null); }}
+                  className="h-10 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+            <UploadSimple size={12} weight="bold" />CSV import
+          </button>
+        </div>
       }
     >
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
