@@ -91,6 +91,32 @@
 
 ## Backlog
 
+### Iter 36 (2026-04-27) — Health Zone unification (single source of truth)
+
+**Problem**: Master Control writes zones to `health_zones`, but several backend modules still queried the legacy `db.zones` collection (2 stale rows). Worse, customer registration & ward creation had produced **99 duplicate ward rows** in `db.locations` (e.g. uppercase "PATTOM" vs titlecase "Pattom" — same parent LSGD, different ids). `health_zone_wards` was mapped to the canonical/titlecase ids while customers held the duplicate/uppercase ids — so 658 / 661 customers couldn't auto-resolve to a zone even though the wards *were* mapped.
+
+**Backend** — clean cutover (no fallback reads):
+- `customer_routes._resolve_zone` simplified to read **only** from `db.health_zones` (legacy fallback removed).
+- `customer_app_routes.me`, `service_requests_routes.autofill`, `sr_scheduler_routes.daily_list`, `gov_routes.summary` + `/gov/zones` — all rewritten to query `db.health_zones` instead of `db.zones`.
+- Legacy `db.zones` collection **dropped** (had 2 stale test rows; no live references remained).
+
+**Data cleanup script** (`/app/backend/scripts/dedupe_wards_and_backfill.py`):
+- Identifies duplicate ward rows (same parent LSGD + case-insensitive name match).
+- Picks canonical ward id (preferred: the one referenced in `health_zone_wards`; fallback: row with `ward_no`; fallback: oldest).
+- Re-points `customers.ward_id`, `health_zone_wards.ward_id`, `collection_schedules.ward_id` from dups → canonical.
+- Deletes the now-orphan duplicate ward rows.
+- Re-runs the customer→zone backfill against the unified `health_zone_wards` mapping.
+
+**Result on demo tenant**:
+- 234 ward rows → 135 (99 dupes merged).
+- 658 customers re-pointed to canonical wards; **663 / 665** now have a Health Zone auto-assigned.
+- 1 ward (KOCHUVILA, 1 customer) flagged as "still needs admin to map under Master Control → Operational Zones". 3 test fixtures have no ward.
+- `/api/customers/backfill-zones` endpoint now returns clean diagnostics: `fixed:0, cleared:0, no_ward:3, unmapped_wards_count:1`.
+
+**Verified end-to-end**:
+- `GET /api/public/ward-zone/{ward_id}` for PATTOM → `{zone: "Medical College / Pattom Zone"}`. For unmapped KOCHUVILA → 404 with admin-friendly message.
+- Customer 360° profile renders Ward + Zone correctly resolved from `health_zones`.
+
 ### Iter 35 (2026-04-27) — Strict Health Zone enforcement on registration
 
 **Problem**: 660 customers had `zone_id = null`, breaking scheduling/routing/operations. Public-register & admin-create allowed registration without a zone match.

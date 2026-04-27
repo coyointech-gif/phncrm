@@ -812,7 +812,7 @@ async def autofill(cid: str, user: dict = Depends(get_current_user)):
     next_date = await _next_collection_date(user["tenant_id"], c)
     zone_name = None
     if c.get("zone_id"):
-        z = await db.zones.find_one(
+        z = await db.health_zones.find_one(
             {"id": c["zone_id"], "tenant_id": user["tenant_id"]},
             {"_id": 0, "name": 1},
         )

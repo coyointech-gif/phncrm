@@ -145,12 +145,8 @@ async def me(cust: dict = Depends(get_current_customer)):
         by_id = {r["id"]: r["name"] for r in rows}
     zone_name = None
     if cust.get("zone_id"):
-        # Try health_zones (master) first, fall back to legacy zones
         z = await db.health_zones.find_one(
             {"id": cust["zone_id"], "tenant_id": tid}, {"_id": 0, "name": 1})
-        if not z:
-            z = await db.zones.find_one(
-                {"id": cust["zone_id"], "tenant_id": tid}, {"_id": 0, "name": 1})
         if z:
             zone_name = z.get("name")
     return {

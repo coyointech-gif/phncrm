@@ -43,7 +43,7 @@ async def daily_list(date: Optional[str] = None,
     zids = {r.get("zone_id") for r in rows if r.get("zone_id")}
     znames: dict = {}
     if zids:
-        async for z in db.zones.find({"tenant_id": tid, "id": {"$in": list(zids)}},
+        async for z in db.health_zones.find({"tenant_id": tid, "id": {"$in": list(zids)}},
                                        {"_id": 0, "id": 1, "name": 1}):
             znames[z["id"]] = z["name"]
     groups: dict = {}

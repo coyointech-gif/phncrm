@@ -82,7 +82,7 @@ async def summary(user: dict = Depends(require_roles(ROLE_GOVT))):
     wm = agg[0] if agg else {"bags": 0, "kg": 0, "co2": 0}
 
     # Zones / wards
-    zones = await db.zones.count_documents(jq)
+    zones = await db.health_zones.count_documents(jq)
     wards = await db.locations.count_documents({**jq, "type": "ward"})
 
     # Complaints (last 30 days) for customers in jurisdiction
@@ -123,7 +123,7 @@ async def list_customers(limit: int = 500,
 @router.get("/zones")
 async def list_zones(user: dict = Depends(require_roles(ROLE_GOVT))):
     jq = await _jurisdiction_filter(user)
-    return await db.zones.find(jq, {"_id": 0}).to_list(1000)
+    return await db.health_zones.find(jq, {"_id": 0}).to_list(1000)
 
 
 @router.get("/compliance-map")

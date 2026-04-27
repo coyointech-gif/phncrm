@@ -101,15 +101,9 @@ async def _ensure_unique_phone(tenant_id: str, phone_normalized: Optional[str],
 
 
 async def _resolve_zone(tenant_id: str, zone_id: str) -> Optional[dict]:
-    """Return the zone doc from EITHER `health_zones` (Master Control) OR
-    the legacy `zones` collection. Both are referenced by `health_zone_wards`."""
-    z = await db.health_zones.find_one(
-        {"id": zone_id, "tenant_id": tenant_id},
-        {"_id": 0, "id": 1, "name": 1},
-    )
-    if z:
-        return z
-    return await db.zones.find_one(
+    """Return the zone doc from `health_zones` — the single source of truth
+    written by Master Control. Referenced by `health_zone_wards`."""
+    return await db.health_zones.find_one(
         {"id": zone_id, "tenant_id": tenant_id},
         {"_id": 0, "id": 1, "name": 1},
     )
