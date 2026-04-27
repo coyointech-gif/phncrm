@@ -91,6 +91,24 @@
 
 ## Backlog
 
+### Iter 25 (2026-04-27) — Sidebar accordion + per-role module visibility
+- **Refactor `Sidebar.jsx`** with a single source-of-truth role map:
+  - Group-level `roles` array (e.g. `["superadmin","admin","manager"]`) — group hidden if user role not present.
+  - Optional item-level `roles` override (e.g. Shifts/Payroll inside Field Workforce gated to `hr+`); coordinator now sees Field Workforce but NOT Shifts/Payroll.
+  - Empty groups (zero visible items after filtering) are dropped.
+- **Accordion behaviour**: only one group open at a time. Clicking another group's header collapses the previously open group.
+- **Default state on login**: first allowed module is auto-expanded; if the active route lives inside a group, that group is opened instead.
+- **Active state**: selected NavLink shows green active style; its parent group stays expanded.
+- **Persistence**: open group remembered in `localStorage["rescigo.sidebar.openGroup"]`.
+- **Single-item groups** (Overview, System) render flat — no caret, no collapse — for cleaner UX.
+- **Removed** the old patchwork of `COORDINATOR_HIDDEN_GROUPS` / `COORDINATOR_HIDDEN_ITEMS` / `STAFF_MGMT_ROLES` constants — replaced by the structured map.
+- **Verified**:
+  - Superadmin: all 13 groups visible.
+  - Coordinator: only 5 groups (Overview, Customer Mgmt, Operations, Field Workforce, Chain of Custody); Shifts + Payroll items hidden inside Field Workforce.
+  - Curl 403 on protected APIs (bulk-delete, finance settings) for coordinator → unauthorized URL access denied at the backend regardless of how the user gets there.
+  - Single-open accordion verified via screenshot (clicking Operations collapsed Overview).
+  - Tab badge / panel name auto-switches to "Coordinator Panel" for `service_coordinator`.
+
 ### Iter 24 (2026-04-27) — Manual payment verify, e-bill upgrades, UPI QR
 - **Backend**:
   - `SettingsIn` extended: `upi_qr_image` (data-URL), `upi_id`, `business_name_for_upi`.
