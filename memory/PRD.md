@@ -91,6 +91,28 @@
 
 ## Backlog
 
+### Iter 37 (2026-04-27) — Scoped Data-Reset utility (TEMP — pre-deploy QA tool)
+
+**Goal**: Let superadmin wipe operational data per-tenant during pre-deployment testing without touching auth / tenants / settings / location spine. To be removed before final production deploy.
+
+**Backend (`data_reset_routes.py`, NEW)**:
+- `GET /api/admin/data-reset/scopes` — returns 14 selectable scopes with current document counts (customers, invoices, service_requests, tasks, qr_bags, complaints, staff_sessions, wards, health_zones, audit, otps, pickup_requests, alerts, certificates).
+- `POST /api/admin/data-reset` — body `{scopes: [...], confirm: "RESET"}`. Wipes per-scope (tenant-scoped) + clears dangling `ward_id`/`zone_id` on retained customers when wards/zones are wiped. Returns per-collection delete counts and audit-logs the action.
+- Hard-protected (never wiped): `users`, `tenants`, `franchises`, settings, locations of `type ∈ {state, district, lsgd}`.
+- Each scope wipes its child collections too (e.g. `customers` also clears reward_ledger, referrals, partners).
+
+**Frontend (`SystemSettings.jsx` — new "Data Reset" tab, superadmin-only)**:
+- Red destructive-action banner with explicit "removed before final production deploy" disclaimer.
+- 2-column scope grid showing label + child collection list + current count badge.
+- Select all / Clear toolbar.
+- Confirm bar showing total record count to delete + RESET text input + red "Wipe selected data" button (disabled until RESET typed).
+- Last-result panel listing per-collection delete counts.
+- Tab hidden for non-superadmin via `useAuth()` filter.
+
+**Verified**:
+- Initial sweep deleted 665 customers + 13 invoices + 233 wards + 46 SRs + 38 tasks + 32 alerts + 8 OTPs + ... per user request.
+- UI screenshot confirms Data Reset tab renders with all 14 scopes and current counts.
+
 ### Iter 36 (2026-04-27) — Health Zone unification (single source of truth)
 
 **Problem**: Master Control writes zones to `health_zones`, but several backend modules still queried the legacy `db.zones` collection (2 stale rows). Worse, customer registration & ward creation had produced **99 duplicate ward rows** in `db.locations` (e.g. uppercase "PATTOM" vs titlecase "Pattom" — same parent LSGD, different ids). `health_zone_wards` was mapped to the canonical/titlecase ids while customers held the duplicate/uppercase ids — so 658 / 661 customers couldn't auto-resolve to a zone even though the wards *were* mapped.

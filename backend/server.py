@@ -37,6 +37,7 @@ from sr_scheduler_routes import router as sr_scheduler_router  # noqa: E402
 from me_service_requests_routes import router as me_service_requests_router  # noqa: E402
 from route_routes import router as route_router  # noqa: E402
 from referral_routes import router as referral_router  # noqa: E402
+from data_reset_routes import router as data_reset_router  # noqa: E402
 from seed import seed, create_indexes  # noqa: E402
 
 app = FastAPI(title="Rescigo Health Admin API", version="1.0.0")
@@ -83,6 +84,7 @@ api_router.include_router(sr_scheduler_router)
 api_router.include_router(me_service_requests_router)
 api_router.include_router(route_router)
 api_router.include_router(referral_router)
+api_router.include_router(data_reset_router)
 
 app.include_router(api_router)
 

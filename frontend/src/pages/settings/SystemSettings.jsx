@@ -2,18 +2,21 @@ import React, { useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Gear, Shield, Key, Plus, Trash, Database, Toggle } from "@phosphor-icons/react";
+import { Gear, Shield, Key, Plus, Trash, Database, Toggle, Warning } from "@phosphor-icons/react";
+import { useAuth } from "../../lib/auth";
 
-const TABS = ["tenant", "features", "security", "api-keys", "roles", "backup"];
+const TABS = ["tenant", "features", "security", "api-keys", "roles", "backup", "data-reset"];
 
 export default function SystemSettings() {
   const [tab, setTab] = useState("tenant");
+  const { user } = useAuth();
+  const visibleTabs = TABS.filter(t => t !== "data-reset" || user?.role === "superadmin");
   return (
     <AppShell title="System Settings" subtitle="Module 15">
       <div className="flex gap-1 mb-6 border-b border-[#E5E2D9] overflow-x-auto">
-        {TABS.map(t => (
+        {visibleTabs.map(t => (
           <button key={t} onClick={() => setTab(t)} data-testid={`sys-tab-${t}`}
-                  className={`px-5 py-2.5 text-sm capitalize whitespace-nowrap border-b-2 transition-colors ${tab === t ? "border-[#2D5A27] text-[#1A1A1A] font-medium" : "border-transparent text-[#5C5A55]"}`}>
+                  className={`px-5 py-2.5 text-sm capitalize whitespace-nowrap border-b-2 transition-colors ${tab === t ? "border-[#2D5A27] text-[#1A1A1A] font-medium" : "border-transparent text-[#5C5A55]"} ${t === "data-reset" ? "text-[#B91C1C]" : ""}`}>
             {t.replace("-", " ")}
           </button>
         ))}
@@ -24,6 +27,7 @@ export default function SystemSettings() {
       {tab === "api-keys" && <ApiKeysTab/>}
       {tab === "roles" && <RolesTab/>}
       {tab === "backup" && <BackupTab/>}
+      {tab === "data-reset" && <DataResetTab/>}
     </AppShell>
   );
 }
@@ -241,3 +245,182 @@ function BackupTab() {
     </div>
   );
 }
+
+const SCOPE_LABELS = {
+  customers: "Customers (+ rewards, referrals, partners)",
+  invoices: "Invoices (+ transactions, payouts, payment links)",
+  service_requests: "Service Requests",
+  tasks: "Tasks (+ route jobs)",
+  qr_bags: "QR Bags",
+  complaints: "Complaints / Tickets",
+  staff_sessions: "Staff Duty Sessions & Attendance",
+  wards: "Wards (+ ward → zone mappings)",
+  health_zones: "Health Zones (+ ward maps + collection schedules)",
+  audit: "Audit Logs",
+  otps: "OTPs",
+  pickup_requests: "Pickup Requests",
+  alerts: "Fraud / System Alerts",
+  certificates: "Certificates",
+};
+
+function DataResetTab() {
+  const [scopes, setScopes] = useState([]);
+  const [picked, setPicked] = useState(new Set());
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [lastResult, setLastResult] = useState(null);
+
+  const load = async () => {
+    try {
+      const r = await api.get("/admin/data-reset/scopes");
+      setScopes(r.data.scopes || []);
+    } catch (e) {
+      toast.error(formatApiError(e));
+    }
+  };
+  useEffect(() => { load(); }, []);
+
+  const togglePick = (s) => {
+    const next = new Set(picked);
+    next.has(s) ? next.delete(s) : next.add(s);
+    setPicked(next);
+  };
+  const pickAll = () => setPicked(new Set(scopes.map(s => s.scope)));
+  const pickNone = () => setPicked(new Set());
+
+  const totalPicked = scopes
+    .filter(s => picked.has(s.scope))
+    .reduce((sum, s) => sum + (s.current_count || 0), 0);
+
+  const submit = async () => {
+    if (picked.size === 0) { toast.error("Pick at least one scope"); return; }
+    if (confirm !== "RESET") { toast.error("Type RESET to confirm"); return; }
+    setBusy(true);
+    try {
+      const r = await api.post("/admin/data-reset", {
+        scopes: Array.from(picked), confirm: "RESET",
+      });
+      setLastResult(r.data);
+      toast.success(`Reset complete — ${Object.values(r.data.deleted || {}).filter(v => typeof v === 'number').reduce((a, b) => a + b, 0)} records deleted`);
+      setConfirm("");
+      setPicked(new Set());
+      load();
+    } catch (e) {
+      toast.error(formatApiError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6" data-testid="data-reset-panel">
+      {/* Hero warning */}
+      <div className="bg-[#FEF2F2] border border-[#FCA5A5] rounded-md p-5">
+        <div className="flex items-start gap-3">
+          <Warning size={24} color="#B91C1C" weight="fill" className="shrink-0 mt-0.5"/>
+          <div className="flex-1">
+            <div className="font-heading text-[#7F1D1D] text-base mb-1">Destructive action — superadmin only</div>
+            <div className="text-sm text-[#7F1D1D] leading-relaxed">
+              Wipes selected operational data for the current tenant. Auth users, tenants, franchises, settings,
+              states/districts/LSGDs are <span className="font-semibold">always preserved</span>. Use this during pre-deployment
+              QA to reset between test runs. <span className="font-semibold">This option will be removed before final production deploy.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Scope picker */}
+      <div className="bg-white border border-[#E5E2D9] rounded-md">
+        <div className="px-6 py-4 border-b border-[#E5E2D9] flex items-center gap-3">
+          <Trash size={16} color="#B91C1C" weight="fill"/>
+          <div className="font-heading">Choose data to wipe</div>
+          <div className="flex-1"/>
+          <button onClick={pickAll} data-testid="data-reset-pick-all"
+                  className="text-xs px-3 py-1.5 border border-[#E5E2D9] rounded hover:bg-[#F7F6F2]">
+            Select all
+          </button>
+          <button onClick={pickNone} data-testid="data-reset-pick-none"
+                  className="text-xs px-3 py-1.5 border border-[#E5E2D9] rounded hover:bg-[#F7F6F2]">
+            Clear
+          </button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#E5E2D9]">
+          <div className="divide-y divide-[#E5E2D9]">
+            {scopes.slice(0, Math.ceil(scopes.length / 2)).map(s => (
+              <ScopeRow key={s.scope} scope={s} checked={picked.has(s.scope)} onToggle={() => togglePick(s.scope)}/>
+            ))}
+          </div>
+          <div className="divide-y divide-[#E5E2D9]">
+            {scopes.slice(Math.ceil(scopes.length / 2)).map(s => (
+              <ScopeRow key={s.scope} scope={s} checked={picked.has(s.scope)} onToggle={() => togglePick(s.scope)}/>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Confirm bar */}
+      <div className="bg-white border-2 border-[#FCA5A5] rounded-md p-5">
+        <div className="flex flex-col md:flex-row md:items-center gap-4">
+          <div className="flex-1">
+            <div className="text-sm text-[#1A1A1A] font-medium mb-1">
+              {picked.size === 0
+                ? "No scopes selected"
+                : <>About to delete <span className="text-[#B91C1C] font-semibold">{totalPicked.toLocaleString()}</span> record(s) across <span className="font-semibold">{picked.size}</span> scope(s).</>}
+            </div>
+            <div className="text-xs text-[#5C5A55]">Type <span className="font-mono font-semibold text-[#B91C1C]">RESET</span> to enable the button.</div>
+          </div>
+          <input
+            type="text"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            placeholder="Type RESET"
+            data-testid="data-reset-confirm-input"
+            className="h-10 w-full md:w-44 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono uppercase"
+          />
+          <button
+            onClick={submit}
+            disabled={busy || picked.size === 0 || confirm !== "RESET"}
+            data-testid="data-reset-submit-btn"
+            className="h-10 px-6 bg-[#B91C1C] text-white rounded-md text-sm font-medium hover:bg-[#991B1B] disabled:bg-[#E5E2D9] disabled:text-[#8A8780] disabled:cursor-not-allowed transition-colors">
+            {busy ? "Resetting…" : "Wipe selected data"}
+          </button>
+        </div>
+      </div>
+
+      {/* Last result */}
+      {lastResult && (
+        <div className="bg-white border border-[#E5E2D9] rounded-md p-5" data-testid="data-reset-result">
+          <div className="font-heading text-sm mb-3">Last reset summary</div>
+          <div className="text-xs text-[#5C5A55] mb-3">Scopes: {lastResult.scopes.join(", ")}</div>
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs font-mono">
+            {Object.entries(lastResult.deleted || {}).map(([col, n]) => (
+              <div key={col} className="flex justify-between gap-3 px-3 py-1.5 bg-[#F7F6F2] rounded">
+                <span className="text-[#5C5A55] truncate">{col}</span>
+                <span className="font-semibold text-[#1A1A1A]">{typeof n === "number" ? n.toLocaleString() : n}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ScopeRow({ scope, checked, onToggle }) {
+  return (
+    <label className={`flex items-start gap-3 px-6 py-3 cursor-pointer transition-colors ${checked ? "bg-[#FEF2F2]" : "hover:bg-[#F7F6F2]"}`}
+           data-testid={`data-reset-scope-${scope.scope}`}>
+      <input
+        type="checkbox" checked={checked} onChange={onToggle}
+        className="mt-1 accent-[#B91C1C]"
+        data-testid={`data-reset-checkbox-${scope.scope}`}
+      />
+      <div className="flex-1 min-w-0">
+        <div className="text-sm font-medium text-[#1A1A1A]">{SCOPE_LABELS[scope.scope] || scope.scope}</div>
+        <div className="text-xs text-[#8A8780] truncate">{scope.collections.join(" · ")}</div>
+      </div>
+      <div className="text-sm font-mono font-semibold text-[#B91C1C] shrink-0">{(scope.current_count || 0).toLocaleString()}</div>
+    </label>
+  );
+}
+
