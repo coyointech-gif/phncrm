@@ -61,6 +61,9 @@ class CustomerIn(BaseModel):
     preferred_service_category: Optional[Literal["drop", "home_service", "both"]] = None
     package_id: Optional[str] = None
     service_status: Literal["active", "inactive", "temporarily_unavailable", "stopped"] = "active"
+    # Referral / Partner tracking (iter 26) — optional at creation, tracked once set
+    referred_by_code: Optional[str] = None  # = source customer's id
+    partner_id: Optional[str] = None
 
 
 class VerifyIn(BaseModel):
@@ -179,9 +182,16 @@ async def admin_create_customer(body: CustomerIn,
         "created_by": user["id"],
         "duplicate_flag": duplicate_flag,
     }
+    # Strip the body-only referral fields from doc (we'll re-attach properly)
+    ref_code = doc.pop("referred_by_code", None)
+    partner_id = doc.pop("partner_id", None)
+    from referral_routes import attach_referral_meta
+    await attach_referral_meta(user["tenant_id"], doc, ref_code, partner_id)
     await db.customers.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "customer.create", doc["id"],
-                meta={"source": "admin", "soft_dup": soft["matched"]})
+                meta={"source": "admin", "soft_dup": soft["matched"],
+                       "referred_by": doc.get("referred_by_customer_id"),
+                       "partner_id": doc.get("partner_id")})
     doc.pop("_id", None)
     return doc
 

@@ -91,6 +91,29 @@
 
 ## Backlog
 
+### Iter 26 (2026-04-27) — Referral & Partner Program (Customer Mgmt submodule)
+- **Backend (`referral_routes.py`, new + finance hooks)**:
+  - **Auto-link at registration** — `POST /api/customers` accepts optional `referred_by_code` + `partner_id`; helper `attach_referral_meta()` resolves them, stamps the customer doc with `referred_by_customer_id/name/code` and `partner_id/name/type`, and initialises `reward_wallet` (`total_earned/available/total_paid/pending`). Each customer's `referral_code` = their own id.
+  - **Reward engine** — `maybe_credit_referral(invoice)` called from BOTH manual-payment and PG-confirm paths. Credits 10% of `invoice.total` to the referrer's wallet ONLY when:
+    1) invoice has `package_id` set, 2) referred customer has `referred_by_customer_id`, 3) no existing `referrals.status=rewarded` for this referred customer (idempotent — first package payment only). Writes a `referrals` row + `reward_ledger` credit + audit log.
+  - **Manual payout** — `POST /api/customers/{cid}/payout` (admin/manager only). UPI requires `upi_txn_id`. Validates amount ≤ available AND wallet ≥ ₹100 (rule: payout disabled below ₹100). Decrements available, increments total_paid, writes `reward_payouts` + `reward_ledger.debit`. Completely separate from main payment system.
+  - **Partner CRUD** — `GET/POST/DELETE /api/partners` (types: LSGD/Retail/Staff/ServiceProvider). 409 on duplicate phone. Soft-delete via `active=false`.
+  - **Links** — `GET /api/customers/{cid}/referral-link` → `?ref=CID`; `GET /api/partners/{pid}/link` → `?partner=PID` (uses `PUBLIC_APP_URL` env or relative fallback).
+  - **Performance** — `/api/referrals/performance/customers` (top referrers by earned), `/api/referrals/performance/partners` (customers tagged per partner), `/api/referrals/affiliate-summary` (totals + recent).
+  - All endpoints write `audit` rows: referral.reward_credited, referral.payout, partner.create, partner.deactivate.
+- **Frontend (4 new pages + sidebar)**:
+  - Sidebar "3. Customer Mgmt" now has 5 items: Customer List · Verification Queue · **Referral · Affiliate** · **Referral · Partners** · **Referral · Performance**.
+  - `/customers/referrals/affiliate` — 4-stat dashboard + top referrers table.
+  - `/customers/referrals/partners` — Partners CRUD with copy-link / deactivate.
+  - `/customers/referrals/performance` — A/B tabs (customers + partners).
+  - `/customers/:id/rewards` — wallet stats, Referred Customers, Reward History, Payout History, Wallet Ledger; Manual Payout modal (UPI/Cash) auto-disabled until balance ≥ ₹100.
+- **Verified end-to-end** via curl + screenshot:
+  - 1st package payment → ₹38 credited (10% of ₹380).
+  - 2nd package payment for same referred customer → NO duplicate credit.
+  - Payout ₹200 (UPI) → wallet 500/300/200, ledger shows credit + debit, payout has paid_by trail.
+  - Partner CRUD + duplicate phone → 409.
+  - All 4 admin pages render with active sidebar highlight + role-gated visibility.
+
 ### Iter 25 (2026-04-27) — Sidebar accordion + per-role module visibility
 - **Refactor `Sidebar.jsx`** with a single source-of-truth role map:
   - Group-level `roles` array (e.g. `["superadmin","admin","manager"]`) — group hidden if user role not present.

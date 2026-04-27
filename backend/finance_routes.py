@@ -614,6 +614,11 @@ async def manual_payment(iid: str, body: ManualPaymentIn, request: Request,
     await audit(tid, user["id"], "finance.payment.manual_verify", inv["invoice_no"],
                 meta={"method": body.method, "txn_no": body.txn_no,
                        "amount": txn_doc["amount"]})
+    # Referral reward hook — credits referrer 10% on first PACKAGE payment
+    inv_after = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    if inv_after:
+        from referral_routes import maybe_credit_referral
+        await maybe_credit_referral(tid, inv_after)
     return {"success": True, "txn_id": txn_id, "invoice_no": inv["invoice_no"]}
 
 
@@ -725,6 +730,12 @@ async def confirm_demo_payment(txn_id: str,
                    "payment_verified_at": now_iso()}},
     )
     await audit(tid, user["id"], "finance.payment.demo_confirm", txn["txn_no"])
+    # Referral reward hook
+    inv_after = await db.invoices.find_one(
+        {"id": txn["invoice_id"], "tenant_id": tid}, {"_id": 0})
+    if inv_after:
+        from referral_routes import maybe_credit_referral
+        await maybe_credit_referral(tid, inv_after)
     return {"success": True}
 
 
