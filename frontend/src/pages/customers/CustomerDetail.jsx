@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import {
   MapPin, Phone, Envelope, User, House, ArrowLeft, CheckCircle, XCircle, Clock,
   Receipt, Package, ChatsCircle, Warning, Note, Pulse, ShieldCheck, Leaf,
-  Truck, IdentificationCard, PencilSimple, Plus, Trash,
+  Truck, IdentificationCard, PencilSimple, Plus, Trash, Coins, Handshake, ArrowSquareOut,
 } from "@phosphor-icons/react";
 import CustomerForm from "./CustomerForm";
 
@@ -21,6 +21,7 @@ const TABS = [
   { key: "qr", label: "QR Bag Tracking", icon: Package },
   { key: "complaints", label: "Complaints & Issues", icon: ChatsCircle },
   { key: "risk", label: "Risk & Compliance", icon: ShieldCheck },
+  { key: "rewards", label: "Rewards", icon: Coins },
   { key: "comms", label: "Communication Logs", icon: Envelope },
   { key: "notes", label: "Notes & Actions", icon: Note },
 ];
@@ -144,6 +145,7 @@ export default function CustomerDetail() {
             {tab === "qr" && <QrTab bags={data.qr_bags} />}
             {tab === "complaints" && <ComplaintsTab tickets={data.complaints} />}
             {tab === "risk" && <RiskTab risk={data.risk} />}
+            {tab === "rewards" && <RewardsTab customerId={id} />}
             {tab === "comms" && <CommsTab items={data.communications} />}
             {tab === "notes" && <NotesTab customerId={id} notes={data.notes} reload={load} />}
           </div>
@@ -186,6 +188,40 @@ const OverviewTab = ({ c, data }) => {
           <Cell label="Approved by">{c.approved_by_name || "—"}</Cell>
         </div>
       </div>
+      {(c.referred_by_customer_id || c.partner_id) && (
+        <div data-testid="referral-block">
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Referral & Partner</div>
+          <div className="grid grid-cols-2 gap-4 text-sm">
+            {c.referred_by_customer_id && (
+              <Cell label="Referred by">
+                <Link to={`/customers/${c.referred_by_customer_id}`}
+                       data-testid="referred-by-link"
+                       className="inline-flex items-center gap-1 text-[#2D5A27] hover:underline">
+                  {c.referred_by_customer_name || "Customer"}
+                  {c.referred_by_customer_code && (
+                    <span className="font-mono text-[10px] text-[#8A8780]">· {c.referred_by_customer_code}</span>
+                  )}
+                  <ArrowSquareOut size={11}/>
+                </Link>
+              </Cell>
+            )}
+            {c.partner_id && (
+              <Cell label="Onboarded via partner">
+                <Link to={`/p/${c.partner_id}`} target="_blank" rel="noopener"
+                       data-testid="partner-link"
+                       className="inline-flex items-center gap-1 text-[#2D5A27] hover:underline">
+                  <Handshake size={12} weight="fill"/>
+                  {c.partner_name || "Partner"}
+                  {c.partner_type && (
+                    <span className="font-mono text-[10px] text-[#8A8780]">· {c.partner_type}</span>
+                  )}
+                  <ArrowSquareOut size={11}/>
+                </Link>
+              </Cell>
+            )}
+          </div>
+        </div>
+      )}
       <div>
         <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Service preferences</div>
         <div className="grid grid-cols-2 gap-4 text-sm">
@@ -426,6 +462,68 @@ const RiskTab = ({ risk }) => (
     )}
   </div>
 );
+
+const RewardsTab = ({ customerId }) => {
+  const [d, setD] = React.useState(null);
+  React.useEffect(() => {
+    api.get(`/customers/${customerId}/rewards`).then(r => setD(r.data)).catch(() => setD({ error: true }));
+  }, [customerId]);
+  if (!d) return <div className="text-sm text-[#5C5A55] py-6 text-center">Loading rewards…</div>;
+  if (d.error) return <Empty icon={Coins} text="Couldn't load rewards data." />;
+  const w = d.wallet;
+  return (
+    <div className="space-y-5" data-testid="rewards-tab">
+      <div className="grid grid-cols-4 gap-3">
+        <Tile label="Earned" value={`₹${Number(w.total_earned||0).toFixed(2)}`} />
+        <Tile label="Available" value={`₹${Number(w.available||0).toFixed(2)}`} tint={d.payout_enabled ? "green" : undefined} />
+        <Tile label="Paid out" value={`₹${Number(w.total_paid||0).toFixed(2)}`} />
+        <Tile label="Referrals" value={d.referred_customers.length} />
+      </div>
+      <div className="flex items-center gap-2">
+        <Link to={`/customers/${customerId}/rewards`}
+              data-testid="open-full-rewards"
+              className="h-9 px-3 inline-flex items-center gap-2 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-xs font-medium">
+          <Coins size={12} weight="bold"/>Open full Rewards page
+        </Link>
+        <span className="text-[11px] text-[#8A8780]">Manual payout · ledger · referrals</span>
+      </div>
+
+      <div>
+        <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Recent referral credits</div>
+        {d.referrals.length === 0 ? <Empty icon={Coins} text="No reward credits yet." /> : (
+          <div className="border border-[#E5E2D9] rounded-md overflow-hidden" data-testid="rewards-recent">
+            {d.referrals.slice(0, 5).map(r => (
+              <div key={r.id} className="px-4 py-2.5 border-b border-[#F0ECE3] last:border-0 flex items-center gap-3 text-sm">
+                <div className="flex-1 min-w-0">
+                  <div className="truncate">{r.referred_customer_name}</div>
+                  <div className="text-[11px] font-mono text-[#8A8780]">{r.invoice_no} · {(r.rewarded_at||"").slice(0,10)}</div>
+                </div>
+                <div className="font-mono text-[#2D5A27]">+₹{Number(r.reward_amount).toFixed(2)}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Referred customers ({d.referred_customers.length})</div>
+        {d.referred_customers.length === 0 ? <Empty icon={User} text="No customers referred yet." /> : (
+          <div className="border border-[#E5E2D9] rounded-md overflow-hidden">
+            {d.referred_customers.slice(0, 10).map(c => (
+              <Link key={c.id} to={`/customers/${c.id}`}
+                    className="flex items-center gap-3 px-4 py-2.5 border-b border-[#F0ECE3] last:border-0 text-sm hover:bg-[#F7F6F2]">
+                <span className="flex-1 truncate">{c.name}</span>
+                <span className="font-mono text-[11px] text-[#5C5A55]">{c.customer_code}</span>
+                <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${c.status === "active" || c.status === "approved" ? "bg-[#D4E0D1] text-[#1A3317]" : "bg-[#F9E4B7] text-[#7A5A11]"}`}>{c.status}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 
 const CommsTab = ({ items }) => (
   items.length === 0 ? <Empty icon={Envelope} text="No communication logs yet. SMS/Email records will appear here." /> : (

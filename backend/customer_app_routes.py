@@ -58,20 +58,43 @@ async def public_catalog(request: Request):
     return {"waste_types": waste_types}
 
 
+_LOGIN_OK_STATUSES = ("approved", "active")
+
+
+def _normalize_phone(p: str) -> str:
+    """Strip non-digits and keep the last 10 digits for canonical match."""
+    import re as _re
+    digits = _re.sub(r"\D", "", p or "")
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+def _phone_query(tenant_id: str, phone: str) -> dict:
+    """Build a Mongo query that matches a phone regardless of stored format
+    (handles `94466 13341`, `+91 94466-13341`, `9446613341`, etc.)."""
+    import re as _re
+    digits = _normalize_phone(phone)
+    if not digits or len(digits) < 7:
+        return {"tenant_id": tenant_id, "phone": phone}
+    # Match any phone whose stripped digits END with the input digits.
+    pattern = r".*" + r"\D*".join(digits) + r"$"
+    return {"tenant_id": tenant_id,
+            "phone": {"$regex": pattern}}
+
+
 @router.post("/public/customer/login/otp")
 async def login_otp(body: OTPRequestIn, request: Request):
     tenant_id = _default_tenant(request)
-    customer = await db.customers.find_one(
-        {"tenant_id": tenant_id, "phone": body.phone}, {"_id": 0}
-    )
+    customer = await db.customers.find_one(_phone_query(tenant_id, body.phone), {"_id": 0})
     if not customer:
         raise HTTPException(404, "No account found for this phone")
-    if customer.get("status") != "approved":
+    if customer.get("status") not in _LOGIN_OK_STATUSES:
         raise HTTPException(403, f"Account is {customer.get('status', 'pending')} — please contact support")
     otp = "".join(str(random.randint(0, 9)) for _ in range(6))
+    # Store OTP keyed against the *canonical* stored phone so verify can match.
+    canonical_phone = customer["phone"]
     await db.otps.update_one(
-        {"tenant_id": tenant_id, "phone": body.phone},
-        {"$set": {"tenant_id": tenant_id, "phone": body.phone, "otp": otp,
+        {"tenant_id": tenant_id, "phone": canonical_phone},
+        {"$set": {"tenant_id": tenant_id, "phone": canonical_phone, "otp": otp,
                   "purpose": "login", "created_at": now_iso()}},
         upsert=True,
     )
@@ -81,17 +104,16 @@ async def login_otp(body: OTPRequestIn, request: Request):
 @router.post("/public/customer/login/verify")
 async def login_verify(body: OTPVerifyIn, request: Request):
     tenant_id = _default_tenant(request)
-    doc = await db.otps.find_one({"tenant_id": tenant_id, "phone": body.phone}, {"_id": 0})
-    if not doc or doc.get("otp") != body.otp:
-        raise HTTPException(400, "Invalid OTP")
-    customer = await db.customers.find_one(
-        {"tenant_id": tenant_id, "phone": body.phone}, {"_id": 0}
-    )
+    customer = await db.customers.find_one(_phone_query(tenant_id, body.phone), {"_id": 0})
     if not customer:
         raise HTTPException(404, "Customer not found")
-    if customer.get("status") != "approved":
+    canonical_phone = customer["phone"]
+    doc = await db.otps.find_one({"tenant_id": tenant_id, "phone": canonical_phone}, {"_id": 0})
+    if not doc or doc.get("otp") != body.otp:
+        raise HTTPException(400, "Invalid OTP")
+    if customer.get("status") not in _LOGIN_OK_STATUSES:
         raise HTTPException(403, "Account not approved")
-    await db.otps.delete_one({"tenant_id": tenant_id, "phone": body.phone})
+    await db.otps.delete_one({"tenant_id": tenant_id, "phone": canonical_phone})
     token = create_customer_token(customer["id"], customer["phone"], tenant_id)
     await audit(tenant_id, customer["id"], "customer.login", meta={"phone": body.phone})
     return {

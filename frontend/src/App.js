@@ -77,6 +77,8 @@ import MeTracking, { MeTrackingList } from "./pages/me/MeTracking";
 import MeDues from "./pages/me/MeDues";
 import MeCertificates from "./pages/me/MeCertificates";
 import MeRequests from "./pages/me/MeRequests";
+import MeAffiliate from "./pages/me/MeAffiliate";
+import PublicPartner from "./pages/public/PublicPartner";
 import { CustomerAuthProvider } from "./lib/customerAuth";
 import { StaffAuthProvider } from "./lib/staffAuth";
 import StaffLogin from "./pages/staff-app/StaffLogin";
@@ -105,6 +107,9 @@ function App() {
               {/* Public e-bill (no auth) */}
               <Route path="/ebill/:invoiceNo" element={<PublicEbill />} />
 
+              {/* Public partner profile (no auth) */}
+              <Route path="/p/:partnerId" element={<PublicPartner />} />
+
               {/* Customer mobile app */}
               <Route path="/me/login" element={<MeLogin />} />
               <Route path="/me" element={<MeLayout />}>
@@ -114,6 +119,7 @@ function App() {
                 <Route path="tracking" element={<MeTrackingList />} />
                 <Route path="tracking/:id" element={<MeTracking />} />
                 <Route path="dues" element={<MeDues />} />
+                <Route path="affiliate" element={<MeAffiliate />} />
                 <Route path="certificates" element={<MeCertificates />} />
               </Route>
 

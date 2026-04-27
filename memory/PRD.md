@@ -91,6 +91,35 @@
 
 ## Backlog
 
+### Iter 27 (2026-04-27) — Customer-app Affiliate + Public Partner Profile + Login fixes
+
+**Bug fixes**:
+- **Customer login** (`/api/public/customer/login/otp` + `/verify`): two production blockers fixed.
+  1. Status check rejected `active` customers (`if customer.get("status") != "approved"` → 403). Admin-created customers all carry `status = "active"` and were locked out. Fixed: now accepts `("approved", "active")`.
+  2. Phone match was an exact equality, but stored phones often have spaces (`94466 13341`) while UI sends `9446613341`. Added `_normalize_phone` + `_phone_query` regex helper that finds customers by the **last 10 digits** regardless of whitespace, dashes, or `+91` prefix. OTP is keyed against the canonical stored phone so verify always finds it.
+- **Affiliate summary outstanding** — see Iter 26.1.
+
+**New features**:
+- **Customer-app Affiliate Program** (`/me/affiliate`, requires customer JWT):
+  - `GET /api/me/affiliate` — wallet, referral_link, referrals, referred_customers, payouts, ledger.
+  - `GET /api/me/referral-link` — now uses `get_current_customer` (was incorrectly admin auth before).
+  - New page `MeAffiliate.jsx` with hero wallet card, share/copy referral link, 4-tab nav (Referred · Rewards · Payouts · Ledger).
+  - Bottom-nav tab "Rewards" added (7 tabs total).
+- **Admin Customer 360 — Referral display + Rewards tab**:
+  - `OverviewTab` now renders a "Referral & Partner" block when `referred_by_customer_id` or `partner_id` are set (clickable links to referrer profile and public partner page).
+  - New `RewardsTab` (10th content tab, key: `rewards`) embeds wallet stats, recent referral credits, referred customers, plus a deep-link to the existing `/customers/:id/rewards` page.
+- **Public Partner Profile** (`/p/:partnerId`, no auth):
+  - `GET /api/public/partners/{pid}` — sanitised partner info (name, type, joined_at, customer counts) + masked customer list (initial + last-4 phone digits, status, LSGD, ward, joined_at).
+  - New page `PublicPartner.jsx` with green hero, partner type badge, customers-onboarded / active stats, and onboarded customer table.
+  - `GET /api/partners/{pid}/link` now returns both `register_url` (signup with `?partner=PID`) and `profile_url` (`/p/PID`). Backwards-compat field `url` still serves register_url.
+  - PartnersList admin page got two link buttons (Signup link · Profile link) plus a View action that opens the public profile in a new tab.
+
+**Verified end-to-end**:
+- Customer OTP login: `9447739059`, `94466 13341`, `9446613341`, `+91 9446613341` — all resolve to the right customer.
+- Customer `/me/affiliate` for sam shows ₹300 wallet, full referral URL with origin, referred customers list (Jayachandran).
+- Admin `CustomerDetail` for Jayachandran shows "Referred by: sam · TH26D0001" linking to sam's profile.
+- Public `/p/f4a589...mart-id` renders Kazhakkottam Mart with 3 customers (masked).
+
 ### Iter 26.1 (2026-04-27) — Affiliate Summary outstanding fix
 - **Bug**: `/api/referrals/affiliate-summary` returned `outstanding = rewards_total − payouts_total`, which goes **negative** when wallets carry any seed/manual credit beyond the auto-reward `referrals` collection (e.g. test data showed `-162`).
 - **Fix**: outstanding now aggregates the actual sum of `customers.reward_wallet.available` across the tenant — the true "amount currently owed to referrers". Added `wallet_earned_total` + `wallet_paid_total` to the response. Verified: now reads `300` (matches single referrer's `available`).

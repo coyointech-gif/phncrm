@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW,
-    ROLE_COORDINATOR,
+    ROLE_COORDINATOR, get_current_customer,
 )
 
 router = APIRouter(tags=["referrals"])
@@ -200,14 +200,52 @@ def _build_link(base: str, kind: str, value: str) -> str:
 
 
 @router.get("/me/referral-link")
-async def my_referral_link(user: dict = Depends(get_current_user)):
-    """Convenience endpoint for the customer-facing dashboard once that lands.
-    For now, returns the URL based on PUBLIC_APP_URL or relative path.
-    """
+async def my_referral_link(cust: dict = Depends(get_current_customer)):
+    """Customer-app: shareable referral link for the logged-in customer."""
     base = await _public_base_url_from_env()
-    return {"customer_id": user["id"],
-             "url": _build_link(base, "ref", user["id"]) if base
-                    else f"/register?ref={user['id']}"}
+    return {"customer_id": cust["id"],
+             "url": _build_link(base, "ref", cust["id"]) if base
+                    else f"/register?ref={cust['id']}"}
+
+
+@router.get("/me/affiliate")
+async def my_affiliate(cust: dict = Depends(get_current_customer)):
+    """Customer-app affiliate dashboard — wallet, referrals, payouts, ledger,
+    and their shareable referral link. Customer JWT only."""
+    tid = cust["tenant_id"]
+    cid = cust["id"]
+    c = await db.customers.find_one({"id": cid, "tenant_id": tid}, {"_id": 0})
+    if not c:
+        raise HTTPException(404, "Customer not found")
+    wallet = _ensure_wallet(c)
+    referrals = await db.referrals.find(
+        {"tenant_id": tid, "referrer_customer_id": cid}, {"_id": 0},
+    ).sort("created_at", -1).to_list(500)
+    payouts = await db.reward_payouts.find(
+        {"tenant_id": tid, "customer_id": cid}, {"_id": 0},
+    ).sort("paid_at", -1).to_list(200)
+    ledger = await db.reward_ledger.find(
+        {"tenant_id": tid, "customer_id": cid}, {"_id": 0},
+    ).sort("ts", -1).to_list(500)
+    referred = await db.customers.find(
+        {"tenant_id": tid, "referred_by_customer_id": cid},
+        {"_id": 0, "id": 1, "name": 1, "customer_code": 1,
+          "created_at": 1, "status": 1},
+    ).to_list(1000)
+    base = await _public_base_url_from_env()
+    link = _build_link(base, "ref", cid) if base else f"/register?ref={cid}"
+    return {
+        "customer": {"id": cid, "name": c.get("name"),
+                      "customer_code": c.get("customer_code")},
+        "wallet": wallet,
+        "reward_pct": REWARD_PCT,
+        "payout_min": PAYOUT_MIN,
+        "referral_link": link,
+        "referrals": referrals,
+        "referred_customers": referred,
+        "payouts": payouts,
+        "ledger": ledger,
+    }
 
 
 @router.get("/customers/{cid}/referral-link")
@@ -344,10 +382,17 @@ async def create_partner(body: PartnerIn,
 
 @router.get("/partners/{pid}/link")
 async def partner_link(pid: str, user: dict = Depends(get_current_user)):
+    """Returns 2 links: `register_url` (customer signup using ?partner=PID) and
+    `profile_url` (public partner-profile page they can share to view their own
+    performance — no login required)."""
     base = await _public_base_url_from_env()
+    register_url = (_build_link(base, "partner", pid) if base
+                     else f"/register?partner={pid}")
+    profile_url = (f"{base.rstrip('/')}/p/{pid}" if base else f"/p/{pid}")
     return {"partner_id": pid,
-             "url": _build_link(base, "partner", pid) if base
-                    else f"/register?partner={pid}"}
+             "url": register_url,           # back-compat
+             "register_url": register_url,
+             "profile_url": profile_url}
 
 
 @router.delete("/partners/{pid}")
@@ -470,4 +515,59 @@ async def affiliate_summary(user: dict = Depends(require_roles(*_MANAGE))):
         "recent": recent,
         "reward_pct": REWARD_PCT,
         "payout_min": PAYOUT_MIN,
+    }
+
+
+
+# ---------------------------- Public Partner Profile ----------------------------
+@router.get("/public/partners/{pid}")
+async def public_partner_profile(pid: str):
+    """No-auth public profile for partners — they share this URL to view their
+    own performance (customers tagged, breakdown, registration date).
+
+    Returns sanitised data only (partner name/type, customer counts, masked phones,
+    registration timestamps). No financials, no full PII."""
+    p = await db.partners.find_one({"id": pid}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Partner not found")
+    tid = p["tenant_id"]
+    customers = await db.customers.find(
+        {"tenant_id": tid, "partner_id": pid},
+        {"_id": 0, "id": 1, "name": 1, "customer_code": 1, "phone": 1,
+          "status": 1, "created_at": 1, "lsgd_name": 1, "ward_no": 1,
+          "ward_name": 1, "service_status": 1},
+    ).sort("created_at", -1).to_list(2000)
+
+    def _mask(p_: str) -> str:
+        digits = "".join(ch for ch in (p_ or "") if ch.isdigit())
+        if len(digits) < 4:
+            return "—"
+        return f"XXXXXX{digits[-4:]}"
+
+    items = []
+    active = 0
+    for c in customers:
+        if c.get("status") in ("active", "approved"):
+            active += 1
+        items.append({
+            "customer_code": c.get("customer_code") or "—",
+            "name_initial": (c.get("name") or "—")[:1].upper() + ".",
+            "phone_masked": _mask(c.get("phone")),
+            "status": c.get("status"),
+            "service_status": c.get("service_status"),
+            "lsgd_name": c.get("lsgd_name") or "—",
+            "ward": c.get("ward_name") or c.get("ward_no") or "—",
+            "joined_at": c.get("created_at"),
+        })
+    return {
+        "partner": {
+            "id": p["id"], "name": p["name"], "type": p.get("type"),
+            "active": p.get("active", True),
+            "joined_at": p.get("created_at"),
+        },
+        "stats": {
+            "customers_total": len(items),
+            "customers_active": active,
+        },
+        "customers": items,
     }

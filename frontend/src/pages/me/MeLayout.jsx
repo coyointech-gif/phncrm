@@ -1,6 +1,6 @@
 import React from "react";
 import { NavLink, Outlet, Navigate, useNavigate } from "react-router-dom";
-import { House, Calendar, Truck, Receipt, Certificate, SignOut, Leaf, PaperPlaneTilt } from "@phosphor-icons/react";
+import { House, Calendar, Truck, Receipt, Certificate, SignOut, Leaf, PaperPlaneTilt, Coins } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
 
 const TABS = [
@@ -9,6 +9,7 @@ const TABS = [
   { to: "/me/requests", label: "Requests", icon: PaperPlaneTilt },
   { to: "/me/tracking", label: "Tracking", icon: Truck },
   { to: "/me/dues", label: "Dues", icon: Receipt },
+  { to: "/me/affiliate", label: "Rewards", icon: Coins },
   { to: "/me/certificates", label: "Certs", icon: Certificate },
 ];
 
@@ -43,7 +44,7 @@ export default function MeLayout() {
       </main>
 
       <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#E5E2D9] z-20" data-testid="me-nav">
-        <div className="max-w-lg mx-auto grid grid-cols-5">
+        <div className="max-w-lg mx-auto grid grid-cols-7">
           {TABS.map((t) => (
             <NavLink
               key={t.to}
@@ -51,14 +52,14 @@ export default function MeLayout() {
               end={t.end}
               data-testid={`me-tab-${t.label.toLowerCase()}`}
               className={({ isActive }) =>
-                `flex flex-col items-center gap-0.5 py-2.5 text-[10px] uppercase tracking-[0.16em] ${
+                `flex flex-col items-center gap-0.5 py-2.5 text-[9px] uppercase tracking-[0.12em] ${
                   isActive ? "text-[#2D5A27]" : "text-[#8A8780]"
                 }`
               }
             >
               {({ isActive }) => (
                 <>
-                  <t.icon size={20} weight={isActive ? "fill" : "regular"} />
+                  <t.icon size={18} weight={isActive ? "fill" : "regular"} />
                   <span>{t.label}</span>
                 </>
               )}

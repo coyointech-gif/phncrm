@@ -16,14 +16,15 @@ export default function PartnersList() {
   };
   useEffect(() => { load(); }, []);
 
-  const copyLink = async (pid) => {
+  const copyLink = async (pid, kind = "register") => {
     try {
       const r = await api.get(`/partners/${pid}/link`);
-      const url = r.data.url.startsWith("/")
-        ? `${window.location.origin}${r.data.url}`
-        : r.data.url;
+      const raw = (kind === "profile" ? r.data.profile_url : r.data.register_url) || r.data.url;
+      const url = raw.startsWith("/")
+        ? `${window.location.origin}${raw}`
+        : raw;
       await navigator.clipboard.writeText(url);
-      toast.success(`Link copied: ${url}`);
+      toast.success(`${kind === "profile" ? "Profile" : "Signup"} link copied: ${url}`);
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
@@ -70,11 +71,20 @@ export default function PartnersList() {
                     <span className="text-xs text-[#2D5A27]">Active</span>
                   )}
                 </td>
-                <td className="px-5 py-3 text-right space-x-2">
-                  <button onClick={() => copyLink(p.id)} data-testid={`copy-${p.id}`}
+                <td className="px-5 py-3 text-right space-x-3">
+                  <button onClick={() => copyLink(p.id, "register")} data-testid={`copy-${p.id}`}
                           className="inline-flex items-center gap-1 text-xs text-[#2D5A27] hover:underline">
-                    <Copy size={12}/>Copy link
+                    <Copy size={12}/>Signup link
                   </button>
+                  <button onClick={() => copyLink(p.id, "profile")} data-testid={`profile-${p.id}`}
+                          className="inline-flex items-center gap-1 text-xs text-[#2D5A27] hover:underline">
+                    <Copy size={12}/>Profile link
+                  </button>
+                  <a href={`/p/${p.id}`} target="_blank" rel="noopener noreferrer"
+                     data-testid={`view-${p.id}`}
+                     className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:underline">
+                    View
+                  </a>
                   {p.active !== false && (
                     <button onClick={() => deactivate(p.id)} data-testid={`deact-${p.id}`}
                             className="inline-flex items-center gap-1 text-xs text-[#C25D38] hover:underline">
