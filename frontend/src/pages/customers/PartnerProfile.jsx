@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import {
   ArrowLeft, Handshake, Wallet, Coins, Users, Receipt, ArrowsClockwise,
   Copy, ToggleLeft, ToggleRight, Phone, Tag, ShieldCheck, ShareNetwork,
-  WarningCircle, ArrowSquareOut,
+  WarningCircle, ArrowSquareOut, Printer, Percent,
 } from "@phosphor-icons/react";
 
 export default function PartnerProfile() {
@@ -34,6 +34,26 @@ export default function PartnerProfile() {
     setBusy(false);
   };
 
+  const updatePct = async (pct) => {
+    setBusy(true);
+    try {
+      await api.put(`/partners/${id}`, { commission_pct: pct });
+      toast.success(`Commission set to ${Math.round(pct*100)}%`);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+
+  const updateBase = async (base) => {
+    setBusy(true);
+    try {
+      await api.put(`/partners/${id}`, { commission_base: base });
+      toast.success(`Base set to ${base.replace(/_/g," ")}`);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+
   const copyLink = async (kind = "register") => {
     try {
       const r = await api.get(`/partners/${id}/link`);
@@ -54,7 +74,7 @@ export default function PartnerProfile() {
       title={p.name}
       subtitle={`${p.type} partner · ${p.phone}`}
       actions={
-        <div className="flex gap-2">
+        <div className="flex gap-2 print:hidden">
           <button onClick={() => nav("/customers/referrals/partners")}
                   className="h-10 px-3 inline-flex items-center gap-2 border border-[#E5E2D9] rounded-md text-sm">
             <ArrowLeft size={14}/>Back
@@ -62,6 +82,10 @@ export default function PartnerProfile() {
           <button onClick={() => copyLink("register")} data-testid="pp-copy-signup"
                   className="h-10 px-3 inline-flex items-center gap-2 border border-[#E5E2D9] rounded-md text-sm hover:bg-[#F7F6F2]">
             <ShareNetwork size={14}/>Signup link
+          </button>
+          <button onClick={() => window.print()} data-testid="pp-print"
+                  className="h-10 px-3 inline-flex items-center gap-2 border border-[#E5E2D9] rounded-md text-sm hover:bg-[#F7F6F2]">
+            <Printer size={14}/>Print
           </button>
           <button onClick={() => setPayoutOpen(true)}
                   disabled={!data.payout_enabled}
@@ -99,14 +123,53 @@ export default function PartnerProfile() {
           <Row icon={commOn ? ToggleRight : ToggleLeft} label="Commission">
             <div className="flex items-center gap-2">
               <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${commOn ? "bg-[#D4E0D1] text-[#2D5A27]" : "bg-[#F4C7B9] text-[#7A2E18]"}`}>
-                {commOn ? "ON · 10%" : "OFF"}
+                {commOn ? `ON · ${Math.round((p.commission_pct ?? 0.10) * 100)}%` : "OFF"}
               </span>
               <button onClick={toggleCommission} disabled={busy} data-testid="pp-toggle-commission"
-                      className="text-[11px] text-[#2D5A27] hover:underline disabled:opacity-50">
+                      className="text-[11px] text-[#2D5A27] hover:underline disabled:opacity-50 print:hidden">
                 {commOn ? "Turn OFF" : "Turn ON"}
               </button>
             </div>
           </Row>
+          {commOn && (
+            <>
+              <Row icon={Percent} label="Commission %">
+                <div className="flex items-center gap-1.5 print:hidden">
+                  {[0.02, 0.05, 0.10].map(pp => (
+                    <button key={pp} onClick={() => updatePct(pp)} disabled={busy}
+                            data-testid={`pp-pct-${Math.round(pp*100)}`}
+                            className={`px-2 py-0.5 rounded text-[11px] border ${
+                              (p.commission_pct ?? 0.10) === pp
+                                ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                                : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"
+                            }`}>{Math.round(pp*100)}%</button>
+                  ))}
+                </div>
+                <span className="hidden print:inline">{Math.round((p.commission_pct ?? 0.10) * 100)}%</span>
+              </Row>
+              <Row label="Applied on">
+                <div className="flex flex-col gap-1 print:hidden">
+                  {[
+                    { v: "package_price", l: "Package price only" },
+                    { v: "invoice_total", l: "Invoice total of package" },
+                  ].map(opt => (
+                    <button key={opt.v} onClick={() => updateBase(opt.v)} disabled={busy}
+                            data-testid={`pp-base-${opt.v}`}
+                            className={`text-left px-2 py-1 rounded text-[11px] border ${
+                              (p.commission_base || "package_price") === opt.v
+                                ? "bg-[#EFF3EE] text-[#2D5A27] border-[#2D5A27]"
+                                : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"
+                            }`}>
+                      {(p.commission_base || "package_price") === opt.v ? "● " : "○ "}{opt.l}
+                    </button>
+                  ))}
+                </div>
+                <span className="hidden print:inline">
+                  {(p.commission_base || "package_price") === "package_price" ? "Package price only" : "Invoice total of package"}
+                </span>
+              </Row>
+            </>
+          )}
           {p.notes && <Row label="Notes">{p.notes}</Row>}
           <div className="text-[10px] text-[#8A8780] mt-4 pt-3 border-t border-[#F0ECE3]">
             Joined {p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"}

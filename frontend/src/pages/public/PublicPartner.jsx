@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Handshake, Users, CheckCircle, MapPin, Calendar, Storefront, Buildings, UserCircle, Briefcase } from "@phosphor-icons/react";
+import { Handshake, Users, CheckCircle, MapPin, Calendar, Storefront, Buildings, UserCircle, Briefcase, Wallet, Coins, Receipt } from "@phosphor-icons/react";
 import axios from "axios";
 
 const TYPE_ICON = { LSGD: Buildings, Retail: Storefront, Staff: UserCircle, ServiceProvider: Briefcase };
@@ -64,6 +64,79 @@ export default function PublicPartner() {
             <Stat label="Customers Onboarded" value={data.stats.customers_total} icon={Users}/>
             <Stat label="Currently Active" value={data.stats.customers_active} icon={CheckCircle}/>
           </div>
+        </div>
+      </div>
+
+      {/* Wallet & Payouts */}
+      <div className="max-w-5xl mx-auto px-6 -mt-4 grid grid-cols-1 lg:grid-cols-3 gap-4 z-10 relative" data-testid="pp-wallet-section">
+        <div className="bg-white border border-[#E5E2D9] rounded-md p-4 shadow-sm">
+          <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
+            <Wallet size={11} weight="fill" className="text-[#2D5A27]"/> Total Earned
+          </div>
+          <div className="text-2xl font-light tabular-nums mt-1">₹{Number(data.wallet?.total_earned||0).toFixed(2)}</div>
+          <div className="text-[10px] text-[#8A8780]">
+            {data.partner.commission_enabled
+              ? `Commission ${Math.round((data.partner.commission_pct||0.10) * 100)}% on ${(data.partner.commission_base||"package_price") === "package_price" ? "package price" : "invoice total"}`
+              : "Commission currently disabled"}
+          </div>
+        </div>
+        <div className="bg-white border-2 border-[#2D5A27] rounded-md p-4 shadow-sm">
+          <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[#2D5A27]">
+            <Coins size={11} weight="fill"/> Available Balance
+          </div>
+          <div className="text-2xl font-light tabular-nums mt-1 text-[#2D5A27]">₹{Number(data.wallet?.available||0).toFixed(2)}</div>
+          <div className="text-[10px] text-[#8A8780]">Awaiting next payout</div>
+        </div>
+        <div className="bg-white border border-[#E5E2D9] rounded-md p-4 shadow-sm">
+          <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
+            <Receipt size={11} weight="fill" className="text-[#2D5A27]"/> Disbursed
+          </div>
+          <div className="text-2xl font-light tabular-nums mt-1">₹{Number(data.wallet?.total_paid||0).toFixed(2)}</div>
+          <div className="text-[10px] text-[#8A8780]">{data.payouts?.length || 0} payouts to date</div>
+        </div>
+      </div>
+
+      {/* Payout history */}
+      <div className="max-w-5xl mx-auto px-6 mt-6">
+        <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden" data-testid="pp-payouts-section">
+          <div className="px-5 py-3 border-b border-[#E5E2D9] flex items-center gap-2">
+            <Receipt size={14}/>
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Disbursement History</div>
+            <div className="ml-auto text-[11px] text-[#8A8780]">{data.payouts?.length || 0} payouts</div>
+          </div>
+          {(!data.payouts || data.payouts.length === 0) ? (
+            <div className="p-8 text-center text-sm text-[#8A8780]">
+              <Receipt size={26} className="inline-block mb-2 opacity-40"/><br/>
+              No payouts disbursed yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
+                  <tr>
+                    <th className="text-right px-5 py-2.5">Amount</th>
+                    <th className="text-left px-3 py-2.5">Method</th>
+                    <th className="text-left px-3 py-2.5">UPI Ref</th>
+                    <th className="text-left px-3 py-2.5">Notes</th>
+                    <th className="text-right px-5 py-2.5">Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.payouts.map((po, i) => (
+                    <tr key={i} className="border-t border-[#F0ECE3]">
+                      <td className="px-5 py-2.5 text-right font-mono text-[#2D5A27] font-semibold">₹{Number(po.amount||0).toFixed(2)}</td>
+                      <td className="px-3 py-2.5">
+                        <span className="px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#D4E0D1] text-[#2D5A27]">{po.method}</span>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-[11px] text-[#5C5A55]">{po.upi_txn_id_masked || "—"}</td>
+                      <td className="px-3 py-2.5 text-[11px] text-[#5C5A55] truncate max-w-[200px]">{po.notes || "—"}</td>
+                      <td className="px-5 py-2.5 text-right text-[11px] text-[#8A8780]">{po.paid_date}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
 

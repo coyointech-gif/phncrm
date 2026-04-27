@@ -39,12 +39,18 @@ _PAYOUT = (ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)
 
 
 # ---------------------------- Models ----------------------------
+COMMISSION_PCT_CHOICES = (0.02, 0.05, 0.10)
+COMMISSION_BASE_CHOICES = ("package_price", "invoice_total")
+
+
 class PartnerIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     phone: str = Field(min_length=8, max_length=20)
     type: Literal["LSGD", "Retail", "Staff", "ServiceProvider"]
     notes: Optional[str] = None
-    commission_enabled: bool = True   # mandatory toggle (default ON)
+    commission_enabled: bool = True
+    commission_pct: Literal[0.02, 0.05, 0.10] = 0.10
+    commission_base: Literal["package_price", "invoice_total"] = "package_price"
 
 
 class PartnerUpdateIn(BaseModel):
@@ -53,6 +59,8 @@ class PartnerUpdateIn(BaseModel):
     type: Optional[Literal["LSGD", "Retail", "Staff", "ServiceProvider"]] = None
     notes: Optional[str] = None
     commission_enabled: Optional[bool] = None
+    commission_pct: Optional[Literal[0.02, 0.05, 0.10]] = None
+    commission_base: Optional[Literal["package_price", "invoice_total"]] = None
     active: Optional[bool] = None
 
 
@@ -260,7 +268,19 @@ async def maybe_credit_partner_commission(tid: str, invoice: dict) -> Optional[d
         )
         if existing:
             return None
-        amount = round(float(invoice.get("total") or 0) * REWARD_PCT, 2)
+        # Per-partner commission settings (with sane defaults for legacy docs)
+        pct = float(partner.get("commission_pct") or REWARD_PCT)
+        base_kind = partner.get("commission_base") or "package_price"
+        base_amount = 0.0
+        if base_kind == "package_price":
+            pkg = await db.packages.find_one(
+                {"id": invoice.get("package_id"), "tenant_id": tid},
+                {"_id": 0, "price": 1, "name": 1},
+            )
+            base_amount = float((pkg or {}).get("price") or 0)
+        else:  # invoice_total
+            base_amount = float(invoice.get("total") or 0)
+        amount = round(base_amount * pct, 2)
         if amount <= 0:
             return None
         pid = partner["id"]
@@ -275,7 +295,9 @@ async def maybe_credit_partner_commission(tid: str, invoice: dict) -> Optional[d
             "invoice_no": invoice.get("invoice_no"),
             "package_id": invoice.get("package_id"),
             "invoice_total": invoice.get("total"),
-            "commission_pct": REWARD_PCT,
+            "base_kind": base_kind,
+            "base_amount": base_amount,
+            "commission_pct": pct,
             "commission_amount": amount,
             "status": "rewarded",
             "rewarded_at": now_iso(),
@@ -815,15 +837,40 @@ async def public_partner_profile(pid: str):
             "ward": c.get("ward_name") or c.get("ward_no") or "—",
             "joined_at": c.get("created_at"),
         })
+    # Sanitised wallet + payout disclosure (the partner shares this URL with
+    # themselves; admin scolds them for losing it; no PII beyond money figures)
+    wallet = _ensure_partner_wallet(p)
+    payouts_raw = await db.partner_payouts.find(
+        {"tenant_id": tid, "partner_id": pid},
+        {"_id": 0, "amount": 1, "method": 1, "upi_txn_id": 1,
+          "paid_date": 1, "paid_at": 1, "notes": 1},
+    ).sort("paid_at", -1).to_list(500)
+
+    def _mask_utr(u: Optional[str]) -> Optional[str]:
+        if not u:
+            return None
+        s = str(u)
+        return s if len(s) <= 4 else "XXXX" + s[-4:]
+    payouts = [
+        {**po, "upi_txn_id_masked": _mask_utr(po.get("upi_txn_id"))}
+        for po in payouts_raw
+    ]
+    for po in payouts:
+        po.pop("upi_txn_id", None)  # don't leak full UTRs publicly
     return {
         "partner": {
             "id": p["id"], "name": p["name"], "type": p.get("type"),
             "active": p.get("active", True),
             "joined_at": p.get("created_at"),
+            "commission_enabled": p.get("commission_enabled", True),
+            "commission_pct": p.get("commission_pct", REWARD_PCT),
+            "commission_base": p.get("commission_base", "package_price"),
         },
         "stats": {
             "customers_total": len(items),
             "customers_active": active,
         },
+        "wallet": wallet,
+        "payouts": payouts,
         "customers": items,
     }

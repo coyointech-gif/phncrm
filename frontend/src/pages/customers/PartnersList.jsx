@@ -116,7 +116,12 @@ export default function PartnersList() {
 }
 
 const PartnerForm = ({ onClose, onSaved }) => {
-  const [f, setF] = useState({ name: "", phone: "", type: "Retail", notes: "", commission_enabled: true });
+  const [f, setF] = useState({
+    name: "", phone: "", type: "Retail", notes: "",
+    commission_enabled: true,
+    commission_pct: 0.10,
+    commission_base: "package_price",
+  });
   const [busy, setBusy] = useState(false);
   const save = async () => {
     if (f.name.trim().length < 2) { toast.error("Name required"); return; }
@@ -128,7 +133,7 @@ const PartnerForm = ({ onClose, onSaved }) => {
   };
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-md max-w-md w-full p-6" onClick={e => e.stopPropagation()} data-testid="partner-form">
+      <div className="bg-white rounded-md max-w-md w-full p-6 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()} data-testid="partner-form">
         <div className="font-heading text-lg mb-4">Add Partner</div>
         <L>Name *</L>
         <input value={f.name} onChange={e => setF(s => ({ ...s, name: e.target.value }))}
@@ -142,7 +147,7 @@ const PartnerForm = ({ onClose, onSaved }) => {
           {TYPES.map(t => <option key={t} value={t}>{t}</option>)}
         </select>
 
-        {/* Commission toggle — MANDATORY */}
+        {/* Commission toggle */}
         <L>Commission Reward *</L>
         <div className={`flex items-center gap-3 p-3 border rounded-md mb-3 ${f.commission_enabled ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] bg-[#F7F6F2]"}`}>
           <button type="button" onClick={() => setF(s => ({ ...s, commission_enabled: !s.commission_enabled }))}
@@ -154,11 +159,52 @@ const PartnerForm = ({ onClose, onSaved }) => {
             <div className="text-sm font-medium text-[#1A1A1A]">{f.commission_enabled ? "Commission ENABLED" : "Commission DISABLED"}</div>
             <div className="text-[11px] text-[#5C5A55]">
               {f.commission_enabled
-                ? "Partner earns 10% of every referred customer's first package payment."
-                : "Partner gets the link only — no commission will be credited."}
+                ? "Partner earns a % of each referred customer's first package payment."
+                : "Partner gets the link only — no commission credited."}
             </div>
           </div>
         </div>
+
+        {f.commission_enabled && (
+          <>
+            <L>Commission Percentage *</L>
+            <div className="grid grid-cols-3 gap-2 mb-3" data-testid="pf-pct">
+              {[0.02, 0.05, 0.10].map(p => (
+                <button key={p} type="button" data-testid={`pf-pct-${Math.round(p*100)}`}
+                        onClick={() => setF(s => ({ ...s, commission_pct: p }))}
+                        className={`h-10 rounded-md text-sm font-medium transition border ${
+                          f.commission_pct === p
+                            ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                            : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"
+                        }`}>
+                  {Math.round(p*100)}%{p === 0.10 ? " (default)" : ""}
+                </button>
+              ))}
+            </div>
+
+            <L>Commission applied on *</L>
+            <div className="space-y-2 mb-3" data-testid="pf-base">
+              {[
+                { v: "package_price",  l: "Package price only", h: "10% of the package master price (recommended — default)" },
+                { v: "invoice_total",  l: "Total invoice amount of package", h: "10% of the full invoice total (incl. extras + GST)" },
+              ].map(opt => (
+                <label key={opt.v} data-testid={`pf-base-${opt.v}`}
+                       className={`flex items-start gap-2 p-2.5 border rounded-md cursor-pointer transition ${
+                          f.commission_base === opt.v ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"
+                       }`}>
+                  <input type="radio" name="comm-base" value={opt.v}
+                         checked={f.commission_base === opt.v}
+                         onChange={() => setF(s => ({ ...s, commission_base: opt.v }))}
+                         className="mt-0.5 accent-[#2D5A27]"/>
+                  <div className="flex-1">
+                    <div className="text-sm">{opt.l}</div>
+                    <div className="text-[11px] text-[#5C5A55]">{opt.h}</div>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </>
+        )}
 
         <L>Notes</L>
         <textarea value={f.notes} onChange={e => setF(s => ({ ...s, notes: e.target.value }))} rows={2}

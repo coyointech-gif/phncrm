@@ -91,6 +91,31 @@
 
 ## Backlog
 
+### Iter 31 (2026-04-27) — Partner commission % + base + Print + Public wallet disclosure
+
+**Backend (`referral_routes.py`)**:
+- `PartnerIn` / `PartnerUpdateIn` extended with two new validated fields:
+  - `commission_pct: Literal[0.02, 0.05, 0.10] = 0.10` (default 10%)
+  - `commission_base: Literal["package_price", "invoice_total"] = "package_price"` (default package price)
+- `maybe_credit_partner_commission` now uses these per-partner settings instead of the global `REWARD_PCT`. When base is `package_price`, the engine looks up `packages.price` directly (not `invoice.total`), so add-ons / extras / GST don't inflate the commission. The commission row stamps `base_kind`, `base_amount`, `commission_pct` for full audit trail.
+- `GET /api/public/partners/{pid}` (no-auth) now returns `wallet` and `payouts`. UTRs are masked (last-4 digits). Commission % + base now exposed on `partner` so the public page can render the rule line.
+
+**Frontend**:
+- **PartnersList → Add Partner modal**: when commission ENABLED, two new groups appear:
+  - 3 chips: `2% · 5% · 10% (default)` — single-select.
+  - 2 radio cards: `Package price only` (default) · `Total invoice amount of package` — with helper text.
+- **PartnerProfile (admin)**:
+  - Added **Print** button — uses native `window.print()`. AppShell wrapped Sidebar/Topbar in `print:hidden` and prints a clean title block instead.
+  - Basic-info card now exposes `commission_pct` chips and `commission_base` radio cards; both are editable inline (each click hits `PUT /api/partners/{pid}`). Commission badge label updated to `ON · {pct}%`.
+- **PublicPartner profile (`/p/:pid`)**:
+  - Added a 3-card wallet strip just below the green hero — `Total Earned`, **`Available Balance`** (green outline), `Disbursed`. Subtitle on Total Earned auto-computes "Commission {n}% on {package price | invoice total}".
+  - New **Disbursement History** section listing every payout (Amount · Method · UPI Ref masked · Notes · Date).
+
+**Verified end-to-end**:
+- Switched a partner from 10%/package_price → 5%/package_price → back to 10%; both `partner` doc and public profile reflect the change.
+- Public page screenshots: wallet trio (₹383.50 / ₹273.50 / ₹110) + disbursement history (2 payouts with masked UTRs) all render.
+- Print mode hides Sidebar/Topbar, keeps the actual content (manual smoke).
+
 ### Iter 30 (2026-04-27) — Public registration: referral & partner attribution fix
 
 **Critical bug**: Public self-registration (`/register?ref=...` or `?partner=...`) was treating every signup as direct/self because:
