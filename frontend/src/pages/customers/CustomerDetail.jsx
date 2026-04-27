@@ -165,6 +165,35 @@ export default function CustomerDetail() {
 
 // ---------- Tabs ----------
 
+const RegistrationSourceBadge = ({ c }) => {
+  // Compute source defensively when registration_source is not stamped on doc.
+  const src = c.registration_source
+    || (c.referred_by_customer_id ? "affiliate"
+       : c.partner_id ? "partner" : "direct");
+  if (src === "affiliate") {
+    return (
+      <span data-testid="reg-source-badge"
+             className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#D4E0D1] text-[#2D5A27]">
+        <span>Customer Referral</span>
+      </span>
+    );
+  }
+  if (src === "partner") {
+    return (
+      <span data-testid="reg-source-badge"
+             className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#E5DAB7] text-[#7A5A11]">
+        <span>Partner</span>
+      </span>
+    );
+  }
+  return (
+    <span data-testid="reg-source-badge"
+           className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#F7F6F2] text-[#5C5A55] border border-[#E5E2D9]">
+      <span>Direct Registration</span>
+    </span>
+  );
+};
+
 const OverviewTab = ({ c, data }) => {
   const labelVT = (v) => v ? v.replace(/_/g, " ") : "—";
   const labelCat = (v) => v === "drop" ? "Drop"
@@ -188,40 +217,41 @@ const OverviewTab = ({ c, data }) => {
           <Cell label="Approved by">{c.approved_by_name || "—"}</Cell>
         </div>
       </div>
-      {(c.referred_by_customer_id || c.partner_id) && (
-        <div data-testid="referral-block">
-          <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Referral & Partner</div>
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            {c.referred_by_customer_id && (
-              <Cell label="Referred by">
-                <Link to={`/customers/${c.referred_by_customer_id}`}
-                       data-testid="referred-by-link"
-                       className="inline-flex items-center gap-1 text-[#2D5A27] hover:underline">
-                  {c.referred_by_customer_name || "Customer"}
-                  {c.referred_by_customer_code && (
-                    <span className="font-mono text-[10px] text-[#8A8780]">· {c.referred_by_customer_code}</span>
-                  )}
-                  <ArrowSquareOut size={11}/>
-                </Link>
-              </Cell>
-            )}
-            {c.partner_id && (
-              <Cell label="Onboarded via partner">
-                <Link to={`/p/${c.partner_id}`} target="_blank" rel="noopener"
-                       data-testid="partner-link"
-                       className="inline-flex items-center gap-1 text-[#2D5A27] hover:underline">
-                  <Handshake size={12} weight="fill"/>
-                  {c.partner_name || "Partner"}
-                  {c.partner_type && (
-                    <span className="font-mono text-[10px] text-[#8A8780]">· {c.partner_type}</span>
-                  )}
-                  <ArrowSquareOut size={11}/>
-                </Link>
-              </Cell>
-            )}
-          </div>
+      <div data-testid="registration-details-block">
+        <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Registration details</div>
+        <div className="grid grid-cols-2 gap-4 text-sm">
+          <Cell label="Registration source">
+            <RegistrationSourceBadge c={c} />
+          </Cell>
+          {c.referred_by_customer_id && (
+            <Cell label="Referred by">
+              <Link to={`/customers/${c.referred_by_customer_id}`}
+                     data-testid="referred-by-link"
+                     className="inline-flex items-center gap-1 text-[#2D5A27] hover:underline">
+                {c.referred_by_customer_name || "Customer"}
+                {c.referred_by_customer_code && (
+                  <span className="font-mono text-[10px] text-[#8A8780]">· {c.referred_by_customer_code}</span>
+                )}
+                <ArrowSquareOut size={11}/>
+              </Link>
+            </Cell>
+          )}
+          {c.partner_id && (
+            <Cell label="Registered via partner">
+              <Link to={`/customers/referrals/partners/${c.partner_id}`}
+                     data-testid="partner-link"
+                     className="inline-flex items-center gap-1 text-[#2D5A27] hover:underline">
+                <Handshake size={12} weight="fill"/>
+                {c.partner_name || "Partner"}
+                {c.partner_type && (
+                  <span className="font-mono text-[10px] text-[#8A8780]">· {c.partner_type}</span>
+                )}
+                <ArrowSquareOut size={11}/>
+              </Link>
+            </Cell>
+          )}
         </div>
-      )}
+      </div>
       <div>
         <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Service preferences</div>
         <div className="grid grid-cols-2 gap-4 text-sm">

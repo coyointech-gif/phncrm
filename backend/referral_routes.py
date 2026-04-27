@@ -114,6 +114,14 @@ async def attach_referral_meta(tid: str, customer_doc: dict,
             customer_doc["partner_id"] = p["id"]
             customer_doc["partner_name"] = p["name"]
             customer_doc["partner_type"] = p.get("type")
+    # Registration source — derived enum (affiliate > partner > direct).
+    # Stored on the doc so reports/filters can target it without joins.
+    if customer_doc.get("referred_by_customer_id"):
+        customer_doc["registration_source"] = "affiliate"
+    elif customer_doc.get("partner_id"):
+        customer_doc["registration_source"] = "partner"
+    else:
+        customer_doc["registration_source"] = "direct"
     # Each customer is its own referral code (= their id)
     customer_doc["referral_code"] = customer_doc["id"]
     customer_doc["reward_wallet"] = customer_doc.get("reward_wallet") or {

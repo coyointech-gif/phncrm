@@ -91,6 +91,27 @@
 
 ## Backlog
 
+### Iter 29 (2026-04-27) — Customer Profile · Registration Details section
+
+**Goal**: Make the customer's registration source explicit on the Overview tab.
+
+**Backend (`referral_routes.py`)**:
+- `attach_referral_meta()` now stamps a derived `registration_source` enum on the customer doc:
+  - `affiliate` if `referred_by_customer_id` is set,
+  - else `partner` if `partner_id` is set,
+  - else `direct`.
+- One-time backfill across the existing tenant: 1 affiliate, 6 partner, 654 direct (661 customers in total).
+
+**Frontend (`CustomerDetail.jsx` Overview tab)**:
+- Old "Referral & Partner" block replaced with a clean **"Registration details"** block always visible.
+- Field 1 — `Registration source` rendered as a colored badge:
+  - **CUSTOMER REFERRAL** (green) when affiliate
+  - **PARTNER** (tan/amber) when partner
+  - **DIRECT REGISTRATION** (gray) otherwise
+- Field 2 — `Referred by` (only when affiliate): shows referrer's name + customer code, links to `/customers/:id` (Affiliate List entry).
+- Field 3 — `Registered via partner` (only when partner): shows partner name + type, links to **admin** `/customers/referrals/partners/:id` (Partner List entry — the detailed admin profile, not the public `/p/:id` page).
+- Defensive computation: badge falls back to live derivation if `registration_source` field is missing on the doc.
+
 ### Iter 28 (2026-04-27) — Partner Commission & Performance System
 
 Self-contained commission engine for **Partners** (LSGD / Retail / Staff / Service Provider), completely separate from the existing customer-affiliate program. Both can fire on the same paid invoice.
