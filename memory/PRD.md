@@ -91,6 +91,33 @@
 
 ## Backlog
 
+### Iter 43 (2026-04-28) — Invoice WhatsApp send (API + Manual modes)
+
+**Backend** (`finance_routes.py`):
+- New `POST /api/finance/invoices/{iid}/whatsapp` accepting `{mode: "api"|"manual", message?: str}` — gated to superadmin/admin/manager.
+- Helper `_build_invoice_whatsapp_message(inv, tenant, ebill_url, payment_link)` produces the per-spec text:
+  ```
+  Dear <name>,
+
+  Your service bill <invoice_no> has been generated.
+  Service date: <date>
+  Total amount: ₹<total>
+
+  E-bill: <ebill_url>
+  Payment link: <link>   (or fallback note pointing to e-bill page)
+
+  Thank you for choosing <Tenant Brand>.
+  ```
+- Always returns `{sent, mode, url, message, phone, ebill_url}` — `manual` mode the agent opens `wa.me/<phone>?text=...` in a new tab; `api` mode is MOCKED (Twilio WhatsApp Business API hook not wired) but increments the same audit + counter so behaviour is identical from the UI's POV.
+- Tracks `whatsapp_count`, `whatsapp_last_sent_at`, `whatsapp_last_mode` on the invoice doc + writes to audit log.
+
+**Frontend** (`Invoices.jsx`):
+- Two new green WhatsApp icons in each row's Actions cell: **API** (solid) and **Open** (outline). Send count badge `×N` appears once a row has been sent.
+- `data-testid` ids: `inv-wa-api-{id}` and `inv-wa-manual-{id}`.
+- Hidden when the customer has no phone on file.
+
+**Verified**: curl on `RSG-INV-2026-000030` returned a valid wa.me URL with the full templated message including service_date, total amount, e-bill URL, and "Thank you for choosing Rescigo Health" footer. UI smoke test confirmed both buttons render on every row.
+
 ### Iter 42 (2026-04-28) — Drop date selection respects schedule_type (Weekly / Alternate Week)
 
 **Goal**: Drop service date pickers must follow each `drop_locations.schedule_type` field — `weekly` (every matching weekday) or `alternate_week` (every 2nd matching weekday from `start_date`). Previously the code returned **all** matching weekdays regardless, so an alternate-week drop point looked like a weekly one.

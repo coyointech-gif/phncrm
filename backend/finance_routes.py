@@ -623,6 +623,102 @@ async def manual_payment(iid: str, body: ManualPaymentIn, request: Request,
     return {"success": True, "txn_id": txn_id, "invoice_no": inv["invoice_no"]}
 
 
+# ---------- WhatsApp send (invoice notification) ----------
+class InvoiceWhatsAppIn(BaseModel):
+    mode: Literal["api", "manual"] = "manual"
+    message: Optional[str] = None  # override the default template
+
+
+def _format_inr(amt) -> str:
+    try:
+        return f"₹{float(amt or 0):,.2f}"
+    except Exception:
+        return f"₹{amt}"
+
+
+def _build_invoice_whatsapp_message(inv: dict, tenant: dict, ebill_url: str,
+                                       payment_link: Optional[str] = None) -> str:
+    """Build the customer-facing WhatsApp text per spec."""
+    customer = inv.get("customer") or {}
+    name = customer.get("name") or "Customer"
+    invoice_no = inv.get("invoice_no") or ""
+    service_date = inv.get("service_date") or inv.get("date") or ""
+    total = _format_inr(inv.get("total"))
+    brand = ((tenant or {}).get("name") or "Rescigo Health").strip()
+    pay_line = ""
+    if payment_link:
+        pay_line = f"Payment link: {payment_link}\n"
+    elif inv.get("payment_status") != "paid":
+        pay_line = "Payment can be made directly from the e-bill page.\n"
+    return (
+        f"Dear {name},\n\n"
+        f"Your service bill {invoice_no} has been generated.\n"
+        f"Service date: {service_date}\n"
+        f"Total amount: {total}\n\n"
+        f"E-bill: {ebill_url}\n"
+        f"{pay_line}"
+        f"\nThank you for choosing {brand}."
+    )
+
+
+@router.post("/finance/invoices/{iid}/whatsapp")
+async def send_invoice_whatsapp(iid: str, body: InvoiceWhatsAppIn,
+                                  request: Request,
+                                  user: dict = Depends(require_roles(
+                                      ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    """Generate the invoice WhatsApp message + wa.me URL for the agent to open
+    (mode=manual) or simulate API send (mode=api). Tracks send count + audit.
+    Returns {url, message, phone, sent, mode}.
+
+    NOTE: Twilio WhatsApp Business API integration is MOCKED — for the API mode,
+    the response still includes the wa.me URL for fallback. Replace with real
+    provider call when keys are wired.
+    """
+    import urllib.parse
+    tid = user["tenant_id"]
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    customer = inv.get("customer") or {}
+    phone = (customer.get("phone") or "").lstrip("+").strip()
+    if not phone:
+        raise HTTPException(400, "Customer has no phone number on file")
+
+    # Resolve canonical e-bill URL (always fully qualified)
+    base = _public_base_url(request)
+    ebill_url = inv.get("ebill_url") or ""
+    if not ebill_url or ebill_url.startswith("/"):
+        ebill_url = _build_ebill_url(base, inv["invoice_no"])
+
+    # Cached payment link (if any was previously created) — we don't auto-create
+    # one here; the e-bill page itself has a "Pay Now" button.
+    payment_link = inv.get("payment_link") or None
+
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0}) or {}
+    message = body.message or _build_invoice_whatsapp_message(
+        inv, tenant, ebill_url, payment_link)
+    if len(message) > 1500:
+        message = message[:1497] + "..."
+
+    wa_url = f"https://wa.me/{phone}?text={urllib.parse.quote(message)}"
+
+    # Track on the invoice doc
+    now = now_iso()
+    await db.invoices.update_one(
+        {"id": iid, "tenant_id": tid},
+        {"$set": {"whatsapp_last_sent_at": now,
+                   "whatsapp_last_mode": body.mode},
+         "$inc": {"whatsapp_count": 1}},
+    )
+    await audit(tid, user["id"], f"finance.invoice.whatsapp.{body.mode}",
+                inv["invoice_no"],
+                meta={"phone": phone, "ebill_url": ebill_url})
+    # API mode → MOCKED: future Twilio WhatsApp Business call goes here.
+    return {"sent": True, "mode": body.mode, "url": wa_url,
+            "message": message, "phone": phone,
+            "ebill_url": ebill_url}
+
+
 @router.post("/ebill/{invoice_no}/pay")
 async def public_create_order(invoice_no: str,
                                 provider: Optional[str] = None):

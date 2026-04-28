@@ -4,7 +4,7 @@ import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
-  Link as LinkIcon, Trash, Warning,
+  Link as LinkIcon, Trash, Warning, WhatsappLogo,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -43,6 +43,19 @@ export default function Invoices() {
       URL.revokeObjectURL(url);
       toast.success("Downloaded");
     } catch (e) { toast.error("Download failed"); }
+  };
+
+  const sendWhatsApp = async (inv, mode) => {
+    try {
+      const r = await api.post(`/finance/invoices/${inv.id}/whatsapp`, { mode });
+      if (mode === "manual" && r.data.url) {
+        window.open(r.data.url, "_blank");
+        toast.success("WhatsApp opened in new tab");
+      } else {
+        toast.success(r.data.sent ? "Sent via WhatsApp API" : "Queued");
+      }
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
   };
 
   return (
@@ -136,6 +149,25 @@ export default function Invoices() {
                         className="text-[#5C5A55] text-xs inline-flex items-center gap-1 mr-3">
                         <LinkIcon size={12}/>ebill
                       </button>
+                    )}
+                    {inv.customer?.phone && (
+                      <span className="inline-flex items-center gap-2 mr-3">
+                        <button onClick={() => sendWhatsApp(inv, "api")}
+                                data-testid={`inv-wa-api-${inv.id}`}
+                                title="Send via WhatsApp API"
+                                className="text-[#25D366] text-xs inline-flex items-center gap-1 hover:text-[#1EAE54]">
+                          <WhatsappLogo size={13} weight="fill"/>API
+                        </button>
+                        <button onClick={() => sendWhatsApp(inv, "manual")}
+                                data-testid={`inv-wa-manual-${inv.id}`}
+                                title="Open WhatsApp web with prefilled message"
+                                className="text-[#25D366] text-xs inline-flex items-center gap-1 hover:text-[#1EAE54]">
+                          <WhatsappLogo size={13}/>Open
+                        </button>
+                        {inv.whatsapp_count > 0 && (
+                          <span className="text-[9px] text-[#8A8780]">×{inv.whatsapp_count}</span>
+                        )}
+                      </span>
                     )}
                     {inv.payment_status === "unpaid" && (
                       <button onClick={() => setOpenPay(inv)} data-testid={`inv-pay-${inv.id}`}
