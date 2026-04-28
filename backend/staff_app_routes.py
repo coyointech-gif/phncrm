@@ -1,8 +1,9 @@
 """Field Staff Mobile App: OTP login, start-duty → collect (QR scan) → end-duty."""
 import os
 import random
+import urllib.parse
 from datetime import datetime, timezone
-from typing import Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -385,19 +386,60 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
     tasks = await db.tasks.find(
         {"tenant_id": tid, "assigned_staff_id": staff["id"], "date": d},
         {"_id": 0},
-    ).sort("sequence", 1).to_list(500)
-    # enrich with customer + bag count
+    ).sort([("sequence", 1), ("created_at", 1)]).to_list(500)
+    # Pre-fetch all referenced SRs in one round-trip for enrichment
+    sr_ids = [t.get("service_request_id") for t in tasks if t.get("service_request_id")]
+    srs = {}
+    if sr_ids:
+        async for s in db.service_requests.find(
+            {"id": {"$in": sr_ids}, "tenant_id": tid},
+            {"_id": 0, "id": 1, "package_id": 1, "package_name": 1,
+             "waste_category": 1, "service_category_type": 1,
+             "priority": 1, "extra_charge_ids": 1, "description": 1,
+             "estimated_weight_kg": 1, "request_no": 1},
+        ):
+            srs[s["id"]] = s
+    # Determine the "current" task — first not in {completed, missed, cancelled}
+    next_active_id = None
+    for t in tasks:
+        if t["status"] in ("pending", "in_progress"):
+            next_active_id = t["id"]
+            break
     for t in tasks:
         c = await db.customers.find_one(
             {"id": t.get("customer_id"), "tenant_id": tid},
             {"_id": 0, "name": 1, "phone": 1, "address": 1, "landmark": 1,
-             "latitude": 1, "longitude": 1},
+             "latitude": 1, "longitude": 1, "package_id": 1, "customer_code": 1},
         )
         t["customer"] = c
         t["bags_count"] = await db.qr_bags.count_documents(
-            {"tenant_id": tid, "collected_by": staff["id"], "task_id": t["id"],
+            {"tenant_id": tid, "task_id": t["id"],
              "status": {"$in": ["collected", "received", "processed"]}}
         )
+        # Service-request enrichment for live billing
+        sr = srs.get(t.get("service_request_id")) or {}
+        t["sr_package_id"] = sr.get("package_id") or (c or {}).get("package_id")
+        t["sr_package_name"] = sr.get("package_name")
+        t["sr_waste_category"] = sr.get("waste_category")
+        t["sr_service_category_type"] = sr.get("service_category_type")
+        t["sr_priority"] = sr.get("priority") or t.get("priority")
+        t["sr_extra_charge_ids"] = sr.get("extra_charge_ids") or []
+        t["sr_description"] = sr.get("description")
+        t["sr_request_no"] = sr.get("request_no")
+        # Build Google Maps directions URL if we have GPS
+        if (c or {}).get("latitude") and (c or {}).get("longitude") and not t.get("nav_url"):
+            t["nav_url"] = (
+                f"https://www.google.com/maps/dir/?api=1"
+                f"&destination={c['latitude']},{c['longitude']}"
+            )
+        # Route-locking: only the next active task is unlocked
+        if t["status"] in ("completed", "missed", "cancelled"):
+            t["locked"] = False  # historic
+        elif next_active_id is None:
+            t["locked"] = False
+        else:
+            t["locked"] = (t["id"] != next_active_id)
+        t["is_current"] = (t["id"] == next_active_id)
     return tasks
 
 
@@ -439,9 +481,40 @@ async def start_task(tid_: str, staff: dict = Depends(get_current_staff)):
         raise HTTPException(404, "Task not found")
     if t["status"] != "pending":
         raise HTTPException(400, f"Cannot start task in '{t['status']}'")
+    # Route-locking: must complete previous open task first
+    today = t.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    blocker = await db.tasks.find_one(
+        {"tenant_id": tid, "assigned_staff_id": staff["id"], "date": today,
+         "id": {"$ne": tid_},
+         "status": {"$in": ["pending", "in_progress"]},
+         "$or": [
+             {"sequence": {"$lt": t.get("sequence")}} if t.get("sequence") is not None else {"sequence": None},
+             {"created_at": {"$lt": t.get("created_at") or now_iso()}},
+         ]},
+        {"_id": 0, "id": 1, "sequence": 1, "customer_name": 1, "status": 1},
+        sort=[("sequence", 1), ("created_at", 1)],
+    )
+    # Stricter: any earlier-sequenced active task blocks this one
+    if t.get("sequence") is not None:
+        blocker = await db.tasks.find_one(
+            {"tenant_id": tid, "assigned_staff_id": staff["id"], "date": today,
+             "id": {"$ne": tid_},
+             "status": {"$in": ["pending", "in_progress"]},
+             "sequence": {"$lt": t.get("sequence")}},
+            {"_id": 0, "id": 1, "sequence": 1, "customer_name": 1},
+            sort=[("sequence", 1)],
+        )
+    if blocker:
+        raise HTTPException(
+            423,
+            f"Locked. Complete the earlier task for '{blocker.get('customer_name') or 'previous customer'}' first.",
+        )
     await db.tasks.update_one(
         {"id": tid_, "tenant_id": tid},
         {"$set": {"status": "in_progress", "start_time": now_iso(),
+                  "started_at": now_iso(),
+                  "started_by_staff_id": staff["id"],
+                  "started_by_staff_name": staff.get("name"),
                   "updated_at": now_iso()}},
     )
     await db.task_logs.insert_one({
@@ -450,6 +523,399 @@ async def start_task(tid_: str, staff: dict = Depends(get_current_staff)):
         "user_id": staff["id"], "timestamp": now_iso(),
     })
     return {"success": True}
+
+
+# ---------------- Customer notification ----------------
+@router.post("/staff-app/tasks/{tid_}/notify-whatsapp")
+async def notify_customer_whatsapp(tid_: str, staff: dict = Depends(get_current_staff)):
+    """Build a wa.me URL for the assigned customer using the spec template.
+    Returns: {url, message, phone}. Frontend opens the URL in a new tab."""
+    tid = staff["tenant_id"]
+    t = await db.tasks.find_one(
+        {"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]},
+        {"_id": 0},
+    )
+    if not t:
+        raise HTTPException(404, "Task not found")
+    c = await db.customers.find_one(
+        {"id": t.get("customer_id"), "tenant_id": tid},
+        {"_id": 0, "phone": 1, "name": 1},
+    )
+    if not c or not c.get("phone"):
+        raise HTTPException(400, "Customer phone not on file")
+    msg = (
+        "Dear Customer,\n\n"
+        "I am your assigned collection staff.\n"
+        "I have started your collection job and will reach your location shortly.\n\n"
+        "– Rescigo Health"
+    )
+    # Strip non-digits and prepend country code if missing
+    digits = "".join(ch for ch in str(c["phone"]) if ch.isdigit())
+    if len(digits) == 10:
+        digits = "91" + digits
+    url = f"https://wa.me/{digits}?text={urllib.parse.quote(msg)}"
+    await audit(tid, staff["id"], "staff.task.whatsapp_notify", tid_)
+    return {"url": url, "message": msg, "phone": c["phone"]}
+
+
+# ---------------- Lookups for live billing ----------------
+@router.get("/staff-app/lookups")
+async def staff_lookups(staff: dict = Depends(get_current_staff)):
+    """One-shot fetch for dropdowns the staff app needs: packages, waste
+    categories+types, and extra charges (filtered to NOT priority-mapped, since
+    those are handled separately by the request itself)."""
+    tid = staff["tenant_id"]
+    pkgs = await db.packages.find(
+        {"tenant_id": tid, "status": {"$ne": "inactive"}},
+        {"_id": 0},
+    ).sort("price", 1).to_list(500)
+    wts = await db.waste_types.find(
+        {"tenant_id": tid},
+        {"_id": 0, "id": 1, "category": 1, "subcategory": 1,
+         "waste_name": 1, "name": 1, "rate_per_kg": 1, "customer_rate": 1},
+    ).to_list(2000)
+    cat_map: dict = {}
+    for r in wts:
+        cat = (r.get("category") or "Other").strip() or "Other"
+        cat_map.setdefault(cat, []).append({
+            "id": r["id"],
+            "name": r.get("waste_name") or r.get("name") or r.get("subcategory") or cat,
+            "rate_per_kg": float(r.get("customer_rate") or r.get("rate_per_kg") or 0),
+        })
+    waste_categories = [{"category": k, "types": v} for k, v in sorted(cat_map.items())]
+    extras = await db.extra_charges.find(
+        {"tenant_id": tid, "$or": [{"priority": None},
+                                     {"priority": {"$exists": False}}]},
+        {"_id": 0},
+    ).sort("amount", 1).to_list(200)
+    return {"packages": pkgs, "waste_categories": waste_categories,
+             "extra_charges": extras}
+
+
+@router.get("/staff-app/qr/{code}")
+async def staff_qr_resolve(code: str, task_id: Optional[str] = None,
+                            staff: dict = Depends(get_current_staff)):
+    """Resolve a QR code → returns customer + waste category + status. If
+    `task_id` is provided, validates that the QR is allowed for that task's
+    customer (or unassigned). Used by the staff scan/manual entry flow."""
+    tid = staff["tenant_id"]
+    qr = await db.qr_bags.find_one(
+        {"qr_code": code.upper().strip(), "tenant_id": tid}, {"_id": 0},
+    )
+    if not qr:
+        raise HTTPException(404, f"QR {code} not found")
+    if qr.get("status") in ("collected", "received", "processed"):
+        raise HTTPException(400, f"QR already {qr['status']}")
+    if task_id:
+        t = await db.tasks.find_one(
+            {"id": task_id, "tenant_id": tid, "assigned_staff_id": staff["id"]},
+            {"_id": 0, "customer_id": 1},
+        )
+        if not t:
+            raise HTTPException(404, "Task not found")
+        if qr.get("customer_id") and qr["customer_id"] != t.get("customer_id"):
+            raise HTTPException(400, "QR is assigned to a different customer")
+    # Hydrate waste category if waste_type_id is on the bag
+    waste_category = None
+    waste_name = None
+    if qr.get("waste_type_id"):
+        wt = await db.waste_types.find_one(
+            {"id": qr["waste_type_id"], "tenant_id": tid},
+            {"_id": 0, "category": 1, "waste_name": 1, "name": 1},
+        )
+        if wt:
+            waste_category = wt.get("category")
+            waste_name = wt.get("waste_name") or wt.get("name")
+    return {
+        "qr_code": qr["qr_code"],
+        "status": qr.get("status"),
+        "customer_id": qr.get("customer_id"),
+        "waste_type_id": qr.get("waste_type_id"),
+        "waste_category": waste_category,
+        "waste_name": waste_name,
+        "prefix": qr.get("prefix"),
+    }
+
+
+# ---------------- Draft invoice + task complete ----------------
+class StaffWasteEntry(BaseModel):
+    waste_type_id: str
+    quantity_kg: float = Field(ge=0)
+    qr_code: Optional[str] = None  # QR bag, if scanned/typed
+    manual: bool = False  # true when typed (no QR)
+    category: Optional[str] = None  # informational, populated from waste type
+
+
+class StaffPackageBlock(BaseModel):
+    package_id: str
+    waste_category: Optional[str] = None
+    waste_lines: List[StaffWasteEntry] = Field(default_factory=list)
+
+
+class StaffDraftInvoiceIn(BaseModel):
+    bag_type: Literal["qr", "non_qr", "mixed"] = "qr"
+    primary: StaffPackageBlock  # main package (from the SR)
+    cross_sells: List[StaffPackageBlock] = Field(default_factory=list)
+    extra_charge_ids: List[str] = Field(default_factory=list)
+    notes: Optional[str] = None
+    distance_km: float = 0
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+
+
+@router.post("/staff-app/tasks/{tid_}/draft-invoice")
+async def staff_draft_invoice(
+    tid_: str,
+    body: StaffDraftInvoiceIn,
+    staff: dict = Depends(get_current_staff),
+):
+    """Generate a DRAFT invoice from the field, push it to admin pending list,
+    and complete the task in one transaction. Mirrors `_calc_items` from
+    finance_routes (imported lazily to avoid circular)."""
+    from finance_routes import (
+        ManualInvoiceIn, WasteItem, _calc_items, _next_invoice_no,
+        _get_settings, _public_base_url, _build_ebill_url,
+    )
+
+    tid = staff["tenant_id"]
+    # Enforce duty + route-lock
+    ws = await _workforce_active_session(tid, staff["id"])
+    if not ws or ws.get("status") in ("OFF_DUTY", None):
+        raise HTTPException(403, "You must start duty before completing tasks.")
+    if ws.get("status") == "ON_BREAK":
+        raise HTTPException(403, "You are on break. Tap Resume to continue.")
+    t = await db.tasks.find_one(
+        {"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]},
+        {"_id": 0},
+    )
+    if not t:
+        raise HTTPException(404, "Task not found")
+    if t["status"] not in ("pending", "in_progress"):
+        raise HTTPException(400, f"Cannot complete task in '{t['status']}'")
+
+    # Validate package exists for primary block
+    pkg = await db.packages.find_one(
+        {"id": body.primary.package_id, "tenant_id": tid}, {"_id": 0}
+    )
+    if not pkg:
+        raise HTTPException(400, f"Invalid package {body.primary.package_id}")
+
+    # Mark all referenced QR bags as collected, in lockstep with bag list
+    started_at = now_iso()
+    bag_codes_used: List[str] = []
+    waste_lines_for_calc: List[WasteItem] = []
+    for blk in [body.primary] + list(body.cross_sells):
+        for wl in blk.waste_lines:
+            qty = float(wl.quantity_kg or 0)
+            if qty <= 0:
+                continue
+            waste_lines_for_calc.append(WasteItem(
+                waste_type_id=wl.waste_type_id,
+                quantity_kg=qty,
+            ))
+            if wl.qr_code:
+                code = wl.qr_code.upper().strip()
+                qr = await db.qr_bags.find_one(
+                    {"qr_code": code, "tenant_id": tid}, {"_id": 0}
+                )
+                if not qr:
+                    raise HTTPException(404, f"QR {code} not found")
+                if qr.get("status") in ("collected", "received", "processed"):
+                    raise HTTPException(400, f"QR {code} already {qr['status']}")
+                if qr.get("customer_id") and qr["customer_id"] != t.get("customer_id"):
+                    raise HTTPException(400, f"QR {code} is assigned to a different customer")
+                upd = {
+                    "status": "collected",
+                    "collected_at": started_at,
+                    "collected_by": staff["id"],
+                    "collected_weight_kg": qty,
+                    "weight_kg": qty,
+                    "task_id": tid_,
+                    "customer_id": qr.get("customer_id") or t.get("customer_id"),
+                    "waste_type_id": wl.waste_type_id,
+                    "manual_flag": bool(wl.manual),
+                    "updated_at": started_at,
+                }
+                if body.latitude is not None and body.longitude is not None:
+                    upd["collected_latitude"] = body.latitude
+                    upd["collected_longitude"] = body.longitude
+                await db.qr_bags.update_one(
+                    {"qr_code": code, "tenant_id": tid}, {"$set": upd}
+                )
+                bag_codes_used.append(code)
+                if wl.manual:
+                    await db.alerts.insert_one({
+                        "id": new_id(), "tenant_id": tid,
+                        "type": "qr.manual_entry", "severity": "low",
+                        "target_id": qr["id"],
+                        "message": f"Manual entry on QR {code} by {staff['name']}",
+                        "status": "open", "created_at": started_at,
+                    })
+
+    # Build the calc body. We compute against the PRIMARY package; cross-sell
+    # waste lines are charged at customer_rate (no package-allowance benefits).
+    customer = await db.customers.find_one(
+        {"id": t.get("customer_id"), "tenant_id": tid}, {"_id": 0},
+    )
+    if not customer:
+        raise HTTPException(400, "Customer not found")
+    customer_snapshot = {
+        "id": customer["id"], "name": customer["name"],
+        "phone": customer.get("phone", ""), "address": customer.get("address", ""),
+    }
+
+    # Run calc for primary package + ITS waste_lines first
+    primary_waste_for_calc: List[WasteItem] = []
+    for wl in body.primary.waste_lines:
+        if float(wl.quantity_kg or 0) > 0:
+            primary_waste_for_calc.append(WasteItem(
+                waste_type_id=wl.waste_type_id,
+                quantity_kg=float(wl.quantity_kg),
+            ))
+    primary_body = ManualInvoiceIn(
+        customer_id=t.get("customer_id"),
+        package_id=body.primary.package_id,
+        waste_lines=primary_waste_for_calc,
+        product_lines=[],
+        extra_charge_ids=body.extra_charge_ids,
+        distance_km=float(body.distance_km or 0),
+    )
+    calc = await _calc_items(tid, primary_body)
+    items = list(calc["items"])
+    subtotal = float(calc["subtotal"])
+    inclusive_total = float(calc.get("inclusive_total", 0.0))
+
+    # Append cross-sell blocks. Each block runs through _calc_items (without
+    # extra_charges/distance which were already booked on primary) and we
+    # append its items + subtotal.
+    for blk in body.cross_sells:
+        blk_waste_for_calc: List[WasteItem] = []
+        for wl in blk.waste_lines:
+            if float(wl.quantity_kg or 0) > 0:
+                blk_waste_for_calc.append(WasteItem(
+                    waste_type_id=wl.waste_type_id,
+                    quantity_kg=float(wl.quantity_kg),
+                ))
+        if not blk_waste_for_calc and not blk.package_id:
+            continue
+        blk_body = ManualInvoiceIn(
+            customer_id=t.get("customer_id"),
+            package_id=blk.package_id,
+            waste_lines=blk_waste_for_calc,
+            product_lines=[],
+            extra_charge_ids=[],
+            distance_km=0,
+        )
+        sub = await _calc_items(tid, blk_body)
+        # Tag a section header item for clarity
+        items.append({
+            "label": f"— Cross-sell: {blk.waste_category or 'Add-on category'} —",
+            "qty": "", "rate": 0, "amount": 0, "section_header": True,
+        })
+        items.extend(sub["items"])
+        subtotal += float(sub["subtotal"])
+        inclusive_total += float(sub.get("inclusive_total", 0.0))
+
+    settings = await _get_settings(tid)
+    gst_rate = float(settings["gst_rate"])
+    taxable = max(0.0, subtotal - inclusive_total)
+    gst_amount = round(taxable * gst_rate / 100, 2)
+    total = round(subtotal + gst_amount, 2)
+
+    invoice_no = await _next_invoice_no(tid, settings["invoice_prefix"])
+    invoice = {
+        "id": new_id(),
+        "tenant_id": tid,
+        "invoice_no": invoice_no,
+        "customer": customer_snapshot,
+        "customer_id": t.get("customer_id"),
+        "package_id": body.primary.package_id,
+        "items": items,
+        "subtotal": round(subtotal, 2),
+        "gst_rate": gst_rate,
+        "gst_amount": gst_amount,
+        "total": total,
+        "payment_status": "draft",  # NEW: stays draft until admin approves
+        "status": "draft",
+        "manual_flag": False,
+        "source": "staff_field",
+        "created_by": staff["id"],
+        "created_by_id": staff["id"],
+        "created_by_name": staff.get("name"),
+        "created_by_role": "field_staff",
+        "created_by_phone": staff.get("phone"),
+        "task_id": tid_,
+        "service_request_id": t.get("service_request_id"),
+        "service_request_no": t.get("service_request_no"),
+        "field_staff_id": staff["id"],
+        "field_staff_name": staff.get("name"),
+        "field_started_at": t.get("started_at") or started_at,
+        "field_completed_at": started_at,
+        "field_gps": ({"latitude": body.latitude, "longitude": body.longitude}
+                       if body.latitude is not None else None),
+        "field_bag_codes": bag_codes_used,
+        "field_bag_type": body.bag_type,
+        "field_notes": body.notes,
+        "extra_charge_ids": body.extra_charge_ids,
+        "created_at": now_iso(),
+        "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+    }
+    base_url = ""  # noqa: F841 — admin will finalize ebill on approve
+    invoice["ebill_url"] = ""  # admin will finalize ebill on approve
+    await db.invoices.insert_one(invoice)
+
+    # Mark task completed & link invoice
+    await db.tasks.update_one(
+        {"id": tid_, "tenant_id": tid},
+        {"$set": {
+            "status": "completed",
+            "end_time": now_iso(),
+            "completed_at": now_iso(),
+            "completed_by_staff_id": staff["id"],
+            "draft_invoice_id": invoice["id"],
+            "draft_invoice_no": invoice_no,
+            "field_total": total,
+            "field_subtotal": invoice["subtotal"],
+            "field_bag_count": len(bag_codes_used),
+            "field_gps": invoice.get("field_gps"),
+            "updated_at": now_iso(),
+        }},
+    )
+    await db.task_logs.insert_one({
+        "id": new_id(), "tenant_id": tid, "task_id": tid_,
+        "status": "completed", "note": f"draft invoice {invoice_no} generated",
+        "user_id": staff["id"], "timestamp": now_iso(),
+    })
+    # Back-link on the SR (so the admin Pending Invoices view can flag it)
+    if t.get("service_request_id"):
+        await db.service_requests.update_one(
+            {"id": t["service_request_id"], "tenant_id": tid},
+            {"$set": {
+                "status": "COMPLETED",
+                "completed_at": now_iso(),
+                "draft_invoice_id": invoice["id"],
+                "draft_invoice_no": invoice_no,
+                "field_completed_by_staff_id": staff["id"],
+                "field_completed_by_staff_name": staff.get("name"),
+            }},
+        )
+    await audit(
+        tid, staff["id"], "staff.task.complete_with_invoice", tid_,
+        meta={"invoice_no": invoice_no, "total": total,
+              "bags": len(bag_codes_used), "extras": len(body.extra_charge_ids),
+              "cross_sells": len(body.cross_sells)},
+    )
+    invoice.pop("_id", None)
+    return {
+        "success": True,
+        "invoice_id": invoice["id"],
+        "invoice_no": invoice_no,
+        "total": total,
+        "subtotal": invoice["subtotal"],
+        "gst_amount": gst_amount,
+        "items": items,
+        "bag_codes": bag_codes_used,
+    }
 
 
 @router.post("/staff-app/tasks/{tid_}/collect")

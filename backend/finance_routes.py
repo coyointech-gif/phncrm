@@ -994,7 +994,89 @@ async def list_pending_invoices(
             "extra_charge_ids": r.get("extra_charge_ids") or [],
             "address": r.get("address"),
             "actuals": r.get("actuals") or {},
+            "draft_invoice_id": r.get("draft_invoice_id"),
+            "draft_invoice_no": r.get("draft_invoice_no"),
+            "field_completed_by_staff_name": r.get("field_completed_by_staff_name"),
         })
+    return out
+
+
+@router.get("/finance/draft-invoices")
+async def list_draft_invoices(
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    """Field-staff-generated DRAFT invoices awaiting admin approval/finalisation."""
+    tid = user["tenant_id"]
+    rows = await db.invoices.find(
+        {"tenant_id": tid, "$or": [
+            {"payment_status": "draft"},
+            {"status": "draft"},
+        ]},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(500)
+    return rows
+
+
+class FinalizeDraftIn(BaseModel):
+    items: Optional[List[dict]] = None  # full replacement of items if provided
+    extra_charge_ids: Optional[List[str]] = None
+    notes: Optional[str] = None
+
+
+@router.post("/finance/draft-invoices/{iid}/finalize")
+async def finalize_draft_invoice(
+    iid: str,
+    body: FinalizeDraftIn,
+    request: Request,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    """Approve/finalize a field-draft invoice — flips status to 'unpaid' and
+    stamps the public ebill URL. Optional admin overrides."""
+    tid = user["tenant_id"]
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    if inv.get("payment_status") not in ("draft", None) and inv.get("status") != "draft":
+        raise HTTPException(400, f"Invoice is not in draft state (currently {inv.get('payment_status')})")
+    base = _public_base_url(request)
+    upd = {
+        "payment_status": "unpaid",
+        "status": "active",
+        "ebill_url": _build_ebill_url(base, inv["invoice_no"]),
+        "ebill_base_url": base,
+        "finalized_by": user["id"],
+        "finalized_by_name": user.get("name") or user.get("email"),
+        "finalized_at": now_iso(),
+    }
+    if body.items is not None:
+        upd["items"] = body.items
+        # Recompute subtotal/gst
+        sub = sum(float(it.get("amount") or 0) for it in body.items
+                  if not it.get("section_header") and not it.get("package_quota_summary"))
+        gst_rate = float(inv.get("gst_rate") or 0)
+        # Rough recompute — preserve inclusive_total estimate
+        gst_amount = round(max(0.0, sub) * gst_rate / 100, 2)
+        upd["subtotal"] = round(sub, 2)
+        upd["gst_amount"] = gst_amount
+        upd["total"] = round(sub + gst_amount, 2)
+    if body.notes is not None:
+        upd["finalize_notes"] = body.notes
+    await db.invoices.update_one({"id": iid, "tenant_id": tid}, {"$set": upd})
+    # Back-link on the SR
+    if inv.get("service_request_id"):
+        await db.service_requests.update_one(
+            {"id": inv["service_request_id"], "tenant_id": tid},
+            {"$set": {
+                "invoice_id": inv["id"],
+                "invoice_no": inv["invoice_no"],
+                "invoiced_at": now_iso(),
+                "invoiced_by": user["id"],
+                "invoiced_by_name": user.get("name") or user.get("email"),
+            }},
+        )
+    await audit(tid, user["id"], "finance.invoice.finalize_draft",
+                inv["invoice_no"], meta={"total": upd.get("total", inv.get("total"))})
+    out = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
     return out
 
 
