@@ -3,13 +3,19 @@ import { useNavigate, useParams } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { ArrowLeft, MagnifyingGlass, MapPin, Calendar, Warning } from "@phosphor-icons/react";
+import {
+  ArrowLeft, MagnifyingGlass, MapPin, Calendar, House, Package as PackageIcon,
+  Truck, Warning, CheckCircle,
+} from "@phosphor-icons/react";
 
-const CATEGORIES = [
-  "bulk_pickup", "biomedical", "organic", "recyclable",
-  "hazardous", "e_waste", "construction", "other",
+const PRIORITIES = [
+  { key: "NORMAL", label: "Normal", tone: "#2D5A27",
+    desc: "Regular collection on your scheduled date" },
+  { key: "HIGH", label: "High", tone: "#C25D38",
+    desc: "Priority — admin will confirm date" },
+  { key: "URGENT", label: "Urgent", tone: "#9F1239",
+    desc: "Same-day / next-day — admin will confirm" },
 ];
-const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"];
 
 export default function ServiceRequestForm() {
   const { id } = useParams();
@@ -18,56 +24,78 @@ export default function ServiceRequestForm() {
 
   const [customers, setCustomers] = useState([]);
   const [custSearch, setCustSearch] = useState("");
-  const [packages, setPackages] = useState([]);
   const [autofill, setAutofill] = useState(null);
+  const [categories, setCategories] = useState([]); // [{category, types:[]}]
+  const [packages, setPackages] = useState([]);
   const [form, setForm] = useState({
-    customer_id: "", service_category: "bulk_pickup",
-    preferred_date: "", preferred_slot: "",
-    priority: "NORMAL", package_id: "",
-    description: "", estimated_weight_kg: "",
+    customer_id: "",
+    service_category_type: "on_premises",
+    waste_category: "",
+    priority: "NORMAL",
+    package_id: "",
+    preferred_date: "",
+    preferred_slot: "",
+    description: "",
+    service_category: "bulk_pickup",
+    estimated_weight_kg: "",
     override_date: false,
   });
   const [busy, setBusy] = useState(false);
 
+  // Initial loads
   useEffect(() => {
     (async () => {
       try {
-        const [c, p] = await Promise.all([
+        const [c, cat] = await Promise.all([
           api.get("/customers?limit=1000"),
-          api.get("/packages"),
+          api.get("/service-request-helpers/waste-categories"),
         ]);
         setCustomers(c.data);
-        setPackages(p.data);
+        setCategories(cat.data || []);
       } catch (e) { toast.error(formatApiError(e)); }
     })();
     if (isEdit) {
       api.get(`/service-requests/${id}`).then(r => {
         const d = r.data;
-        setForm({
-          customer_id: d.customer_id, service_category: d.service_category,
-          preferred_date: d.preferred_date, preferred_slot: d.preferred_slot || "",
-          priority: d.priority, package_id: d.package_id,
+        setForm(f => ({
+          ...f,
+          customer_id: d.customer_id,
+          service_category: d.service_category,
+          service_category_type: d.service_category_type || "on_premises",
+          waste_category: d.waste_category || "",
+          preferred_date: d.preferred_date,
+          preferred_slot: d.preferred_slot || "",
+          priority: d.priority,
+          package_id: d.package_id,
           description: d.description || "",
           estimated_weight_kg: d.estimated_weight_kg || "",
           override_date: d.date_override || false,
-        });
+        }));
       }).catch(e => toast.error(formatApiError(e)));
     }
   }, [isEdit, id]);
 
-  // Fetch autofill when customer selected
+  // Customer → autofill
   useEffect(() => {
     if (!form.customer_id) { setAutofill(null); return; }
-    api.get(`/service-requests-autofill/${form.customer_id}`).then(r => {
-      setAutofill(r.data);
-      // Auto-populate package + date if blank
-      setForm(f => ({
-        ...f,
-        package_id: f.package_id || r.data.package_id || "",
-        preferred_date: f.preferred_date || r.data.next_collection_date || "",
-      }));
-    }).catch(e => toast.error(formatApiError(e)));
+    api.get(`/service-requests-autofill/${form.customer_id}`)
+      .then(r => {
+        setAutofill(r.data);
+        setForm(f => ({
+          ...f,
+          preferred_date: f.preferred_date || r.data.next_collection_date || "",
+        }));
+      }).catch(e => toast.error(formatApiError(e)));
   }, [form.customer_id]);
+
+  // Waste category → filtered packages
+  useEffect(() => {
+    const url = form.waste_category
+      ? `/service-request-helpers/packages?waste_category=${encodeURIComponent(form.waste_category)}`
+      : "/service-request-helpers/packages";
+    api.get(url).then(r => setPackages(r.data || []))
+      .catch(() => setPackages([]));
+  }, [form.waste_category]);
 
   const filteredCustomers = useMemo(() => {
     const q = custSearch.toLowerCase();
@@ -79,25 +107,33 @@ export default function ServiceRequestForm() {
     ).slice(0, 50);
   }, [custSearch, customers]);
 
-  const dateMismatch = autofill?.next_collection_date && form.preferred_date &&
-    form.preferred_date !== autofill.next_collection_date;
-  const noSchedule = !!autofill && !autofill.next_collection_date;
+  const isHighOrUrgent = form.priority === "HIGH" || form.priority === "URGENT";
+  const noSchedule = !!autofill && (autofill.next_5_dates?.length || 0) === 0;
+  const missingZone = !!autofill && !autofill.zone_name;
 
   const submit = async (e) => {
     e.preventDefault();
     if (!form.customer_id) { toast.error("Select a customer"); return; }
-    if (!form.package_id) { toast.error("Select a package"); return; }
-    if (!form.preferred_date) { toast.error("Collection date not set"); return; }
+    if (!form.package_id) { toast.error("Pick a package"); return; }
+    if (!isHighOrUrgent && !form.preferred_date) {
+      toast.error("Pick a collection date"); return;
+    }
     setBusy(true);
     try {
       const payload = {
-        customer_id: form.customer_id, service_category: form.service_category,
-        preferred_date: form.preferred_date || null,
+        customer_id: form.customer_id,
+        service_category: form.service_category,
+        service_category_type: form.service_category_type,
+        waste_category: form.waste_category || null,
+        preferred_date: isHighOrUrgent ? null : (form.preferred_date || null),
         preferred_slot: form.preferred_slot || null,
-        priority: form.priority, package_id: form.package_id,
+        priority: form.priority,
+        package_id: form.package_id,
         description: form.description || null,
-        estimated_weight_kg: form.estimated_weight_kg ? Number(form.estimated_weight_kg) : null,
-        photos: [], override_date: !!form.override_date,
+        estimated_weight_kg: form.estimated_weight_kg
+          ? Number(form.estimated_weight_kg) : null,
+        photos: [],
+        override_date: !!form.override_date,
       };
       if (isEdit) await api.put(`/service-requests/${id}`, payload);
       else await api.post("/service-requests", payload);
@@ -109,132 +145,277 @@ export default function ServiceRequestForm() {
 
   return (
     <AppShell title={isEdit ? "Edit Service Request" : "New Service Request"}
-      subtitle="Operations · auto-filled from customer"
+      subtitle="Operations · step-by-step"
       actions={
-        <button onClick={() => nav("/operations/service-requests")} className="h-10 px-3 inline-flex items-center gap-2 border border-[#E5E2D9] rounded-md text-sm">
+        <button onClick={() => nav("/operations/service-requests")}
+                className="h-10 px-3 inline-flex items-center gap-2 border border-[#E5E2D9] rounded-md text-sm">
           <ArrowLeft size={14}/>Back
         </button>
       }>
-      <form onSubmit={submit} className="max-w-3xl bg-white border border-[#E5E2D9] rounded-md p-6 grid grid-cols-2 gap-5" data-testid="sr-form">
-        <div className="col-span-2">
-          <L>Customer *</L>
-          {!form.customer_id && (
-            <div className="relative">
-              <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8780]"/>
-              <input data-testid="sr-cust-search" placeholder="Search by name / code / phone"
-                     value={custSearch} onChange={e => setCustSearch(e.target.value)}
-                     className="w-full h-10 pl-8 pr-3 border border-[#E5E2D9] rounded-md text-sm"/>
-            </div>
-          )}
-          {!form.customer_id && custSearch && (
-            <div className="mt-1 max-h-48 overflow-y-auto border border-[#E5E2D9] rounded-md bg-white">
-              {filteredCustomers.length === 0 && <div className="px-3 py-2 text-xs text-[#8A8780]">No matches</div>}
-              {filteredCustomers.map(c => (
-                <button key={c.id} type="button" data-testid={`cust-opt-${c.id}`}
-                        onClick={() => { setForm(f => ({...f, customer_id: c.id})); setCustSearch(""); }}
-                        className="w-full text-left px-3 py-2 text-xs hover:bg-[#F7F6F2] border-b border-[#F7F6F2]">
-                  <div className="font-medium">{c.name} <span className="font-mono text-[#8A8780]">{c.customer_code}</span></div>
-                  <div className="text-[10px] text-[#8A8780]">{c.phone}</div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+      <form onSubmit={submit} className="max-w-4xl mx-auto space-y-6" data-testid="sr-form">
 
-        {/* AUTO-FILL PANEL */}
-        {autofill && (
-          <div className="col-span-2 bg-[#D4E0D1]/30 border border-[#D4E0D1] rounded-md p-4" data-testid="autofill-panel">
-            <div className="flex items-center justify-between mb-2">
-              <div>
-                <div className="text-[10px] uppercase tracking-[0.2em] text-[#2D5A27]">Auto-filled from profile</div>
-                <div className="font-medium">{autofill.name} · <span className="font-mono text-xs">{autofill.customer_code}</span></div>
+        {/* STEP 1 — CUSTOMER */}
+        <Step n={1} title="Customer" done={!!form.customer_id}>
+          {!form.customer_id && (
+            <>
+              <div className="relative">
+                <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8780]"/>
+                <input data-testid="sr-cust-search" placeholder="Search by name / code / phone"
+                       value={custSearch} onChange={e => setCustSearch(e.target.value)}
+                       className="w-full h-10 pl-8 pr-3 border border-[#E5E2D9] rounded-md text-sm"/>
               </div>
-              {!isEdit && (
-                <button type="button" onClick={() => { setForm(f => ({...f, customer_id: ""})); setAutofill(null); }}
-                        className="text-[#C25D38] text-xs">change</button>
+              {custSearch && (
+                <div className="mt-2 max-h-56 overflow-y-auto border border-[#E5E2D9] rounded-md bg-white">
+                  {filteredCustomers.length === 0 && <div className="px-3 py-2 text-xs text-[#8A8780]">No matches</div>}
+                  {filteredCustomers.map(c => (
+                    <button key={c.id} type="button" data-testid={`cust-opt-${c.id}`}
+                            onClick={() => { setForm(f => ({...f, customer_id: c.id})); setCustSearch(""); }}
+                            className="w-full text-left px-3 py-2 text-xs hover:bg-[#F7F6F2] border-b border-[#F7F6F2]">
+                      <div className="font-medium">{c.name} <span className="font-mono text-[#8A8780]">{c.customer_code}</span></div>
+                      <div className="text-[10px] text-[#8A8780]">{c.phone}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+          {form.customer_id && autofill && (
+            <div className="bg-[#D4E0D1]/30 border border-[#D4E0D1] rounded-md p-4" data-testid="autofill-panel">
+              <div className="flex items-start justify-between mb-3">
+                <div>
+                  <div className="font-medium text-[#1A1A1A]">{autofill.name}
+                    <span className="ml-2 font-mono text-xs text-[#5C5A55]">{autofill.customer_code}</span>
+                  </div>
+                  <div className="text-xs text-[#5C5A55]">{autofill.phone || "—"}</div>
+                </div>
+                {!isEdit && (
+                  <button type="button" data-testid="sr-cust-change"
+                          onClick={() => { setForm(f => ({...f, customer_id: ""})); setAutofill(null); }}
+                          className="text-[#C25D38] text-xs">change customer</button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-3 text-xs">
+                <InfoRow k="Ward" v={autofill.ward_name || "—"}/>
+                <InfoRow k="LSGD" v={autofill.lsgd_name || "—"}/>
+                <InfoRow k="Health Zone"
+                         v={autofill.zone_name
+                              ? <span className="font-medium text-[#2D5A27]">{autofill.zone_name}</span>
+                              : <span className="text-[#C25D38]">⚠ not mapped</span>}/>
+                <InfoRow k="Vehicle Access"
+                         v={autofill.vehicle_access === true ? "Yes"
+                              : autofill.vehicle_access === false ? "No" : "—"}/>
+                <InfoRow k="Next Collection"
+                         v={autofill.next_collection_date
+                              ? <span className="font-medium text-[#2D5A27]">{autofill.next_collection_date}</span>
+                              : <span className="text-[#C25D38]">⚠ no schedule</span>}/>
+                <InfoRow k="Collection Days"
+                         v={(autofill.collection_days || []).length
+                              ? autofill.collection_days.map(d => d.slice(0, 3)).join(", ")
+                              : "—"}/>
+                <InfoRow k="Address" v={autofill.address || "—"}/>
+                <InfoRow k="GPS"
+                         v={autofill.latitude && autofill.longitude
+                              ? <a href={autofill.map_url} target="_blank" rel="noreferrer" className="text-[#2D5A27] inline-flex items-center gap-1 underline">
+                                  <MapPin size={10}/>{autofill.latitude.toFixed(4)}, {autofill.longitude.toFixed(4)}
+                                </a>
+                              : "—"}/>
+              </div>
+              {missingZone && (
+                <div className="mt-3 bg-[#FEF2F2] border border-[#FCA5A5] rounded-md px-3 py-2 text-xs text-[#7F1D1D] flex items-start gap-2">
+                  <Warning size={14} className="mt-0.5"/>
+                  This customer's ward is not mapped to any Health Zone. Map it under <span className="font-semibold">Master Control → Health Zones</span> first.
+                </div>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
-              <InfoRow k="Address" v={autofill.address || "—"}/>
-              <InfoRow k="Phone" v={autofill.phone || "—"}/>
-              <InfoRow k="Health Zone" v={autofill.zone_name || <span className="text-[#C25D38]">⚠ not mapped</span>}/>
-              <InfoRow k="Vehicle access" v={autofill.vehicle_access === true ? "Yes" : autofill.vehicle_access === false ? "No" : "—"}/>
-              <InfoRow k="Next collection" v={autofill.next_collection_date || <span className="text-[#C25D38]">⚠ no schedule</span>}/>
-              <InfoRow k="GPS" v={autofill.latitude && autofill.longitude
-                ? <a href={autofill.map_url} target="_blank" rel="noreferrer" className="text-[#2D5A27] inline-flex items-center gap-1 underline">
-                    <MapPin size={10}/>{autofill.latitude.toFixed(4)}, {autofill.longitude.toFixed(4)}
-                  </a>
-                : "—"}/>
+          )}
+        </Step>
+
+        {/* STEP 2 — SERVICE TYPE */}
+        <Step n={2} title="Service Type" done={!!form.service_category_type}
+              disabled={!form.customer_id}>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <TypeCard testid="sr-type-on_premises" icon={House}
+                      active={form.service_category_type === "on_premises"}
+                      onClick={() => setForm(f => ({...f, service_category_type: "on_premises"}))}
+                      title="On-Premises" sub="Our team visits the customer's address"/>
+            <TypeCard testid="sr-type-drop" icon={Truck}
+                      active={form.service_category_type === "drop"}
+                      onClick={() => setForm(f => ({...f, service_category_type: "drop"}))}
+                      title="Drop" sub="Customer drops waste at our collection center"/>
+          </div>
+        </Step>
+
+        {/* STEP 3 — PRIORITY */}
+        <Step n={3} title="Priority" done={!!form.priority}
+              disabled={!form.customer_id}>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {PRIORITIES.map(p => (
+              <button key={p.key} type="button" data-testid={`sr-prio-${p.key}`}
+                      onClick={() => setForm(f => ({...f, priority: p.key}))}
+                      className={`text-left border-2 rounded-md p-3 transition-all ${form.priority === p.key ? "bg-white shadow-sm" : "bg-[#FAFAF7] hover:bg-white"}`}
+                      style={{ borderColor: form.priority === p.key ? p.tone : "#E5E2D9" }}>
+                <div className="font-medium text-sm" style={{ color: p.tone }}>{p.label}</div>
+                <div className="text-xs text-[#5C5A55] mt-1">{p.desc}</div>
+              </button>
+            ))}
+          </div>
+          {isHighOrUrgent && (
+            <div className="mt-3 bg-[#FEF3C7] border border-[#FCD34D] rounded-md px-3 py-2 text-xs text-[#78350F] flex items-start gap-2">
+              <Warning size={14} className="mt-0.5"/>
+              {form.priority} priority — admin will confirm the collection date later. Do not pick a date below.
+            </div>
+          )}
+        </Step>
+
+        {/* STEP 4 — WASTE CATEGORY */}
+        <Step n={4} title="Waste Category" done={!!form.waste_category}
+              disabled={!form.customer_id}>
+          {categories.length === 0
+            ? <div className="text-xs text-[#8A8780]">No waste categories configured. Add them under Service & Pricing → Waste Types.</div>
+            : (
+              <div className="flex flex-wrap gap-2">
+                {categories.map(c => (
+                  <button key={c.category} type="button" data-testid={`sr-wc-${c.category}`}
+                          onClick={() => setForm(f => ({...f, waste_category: c.category, package_id: ""}))}
+                          className={`h-9 px-3 rounded-full border text-xs transition-colors ${form.waste_category === c.category ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                    {c.category}
+                    <span className="ml-1.5 opacity-75">({c.types.length})</span>
+                  </button>
+                ))}
+              </div>
+            )}
+        </Step>
+
+        {/* STEP 5 — PACKAGE */}
+        <Step n={5} title="Package" done={!!form.package_id}
+              disabled={!form.customer_id || !form.waste_category}>
+          {packages.length === 0
+            ? <div className="text-xs text-[#8A8780]">No packages available{form.waste_category ? ` for ${form.waste_category}` : ""}.</div>
+            : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {packages.map(p => (
+                  <button key={p.id} type="button" data-testid={`sr-pkg-${p.id}`}
+                          onClick={() => setForm(f => ({...f, package_id: p.id}))}
+                          className={`text-left border-2 rounded-md p-3 transition-all ${form.package_id === p.id ? "border-[#2D5A27] bg-[#D4E0D1]/30" : "border-[#E5E2D9] bg-white hover:bg-[#FAFAF7]"}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-medium text-sm flex items-center gap-1.5"><PackageIcon size={12}/>{p.name}</div>
+                      <div className="text-sm font-mono font-semibold text-[#2D5A27]">₹{p.price}</div>
+                    </div>
+                    <div className="text-[10px] text-[#8A8780] mt-1">
+                      {(p.items || []).slice(0, 3).map(it => it.name || it.label || it.kind).join(" · ") || "—"}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+        </Step>
+
+        {/* STEP 6 — DATE */}
+        <Step n={6} title={isHighOrUrgent ? "Date — auto (admin will confirm)" : "Pick a Collection Date"}
+              done={isHighOrUrgent || !!form.preferred_date}
+              disabled={!form.customer_id || !form.package_id}>
+          {isHighOrUrgent ? (
+            <div className="text-xs text-[#5C5A55]">
+              <CheckCircle size={14} weight="fill" className="inline text-[#2D5A27] mr-1"/>
+              Date will be confirmed by admin after reviewing priority.
+            </div>
+          ) : noSchedule ? (
+            <>
+              <div className="text-xs text-[#C25D38] mb-2 inline-flex items-center gap-1.5">
+                <Warning size={12}/> No collection schedule on file for this customer. Pick a date manually.
+              </div>
+              <input type="date" value={form.preferred_date} data-testid="sr-date"
+                     onChange={e => setForm(f => ({...f, preferred_date: e.target.value, override_date: true}))}
+                     className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2 mb-3">
+                {(autofill?.next_5_dates || []).map(d => (
+                  <button key={d} type="button" data-testid={`sr-date-${d}`}
+                          onClick={() => setForm(f => ({...f, preferred_date: d, override_date: false}))}
+                          className={`h-9 px-3 rounded-md border text-xs font-mono transition-colors ${form.preferred_date === d ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                    <Calendar size={11} className="inline mr-1"/>{d}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-[#5C5A55]">or pick another date:</span>
+                <input type="date" value={form.preferred_date} data-testid="sr-date-manual"
+                       onChange={e => setForm(f => ({...f, preferred_date: e.target.value,
+                                                      override_date: !(autofill?.next_5_dates || []).includes(e.target.value)}))}
+                       className="h-9 px-2 border border-[#E5E2D9] rounded-md text-xs"/>
+                {form.override_date && (
+                  <span className="text-[#C25D38] text-[11px] inline-flex items-center gap-1"><Warning size={11}/>override</span>
+                )}
+              </div>
+            </>
+          )}
+        </Step>
+
+        {/* STEP 7 — NOTES (optional) */}
+        <Step n={7} title="Notes (optional)" done={false}
+              disabled={!form.customer_id}>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <L>Preferred slot</L>
+              <input placeholder="09:00-12:00" value={form.preferred_slot}
+                     onChange={e => setForm(f => ({...f, preferred_slot: e.target.value}))}
+                     className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+            </div>
+            <div>
+              <L>Estimated Weight (kg)</L>
+              <input type="number" step="0.1" value={form.estimated_weight_kg}
+                     onChange={e => setForm(f => ({...f, estimated_weight_kg: e.target.value}))}
+                     className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+            </div>
+            <div className="md:col-span-2">
+              <L>Description / Notes</L>
+              <textarea value={form.description} rows={2}
+                        onChange={e => setForm(f => ({...f, description: e.target.value}))}
+                        className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
             </div>
           </div>
-        )}
+        </Step>
 
-        <div>
-          <L>Service Category *</L>
-          <select value={form.service_category} onChange={e => setForm(f=>({...f, service_category: e.target.value}))}
-                  data-testid="sr-category" className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
-            {CATEGORIES.map(c => <option key={c} value={c}>{c.replace(/_/g, " ")}</option>)}
-          </select>
-        </div>
-
-        <div>
-          <L>Package *</L>
-          <select value={form.package_id} onChange={e => setForm(f=>({...f, package_id: e.target.value}))}
-                  data-testid="sr-package" className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
-            <option value="">— select —</option>
-            {packages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </div>
-
-        <div>
-          <L>
-            <Calendar size={10} className="inline mr-1"/>Collection Date *
-            {autofill?.next_collection_date && (
-              <span className="ml-2 text-[#2D5A27] normal-case tracking-normal">system: {autofill.next_collection_date}</span>
-            )}
-          </L>
-          <input type="date" value={form.preferred_date} onChange={e => setForm(f=>({...f, preferred_date: e.target.value}))}
-                 data-testid="sr-date" className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
-          {dateMismatch && (
-            <label className="flex items-center gap-2 text-xs mt-2 text-[#C25D38] cursor-pointer" data-testid="sr-override">
-              <input type="checkbox" checked={form.override_date} onChange={e => setForm(f=>({...f, override_date: e.target.checked}))}/>
-              <Warning size={12}/>Override system schedule (admin only — reason will be logged)
-            </label>
-          )}
-        </div>
-
-        <div>
-          <L>Priority *</L>
-          <select value={form.priority} onChange={e => setForm(f=>({...f, priority: e.target.value}))}
-                  data-testid="sr-priority" className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
-            {PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}
-          </select>
-        </div>
-
-        <div>
-          <L>Preferred Slot (optional)</L>
-          <input placeholder="09:00-12:00" value={form.preferred_slot} onChange={e => setForm(f=>({...f, preferred_slot: e.target.value}))}
-                 className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
-        </div>
-
-        <div>
-          <L>Estimated Weight (kg)</L>
-          <input type="number" step="0.1" value={form.estimated_weight_kg}
-                 onChange={e => setForm(f=>({...f, estimated_weight_kg: e.target.value}))}
-                 className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
-        </div>
-
-        <div className="col-span-2">
-          <L>Description / Notes</L>
-          <textarea value={form.description} onChange={e => setForm(f=>({...f, description: e.target.value}))} rows={2}
-                    className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
-        </div>
-        <button type="submit" disabled={busy || !form.customer_id || (noSchedule && !form.preferred_date)} data-testid="sr-save"
-                className="col-span-2 h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium">
-          {busy ? "Saving…" : noSchedule && !form.preferred_date ? "Customer has no schedule — pick a date to override" : isEdit ? "Update request" : "Create request"}
+        {/* Submit */}
+        <button type="submit" data-testid="sr-save"
+                disabled={busy || !form.customer_id || !form.package_id
+                           || (!isHighOrUrgent && !form.preferred_date)}
+                className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+          {busy ? "Saving…" : isEdit ? "Update request" : "Create service request"}
         </button>
       </form>
     </AppShell>
+  );
+}
+
+/* ---------- Small layout primitives ---------- */
+function Step({ n, title, done, children, disabled }) {
+  return (
+    <div className={`bg-white border rounded-md p-5 ${disabled ? "opacity-60" : ""} ${done ? "border-[#D4E0D1]" : "border-[#E5E2D9]"}`}
+         data-testid={`sr-step-${n}`}>
+      <div className="flex items-center gap-3 mb-3">
+        <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold ${done ? "bg-[#2D5A27] text-white" : "bg-[#F7F6F2] text-[#5C5A55]"}`}>
+          {done ? <CheckCircle size={14} weight="fill"/> : n}
+        </div>
+        <div className="font-heading text-sm">{title}</div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function TypeCard({ icon: Icon, active, onClick, title, sub, testid }) {
+  return (
+    <button type="button" onClick={onClick} data-testid={testid}
+            className={`text-left border-2 rounded-md p-4 transition-all ${active ? "border-[#2D5A27] bg-[#D4E0D1]/30" : "border-[#E5E2D9] bg-white hover:bg-[#FAFAF7]"}`}>
+      <div className="flex items-center gap-2 mb-1">
+        <Icon size={18} color={active ? "#2D5A27" : "#5C5A55"} weight="fill"/>
+        <div className="font-medium">{title}</div>
+      </div>
+      <div className="text-xs text-[#5C5A55]">{sub}</div>
+    </button>
   );
 }
 
@@ -242,8 +423,8 @@ const L = ({ children }) => (
   <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{children}</label>
 );
 const InfoRow = ({ k, v }) => (
-  <div className="flex gap-2">
-    <span className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] min-w-[90px]">{k}</span>
-    <span className="flex-1 text-[#2D2B26]">{v}</span>
+  <div className="flex flex-col gap-0.5">
+    <span className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">{k}</span>
+    <span className="text-[#2D2B26]">{v}</span>
   </div>
 );

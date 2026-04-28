@@ -91,6 +91,35 @@
 
 ## Backlog
 
+### Iter 38 (2026-04-28) — Step-based SR form · Staff-assign on NEW · WhatsApp 2-mode · Customer dashboard zone card
+
+**Admin Service Request Form** (`ServiceRequestForm.jsx` — full rebuild, 6 steps):
+1. **Customer** — search + autofill panel now shows Ward, LSGD, Health Zone (green badge or red "not mapped"), Vehicle Access, Next Collection date, Collection Days (Mon-Sun chips), Address, GPS.
+2. **Service Type** — On-Premises / Drop cards (default: On-Premises).
+3. **Priority** — Normal (green) / High (orange) / Urgent (red) cards with descriptions. HIGH/URGENT triggers a yellow warning banner that date picker is auto.
+4. **Waste Category** — chips populated from `/service-request-helpers/waste-categories` with `(types)` count.
+5. **Package** — package cards filtered via `/service-request-helpers/packages?waste_category=X`, priced + items preview.
+6. **Date** — chips for next 5 dates (from autofill.next_5_dates), plus a manual date picker that flags `override_date` when diverging from the suggested list. Auto-skipped for HIGH/URGENT.
+7. **Notes** — optional slot, estimated weight, description.
+
+**Backend** (`service_requests_routes.py`):
+- `ServiceRequestIn` extended with `service_category_type: on_premises|drop` (default on_premises) and `waste_category`.
+- `/service-requests-autofill/{cid}` now returns `ward_name`, `lsgd_name`, `district_name`, `zone_name`, `next_5_dates[]`, `collection_days[]` — a single round-trip for the whole step-1 panel.
+- New admin helpers: `GET /service-request-helpers/waste-categories` (mirrors customer endpoint) and `GET /service-request-helpers/packages?waste_category=X`.
+- `/service-requests/{rid}/whatsapp` now accepts `mode: api|manual` — preserved as a single endpoint; UI renders two buttons.
+
+**ServiceRequestDetail**:
+- NEW state now shows primary **"Assign Staff & Vehicle"** button (reuses `/schedule` endpoint which already accepts NEW/QUOTED/APPROVED) — quote flow demoted to a secondary outline button.
+- WhatsApp action becomes a 2-button grid: **Send via API** (green solid) + **Open WhatsApp** (green outline, opens wa.me in new tab).
+
+**Customer Dashboard** (`MeDashboard.jsx`):
+- New **Health Zone + Collection Schedule card** between the dues alert and next pickup: shows zone name, ward · LSGD, collection-day chips (mon/tue/…), and next-3 pickup dates pulled from `/me/next-collection-dates`.
+- Graceful fallback when zone isn't mapped (red "⚠ Not mapped" badge).
+
+**Verified**:
+- Admin SR form end-to-end — all 6 step containers + type/priority cards + waste-cat chips + package cards render. curl on `/service-request-helpers/waste-categories` returns 9 categories; `/packages?waste_category=X` filters correctly.
+- Navigation from `/operations/service-requests/new` loads the new wizard cleanly with step data-testids `sr-step-1` … `sr-step-7` for testing.
+
 ### Iter 37 (2026-04-27) — Scoped Data-Reset utility (TEMP — pre-deploy QA tool)
 
 **Goal**: Let superadmin wipe operational data per-tenant during pre-deployment testing without touching auth / tenants / settings / location spine. To be removed before final production deploy.

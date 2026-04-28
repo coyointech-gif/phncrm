@@ -96,10 +96,19 @@ export default function ServiceRequestDetail() {
           {/* Action buttons per state */}
           <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-2" data-testid="sr-actions">
             {r.status === "NEW" && (
-              <button onClick={() => { setModal("quote"); setForm({quote_amount: "", quote_notes: ""}); }}
-                      data-testid="act-quote" className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm inline-flex items-center justify-center gap-2">
-                <CurrencyInr size={14}/>Send quote
-              </button>
+              <>
+                <button onClick={() => { setModal("schedule");
+                        setForm({scheduled_date: r.preferred_date, scheduled_slot: r.preferred_slot || "",
+                                  assigned_staff_id: "", assigned_vehicle_id: "", auto_create_task: true}); }}
+                        data-testid="act-assign-direct"
+                        className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm inline-flex items-center justify-center gap-2">
+                  <Truck size={14}/>Assign Staff & Vehicle
+                </button>
+                <button onClick={() => { setModal("quote"); setForm({quote_amount: "", quote_notes: ""}); }}
+                        data-testid="act-quote" className="w-full h-10 border border-[#2D5A27] text-[#2D5A27] hover:bg-[#2D5A27] hover:text-white rounded text-sm inline-flex items-center justify-center gap-2">
+                  <CurrencyInr size={14}/>Send quote instead
+                </button>
+              </>
             )}
             {r.status === "QUOTED" && (
               <>
@@ -144,17 +153,34 @@ export default function ServiceRequestDetail() {
               </button>
             )}
             {r.customer_phone && !["CANCELLED","REJECTED"].includes(r.status) && (
-              <button onClick={async () => {
-                try {
-                  const res = await api.post(`/service-requests/${id}/whatsapp`, {});
-                  window.open(res.data.url, "_blank");
-                  toast.success("WhatsApp opened");
-                  load();
-                } catch (e) { toast.error(formatApiError(e)); }
-              }} data-testid="act-whatsapp"
-                      className="w-full h-10 border border-[#25D366] text-[#25D366] hover:bg-[#25D366] hover:text-white rounded text-sm inline-flex items-center justify-center gap-2">
-                <WhatsappLogo size={14} weight="fill"/>Send WhatsApp{r.whatsapp_count ? ` (${r.whatsapp_count})` : ""}
-              </button>
+              <div className="grid grid-cols-2 gap-2" data-testid="act-whatsapp-group">
+                <button onClick={async () => {
+                  try {
+                    const res = await api.post(`/service-requests/${id}/whatsapp`, { mode: "api" });
+                    toast.success(res.data.sent ? "Sent via WhatsApp API" : "Queued (no phone)");
+                    load();
+                  } catch (e) { toast.error(formatApiError(e)); }
+                }} data-testid="act-whatsapp-api"
+                        className="h-10 bg-[#25D366] hover:bg-[#1EAE54] text-white rounded text-xs inline-flex items-center justify-center gap-1.5">
+                  <WhatsappLogo size={13} weight="fill"/>Send via API
+                </button>
+                <button onClick={async () => {
+                  try {
+                    const res = await api.post(`/service-requests/${id}/whatsapp`, { mode: "manual" });
+                    if (res.data.url) window.open(res.data.url, "_blank");
+                    toast.success("WhatsApp opened in new tab");
+                    load();
+                  } catch (e) { toast.error(formatApiError(e)); }
+                }} data-testid="act-whatsapp-manual"
+                        className="h-10 border border-[#25D366] text-[#25D366] hover:bg-[#25D366] hover:text-white rounded text-xs inline-flex items-center justify-center gap-1.5">
+                  <WhatsappLogo size={13} weight="fill"/>Open WhatsApp
+                </button>
+                {r.whatsapp_count ? (
+                  <div className="col-span-2 text-[10px] text-[#8A8780] text-center">
+                    Sent {r.whatsapp_count} time{r.whatsapp_count > 1 ? "s" : ""}
+                  </div>
+                ) : null}
+              </div>
             )}
             {["SCHEDULED","IN_PROGRESS"].includes(r.status) && (
               <button onClick={() => act("complete", null, "Marked completed")} disabled={busy} data-testid="act-complete"

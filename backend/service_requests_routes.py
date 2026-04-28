@@ -94,6 +94,8 @@ async def _enrich(sr: dict) -> dict:
 class ServiceRequestIn(BaseModel):
     customer_id: str
     service_category: str  # e.g., "bulk_pickup", "biomedical", "organic", ...
+    service_category_type: str = "on_premises"  # on_premises | drop
+    waste_category: Optional[str] = None
     preferred_date: Optional[str] = None  # YYYY-MM-DD — if omitted, computed from zone
     preferred_slot: Optional[str] = None  # "09:00-12:00"
     priority: str = "NORMAL"
@@ -128,6 +130,7 @@ class ReassignIn(BaseModel):
 
 class WhatsAppIn(BaseModel):
     message: Optional[str] = None  # if not provided, use template
+    mode: str = "manual"  # "manual" = agent opens wa.me | "api" = backend simulates API send
 
 
 class CancelIn(BaseModel):
@@ -267,6 +270,8 @@ async def create_request(body: ServiceRequestIn,
         "date_override": bool(body.preferred_date and next_date and
                                 body.preferred_date != next_date),
         "priority": body.priority,
+        "service_category_type": body.service_category_type or "on_premises",
+        "waste_category": body.waste_category,
         "description": body.description,
         "photos": body.photos,
         "estimated_weight_kg": body.estimated_weight_kg,
@@ -416,6 +421,8 @@ async def update_request(rid: str, body: ServiceRequestIn,
         "date_override": bool(body.preferred_date and next_date and
                               body.preferred_date != next_date),
         "priority": body.priority,
+        "service_category_type": body.service_category_type or "on_premises",
+        "waste_category": body.waste_category,
         "description": body.description, "photos": body.photos,
         "estimated_weight_kg": body.estimated_weight_kg,
         "updated_at": now_iso(),
@@ -753,8 +760,10 @@ async def send_whatsapp(rid: str, body: WhatsAppIn,
     phone = (sr.get("customer_phone") or "").lstrip("+").strip()
     if not phone:
         raise HTTPException(400, "Customer has no phone")
-    result = await _send_whatsapp(tid, sr, actor=user, trigger="manual",
+    result = await _send_whatsapp(tid, sr, actor=user,
+                                   trigger="api_send" if body.mode == "api" else "manual",
                                    override_message=body.message)
+    result["mode"] = body.mode
     return {"success": True, **result}
 
 
@@ -802,21 +811,57 @@ async def _send_whatsapp(tid: str, sr: dict, *, actor: dict,
 
 @router.get("/service-requests-autofill/{cid}")
 async def autofill(cid: str, user: dict = Depends(get_current_user)):
-    """Preview the data that will be auto-filled into a new service request."""
+    """Preview the data that will be auto-filled into a new service request.
+    Includes resolved location names + the next 5 collection dates based on
+    the customer's zone / ward collection schedule."""
+    tid = user["tenant_id"]
     c = await db.customers.find_one(
-        {"id": cid, "tenant_id": user["tenant_id"]},
+        {"id": cid, "tenant_id": tid},
         {"_id": 0, "password_hash": 0},
     )
     if not c:
         raise HTTPException(404, "Customer not found")
-    next_date = await _next_collection_date(user["tenant_id"], c)
+    # Resolve ward / lsgd / district names in a single batched lookup.
+    loc_ids = [c.get(k) for k in ("state_id", "district_id", "lsgd_id", "ward_id")
+                 if c.get(k)]
+    name_by_id: dict = {}
+    if loc_ids:
+        async for r in db.locations.find(
+            {"tenant_id": tid, "id": {"$in": loc_ids}},
+            {"_id": 0, "id": 1, "name": 1},
+        ):
+            name_by_id[r["id"]] = r.get("name")
     zone_name = None
     if c.get("zone_id"):
         z = await db.health_zones.find_one(
-            {"id": c["zone_id"], "tenant_id": user["tenant_id"]},
+            {"id": c["zone_id"], "tenant_id": tid},
             {"_id": 0, "name": 1},
         )
         zone_name = (z or {}).get("name")
+    # Gather next 5 collection dates from schedules that match zone OR ward.
+    zone_id = c.get("zone_id")
+    ward_id = c.get("ward_id")
+    sched_days: set = set()
+    if zone_id or ward_id:
+        q: dict = {"tenant_id": tid}
+        if zone_id and ward_id:
+            q["$or"] = [{"zone_id": zone_id}, {"ward_id": ward_id}]
+        elif zone_id:
+            q["zone_id"] = zone_id
+        else:
+            q["ward_id"] = ward_id
+        async for s in db.collection_schedules.find(q, {"_id": 0, "days": 1}):
+            for d in s.get("days", []):
+                sched_days.add(str(d).strip().lower())
+    next_dates: list = []
+    today = _utcnow().date()
+    if sched_days:
+        for i in range(1, 30):
+            cand = today + timedelta(days=i)
+            if _WEEKDAYS[cand.weekday()] in sched_days:
+                next_dates.append(cand.isoformat())
+                if len(next_dates) >= 5:
+                    break
     return {
         "customer_id": c["id"], "name": c.get("name"),
         "customer_code": c.get("customer_code"),
@@ -826,11 +871,60 @@ async def autofill(cid: str, user: dict = Depends(get_current_user)):
         "map_url": _gmap_url(c.get("latitude"), c.get("longitude")),
         "vehicle_access": c.get("vehicle_access"),
         "ward_id": c.get("ward_id"),
+        "ward_name": name_by_id.get(c.get("ward_id")),
+        "lsgd_id": c.get("lsgd_id"),
+        "lsgd_name": name_by_id.get(c.get("lsgd_id")),
+        "district_name": name_by_id.get(c.get("district_id")),
         "zone_id": c.get("zone_id"), "zone_name": zone_name,
-        "next_collection_date": next_date,
+        "next_collection_date": next_dates[0] if next_dates else None,
+        "next_5_dates": next_dates,
+        "collection_days": sorted(sched_days),
         "package_id": c.get("package_id"),
         "status": c.get("status"),
     }
+
+
+@router.get("/service-request-helpers/waste-categories")
+async def admin_waste_categories(user: dict = Depends(get_current_user)):
+    """Return distinct waste categories (+type hints) for the tenant —
+    drives the 'Waste Category' chip picker in the admin SR form."""
+    tid = user["tenant_id"]
+    rows = await db.waste_types.find(
+        {"tenant_id": tid}, {"_id": 0, "id": 1, "category": 1,
+                              "subcategory": 1, "waste_name": 1, "name": 1},
+    ).to_list(2000)
+    out: dict = {}
+    for r in rows:
+        cat = (r.get("category") or "Other").strip() or "Other"
+        out.setdefault(cat, []).append({
+            "id": r["id"],
+            "name": r.get("waste_name") or r.get("name") or
+                      r.get("subcategory") or cat,
+        })
+    return [{"category": k, "types": v} for k, v in sorted(out.items())]
+
+
+@router.get("/service-request-helpers/packages")
+async def admin_packages_by_category(
+    waste_category: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    """Active packages, optionally filtered by waste category."""
+    tid = user["tenant_id"]
+    rows = await db.packages.find(
+        {"tenant_id": tid, "status": {"$ne": "inactive"}}, {"_id": 0},
+    ).sort("price", 1).to_list(500)
+    if not waste_category:
+        return rows
+    needle = waste_category.strip().lower()
+    out = []
+    for p in rows:
+        for it in (p.get("items") or []):
+            if (it.get("kind") == "waste"
+                  and (it.get("category") or "").strip().lower() == needle):
+                out.append(p)
+                break
+    return out
 
 
 @router.get("/service-requests-stats/summary")

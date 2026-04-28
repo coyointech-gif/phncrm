@@ -2,18 +2,22 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Leaf, CurrencyInr, Package, Certificate, Calendar,
-  ArrowRight, Warning,
+  ArrowRight, Warning, MapPin,
 } from "@phosphor-icons/react";
 import { custApi } from "../../lib/customerApi";
 
 export default function MeDashboard() {
   const [s, setS] = useState(null);
   const [err, setErr] = useState("");
+  const [me, setMe] = useState(null);
+  const [upcoming, setUpcoming] = useState(null); // {dates, schedule_days}
 
   useEffect(() => {
     custApi.get("/me/summary")
       .then((r) => setS(r.data))
       .catch((e) => setErr(e?.response?.data?.detail || "Could not load"));
+    custApi.get("/me").then(r => setMe(r.data)).catch(() => {});
+    custApi.get("/me/next-collection-dates").then(r => setUpcoming(r.data)).catch(() => {});
   }, []);
 
   if (err) return <div className="text-sm text-[#C25D38]">{err}</div>;
@@ -82,6 +86,57 @@ export default function MeDashboard() {
           </div>
         </div>
       </div>
+
+      {/* Health Zone + Collection Schedule */}
+      {(me || upcoming) && (
+        <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-zone-card">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center shrink-0">
+              <MapPin size={18} color="#2D5A27" weight="fill" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-[11px] uppercase tracking-[0.18em] text-[#8A8780]">Your Health Zone</div>
+              <div className="font-heading text-lg text-[#1A1A1A]" data-testid="me-zone-name">
+                {me?.zone_name || <span className="text-[#C25D38] text-sm">⚠ Not mapped</span>}
+              </div>
+              {me?.ward_name && (
+                <div className="text-xs text-[#5C5A55]">
+                  {me.ward_name}{me.lsgd_name ? ` · ${me.lsgd_name}` : ""}
+                </div>
+              )}
+              {upcoming && (upcoming.schedule_days || []).length > 0 && (
+                <div className="mt-3">
+                  <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] mb-1.5">Collection days</div>
+                  <div className="flex flex-wrap gap-1">
+                    {upcoming.schedule_days.map(d => (
+                      <span key={d} className="inline-block text-[10px] px-2 py-0.5 bg-[#D4E0D1]/40 text-[#2D5A27] rounded-full capitalize">
+                        {d.slice(0, 3)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {upcoming && (upcoming.dates || []).length > 0 && (
+                <div className="mt-3">
+                  <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] mb-1.5">Next pickups</div>
+                  <div className="flex flex-wrap gap-1">
+                    {upcoming.dates.slice(0, 3).map(d => (
+                      <span key={d} className="inline-block text-[10px] font-mono px-2 py-0.5 border border-[#E5E2D9] rounded" data-testid={`me-next-${d}`}>
+                        {d}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {upcoming?.warning && (
+                <div className="mt-2 text-[11px] text-[#C25D38] inline-flex items-center gap-1">
+                  <Warning size={11}/>{upcoming.warning}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick stats grid */}
       <div className="grid grid-cols-3 gap-3" data-testid="me-stats">
