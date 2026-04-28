@@ -91,6 +91,26 @@
 
 ## Backlog
 
+### Iter 45 (2026-04-28) — QR Bag follow-ups: prefix · auto-fill start · auto-challan · edit challan inline
+
+**Backend** (`qr_routes.py`):
+- `QrBatchIn.prefix` (str, default "RB", 1-8 alphanumeric chars). `_clean_prefix` uppercases + strips non-alphanumeric. Each batch stamps its own `prefix` and `qr_bags.prefix`. `_qr_code(prefix, seq)` and `_seq_from_code(code, prefix)` are now prefix-aware.
+- `GET /api/qr-batches` enriches every batch with `next_available_start` (lowest `generated` seq) and `next_available_code` (the matching `prefix######` value) — drives the "QR Start Number ({N} remaining)" auto-fill on the Customer Assign tab.
+- `POST /api/qr-bags/assign-range` now **auto-generates a draft Delivery Challan** (status=`draft`, no delivery_date / staff yet) for the assigned range and returns `challan_id` + `challan_no` alongside the existing assignment summary.
+- New `PATCH /api/delivery-challans/{cid}` endpoint accepts `{delivery_date?, assigned_staff_id?, notes?}`. When BOTH staff and date are present on a `draft` challan, it transitions to `delivered`, stamps `delivered_at`, and flips the underlying bags from `assigned` → `delivered`.
+
+**Frontend** (`QrInventory.jsx`):
+- **Generate tab**: new "QR Prefix" input (auto-uppercased, alphanumeric only, max 8 chars) with live preview of computed code range.
+- **Customer Assign tab**: picking a batch auto-fills `start_number` to the batch's `next_available_start`. Label now reads "QR Start Number (N remaining)" with a sub-line showing the suggested next code (e.g., `RB000011`). On submit, success toast says "Assigned X bags · Challan DC-XXX auto-created" and a clickable "Go to Challans →" link navigates to the new draft.
+- **Challan list**: 2 new columns (Date, Staff) + colour-coded status badge (yellow `DRAFT` / green `DELIVERED`). New inline **Edit** action expands a sub-row with date + staff dropdown + notes input + Save/Cancel buttons. Saving via PATCH triggers the draft→delivered transition automatically.
+
+**Verified end-to-end**:
+- Created BMW-prefix batch → codes `BMW000001..020`; UI confirmed Prefix field present.
+- Assigning a batch auto-filled start = 6 (after 5 already used) and label showed "(15 REMAINING)".
+- Auto-challan created on each assignment — `DC-000004` visible as `DRAFT` immediately after assign without manual challan creation.
+- PATCH with date only → stays draft. Adding staff → flips to `delivered` and underlying bags transition correctly.
+- All four spec-asks (prefix, auto-fill start with remaining, auto-challan on assign, edit staff+date+WhatsApp on challan) satisfied.
+
 ### Iter 44 (2026-04-28) — QR Bag & Inventory full rebuild
 
 **Goal**: Replace legacy QR module with the spec'd one — sequential `RB######` codes, batch-based, customer assignment, bag requests, delivery challan separate from invoices, A3/A4/sticker print center, scan-to-collect, customer dashboard widget.
