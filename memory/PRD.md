@@ -91,6 +91,60 @@
 
 ## Backlog
 
+### Iter 46 (2026-04-28) — Field Staff Task Execution + Live Billing Flow + Admin Draft Approval
+
+**Goal**: Replace the legacy staff "scan-only" pickup flow with a full field-billing wizard that route-locks the next active customer, captures QR/non-QR bag entries with per-package waste quantities + extras + cross-sells, and pushes a prefilled DRAFT invoice to admin Pending Invoices for approval.
+
+**Backend** (`staff_app_routes.py`):
+- `GET /api/staff-app/tasks` enriched: each task now carries `is_current` (the next non-completed task by sequence/created_at) and `locked` (true for everything after the current one). Adds `sr_package_id`, `sr_package_name`, `sr_waste_category`, `sr_service_category_type`, `sr_priority`, `sr_extra_charge_ids`, `sr_request_no`, plus a Google-Maps `nav_url` if customer GPS is available.
+- `POST /api/staff-app/tasks/{id}/start` now enforces strict route-lock: any earlier-sequence active task on the same staff/day → 423 LOCKED with the blocking customer's name; falls back to `created_at` ordering when sequence is null. Stamps `started_at` + `started_by_staff_id/name`.
+- `POST /api/staff-app/tasks/{id}/notify-whatsapp` returns `{url, message, phone}` with the spec-exact template ("Dear Customer,\n\nI am your assigned collection staff.\nI have started your collection job and will reach your location shortly.\n\n– Rescigo Health"). Auto-prepends `91` for 10-digit numbers.
+- `GET /api/staff-app/lookups` one-shot fetch returning `{packages, waste_categories[{category, types[]}], extra_charges}` for the staff wizard dropdowns (uses customer_rate / rate_per_kg fallback).
+- `GET /api/staff-app/qr/{code}?task_id=...` validates a QR scan (404 unknown · 400 already-collected · 400 wrong-customer) and hydrates waste category + name from the bag's stamped `waste_type_id`.
+- `POST /api/staff-app/tasks/{id}/draft-invoice` — the heart of live billing. Accepts `{bag_type: qr|non_qr|mixed, primary: {package_id, waste_category, waste_lines[{waste_type_id, quantity_kg, qr_code?, manual?}]}, cross_sells[…], extra_charge_ids[], notes, latitude, longitude}`. Workflow:
+  1. Enforces duty + not-on-break.
+  2. For each waste_line with a `qr_code`, marks the bag `collected`, stamps weight + GPS + manual_flag, **auto-corrects waste_type_id** from the QR if mismatched, raises a fraud alert when manual is set.
+  3. Runs the primary block through finance's `_calc_items` (preserves package allowances, GST-inclusive logic, excess pricing). Cross-sell blocks are calc'd as separate sub-invoices and appended with section headers.
+  4. Inserts a single invoice with `payment_status="draft"`, `status="draft"`, `source="staff_field"`, `field_staff_id/name`, `field_gps`, `field_bag_codes[]`, `field_bag_type`, `task_id`, `service_request_id`, `field_completed_at`. No ebill_url yet — admin stamps it on finalize.
+  5. Auto-completes the task (`status=completed`, `draft_invoice_id`, `draft_invoice_no`, `field_total`, `field_subtotal`, `field_bag_count`).
+  6. Back-links on the SR (`status=COMPLETED`, `draft_invoice_no`, `field_completed_by_staff_*`).
+  7. Audit row: `staff.task.complete_with_invoice`.
+
+**Backend** (`finance_routes.py`):
+- `GET /api/finance/draft-invoices` — admin/manager listing of all `payment_status=draft` invoices.
+- `POST /api/finance/draft-invoices/{iid}/finalize` — flips `payment_status: draft → unpaid`, stamps `ebill_url` (full public URL), sets `finalized_by/_at`, recomputes total when admin overrides items, back-links the invoice on the SR (`invoice_id/no`, `invoiced_at/by`). Audit row: `finance.invoice.finalize_draft`.
+
+**Frontend** (`pages/staff-app/StaffTasks.jsx` — full rewrite):
+- Sectioned view: **CURRENT JOB** (single primary green-bordered card, full clickable, shows package + waste category) → **UPCOMING QUEUE · N** (locked cards with `<Lock />` badge, rendered as non-anchor `<div>` so they can't navigate) → **COMPLETED · N** (muted, with completion time + draft invoice number).
+- Each card shows priority badge, Home/Drop icon, customer name, address, phone (only when unlocked), package name, waste category, sequence #.
+
+**Frontend** (`pages/staff-app/StaffTaskDetail.jsx` — full rewrite, ~720 LOC):
+- Header card: priority + service-type chips, customer avatar+name+phone, address, **Navigate** (Google Maps Directions URL) + **WhatsApp customer** (green button → opens wa.me in new tab).
+- PENDING state → giant "Start job (GPS + time)" CTA.
+- IN_PROGRESS state → 4-section wizard:
+  1. **Bag type** — QR Bag (scan/manual code) or Non-QR Bag (manual category dropdown).
+  2. **Package details** — uses the SR's package or a fallback dropdown when the SR has none. Shows per-category allowance bars ("0.0 / 5kg · ₹20/kg over") that update live as waste is added. Lines listed below with QR code, weight, MANUAL flag, remove (×). "Scan / Add QR bag" or "Add waste entry" CTA.
+  3. **Add more waste category** dashed-border CTA → opens cross-sell modal (category select → matching-package select). Each cross-sell becomes a Section 2.N block with its own scan/add and remove (×).
+  4. **Extra charges** — checkbox grid (extra bag, packing, bulk packing, loading/unloading) auto-pre-checked from the SR.
+  5. **Notes** — optional textarea for the admin.
+- Sticky bottom bar (with iOS safe-area inset) — **Estimated total ₹{x}** + **Preview** (modal: per-line breakdown) + **Generate** (POSTs to draft-invoice, navigates back, success toast). Live-computes total client-side: package price + per-category overage × excess_rate + out-of-package waste × customer_rate + extras + cross-sell package prices.
+- DONE state → "Task complete" card with the draft invoice number + back-to-route button.
+- Scan modal (camera placeholder + QR code field + waste type select for non-QR + weight) calls `/staff-app/qr/{code}` to auto-fill waste category before saving the line.
+
+**Frontend** (`pages/finance/InvoicesPending.jsx` — extended):
+- New 2-tab layout: **Field-staff drafts (N)** (default) + **SR-pending invoices (N)**.
+- Drafts table: invoice #, customer, field staff (name + GPS coords), bags (count + bag_type), total, created_at, **View** + **Approve** actions.
+- Approve calls `/finance/draft-invoices/{id}/finalize` and refreshes both lists.
+
+**Verified end-to-end**:
+- Staff `sam` (phone 9447739059) sectioned task list rendered correctly: "CURRENT JOB" green-bordered RED 100 in_progress card · "UPCOMING QUEUE · 1" with LOCKED badge (RED STAR) · "COMPLETED · 4" history.
+- Wizard generated `RSG-INV-2026-000031` (₹100) with `source: staff_field` · `field_staff_name: sam` · `field_gps: {12.34, 56.78}`. Admin Invoice Pending → Field Drafts tab listed it · Approve → flipped to `unpaid` with full ebill URL stamped + SR back-linked.
+- WhatsApp endpoint returns wa.me URL with the spec-exact template.
+- 6/6 backend pytest cases at `/app/backend/tests/test_iter19_staff_field_billing.py` PASSED.
+- Frontend Playwright run: all data-testids present (current task card · upcoming locked · completed · bag-type-qr/non-qr · pkg-block · extra-* · btn-add-crosssell · btn-preview · btn-generate-invoice · task-whatsapp · ip-tab-drafts · ip-tab-pending · ip-finalize-*).
+
+
+
 ### Iter 45 (2026-04-28) — QR Bag follow-ups: prefix · auto-fill start · auto-challan · edit challan inline
 
 **Backend** (`qr_routes.py`):

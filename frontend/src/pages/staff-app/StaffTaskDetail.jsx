@@ -530,7 +530,7 @@ export default function StaffTaskDetail() {
           </Section>
 
           {/* Sticky bottom — Preview + Generate */}
-          <div className="fixed bottom-16 left-0 right-0 z-30 bg-white border-t border-[#E5E2D9] px-4 py-3 shadow-lg">
+          <div className="fixed bottom-16 left-0 right-0 z-30 bg-white border-t border-[#E5E2D9] px-4 py-3 shadow-lg" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
             <div className="max-w-lg mx-auto flex items-center gap-3">
               <div className="flex-1">
                 <div className="text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">Estimated total</div>

@@ -481,20 +481,8 @@ async def start_task(tid_: str, staff: dict = Depends(get_current_staff)):
         raise HTTPException(404, "Task not found")
     if t["status"] != "pending":
         raise HTTPException(400, f"Cannot start task in '{t['status']}'")
-    # Route-locking: must complete previous open task first
+    # Route-locking: must complete previous open task first (sequence-based)
     today = t.get("date") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    blocker = await db.tasks.find_one(
-        {"tenant_id": tid, "assigned_staff_id": staff["id"], "date": today,
-         "id": {"$ne": tid_},
-         "status": {"$in": ["pending", "in_progress"]},
-         "$or": [
-             {"sequence": {"$lt": t.get("sequence")}} if t.get("sequence") is not None else {"sequence": None},
-             {"created_at": {"$lt": t.get("created_at") or now_iso()}},
-         ]},
-        {"_id": 0, "id": 1, "sequence": 1, "customer_name": 1, "status": 1},
-        sort=[("sequence", 1), ("created_at", 1)],
-    )
-    # Stricter: any earlier-sequenced active task blocks this one
     if t.get("sequence") is not None:
         blocker = await db.tasks.find_one(
             {"tenant_id": tid, "assigned_staff_id": staff["id"], "date": today,
@@ -503,6 +491,15 @@ async def start_task(tid_: str, staff: dict = Depends(get_current_staff)):
              "sequence": {"$lt": t.get("sequence")}},
             {"_id": 0, "id": 1, "sequence": 1, "customer_name": 1},
             sort=[("sequence", 1)],
+        )
+    else:
+        blocker = await db.tasks.find_one(
+            {"tenant_id": tid, "assigned_staff_id": staff["id"], "date": today,
+             "id": {"$ne": tid_},
+             "status": {"$in": ["pending", "in_progress"]},
+             "created_at": {"$lt": t.get("created_at") or now_iso()}},
+            {"_id": 0, "id": 1, "customer_name": 1},
+            sort=[("created_at", 1)],
         )
     if blocker:
         raise HTTPException(
@@ -724,6 +721,15 @@ async def staff_draft_invoice(
                     raise HTTPException(400, f"QR {code} already {qr['status']}")
                 if qr.get("customer_id") and qr["customer_id"] != t.get("customer_id"):
                     raise HTTPException(400, f"QR {code} is assigned to a different customer")
+                # Auto-correct waste_type_id from the QR if it was stamped at
+                # bag generation time (prevents staff from miscategorising).
+                if qr.get("waste_type_id") and qr["waste_type_id"] != wl.waste_type_id:
+                    wl.waste_type_id = qr["waste_type_id"]
+                    # Replace the matching entry in waste_lines_for_calc too
+                    if waste_lines_for_calc and waste_lines_for_calc[-1].quantity_kg == qty:
+                        waste_lines_for_calc[-1] = WasteItem(
+                            waste_type_id=qr["waste_type_id"], quantity_kg=qty,
+                        )
                 upd = {
                     "status": "collected",
                     "collected_at": started_at,
