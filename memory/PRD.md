@@ -91,6 +91,18 @@
 
 ## Backlog
 
+### Iter 40 (2026-04-28) — Bugfix: collection date format mismatch hid all schedule dates
+
+**Symptom**: Service Request form always showed "Your zone has no schedule mapped" even when the customer's Health Zone had an active schedule. Date chips never rendered; customer dashboard showed "⚠ no schedule".
+
+**Root cause**: `Schedules.jsx` (Master Control) saves `days: ["Mon", "Tue", "Sat", ...]` (3-letter Title-case), but `service_requests_routes._WEEKDAYS` had only the full lowercase form (`"monday"…"sunday"`). After lowercasing schedule input → `"sat"`, the comparison `"saturday" in {"sat"}` was always **False**. Three call sites were affected: `_next_collection_date`, `service-requests-autofill` (`next_5_dates`), and `me/next-collection-dates`.
+
+**Fix** (`service_requests_routes.py`):
+- Added two normalisers: `_norm_day(s)` → 3-letter lowercase prefix (handles `"Mon"`, `"mon"`, `"monday"`, `"MONDAY"`); `_matches_today(weekday_idx, sched_days)` → checks against normalised day codes.
+- Replaced all 3 day-comparison call sites (admin autofill, `_next_collection_date`, customer `/me/next-collection-dates`) to use the new helpers.
+
+**Verified**: Test customer in Kazhakuttom Zone (Sat schedule) now returns `next_5_dates: ['2026-05-02', '2026-05-09', '2026-05-16', '2026-05-23']`. UI renders 4 Saturday chips on the SR form date step; "no schedule" warning gone.
+
 ### Iter 39 (2026-04-28) — SR Form spec rebuild · 5 standard charges · Bill preview · DROP-skip-priority
 
 **User spec implemented end-to-end (admin + customer + staff):**

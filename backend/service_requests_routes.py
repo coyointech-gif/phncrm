@@ -141,6 +141,19 @@ class CancelIn(BaseModel):
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
+def _norm_day(s: str) -> str:
+    """Normalise any weekday string ('Mon', 'mon', 'monday', 'MONDAY') to a
+    3-letter lowercase code so DB-stored schedule days match runtime checks
+    regardless of how they were saved historically."""
+    return (s or "").strip().lower()[:3]
+
+
+def _matches_today(weekday_idx: int, sched_days: set) -> bool:
+    """True if today's weekday (0=Mon..6=Sun) appears in `sched_days`,
+    where sched_days entries are normalised via `_norm_day` already."""
+    return _WEEKDAYS[weekday_idx][:3] in sched_days
+
+
 def _to_ts(s: Optional[str]) -> int:
     """Parse ISO timestamp → unix epoch (int). Returns 0 on failure."""
     try:
@@ -175,13 +188,13 @@ async def _next_collection_date(tid: str, customer: dict) -> Optional[str]:
     sched_days: set = set()
     async for s in db.collection_schedules.find(q, {"_id": 0, "days": 1}):
         for d in s.get("days", []):
-            sched_days.add(str(d).strip().lower())
+            sched_days.add(_norm_day(d))
     if not sched_days:
         return None
     today = _utcnow().date()
     for i in range(1, 15):  # search 2 weeks ahead
         candidate = today + timedelta(days=i)
-        if _WEEKDAYS[candidate.weekday()] in sched_days:
+        if _matches_today(candidate.weekday(), sched_days):
             return candidate.isoformat()
     return None
 
@@ -934,13 +947,13 @@ async def autofill(cid: str, user: dict = Depends(get_current_user)):
             q["ward_id"] = ward_id
         async for s in db.collection_schedules.find(q, {"_id": 0, "days": 1}):
             for d in s.get("days", []):
-                sched_days.add(str(d).strip().lower())
+                sched_days.add(_norm_day(d))
     next_dates: list = []
     today = _utcnow().date()
     if sched_days:
         for i in range(1, 30):
             cand = today + timedelta(days=i)
-            if _WEEKDAYS[cand.weekday()] in sched_days:
+            if _matches_today(cand.weekday(), sched_days):
                 next_dates.append(cand.isoformat())
                 if len(next_dates) >= 5:
                     break

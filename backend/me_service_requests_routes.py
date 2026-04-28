@@ -16,7 +16,7 @@ from core import db, get_current_customer, new_id
 
 from service_requests_routes import (
     CancelIn, PRIORITIES, _enrich, _next_request_no, _push_event, _sla_cfg,
-    _utcnow, _next_collection_date, _WEEKDAYS,
+    _utcnow, _next_collection_date, _WEEKDAYS, _norm_day, _matches_today,
 )
 
 router = APIRouter(tags=["me-service-requests"])
@@ -140,14 +140,14 @@ async def me_next_dates(c: dict = Depends(get_current_customer)):
     sched_days: set = set()
     async for s in db.collection_schedules.find(q, {"_id": 0, "days": 1}):
         for d in s.get("days", []):
-            sched_days.add(str(d).strip().lower())
+            sched_days.add(_norm_day(d))
     if not sched_days:
         return {"dates": [], "warning": "Zone has no schedule"}
     today = _utcnow().date()
     dates = []
     for i in range(1, 30):
         candidate = today + timedelta(days=i)
-        if _WEEKDAYS[candidate.weekday()] in sched_days:
+        if _matches_today(candidate.weekday(), sched_days):
             dates.append(candidate.isoformat())
             if len(dates) >= 5:
                 break
