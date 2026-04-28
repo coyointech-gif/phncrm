@@ -514,3 +514,69 @@ async def me_preview_bill(body: MeBillPreviewIn,
         "charges_total": round(charges_total, 2),
         "total": round(package_price + charges_total, 2),
     }
+
+
+
+# ---------- Customer Bag Requests + Summary ----------
+class MeBagRequestIn(BaseModel):
+    waste_category: str
+    quantity: int = Field(ge=1, le=500)
+    notes: Optional[str] = None
+
+
+@router.post("/me/bag-requests")
+async def me_create_bag_request(body: MeBagRequestIn,
+                                  c: dict = Depends(get_current_customer)):
+    """Customer-facing: 'Request New Bags' CTA on the dashboard."""
+    rid = str(__import__("uuid").uuid4())
+    doc = {
+        "id": rid, "tenant_id": c["tenant_id"], "customer_id": c["id"],
+        "waste_category": body.waste_category,
+        "quantity": body.quantity,
+        "notes": body.notes,
+        "status": "pending",
+        "created_at": _utcnow().isoformat(),
+    }
+    await db.bag_requests.insert_one(doc)
+    return {"id": rid, "status": "pending"}
+
+
+@router.get("/me/bag-requests")
+async def me_list_bag_requests(c: dict = Depends(get_current_customer)):
+    return await db.bag_requests.find(
+        {"tenant_id": c["tenant_id"], "customer_id": c["id"]},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(200)
+
+
+@router.get("/me/bags/summary")
+async def me_bag_summary(c: dict = Depends(get_current_customer)):
+    """Bag balance widget for the customer dashboard."""
+    tid = c["tenant_id"]
+    pipeline = [
+        {"$match": {"tenant_id": tid, "customer_id": c["id"]}},
+        {"$group": {"_id": "$status", "count": {"$sum": 1}}},
+    ]
+    by_status: dict = {"generated": 0, "assigned": 0, "delivered": 0,
+                         "collected": 0, "missing": 0}
+    async for r in db.qr_bags.aggregate(pipeline):
+        by_status[r["_id"]] = r["count"]
+    assigned = by_status["assigned"] + by_status["delivered"]
+    pending = await db.bag_requests.count_documents(
+        {"tenant_id": tid, "customer_id": c["id"], "status": "pending"},
+    )
+    return {
+        "available_bags": assigned,        # not yet collected
+        "total_assigned": assigned + by_status["collected"],
+        "total_collected": by_status["collected"],
+        "pending_requests": pending,
+    }
+
+
+@router.get("/me/bags/history")
+async def me_bag_history(c: dict = Depends(get_current_customer)):
+    """List all challans + their bag QR ranges for the Bag History tab."""
+    return await db.delivery_challans.find(
+        {"tenant_id": c["tenant_id"], "customer_id": c["id"]},
+        {"_id": 0, "bag_ids": 0},
+    ).sort("created_at", -1).to_list(200)

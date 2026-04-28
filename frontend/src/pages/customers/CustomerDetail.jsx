@@ -142,7 +142,7 @@ export default function CustomerDetail() {
             {tab === "services" && <ServicesTab services={data.services} />}
             {tab === "waste" && <WasteTab waste={data.waste} />}
             {tab === "payments" && <PaymentsTab payments={data.payments} />}
-            {tab === "qr" && <QrTab bags={data.qr_bags} />}
+            {tab === "qr" && <QrTab bags={data.qr_bags} customerId={c.id} />}
             {tab === "complaints" && <ComplaintsTab tickets={data.complaints} />}
             {tab === "risk" && <RiskTab risk={data.risk} />}
             {tab === "rewards" && <RewardsTab customerId={id} />}
@@ -449,32 +449,86 @@ const PaymentsTab = ({ payments }) => (
   </div>
 );
 
-const QrTab = ({ bags }) => (
-  bags.length === 0 ? <Empty icon={Package} text="No QR bags recorded yet." /> : (
-    <table className="w-full text-sm" data-testid="qr-table">
-      <thead>
-        <tr className="bg-[#F7F6F2] text-left text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
-          <th className="px-3 py-2">QR</th>
-          <th className="px-3 py-2">Status</th>
-          <th className="px-3 py-2">Weight</th>
-          <th className="px-3 py-2">Collected</th>
-        </tr>
-      </thead>
-      <tbody>
-        {bags.map((b, i) => (
-          <tr key={b.id} className={i % 2 ? "bg-[#FAFAF7]" : "bg-white"}>
-            <td className="px-3 py-2 font-mono">{b.qr_code}</td>
-            <td className="px-3 py-2 capitalize">{b.status}
-              {b.manual_flag && <span className="ml-2 text-[9px] bg-[#F9E4B7] text-[#7A5A11] px-1.5 py-0.5 rounded">MANUAL</span>}
-            </td>
-            <td className="px-3 py-2 font-mono">{b.collected_weight_kg ?? b.weight_kg ?? "—"}</td>
-            <td className="px-3 py-2 text-xs">{b.collected_at ? new Date(b.collected_at).toLocaleString() : "—"}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
+const QrTab = ({ bags, customerId }) => {
+  const [summary, setSummary] = useState(null);
+  useEffect(() => {
+    if (!customerId) return;
+    api.get(`/customers/${customerId}/bag-summary`).then(r => setSummary(r.data)).catch(() => {});
+  }, [customerId]);
+  return (
+    <div className="space-y-4">
+      {summary && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-testid="cust-bag-kpis">
+          <KpiSmall label="Total Assigned" value={summary.total_assigned}/>
+          <KpiSmall label="Current Balance" value={summary.current_balance} tone="#2D5A27"/>
+          <KpiSmall label="Total Collected" value={summary.total_collected} tone="#5C5A55"/>
+          <KpiSmall label="Pending Requests" value={summary.pending_requests} tone="#7A5A11"/>
+        </div>
+      )}
+      {summary?.history?.length > 0 && (
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-2">Bag History (Challans)</div>
+          <table className="w-full text-sm" data-testid="cust-bag-history">
+            <thead>
+              <tr className="bg-[#F7F6F2] text-left text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
+                <th className="px-3 py-2">Date</th>
+                <th className="px-3 py-2">Challan</th>
+                <th className="px-3 py-2">Range</th>
+                <th className="px-3 py-2 text-right">Count</th>
+                <th className="px-3 py-2">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summary.history.map((h, i) => (
+                <tr key={h.id} className={i % 2 ? "bg-[#FAFAF7]" : "bg-white"}>
+                  <td className="px-3 py-2 font-mono text-xs">{h.delivery_date}</td>
+                  <td className="px-3 py-2 font-mono text-xs">{h.challan_no}</td>
+                  <td className="px-3 py-2 font-mono text-xs">{h.first_code} → {h.last_code}</td>
+                  <td className="px-3 py-2 text-right font-mono">{h.count}</td>
+                  <td className="px-3 py-2 capitalize text-xs">{h.status}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {bags.length === 0 && <Empty icon={Package} text="No QR bags recorded yet."/>}
+      {bags.length > 0 && (
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-2">Individual Bags</div>
+          <table className="w-full text-sm" data-testid="qr-table">
+            <thead>
+              <tr className="bg-[#F7F6F2] text-left text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
+                <th className="px-3 py-2">QR</th>
+                <th className="px-3 py-2">Status</th>
+                <th className="px-3 py-2">Weight</th>
+                <th className="px-3 py-2">Collected</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bags.map((b, i) => (
+                <tr key={b.id} className={i % 2 ? "bg-[#FAFAF7]" : "bg-white"}>
+                  <td className="px-3 py-2 font-mono">{b.qr_code}</td>
+                  <td className="px-3 py-2 capitalize">{b.status}</td>
+                  <td className="px-3 py-2 font-mono">{b.collected_weight_kg ?? b.weight_kg ?? "—"}</td>
+                  <td className="px-3 py-2 text-xs">{b.collected_at ? new Date(b.collected_at).toLocaleString() : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const KpiSmall = ({ label, value, tone = "#1A1A1A" }) => (
+  <div className="bg-white border border-[#E5E2D9] rounded p-3">
+    <div className="text-[9px] uppercase tracking-[0.18em] text-[#5C5A55]">{label}</div>
+    <div className="font-mono font-semibold text-xl mt-0.5" style={{ color: tone }}>{value ?? 0}</div>
+  </div>
 );
+
 
 const ComplaintsTab = ({ tickets }) => (
   tickets.length === 0 ? <Empty icon={ChatsCircle} text="No complaints or tickets." /> : (

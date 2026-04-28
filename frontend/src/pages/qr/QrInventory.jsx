@@ -1,191 +1,174 @@
 import React, { useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
-import { api, formatApiError } from "../../lib/api";
+import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { QrCode, Plus, CheckCircle, Package, WarningCircle, X } from "@phosphor-icons/react";
+import {
+  QrCode, Package as PackageIcon, Printer, UserPlus, ChatCircleDots,
+  FileText, Scan, Plus, ArrowsClockwise, Download, WhatsappLogo, Trash,
+} from "@phosphor-icons/react";
 
-const STATUS_COLORS = {
-  generated: "bg-[#E5E2D9] text-[#5C5A55]",
-  assigned: "bg-[#F9E4B7] text-[#7A5A11]",
-  collected: "bg-[#F9E4B7] text-[#7A5A11]",
-  received: "bg-[#D4E0D1] text-[#1A3317]",
-  processed: "bg-[#2D5A27] text-white",
+const TABS = ["generate", "batches", "print", "assign", "requests", "challans", "tracking"];
+const TAB_LABELS = {
+  generate: "Generate", batches: "Batches", print: "Print Center",
+  assign: "Customer Assign", requests: "Bag Requests",
+  challans: "Challan / E-Bill", tracking: "Tracking",
 };
 
 export default function QrInventory() {
   const [tab, setTab] = useState("batches");
+  const [inventory, setInventory] = useState(null);
+
+  const loadInv = () => api.get("/qr-inventory").then(r => setInventory(r.data));
+  useEffect(() => { loadInv(); }, []);
+
   return (
-    <AppShell title="QR Bag & Inventory" subtitle="Module 9">
-      <div className="flex gap-1 mb-6 border-b border-[#E5E2D9]">
-        {["batches", "codes", "assign"].map(t => (
+    <AppShell title="QR Bag & Inventory" subtitle="Module 9"
+      actions={
+        <button onClick={loadInv} data-testid="qr-refresh"
+                className="h-10 px-3 border border-[#E5E2D9] rounded text-xs inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+          <ArrowsClockwise size={12}/>Refresh
+        </button>
+      }>
+
+      {/* Inventory KPIs */}
+      {inventory && (
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-6" data-testid="qr-kpis">
+          <Kpi label="Total" value={inventory.total} tone="#1A1A1A"/>
+          <Kpi label="Available" value={inventory.by_status?.available} tone="#2D5A27"/>
+          <Kpi label="Assigned" value={inventory.by_status?.assigned} tone="#7A5A11"/>
+          <Kpi label="Delivered" value={inventory.by_status?.delivered} tone="#0E7490"/>
+          <Kpi label="Collected" value={inventory.by_status?.collected} tone="#5C5A55"/>
+          <Kpi label="Missing" value={inventory.by_status?.missing} tone="#9F1239"/>
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div className="flex gap-1 mb-6 border-b border-[#E5E2D9] overflow-x-auto">
+        {TABS.map(t => (
           <button key={t} onClick={() => setTab(t)} data-testid={`qr-tab-${t}`}
-                  className={`px-5 py-2.5 text-sm capitalize border-b-2 transition-colors ${tab === t ? "border-[#2D5A27] text-[#1A1A1A] font-medium" : "border-transparent text-[#5C5A55]"}`}>
-            {t}
+                  className={`px-5 py-2.5 text-sm whitespace-nowrap border-b-2 transition-colors ${tab === t ? "border-[#2D5A27] text-[#1A1A1A] font-medium" : "border-transparent text-[#5C5A55]"}`}>
+            {TAB_LABELS[t]}
           </button>
         ))}
       </div>
+
+      {tab === "generate" && <GenerateTab onDone={() => { loadInv(); setTab("batches"); }}/>}
       {tab === "batches" && <BatchesTab/>}
-      {tab === "codes" && <CodesTab/>}
-      {tab === "assign" && <AssignTab/>}
+      {tab === "print" && <PrintTab/>}
+      {tab === "assign" && <AssignTab onDone={loadInv}/>}
+      {tab === "requests" && <RequestsTab/>}
+      {tab === "challans" && <ChallansTab onDone={loadInv}/>}
+      {tab === "tracking" && <TrackingTab onDone={loadInv}/>}
     </AppShell>
   );
 }
 
-function BatchesTab() {
-  const [inv, setInv] = useState(null);
-  const [batches, setBatches] = useState([]);
-  const [open, setOpen] = useState(false);
-  const [wasteTypes, setWasteTypes] = useState([]);
-  const [form, setForm] = useState({ count: 100, batch_label: "", waste_type_id: "" });
+const Kpi = ({ label, value, tone }) => (
+  <div className="bg-white border border-[#E5E2D9] rounded-md px-4 py-3">
+    <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">{label}</div>
+    <div className="text-2xl font-semibold mt-0.5 font-mono" style={{ color: tone }}>{value ?? 0}</div>
+  </div>
+);
 
-  const load = async () => {
-    const [i, b, w] = await Promise.all([
-      api.get("/qr/inventory"), api.get("/qr/batches"), api.get("/waste-types"),
-    ]);
-    setInv(i.data); setBatches(b.data); setWasteTypes(w.data);
-  };
-  useEffect(() => { load(); }, []);
-
-  const gen = async (e) => {
+/* ---------- 1. Generate ---------- */
+function GenerateTab({ onDone }) {
+  const [f, setF] = useState({ waste_category: "BMW", start_number: 1, count: 100, price_per_bag: 18, batch_label: "" });
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const submit = async (e) => {
     e.preventDefault();
+    setBusy(true);
     try {
-      const r = await api.post("/qr/generate", {
-        count: Number(form.count),
-        batch_label: form.batch_label || null,
-        waste_type_id: form.waste_type_id || null,
-      });
-      toast.success(`Batch ${r.data.batch_label} · ${r.data.count} QRs (${r.data.first_code}…${r.data.last_code})`);
-      setOpen(false); load();
-    } catch (e) { toast.error(formatApiError(e)); }
+      const r = await api.post("/qr-batches", f);
+      setPreview(r.data);
+      toast.success(`Batch created: ${r.data.first_code} → ${r.data.last_code}`);
+      onDone?.();
+    } catch (err) { toast.error(formatApiError(err)); }
+    setBusy(false);
   };
-
+  const endNum = Number(f.start_number) + Number(f.count) - 1;
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-4" data-testid="qr-inventory">
-        {inv && Object.entries(inv.by_status).map(([k, v]) => (
-          <div key={k} className="stat-card">
-            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">{k}</div>
-            <div className="font-heading text-3xl mt-3">{v}</div>
-          </div>
-        ))}
-        {inv && (
-          <div className="stat-card border-[#C25D38]/40">
-            <div className="text-[10px] uppercase tracking-[0.2em] text-[#C25D38] flex items-center gap-1"><WarningCircle size={12} weight="fill"/>Missing</div>
-            <div className="font-heading text-3xl mt-3 text-[#C25D38]">{inv.estimated_missing}</div>
-          </div>
-        )}
+    <form onSubmit={submit} className="max-w-xl bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4" data-testid="qr-gen-form">
+      <Field label="Waste Category">
+        <input value={f.waste_category} onChange={e => setF(s => ({...s, waste_category: e.target.value}))}
+               required data-testid="qr-gen-cat" placeholder="e.g. BMW, MSW, E-waste"
+               className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm"/>
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="QR Start Number">
+          <input type="number" min="1" required value={f.start_number} onChange={e => setF(s => ({...s, start_number: Number(e.target.value)}))}
+                 data-testid="qr-gen-start" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm font-mono"/>
+        </Field>
+        <Field label="QR Count">
+          <input type="number" min="1" max="10000" required value={f.count} onChange={e => setF(s => ({...s, count: Number(e.target.value)}))}
+                 data-testid="qr-gen-count" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm font-mono"/>
+        </Field>
       </div>
-
-      <div className="bg-white border border-[#E5E2D9] rounded-md">
-        <div className="px-6 py-4 border-b border-[#E5E2D9] flex items-center justify-between">
-          <div className="flex items-center gap-2"><QrCode size={18} color="#2D5A27" weight="fill"/><div className="font-heading">Batches</div></div>
-          <button data-testid="btn-generate-qr" onClick={() => setOpen(true)}
-                  className="h-9 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
-            <Plus size={14} weight="bold"/>Generate batch
-          </button>
-        </div>
-        <table className="w-full text-sm" data-testid="qr-batches">
-          <thead>
-            <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
-              <th className="px-6 py-3">Batch</th>
-              <th className="px-6 py-3">Total</th>
-              <th className="px-6 py-3">By status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {batches.length === 0 && <tr><td colSpan={3} className="px-6 py-10 text-center text-[#8A8780]">No batches yet.</td></tr>}
-            {batches.map(b => (
-              <tr key={b.batch_id}>
-                <td className="px-6 py-3 font-mono">{b.batch_label}</td>
-                <td className="px-6 py-3 font-medium">{b.total}</td>
-                <td className="px-6 py-3 flex flex-wrap gap-2">
-                  {Object.entries(b.by_status).map(([s, c]) => (
-                    <span key={s} className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${STATUS_COLORS[s] || "bg-[#E5E2D9]"}`}>{s}: {c}</span>
-                  ))}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <Field label="Price per Bag (₹)">
+        <input type="number" min="0" step="0.01" required value={f.price_per_bag} onChange={e => setF(s => ({...s, price_per_bag: Number(e.target.value)}))}
+               data-testid="qr-gen-price" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm font-mono"/>
+      </Field>
+      <Field label="Batch Label (optional)">
+        <input value={f.batch_label} onChange={e => setF(s => ({...s, batch_label: e.target.value}))}
+               data-testid="qr-gen-label" placeholder="e.g. April 2026 BMW"
+               className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm"/>
+      </Field>
+      <div className="bg-[#F7F6F2] rounded p-3 text-xs font-mono">
+        Will generate: <span className="text-[#2D5A27] font-semibold">RB{String(f.start_number).padStart(6,"0")}</span> → <span className="text-[#2D5A27] font-semibold">RB{String(endNum).padStart(6,"0")}</span> ·
+        <span className="ml-2">Total cost: ₹{(f.count * f.price_per_bag).toFixed(2)}</span>
       </div>
-
-      {open && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setOpen(false)}>
-          <div className="bg-white rounded-md w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <div className="font-heading text-lg">Generate QR batch</div>
-              <button onClick={() => setOpen(false)} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
-            </div>
-            <form onSubmit={gen} className="space-y-4" data-testid="qr-gen-form">
-              <div>
-                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Count</label>
-                <input type="number" min="1" max="5000" data-testid="qr-count" required value={form.count}
-                       onChange={e=>setForm(f=>({...f,count:e.target.value}))}
-                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono"/>
-              </div>
-              <div>
-                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Batch label (optional)</label>
-                <input value={form.batch_label} onChange={e=>setForm(f=>({...f,batch_label:e.target.value}))}
-                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md"/>
-              </div>
-              <div>
-                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Waste type (optional)</label>
-                <select value={form.waste_type_id} onChange={e=>setForm(f=>({...f,waste_type_id:e.target.value}))}
-                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
-                  <option value="">— any —</option>
-                  {wasteTypes.map(w => <option key={w.id} value={w.id}>{w.waste_name}</option>)}
-                </select>
-              </div>
-              <button data-testid="qr-gen-submit" type="submit" className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
-                <Plus size={14} weight="bold"/>Generate
-              </button>
-            </form>
-          </div>
+      <button type="submit" disabled={busy} data-testid="qr-gen-submit"
+              className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium inline-flex items-center gap-2">
+        <Plus size={14}/>Generate Batch
+      </button>
+      {preview && (
+        <div className="bg-[#EFF3EE] border border-[#D4E0D1] rounded p-3 text-xs" data-testid="qr-gen-result">
+          ✓ <span className="font-semibold">{preview.label}</span> created — {preview.first_code} → {preview.last_code} ({preview.count} bags)
         </div>
       )}
-    </div>
+    </form>
   );
 }
 
-function CodesTab() {
+/* ---------- 2. Batches ---------- */
+function BatchesTab() {
   const [rows, setRows] = useState([]);
-  const [status, setStatus] = useState("");
-
-  const load = async () => {
-    const q = new URLSearchParams();
-    if (status) q.set("status", status);
-    q.set("limit", 200);
-    const r = await api.get(`/qr?${q}`); setRows(r.data);
-  };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [status]);
-
+  const load = () => api.get("/qr-batches").then(r => setRows(r.data || []));
+  useEffect(() => { load(); }, []);
   return (
-    <div className="bg-white border border-[#E5E2D9] rounded-md">
-      <div className="px-6 py-4 border-b border-[#E5E2D9] flex items-center gap-3">
-        <div className="font-heading">QR codes</div>
-        <select value={status} onChange={e=>setStatus(e.target.value)} data-testid="qr-status-filter"
-                className="h-9 px-3 border border-[#E5E2D9] rounded-md text-xs bg-white">
-          <option value="">All statuses</option>
-          {Object.keys(STATUS_COLORS).map(s=><option key={s} value={s}>{s}</option>)}
-        </select>
-      </div>
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
-            <th className="px-6 py-3">Code</th>
-            <th className="px-6 py-3">Batch</th>
-            <th className="px-6 py-3">Status</th>
-            <th className="px-6 py-3">Customer</th>
+    <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
+      <table className="min-w-full text-sm" data-testid="qr-batches-table">
+        <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+          <tr>
+            <th className="px-4 py-2.5 text-left">Label</th>
+            <th className="px-4 py-2.5 text-left">Category</th>
+            <th className="px-4 py-2.5 text-left">Range</th>
+            <th className="px-4 py-2.5 text-right">Count</th>
+            <th className="px-4 py-2.5 text-right">₹/bag</th>
+            <th className="px-4 py-2.5 text-left">Status</th>
+            <th className="px-4 py-2.5"></th>
           </tr>
         </thead>
-        <tbody>
-          {rows.length === 0 && <tr><td colSpan={4} className="px-6 py-10 text-center text-[#8A8780]">No codes.</td></tr>}
-          {rows.map((r,i) => (
-            <tr key={r.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
-              <td className="px-6 py-3 font-mono">{r.qr_code}</td>
-              <td className="px-6 py-3 font-mono text-xs text-[#8A8780]">{r.batch_label}</td>
-              <td className="px-6 py-3"><span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${STATUS_COLORS[r.status]}`}>{r.status}</span></td>
-              <td className="px-6 py-3 text-xs text-[#5C5A55]">{r.customer_id || "—"}</td>
+        <tbody className="divide-y divide-[#F7F6F2]">
+          {rows.length === 0 && <tr><td colSpan={7} className="px-4 py-6 text-center text-[#8A8780]">No batches yet</td></tr>}
+          {rows.map(b => (
+            <tr key={b.id} data-testid={`qr-batch-${b.id}`}>
+              <td className="px-4 py-3 font-medium">{b.label}</td>
+              <td className="px-4 py-3"><span className="text-[10px] px-2 py-0.5 bg-[#D4E0D1] text-[#2D5A27] rounded">{b.waste_category}</span></td>
+              <td className="px-4 py-3 font-mono text-xs">{b.first_code} → {b.last_code}</td>
+              <td className="px-4 py-3 text-right font-mono">{b.count}</td>
+              <td className="px-4 py-3 text-right font-mono">₹{b.price_per_bag}</td>
+              <td className="px-4 py-3 text-xs">
+                {Object.entries(b.status_counts || {}).map(([k,v]) => (
+                  <span key={k} className="mr-2 text-[#5C5A55]">{k}:<b className="text-[#1A1A1A]">{v}</b></span>
+                ))}
+              </td>
+              <td className="px-4 py-3 text-right">
+                <a href={`${API_BASE}/qr-batches/${b.id}/print.pdf?paper=A4`} target="_blank" rel="noreferrer"
+                   data-testid={`qr-print-${b.id}`} className="text-[#2D5A27] text-xs inline-flex items-center gap-1">
+                  <Download size={12}/>Print
+                </a>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -194,53 +177,389 @@ function CodesTab() {
   );
 }
 
-function AssignTab() {
-  const [qrs, setQrs] = useState([]);
-  const [customers, setCustomers] = useState([]);
-  const [qrId, setQrId] = useState("");
-  const [custId, setCustId] = useState("");
-
-  const load = async () => {
-    const [q, c] = await Promise.all([
-      api.get("/qr?status=generated&limit=200"), api.get("/customers?status=approved"),
-    ]);
-    setQrs(q.data); setCustomers(c.data);
+/* ---------- 3. Print Center ---------- */
+function PrintTab() {
+  const [batches, setBatches] = useState([]);
+  const [batchId, setBatchId] = useState("");
+  const [paper, setPaper] = useState("A4");
+  useEffect(() => { api.get("/qr-batches").then(r => setBatches(r.data || [])); }, []);
+  const print = () => {
+    if (!batchId) { toast.error("Pick a batch"); return; }
+    const token = localStorage.getItem("rescigo_token");
+    fetch(`${API_BASE}/qr-batches/${batchId}/print.pdf?paper=${paper}`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.blob()).then(blob => {
+        const url = URL.createObjectURL(blob);
+        window.open(url, "_blank");
+      }).catch(() => toast.error("Print failed"));
   };
-  useEffect(() => { load(); }, []);
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md p-5 max-w-2xl space-y-4" data-testid="qr-print-tab">
+      <Field label="Batch">
+        <select value={batchId} onChange={e => setBatchId(e.target.value)} data-testid="qr-print-batch"
+                className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm">
+          <option value="">— Select a batch —</option>
+          {batches.map(b => (
+            <option key={b.id} value={b.id}>{b.label} ({b.first_code}–{b.last_code}, {b.count} bags)</option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Paper Size">
+        <div className="flex gap-2">
+          {["A3", "A4", "sticker"].map(p => (
+            <button key={p} type="button" onClick={() => setPaper(p)} data-testid={`qr-paper-${p}`}
+                    className={`h-9 px-4 border rounded text-xs uppercase tracking-wider transition-colors ${paper === p ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+              {p}
+            </button>
+          ))}
+        </div>
+      </Field>
+      <button type="button" onClick={print} disabled={!batchId} data-testid="qr-print-go"
+              className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium inline-flex items-center gap-2">
+        <Printer size={14}/>Generate PDF
+      </button>
+    </div>
+  );
+}
 
-  const assign = async (e) => {
+/* ---------- 4. Assign ---------- */
+function AssignTab({ onDone }) {
+  const [batches, setBatches] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [f, setF] = useState({ customer_id: "", batch_id: "", start_number: 1, count: 10 });
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    api.get("/qr-batches").then(r => setBatches(r.data || []));
+    api.get("/customers?limit=500").then(r => setCustomers(r.data || []));
+  }, []);
+  const batch = batches.find(b => b.id === f.batch_id);
+  const cost = batch ? (Number(f.count) * Number(batch.price_per_bag)).toFixed(2) : "0.00";
+  const submit = async (e) => {
     e.preventDefault();
     try {
-      await api.post("/qr/assign", { qr_id: qrId, customer_id: custId });
-      toast.success("Assigned");
-      setQrId(""); setCustId(""); load();
+      const r = await api.post("/qr-bags/assign-range", f);
+      setResult(r.data);
+      toast.success(`Assigned ${r.data.assigned_count} bags`);
+      onDone?.();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+  return (
+    <form onSubmit={submit} className="max-w-2xl bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4" data-testid="qr-assign-form">
+      <Field label="Customer">
+        <select value={f.customer_id} onChange={e => setF(s => ({...s, customer_id: e.target.value}))}
+                required data-testid="qr-assign-cust" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm">
+          <option value="">— Select customer —</option>
+          {customers.map(c => <option key={c.id} value={c.id}>{c.name} · {c.customer_code} · {c.phone}</option>)}
+        </select>
+      </Field>
+      <Field label="Batch">
+        <select value={f.batch_id} onChange={e => setF(s => ({...s, batch_id: e.target.value, start_number: batches.find(x=>x.id===e.target.value)?.start_number || 1}))}
+                required data-testid="qr-assign-batch" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm">
+          <option value="">— Select batch —</option>
+          {batches.filter(b => b.available > 0).map(b => (
+            <option key={b.id} value={b.id}>{b.label} · {b.waste_category} · {b.available} available · ₹{b.price_per_bag}/bag</option>
+          ))}
+        </select>
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="QR Start Number">
+          <input type="number" min="1" required value={f.start_number} onChange={e => setF(s => ({...s, start_number: Number(e.target.value)}))}
+                 data-testid="qr-assign-start" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm font-mono"/>
+        </Field>
+        <Field label="Count">
+          <input type="number" min="1" required value={f.count} onChange={e => setF(s => ({...s, count: Number(e.target.value)}))}
+                 data-testid="qr-assign-count" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm font-mono"/>
+        </Field>
+      </div>
+      <div className="bg-[#F7F6F2] rounded p-3 text-xs font-mono">
+        Range: <span className="text-[#2D5A27]">RB{String(f.start_number).padStart(6,"0")}</span> → <span className="text-[#2D5A27]">RB{String(Number(f.start_number)+Number(f.count)-1).padStart(6,"0")}</span>
+        <span className="ml-3">Total cost: <span className="text-[#2D5A27] font-bold">₹{cost}</span></span>
+      </div>
+      <button type="submit" data-testid="qr-assign-submit"
+              className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm font-medium inline-flex items-center gap-2">
+        <UserPlus size={14}/>Assign to Customer
+      </button>
+      {result && (
+        <div className="bg-[#EFF3EE] border border-[#D4E0D1] rounded p-3 text-xs" data-testid="qr-assign-result">
+          ✓ Assigned <b>{result.assigned_count}</b> bags ({result.first_code}–{result.last_code}) to <b>{result.customer_name}</b> · ₹{result.total_cost}
+          <span className="ml-2 text-[#5C5A55]">→ Now create a Delivery Challan to hand over.</span>
+        </div>
+      )}
+    </form>
+  );
+}
+
+/* ---------- 5. Bag Requests ---------- */
+function RequestsTab() {
+  const [rows, setRows] = useState([]);
+  const load = () => api.get("/bag-requests").then(r => setRows(r.data || []));
+  useEffect(() => { load(); }, []);
+  const act = async (rid, action) => {
+    try {
+      await api.post(`/bag-requests/${rid}/action`, { action });
+      toast.success(`Request ${action}d`);
+      load();
     } catch (e) { toast.error(formatApiError(e)); }
   };
-
   return (
-    <div className="max-w-xl bg-white border border-[#E5E2D9] rounded-md p-6">
-      <div className="flex items-center gap-2 mb-4"><Package size={18} color="#2D5A27" weight="fill"/><div className="font-heading text-lg">Assign QR to customer</div></div>
-      <form onSubmit={assign} className="space-y-4" data-testid="qr-assign-form">
-        <div>
-          <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Available QR ({qrs.length})</label>
-          <select data-testid="qr-assign-qr" required value={qrId} onChange={e=>setQrId(e.target.value)}
-                  className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
-            <option value="">Select QR code</option>
-            {qrs.map(q => <option key={q.id} value={q.id}>{q.qr_code}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Customer</label>
-          <select data-testid="qr-assign-cust" required value={custId} onChange={e=>setCustId(e.target.value)}
-                  className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
-            <option value="">Select customer</option>
-            {customers.map(c => <option key={c.id} value={c.id}>{c.name} · {c.phone}</option>)}
-          </select>
-        </div>
-        <button type="submit" data-testid="qr-assign-submit" className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
-          <CheckCircle size={14} weight="bold"/>Assign QR
+    <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
+      <table className="min-w-full text-sm" data-testid="qr-requests-table">
+        <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+          <tr>
+            <th className="px-4 py-2.5 text-left">Customer</th>
+            <th className="px-4 py-2.5 text-left">Category</th>
+            <th className="px-4 py-2.5 text-right">Qty</th>
+            <th className="px-4 py-2.5 text-left">Notes</th>
+            <th className="px-4 py-2.5 text-left">Status</th>
+            <th className="px-4 py-2.5"></th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[#F7F6F2]">
+          {rows.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-[#8A8780]">No bag requests yet</td></tr>}
+          {rows.map(r => (
+            <tr key={r.id} data-testid={`qr-req-${r.id}`}>
+              <td className="px-4 py-3">
+                <div className="font-medium">{r.customer_name || "—"}</div>
+                <div className="text-[10px] text-[#8A8780] font-mono">{r.customer_code} · {r.customer_phone}</div>
+              </td>
+              <td className="px-4 py-3"><span className="text-[10px] px-2 py-0.5 bg-[#D4E0D1] text-[#2D5A27] rounded">{r.waste_category}</span></td>
+              <td className="px-4 py-3 text-right font-mono">{r.quantity}</td>
+              <td className="px-4 py-3 text-xs text-[#5C5A55]">{r.notes || "—"}</td>
+              <td className="px-4 py-3">
+                <span className={`text-[10px] px-2 py-0.5 rounded uppercase tracking-wider ${
+                  r.status === "pending" ? "bg-[#F9E4B7] text-[#7A5A11]" :
+                  r.status === "approved" ? "bg-[#D4E0D1] text-[#2D5A27]" :
+                  "bg-[#F4C7B9] text-[#7A2E18]"
+                }`}>{r.status}</span>
+              </td>
+              <td className="px-4 py-3 text-right">
+                {r.status === "pending" && (
+                  <>
+                    <button onClick={() => act(r.id, "approve")} data-testid={`qr-req-approve-${r.id}`}
+                            className="text-[#2D5A27] text-xs mr-3">Approve</button>
+                    <button onClick={() => act(r.id, "reject")} data-testid={`qr-req-reject-${r.id}`}
+                            className="text-[#9F1239] text-xs">Reject</button>
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ---------- 6. Challans ---------- */
+function ChallansTab({ onDone }) {
+  const [rows, setRows] = useState([]);
+  const [open, setOpen] = useState(false);
+  const load = () => api.get("/delivery-challans").then(r => setRows(r.data || []));
+  useEffect(() => { load(); }, []);
+  const sendWa = async (cid, mode) => {
+    try {
+      const r = await api.post(`/delivery-challans/${cid}/whatsapp`, { mode });
+      if (mode === "manual" && r.data.url) window.open(r.data.url, "_blank");
+      toast.success(mode === "api" ? "Sent via WhatsApp API" : "WhatsApp opened");
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-4">
+        <div className="text-sm text-[#5C5A55]">Delivery challans for assigned bag distribution.</div>
+        <button onClick={() => setOpen(true)} data-testid="qr-challan-new"
+                className="h-9 px-3 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-xs inline-flex items-center gap-1.5">
+          <Plus size={12}/>New Challan
         </button>
+      </div>
+      <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
+        <table className="min-w-full text-sm" data-testid="qr-challans-table">
+          <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+            <tr>
+              <th className="px-4 py-2.5 text-left">No.</th>
+              <th className="px-4 py-2.5 text-left">Customer</th>
+              <th className="px-4 py-2.5 text-left">Range</th>
+              <th className="px-4 py-2.5 text-right">Count</th>
+              <th className="px-4 py-2.5 text-right">Total</th>
+              <th className="px-4 py-2.5 text-left">Date</th>
+              <th className="px-4 py-2.5"></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#F7F6F2]">
+            {rows.length === 0 && <tr><td colSpan={7} className="px-4 py-6 text-center text-[#8A8780]">No challans yet</td></tr>}
+            {rows.map(c => (
+              <tr key={c.id} data-testid={`qr-challan-${c.id}`}>
+                <td className="px-4 py-3 font-mono text-xs">{c.challan_no}</td>
+                <td className="px-4 py-3">{c.customer_name}</td>
+                <td className="px-4 py-3 font-mono text-xs">{c.first_code} → {c.last_code}</td>
+                <td className="px-4 py-3 text-right font-mono">{c.count}</td>
+                <td className="px-4 py-3 text-right font-mono">₹{c.total_cost}</td>
+                <td className="px-4 py-3 text-xs">{c.delivery_date}</td>
+                <td className="px-4 py-3 text-right whitespace-nowrap">
+                  <a href={`${API_BASE}/delivery-challans/${c.id}/pdf`} target="_blank" rel="noreferrer"
+                     data-testid={`qr-challan-pdf-${c.id}`} className="text-[#2D5A27] text-xs inline-flex items-center gap-1 mr-3">
+                    <Download size={12}/>PDF
+                  </a>
+                  <button onClick={() => sendWa(c.id, "api")} data-testid={`qr-challan-wa-api-${c.id}`}
+                          className="text-[#25D366] text-xs inline-flex items-center gap-1 mr-3">
+                    <WhatsappLogo size={12} weight="fill"/>API
+                  </button>
+                  <button onClick={() => sendWa(c.id, "manual")} data-testid={`qr-challan-wa-manual-${c.id}`}
+                          className="text-[#25D366] text-xs inline-flex items-center gap-1">
+                    <WhatsappLogo size={12}/>Open
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {open && <ChallanModal onClose={() => setOpen(false)} onCreated={() => { setOpen(false); load(); onDone?.(); }}/>}
+    </div>
+  );
+}
+
+function ChallanModal({ onClose, onCreated }) {
+  const [customers, setCustomers] = useState([]);
+  const [staff, setStaff] = useState([]);
+  const [bags, setBags] = useState([]);
+  const [picked, setPicked] = useState(new Set());
+  const [f, setF] = useState({ customer_id: "", delivery_date: new Date().toISOString().slice(0,10),
+                                  assigned_staff_id: "", notes: "" });
+  useEffect(() => {
+    api.get("/customers?limit=500").then(r => setCustomers(r.data || []));
+    api.get("/users?role=field_staff").then(r => setStaff(r.data || [])).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!f.customer_id) { setBags([]); return; }
+    api.get(`/qr?customer_id=${f.customer_id}&status=assigned&limit=500`)
+      .then(r => { setBags(r.data || []); setPicked(new Set()); })
+      .catch(() => {});
+  }, [f.customer_id]);
+  const togglePick = (id) => {
+    const next = new Set(picked);
+    next.has(id) ? next.delete(id) : next.add(id);
+    setPicked(next);
+  };
+  const submit = async (e) => {
+    e.preventDefault();
+    if (picked.size === 0) { toast.error("Pick at least one bag"); return; }
+    try {
+      await api.post("/delivery-challans", {
+        ...f, bag_ids: Array.from(picked),
+        assigned_staff_id: f.assigned_staff_id || null,
+      });
+      toast.success("Challan created");
+      onCreated();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+  return (
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+      <form onSubmit={submit} className="bg-white rounded-md w-full max-w-2xl max-h-[90vh] overflow-y-auto" data-testid="qr-challan-modal">
+        <div className="p-5 border-b border-[#E5E2D9] flex items-center justify-between">
+          <div className="font-heading text-lg">New Delivery Challan</div>
+          <button type="button" onClick={onClose} className="text-[#8A8780] hover:text-[#1A1A1A]"><Trash size={18}/></button>
+        </div>
+        <div className="p-5 space-y-4">
+          <Field label="Customer">
+            <select required value={f.customer_id} onChange={e => setF(s => ({...s, customer_id: e.target.value}))}
+                    data-testid="ch-customer" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm">
+              <option value="">— Select customer —</option>
+              {customers.map(c => <option key={c.id} value={c.id}>{c.name} · {c.customer_code}</option>)}
+            </select>
+          </Field>
+          {f.customer_id && (
+            <Field label={`Pick assigned bags (${picked.size}/${bags.length})`}>
+              {bags.length === 0
+                ? <div className="text-xs text-[#C25D38]">No assigned bags found for this customer. Assign some first under "Customer Assign".</div>
+                : (
+                  <div className="border border-[#E5E2D9] rounded p-2 max-h-40 overflow-y-auto bg-[#FAFAF7]">
+                    <button type="button" onClick={() => setPicked(new Set(bags.map(b => b.id)))}
+                            data-testid="ch-pick-all" className="text-xs text-[#2D5A27] mb-2">Select all</button>
+                    <div className="grid grid-cols-3 md:grid-cols-5 gap-1">
+                      {bags.map(b => (
+                        <label key={b.id} className={`flex items-center gap-1.5 px-2 py-1 rounded text-[10px] font-mono cursor-pointer ${picked.has(b.id) ? "bg-[#D4E0D1] text-[#2D5A27]" : "bg-white border border-[#E5E2D9]"}`}>
+                          <input type="checkbox" checked={picked.has(b.id)} onChange={() => togglePick(b.id)}
+                                 className="accent-[#2D5A27]"/>
+                          {b.qr_code}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+            </Field>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Delivery Date">
+              <input type="date" required value={f.delivery_date} onChange={e => setF(s => ({...s, delivery_date: e.target.value}))}
+                     data-testid="ch-date" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm"/>
+            </Field>
+            <Field label="Assigned Staff (optional)">
+              <select value={f.assigned_staff_id} onChange={e => setF(s => ({...s, assigned_staff_id: e.target.value}))}
+                      data-testid="ch-staff" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm">
+                <option value="">— None —</option>
+                {staff.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>
+            </Field>
+          </div>
+          <Field label="Notes (optional)">
+            <textarea rows={2} value={f.notes} onChange={e => setF(s => ({...s, notes: e.target.value}))}
+                      data-testid="ch-notes" className="w-full px-3 py-2 border border-[#E5E2D9] rounded text-sm"/>
+          </Field>
+        </div>
+        <div className="p-5 border-t border-[#E5E2D9] flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="h-10 px-4 border border-[#E5E2D9] rounded text-sm">Cancel</button>
+          <button type="submit" data-testid="ch-submit"
+                  className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm font-medium inline-flex items-center gap-2">
+            <FileText size={14}/>Create Challan
+          </button>
+        </div>
       </form>
     </div>
   );
 }
+
+/* ---------- 7. Tracking ---------- */
+function TrackingTab({ onDone }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api.post("/qr-bags/scan-collected", { qr_code: code });
+      setResult(r.data);
+      toast.success(`${code} marked as collected`);
+      setCode("");
+      onDone?.();
+    } catch (err) { toast.error(formatApiError(err)); }
+    setBusy(false);
+  };
+  return (
+    <form onSubmit={submit} className="max-w-xl bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4" data-testid="qr-track-form">
+      <Field label="Scan QR Code (or enter manually)">
+        <input value={code} onChange={e => setCode(e.target.value.toUpperCase())} required
+               data-testid="qr-track-code" placeholder="RB000001" autoFocus
+               className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm font-mono"/>
+      </Field>
+      <button type="submit" disabled={busy} data-testid="qr-track-submit"
+              className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium inline-flex items-center gap-2">
+        <Scan size={14}/>Mark Collected
+      </button>
+      {result && (
+        <div className="bg-[#EFF3EE] border border-[#D4E0D1] rounded p-3 text-xs" data-testid="qr-track-result">
+          ✓ <span className="font-mono font-semibold">{result.qr_code}</span> → <span className="text-[#2D5A27]">{result.new_status}</span>
+        </div>
+      )}
+    </form>
+  );
+}
+
+/* ---------- shared ---------- */
+const Field = ({ label, children }) => (
+  <div>
+    <label className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5">{label}</label>
+    {children}
+  </div>
+);

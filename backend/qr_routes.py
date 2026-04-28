@@ -1,165 +1,686 @@
-"""Module 9: QR Bag & Inventory."""
-from fastapi import APIRouter, Depends, HTTPException
+"""Module 9: QR Bag & Inventory — full rebuild per Iter 44 spec.
+
+Sub-modules covered by this single file:
+  • Generate QR Batch    POST /api/qr-batches
+  • Batch List           GET  /api/qr-batches
+  • Batch Detail         GET  /api/qr-batches/{batch_id}
+  • Customer Assign      POST /api/qr-bags/assign-range
+  • Bag Requests         GET/POST /api/bag-requests
+  • Customer requests    POST /api/me/bag-requests   (in me_service_requests_routes)
+  • Delivery Challan     POST /api/delivery-challans  · GET  /api/delivery-challans
+  • Challan PDF          GET  /api/delivery-challans/{id}/pdf
+  • Challan WhatsApp     POST /api/delivery-challans/{id}/whatsapp
+  • Print Center PDF     GET  /api/qr-batches/{id}/print.pdf?paper=A3|A4|sticker
+  • Collection Scan      POST /api/qr-bags/scan-collected
+  • Inventory Status     GET  /api/qr-inventory
+
+QR Code format: `RB000001` etc. — sequential, NO hyphens, zero-padded to 6
+digits with the prefix `RB`. Each batch defines a custom `start_number`.
+
+Lifecycle states:
+  • generated  — batch created, not yet allocated
+  • assigned   — allocated to a customer (still with admin)
+  • delivered  — handed over to customer (post-challan)
+  • collected  — picked up by field staff (deducts customer balance)
+  • missing    — assigned/delivered but past expected return window
+"""
+from __future__ import annotations
+
+import io
+import urllib.parse
+from typing import Optional, List
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from typing import Optional
+from starlette.responses import StreamingResponse
+
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
-    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_COORDINATOR,
 )
 
 router = APIRouter(tags=["qr"])
 
-LIFECYCLE = ["generated", "assigned", "collected", "received", "processed"]
+LIFECYCLE = ["generated", "assigned", "delivered", "collected", "missing"]
+QR_PREFIX = "RB"
+QR_PAD = 6
 
 
-class QrGenerateIn(BaseModel):
-    count: int = Field(ge=1, le=5000)
-    waste_type_id: Optional[str] = None
+def _qr_code(seq: int) -> str:
+    """`123` → `RB000123` — strict per-spec format, no hyphens."""
+    return f"{QR_PREFIX}{seq:0{QR_PAD}d}"
+
+
+def _seq_from_code(code: str) -> int:
+    return int(code.replace(QR_PREFIX, "").lstrip("0") or "0")
+
+
+# ---------- Pydantic ----------
+class QrBatchIn(BaseModel):
+    waste_category: str
+    start_number: int = Field(ge=1, le=999_999)
+    count: int = Field(ge=1, le=10_000)
+    price_per_bag: float = Field(ge=0)
     batch_label: Optional[str] = None
 
 
-class QrAssignIn(BaseModel):
-    qr_id: str
+class AssignRangeIn(BaseModel):
     customer_id: str
+    batch_id: str
+    start_number: int = Field(ge=1)
+    count: int = Field(ge=1)
 
 
-class QrScanIn(BaseModel):
+class BagRequestIn(BaseModel):
+    waste_category: str
+    quantity: int = Field(ge=1, le=500)
+    notes: Optional[str] = None
+
+
+class BagRequestActionIn(BaseModel):
+    action: str  # approve | reject
+    note: Optional[str] = None
+
+
+class DeliveryChallanIn(BaseModel):
+    customer_id: str
+    bag_ids: List[str] = Field(default_factory=list)
+    delivery_date: str  # YYYY-MM-DD
+    assigned_staff_id: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ChallanWhatsAppIn(BaseModel):
+    mode: str = "manual"  # manual | api
+    message: Optional[str] = None
+
+
+class ScanCollectIn(BaseModel):
     qr_code: str
-    transition: str  # collected, received, processed
     weight_kg: Optional[float] = None
     staff_id: Optional[str] = None
-    manual: bool = False
 
 
-def _qr_code(seq: int, batch: str) -> str:
-    return f"RSG-{batch}-{seq:06d}"
+# ---------- Helpers ----------
+async def _next_challan_no(tid: str) -> str:
+    res = await db.counters.find_one_and_update(
+        {"id": "delivery_challan_no", "tenant_id": tid},
+        {"$inc": {"value": 1}},
+        upsert=True, return_document=True,
+        projection={"_id": 0, "value": 1},
+    )
+    n = (res or {}).get("value") or 1
+    return f"DC-{n:06d}"
 
 
-@router.post("/qr/generate")
-async def generate_qr(body: QrGenerateIn,
-                      user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
-    batch_id = new_id()[:8].upper()
-    batch_label = body.batch_label or batch_id
-    # Determine starting seq
-    last = await db.qr_bags.find({"tenant_id": user["tenant_id"]}, {"_id": 0}).sort("seq", -1).limit(1).to_list(1)
-    start_seq = (last[0]["seq"] + 1) if last else 1
-    docs = []
-    for i in range(body.count):
-        seq = start_seq + i
-        docs.append({
-            "id": new_id(), "tenant_id": user["tenant_id"],
-            "seq": seq,
-            "qr_code": _qr_code(seq, batch_label),
-            "batch_id": batch_id, "batch_label": batch_label,
-            "waste_type_id": body.waste_type_id,
-            "status": "generated",
-            "customer_id": None,
-            "weight_kg": None,
-            "created_at": now_iso(),
-        })
+# ---------- 1. GENERATE QR BATCH ----------
+@router.post("/qr-batches")
+async def create_qr_batch(body: QrBatchIn, user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    """Create a new QR batch with sequential `RB######` codes from `start_number`.
+    Hard-fails if any of the new codes collide with an existing one in the tenant."""
+    tid = user["tenant_id"]
+    end_number = body.start_number + body.count - 1
+    # Collision check (one query)
+    codes = [_qr_code(n) for n in range(body.start_number, end_number + 1)]
+    clash = await db.qr_bags.find_one(
+        {"tenant_id": tid, "qr_code": {"$in": codes}}, {"_id": 0, "qr_code": 1},
+    )
+    if clash:
+        raise HTTPException(400, f"QR code {clash['qr_code']} already exists. "
+                                 f"Pick a different start_number.")
+    batch_id = new_id()
+    batch = {
+        "id": batch_id, "tenant_id": tid,
+        "label": body.batch_label or f"Batch {batch_id[:6].upper()}",
+        "waste_category": body.waste_category,
+        "start_number": body.start_number,
+        "end_number": end_number,
+        "count": body.count,
+        "price_per_bag": float(body.price_per_bag),
+        "first_code": codes[0], "last_code": codes[-1],
+        "created_at": now_iso(), "created_by": user["id"],
+    }
+    await db.qr_batches.insert_one(batch)
+    docs = [{
+        "id": new_id(), "tenant_id": tid,
+        "qr_code": code,
+        "seq": _seq_from_code(code),
+        "batch_id": batch_id,
+        "waste_category": body.waste_category,
+        "price_per_bag": float(body.price_per_bag),
+        "status": "generated",
+        "customer_id": None,
+        "created_at": now_iso(),
+    } for code in codes]
     await db.qr_bags.insert_many(docs)
-    await audit(user["tenant_id"], user["id"], "qr.batch.generate", batch_id,
-                meta={"count": body.count})
-    return {"batch_id": batch_id, "batch_label": batch_label, "count": body.count,
-            "first_code": docs[0]["qr_code"], "last_code": docs[-1]["qr_code"]}
+    await audit(tid, user["id"], "qr.batch.create", batch_id,
+                meta={"count": body.count, "category": body.waste_category})
+    return {"id": batch_id, "label": batch["label"],
+            "first_code": codes[0], "last_code": codes[-1],
+            "count": body.count}
 
 
 @router.get("/qr")
-async def list_qr(status: Optional[str] = None, batch_id: Optional[str] = None,
-                  customer_id: Optional[str] = None, limit: int = 200,
-                  user: dict = Depends(get_current_user)):
-    q = {"tenant_id": user["tenant_id"]}
+async def list_qr_bags(status: Optional[str] = None,
+                         customer_id: Optional[str] = None,
+                         batch_id: Optional[str] = None,
+                         limit: int = 200,
+                         user: dict = Depends(get_current_user)):
+    """List QR bags filtered by status / customer / batch — used by the
+    Challan picker and tracking screens."""
+    tid = user["tenant_id"]
+    q: dict = {"tenant_id": tid}
     if status:
         q["status"] = status
-    if batch_id:
-        q["batch_id"] = batch_id
     if customer_id:
         q["customer_id"] = customer_id
-    return await db.qr_bags.find(q, {"_id": 0}).sort("seq", -1).to_list(min(limit, 1000))
+    if batch_id:
+        q["batch_id"] = batch_id
+    return await db.qr_bags.find(q, {"_id": 0}).sort("seq", 1).to_list(min(limit, 5000))
 
 
-@router.get("/qr/batches")
+@router.get("/qr-batches")
 async def list_batches(user: dict = Depends(get_current_user)):
-    """Aggregated batches summary."""
+    """List batches with status counts via aggregation."""
+    tid = user["tenant_id"]
+    batches = await db.qr_batches.find(
+        {"tenant_id": tid}, {"_id": 0},
+    ).sort("created_at", -1).to_list(500)
+    if not batches:
+        return []
     pipeline = [
-        {"$match": {"tenant_id": user["tenant_id"]}},
-        {"$group": {
-            "_id": {"batch_id": "$batch_id", "batch_label": "$batch_label", "status": "$status"},
-            "count": {"$sum": 1},
-        }},
+        {"$match": {"tenant_id": tid}},
+        {"$group": {"_id": {"batch_id": "$batch_id", "status": "$status"},
+                    "count": {"$sum": 1}}},
     ]
     rows = await db.qr_bags.aggregate(pipeline).to_list(5000)
-    agg = {}
+    by_batch: dict = {}
     for r in rows:
         b = r["_id"]["batch_id"]
-        agg.setdefault(b, {"batch_id": b, "batch_label": r["_id"]["batch_label"],
-                           "total": 0, "by_status": {}})
-        agg[b]["total"] += r["count"]
-        agg[b]["by_status"][r["_id"]["status"]] = r["count"]
-    return list(agg.values())
+        by_batch.setdefault(b, {})[r["_id"]["status"]] = r["count"]
+    for b in batches:
+        b["status_counts"] = by_batch.get(b["id"], {})
+        b["available"] = b["status_counts"].get("generated", 0)
+    return batches
 
 
-@router.post("/qr/assign")
-async def assign_qr(body: QrAssignIn,
-                    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
-    qr = await db.qr_bags.find_one({"id": body.qr_id, "tenant_id": user["tenant_id"]}, {"_id": 0})
-    if not qr:
-        raise HTTPException(404, "QR not found")
-    if qr["status"] != "generated":
-        raise HTTPException(400, f"QR already in '{qr['status']}' state; only 'generated' can be assigned")
-    cust = await db.customers.find_one({"id": body.customer_id, "tenant_id": user["tenant_id"]}, {"_id": 0})
+@router.get("/qr-batches/{batch_id}")
+async def batch_detail(batch_id: str, user: dict = Depends(get_current_user)):
+    tid = user["tenant_id"]
+    b = await db.qr_batches.find_one({"id": batch_id, "tenant_id": tid}, {"_id": 0})
+    if not b:
+        raise HTTPException(404, "Batch not found")
+    bags = await db.qr_bags.find(
+        {"batch_id": batch_id, "tenant_id": tid},
+        {"_id": 0},
+    ).sort("seq", 1).to_list(15000)
+    return {"batch": b, "bags": bags}
+
+
+# ---------- 2. CUSTOMER ASSIGN (RANGE) ----------
+@router.post("/qr-bags/assign-range")
+async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE))):
+    """Assign a contiguous range of `count` QR codes from `batch_id` starting at
+    `start_number` to a customer. Codes must currently be in the `generated`
+    state. Returns assigned bag ids + total cost."""
+    tid = user["tenant_id"]
+    batch = await db.qr_batches.find_one({"id": body.batch_id, "tenant_id": tid}, {"_id": 0})
+    if not batch:
+        raise HTTPException(404, "Batch not found")
+    cust = await db.customers.find_one(
+        {"id": body.customer_id, "tenant_id": tid},
+        {"_id": 0, "name": 1, "phone": 1, "id": 1},
+    )
     if not cust:
-        raise HTTPException(400, "Invalid customer")
-    await db.qr_bags.update_one(
-        {"id": body.qr_id, "tenant_id": user["tenant_id"]},
-        {"$set": {"status": "assigned", "customer_id": body.customer_id, "assigned_at": now_iso()}},
+        raise HTTPException(404, "Customer not found")
+    end_num = body.start_number + body.count - 1
+    if (body.start_number < batch["start_number"]
+            or end_num > batch["end_number"]):
+        raise HTTPException(400, f"Range must lie within "
+                                 f"{batch['start_number']}-{batch['end_number']}")
+    codes = [_qr_code(n) for n in range(body.start_number, end_num + 1)]
+    bags = await db.qr_bags.find(
+        {"tenant_id": tid, "qr_code": {"$in": codes}}, {"_id": 0},
+    ).to_list(len(codes))
+    not_avail = [b for b in bags if b["status"] != "generated"]
+    if not_avail:
+        raise HTTPException(400,
+            f"{len(not_avail)} bag(s) in this range are not available "
+            f"(first: {not_avail[0]['qr_code']} → {not_avail[0]['status']}).")
+    bag_ids = [b["id"] for b in bags]
+    now = now_iso()
+    await db.qr_bags.update_many(
+        {"id": {"$in": bag_ids}, "tenant_id": tid},
+        {"$set": {"status": "assigned", "customer_id": body.customer_id,
+                   "assigned_at": now, "assigned_by": user["id"]}},
     )
-    await audit(user["tenant_id"], user["id"], "qr.assign", body.qr_id,
-                meta={"customer_id": body.customer_id})
-    return {"success": True}
+    cost = round(body.count * float(batch.get("price_per_bag") or 0), 2)
+    await audit(tid, user["id"], "qr.bags.assign-range", body.customer_id,
+                meta={"batch_id": body.batch_id, "count": body.count,
+                       "start": codes[0], "end": codes[-1], "cost": cost})
+    return {"assigned_count": body.count,
+            "first_code": codes[0], "last_code": codes[-1],
+            "bag_ids": bag_ids, "total_cost": cost,
+            "customer_name": cust.get("name")}
 
 
-@router.post("/qr/scan")
-async def scan_qr(body: QrScanIn,
-                  user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
-    if body.transition not in ("collected", "received", "processed"):
-        raise HTTPException(400, "Invalid transition")
-    qr = await db.qr_bags.find_one({"qr_code": body.qr_code, "tenant_id": user["tenant_id"]}, {"_id": 0})
-    if not qr:
+# ---------- 3. BAG REQUESTS ----------
+@router.get("/bag-requests")
+async def list_bag_requests(status: Optional[str] = None,
+                              user: dict = Depends(get_current_user)):
+    """Admin / inventory staff view — all bag requests for the tenant."""
+    tid = user["tenant_id"]
+    q: dict = {"tenant_id": tid}
+    if status:
+        q["status"] = status
+    rows = await db.bag_requests.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
+    # Enrich with customer name + phone
+    cids = list({r["customer_id"] for r in rows if r.get("customer_id")})
+    by_cid: dict = {}
+    if cids:
+        async for c in db.customers.find(
+            {"tenant_id": tid, "id": {"$in": cids}},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1},
+        ):
+            by_cid[c["id"]] = c
+    for r in rows:
+        c = by_cid.get(r.get("customer_id"))
+        r["customer_name"] = c.get("name") if c else None
+        r["customer_code"] = c.get("customer_code") if c else None
+        r["customer_phone"] = c.get("phone") if c else None
+    return rows
+
+
+@router.post("/bag-requests/{rid}/action")
+async def act_on_request(rid: str, body: BagRequestActionIn,
+                           user: dict = Depends(require_roles(
+                               ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE))):
+    if body.action not in ("approve", "reject"):
+        raise HTTPException(400, "action must be approve|reject")
+    tid = user["tenant_id"]
+    target = "approved" if body.action == "approve" else "rejected"
+    res = await db.bag_requests.update_one(
+        {"id": rid, "tenant_id": tid, "status": "pending"},
+        {"$set": {"status": target, "actioned_at": now_iso(),
+                   "actioned_by": user["id"], "action_note": body.note}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Pending request not found")
+    await audit(tid, user["id"], f"qr.request.{body.action}", rid,
+                meta={"note": body.note})
+    return {"success": True, "status": target}
+
+
+# ---------- 4. DELIVERY CHALLAN ----------
+@router.post("/delivery-challans")
+async def create_challan(body: DeliveryChallanIn,
+                           user: dict = Depends(require_roles(
+                               ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE))):
+    """Generate a delivery challan for a set of assigned bags. Marks the bags
+    as `delivered` and stamps `delivered_at`. Separate from invoices/billing."""
+    tid = user["tenant_id"]
+    if not body.bag_ids:
+        raise HTTPException(400, "At least one bag is required")
+    bags = await db.qr_bags.find(
+        {"tenant_id": tid, "id": {"$in": body.bag_ids},
+          "customer_id": body.customer_id, "status": "assigned"},
+        {"_id": 0},
+    ).to_list(len(body.bag_ids))
+    if len(bags) != len(body.bag_ids):
+        raise HTTPException(400,
+            f"{len(body.bag_ids) - len(bags)} bag(s) are not in 'assigned' "
+            "state for this customer.")
+    cust = await db.customers.find_one(
+        {"id": body.customer_id, "tenant_id": tid}, {"_id": 0},
+    )
+    if not cust:
+        raise HTTPException(404, "Customer not found")
+    bags.sort(key=lambda b: b["seq"])
+    price = float(bags[0].get("price_per_bag") or 0)
+    total_cost = round(price * len(bags), 2)
+    challan_no = await _next_challan_no(tid)
+    challan = {
+        "id": new_id(), "tenant_id": tid,
+        "challan_no": challan_no,
+        "customer_id": body.customer_id,
+        "customer_name": cust.get("name"),
+        "customer_phone": cust.get("phone"),
+        "customer_address": cust.get("address"),
+        "bag_ids": [b["id"] for b in bags],
+        "first_code": bags[0]["qr_code"],
+        "last_code": bags[-1]["qr_code"],
+        "count": len(bags),
+        "waste_category": bags[0].get("waste_category"),
+        "price_per_bag": price,
+        "total_cost": total_cost,
+        "delivery_date": body.delivery_date,
+        "assigned_staff_id": body.assigned_staff_id,
+        "notes": body.notes,
+        "status": "delivered",
+        "created_at": now_iso(),
+        "created_by": user["id"],
+    }
+    await db.delivery_challans.insert_one(challan)
+    challan.pop("_id", None)
+    now = now_iso()
+    await db.qr_bags.update_many(
+        {"id": {"$in": challan["bag_ids"]}, "tenant_id": tid},
+        {"$set": {"status": "delivered", "delivered_at": now,
+                   "challan_id": challan["id"]}},
+    )
+    await audit(tid, user["id"], "qr.challan.create", challan_no,
+                meta={"customer_id": body.customer_id, "count": len(bags)})
+    challan.pop("bag_ids", None)
+    return challan
+
+
+@router.get("/delivery-challans")
+async def list_challans(customer_id: Optional[str] = None,
+                          user: dict = Depends(get_current_user)):
+    tid = user["tenant_id"]
+    q: dict = {"tenant_id": tid}
+    if customer_id:
+        q["customer_id"] = customer_id
+    return await db.delivery_challans.find(
+        q, {"_id": 0, "bag_ids": 0},
+    ).sort("created_at", -1).to_list(500)
+
+
+@router.get("/delivery-challans/{cid}/pdf")
+async def challan_pdf(cid: str, user: dict = Depends(get_current_user)):
+    """Render an A4 delivery challan PDF — separate from waste billing."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import (
+        SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer,
+    )
+    tid = user["tenant_id"]
+    ch = await db.delivery_challans.find_one(
+        {"id": cid, "tenant_id": tid}, {"_id": 0},
+    )
+    if not ch:
+        raise HTTPException(404, "Challan not found")
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0}) or {}
+    staff_name = ""
+    if ch.get("assigned_staff_id"):
+        u = await db.users.find_one(
+            {"id": ch["assigned_staff_id"], "tenant_id": tid},
+            {"_id": 0, "name": 1},
+        )
+        staff_name = (u or {}).get("name") or ""
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4,
+        leftMargin=14 * mm, rightMargin=14 * mm,
+        topMargin=14 * mm, bottomMargin=14 * mm,
+        title=f"Delivery Challan {ch['challan_no']}",
+    )
+    styles = getSampleStyleSheet()
+    h1 = ParagraphStyle("h1", parent=styles["Title"], fontSize=18,
+                          textColor=colors.HexColor("#2D5A27"))
+    sub = ParagraphStyle("sub", parent=styles["Normal"], fontSize=9,
+                           textColor=colors.HexColor("#5C5A55"))
+    body = ParagraphStyle("body", parent=styles["Normal"], fontSize=10)
+    elements = [
+        Paragraph((tenant.get("name") or "Rescigo Health") +
+                    " — Delivery Challan", h1),
+        Paragraph(f"Challan No: <b>{ch['challan_no']}</b> · "
+                    f"Created {ch['created_at'][:19].replace('T', ' ')}", sub),
+        Spacer(1, 8),
+    ]
+    info = [
+        ["Customer", ch.get("customer_name") or "—"],
+        ["Phone", ch.get("customer_phone") or "—"],
+        ["Address", ch.get("customer_address") or "—"],
+        ["Waste Category", ch.get("waste_category") or "—"],
+        ["Delivery Date", ch.get("delivery_date") or "—"],
+        ["Assigned Staff", staff_name or "—"],
+    ]
+    tbl = Table(info, colWidths=[40 * mm, 130 * mm])
+    tbl.setStyle(TableStyle([
+        ("FONTSIZE", (0, 0), (-1, -1), 10),
+        ("TEXTCOLOR", (0, 0), (0, -1), colors.HexColor("#5C5A55")),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("LINEBELOW", (0, 0), (-1, -2), 0.3, colors.HexColor("#E5E2D9")),
+    ]))
+    elements.append(tbl)
+    elements.append(Spacer(1, 12))
+    rows = [["#", "Item", "Range", "Qty", "Rate", "Amount"]]
+    rows.append([
+        "1",
+        f"Bio-hazard bags — {ch.get('waste_category') or '—'}",
+        f"{ch['first_code']} → {ch['last_code']}",
+        f"{ch['count']}",
+        f"₹{ch.get('price_per_bag', 0):.2f}",
+        f"₹{ch.get('total_cost', 0):.2f}",
+    ])
+    rows.append(["", "", "", "", "Total", f"₹{ch.get('total_cost', 0):.2f}"])
+    line = Table(rows, colWidths=[10 * mm, 60 * mm, 50 * mm, 18 * mm, 22 * mm, 22 * mm])
+    line.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F7F6F2")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#5C5A55")),
+        ("FONTSIZE", (0, 0), (-1, 0), 8),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE", (0, 1), (-1, -1), 9),
+        ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#E5E2D9")),
+        ("FONTNAME", (-2, -1), (-1, -1), "Helvetica-Bold"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+    ]))
+    elements.append(line)
+    if ch.get("notes"):
+        elements.append(Spacer(1, 10))
+        elements.append(Paragraph(f"<b>Notes:</b> {ch['notes']}", body))
+    elements.append(Spacer(1, 30))
+    elements.append(Paragraph(
+        "_____________________________&nbsp;&nbsp;&nbsp;&nbsp;"
+        "_____________________________", body))
+    elements.append(Paragraph(
+        "Customer Signature&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"
+        "&nbsp;&nbsp;&nbsp;&nbsp;Authorized Signatory", sub))
+    doc.build(elements)
+    buf.seek(0)
+    return StreamingResponse(
+        buf, media_type="application/pdf",
+        headers={"Content-Disposition":
+                  f'attachment; filename="{ch["challan_no"]}.pdf"'},
+    )
+
+
+@router.post("/delivery-challans/{cid}/whatsapp")
+async def challan_whatsapp(cid: str, body: ChallanWhatsAppIn,
+                             user: dict = Depends(require_roles(
+                                 ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    """Build the spec-template WhatsApp message and return wa.me URL."""
+    tid = user["tenant_id"]
+    ch = await db.delivery_challans.find_one(
+        {"id": cid, "tenant_id": tid}, {"_id": 0},
+    )
+    if not ch:
+        raise HTTPException(404, "Challan not found")
+    phone = (ch.get("customer_phone") or "").lstrip("+").strip()
+    if not phone:
+        raise HTTPException(400, "Customer has no phone number")
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0}) or {}
+    brand = ((tenant or {}).get("name") or "Rescigo Health").strip()
+    msg = body.message or (
+        f"Dear Customer,\n\n"
+        f"Your biohazard bag distribution has been initiated.\n\n"
+        f"Assigned Bags:\n{ch['count']} bags\n"
+        f"QR Range:\n{ch['first_code']} to {ch['last_code']}\n\n"
+        f"Delivery will begin shortly.\n\n"
+        f"– {brand}"
+    )
+    url = f"https://wa.me/{phone}?text={urllib.parse.quote(msg)}"
+    await db.delivery_challans.update_one(
+        {"id": cid, "tenant_id": tid},
+        {"$set": {"whatsapp_last_sent_at": now_iso(),
+                   "whatsapp_last_mode": body.mode},
+         "$inc": {"whatsapp_count": 1}},
+    )
+    await audit(tid, user["id"], f"qr.challan.whatsapp.{body.mode}",
+                ch["challan_no"], meta={"phone": phone})
+    return {"sent": True, "mode": body.mode, "url": url, "message": msg, "phone": phone}
+
+
+# ---------- 5. PRINT CENTER ----------
+@router.get("/qr-batches/{batch_id}/print.pdf")
+async def print_batch_pdf(batch_id: str,
+                            paper: str = "A4",
+                            user: dict = Depends(get_current_user)):
+    """Render a printable PDF of the batch's QR codes.
+
+    paper:
+      • A3       → 6 cols × 9 rows = 54 codes/page
+      • A4       → 4 cols × 6 rows = 24 codes/page (default)
+      • sticker  → 4 cols × 5 rows on a Letter sheet, larger codes
+    """
+    import qrcode
+    from PIL import Image  # noqa: F401  (qrcode hard-imports it)
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A3, A4, LETTER
+    from reportlab.lib.units import mm
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
+    tid = user["tenant_id"]
+    b = await db.qr_batches.find_one({"id": batch_id, "tenant_id": tid}, {"_id": 0})
+    if not b:
+        raise HTTPException(404, "Batch not found")
+    bags = await db.qr_bags.find(
+        {"batch_id": batch_id, "tenant_id": tid},
+        {"_id": 0, "qr_code": 1, "seq": 1},
+    ).sort("seq", 1).to_list(15000)
+    if not bags:
+        raise HTTPException(400, "No QR codes in this batch")
+
+    paper_l = paper.lower()
+    if paper_l == "a3":
+        size, cols, rows, cell = A3, 6, 9, 32 * mm
+    elif paper_l == "sticker":
+        size, cols, rows, cell = LETTER, 4, 5, 38 * mm
+    else:
+        size, cols, rows, cell = A4, 4, 6, 30 * mm
+    page_w, page_h = size
+    margin_x = (page_w - cols * cell) / 2
+    margin_y_top = 16 * mm
+
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=size)
+    per_page = cols * rows
+    for page_idx in range(0, len(bags), per_page):
+        page_bags = bags[page_idx: page_idx + per_page]
+        c.setFillColor(colors.HexColor("#5C5A55"))
+        c.setFont("Helvetica", 9)
+        c.drawString(margin_x, page_h - 10 * mm,
+                       f"{b['label']} · {b.get('waste_category', '')} · "
+                       f"{b['first_code']}–{b['last_code']}")
+        c.drawRightString(page_w - margin_x, page_h - 10 * mm,
+                            f"Page {page_idx // per_page + 1} of "
+                            f"{(len(bags) + per_page - 1) // per_page}")
+        for i, bag in enumerate(page_bags):
+            r, col = divmod(i, cols)
+            x = margin_x + col * cell
+            y = page_h - margin_y_top - (r + 1) * cell
+            qr = qrcode.QRCode(box_size=10, border=1)
+            qr.add_data(bag["qr_code"])
+            qr.make(fit=True)
+            img = qr.make_image(fill_color="black", back_color="white")
+            png = io.BytesIO()
+            img.save(png, format="PNG")
+            png.seek(0)
+            qr_size = cell - 6 * mm
+            c.drawImage(ImageReader(png), x + 3 * mm, y + 6 * mm,
+                          width=qr_size, height=qr_size, preserveAspectRatio=True)
+            c.setFillColor(colors.black)
+            c.setFont("Helvetica-Bold", 8)
+            c.drawCentredString(x + cell / 2, y + 2 * mm, bag["qr_code"])
+        c.showPage()
+    c.save()
+    buf.seek(0)
+    fname = f"{b['label'].replace(' ', '_')}_{paper_l}.pdf"
+    return StreamingResponse(
+        buf, media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+# ---------- 6. COLLECTION SCAN ----------
+@router.post("/qr-bags/scan-collected")
+async def scan_collected(body: ScanCollectIn,
+                           user: dict = Depends(require_roles(
+                               ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+                               ROLE_COORDINATOR, ROLE_OFFICE))):
+    """Field staff scan endpoint — marks a delivered bag as `collected` and
+    deducts from customer balance (computed implicitly via status filter)."""
+    tid = user["tenant_id"]
+    bag = await db.qr_bags.find_one(
+        {"qr_code": body.qr_code, "tenant_id": tid}, {"_id": 0},
+    )
+    if not bag:
         raise HTTPException(404, "QR not found")
-    order = {s: i for i, s in enumerate(LIFECYCLE)}
-    if order[body.transition] <= order[qr["status"]]:
-        raise HTTPException(400, f"Cannot move {qr['status']} -> {body.transition}")
-    update = {"status": body.transition, "updated_at": now_iso(), f"{body.transition}_at": now_iso()}
+    if bag["status"] not in ("delivered", "assigned"):
+        raise HTTPException(400, f"Cannot collect a bag in '{bag['status']}' state")
+    update = {"status": "collected", "collected_at": now_iso(),
+                "collected_by": body.staff_id or user["id"]}
     if body.weight_kg is not None:
-        update[f"{body.transition}_weight_kg"] = body.weight_kg
-    if body.staff_id:
-        update[f"{body.transition}_by"] = body.staff_id
-    if body.manual:
-        update["manual_flag"] = True
-        # create alert
-        await db.alerts.insert_one({
-            "id": new_id(), "tenant_id": user["tenant_id"],
-            "type": "qr.manual_entry", "severity": "low",
-            "target_id": qr["id"], "message": f"Manual entry on QR {body.qr_code}",
-            "status": "open", "created_at": now_iso(),
-        })
-    await db.qr_bags.update_one(
-        {"qr_code": body.qr_code, "tenant_id": user["tenant_id"]},
-        {"$set": update},
-    )
-    await audit(user["tenant_id"], user["id"], f"qr.scan.{body.transition}", body.qr_code,
-                meta={"manual": body.manual, "weight_kg": body.weight_kg})
-    return {"success": True, "new_status": body.transition}
+        update["collected_weight_kg"] = body.weight_kg
+    await db.qr_bags.update_one({"id": bag["id"], "tenant_id": tid}, {"$set": update})
+    await audit(tid, user["id"], "qr.scan.collected", body.qr_code,
+                meta={"weight_kg": body.weight_kg})
+    return {"success": True, "qr_code": body.qr_code, "new_status": "collected"}
 
 
-@router.get("/qr/inventory")
+# ---------- 7. INVENTORY STATUS ----------
+@router.get("/qr-inventory")
 async def inventory(user: dict = Depends(get_current_user)):
     tid = user["tenant_id"]
-    total = await db.qr_bags.count_documents({"tenant_id": tid})
-    by_status = {}
-    for s in LIFECYCLE:
-        by_status[s] = await db.qr_bags.count_documents({"tenant_id": tid, "status": s})
-    # missing = assigned+collected not received
-    missing = by_status["assigned"] + by_status["collected"] - by_status["received"]
-    return {"total": total, "by_status": by_status, "estimated_missing": max(0, missing)}
+    pipeline = [
+        {"$match": {"tenant_id": tid}},
+        {"$group": {"_id": "$status", "count": {"$sum": 1}}},
+    ]
+    rows = await db.qr_bags.aggregate(pipeline).to_list(20)
+    by_status = {s: 0 for s in LIFECYCLE}
+    for r in rows:
+        by_status[r["_id"]] = r["count"]
+    by_status["available"] = by_status.pop("generated")
+    total = sum(by_status.values())
+    return {"total": total, "by_status": by_status}
+
+
+# ---------- 8. CUSTOMER BAG SUMMARY ----------
+@router.get("/customers/{cid}/bag-summary")
+async def customer_bag_summary(cid: str, user: dict = Depends(get_current_user)):
+    """Per-customer bag stats for the Customer Profile overview card."""
+    tid = user["tenant_id"]
+    pipeline = [
+        {"$match": {"tenant_id": tid, "customer_id": cid}},
+        {"$group": {"_id": "$status", "count": {"$sum": 1}}},
+    ]
+    rows = await db.qr_bags.aggregate(pipeline).to_list(20)
+    by_status = {s: 0 for s in LIFECYCLE}
+    for r in rows:
+        by_status[r["_id"]] = r["count"]
+    assigned_now = by_status.get("assigned", 0) + by_status.get("delivered", 0)
+    pending = await db.bag_requests.count_documents(
+        {"tenant_id": tid, "customer_id": cid, "status": "pending"},
+    )
+    history = await db.delivery_challans.find(
+        {"tenant_id": tid, "customer_id": cid},
+        {"_id": 0, "challan_no": 1, "first_code": 1, "last_code": 1,
+          "count": 1, "delivery_date": 1, "created_at": 1, "created_by": 1,
+          "status": 1, "id": 1},
+    ).sort("created_at", -1).to_list(500)
+    return {
+        "total_assigned": assigned_now + by_status.get("collected", 0),
+        "current_balance": assigned_now,
+        "total_collected": by_status.get("collected", 0),
+        "pending_requests": pending,
+        "by_status": by_status,
+        "history": history,
+    }

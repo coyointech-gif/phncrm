@@ -91,6 +91,62 @@
 
 ## Backlog
 
+### Iter 44 (2026-04-28) — QR Bag & Inventory full rebuild
+
+**Goal**: Replace legacy QR module with the spec'd one — sequential `RB######` codes, batch-based, customer assignment, bag requests, delivery challan separate from invoices, A3/A4/sticker print center, scan-to-collect, customer dashboard widget.
+
+**Backend** (`qr_routes.py` — full rewrite, replaces old module):
+- New collections: `qr_batches`, `qr_bags`, `bag_requests`, `delivery_challans`. Counter `delivery_challan_no` → `DC-000001` format.
+- QR code format `RB######` (no hyphens, zero-padded to 6, prefix `RB`). Each batch defines a custom `start_number`.
+- Endpoints:
+  - `POST /api/qr-batches` — create batch with collision check + bulk-insert `qr_bags`
+  - `GET /api/qr-batches` — list with status counts via aggregation
+  - `GET /api/qr-batches/{id}` — detail + bag list
+  - `POST /api/qr-bags/assign-range` — range allocation with cost calc
+  - `GET /api/bag-requests` + `POST /api/bag-requests/{id}/action` (approve|reject)
+  - `POST /api/delivery-challans` + `GET /api/delivery-challans`
+  - `GET /api/delivery-challans/{id}/pdf` — A4 challan with header, customer info, line items, signatures
+  - `POST /api/delivery-challans/{id}/whatsapp` — manual + api modes, returns wa.me URL with the spec template
+  - `GET /api/qr-batches/{id}/print.pdf?paper=A3|A4|sticker` — high-res QR sheet using `qrcode[pil]` + reportlab. A3=54/page, A4=24/page, sticker=20/page on Letter
+  - `POST /api/qr-bags/scan-collected` — field staff scan endpoint, marks delivered → collected
+  - `GET /api/qr-inventory` — 5-status summary (available/assigned/delivered/collected/missing)
+  - `GET /api/customers/{cid}/bag-summary` — per-customer KPIs + challan history
+  - `GET /api/qr` — filterable bag listing (used by Challan picker)
+  - Customer-side: `POST /api/me/bag-requests`, `GET /api/me/bag-requests`, `GET /api/me/bags/summary`, `GET /api/me/bags/history`
+
+**Frontend** — three places:
+- `pages/qr/QrInventory.jsx` — full rebuild as 7-tab page: **Generate · Batches · Print Center · Customer Assign · Bag Requests · Challan/E-Bill · Tracking**. KPI strip on top. Each tab handles its sub-spec verbatim.
+- `pages/me/MeDashboard.jsx` — new "Bag Balance" card with available/assigned/collected/pending tiles + "Request Bags" button → modal that POSTs to `/me/bag-requests`.
+- `pages/customers/CustomerDetail.jsx` — QR tab now shows 4 KPI cards (Total Assigned, Current Balance, Total Collected, Pending Requests) + Challan history table + per-bag detail.
+
+**Dependencies**: `qrcode==8.2`, `pillow==12.2.0` installed and pinned to `requirements.txt` (reportlab already present).
+
+**WhatsApp template** (per spec, verbatim):
+```
+Dear Customer,
+
+Your biohazard bag distribution has been initiated.
+
+Assigned Bags:
+[COUNT] bags
+QR Range:
+[START] to [END]
+
+Delivery will begin shortly.
+
+– Rescigo Health
+```
+
+**Verified end-to-end**:
+- Generate `RB000001 → RB000050`, ₹18/bag — batch shows correct status counts.
+- Range assign 10 bags to customer → cost ₹180, all bags flip to `assigned`.
+- Challan for those 10 bags → `DC-000001` PDF (2.8 KB) renders with full header/lines/signatures. Bags flip to `delivered`.
+- WhatsApp endpoint returns wa.me URL with spec-exact message.
+- Print PDF (A4) → 163 KB QR sheet generated.
+- Scan-collected for `RB000001` → status flips to `collected`, deducts customer balance.
+- Customer bag-summary returns `total_assigned: 10, current_balance: 10, total_collected: 0, pending_requests: 0` plus full challan history.
+- UI smoke test: 7 tabs render, KPI strip shows 150 total · 138 available · 2 assigned · 10 delivered.
+
 ### Iter 43 (2026-04-28) — Invoice WhatsApp send (API + Manual modes)
 
 **Backend** (`finance_routes.py`):

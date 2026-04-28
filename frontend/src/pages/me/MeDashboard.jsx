@@ -2,15 +2,20 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Leaf, CurrencyInr, Package, Certificate, Calendar,
-  ArrowRight, Warning, MapPin,
+  ArrowRight, Warning, MapPin, ShoppingBag, Plus,
 } from "@phosphor-icons/react";
 import { custApi } from "../../lib/customerApi";
+import { toast } from "sonner";
 
 export default function MeDashboard() {
   const [s, setS] = useState(null);
   const [err, setErr] = useState("");
   const [me, setMe] = useState(null);
-  const [upcoming, setUpcoming] = useState(null); // {dates, schedule_days}
+  const [upcoming, setUpcoming] = useState(null);
+  const [bagSummary, setBagSummary] = useState(null);
+  const [reqOpen, setReqOpen] = useState(false);
+
+  const loadBags = () => custApi.get("/me/bags/summary").then(r => setBagSummary(r.data)).catch(() => {});
 
   useEffect(() => {
     custApi.get("/me/summary")
@@ -18,6 +23,7 @@ export default function MeDashboard() {
       .catch((e) => setErr(e?.response?.data?.detail || "Could not load"));
     custApi.get("/me").then(r => setMe(r.data)).catch(() => {});
     custApi.get("/me/next-collection-dates").then(r => setUpcoming(r.data)).catch(() => {});
+    loadBags();
   }, []);
 
   if (err) return <div className="text-sm text-[#C25D38]">{err}</div>;
@@ -138,6 +144,37 @@ export default function MeDashboard() {
         </div>
       )}
 
+      {/* Bag Balance card */}
+      {bagSummary && (
+        <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-bag-card">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-md bg-[#F9E4B7] flex items-center justify-center shrink-0">
+              <ShoppingBag size={18} color="#7A5A11" weight="fill"/>
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between mb-1">
+                <div>
+                  <div className="text-[11px] uppercase tracking-[0.18em] text-[#8A8780]">Bag Balance</div>
+                  <div className="font-heading text-2xl text-[#1A1A1A]" data-testid="me-bag-available">
+                    {bagSummary.available_bags}
+                    <span className="text-xs text-[#8A8780] ml-2">available</span>
+                  </div>
+                </div>
+                <button onClick={() => setReqOpen(true)} data-testid="me-bag-request"
+                        className="h-9 px-3 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-xs inline-flex items-center gap-1.5">
+                  <Plus size={12}/>Request Bags
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center mt-2">
+                <Tile label="Assigned" value={bagSummary.total_assigned}/>
+                <Tile label="Collected" value={bagSummary.total_collected}/>
+                <Tile label="Pending" value={bagSummary.pending_requests}/>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Quick stats grid */}
       <div className="grid grid-cols-3 gap-3" data-testid="me-stats">
         <StatCard icon={Package} label="Completed" value={s.completed_tasks} />
@@ -158,6 +195,70 @@ export default function MeDashboard() {
           <div className="text-[11px] text-[#8A8780]">History & live status</div>
         </Link>
       </div>
+
+      {reqOpen && <BagRequestModal onClose={() => setReqOpen(false)} onCreated={() => { setReqOpen(false); loadBags(); }}/>}
+    </div>
+  );
+}
+
+const Tile = ({ label, value }) => (
+  <div className="bg-[#F7F6F2] rounded px-2 py-1.5">
+    <div className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]">{label}</div>
+    <div className="font-mono font-semibold text-sm">{value ?? 0}</div>
+  </div>
+);
+
+function BagRequestModal({ onClose, onCreated }) {
+  const [f, setF] = useState({ waste_category: "BMW", quantity: 10, notes: "" });
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await custApi.post("/me/bag-requests", f);
+      toast.success("Request submitted — admin will review");
+      onCreated();
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Could not submit");
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-end md:items-center justify-center p-3">
+      <form onSubmit={submit} className="bg-white rounded-t-md md:rounded-md w-full max-w-md" data-testid="me-bag-req-modal">
+        <div className="p-4 border-b border-[#E5E2D9]">
+          <div className="font-heading text-lg">Request New Bags</div>
+          <div className="text-[11px] text-[#5C5A55]">Admin will approve and assign QR-coded bags.</div>
+        </div>
+        <div className="p-4 space-y-3">
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Waste Category</label>
+            <input value={f.waste_category} onChange={e => setF(s => ({...s, waste_category: e.target.value}))}
+                   required data-testid="me-bag-req-cat"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded mt-1 text-sm"/>
+          </div>
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Quantity</label>
+            <input type="number" min="1" max="500" required value={f.quantity}
+                   onChange={e => setF(s => ({...s, quantity: Number(e.target.value)}))}
+                   data-testid="me-bag-req-qty"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded mt-1 text-sm font-mono"/>
+          </div>
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Notes (optional)</label>
+            <textarea rows={2} value={f.notes} onChange={e => setF(s => ({...s, notes: e.target.value}))}
+                      data-testid="me-bag-req-notes"
+                      className="w-full px-3 py-2 border border-[#E5E2D9] rounded mt-1 text-sm"/>
+          </div>
+        </div>
+        <div className="p-4 border-t border-[#E5E2D9] flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="h-10 px-4 border border-[#E5E2D9] rounded text-sm">Cancel</button>
+          <button type="submit" disabled={busy} data-testid="me-bag-req-submit"
+                  className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium">
+            {busy ? "Submitting…" : "Submit Request"}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }
