@@ -1002,13 +1002,26 @@ async def admin_waste_categories(user: dict = Depends(get_current_user)):
 @router.get("/service-request-helpers/packages")
 async def admin_packages_by_category(
     waste_category: Optional[str] = None,
+    service_category_type: Optional[Literal["home_service", "drop"]] = None,
     user: dict = Depends(get_current_user),
 ):
-    """Active packages, optionally filtered by waste category."""
+    """Active packages, optionally filtered by waste category and/or
+    service type (home_service vs drop). Filtering happens server-side so
+    the SR form can never see mixed package visibility."""
     tid = user["tenant_id"]
-    rows = await db.packages.find(
-        {"tenant_id": tid, "status": {"$ne": "inactive"}}, {"_id": 0},
-    ).sort("price", 1).to_list(500)
+    q: dict = {"tenant_id": tid, "status": {"$ne": "inactive"}}
+    if service_category_type:
+        # A package without an explicit service_category_type is treated as
+        # `home_service` — match that bucket too when the request asks for it.
+        if service_category_type == "home_service":
+            q["$or"] = [
+                {"service_category_type": "home_service"},
+                {"service_category_type": {"$in": [None, ""]}},
+                {"service_category_type": {"$exists": False}},
+            ]
+        else:
+            q["service_category_type"] = service_category_type
+    rows = await db.packages.find(q, {"_id": 0}).sort("price", 1).to_list(500)
     if not waste_category:
         return rows
     needle = waste_category.strip().lower()
@@ -1020,6 +1033,73 @@ async def admin_packages_by_category(
                 out.append(p)
                 break
     return out
+
+
+@router.get("/service-request-helpers/alternate-locations")
+async def alternate_locations(
+    days: int = 14,
+    service_category_type: Optional[Literal["home_service", "drop"]] = "drop",
+    user: dict = Depends(get_current_user),
+):
+    """Return all available drop locations + their available dates within the
+    next `days` window — sorted chronologically. Drives the
+    'Other Available Locations' card on the customer SR form."""
+    tid = user["tenant_id"]
+    if service_category_type != "drop":
+        return {"items": [], "days": days}
+    locations = await db.drop_locations.find(
+        {"tenant_id": tid}, {"_id": 0},
+    ).to_list(500)
+    today = _utcnow().date()
+    items: list = []
+    # Resolve LSGD + zone names for the labels
+    loc_ids = list({L for d in locations
+                       for L in [d.get("lsgd_id"), d.get("zone_id"),
+                                  d.get("district_id")] if L})
+    name_by_id: dict = {}
+    if loc_ids:
+        async for r in db.locations.find(
+            {"tenant_id": tid, "id": {"$in": loc_ids}},
+            {"_id": 0, "id": 1, "name": 1},
+        ):
+            name_by_id[r["id"]] = r.get("name")
+        async for z in db.health_zones.find(
+            {"tenant_id": tid, "id": {"$in": loc_ids}},
+            {"_id": 0, "id": 1, "name": 1},
+        ):
+            name_by_id[z["id"]] = z.get("name")
+    for d in locations:
+        avail_days = {_norm_day(x) for x in (d.get("available_days") or [])}
+        if not avail_days:
+            continue
+        blocked = set(d.get("blocked_dates") or [])
+        start_iso = d.get("start_date")
+        try:
+            start_d = (datetime.fromisoformat(start_iso).date()
+                        if start_iso else today)
+        except Exception:
+            start_d = today
+        for i in range(days):
+            cand = today + timedelta(days=i)
+            if cand < start_d:
+                continue
+            if cand.isoformat() in blocked:
+                continue
+            if _matches_today(cand.weekday(), avail_days):
+                items.append({
+                    "drop_location_id": d["id"],
+                    "name": d.get("name"),
+                    "zone_id": d.get("zone_id"),
+                    "zone_name": name_by_id.get(d.get("zone_id")),
+                    "lsgd_name": name_by_id.get(d.get("lsgd_id")),
+                    "date": cand.isoformat(),
+                    "weekday": _WEEKDAYS[cand.weekday()],
+                    "start_time": d.get("start_time"),
+                    "end_time": d.get("end_time"),
+                    "service_type": "drop",
+                })
+    items.sort(key=lambda x: (x["date"], x["name"] or ""))
+    return {"items": items, "days": days}
 
 
 @router.get("/service-requests-stats/summary")

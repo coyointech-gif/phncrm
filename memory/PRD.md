@@ -91,6 +91,30 @@
 
 ## Backlog
 
+### Iter 41 (2026-04-28) — Default Zone Panel · Alternate Locations · Strict Service-Type Package Filter
+
+**Critical bug fixed**: Admin SR form's "On-Premises" toggle button was setting `service_category_type = "on_premises"`, but Package and DB use `home_service`. Result: server returned all packages (no match), client filter then excluded *all* of them → only DROP packages were ever visible. Fixed by aligning admin button to `home_service` value (matches Package field + Pydantic Literal).
+
+**Backend**:
+- `GET /api/service-request-helpers/packages` now accepts `service_category_type` query param — server-side strict filter so the SR form **can never see mixed package visibility**. Uses `$or` to also match legacy packages with no `service_category_type` field as `home_service`.
+- `GET /api/me/packages` extended with the same param + identical filter logic.
+- New `GET /api/service-request-helpers/alternate-locations?days=14&service_category_type=drop` (admin) and `GET /api/me/alternate-locations?days=14` (customer) — return all drop locations × their available days within the next 14 days, sorted chronologically. Customer endpoint excludes the customer's own zone (those go in the default panel).
+- New `GET /api/me/zone-snapshot` — single round-trip giving the customer's zone, ward, LSGD, default drop point (matched to customer's zone), `home_service_dates[]` (next 5 from collection_schedules), and `drop_dates[]` (next 5 from default drop point).
+
+**Customer SR Wizard** (`MeRequests.jsx` Step 1):
+- New **"Your Default Service Area"** panel at the top: shows zone name, ward · LSGD, default drop point label + time window, and chips for next 3 home-service + next 3 drop dates.
+- New **"Other Available Locations · next 14 days"** card below the service-type toggle (shown when `Drop` is selected): scrollable list of `{date, name, zone}` rows sorted by date.
+- Package fetch now passes `service_category_type` to server → strict filter.
+
+**Admin SR Wizard** (`ServiceRequestForm.jsx` Step 2):
+- "On-Premises" button value fixed: `home_service` (matches Package + Pydantic Literal).
+- Switching service type now **clears** `package_id` so the user can never end up with a stale wrong-type package.
+- New "Other Available Drop Locations · next 14 days" panel under Step 2 when DROP is selected, mirroring customer side.
+
+**Verified**:
+- Admin curl: `service_category_type=home_service` → only `RED STAR`. `service_category_type=drop` → only `RED DROP`.
+- UI smoke test: On-Premises + D-BMW → `['RED STAR']` ✅. Drop + D-BMW → `['RED DROP']` ✅. `sr-alt-locations` panel renders 2 upcoming Saturdays.
+
 ### Iter 40 (2026-04-28) — Bugfix: collection date format mismatch hid all schedule dates
 
 **Symptom**: Service Request form always showed "Your zone has no schedule mapped" even when the customer's Health Zone had an active schedule. Date chips never rendered; customer dashboard showed "⚠ no schedule".

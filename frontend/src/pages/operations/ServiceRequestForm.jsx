@@ -29,6 +29,7 @@ export default function ServiceRequestForm() {
   const [packages, setPackages] = useState([]);
   const [extraCharges, setExtraCharges] = useState([]); // [{id, type, amount, priority}]
   const [bill, setBill] = useState(null);
+  const [altLocations, setAltLocations] = useState([]);
   const [form, setForm] = useState({
     customer_id: "",
     service_category_type: "home_service",
@@ -52,14 +53,17 @@ export default function ServiceRequestForm() {
   useEffect(() => {
     (async () => {
       try {
-        const [c, cat, ec] = await Promise.all([
+        const [c, cat, ec, alt] = await Promise.all([
           api.get("/customers?limit=1000"),
           api.get("/service-request-helpers/waste-categories"),
           api.get("/charges"),
+          api.get("/service-request-helpers/alternate-locations?days=14&service_category_type=drop")
+            .catch(() => ({ data: { items: [] } })),
         ]);
         setCustomers(c.data);
         setCategories(cat.data || []);
         setExtraCharges(ec.data || []);
+        setAltLocations(alt.data?.items || []);
       } catch (e) { toast.error(formatApiError(e)); }
     })();
     if (isEdit) {
@@ -96,17 +100,14 @@ export default function ServiceRequestForm() {
       }).catch(e => toast.error(formatApiError(e)));
   }, [form.customer_id]);
 
-  // Waste category + service type → filtered packages
+  // Waste category + service type → filtered packages (server-side filter)
   useEffect(() => {
     const params = new URLSearchParams();
     if (form.waste_category) params.set("waste_category", form.waste_category);
-    api.get(`/service-request-helpers/packages?${params.toString()}`).then(r => {
-      // Client-side filter by service_category_type — only show matching packages.
-      const matching = (r.data || []).filter(p =>
-        (p.service_category_type || "home_service") === form.service_category_type
-      );
-      setPackages(matching);
-    }).catch(() => setPackages([]));
+    params.set("service_category_type", form.service_category_type);
+    api.get(`/service-request-helpers/packages?${params.toString()}`)
+      .then(r => setPackages(r.data || []))
+      .catch(() => setPackages([]));
   }, [form.waste_category, form.service_category_type]);
 
   // Live bill preview
@@ -263,15 +264,37 @@ export default function ServiceRequestForm() {
         <Step n={2} title="Service Type" done={!!form.service_category_type}
               disabled={!form.customer_id}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <TypeCard testid="sr-type-on_premises" icon={House}
-                      active={form.service_category_type === "on_premises"}
-                      onClick={() => setForm(f => ({...f, service_category_type: "on_premises"}))}
+            <TypeCard testid="sr-type-home_service" icon={House}
+                      active={form.service_category_type === "home_service"}
+                      onClick={() => setForm(f => ({...f, service_category_type: "home_service", package_id: ""}))}
                       title="On-Premises" sub="Our team visits the customer's address"/>
             <TypeCard testid="sr-type-drop" icon={Truck}
                       active={form.service_category_type === "drop"}
-                      onClick={() => setForm(f => ({...f, service_category_type: "drop"}))}
+                      onClick={() => setForm(f => ({...f, service_category_type: "drop", package_id: ""}))}
                       title="Drop" sub="Customer drops waste at our collection center"/>
           </div>
+          {form.service_category_type === "drop" && altLocations.length > 0 && (
+            <div className="mt-4 bg-[#F7F6F2] border border-[#E5E2D9] rounded-md p-3" data-testid="sr-alt-locations">
+              <div className="flex items-center justify-between mb-2">
+                <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Other Available Drop Locations · next 14 days</div>
+                <span className="text-[10px] text-[#8A8780]">{altLocations.length} options</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-64 overflow-y-auto">
+                {altLocations.slice(0, 20).map((al, i) => (
+                  <div key={`${al.drop_location_id}-${al.date}-${i}`}
+                       className="flex items-center gap-2 px-2 py-1.5 bg-white border border-[#E5E2D9] rounded text-[11px]"
+                       data-testid={`sr-alt-${i}`}>
+                    <Calendar size={11} className="text-[#2D5A27] shrink-0"/>
+                    <span className="font-mono text-[#1A1A1A] shrink-0">
+                      {new Date(al.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                    </span>
+                    <span className="flex-1 truncate font-medium text-[#1A1A1A]">{al.name}</span>
+                    {al.zone_name && <span className="text-[#8A8780] truncate">{al.zone_name}</span>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </Step>
 
         {/* STEP 3 — PRIORITY (hidden for DROP) */}

@@ -209,16 +209,23 @@ async def me_waste_categories(c: dict = Depends(get_current_customer)):
 
 @router.get("/me/packages")
 async def me_packages(c: dict = Depends(get_current_customer),
-                       waste_category: Optional[str] = None):
-    """Return active packages, optionally filtered by waste_category.
-    A package matches a category if:
-      - any item in `items[]` has kind='waste' AND
-      - that item's `category` (case-insensitive) equals the requested category
-    If no `waste_category` is provided, all active packages are returned."""
+                       waste_category: Optional[str] = None,
+                       service_category_type: Optional[Literal["home_service", "drop"]] = None):
+    """Return active packages, optionally filtered by waste_category and/or
+    service_category_type. Service-type filtering happens server-side so the
+    customer SR form can never see mixed package visibility."""
     tid = c["tenant_id"]
-    rows = await db.packages.find(
-        {"tenant_id": tid, "status": {"$ne": "inactive"}}, {"_id": 0},
-    ).sort("price", 1).to_list(500)
+    q: dict = {"tenant_id": tid, "status": {"$ne": "inactive"}}
+    if service_category_type:
+        if service_category_type == "home_service":
+            q["$or"] = [
+                {"service_category_type": "home_service"},
+                {"service_category_type": {"$in": [None, ""]}},
+                {"service_category_type": {"$exists": False}},
+            ]
+        else:
+            q["service_category_type"] = service_category_type
+    rows = await db.packages.find(q, {"_id": 0}).sort("price", 1).to_list(500)
     if not waste_category:
         return rows
     needle = waste_category.strip().lower()
@@ -230,6 +237,147 @@ async def me_packages(c: dict = Depends(get_current_customer),
                 matches.append(p)
                 break
     return matches
+
+
+# ---------- Default zone snapshot + alternate locations (customer side) ----------
+@router.get("/me/zone-snapshot")
+async def me_zone_snapshot(c: dict = Depends(get_current_customer)):
+    """Default zone-based service info for the SR form's primary panel.
+    Returns customer's mapped zone + drop point (if any) + next 5 zone-schedule
+    dates so the UI can render: zone name, location label, next 3+ dates."""
+    tid = c["tenant_id"]
+    zone_id = c.get("zone_id")
+    ward_id = c.get("ward_id")
+    lsgd_id = c.get("lsgd_id")
+    out = {
+        "zone_id": zone_id, "zone_name": None,
+        "ward_id": ward_id, "ward_name": None,
+        "lsgd_id": lsgd_id, "lsgd_name": None,
+        "default_drop_location": None,
+        "home_service_dates": [],
+        "drop_dates": [],
+    }
+    if zone_id:
+        z = await db.health_zones.find_one(
+            {"tenant_id": tid, "id": zone_id}, {"_id": 0, "name": 1},
+        )
+        out["zone_name"] = (z or {}).get("name")
+    # Resolve ward + lsgd names in one batch
+    loc_ids = [x for x in (ward_id, lsgd_id) if x]
+    if loc_ids:
+        async for r in db.locations.find(
+            {"tenant_id": tid, "id": {"$in": loc_ids}},
+            {"_id": 0, "id": 1, "name": 1},
+        ):
+            if r["id"] == ward_id:
+                out["ward_name"] = r.get("name")
+            if r["id"] == lsgd_id:
+                out["lsgd_name"] = r.get("name")
+    # Default drop point: first drop location matching customer's zone
+    if zone_id:
+        d = await db.drop_locations.find_one(
+            {"tenant_id": tid, "$or": [{"zone_id": zone_id},
+                                          {"zone_ids": zone_id}]},
+            {"_id": 0},
+        )
+        if d:
+            out["default_drop_location"] = {
+                "id": d["id"], "name": d.get("name"),
+                "available_days": d.get("available_days") or [],
+                "start_time": d.get("start_time"),
+                "end_time": d.get("end_time"),
+            }
+    # Home-service dates from zone schedule
+    sched_days_home: set = set()
+    if zone_id or ward_id:
+        q: dict = {"tenant_id": tid}
+        if zone_id and ward_id:
+            q["$or"] = [{"zone_id": zone_id}, {"ward_id": ward_id}]
+        elif zone_id:
+            q["zone_id"] = zone_id
+        else:
+            q["ward_id"] = ward_id
+        async for s in db.collection_schedules.find(q, {"_id": 0, "days": 1}):
+            for d in s.get("days", []):
+                sched_days_home.add(_norm_day(d))
+    today = _utcnow().date()
+    if sched_days_home:
+        for i in range(1, 30):
+            cand = today + timedelta(days=i)
+            if _matches_today(cand.weekday(), sched_days_home):
+                out["home_service_dates"].append(cand.isoformat())
+                if len(out["home_service_dates"]) >= 5:
+                    break
+    # Drop dates from default drop point
+    dl = out["default_drop_location"]
+    if dl:
+        sched_days_drop = {_norm_day(x) for x in (dl.get("available_days") or [])}
+        if sched_days_drop:
+            for i in range(1, 30):
+                cand = today + timedelta(days=i)
+                if _matches_today(cand.weekday(), sched_days_drop):
+                    out["drop_dates"].append(cand.isoformat())
+                    if len(out["drop_dates"]) >= 5:
+                        break
+    return out
+
+
+@router.get("/me/alternate-locations")
+async def me_alternate_locations(c: dict = Depends(get_current_customer),
+                                   days: int = 14):
+    """Other available drop locations (excluding customer's default zone) over
+    the next `days` window — sorted chronologically. Drives the
+    'Other Available Locations' section of the customer SR form."""
+    tid = c["tenant_id"]
+    customer_zone = c.get("zone_id")
+    locations = await db.drop_locations.find(
+        {"tenant_id": tid}, {"_id": 0},
+    ).to_list(500)
+    today = _utcnow().date()
+    # Resolve LSGD + zone names
+    loc_ids = list({L for d in locations
+                       for L in [d.get("lsgd_id"), d.get("zone_id"),
+                                  d.get("district_id")] if L})
+    name_by_id: dict = {}
+    if loc_ids:
+        async for r in db.locations.find(
+            {"tenant_id": tid, "id": {"$in": loc_ids}},
+            {"_id": 0, "id": 1, "name": 1},
+        ):
+            name_by_id[r["id"]] = r.get("name")
+        async for z in db.health_zones.find(
+            {"tenant_id": tid, "id": {"$in": loc_ids}},
+            {"_id": 0, "id": 1, "name": 1},
+        ):
+            name_by_id[z["id"]] = z.get("name")
+    items: list = []
+    for d in locations:
+        # Exclude the customer's primary zone — those go in the "default" panel.
+        if customer_zone and (d.get("zone_id") == customer_zone or
+                                customer_zone in (d.get("zone_ids") or [])):
+            continue
+        avail = {_norm_day(x) for x in (d.get("available_days") or [])}
+        if not avail:
+            continue
+        blocked = set(d.get("blocked_dates") or [])
+        for i in range(days):
+            cand = today + timedelta(days=i)
+            if cand.isoformat() in blocked:
+                continue
+            if _matches_today(cand.weekday(), avail):
+                items.append({
+                    "drop_location_id": d["id"],
+                    "name": d.get("name"),
+                    "zone_name": name_by_id.get(d.get("zone_id")),
+                    "lsgd_name": name_by_id.get(d.get("lsgd_id")),
+                    "date": cand.isoformat(),
+                    "weekday": _WEEKDAYS[cand.weekday()],
+                    "start_time": d.get("start_time"),
+                    "end_time": d.get("end_time"),
+                    "service_type": "drop",
+                })
+    items.sort(key=lambda x: (x["date"], x["name"] or ""))
+    return {"items": items, "days": days}
 
 
 # Keep the rest of the module unchanged.

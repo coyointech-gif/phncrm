@@ -110,16 +110,20 @@ function CreateRequestWizard({ onClose, onCreated }) {
   });
   const [extraCharges, setExtraCharges] = useState([]); // optional add-ons
   const [bill, setBill] = useState(null);
+  const [zoneSnap, setZoneSnap] = useState(null);
+  const [altLocations, setAltLocations] = useState([]);
 
   useEffect(() => {
     (async () => {
       try {
-        const [meR, ch, cats, dates, ec] = await Promise.all([
+        const [meR, ch, cats, dates, ec, zs, alt] = await Promise.all([
           custApi.get("/me"),
           custApi.get("/me/extra-charges"),
           custApi.get("/me/waste-categories"),
           custApi.get("/me/next-collection-dates"),
           custApi.get("/me/extra-charges-list").catch(() => ({ data: [] })),
+          custApi.get("/me/zone-snapshot").catch(() => ({ data: null })),
+          custApi.get("/me/alternate-locations?days=14").catch(() => ({ data: { items: [] } })),
         ]);
         setMe(meR.data);
         setF(s => ({ ...s, address: meR.data?.address || "" }));
@@ -127,21 +131,21 @@ function CreateRequestWizard({ onClose, onCreated }) {
         setCategories(cats.data || []);
         setDateOptions(dates.data?.dates || []);
         setExtraCharges(ec.data || []);
+        setZoneSnap(zs.data);
+        setAltLocations(alt.data?.items || []);
       } catch (e) { toast.error(formatErr(e)); }
     })();
   }, []);
 
-  // Filter packages by waste_category AND service_category_type (drop vs home)
+  // Filter packages by waste_category AND service_category_type (server-side)
   useEffect(() => {
     if (!f.waste_category) { setPackages([]); return; }
     setPkgLoading(true);
-    custApi.get(`/me/packages?waste_category=${encodeURIComponent(f.waste_category)}`)
-      .then(r => {
-        const matching = (r.data || []).filter(p =>
-          (p.service_category_type || "home_service") === f.service_category_type
-        );
-        setPackages(matching);
-      })
+    const params = new URLSearchParams();
+    params.set("waste_category", f.waste_category);
+    params.set("service_category_type", f.service_category_type);
+    custApi.get(`/me/packages?${params.toString()}`)
+      .then(r => setPackages(r.data || []))
       .catch(e => toast.error(formatErr(e)))
       .finally(() => setPkgLoading(false));
   }, [f.waste_category, f.service_category_type]);
@@ -218,21 +222,103 @@ function CreateRequestWizard({ onClose, onCreated }) {
         <div className="p-5 space-y-4">
           {/* ---------- Step 1 — Service Type ---------- */}
           {step === 1 && (
-            <div className="space-y-2" data-testid="mr-step-type">
-              {[
-                { v: "home_service", l: "Home / On-Premises Service", d: "Our team comes to your address", I: House },
-                { v: "drop", l: "Drop Service", d: "Drop your waste at our nearest center", I: Truck },
-              ].map(opt => (
-                <button key={opt.v} onClick={() => setF(s => ({ ...s, service_category_type: opt.v }))}
-                        data-testid={`mr-type-${opt.v}`}
-                        className={`w-full text-left p-4 rounded-md border transition flex items-center gap-3 ${f.service_category_type === opt.v ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
-                  <opt.I size={22} weight={f.service_category_type === opt.v ? "fill" : "regular"} className={f.service_category_type === opt.v ? "text-[#2D5A27]" : "text-[#5C5A55]"}/>
-                  <div className="flex-1">
-                    <div className="text-sm font-medium">{opt.l}</div>
-                    <div className="text-[11px] text-[#5C5A55]">{opt.d}</div>
+            <div className="space-y-4" data-testid="mr-step-type">
+              {/* Default Zone Panel */}
+              {zoneSnap && (zoneSnap.zone_name || zoneSnap.lsgd_name) && (
+                <div className="border-2 border-[#2D5A27] bg-[#EFF3EE] rounded-md p-4" data-testid="mr-default-zone">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#2D5A27] mb-1">Your Default Service Area</div>
+                  <div className="font-heading text-base text-[#1A1A1A]">
+                    {zoneSnap.zone_name || zoneSnap.lsgd_name}
                   </div>
-                </button>
-              ))}
+                  {zoneSnap.ward_name && (
+                    <div className="text-[11px] text-[#5C5A55]">
+                      {zoneSnap.ward_name}{zoneSnap.lsgd_name ? ` · ${zoneSnap.lsgd_name}` : ""}
+                    </div>
+                  )}
+                  {zoneSnap.default_drop_location && (
+                    <div className="mt-2 text-[11px] text-[#5C5A55]">
+                      <span className="text-[#8A8780]">Default Drop Point:</span>{" "}
+                      <span className="font-medium text-[#1A1A1A]">{zoneSnap.default_drop_location.name}</span>
+                      {zoneSnap.default_drop_location.start_time && (
+                        <span className="text-[#8A8780]"> · {zoneSnap.default_drop_location.start_time}–{zoneSnap.default_drop_location.end_time}</span>
+                      )}
+                    </div>
+                  )}
+                  {(zoneSnap.home_service_dates?.length > 0 || zoneSnap.drop_dates?.length > 0) && (
+                    <div className="mt-3 space-y-1.5">
+                      {zoneSnap.home_service_dates?.length > 0 && (
+                        <div>
+                          <div className="text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">Home Service Dates</div>
+                          <div className="flex flex-wrap gap-1 mt-0.5">
+                            {zoneSnap.home_service_dates.slice(0, 3).map(d => (
+                              <span key={d} className="text-[10px] font-mono px-2 py-0.5 bg-white border border-[#D4E0D1] rounded text-[#2D5A27]">
+                                {new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {zoneSnap.drop_dates?.length > 0 && (
+                        <div>
+                          <div className="text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">Drop Dates</div>
+                          <div className="flex flex-wrap gap-1 mt-0.5">
+                            {zoneSnap.drop_dates.slice(0, 3).map(d => (
+                              <span key={d} className="text-[10px] font-mono px-2 py-0.5 bg-white border border-[#D4E0D1] rounded text-[#2D5A27]">
+                                {new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Service Type Cards */}
+              <div className="space-y-2">
+                {[
+                  { v: "home_service", l: "Home / On-Premises Service", d: "Our team comes to your address", I: House },
+                  { v: "drop", l: "Drop Service", d: "Drop your waste at our nearest center", I: Truck },
+                ].map(opt => (
+                  <button key={opt.v} onClick={() => setF(s => ({ ...s, service_category_type: opt.v }))}
+                          data-testid={`mr-type-${opt.v}`}
+                          className={`w-full text-left p-4 rounded-md border transition flex items-center gap-3 ${f.service_category_type === opt.v ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                    <opt.I size={22} weight={f.service_category_type === opt.v ? "fill" : "regular"} className={f.service_category_type === opt.v ? "text-[#2D5A27]" : "text-[#5C5A55]"}/>
+                    <div className="flex-1">
+                      <div className="text-sm font-medium">{opt.l}</div>
+                      <div className="text-[11px] text-[#5C5A55]">{opt.d}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Alternate locations — drop service only */}
+              {f.service_category_type === "drop" && altLocations.length > 0 && (
+                <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded-md p-3" data-testid="mr-alt-locations">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Other Available Locations · next 14 days</div>
+                    <span className="text-[9px] text-[#8A8780]">{altLocations.length} options</span>
+                  </div>
+                  <div className="space-y-1 max-h-48 overflow-y-auto">
+                    {altLocations.slice(0, 12).map((al, i) => (
+                      <div key={`${al.drop_location_id}-${al.date}`}
+                           className="flex items-center gap-2 px-2 py-1.5 bg-white border border-[#E5E2D9] rounded text-[11px]"
+                           data-testid={`mr-alt-${i}`}>
+                        <Calendar size={11} className="text-[#2D5A27] shrink-0"/>
+                        <span className="font-mono text-[#1A1A1A] shrink-0">
+                          {new Date(al.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                        </span>
+                        <span className="flex-1 truncate text-[#1A1A1A]">{al.name}</span>
+                        {al.zone_name && <span className="text-[#8A8780] truncate">{al.zone_name}</span>}
+                        {al.start_time && (
+                          <span className="text-[#8A8780] shrink-0 font-mono text-[10px]">{al.start_time}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
