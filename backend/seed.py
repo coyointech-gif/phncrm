@@ -129,15 +129,34 @@ async def seed():
                 "type": t, "base_charge": c, "status": "active", "created_at": now_iso(),
             })
 
-    # Sample extra charges
-    if await db.extra_charges.count_documents({"tenant_id": default_tid}) == 0:
-        for t, a, d in [("emergency", 200.0, "Emergency surcharge"),
-                        ("instant", 100.0, "Instant pickup"),
-                        ("extra_bag", 25.0, "Additional bag handling")]:
+    # Standard extra charges (Iter 39 spec — idempotent upsert).
+    # Each has an optional priority mapping that drives auto-attach on SR create.
+    standard_charges = [
+        # (type, amount, description, priority)
+        ("regular_service", 0.0, "Regular Service Charge", "NORMAL"),
+        ("emergency", 200.0, "Emergency / High priority charge", "HIGH"),
+        ("instant", 100.0, "Instant / Emergency priority charge", "URGENT"),
+        ("extra_bag", 18.0, "Extra Bag Charge", None),
+        ("packing", 100.0, "Packing Charge", None),
+        ("bulk_packing", 500.0, "Bulk Packing Charge", None),
+        ("loading_unloading", 200.0, "Loading / Unloading Charge", None),
+    ]
+    for t, a, d, prio in standard_charges:
+        existing = await db.extra_charges.find_one(
+            {"tenant_id": default_tid, "type": t}, {"_id": 0, "id": 1, "amount": 1},
+        )
+        if existing is None:
             await db.extra_charges.insert_one({
                 "id": new_id(), "tenant_id": default_tid, "type": t,
-                "amount": a, "description": d, "created_at": now_iso(),
+                "amount": a, "description": d, "priority": prio,
+                "created_at": now_iso(),
             })
+        else:
+            # Keep amount as configured by admin; only top up missing fields.
+            await db.extra_charges.update_one(
+                {"id": existing["id"], "tenant_id": default_tid},
+                {"$set": {"description": d, "priority": prio}},
+            )
 
     # Distance pricing
     if not await db.distance_pricing.find_one({"tenant_id": default_tid}):

@@ -5,16 +5,16 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   ArrowLeft, MagnifyingGlass, MapPin, Calendar, House, Package as PackageIcon,
-  Truck, Warning, CheckCircle,
+  Truck, Warning, CheckCircle, CurrencyInr,
 } from "@phosphor-icons/react";
 
 const PRIORITIES = [
   { key: "NORMAL", label: "Normal", tone: "#2D5A27",
-    desc: "Regular collection on your scheduled date" },
+    desc: "Regular collection on your scheduled date · ₹0" },
   { key: "HIGH", label: "High", tone: "#C25D38",
-    desc: "Priority — admin will confirm date" },
-  { key: "URGENT", label: "Urgent", tone: "#9F1239",
-    desc: "Same-day / next-day — admin will confirm" },
+    desc: "Priority — admin will confirm date · surcharge applies" },
+  { key: "EMERGENCY", label: "Emergency", tone: "#9F1239",
+    desc: "Same-day / next-day — admin will confirm · max surcharge" },
 ];
 
 export default function ServiceRequestForm() {
@@ -27,9 +27,11 @@ export default function ServiceRequestForm() {
   const [autofill, setAutofill] = useState(null);
   const [categories, setCategories] = useState([]); // [{category, types:[]}]
   const [packages, setPackages] = useState([]);
+  const [extraCharges, setExtraCharges] = useState([]); // [{id, type, amount, priority}]
+  const [bill, setBill] = useState(null);
   const [form, setForm] = useState({
     customer_id: "",
-    service_category_type: "on_premises",
+    service_category_type: "home_service",
     waste_category: "",
     priority: "NORMAL",
     package_id: "",
@@ -39,19 +41,25 @@ export default function ServiceRequestForm() {
     service_category: "bulk_pickup",
     estimated_weight_kg: "",
     override_date: false,
+    extra_charge_ids: [],
   });
   const [busy, setBusy] = useState(false);
+
+  const isDrop = form.service_category_type === "drop";
+  const isHighOrEmergency = !isDrop && (form.priority === "HIGH" || form.priority === "EMERGENCY");
 
   // Initial loads
   useEffect(() => {
     (async () => {
       try {
-        const [c, cat] = await Promise.all([
+        const [c, cat, ec] = await Promise.all([
           api.get("/customers?limit=1000"),
           api.get("/service-request-helpers/waste-categories"),
+          api.get("/charges"),
         ]);
         setCustomers(c.data);
         setCategories(cat.data || []);
+        setExtraCharges(ec.data || []);
       } catch (e) { toast.error(formatApiError(e)); }
     })();
     if (isEdit) {
@@ -88,14 +96,35 @@ export default function ServiceRequestForm() {
       }).catch(e => toast.error(formatApiError(e)));
   }, [form.customer_id]);
 
-  // Waste category → filtered packages
+  // Waste category + service type → filtered packages
   useEffect(() => {
-    const url = form.waste_category
-      ? `/service-request-helpers/packages?waste_category=${encodeURIComponent(form.waste_category)}`
-      : "/service-request-helpers/packages";
-    api.get(url).then(r => setPackages(r.data || []))
-      .catch(() => setPackages([]));
-  }, [form.waste_category]);
+    const params = new URLSearchParams();
+    if (form.waste_category) params.set("waste_category", form.waste_category);
+    api.get(`/service-request-helpers/packages?${params.toString()}`).then(r => {
+      // Client-side filter by service_category_type — only show matching packages.
+      const matching = (r.data || []).filter(p =>
+        (p.service_category_type || "home_service") === form.service_category_type
+      );
+      setPackages(matching);
+    }).catch(() => setPackages([]));
+  }, [form.waste_category, form.service_category_type]);
+
+  // Live bill preview
+  useEffect(() => {
+    if (!form.package_id) { setBill(null); return; }
+    const ctrl = new AbortController();
+    api.post("/service-requests/preview-bill", {
+      customer_id: form.customer_id || null,
+      package_id: form.package_id,
+      service_category_type: form.service_category_type,
+      priority: form.priority,
+      extra_charge_ids: form.extra_charge_ids,
+    }, { signal: ctrl.signal })
+      .then(r => setBill(r.data))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [form.package_id, form.service_category_type, form.priority,
+      form.extra_charge_ids, form.customer_id]);
 
   const filteredCustomers = useMemo(() => {
     const q = custSearch.toLowerCase();
@@ -107,7 +136,7 @@ export default function ServiceRequestForm() {
     ).slice(0, 50);
   }, [custSearch, customers]);
 
-  const isHighOrUrgent = form.priority === "HIGH" || form.priority === "URGENT";
+  const isHighOrUrgent = isHighOrEmergency;
   const noSchedule = !!autofill && (autofill.next_5_dates?.length || 0) === 0;
   const missingZone = !!autofill && !autofill.zone_name;
 
@@ -245,27 +274,29 @@ export default function ServiceRequestForm() {
           </div>
         </Step>
 
-        {/* STEP 3 — PRIORITY */}
-        <Step n={3} title="Priority" done={!!form.priority}
-              disabled={!form.customer_id}>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {PRIORITIES.map(p => (
-              <button key={p.key} type="button" data-testid={`sr-prio-${p.key}`}
-                      onClick={() => setForm(f => ({...f, priority: p.key}))}
-                      className={`text-left border-2 rounded-md p-3 transition-all ${form.priority === p.key ? "bg-white shadow-sm" : "bg-[#FAFAF7] hover:bg-white"}`}
-                      style={{ borderColor: form.priority === p.key ? p.tone : "#E5E2D9" }}>
-                <div className="font-medium text-sm" style={{ color: p.tone }}>{p.label}</div>
-                <div className="text-xs text-[#5C5A55] mt-1">{p.desc}</div>
-              </button>
-            ))}
-          </div>
-          {isHighOrUrgent && (
-            <div className="mt-3 bg-[#FEF3C7] border border-[#FCD34D] rounded-md px-3 py-2 text-xs text-[#78350F] flex items-start gap-2">
-              <Warning size={14} className="mt-0.5"/>
-              {form.priority} priority — admin will confirm the collection date later. Do not pick a date below.
+        {/* STEP 3 — PRIORITY (hidden for DROP) */}
+        {!isDrop && (
+          <Step n={3} title="Priority" done={!!form.priority}
+                disabled={!form.customer_id}>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {PRIORITIES.map(p => (
+                <button key={p.key} type="button" data-testid={`sr-prio-${p.key}`}
+                        onClick={() => setForm(f => ({...f, priority: p.key}))}
+                        className={`text-left border-2 rounded-md p-3 transition-all ${form.priority === p.key ? "bg-white shadow-sm" : "bg-[#FAFAF7] hover:bg-white"}`}
+                        style={{ borderColor: form.priority === p.key ? p.tone : "#E5E2D9" }}>
+                  <div className="font-medium text-sm" style={{ color: p.tone }}>{p.label}</div>
+                  <div className="text-xs text-[#5C5A55] mt-1">{p.desc}</div>
+                </button>
+              ))}
             </div>
-          )}
-        </Step>
+            {isHighOrEmergency && (
+              <div className="mt-3 bg-[#FEF3C7] border border-[#FCD34D] rounded-md px-3 py-2 text-xs text-[#78350F] flex items-start gap-2">
+                <Warning size={14} className="mt-0.5"/>
+                {form.priority} priority — admin will confirm the collection date later.
+              </div>
+            )}
+          </Step>
+        )}
 
         {/* STEP 4 — WASTE CATEGORY */}
         <Step n={4} title="Waste Category" done={!!form.waste_category}
@@ -311,18 +342,37 @@ export default function ServiceRequestForm() {
         </Step>
 
         {/* STEP 6 — DATE */}
-        <Step n={6} title={isHighOrUrgent ? "Date — auto (admin will confirm)" : "Pick a Collection Date"}
-              done={isHighOrUrgent || !!form.preferred_date}
+        <Step n={6}
+              title={isHighOrEmergency ? "Date — admin will confirm" : isDrop ? "Drop Date" : "Pick a Collection Date"}
+              done={isHighOrEmergency || isDrop || !!form.preferred_date}
               disabled={!form.customer_id || !form.package_id}>
-          {isHighOrUrgent ? (
-            <div className="text-xs text-[#5C5A55]">
-              <CheckCircle size={14} weight="fill" className="inline text-[#2D5A27] mr-1"/>
-              Date will be confirmed by admin after reviewing priority.
+          {isHighOrEmergency ? (
+            <div className="bg-[#FEF3C7] border border-[#FCD34D] rounded-md px-3 py-2 text-xs text-[#78350F]">
+              <CheckCircle size={14} weight="fill" className="inline text-[#78350F] mr-1"/>
+              Date will be confirmed by admin after reviewing priority. No date selection needed.
             </div>
+          ) : isDrop ? (
+            <>
+              <div className="text-xs text-[#5C5A55] mb-2">Drop service — customer delivers waste at your collection center on any of these days:</div>
+              <div className="flex flex-wrap gap-2">
+                {(autofill?.next_5_dates || []).slice(0, 5).map(d => (
+                  <button key={d} type="button" data-testid={`sr-date-${d}`}
+                          onClick={() => setForm(f => ({...f, preferred_date: d, override_date: false}))}
+                          className={`h-9 px-3 rounded-md border text-xs font-mono transition-colors ${form.preferred_date === d ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                    <Calendar size={11} className="inline mr-1"/>{d}
+                  </button>
+                ))}
+                {(autofill?.next_5_dates || []).length === 0 && (
+                  <input type="date" value={form.preferred_date} data-testid="sr-date-drop"
+                         onChange={e => setForm(f => ({...f, preferred_date: e.target.value, override_date: true}))}
+                         className="h-9 px-2 border border-[#E5E2D9] rounded-md text-xs"/>
+                )}
+              </div>
+            </>
           ) : noSchedule ? (
             <>
               <div className="text-xs text-[#C25D38] mb-2 inline-flex items-center gap-1.5">
-                <Warning size={12}/> No collection schedule on file for this customer. Pick a date manually.
+                <Warning size={12}/> Your zone has no schedule mapped. Please contact admin or choose High/Emergency service.
               </div>
               <input type="date" value={form.preferred_date} data-testid="sr-date"
                      onChange={e => setForm(f => ({...f, preferred_date: e.target.value, override_date: true}))}
@@ -378,12 +428,71 @@ export default function ServiceRequestForm() {
           </div>
         </Step>
 
+        {/* STEP 8 — EXTRA CHARGES (optional) */}
+        <Step n={8} title="Extra Charges (optional)" done={false}
+              disabled={!form.package_id}>
+          <div className="text-xs text-[#5C5A55] mb-3">
+            Priority surcharge (if any) is added automatically. Select any
+            additional charges that apply to this request.
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {extraCharges.filter(ec => !ec.priority).map(ec => {
+              const checked = form.extra_charge_ids.includes(ec.id);
+              return (
+                <label key={ec.id}
+                       className={`flex items-center gap-2 px-3 py-2 border rounded-md text-xs cursor-pointer transition-colors ${checked ? "border-[#2D5A27] bg-[#D4E0D1]/30" : "border-[#E5E2D9] bg-white hover:bg-[#FAFAF7]"}`}
+                       data-testid={`sr-charge-${ec.type}`}>
+                  <input type="checkbox" checked={checked}
+                         onChange={() => setForm(f => ({
+                           ...f,
+                           extra_charge_ids: checked
+                             ? f.extra_charge_ids.filter(x => x !== ec.id)
+                             : [...f.extra_charge_ids, ec.id],
+                         }))}
+                         className="accent-[#2D5A27]"/>
+                  <span className="flex-1">{ec.description || ec.type}</span>
+                  <span className="font-mono font-semibold text-[#2D5A27]">₹{ec.amount}</span>
+                </label>
+              );
+            })}
+          </div>
+        </Step>
+
+        {/* BILL SUMMARY */}
+        {bill && (
+          <div className="bg-white border-2 border-[#2D5A27] rounded-md p-5" data-testid="sr-bill-summary">
+            <div className="flex items-center gap-2 mb-3">
+              <CurrencyInr size={18} weight="fill" color="#2D5A27"/>
+              <div className="font-heading text-base">Bill Summary</div>
+            </div>
+            <div className="space-y-1.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-[#5C5A55]">Package — {bill.package.name}</span>
+                <span className="font-mono">₹{bill.package_price.toFixed(2)}</span>
+              </div>
+              {bill.charges.map(ch => (
+                <div key={ch.id} className="flex justify-between" data-testid={`bill-row-${ch.type}`}>
+                  <span className="text-[#5C5A55]">
+                    {ch.description}
+                    {ch.auto && <span className="ml-1 text-[10px] text-[#8A8780]">(auto · {bill.priority})</span>}
+                  </span>
+                  <span className="font-mono">₹{ch.amount.toFixed(2)}</span>
+                </div>
+              ))}
+              <div className="border-t border-[#E5E2D9] pt-2 mt-2 flex justify-between font-semibold text-base">
+                <span>Total</span>
+                <span className="font-mono text-[#2D5A27]" data-testid="bill-total">₹{bill.total.toFixed(2)}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Submit */}
         <button type="submit" data-testid="sr-save"
                 disabled={busy || !form.customer_id || !form.package_id
-                           || (!isHighOrUrgent && !form.preferred_date)}
+                           || (!isDrop && !isHighOrEmergency && !form.preferred_date)}
                 className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
-          {busy ? "Saving…" : isEdit ? "Update request" : "Create service request"}
+          {busy ? "Saving…" : isEdit ? "Update request" : "Confirm & create service request"}
         </button>
       </form>
     </AppShell>

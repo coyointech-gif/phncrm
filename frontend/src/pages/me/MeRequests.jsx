@@ -21,6 +21,7 @@ const PRIORITY_STYLE = {
   NORMAL: "bg-[#D4E0D1] text-[#2D5A27]",
   HIGH: "bg-[#F9E4B7] text-[#7A5A11]",
   URGENT: "bg-[#F4C7B9] text-[#7A2E18]",
+  EMERGENCY: "bg-[#F4C7B9] text-[#7A2E18]",
   LOW: "bg-[#F7F6F2] text-[#8A8780] border border-[#E5E2D9]",
 };
 
@@ -105,56 +106,80 @@ function CreateRequestWizard({ onClose, onCreated }) {
     preferred_date: "",
     address: "",
     description: "",
+    extra_charge_ids: [],
   });
+  const [extraCharges, setExtraCharges] = useState([]); // optional add-ons
+  const [bill, setBill] = useState(null);
 
   useEffect(() => {
     (async () => {
       try {
-        const [meR, ch, cats, dates] = await Promise.all([
+        const [meR, ch, cats, dates, ec] = await Promise.all([
           custApi.get("/me"),
           custApi.get("/me/extra-charges"),
           custApi.get("/me/waste-categories"),
           custApi.get("/me/next-collection-dates"),
+          custApi.get("/me/extra-charges-list").catch(() => ({ data: [] })),
         ]);
         setMe(meR.data);
         setF(s => ({ ...s, address: meR.data?.address || "" }));
         setCharges(ch.data || {});
         setCategories(cats.data || []);
         setDateOptions(dates.data?.dates || []);
-        if ((dates.data?.dates || []).length === 0) {
-          // Pre-emptive nudge for users without zone schedule
-          // (They can still pick HIGH/URGENT to bypass the date.)
-        }
+        setExtraCharges(ec.data || []);
       } catch (e) { toast.error(formatErr(e)); }
     })();
   }, []);
 
-  // Load packages whenever waste_category changes
+  // Filter packages by waste_category AND service_category_type (drop vs home)
   useEffect(() => {
     if (!f.waste_category) { setPackages([]); return; }
     setPkgLoading(true);
     custApi.get(`/me/packages?waste_category=${encodeURIComponent(f.waste_category)}`)
-      .then(r => setPackages(r.data || []))
+      .then(r => {
+        const matching = (r.data || []).filter(p =>
+          (p.service_category_type || "home_service") === f.service_category_type
+        );
+        setPackages(matching);
+      })
       .catch(e => toast.error(formatErr(e)))
       .finally(() => setPkgLoading(false));
-  }, [f.waste_category]);
+  }, [f.waste_category, f.service_category_type]);
 
-  const isUrgent = f.priority === "HIGH" || f.priority === "URGENT";
-  const auto_charge = charges[f.priority];
+  // Live bill preview
+  useEffect(() => {
+    if (!f.package_id) { setBill(null); return; }
+    custApi.post("/me/preview-bill", {
+      package_id: f.package_id,
+      service_category_type: f.service_category_type,
+      priority: f.priority,
+      extra_charge_ids: f.extra_charge_ids,
+    }).then(r => setBill(r.data)).catch(() => {});
+  }, [f.package_id, f.service_category_type, f.priority, f.extra_charge_ids]);
+
+  const isDrop = f.service_category_type === "drop";
+  const isHighOrEmergency = !isDrop &&
+    (f.priority === "HIGH" || f.priority === "URGENT" || f.priority === "EMERGENCY");
+  // Skip the priority step entirely for drop service
+  const totalSteps = isDrop ? 3 : 4;
+  const stepLabel = (n) => {
+    if (isDrop) return ["Service type", "Package", "Confirm"][n - 1];
+    return ["Service type", "Priority", "Package", "Confirm"][n - 1];
+  };
 
   const submit = async () => {
     if (!f.package_id) { toast.error("Pick a package"); return; }
-    if (!f.address.trim()) { toast.error("Address is required"); return; }
-    if (!isUrgent && !f.preferred_date) { toast.error("Pick a service date"); return; }
+    if (!isHighOrEmergency && !f.preferred_date) { toast.error("Pick a service date"); return; }
     setBusy(true);
     try {
       await custApi.post("/me/service-requests", {
         ...f,
+        priority: isDrop ? "NORMAL" : f.priority,
         service_category: f.waste_category || "general",
-        // For HIGH/URGENT — preferred_date is null
-        preferred_date: isUrgent ? null : f.preferred_date,
+        // For HIGH/EMERGENCY — preferred_date is null
+        preferred_date: isHighOrEmergency ? null : f.preferred_date,
       });
-      toast.success(isUrgent
+      toast.success(isHighOrEmergency
         ? "Request submitted — admin will confirm date"
         : "Request created");
       onCreated?.();
@@ -162,6 +187,15 @@ function CreateRequestWizard({ onClose, onCreated }) {
     setBusy(false);
   };
 
+  // Step navigation flow: 1=type, (skip-2-if-drop)=priority, 2/3=package, 3/4=confirm
+  const goNext = () => {
+    if (step === 1 && isDrop) setStep(3); // skip priority
+    else setStep(s => s + 1);
+  };
+  const goBack = () => {
+    if (step === 3 && isDrop) setStep(1); // back-skip priority
+    else setStep(s => s - 1);
+  };
   const canNext = (
     (step === 1 && !!f.service_category_type) ||
     (step === 2 && !!f.priority) ||
@@ -173,12 +207,10 @@ function CreateRequestWizard({ onClose, onCreated }) {
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
       <div className="bg-white sm:rounded-md w-full sm:max-w-md max-h-[95vh] overflow-y-auto" onClick={e => e.stopPropagation()} data-testid="mr-wizard">
         <div className="sticky top-0 bg-white p-5 border-b border-[#E5E2D9] flex items-center gap-2">
-          {step > 1 && <button onClick={() => setStep(s => s - 1)} data-testid="mr-back" className="p-1.5 hover:bg-[#F7F6F2] rounded"><ArrowLeft size={14}/></button>}
+          {step > 1 && <button onClick={goBack} data-testid="mr-back" className="p-1.5 hover:bg-[#F7F6F2] rounded"><ArrowLeft size={14}/></button>}
           <div>
-            <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Step {step} / 4</div>
-            <div className="font-heading text-lg">
-              {step === 1 ? "Service type" : step === 2 ? "Priority" : step === 3 ? "Pick a package" : "Confirm details"}
-            </div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Step {isDrop && step >= 3 ? step - 1 : step} / {totalSteps}</div>
+            <div className="font-heading text-lg">{stepLabel(isDrop && step >= 3 ? step - 1 : step)}</div>
           </div>
           <button onClick={onClose} className="ml-auto text-[#8A8780] hover:text-[#1A1A1A]"><XCircle size={20}/></button>
         </div>
@@ -204,13 +236,13 @@ function CreateRequestWizard({ onClose, onCreated }) {
             </div>
           )}
 
-          {/* ---------- Step 2 — Priority ---------- */}
+          {/* ---------- Step 2 — Priority (skipped when drop) ---------- */}
           {step === 2 && (
             <div className="space-y-2" data-testid="mr-step-priority">
               {[
                 { v: "NORMAL", l: "Normal", d: "Routine pickup on next available date", k: "NORMAL" },
                 { v: "HIGH", l: "High", d: "Same/next day · admin will confirm", k: "HIGH" },
-                { v: "URGENT", l: "Urgent", d: "Instant attention · admin will confirm", k: "URGENT" },
+                { v: "EMERGENCY", l: "Emergency", d: "Instant attention · admin will confirm", k: "EMERGENCY" },
               ].map(opt => {
                 const charge = charges[opt.k];
                 return (
@@ -226,7 +258,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                   </button>
                 );
               })}
-              {(f.priority === "HIGH" || f.priority === "URGENT") && (
+              {isHighOrEmergency && (
                 <div className="mt-2 p-3 bg-[#F9E4B7] border border-[#E5DAB7] rounded-md text-[11px] text-[#7A5A11] flex gap-2 items-start">
                   <WarningCircle size={14} weight="fill" className="shrink-0 mt-0.5"/>
                   <span>Date will be set by our admin team after they review the request. You'll be notified once confirmed.</span>
@@ -291,12 +323,12 @@ function CreateRequestWizard({ onClose, onCreated }) {
           {/* ---------- Step 4 — Confirm ---------- */}
           {step === 4 && (
             <div className="space-y-3" data-testid="mr-step-confirm">
-              {!isUrgent ? (
+              {!isHighOrEmergency ? (
                 <div>
                   <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Service date</div>
                   {dateOptions.length === 0 ? (
                     <div className="p-3 bg-[#F4C7B9] text-[#7A2E18] text-xs rounded-md">
-                      Your zone has no schedule mapped. Please contact admin or try HIGH/URGENT priority.
+                      Your zone has no schedule mapped. Please contact admin or choose High/Emergency service.
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 gap-2">
@@ -316,12 +348,35 @@ function CreateRequestWizard({ onClose, onCreated }) {
                   <span>Admin will confirm the date for {f.priority} priority requests.</span>
                 </div>
               )}
-              <div>
-                <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Address</div>
-                <textarea value={f.address} onChange={e => setF(s => ({ ...s, address: e.target.value }))}
-                          rows={2} data-testid="mr-address"
-                          className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
-              </div>
+
+              {/* Extra charges — optional add-ons */}
+              {extraCharges.length > 0 && (
+                <div>
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Add extras (optional)</div>
+                  <div className="space-y-1.5">
+                    {extraCharges.map(ec => {
+                      const checked = f.extra_charge_ids.includes(ec.id);
+                      return (
+                        <label key={ec.id}
+                               className={`flex items-center gap-2 px-3 py-2 border rounded-md text-xs cursor-pointer transition-colors ${checked ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}
+                               data-testid={`mr-charge-${ec.type}`}>
+                          <input type="checkbox" checked={checked}
+                                 onChange={() => setF(s => ({
+                                   ...s,
+                                   extra_charge_ids: checked
+                                     ? s.extra_charge_ids.filter(x => x !== ec.id)
+                                     : [...s.extra_charge_ids, ec.id],
+                                 }))}
+                                 className="accent-[#2D5A27]"/>
+                          <span className="flex-1">{ec.description || ec.type}</span>
+                          <span className="font-mono font-semibold text-[#2D5A27]">₹{ec.amount}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Notes (optional)</div>
                 <textarea value={f.description} onChange={e => setF(s => ({ ...s, description: e.target.value }))}
@@ -329,30 +384,50 @@ function CreateRequestWizard({ onClose, onCreated }) {
                           className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
               </div>
 
-              {/* Summary */}
-              <div className="bg-[#F7F6F2] rounded-md p-3 text-xs space-y-1" data-testid="mr-summary">
-                <div className="flex justify-between"><span className="text-[#5C5A55]">Service</span><span>{f.service_category_type === "drop" ? "Drop service" : "Home service"}</span></div>
-                <div className="flex justify-between"><span className="text-[#5C5A55]">Priority</span><span className={`${PRIORITY_STYLE[f.priority]} px-1.5 rounded text-[9px] uppercase tracking-wider py-0.5`}>{f.priority}</span></div>
-                <div className="flex justify-between"><span className="text-[#5C5A55]">Category</span><span>{f.waste_category || "—"}</span></div>
-                <div className="flex justify-between"><span className="text-[#5C5A55]">Package</span><span className="truncate max-w-[60%]">{packages.find(p => p.id === f.package_id)?.name || "—"}</span></div>
-                {auto_charge && <div className="flex justify-between text-[#7A2E18]"><span>+ {auto_charge.type} surcharge</span><span>₹{Number(auto_charge.amount).toFixed(0)}</span></div>}
-              </div>
+              {/* FULL BILL */}
+              {bill && (
+                <div className="bg-white border-2 border-[#2D5A27] rounded-md p-4" data-testid="mr-bill">
+                  <div className="flex items-center gap-2 mb-2">
+                    <CurrencyInr size={14} weight="fill" color="#2D5A27"/>
+                    <div className="font-heading text-sm">Bill Summary</div>
+                  </div>
+                  <div className="space-y-1 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-[#5C5A55]">Package — {bill.package.name}</span>
+                      <span className="font-mono">₹{bill.package_price.toFixed(2)}</span>
+                    </div>
+                    {bill.charges.map(ch => (
+                      <div key={ch.id} className="flex justify-between" data-testid={`mr-bill-row-${ch.type}`}>
+                        <span className="text-[#5C5A55]">
+                          {ch.description}
+                          {ch.auto && <span className="ml-1 text-[9px] text-[#8A8780]">(auto · {bill.priority})</span>}
+                        </span>
+                        <span className="font-mono">₹{ch.amount.toFixed(2)}</span>
+                      </div>
+                    ))}
+                    <div className="border-t border-[#E5E2D9] pt-1.5 mt-1.5 flex justify-between font-semibold text-sm">
+                      <span>Total</span>
+                      <span className="font-mono text-[#2D5A27]" data-testid="mr-bill-total">₹{bill.total.toFixed(2)}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
 
         {/* Footer */}
         <div className="sticky bottom-0 bg-white p-4 border-t border-[#E5E2D9] flex justify-between gap-3">
-          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] self-center">Step {step} / 4</div>
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] self-center">Step {isDrop && step >= 3 ? step - 1 : step} / {totalSteps}</div>
           {step < 4 ? (
-            <button onClick={() => setStep(s => s + 1)} disabled={!canNext} data-testid="mr-next"
+            <button onClick={goNext} disabled={!canNext} data-testid="mr-next"
                     className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
               Continue<ArrowRight size={14}/>
             </button>
           ) : (
             <button onClick={submit} disabled={busy} data-testid="mr-submit"
                     className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
-              <CheckCircle size={14} weight="bold"/>{busy ? "Submitting…" : "Create Request"}
+              <CheckCircle size={14} weight="bold"/>{busy ? "Submitting…" : `Confirm · ₹${(bill?.total || 0).toFixed(0)}`}
             </button>
           )}
         </div>

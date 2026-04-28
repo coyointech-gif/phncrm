@@ -12,7 +12,7 @@ Tenant can override via settings.default_response_sla_hours / default_completion
 from __future__ import annotations
 
 from datetime import datetime, timezone, timedelta
-from typing import Optional, List
+from typing import Optional, List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -94,7 +94,7 @@ async def _enrich(sr: dict) -> dict:
 class ServiceRequestIn(BaseModel):
     customer_id: str
     service_category: str  # e.g., "bulk_pickup", "biomedical", "organic", ...
-    service_category_type: str = "on_premises"  # on_premises | drop
+    service_category_type: Literal["home_service", "drop"] = "home_service"
     waste_category: Optional[str] = None
     preferred_date: Optional[str] = None  # YYYY-MM-DD — if omitted, computed from zone
     preferred_slot: Optional[str] = None  # "09:00-12:00"
@@ -103,6 +103,7 @@ class ServiceRequestIn(BaseModel):
     description: Optional[str] = None
     photos: List[str] = Field(default_factory=list)
     estimated_weight_kg: Optional[float] = None
+    extra_charge_ids: List[str] = Field(default_factory=list)
     source: str = "admin"
     override_date: bool = False  # admin-only override of system schedule
 
@@ -192,8 +193,8 @@ def _gmap_url(lat: Optional[float], lng: Optional[float]) -> Optional[str]:
 
 
 async def _validate_request(tid: str, body: ServiceRequestIn):
-    if body.priority not in PRIORITIES:
-        raise HTTPException(400, f"priority must be one of {PRIORITIES}")
+    if body.priority not in PRIORITIES + ["EMERGENCY"]:
+        raise HTTPException(400, f"priority must be one of {PRIORITIES + ['EMERGENCY']}")
     c = await db.customers.find_one(
         {"id": body.customer_id, "tenant_id": tid}, {"_id": 0}
     )
@@ -212,11 +213,87 @@ async def _validate_request(tid: str, body: ServiceRequestIn):
     return c, pkg
 
 
+# ---------- Bill preview (full bill before confirm) ----------
+class BillPreviewIn(BaseModel):
+    customer_id: Optional[str] = None
+    package_id: str
+    service_category_type: Literal["home_service", "drop"] = "home_service"
+    priority: str = "NORMAL"
+    extra_charge_ids: List[str] = Field(default_factory=list)
+
+
+@router.post("/service-requests/preview-bill")
+async def preview_bill(body: BillPreviewIn, user: dict = Depends(get_current_user)):
+    """Return a full bill breakdown for the SR confirm step:
+       package_price, charge lines (priority-mapped + manual selections), total.
+       Customer-side and admin both call this before confirming."""
+    tid = user["tenant_id"]
+    pkg = await db.packages.find_one(
+        {"id": body.package_id, "tenant_id": tid}, {"_id": 0},
+    )
+    if not pkg:
+        raise HTTPException(404, "Package not found")
+
+    is_drop = (body.service_category_type == "drop")
+    priority = "NORMAL" if is_drop else (body.priority or "NORMAL")
+    prio_match = "URGENT" if priority == "EMERGENCY" else priority
+
+    # Auto-charge mapped to priority
+    auto_charge = await db.extra_charges.find_one(
+        {"tenant_id": tid, "priority": prio_match}, {"_id": 0},
+    )
+    selected_ids = list(dict.fromkeys((body.extra_charge_ids or []) +
+                                          ([auto_charge["id"]] if auto_charge else [])))
+    charges = []
+    if selected_ids:
+        async for ec in db.extra_charges.find(
+            {"tenant_id": tid, "id": {"$in": selected_ids}}, {"_id": 0},
+        ):
+            charges.append({
+                "id": ec["id"],
+                "type": ec.get("type"),
+                "description": ec.get("description") or ec.get("type", ""),
+                "amount": float(ec.get("amount") or 0),
+                "auto": (ec.get("priority") == prio_match),
+            })
+
+    package_price = float(pkg.get("price") or 0)
+    charges_total = sum(c["amount"] for c in charges)
+    total = round(package_price + charges_total, 2)
+    return {
+        "package": {"id": pkg["id"], "name": pkg.get("name"),
+                     "price": package_price,
+                     "service_category_type": pkg.get("service_category_type")},
+        "priority": priority,
+        "service_category_type": body.service_category_type,
+        "is_drop": is_drop,
+        "charges": charges,
+        "package_price": package_price,
+        "charges_total": round(charges_total, 2),
+        "total": total,
+    }
+
+
 @router.post("/service-requests")
 async def create_request(body: ServiceRequestIn,
                           user: dict = Depends(require_roles(*_MANAGE))):
     tid = user["tenant_id"]
     c, pkg = await _validate_request(tid, body)
+
+    # ---- Business rules ---------------------------------------------------
+    # DROP service has no priority → coerce to NORMAL.
+    is_drop = (body.service_category_type == "drop")
+    priority = "NORMAL" if is_drop else (body.priority or "NORMAL")
+    needs_admin_confirm = priority in ("HIGH", "URGENT", "EMERGENCY")
+
+    # Auto-attach the priority's mapped extra charge (idempotent).
+    extra_charge_ids = list(body.extra_charge_ids or [])
+    prio_match = "URGENT" if priority == "EMERGENCY" else priority
+    prio_charge = await db.extra_charges.find_one(
+        {"tenant_id": tid, "priority": prio_match}, {"_id": 0, "id": 1},
+    )
+    if prio_charge and prio_charge["id"] not in extra_charge_ids:
+        extra_charge_ids.append(prio_charge["id"])
 
     # ---- Auto-filled from customer — NO manual address allowed ----
     auto_address = c.get("address") or ""
@@ -227,11 +304,13 @@ async def create_request(body: ServiceRequestIn,
     ward_id = c.get("ward_id")
     zone_id = c.get("zone_id")
 
-    # ---- Auto-compute collection date (with optional admin override) ----
+    # ---- Auto-compute collection date ----
     next_date = await _next_collection_date(tid, c)
-    if body.preferred_date:
+    if needs_admin_confirm:
+        # HIGH / EMERGENCY → date is decided by admin later.
+        preferred_date = None
+    elif body.preferred_date:
         if not body.override_date and next_date and body.preferred_date != next_date:
-            # Non-admins cannot override; admins must set override_date=true
             if user["role"] not in (ROLE_SUPERADMIN, ROLE_ADMIN):
                 raise HTTPException(400,
                     f"Preferred date must match next collection {next_date}. "
@@ -269,9 +348,11 @@ async def create_request(body: ServiceRequestIn,
         "computed_collection_date": next_date,
         "date_override": bool(body.preferred_date and next_date and
                                 body.preferred_date != next_date),
-        "priority": body.priority,
-        "service_category_type": body.service_category_type or "on_premises",
+        "priority": priority,
+        "service_category_type": body.service_category_type or "home_service",
         "waste_category": body.waste_category,
+        "extra_charge_ids": extra_charge_ids,
+        "requires_admin_confirmation": needs_admin_confirm,
         "description": body.description,
         "photos": body.photos,
         "estimated_weight_kg": body.estimated_weight_kg,
@@ -421,8 +502,9 @@ async def update_request(rid: str, body: ServiceRequestIn,
         "date_override": bool(body.preferred_date and next_date and
                               body.preferred_date != next_date),
         "priority": body.priority,
-        "service_category_type": body.service_category_type or "on_premises",
+        "service_category_type": body.service_category_type or "home_service",
         "waste_category": body.waste_category,
+        "extra_charge_ids": body.extra_charge_ids or [],
         "description": body.description, "photos": body.photos,
         "estimated_weight_kg": body.estimated_weight_kg,
         "updated_at": now_iso(),

@@ -91,6 +91,37 @@
 
 ## Backlog
 
+### Iter 39 (2026-04-28) — SR Form spec rebuild · 5 standard charges · Bill preview · DROP-skip-priority
+
+**User spec implemented end-to-end (admin + customer + staff):**
+
+**Backend** (`service_requests_routes.py`, `me_service_requests_routes.py`, `seed.py`):
+- Added 7 standard `extra_charges` (idempotent seed): `regular_service ₹0` (NORMAL), `emergency ₹200` (HIGH), `instant ₹100` (URGENT/EMERGENCY), `extra_bag ₹18`, `packing ₹100`, `bulk_packing ₹500`, `loading_unloading ₹200`.
+- `ServiceRequestIn.service_category_type` is now `Literal["home_service", "drop"]` to match Package's existing field. Added `extra_charge_ids: List[str]`.
+- SR create flow: **DROP coerces priority → NORMAL** (priority not applicable for drop). **HIGH/EMERGENCY skip preferred_date** (admin will confirm) and stamp `requires_admin_confirmation=True`. Priority's mapped extra charge is auto-attached on create.
+- New endpoints:
+  - `POST /api/service-requests/preview-bill` (admin) and `POST /api/me/preview-bill` (customer) — both return `{package, charges[], package_price, charges_total, total}` with `auto: true` flag on the priority-mapped charge so the UI can show the breakdown live.
+  - `GET /api/me/extra-charges-list` — flat list of optional add-ons (those without a priority mapping) for the customer wizard.
+- `EMERGENCY` priority alias: backend accepts both `EMERGENCY` and `URGENT`, surfaces same surcharge.
+
+**Admin Service Request form** (`ServiceRequestForm.jsx`):
+- Step 3 (Priority) **completely hidden** when Service Type = Drop.
+- Step 6 (Date) renders as: **DROP** → next-5 dates with "Drop Date" copy · **HIGH/EMERGENCY** → admin-confirms banner · **NORMAL** → next-5 zone date chips · **no schedule** → "Your zone has no schedule mapped. Please contact admin or choose High/Emergency service."
+- New Step 8: **Extra Charges** multi-select for optional add-ons (extra bag / packing / bulk packing / loading-unloading).
+- New **Bill Summary** card auto-renders below all steps as soon as a package is picked: line items + auto-priority surcharge + total. Updates live as the user toggles priority / extras.
+- Package list now filtered by both waste_category AND service_category_type (drop only sees drop packages).
+- Renamed "Urgent" → "Emergency" in UI labels (DB enum unchanged).
+
+**Customer wizard** (`MeRequests.jsx`):
+- Same conditional flow: DROP skips Step 2 (Priority), 3-step total instead of 4. EMERGENCY label everywhere.
+- Confirm step now shows: date chips (or admin-confirms banner for HIGH/EMERGENCY or "no schedule" red error matching spec), Extra Charges multi-select, full **Bill Summary card**, and a confirm button stamped with the live total — `Confirm · ₹498`.
+
+**Verified**:
+- `POST /preview-bill` with NORMAL + Packing + Extra Bag on a ₹380 package → exact spec example: ₹380 + ₹0 + ₹100 + ₹18 = **₹498** ✅
+- DROP preview ignores even an explicitly-passed HIGH priority and forces NORMAL → no surcharge.
+- HIGH preview auto-attaches Emergency ₹200; EMERGENCY auto-attaches Instant ₹100.
+- UI smoke test: clicking `sr-type-drop` removes `sr-prio-EMERGENCY` from DOM (`count: 0`), package list filters down to drop-only packages, date step relabels to "Drop Date".
+
 ### Iter 38 (2026-04-28) — Step-based SR form · Staff-assign on NEW · WhatsApp 2-mode · Customer dashboard zone card
 
 **Admin Service Request Form** (`ServiceRequestForm.jsx` — full rebuild, 6 steps):

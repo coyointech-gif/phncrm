@@ -161,7 +161,7 @@ async def me_extra_charges(c: dict = Depends(get_current_customer)):
     rows = await db.extra_charges.find(
         {"tenant_id": c["tenant_id"]}, {"_id": 0},
     ).to_list(200)
-    by_priority = {"NORMAL": None, "HIGH": None, "URGENT": None}
+    by_priority = {"NORMAL": None, "HIGH": None, "URGENT": None, "EMERGENCY": None}
     for r in rows:
         p = r.get("priority") or "NORMAL"
         if p in by_priority and by_priority[p] is None:
@@ -170,7 +170,22 @@ async def me_extra_charges(c: dict = Depends(get_current_customer)):
                 "amount": r.get("amount", 0),
                 "description": r.get("description") or "",
             }
+    # Mirror URGENT into EMERGENCY for the new UI naming.
+    if not by_priority["EMERGENCY"] and by_priority["URGENT"]:
+        by_priority["EMERGENCY"] = by_priority["URGENT"]
     return by_priority
+
+
+@router.get("/me/extra-charges-list")
+async def me_extra_charges_list(c: dict = Depends(get_current_customer)):
+    """Flat list of optional add-on charges (those NOT mapped to a priority).
+    Drives the 'Extra Charges' multi-select on the customer SR confirm step."""
+    rows = await db.extra_charges.find(
+        {"tenant_id": c["tenant_id"], "$or": [{"priority": None},
+                                                {"priority": {"$exists": False}}]},
+        {"_id": 0},
+    ).sort("amount", 1).to_list(200)
+    return rows
 
 
 @router.get("/me/waste-categories")
@@ -293,3 +308,59 @@ async def me_cancel(rid: str, body: CancelIn,
                       actor={"id": c["id"], "name": c.get("name")},
                       extra={"reason": body.reason})
     return {"success": True}
+
+
+
+# ---------- Bill preview (full bill before customer confirms) ----------
+class MeBillPreviewIn(BaseModel):
+    package_id: str
+    service_category_type: Literal["home_service", "drop"] = "home_service"
+    priority: str = "NORMAL"
+    extra_charge_ids: List[str] = Field(default_factory=list)
+
+
+@router.post("/me/preview-bill")
+async def me_preview_bill(body: MeBillPreviewIn,
+                            c: dict = Depends(get_current_customer)):
+    """Customer-facing bill preview — same shape as the admin endpoint."""
+    tid = c["tenant_id"]
+    pkg = await db.packages.find_one(
+        {"id": body.package_id, "tenant_id": tid}, {"_id": 0},
+    )
+    if not pkg:
+        raise HTTPException(404, "Package not found")
+
+    is_drop = (body.service_category_type == "drop")
+    priority = "NORMAL" if is_drop else (body.priority or "NORMAL")
+    prio_match = "URGENT" if priority == "EMERGENCY" else priority
+
+    auto_charge = await db.extra_charges.find_one(
+        {"tenant_id": tid, "priority": prio_match}, {"_id": 0},
+    )
+    selected_ids = list(dict.fromkeys((body.extra_charge_ids or []) +
+                                          ([auto_charge["id"]] if auto_charge else [])))
+    charges = []
+    if selected_ids:
+        async for ec in db.extra_charges.find(
+            {"tenant_id": tid, "id": {"$in": selected_ids}}, {"_id": 0},
+        ):
+            charges.append({
+                "id": ec["id"], "type": ec.get("type"),
+                "description": ec.get("description") or ec.get("type", ""),
+                "amount": float(ec.get("amount") or 0),
+                "auto": (ec.get("priority") == prio_match),
+            })
+
+    package_price = float(pkg.get("price") or 0)
+    charges_total = sum(x["amount"] for x in charges)
+    return {
+        "package": {"id": pkg["id"], "name": pkg.get("name"),
+                     "price": package_price,
+                     "service_category_type": pkg.get("service_category_type")},
+        "priority": priority, "is_drop": is_drop,
+        "service_category_type": body.service_category_type,
+        "charges": charges,
+        "package_price": package_price,
+        "charges_total": round(charges_total, 2),
+        "total": round(package_price + charges_total, 2),
+    }
