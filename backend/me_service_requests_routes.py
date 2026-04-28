@@ -17,6 +17,7 @@ from core import db, get_current_customer, new_id
 from service_requests_routes import (
     CancelIn, PRIORITIES, _enrich, _next_request_no, _push_event, _sla_cfg,
     _utcnow, _next_collection_date, _WEEKDAYS, _norm_day, _matches_today,
+    _drop_date_active,
 )
 
 router = APIRouter(tags=["me-service-requests"])
@@ -286,6 +287,7 @@ async def me_zone_snapshot(c: dict = Depends(get_current_customer)):
                 "available_days": d.get("available_days") or [],
                 "start_time": d.get("start_time"),
                 "end_time": d.get("end_time"),
+                "schedule_type": d.get("schedule_type") or "weekly",
             }
     # Home-service dates from zone schedule
     sched_days_home: set = set()
@@ -308,17 +310,21 @@ async def me_zone_snapshot(c: dict = Depends(get_current_customer)):
                 out["home_service_dates"].append(cand.isoformat())
                 if len(out["home_service_dates"]) >= 5:
                     break
-    # Drop dates from default drop point
-    dl = out["default_drop_location"]
-    if dl:
-        sched_days_drop = {_norm_day(x) for x in (dl.get("available_days") or [])}
-        if sched_days_drop:
-            for i in range(1, 30):
-                cand = today + timedelta(days=i)
-                if _matches_today(cand.weekday(), sched_days_drop):
-                    out["drop_dates"].append(cand.isoformat())
-                    if len(out["drop_dates"]) >= 5:
-                        break
+    # Drop dates from default drop point (respects schedule_type)
+    dl_full = None
+    if zone_id:
+        dl_full = await db.drop_locations.find_one(
+            {"tenant_id": tid, "$or": [{"zone_id": zone_id},
+                                          {"zone_ids": zone_id}]},
+            {"_id": 0},
+        )
+    if dl_full:
+        for i in range(1, 60):  # alternate-week needs a longer search window
+            cand = today + timedelta(days=i)
+            if _drop_date_active(cand, dl_full):
+                out["drop_dates"].append(cand.isoformat())
+                if len(out["drop_dates"]) >= 5:
+                    break
     return out
 
 
@@ -356,26 +362,22 @@ async def me_alternate_locations(c: dict = Depends(get_current_customer),
         if customer_zone and (d.get("zone_id") == customer_zone or
                                 customer_zone in (d.get("zone_ids") or [])):
             continue
-        avail = {_norm_day(x) for x in (d.get("available_days") or [])}
-        if not avail:
-            continue
-        blocked = set(d.get("blocked_dates") or [])
         for i in range(days):
             cand = today + timedelta(days=i)
-            if cand.isoformat() in blocked:
+            if not _drop_date_active(cand, d):
                 continue
-            if _matches_today(cand.weekday(), avail):
-                items.append({
-                    "drop_location_id": d["id"],
-                    "name": d.get("name"),
-                    "zone_name": name_by_id.get(d.get("zone_id")),
-                    "lsgd_name": name_by_id.get(d.get("lsgd_id")),
-                    "date": cand.isoformat(),
-                    "weekday": _WEEKDAYS[cand.weekday()],
-                    "start_time": d.get("start_time"),
-                    "end_time": d.get("end_time"),
-                    "service_type": "drop",
-                })
+            items.append({
+                "drop_location_id": d["id"],
+                "name": d.get("name"),
+                "zone_name": name_by_id.get(d.get("zone_id")),
+                "lsgd_name": name_by_id.get(d.get("lsgd_id")),
+                "date": cand.isoformat(),
+                "weekday": _WEEKDAYS[cand.weekday()],
+                "start_time": d.get("start_time"),
+                "end_time": d.get("end_time"),
+                "schedule_type": d.get("schedule_type") or "weekly",
+                "service_type": "drop",
+            })
     items.sort(key=lambda x: (x["date"], x["name"] or ""))
     return {"items": items, "days": days}
 

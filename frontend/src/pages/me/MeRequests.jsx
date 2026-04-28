@@ -411,22 +411,39 @@ function CreateRequestWizard({ onClose, onCreated }) {
             <div className="space-y-3" data-testid="mr-step-confirm">
               {!isHighOrEmergency ? (
                 <div>
-                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Service date</div>
-                  {dateOptions.length === 0 ? (
-                    <div className="p-3 bg-[#F4C7B9] text-[#7A2E18] text-xs rounded-md">
-                      Your zone has no schedule mapped. Please contact admin or choose High/Emergency service.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2">
-                      {dateOptions.map(d => (
-                        <button key={d} onClick={() => setF(s => ({ ...s, preferred_date: d }))}
-                                data-testid={`mr-date-${d}`}
-                                className={`p-2.5 border rounded-md text-sm flex items-center gap-2 ${f.preferred_date === d ? "border-[#2D5A27] bg-[#EFF3EE] text-[#2D5A27]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
-                          <Calendar size={12}/>{new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2 flex items-center gap-2">
+                    <span>Service date</span>
+                    {isDrop && zoneSnap?.default_drop_location?.schedule_type && (
+                      <span className="px-2 py-0.5 bg-[#D4E0D1] text-[#2D5A27] rounded text-[9px] tracking-[0.15em]">
+                        {zoneSnap.default_drop_location.schedule_type === "alternate_week" ? "Alternate Week" : "Weekly"}
+                      </span>
+                    )}
+                  </div>
+                  {(() => {
+                    const dates = isDrop
+                      ? (zoneSnap?.drop_dates || [])
+                      : dateOptions;
+                    if (dates.length === 0) {
+                      return (
+                        <div className="p-3 bg-[#F4C7B9] text-[#7A2E18] text-xs rounded-md">
+                          {isDrop
+                            ? "No drop point mapped to your zone yet. Please contact admin."
+                            : "Your zone has no schedule mapped. Please contact admin or choose High/Emergency service."}
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="grid grid-cols-2 gap-2">
+                        {dates.map(d => (
+                          <button key={d} onClick={() => setF(s => ({ ...s, preferred_date: d }))}
+                                  data-testid={`mr-date-${d}`}
+                                  className={`p-2.5 border rounded-md text-sm flex items-center gap-2 ${f.preferred_date === d ? "border-[#2D5A27] bg-[#EFF3EE] text-[#2D5A27]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                            <Calendar size={12}/>{new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div className="p-3 bg-[#F9E4B7] border border-[#E5DAB7] rounded-md text-[11px] text-[#7A5A11] flex gap-2">

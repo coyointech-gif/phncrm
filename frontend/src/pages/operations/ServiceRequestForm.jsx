@@ -376,19 +376,29 @@ export default function ServiceRequestForm() {
             </div>
           ) : isDrop ? (
             <>
-              <div className="text-xs text-[#5C5A55] mb-2">Drop service — customer delivers waste at your collection center on any of these days:</div>
+              <div className="text-xs text-[#5C5A55] mb-2 flex items-center gap-2">
+                <span>Drop service — customer delivers waste at:</span>
+                {autofill?.drop_location?.name && (
+                  <span className="font-medium text-[#1A1A1A]">{autofill.drop_location.name}</span>
+                )}
+                {autofill?.drop_location?.schedule_type && (
+                  <span className="text-[10px] uppercase tracking-[0.15em] px-2 py-0.5 bg-[#D4E0D1] text-[#2D5A27] rounded">
+                    {autofill.drop_location.schedule_type === "alternate_week" ? "Alternate Week" : "Weekly"}
+                  </span>
+                )}
+              </div>
               <div className="flex flex-wrap gap-2">
-                {(autofill?.next_5_dates || []).slice(0, 5).map(d => (
+                {(autofill?.drop_dates || []).slice(0, 5).map(d => (
                   <button key={d} type="button" data-testid={`sr-date-${d}`}
                           onClick={() => setForm(f => ({...f, preferred_date: d, override_date: false}))}
                           className={`h-9 px-3 rounded-md border text-xs font-mono transition-colors ${form.preferred_date === d ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                     <Calendar size={11} className="inline mr-1"/>{d}
                   </button>
                 ))}
-                {(autofill?.next_5_dates || []).length === 0 && (
-                  <input type="date" value={form.preferred_date} data-testid="sr-date-drop"
-                         onChange={e => setForm(f => ({...f, preferred_date: e.target.value, override_date: true}))}
-                         className="h-9 px-2 border border-[#E5E2D9] rounded-md text-xs"/>
+                {(autofill?.drop_dates || []).length === 0 && (
+                  <div className="text-xs text-[#C25D38] inline-flex items-center gap-1.5">
+                    <Warning size={12}/> No drop point mapped to this customer's zone.
+                  </div>
                 )}
               </div>
             </>

@@ -154,6 +154,40 @@ def _matches_today(weekday_idx: int, sched_days: set) -> bool:
     return _WEEKDAYS[weekday_idx][:3] in sched_days
 
 
+def _drop_date_active(cand_date, drop_loc: dict) -> bool:
+    """Check if `cand_date` is a valid pickup date at the given `drop_loc` —
+    enforces:
+      • cand_date >= start_date (when set)
+      • cand_date.weekday() ∈ available_days
+      • cand_date NOT in blocked_dates
+      • for schedule_type == 'alternate_week': cand_date sits on an "on" week
+        anchored at start_date (every 2nd matching weekday).
+      • for schedule_type == 'weekly' (or anything else): every matching
+        weekday inside the window is valid.
+    `cand_date` is a `datetime.date` and `drop_loc` is the raw mongo dict.
+    """
+    avail = {_norm_day(x) for x in (drop_loc.get("available_days") or [])}
+    if not avail or not _matches_today(cand_date.weekday(), avail):
+        return False
+    if cand_date.isoformat() in (drop_loc.get("blocked_dates") or []):
+        return False
+    start_iso = drop_loc.get("start_date")
+    start_d = None
+    if start_iso:
+        try:
+            start_d = datetime.fromisoformat(start_iso).date()
+        except Exception:
+            start_d = None
+    if start_d and cand_date < start_d:
+        return False
+    if (drop_loc.get("schedule_type") or "weekly") == "alternate_week" and start_d:
+        # On-week iff full-week-offset is even.
+        weeks = (cand_date - start_d).days // 7
+        if weeks < 0 or weeks % 2 != 0:
+            return False
+    return True
+
+
 def _to_ts(s: Optional[str]) -> int:
     """Parse ISO timestamp → unix epoch (int). Returns 0 on failure."""
     try:
@@ -957,6 +991,30 @@ async def autofill(cid: str, user: dict = Depends(get_current_user)):
                 next_dates.append(cand.isoformat())
                 if len(next_dates) >= 5:
                     break
+    # Drop-mode dates from the customer's default drop point (respects
+    # schedule_type=alternate_week + start_date + blocked_dates).
+    drop_dates: list = []
+    drop_location = None
+    if c.get("zone_id"):
+        dl = await db.drop_locations.find_one(
+            {"tenant_id": tid, "$or": [{"zone_id": c["zone_id"]},
+                                          {"zone_ids": c["zone_id"]}]},
+            {"_id": 0},
+        )
+        if dl:
+            drop_location = {
+                "id": dl["id"], "name": dl.get("name"),
+                "schedule_type": dl.get("schedule_type") or "weekly",
+                "start_time": dl.get("start_time"),
+                "end_time": dl.get("end_time"),
+                "available_days": dl.get("available_days") or [],
+            }
+            for i in range(1, 60):
+                cand = today + timedelta(days=i)
+                if _drop_date_active(cand, dl):
+                    drop_dates.append(cand.isoformat())
+                    if len(drop_dates) >= 5:
+                        break
     return {
         "customer_id": c["id"], "name": c.get("name"),
         "customer_code": c.get("customer_code"),
@@ -973,6 +1031,8 @@ async def autofill(cid: str, user: dict = Depends(get_current_user)):
         "zone_id": c.get("zone_id"), "zone_name": zone_name,
         "next_collection_date": next_dates[0] if next_dates else None,
         "next_5_dates": next_dates,
+        "drop_dates": drop_dates,
+        "drop_location": drop_location,
         "collection_days": sorted(sched_days),
         "package_id": c.get("package_id"),
         "status": c.get("status"),
@@ -1069,35 +1129,23 @@ async def alternate_locations(
         ):
             name_by_id[z["id"]] = z.get("name")
     for d in locations:
-        avail_days = {_norm_day(x) for x in (d.get("available_days") or [])}
-        if not avail_days:
-            continue
-        blocked = set(d.get("blocked_dates") or [])
-        start_iso = d.get("start_date")
-        try:
-            start_d = (datetime.fromisoformat(start_iso).date()
-                        if start_iso else today)
-        except Exception:
-            start_d = today
         for i in range(days):
             cand = today + timedelta(days=i)
-            if cand < start_d:
+            if not _drop_date_active(cand, d):
                 continue
-            if cand.isoformat() in blocked:
-                continue
-            if _matches_today(cand.weekday(), avail_days):
-                items.append({
-                    "drop_location_id": d["id"],
-                    "name": d.get("name"),
-                    "zone_id": d.get("zone_id"),
-                    "zone_name": name_by_id.get(d.get("zone_id")),
-                    "lsgd_name": name_by_id.get(d.get("lsgd_id")),
-                    "date": cand.isoformat(),
-                    "weekday": _WEEKDAYS[cand.weekday()],
-                    "start_time": d.get("start_time"),
-                    "end_time": d.get("end_time"),
-                    "service_type": "drop",
-                })
+            items.append({
+                "drop_location_id": d["id"],
+                "name": d.get("name"),
+                "zone_id": d.get("zone_id"),
+                "zone_name": name_by_id.get(d.get("zone_id")),
+                "lsgd_name": name_by_id.get(d.get("lsgd_id")),
+                "date": cand.isoformat(),
+                "weekday": _WEEKDAYS[cand.weekday()],
+                "start_time": d.get("start_time"),
+                "end_time": d.get("end_time"),
+                "schedule_type": d.get("schedule_type") or "weekly",
+                "service_type": "drop",
+            })
     items.sort(key=lambda x: (x["date"], x["name"] or ""))
     return {"items": items, "days": days}
 

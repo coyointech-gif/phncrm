@@ -91,6 +91,36 @@
 
 ## Backlog
 
+### Iter 42 (2026-04-28) — Drop date selection respects schedule_type (Weekly / Alternate Week)
+
+**Goal**: Drop service date pickers must follow each `drop_locations.schedule_type` field — `weekly` (every matching weekday) or `alternate_week` (every 2nd matching weekday from `start_date`). Previously the code returned **all** matching weekdays regardless, so an alternate-week drop point looked like a weekly one.
+
+**Backend** (`service_requests_routes.py`):
+- New shared helper `_drop_date_active(cand_date, drop_loc)` that enforces:
+  - `cand_date >= start_date` (when set)
+  - weekday ∈ `available_days` (normalised via `_norm_day`)
+  - `cand_date NOT in blocked_dates`
+  - For `schedule_type == "alternate_week"`: only "on-week" Saturdays from `start_date` (`(cand - start) // 7 % 2 == 0`)
+  - For `weekly` (default): every matching weekday inside the window
+- Applied to all 4 call sites:
+  - `/service-requests-autofill/{cid}` — now returns `drop_dates[]` and `drop_location` (with `schedule_type, name, start_time, end_time, available_days`) alongside the existing home-service `next_5_dates`.
+  - `/service-request-helpers/alternate-locations` (admin)
+  - `/me/zone-snapshot` — extends `default_drop_location` with `schedule_type` and uses the helper to compute customer-side `drop_dates[]` (search window extended to 60 days for alternate-week).
+  - `/me/alternate-locations` (customer).
+
+**Admin SR Form** (`ServiceRequestForm.jsx`):
+- Drop Date step now uses `autofill.drop_dates` (instead of generic `next_5_dates`), labels the panel "Drop service — customer delivers waste at: **<Drop Point>**" with a green **WEEKLY** or **ALTERNATE WEEK** badge.
+- Falls back to a friendly red warning when no drop point is mapped to the customer's zone.
+
+**Customer Wizard** (`MeRequests.jsx`):
+- Confirm step's date picker switches between `dateOptions` (home schedule) and `zoneSnap.drop_dates` (drop schedule) based on selected service type.
+- Schedule-type badge surfaced inline.
+
+**Verified**:
+- Kazhakkottam Drop (`alternate_week`, start `2026-05-02`, Saturdays) → autofill returns `['2026-05-02', '2026-05-16', '2026-05-30', '2026-06-13']` (May 9 + May 23 correctly skipped). UI confirms the same 4 chips and the **ALTERNATE WEEK** badge.
+- Thirumala Drop (`weekly`, Mondays) — every Mon May 4/11/18/25 returned as expected.
+- Home service path still returns weekly Saturdays (May 2/9/16/23) — different from drop, confirming home & drop tracks are independent.
+
 ### Iter 41 (2026-04-28) — Default Zone Panel · Alternate Locations · Strict Service-Type Package Filter
 
 **Critical bug fixed**: Admin SR form's "On-Premises" toggle button was setting `service_category_type = "on_premises"`, but Package and DB use `home_service`. Result: server returned all packages (no match), client filter then excluded *all* of them → only DROP packages were ever visible. Fixed by aligning admin button to `home_service` value (matches Package field + Pydantic Literal).
