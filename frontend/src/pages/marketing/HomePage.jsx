@@ -605,7 +605,9 @@ const SectionI = ({ branding }) => {
                       className={`${BTN_GREEN} w-full disabled:opacity-60`}>
                 {busy ? "Sending…" : "Send message"} <ArrowRight size={14} weight="bold" />
               </button>
-              <div className="text-[10px] text-slate-400 text-center">By submitting, you accept our privacy policy.</div>
+              <div className="text-[10px] text-slate-400 text-center">
+                By submitting, you accept our <Link to="/privacy" className="underline">privacy policy</Link> and <Link to="/terms" className="underline">terms</Link>.
+              </div>
             </>
           )}
         </form>
@@ -655,8 +657,9 @@ const Footer = ({ branding }) => (
       <div className="border-t border-white/5 mt-12 pt-6 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
         <div>© {new Date().getFullYear()} Rescigo Health. All rights reserved.</div>
         <div className="flex items-center gap-4">
-          <a href="#" className="hover:text-slate-300">Privacy</a>
-          <a href="#" className="hover:text-slate-300">Terms</a>
+          <Link to="/privacy" className="hover:text-slate-300">Privacy</Link>
+          <Link to="/terms" className="hover:text-slate-300">Terms</Link>
+          <Link to="/refund" className="hover:text-slate-300">Refunds</Link>
         </div>
       </div>
     </div>

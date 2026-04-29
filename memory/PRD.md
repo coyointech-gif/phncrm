@@ -91,6 +91,27 @@
 
 ## Backlog
 
+### Iter 50 (2026-04-29) — Legal pages: Terms · Refund · Privacy
+
+**Created** 3 statically-rendered legal pages from the user-supplied `pages.docx`:
+
+- **`/terms`** — `Terms.jsx` · "Effective Date: March 1, 2023" · 10 sections (Scope · Eligibility · User Responsibilities · Intellectual Property · Services & Charges · Limitation of Liability · Refund Policy · Termination · Governing Law · Contact). Lists all 8 governed websites + 5 mobile apps.
+- **`/refund`** — `Refund.jsx` · "Effective Date: March 1, 2023" · 5 sections (General Policy · Failed Transactions · Double Payments · Department-Specific · How to Request a Refund). Cross-references all platforms.
+- **`/privacy`** — `Privacy.jsx` · "Last updated: October 11, 2025" · 7 sections (Information Collected · Use · Sharing · Security · Choices · Changes · Contact).
+
+**Shared infrastructure**:
+- `PolicyLayout.jsx` — sticky logo top-bar, decorative hero strip with green ShieldCheck eyebrow chip, `prose prose-slate` typography body, footer with cross-links to other policies + contact, dynamic `document.title` + auto scroll-to-top.
+- `@tailwindcss/typography` plugin installed (~24 KB) and registered in `tailwind.config.js` — gives premium long-form formatting (h2 hierarchy, paragraphs, lists, link colors via `prose-a:text-[#2D5A27]`).
+- Homepage footer **Privacy / Terms / Refunds links** now route to real pages (was `href="#"`).
+- Lead-form disclaimer "By submitting, you accept our privacy policy and terms" now links both.
+
+**Routing**:
+- `/terms`, `/refund`, `/privacy` — public, no auth required.
+- All policy pages set their own `<title>` for SEO/share previews.
+- Cross-links between policies via `PolicyLayout` footer chip set.
+
+
+
 ### Iter 49 (2026-04-29) — Round-3 public-surface refinements
 
 **Verified Backend 2/2 + Frontend 41/41** (`/app/test_reports/iteration_20.json`).

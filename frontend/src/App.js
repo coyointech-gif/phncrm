@@ -7,6 +7,9 @@ import ProtectedRoute from "./lib/ProtectedRoute";
 
 import HomePage from "./pages/marketing/HomePage";
 import GovernmentPortal from "./pages/marketing/GovernmentPortal";
+import Terms from "./pages/marketing/Terms";
+import Refund from "./pages/marketing/Refund";
+import Privacy from "./pages/marketing/Privacy";
 import AdminEntry from "./pages/AdminEntry";
 import Dashboard from "./pages/Dashboard";
 import Locations from "./pages/master/Locations";
@@ -109,6 +112,9 @@ function App() {
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/government" element={<GovernmentPortal />} />
+              <Route path="/terms" element={<Terms />} />
+              <Route path="/refund" element={<Refund />} />
+              <Route path="/privacy" element={<Privacy />} />
               <Route path="/adentry" element={<AdminEntry />} />
               <Route path="/login" element={<Navigate to="/" replace />} />
               <Route path="/register" element={<PublicRegister />} />
