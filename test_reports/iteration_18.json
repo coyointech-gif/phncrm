@@ -1,0 +1,37 @@
+{
+  "summary": "Iter-20 — Premium Frontend Rebuild (Rescigo Health public face: HomePage / AdminEntry / Branding admin tab / lead capture). Backend pytest 9/9 PASS — verified GET /api/public/branding (no auth, returns DEFAULT_BRANDING with /brand/rescigo-logo.png + tagline 'India's Smart Waste Management Infrastructure' + footer 'Not just waste collection...'), POST /api/public/leads (creates with status='new', source='homepage', stamps ip+user_agent, writes 'notes' not 'message'), idempotent on duplicate phone (returns existing id with duplicate=true), invalid email rejected (400), public lead surfaces in admin GET /api/leads with same id + status='new' + source='homepage' + role + notes, GET /api/branding (auth) merged defaults + tenant override, PUT /api/branding admin-only round-trip (tagline + support_phone persist & restore), PUT /api/branding without auth → 401. Frontend Playwright (admin@rescigo.health/Admin@123): GET / renders [data-testid=homepage] + [data-testid=hero] + [data-testid=scroll-story] + ALL 9 sections (section-a..i) + [data-testid=footer] + [data-testid=lead-capture-form]; logo loads from /brand/rescigo-logo.png (2 instances on page); index.html title='Rescigo Health — Smart Waste Infrastructure' (no '· Admin'), favicon=/brand/favicon.png. All 4 hero CTAs route correctly: hero-book-service-btn → /register, hero-register-btn → /register, hero-partner-btn → #franchise, hero-gov-btn → /gov. Top nav 'Sign in' dropdown ([data-testid=nav-login-trigger]) reveals all 4 destinations: nav-login-customer→/me/login, nav-login-staff→/staff-app/login, nav-login-gov→/gov, nav-login-admin→/adentry. Nav class changes on scroll (becomes solid). Lead capture form submission with unique phone produced [data-testid=lead-thanks] success state with 'Thanks! We'll be in touch within 24 hours' toast. /adentry renders [data-testid=admin-entry] + [data-testid=ae-restricted] 'RESTRICTED ACCESS' badge + 'Authorized operations personnel only' headline + WORK EMAIL/PASSWORD inputs + MFA·ready / AUDIT·on / IP-BOUND·active footer triple + 'Unauthorized access ... IT Act, 2000' notice + 'Back to website' link. Admin login at /adentry → /dashboard (existing protected app loads). /login → / redirect verified. /dashboard while unauthenticated → /adentry (NOT /login) verified. System Settings → branding tab (testid is 'sys-tab-branding', NOT 'branding-tab' as listed in spec) works for admin: contains [data-testid=brand-tagline], brand-logo-url, brand-logo-white-url, brand-favicon-url, brand-hero-url, brand-admin-hero-url, brand-footer, brand-address, brand-support-email, brand-support-phone, brand-social-{linkedin/instagram/twitter/youtube}, and [data-testid=brand-save] — round-trip save persists.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/ HomePage (1920px)", "issues": ["Recharts inside section-b 'Customer Dashboard Preview' logs 'width(-1) height(-1) of chart should be greater than 0' warnings on initial mount — chart container hits ResponsiveContainer 100%/100% with no minWidth/minHeight at first paint and only sizes after a frame; non-blocking but adds console noise. Add minHeight:240 or aspect ratio to suppress."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter20_marketing.py",
+    "/app/test_reports/pytest/iter20_marketing.xml"
+  ],
+  "action_items": [
+    "(LOW / NAMING) Review spec listed [data-testid=branding-tab] but implementation in /app/frontend/src/pages/settings/SystemSettings.jsx uses [data-testid=sys-tab-branding] (consistent with other tabs sys-tab-tenant/features/security/etc.). Either keep current naming and update spec, OR add an additional alias data-testid='branding-tab' on the button at line 18 to match the documented contract.",
+    "(LOW) /api/leads listing endpoint returns a bare JSON array (not {items: [...]}). Acceptable but inconsistent with newer paginated endpoints — consider standardising to {items, total} for parity with /api/finance/invoices etc.",
+    "(LOW) Recharts container in HomePage section-b ('Customer Dashboard Preview') triggers width(-1)/height(-1) warnings on first paint — set minHeight or aspect ratio."
+  ],
+  "critical_code_review_comments": [
+    "marketing_routes.py POST /public/leads is idempotent only on phone — if a single mobile is shared by two distinct prospects (rare but possible: shared org line) the second submission silently overwrites the first and loses the original lead's name/role/email. Consider keying on (phone, role) or storing prior submissions in a 'history' subarray instead of mutating in place.",
+    "marketing_routes.py: client IP captured via request.client.host — when running behind k8s ingress this is the in-cluster proxy IP, not the real visitor. Use X-Forwarded-For (first hop) or X-Real-IP for accurate audit-trail.",
+    "marketing_routes.py LeadIn does not validate phone format — accepts 'abc123' as valid. Add regex ^\\+?[0-9 \\-]{6,20}$.",
+    "AdminEntry.jsx left-panel network SVG and HomePage scroll-story both use framer-motion useScroll which logs 'container has a non-static position' warnings — wrap target ref in a relatively-positioned wrapper to silence and ensure correct offset math at narrow viewports.",
+    "HomePage.jsx role <select> options on lead form are hardcoded — extract to a shared LEAD_ROLES constant so CRM admin filters and the public form stay in sync."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter20_marketing.py (NEW)"
+  ],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100% — homepage testids, all 9 sections, 4 CTAs, nav dropdown, scroll-state, lead form happy-path with thanks state, /adentry layout + restricted badge + status footer + IT Act notice, admin login → /dashboard, /login redirect, /dashboard unauth → /adentry, branding tab fields + save"},
+  "test_credentials": "admin@rescigo.health / Admin@123 (token field 'access_token'). Lead-form requires unique 10-digit phone per run.",
+  "seed_data_creation": "TEST_FE Aanya lead (homepage submission, source=homepage, status=new) and TEST_Aanya Mehta lead (pytest, idempotent role customer/institution) — both persist in db.leads under tenant_rescigo_default.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Run pytest /app/backend/tests/test_iter20_marketing.py — completes ~1.2s. Branding-tab actual testid is 'sys-tab-branding' (not 'branding-tab' from spec). Hero CTAs use Link→/register & a→#franchise & Link→/gov. Sections A-I use [data-testid=section-a] through [data-testid=section-i]; named anchors are #solutions #franchise #government #impact #contact (5 of 9). Lead form: [data-testid=lead-name|lead-phone|lead-email|lead-org|lead-role|lead-message|lead-submit] then [data-testid=lead-thanks]. Nav dropdown trigger: [data-testid=nav-login-trigger] (hover/click to reveal). Use unique phone like '9' + str(int(time.time()))[-9:] for idempotency. /api/leads returns a bare list, not {items:[]}.",
+  "rca of the issue": "N/A — premium frontend rebuild (HomePage + AdminEntry + branding tab + public lead capture) is fully wired end-to-end. Initial test miss on (a) nav-login-trigger testid (was looking for nav-signin-trigger) and (b) section anchor IDs (only 5 of 9 sections have #ids; the other 4 use [data-testid=section-x]) and (c) branding-tab vs sys-tab-branding — all resolved by inspecting source. No production bugs."
+}

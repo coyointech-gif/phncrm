@@ -12,7 +12,7 @@ export default function ProtectedRoute({ children, roles }) {
       </div>
     );
   }
-  if (!user) return <Navigate to="/login" state={{ from: loc }} replace />;
+  if (!user) return <Navigate to="/adentry" state={{ from: loc }} replace />;
   if (roles && !can(roles)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F7F6F2]">

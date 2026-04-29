@@ -5,7 +5,8 @@ import { Toaster } from "sonner";
 import { AuthProvider } from "./lib/auth";
 import ProtectedRoute from "./lib/ProtectedRoute";
 
-import Login from "./pages/Login";
+import HomePage from "./pages/marketing/HomePage";
+import AdminEntry from "./pages/AdminEntry";
 import Dashboard from "./pages/Dashboard";
 import Locations from "./pages/master/Locations";
 import Zones from "./pages/master/Zones";
@@ -103,8 +104,9 @@ function App() {
           <StaffAuthProvider>
             <Toaster position="top-right" richColors />
             <Routes>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/login" element={<Login />} />
+              <Route path="/" element={<HomePage />} />
+              <Route path="/adentry" element={<AdminEntry />} />
+              <Route path="/login" element={<Navigate to="/" replace />} />
               <Route path="/register" element={<PublicRegister />} />
 
               {/* Public e-bill (no auth) */}

@@ -2,10 +2,10 @@ import React, { useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Gear, Shield, Key, Plus, Trash, Database, Toggle, Warning } from "@phosphor-icons/react";
+import { Gear, Shield, Key, Plus, Trash, Database, Toggle, Warning, Image as ImageIcon } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
-const TABS = ["tenant", "features", "security", "api-keys", "roles", "backup", "data-reset"];
+const TABS = ["tenant", "branding", "features", "security", "api-keys", "roles", "backup", "data-reset"];
 
 export default function SystemSettings() {
   const [tab, setTab] = useState("tenant");
@@ -22,6 +22,7 @@ export default function SystemSettings() {
         ))}
       </div>
       {tab === "tenant" && <TenantTab/>}
+      {tab === "branding" && <BrandingTab/>}
       {tab === "features" && <FeaturesTab/>}
       {tab === "security" && <SecurityTab/>}
       {tab === "api-keys" && <ApiKeysTab/>}
@@ -421,6 +422,104 @@ function ScopeRow({ scope, checked, onToggle }) {
       </div>
       <div className="text-sm font-mono font-semibold text-[#B91C1C] shrink-0">{(scope.current_count || 0).toLocaleString()}</div>
     </label>
+  );
+}
+
+
+function BrandingTab() {
+  const [b, setB] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = async () => {
+    try { setB((await api.get("/branding")).data); } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, []);
+  if (!b) return <div className="text-xs text-[#8A8780]">Loading…</div>;
+  const upd = (k) => (e) => setB((s) => ({ ...s, [k]: e.target.value }));
+  const updSocial = (k) => (e) => setB((s) => ({ ...s, social: { ...(s.social || {}), [k]: e.target.value } }));
+  const save = async () => {
+    setBusy(true);
+    try { await api.put("/branding", b); toast.success("Branding saved · refresh public site to verify"); load(); }
+    catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="space-y-6" data-testid="branding-tab">
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-5">
+        <div className="flex items-center gap-2 mb-4">
+          <ImageIcon size={16} color="#2D5A27" weight="fill" />
+          <div className="font-heading">Logos · Favicon</div>
+        </div>
+        <div className="grid md:grid-cols-2 gap-5">
+          <LogoSlot label="Public-site logo (color)" url={b.logo_url} onChange={upd("logo_url")} bg="#FFF" testid="brand-logo-url" />
+          <LogoSlot label="Dark-bg logo (white)" url={b.logo_white_url} onChange={upd("logo_white_url")} bg="#0A0F0D" testid="brand-logo-white-url" />
+          <LogoSlot label="Favicon (32x32 PNG)" url={b.favicon_url} onChange={upd("favicon_url")} bg="#F7F6F2" small testid="brand-favicon-url" />
+        </div>
+        <div className="text-[11px] text-[#8A8780] mt-4">
+          Tip: paste a public URL (e.g. /brand/your-logo.png after dropping into <code>frontend/public/brand/</code>, or any CDN URL like Cloudinary/S3).
+        </div>
+      </div>
+
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4">
+        <div className="font-heading mb-2">Hero & section overrides</div>
+        <Input label="Homepage hero image URL (override default)" v={b.hero_image_url || ""} onChange={upd("hero_image_url")} placeholder="https://images.unsplash.com/..." testid="brand-hero-url" />
+        <Input label="Admin entry hero image URL (left panel)" v={b.admin_hero_image_url || ""} onChange={upd("admin_hero_image_url")} placeholder="Optional" testid="brand-admin-hero-url" />
+      </div>
+
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4">
+        <div className="font-heading mb-2">Marketing copy</div>
+        <Input label="Tagline" v={b.tagline || ""} onChange={upd("tagline")} testid="brand-tagline" />
+        <Input label="Footer text" v={b.footer_text || ""} onChange={upd("footer_text")} testid="brand-footer" />
+      </div>
+
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4">
+        <div className="font-heading mb-2">Contact</div>
+        <div className="grid md:grid-cols-2 gap-4">
+          <Input label="Address" v={b.company_address || ""} onChange={upd("company_address")} testid="brand-address" />
+          <Input label="Support email" type="email" v={b.support_email || ""} onChange={upd("support_email")} testid="brand-support-email" />
+          <Input label="Support phone" v={b.support_phone || ""} onChange={upd("support_phone")} testid="brand-support-phone" />
+        </div>
+        <div className="grid md:grid-cols-4 gap-3">
+          {["linkedin", "instagram", "twitter", "youtube"].map((s) => (
+            <Input key={s} label={s} v={(b.social || {})[s] || ""} onChange={updSocial(s)} testid={`brand-social-${s}`} />
+          ))}
+        </div>
+      </div>
+
+      <div className="flex justify-end">
+        <button onClick={save} disabled={busy} data-testid="brand-save"
+                className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+          {busy ? "Saving…" : "Save branding"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LogoSlot({ label, url, onChange, bg, small, testid }) {
+  return (
+    <div>
+      <label className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2 font-medium">{label}</label>
+      <div className="rounded-md p-5 flex items-center justify-center mb-2 border border-[#E5E2D9]" style={{ background: bg, height: small ? 80 : 120 }}>
+        {url ? (
+          <img src={url} alt={label} style={{ maxHeight: small ? 48 : 72, maxWidth: "100%", objectFit: "contain" }}
+               onError={(e) => { e.target.style.display = "none"; }} />
+        ) : (
+          <span className="text-xs text-[#8A8780]">No image</span>
+        )}
+      </div>
+      <input value={url || ""} onChange={onChange} data-testid={testid} placeholder="/brand/your-logo.png or https://…"
+             className="w-full h-9 px-3 border border-[#E5E2D9] rounded-md text-xs font-mono bg-white" />
+    </div>
+  );
+}
+
+function Input({ label, v, onChange, type = "text", placeholder, testid }) {
+  return (
+    <div>
+      <label className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5 font-medium">{label}</label>
+      <input type={type} value={v} onChange={onChange} placeholder={placeholder} data-testid={testid}
+             className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white" />
+    </div>
   );
 }
 

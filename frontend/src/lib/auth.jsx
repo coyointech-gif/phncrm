@@ -33,7 +33,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem("rescigo_token");
     localStorage.removeItem("rescigo_user");
     setUser(false);
-    window.location.href = "/login";
+    window.location.href = "/adentry";
   };
 
   const can = (roles) => {
