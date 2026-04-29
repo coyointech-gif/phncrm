@@ -91,6 +91,34 @@
 
 ## Backlog
 
+### Iter 52 (2026-04-29) — Custom domain for e-bill URLs + Razorpay on public e-bill
+
+**Custom domain (`https://rescigo.in`)**:
+- Added tenant-level `public_app_url` field to `branding` (editable from System Settings → Branding → "E-bill custom domain"). Resolution order in `_public_base_url_for_tenant`:
+  1. `branding.public_app_url` (per tenant)
+  2. env `PUBLIC_APP_URL`
+  3. live request `x-forwarded-proto` + `x-forwarded-host`
+- Made all 7 call sites in `finance_routes.py` use the new async tenant-aware helper. Read paths (`GET /finance/invoices`, `GET /finance/invoices/{id}`, `GET /api/ebill/{no}`, WhatsApp send) now **always recompute** the URL from current tenant config — domain changes propagate to ALL invoices instantly (no migration needed for old rows).
+- Seeded `https://rescigo.in` for `tenant_rescigo_default`. PDF QR-verify URL also honours the custom domain.
+
+**Razorpay LIVE checkout on the public e-bill page** (`/ebill/<invoice_no>`):
+- Replaced the legacy demo-gateway flow with real Razorpay Checkout. No customer login required — the e-bill share link IS the auth (the order_id created server-side is bound to a single invoice in `db.payments`, so a forged invoice_no can't replay).
+- 2 new no-auth endpoints in `payment_routes.py`:
+  - `POST /api/payments/razorpay/public-order` — `{invoice_no}` → returns Razorpay order + key + prefill (name/email/phone).
+  - `POST /api/payments/razorpay/public-verify` — HMAC-SHA256 verify, idempotent, marks invoice paid + writes transaction ledger row + payment doc captured.
+- Frontend (`PublicEbill.jsx`): lazy-loads Razorpay SDK on Pay click, opens modal with UPI/Cards/Netbanking/Wallet, success → toasts + reloads invoice (now shows Paid + verification trail).
+
+**Verified end-to-end**:
+- `/api/ebill/RSG-INV-2026-000031` returns `ebill_url=https://rescigo.in/ebill/RSG-INV-2026-000031`. Toggle empty → falls back to live host. Toggle back → restored.
+- Public order create succeeded against LIVE Razorpay (`order_SjIvcHPKHGs776`). Bad sig → 400. Correct HMAC-SHA256 sig → 200, invoice flipped to `paid`, transaction ledger row inserted.
+- Browser screenshot confirmed: e-bill page renders with `https://rescigo.in/ebill/...` band at bottom, "Pay ₹385.90 Now" button opens the LIVE Razorpay Checkout modal with UPI QR / Cards / Netbanking / Wallet and Razorpay's branded chrome.
+- Linters: ruff + eslint clean.
+
+**Files changed**:
+- Backend: `marketing_routes.py` (added `public_app_url`), `finance_routes.py` (async tenant-aware base URL + always-recompute on read), `payment_routes.py` (public order + public verify endpoints).
+- Frontend: `pages/public/PublicEbill.jsx` (Razorpay flow), `pages/settings/SystemSettings.jsx` (Public domain editor).
+- Database: seeded `branding.public_app_url=https://rescigo.in` for `tenant_rescigo_default`.
+
 ### Iter 51 (2026-04-29) — Razorpay LIVE payments end-to-end
 
 **Live keys + module wiring** (`backend/.env`, `backend/server.py`):

@@ -593,6 +593,26 @@ function BrandingTab() {
       </Group>
 
       <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4">
+        <div className="font-heading mb-2">Public domain</div>
+        <p className="text-xs text-[#5C5A55] -mt-2">
+          Override the e-bill share URLs (and other public links) with your custom production domain.
+          Leave empty to use the live request host. Format: <code>https://yourdomain.com</code> (no trailing slash).
+        </p>
+        <Input
+          label="E-bill custom domain (public_app_url)"
+          v={b.public_app_url || ""}
+          onChange={upd("public_app_url")}
+          testid="brand-public-app-url"
+          placeholder="https://rescigo.in"
+        />
+        {b.public_app_url && (
+          <div className="text-[11px] text-[#2D5A27] font-mono">
+            E-bills will be shared as: {b.public_app_url.replace(/\/$/, "")}/ebill/&lt;invoice_no&gt;
+          </div>
+        )}
+      </div>
+
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4">
         <div className="font-heading mb-2">Contact</div>
         <div className="grid md:grid-cols-2 gap-4">
           <Input label="Address" v={b.company_address || ""} onChange={upd("company_address")} testid="brand-address" />

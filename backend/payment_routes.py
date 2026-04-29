@@ -200,6 +200,133 @@ async def verify_payment(body: VerifyIn, customer: dict = Depends(get_current_cu
     return {"success": True, "invoice_id": pay["invoice_id"], "amount": pay["amount"]}
 
 
+# --------------------------- Public e-bill payment (no auth) ---------------------------
+class PublicOrderIn(BaseModel):
+    invoice_no: str
+
+
+@router.post("/public-order")
+async def create_public_order(body: PublicOrderIn):
+    """Public no-auth endpoint — creates a Razorpay order from the e-bill share
+    link. Locked to the invoice in the URL (the share link IS the auth token)."""
+    inv = await db.invoices.find_one({"invoice_no": body.invoice_no}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    if inv.get("payment_status") == "paid":
+        raise HTTPException(400, "Invoice is already paid")
+    if inv.get("payment_status") == "draft":
+        raise HTTPException(400, "Invoice is awaiting admin approval")
+    amount_paise = int(round(float(inv.get("total") or 0) * 100))
+    if amount_paise <= 0:
+        raise HTTPException(400, "Invoice has no payable amount")
+    tid = inv["tenant_id"]
+    cust = inv.get("customer") or {}
+    receipt = f"INV-{inv['invoice_no']}"[:40]
+    notes = {
+        "tenant_id": tid,
+        "invoice_id": inv["id"],
+        "invoice_no": inv["invoice_no"],
+        "customer_id": inv.get("customer_id") or "",
+        "customer_name": (cust.get("name") or "")[:80],
+        "source": "ebill_public",
+    }
+    try:
+        order = _client().order.create({
+            "amount": amount_paise,
+            "currency": "INR",
+            "receipt": receipt,
+            "payment_capture": 1,
+            "notes": notes,
+        })
+    except razorpay.errors.BadRequestError as e:
+        raise HTTPException(400, f"Razorpay rejected the order: {e}")
+    except Exception as e:
+        raise HTTPException(502, f"Razorpay unavailable: {e}")
+
+    await db.payments.insert_one({
+        "id": new_id(),
+        "tenant_id": tid,
+        "invoice_id": inv["id"],
+        "invoice_no": inv["invoice_no"],
+        "customer_id": inv.get("customer_id"),
+        "customer_name": cust.get("name"),
+        "customer_phone": cust.get("phone"),
+        "razorpay_order_id": order["id"],
+        "razorpay_payment_id": None,
+        "razorpay_signature": None,
+        "amount": float(inv.get("total") or 0),
+        "amount_paise": amount_paise,
+        "currency": "INR",
+        "status": "created",
+        "mode": os.environ.get("RAZORPAY_MODE", "test"),
+        "source": "ebill_public",
+        "events": [{"event": "order.created", "at": now_iso(), "via": "ebill"}],
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    })
+    await audit(tid, "public", "razorpay.public_order.create", inv["id"],
+                meta={"order_id": order["id"], "amount_paise": amount_paise,
+                       "via": "ebill"})
+    return {
+        "order_id": order["id"],
+        "amount": amount_paise,
+        "currency": "INR",
+        "key_id": os.environ.get("RAZORPAY_KEY_ID", ""),
+        "invoice_no": inv["invoice_no"],
+        "prefill": {
+            "name": cust.get("name") or "",
+            "email": cust.get("email") or "",
+            "contact": cust.get("phone") or "",
+        },
+        "notes": notes,
+    }
+
+
+@router.post("/public-verify")
+async def public_verify(body: VerifyIn):
+    """No-auth verify for the public e-bill flow. HMAC-SHA256 signature is the
+    sole source of trust — the order_id is locked at creation time to a specific
+    invoice in db.payments, so a forged invoice_no can't be used here."""
+    secret = os.environ.get("RAZORPAY_KEY_SECRET", "")
+    if not secret:
+        raise HTTPException(503, "Razorpay not configured")
+    expected = hmac.new(
+        secret.encode(),
+        f"{body.razorpay_order_id}|{body.razorpay_payment_id}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected, body.razorpay_signature):
+        raise HTTPException(400, "Signature mismatch — payment not verified")
+
+    pay = await db.payments.find_one(
+        {"razorpay_order_id": body.razorpay_order_id}, {"_id": 0},
+    )
+    if not pay:
+        raise HTTPException(404, "Order not found")
+    if pay.get("status") == "captured":
+        return {"success": True, "already_captured": True,
+                "invoice_no": pay.get("invoice_no")}
+
+    await db.payments.update_one(
+        {"razorpay_order_id": body.razorpay_order_id},
+        {"$set": {
+            "razorpay_payment_id": body.razorpay_payment_id,
+            "razorpay_signature": body.razorpay_signature,
+            "status": "captured",
+            "captured_at": now_iso(),
+            "updated_at": now_iso(),
+        }, "$push": {"events": {"event": "verify.success", "at": now_iso(),
+                                "via": "ebill_public"}}},
+    )
+    await _mark_invoice_paid(pay["tenant_id"], pay["invoice_id"], pay)
+    await audit(pay["tenant_id"], "public", "razorpay.public.captured",
+                pay["invoice_id"],
+                meta={"order_id": body.razorpay_order_id,
+                       "payment_id": body.razorpay_payment_id, "via": "ebill"})
+    return {"success": True, "invoice_no": pay.get("invoice_no"),
+            "amount": pay["amount"]}
+
+
 # --------------------------- Webhook ---------------------------
 @router.post("/webhook")
 async def razorpay_webhook(request: Request):

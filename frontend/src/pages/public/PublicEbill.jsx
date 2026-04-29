@@ -34,20 +34,71 @@ export default function PublicEbill() {
   if (!bill) return <Center>Loading…</Center>;
 
   const paid = bill.payment_status === "paid";
-  const provider = bill.default_provider;
-  const showPayNow = !paid && provider;
+  const showPayNow = !paid && (bill.total ?? 0) > 0;
+
+  const loadRzpScript = () => new Promise((resolve) => {
+    if (window.Razorpay) return resolve(true);
+    const s = document.createElement("script");
+    s.src = "https://checkout.razorpay.com/v1/checkout.js";
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.body.appendChild(s);
+  });
 
   const payNow = async () => {
     setPaying(true);
     try {
-      const r = await axios.post(`${API}/ebill/${invoiceNo}/pay?provider=${provider}`);
-      const url = r.data?.checkout?.checkout_url;
-      if (url) window.location.href = url;
-      else toast.error("Provider did not return a checkout URL");
+      const ok = await loadRzpScript();
+      if (!ok || !window.Razorpay) {
+        toast.error("Could not load payment SDK. Check your connection.");
+        setPaying(false);
+        return;
+      }
+      const { data: order } = await axios.post(
+        `${API}/payments/razorpay/public-order`,
+        { invoice_no: invoiceNo },
+      );
+      const rzp = new window.Razorpay({
+        key: order.key_id,
+        amount: order.amount,
+        currency: order.currency,
+        name: bill.tenant?.name || "Rescigo Health",
+        description: `Invoice ${order.invoice_no}`,
+        order_id: order.order_id,
+        prefill: order.prefill || {},
+        notes: order.notes || {},
+        theme: { color: "#2D5A27" },
+        modal: {
+          ondismiss: () => {
+            setPaying(false);
+            toast.message("Payment window closed");
+          },
+        },
+        handler: async (resp) => {
+          try {
+            await axios.post(`${API}/payments/razorpay/public-verify`, {
+              razorpay_order_id: resp.razorpay_order_id,
+              razorpay_payment_id: resp.razorpay_payment_id,
+              razorpay_signature: resp.razorpay_signature,
+            });
+            toast.success("Payment successful");
+            load();
+          } catch (e) {
+            toast.error(e.response?.data?.detail || "Verification failed");
+          } finally {
+            setPaying(false);
+          }
+        },
+      });
+      rzp.on("payment.failed", (resp) => {
+        toast.error(`Payment failed: ${resp?.error?.description || "unknown"}`);
+        setPaying(false);
+      });
+      rzp.open();
     } catch (e) {
       toast.error(e.response?.data?.detail || "Could not start payment");
+      setPaying(false);
     }
-    setPaying(false);
   };
 
   return (

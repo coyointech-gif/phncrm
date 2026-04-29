@@ -289,9 +289,9 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
 
 # ---------------- Invoices ----------------
 def _public_base_url(request: Request) -> str:
-    """Derive the public-facing base URL from the request.
-    Honours `X-Forwarded-Proto` + `X-Forwarded-Host` set by Kubernetes ingress.
-    Falls back to env `PUBLIC_APP_URL` for cron/internal contexts.
+    """Derive the public-facing base URL from the request — sync fallback for
+    contexts that can't await. Honours env first, then headers.
+    For tenant-scoped customisation use `_public_base_url_for_tenant` instead.
     """
     env = os.environ.get("PUBLIC_APP_URL", "").rstrip("/")
     if env:
@@ -301,6 +301,23 @@ def _public_base_url(request: Request) -> str:
             or request.headers.get("host")
             or request.url.netloc)
     return f"{proto}://{host}"
+
+
+async def _public_base_url_for_tenant(request: Request, tenant_id: str) -> str:
+    """Tenant-aware public base URL.
+    Resolution order:
+      1. `branding.public_app_url` for the tenant (set in System Settings → Branding)
+      2. env `PUBLIC_APP_URL`
+      3. live request `x-forwarded-proto` + `x-forwarded-host`
+    """
+    if tenant_id:
+        b = await db.branding.find_one(
+            {"tenant_id": tenant_id},
+            {"_id": 0, "public_app_url": 1},
+        )
+        if b and (b.get("public_app_url") or "").strip():
+            return b["public_app_url"].rstrip("/")
+    return _public_base_url(request)
 
 
 def _build_ebill_url(base: str, invoice_no: str) -> str:
@@ -362,8 +379,8 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         "created_at": now_iso(),
         "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     }
-    # Public ebill URL — full URL with domain, derived from the live request
-    base = _public_base_url(request)
+    # Public ebill URL — full URL with custom domain when configured
+    base = await _public_base_url_for_tenant(request, tid)
     invoice["ebill_url"] = _build_ebill_url(base, invoice["invoice_no"])
     invoice["ebill_base_url"] = base
     await db.invoices.insert_one(invoice)
@@ -411,11 +428,10 @@ async def list_invoices(request: Request, payment_status: Optional[str] = None,
     if customer_id:
         q["customer_id"] = customer_id
     rows = await db.invoices.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
-    base = _public_base_url(request)
+    base = await _public_base_url_for_tenant(request, user["tenant_id"])
     for r in rows:
-        url = r.get("ebill_url") or ""
-        if not url or url.startswith("/"):
-            r["ebill_url"] = _build_ebill_url(base, r["invoice_no"])
+        # Always recompute on read so a tenant domain change reflects everywhere.
+        r["ebill_url"] = _build_ebill_url(base, r["invoice_no"])
     return rows
 
 
@@ -464,8 +480,8 @@ async def get_invoice(iid: str, request: Request,
     if not inv:
         raise HTTPException(404, "Not found")
     url = inv.get("ebill_url") or ""
-    if not url or url.startswith("/"):
-        inv["ebill_url"] = _build_ebill_url(_public_base_url(request), inv["invoice_no"])
+    base = await _public_base_url_for_tenant(request, user["tenant_id"])
+    inv["ebill_url"] = _build_ebill_url(base, inv["invoice_no"])
     return inv
 
 
@@ -477,7 +493,7 @@ async def invoice_pdf(iid: str, request: Request,
         raise HTTPException(404, "Not found")
     tenant = await db.tenants.find_one({"id": user["tenant_id"]}, {"_id": 0}) or {}
     settings = await _get_settings(user["tenant_id"])
-    base = _public_base_url(request)
+    base = await _public_base_url_for_tenant(request, user["tenant_id"])
     verify_url = f"{base}/ebill/{inv['invoice_no']}"
     pdf = generate_invoice_pdf(inv, tenant, inv["customer"], verify_url, settings=settings)
     return StreamingResponse(
@@ -514,8 +530,8 @@ async def public_ebill(invoice_no: str, request: Request):
                                          {"_id": 0, "name": 1, "address": 1, "gstin": 1}) or {}
     settings = await _get_settings(tid)
     ebill_url = inv.get("ebill_url") or ""
-    if not ebill_url or ebill_url.startswith("/"):
-        ebill_url = _build_ebill_url(_public_base_url(request), invoice_no)
+    base = await _public_base_url_for_tenant(request, tid)
+    ebill_url = _build_ebill_url(base, invoice_no)
     return {
         "invoice_no": inv["invoice_no"],
         "date": inv.get("date"),
@@ -684,11 +700,9 @@ async def send_invoice_whatsapp(iid: str, body: InvoiceWhatsAppIn,
     if not phone:
         raise HTTPException(400, "Customer has no phone number on file")
 
-    # Resolve canonical e-bill URL (always fully qualified)
-    base = _public_base_url(request)
-    ebill_url = inv.get("ebill_url") or ""
-    if not ebill_url or ebill_url.startswith("/"):
-        ebill_url = _build_ebill_url(base, inv["invoice_no"])
+    # Resolve canonical e-bill URL (always fully qualified, tenant-aware)
+    base = await _public_base_url_for_tenant(request, tid)
+    ebill_url = _build_ebill_url(base, inv["invoice_no"])
 
     # Cached payment link (if any was previously created) — we don't auto-create
     # one here; the e-bill page itself has a "Pay Now" button.
@@ -1038,7 +1052,7 @@ async def finalize_draft_invoice(
         raise HTTPException(404, "Invoice not found")
     if inv.get("payment_status") not in ("draft", None) and inv.get("status") != "draft":
         raise HTTPException(400, f"Invoice is not in draft state (currently {inv.get('payment_status')})")
-    base = _public_base_url(request)
+    base = await _public_base_url_for_tenant(request, tid)
     upd = {
         "payment_status": "unpaid",
         "status": "active",

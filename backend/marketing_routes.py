@@ -118,6 +118,8 @@ DEFAULT_BRANDING = {
     "support_email": "support@rescigo.health",
     "support_phone": "",
     "social": {"linkedin": "", "instagram": "", "twitter": "", "youtube": ""},
+    # ---- Custom production domain for e-bill / public links (e.g. https://rescigo.in)
+    "public_app_url": "",
     # ---- Homepage section copy (all optional; falls back to component defaults)
     "flow_title": "",
     "section_a_title": "",
@@ -199,6 +201,7 @@ class BrandingIn(BaseModel):
     support_email: Optional[str] = None
     support_phone: Optional[str] = None
     social: Optional[dict] = None
+    public_app_url: Optional[str] = None
 
 
 @router.put("/branding")
