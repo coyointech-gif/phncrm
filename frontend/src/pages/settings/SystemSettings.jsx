@@ -565,7 +565,7 @@ function BrandingTab() {
         <Input label="Map title" v={b.gov_map_title || ""} onChange={upd("gov_map_title")} testid="brand-gov-map-title" />
         <Textarea label="Map body" v={b.gov_map_body || ""} onChange={upd("gov_map_body")} testid="brand-gov-map-body" />
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <Input label="Jurisdictions" v={b.gov_jurisdictions || ""} onChange={upd("gov_jurisdictions")} placeholder="47" testid="brand-gov-juris" />
+          <Input label="Jurisdictions" v={b.gov_jurisdictions || ""} onChange={upd("gov_jurisdictions")} placeholder="47" testid="brand-gov-jurisdictions" />
           <Input label="Zones live" v={b.gov_zones || ""} onChange={upd("gov_zones")} placeholder="320+" testid="brand-gov-zones" />
           <Input label="Citizens" v={b.gov_citizens || ""} onChange={upd("gov_citizens")} placeholder="1.2M+" testid="brand-gov-citizens" />
           <Input label="BMW compliance" v={b.gov_compliance || ""} onChange={upd("gov_compliance")} placeholder="100%" testid="brand-gov-compliance" />

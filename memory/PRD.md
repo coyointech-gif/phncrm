@@ -91,6 +91,45 @@
 
 ## Backlog
 
+### Iter 48 (2026-04-29) — Homepage refinements · Public Government portal · Section CMS
+
+**User changes** (verified Backend 5/5 PASS · Frontend 98% · zero regressions):
+
+**Homepage clean-up** (`HomePage.jsx`):
+- Removed all 'Section A ·', 'Section B ·' … 'Section I ·' eyebrow prefixes — sections now show only their H1 title.
+- Removed 'Customer App Preview' section (Section B + DashChip helper) entirely.
+- Removed 'Revenue Calculator' from Franchise section (RangeRow / KpiCard helpers deleted). Replaced right column with a glass card showing 'Why partners choose us' (47+ jurisdictions · 10% commission · 0 setup cost · weekly payouts) + best-fit personas footer.
+- Sign-in dropdown trimmed to **Customer + Government only** (removed Field Staff and Admin/Operations links from public surfaces).
+- Footer 'Operations' shortcut removed.
+- Hero 'Government access' CTA + Section D 'Government portal' CTA both now route to public `/government` (was `/gov`, which is the protected officer dashboard).
+
+**New public Government portal** (`/app/frontend/src/pages/marketing/GovernmentPortal.jsx`, mounted at `/government`):
+- Dark-green premium layout. Sticky header with white-on-dark logo, 'Government Transparency Portal' eyebrow, back-to-website link, 'Secure officer login' button (→ `/gov`).
+- Hero: 'Public · Read-only' chip, "India's waste flow, made transparent" headline.
+- **Animated SVG India map**: state outline path animates draws via `framer-motion` `pathLength`, 18 city markers (Trivandrum live = pulsing red with expanding ring + glow filter, others = staggered green dots), connection lines from HQ to satellite zones, hover/click reveals tooltip in side-strip.
+- KPI side-strip (Active jurisdictions · Zones live · Citizens covered · BMW compliance — all admin-overridable).
+- 3 features cards (Read-only dashboards · Heat-maps · Tamper-proof audit trail).
+- 'Built to stand up in court' compliance section with chain-of-custody timeline (00:00 → 02:30).
+- 'Onboard your jurisdiction' CTA → `/#contact`.
+
+**Backend section CMS** (`marketing_routes.py`):
+- `DEFAULT_BRANDING` expanded from 12 to **64 keys** — adds: `flow_title`, `section_a/c/d/e/f/g/h/i_title|body`, `section_c_bullets`, `kpi_kg/co2/customers/zones`, `referral_customer/partner_kicker|title|body|cta`, `store_items`, `testimonials`, `gov_hero/map_title|body`, `gov_jurisdictions/zones/citizens/compliance`, `gov_features_title|body`, `gov_feat_1/2/3_title|body`, `gov_compliance_title|body|bullets`.
+- `BrandingIn` switched to `model_config = {"extra": "allow"}` so admins can post any subset of the override keys without strict schema friction.
+
+**System Settings → Branding tab** (`SystemSettings.jsx`):
+- Reorganized into **13 grouped editors** (Logos · Hero/Section overrides · Marketing copy · Contact · Homepage Flow · Smart Service Flow · Franchise · Government strip · Sustainability impact · Referrals · Product store · Testimonials · Lead capture · Government Hero · Government Map · Government Features · Government Compliance).
+- New helper components: `Group`, `Textarea`, `ListEditor` (newline-separated bullets, blur-to-commit), `ItemsEditor` (CRUD for `store_items`/`testimonials` with Add/Trash buttons).
+- All inputs carry `data-testid` per `brand-{section}-{field}` convention. Single Save button persists the entire form via `PUT /api/branding` and re-renders previews.
+
+**Verified end-to-end**:
+- Homepage `/` no Section X prefixes anywhere; no Section B; no franchise calculator.
+- Sign-in dropdown: only Customer + Government.
+- `/government` renders animated India map with 18 cities + Trivandrum live pulse + KPIs + features + compliance + CTA + back-to-website + secure-login.
+- PUT `/api/branding` round-trips `flow_title`, `kpi_kg`, `section_c_bullets`, `store_items`, `gov_hero_title` overrides; public re-read confirms persistence.
+- Test report: `/app/test_reports/iteration_19.json` · backend pytest 5/5 (test_iter21_premium_rebuild.py).
+
+
+
 ### Iter 47 (2026-04-29) — Premium Frontend Rebuild · Public face + Admin Entry + Branding CMS
 
 **Goal**: Replace the legacy "/login → /dashboard" wireframe with a premium SaaS public surface. New URL architecture: `/` (homepage) · `/adentry` (admin/superadmin only) · `/me/login` (customer) · `/staff-app/login` (field staff) · `/gov` (government). All `/login` traffic now redirects to `/`. Demo credentials are no longer surfaced on the admin login. Tenant-configurable branding (logo / favicon / hero images / tagline / footer / contact / social) is editable from System Settings.
