@@ -91,6 +91,31 @@
 
 ## Backlog
 
+### Iter 49 (2026-04-29) — Round-3 public-surface refinements
+
+**Verified Backend 2/2 + Frontend 41/41** (`/app/test_reports/iteration_20.json`).
+
+**Changes**:
+- **Homepage**: Removed Section G ("Supplies, on tap" product store) from the main render. Component still defined but no longer invoked — page now flows Hero → Flow → A → C → D → E → F → H → I → Footer.
+- **/government public portal**: Removed the animated India MapSection. Page now renders Hero → Features (3 cards) → Compliance + chain-of-custody → CTA. Cleaner, faster, and matches the user's preference to drop the cartographic visual.
+- **NEW `/gov/login` premium government login** (`/app/frontend/src/pages/gov/GovLogin.jsx`):
+  - Sovereign Enforcement Console aesthetic — split layout, ultra-dark `#03090A` canvas with green/red radial blobs, grid + dot textures, 25 floating particles.
+  - Left panel: **`SOVEREIGN · ENFORCEMENT CONSOLE`** eyebrow, white logo, **`CLASSIFIED · OFFICER TIER`** red badge, headline "The **authority** layer for waste *jurisdiction*", 3 stat cards (Court-admissible ISO 27001 · CPCB BMW '16 · Tamper-proof trail), live IST clock with second-by-second tick, active-officer counter (47-50 cycling), animated targeting reticle SVG (3 rotating concentric rings + center pulse + expanding ring), rotating crest seal SVG with 24 radial ticks.
+  - Right panel: `AUTHORISED OFFICERS ONLY` chip, "Officer authentication required" headline, monospaced Officer ID/Email + Authentication code inputs (with show/hide toggle), Trusted endpoint checkbox + Request access mailto, gradient-shimmer Authenticate button, MFA·armed / Audit-ledger·recording / Geo-fence·IN-only status triple, full IT Act 2000 Sec 66 + IPC notice.
+  - `useEffect` cleaned to avoid navigate-during-render warning — redirect for already-authenticated `role=govt` users now uses `<Navigate />` declarative.
+- **GovLayout** redirects unauthenticated visitors to `/gov/login` (was `/login`).
+- **Government Portal** "Secure officer login" / CTA / footer all point at `/gov/login`.
+- **`/crm/contact-submissions`** new admin sub-module (`/app/frontend/src/pages/crm/ContactSubmissions.jsx`):
+  - Pre-filtered to `source=='homepage'` so the team sees ONLY public-website inquiries (the existing /crm/leads still surfaces all leads from any source).
+  - 4 KPIs (Total · Awaiting first contact · Institutions · Franchise interest) with role-tinted chips.
+  - Status + role filters, full table with role-tinted role chip, status pill, organisation, email.
+  - Detail pane: visitor signal (IP + UA), highlighted message body, status-update grid (new/contacted/interested/qualified/converted/lost), inline WhatsApp + Email reply CTAs, delete + 'open in full CRM' link.
+  - Admin/superadmin/manager only.
+  - Sidebar group "4. CRM & Leads" updated → 3 items: Leads Pipeline · Contact Submissions · Tickets.
+- **`api.js` interceptor whitelist** extended (testing-agent fix): 401 auto-redirect to `/adentry` is now skipped for /adentry, /register, /gov/login, /me/login, /staff-app/login, /, and /government — public surfaces and login screens never get hard-redirected anymore.
+
+
+
 ### Iter 48 (2026-04-29) — Homepage refinements · Public Government portal · Section CMS
 
 **User changes** (verified Backend 5/5 PASS · Frontend 98% · zero regressions):

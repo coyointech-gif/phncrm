@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, Link, Navigate } from "react-router-dom";
 import axios from "axios";
 import { motion } from "framer-motion";
 import {
@@ -24,14 +24,15 @@ export default function GovLogin() {
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    if (user?.role === "govt") nav("/gov", { replace: true });
-  }, [user, nav]);
-
-  useEffect(() => {
     axios.get(`${API}/public/branding`).then((r) => setBranding(r.data)).catch(() => {});
     const id = setInterval(() => setTick((t) => t + 1), 1000);
     return () => clearInterval(id);
   }, []);
+
+  // Already-authenticated officers shouldn't see this page — redirect to portal.
+  if (user?.role === "govt") {
+    return <Navigate to="/gov" replace />;
+  }
 
   const submit = async (e) => {
     e.preventDefault();
