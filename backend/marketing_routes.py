@@ -27,6 +27,18 @@ router = APIRouter(tags=["marketing"])
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+def _client_ip(request: Request) -> Optional[str]:
+    """Behind a proxy/ingress, request.client.host is the in-cluster proxy IP.
+    Prefer X-Forwarded-For (first hop) → X-Real-IP → fallback."""
+    fwd = request.headers.get("x-forwarded-for")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    real = request.headers.get("x-real-ip")
+    if real:
+        return real.strip()
+    return request.client.host if request.client else None
+
+
 def _default_tenant(request: Request) -> str:
     return request.headers.get("X-Tenant-Id") or os.environ.get(
         "DEFAULT_TENANT_ID", "tenant_rescigo_default",
@@ -78,7 +90,7 @@ async def public_create_lead(body: LeadIn, request: Request):
         "notes": (body.message or "").strip(),  # match CRM schema
         "source": body.source or "homepage",
         "status": "new",
-        "ip": request.client.host if request.client else None,
+        "ip": _client_ip(request),
         "user_agent": request.headers.get("user-agent", "")[:300],
         "created_at": now_iso(),
         "updated_at": now_iso(),

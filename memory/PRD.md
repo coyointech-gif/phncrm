@@ -91,6 +91,55 @@
 
 ## Backlog
 
+### Iter 47 (2026-04-29) — Premium Frontend Rebuild · Public face + Admin Entry + Branding CMS
+
+**Goal**: Replace the legacy "/login → /dashboard" wireframe with a premium SaaS public surface. New URL architecture: `/` (homepage) · `/adentry` (admin/superadmin only) · `/me/login` (customer) · `/staff-app/login` (field staff) · `/gov` (government). All `/login` traffic now redirects to `/`. Demo credentials are no longer surfaced on the admin login. Tenant-configurable branding (logo / favicon / hero images / tagline / footer / contact / social) is editable from System Settings.
+
+**Backend**:
+- `marketing_routes.py` — three public-facing endpoints:
+  - `POST /api/public/leads` — homepage contact form. Validates email, **idempotent on phone** (returns existing lead with `duplicate=true` instead of erroring — the CRM module hard-blocks admin-side dups but the public form must never fail). Captures real client IP (X-Forwarded-For aware behind k8s ingress) + user-agent. Writes to the **same `db.leads` collection** the existing CRM module reads — public submissions surface directly in admin `/crm/leads`.
+  - `GET /api/public/branding` — no-auth, returns merged `DEFAULT_BRANDING` + tenant overrides. Used by HomePage + AdminEntry to render logo/title/tagline.
+  - `GET /api/branding` (admin) + `PUT /api/branding` (admin/superadmin) — manages `tenant_id`-scoped branding doc (logo URLs, favicon, tagline, hero images, footer, address, support email/phone, social).
+
+**Frontend** (new):
+- `/app/frontend/src/pages/marketing/HomePage.jsx` — premium SaaS landing using `framer-motion` (newly installed). Composition:
+  - Sticky transparent → solid-on-scroll top nav with logo, anchor links (Solutions/Franchise/Government/Impact/Contact), and a "Sign in" dropdown surfacing Customer / Field staff / Government / Admin·Operations destinations.
+  - Hero: ISO/CPCB/GDPR badge → 'India\'s Smart Waste Management Infrastructure' headline (red 'Smart Waste' accent + italic 'Infrastructure') → 4 CTAs (Book Service · Register · Become Partner · Government access) → 6-logo trust strip.
+  - Scroll-story: 5-step zig-zag flow (Customer books → QR bag → Truck → Route optimized → Disposal certified) with a scroll-driven progress bar.
+  - Section A · Smart Service Flow: bento-grid (5 hover-lifting tiles for QR / route / compliance / live ops / billing).
+  - Section B · Customer Dashboard Preview: rotateX/scale-on-scroll device frame against dark forest backdrop with mock active pickups / QR balance / wallet / next pickup chips.
+  - Section C · Franchise: live revenue calculator (households × package rate, monthly + annual KPIs, ranges in sliders) + benefits list.
+  - Section D · Government: animated horizontal ticker (38 zones live · 12k households · 98.6% compliance...) + 4-KPI grid + portal CTA.
+  - Section E · Sustainability Impact: dark-green hero with 4 viewport-triggered count-up KPIs (kg diverted · CO₂ saved · customers · zones).
+  - Section F · Referral & Rewards: 2-card split (Customer 10% lifetime · Partner up to 10%) with chip features and CTAs.
+  - Section G · Product Store: 4-card hover-lift grid (RED bag · sanitary pouch · packing kit · pickup card).
+  - Section H · Testimonials: 3-card alternating-color quotes (BMW Hospital · Pattom Ward · TKM College).
+  - Section I · Contact / Lead Capture: split form persisting to `/api/public/leads`. On submit shows a green success state. Successfully flows into admin CRM Leads.
+  - Footer: dark, with white-version logo, ISO/CPCB strip, 4 columns, and a discreet 'Operations' link to /adentry.
+- `/app/frontend/src/pages/AdminEntry.jsx` — `/adentry`. Dark-green split layout:
+  - Left (hidden < lg): animated SVG **NetworkVisual** (14 nodes pulsing on staggered timers, dynamic edges based on proximity) over green/red radial blobs + grid texture; large white-on-dark logo + 'Operations Control Plane' eyebrow + 'The command layer for India\'s smart waste infrastructure' headline + ISO 27001 / GDPR / TLS 1.3 footer.
+  - Right: 'Restricted Access' chip + 'Authorized operations personnel only' headline + Work Email + Password (with show/hide toggle) + Trusted-device checkbox + 'Need access?' mailto + Enter-operations CTA + MFA·ready / Audit·on / IP-bound·active status triple + IT Act 2000 notice.
+  - All routes that previously sent users to `/login` now go to `/adentry` (api.js 401, auth.jsx logout, ProtectedRoute unauth).
+- System Settings → new **Branding** tab between Tenant and Features:
+  - Logo · favicon previews (color/white/favicon) with bg-aware preview chips.
+  - Hero & section image URL overrides (homepage hero · admin entry hero).
+  - Tagline + Footer copy editor.
+  - Contact (address · support email · support phone).
+  - Social URLs (LinkedIn · Instagram · Twitter · YouTube).
+
+**Brand assets shipped**:
+- `/frontend/public/brand/rescigo-logo.png` — color (red R-mark + black/red wordmark on white).
+- `/frontend/public/brand/rescigo-logo-white.png` — auto-generated white-text variant for dark backgrounds.
+- `/frontend/public/brand/favicon.png` — 64×64 derived from the master logo.
+- `index.html` updated: title 'Rescigo Health — Smart Waste Infrastructure', favicon link, theme-color #0A0F0D, real meta description.
+
+**Verified end-to-end**:
+- Backend pytest 9/9 PASS · Frontend Playwright full suite green: homepage testids · all 9 sections · 4 hero CTAs · sign-in dropdown · scroll nav state · lead form submission with success state · /adentry layout + restricted badge + status triple + IT Act notice · admin login → /dashboard · /login → / redirect · /dashboard unauth → /adentry · branding tab field round-trip.
+- Public lead → admin CRM continuity confirmed (lead 89ffd756-… created via homepage POST, surfaced under existing /api/leads listing with status='new', source='homepage', role='institution').
+- IP capture upgraded to read `X-Forwarded-For` first (correct visitor IP behind k8s ingress).
+
+
+
 ### Iter 46 (2026-04-28) — Field Staff Task Execution + Live Billing Flow + Admin Draft Approval
 
 **Goal**: Replace the legacy staff "scan-only" pickup flow with a full field-billing wizard that route-locks the next active customer, captures QR/non-QR bag entries with per-package waste quantities + extras + cross-sells, and pushes a prefilled DRAFT invoice to admin Pending Invoices for approval.
