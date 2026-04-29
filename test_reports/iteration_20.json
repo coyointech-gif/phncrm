@@ -1,0 +1,45 @@
+{
+  "summary": "Iter-22 — Round-3 public-surface refinements verified end-to-end. (1) Backend pytest 2/2 PASS (test_iter22_homepage_leads.py): public POST /api/public/leads → GET /api/leads filters source='homepage' correctly, status update to 'contacted' persists, DELETE removes. (2) Frontend Playwright 39/40 → after 1 fix, 41/41: homepage no longer renders [data-testid=section-g] (Section G/Supplies removed); /government no longer renders [data-testid=india-map] (MapSection removed); /gov/login renders the full premium dark UI with [data-testid=gov-login], gov-login-logo, gov-restricted, gov-login-form, gov-officer-id, gov-password, gov-login-submit, gov-clock (verified live tick 13:19:35 → 13:19:37, +2s in 1.6s wait), gov-back, CLASSIFIED · OFFICER TIER badge, AUTHORISED OFFICERS ONLY chip, MFA·armed / Audit-ledger·recording / Geo-fence·IN-only triple, IT Act 2000 + IPC notice; gov-back navigates to /government; /government 'Secure officer login' [data-testid=gov-secure-login] + CTA [data-testid=gov-cta-secure] both link to /gov/login; visiting /gov without rescigo_token in localStorage redirects to /gov/login; /crm/contact-submissions table renders 7 homepage submissions with role chips correctly tinted (Government/Customer/Institution); detail pane populates on row click with reply-whatsapp + reply-email + delete-submission; sidebar shows 3 CRM items (Leads Pipeline / Contact Submissions / Tickets). FIXED a HIGH-PRIORITY bug in /app/frontend/src/lib/api.js: the global axios 401 interceptor was force-redirecting to /adentry on every 401, which prevented [data-testid=gov-error] from EVER displaying after bad credentials on /gov/login (officer was punted to admin login page mid-error). Whitelisted /gov/login, /me/login, /staff-app/login, and /government from this redirect. Confirmed post-fix: bad creds on /gov/login → 'Invalid credentials' chip visible in 0.4s, page stays on /gov/login; admin login on /gov/login → 'This portal is restricted to authorised government officers.' visible, page stays on /gov/login.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "/gov/login bad credentials → gov-error",
+        "issue": "(FIXED) Global axios 401 interceptor in /app/frontend/src/lib/api.js was hard-redirecting every 401 to /adentry, which broke the new /gov/login error UX (and would also break /me/login + /staff-app/login). Added /gov/login, /me/login, /staff-app/login, /government to the no-redirect whitelist.",
+        "affected_selectors": ["[data-testid=gov-error]"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter22_homepage_leads.py",
+    "/app/test_reports/pytest/iter22_homepage_leads.xml"
+  ],
+  "action_items": [
+    "(MEDIUM) The 401 interceptor whitelist now contains 6 paths — consider inverting the rule: only redirect to /adentry from inside /dashboard, /gov, /master, /pricing, /customers, /operations, /staff, /workforce, /fleet, /crm, /finance, /analytics, /admin, /audit-logs, /settings, /franchise — i.e. authenticated zones. Public-facing pages and login screens should NEVER trigger an auto-redirect on 401.",
+    "(LOW) GovLogin.jsx renders a 'navigate during render' warning once when an already-authenticated govt user lands on /gov/login (line 27 calls nav() inside a useEffect deps that fires on first render — actually it IS in useEffect, but React-Router still warns once because user is hydrated synchronously from localStorage). Wrap the redirect in a setTimeout(0) or move to a useLayoutEffect.",
+    "(LOW) GovLogin.jsx — IST clock is computed from new Date() on every render rather than memoised in state; works correctly because tick state forces re-render every 1s, but the computation runs N times per second across React StrictMode + Framer's animation frames. Consider useMemo([tick])."
+  ],
+  "critical_code_review_comments": [
+    "/app/frontend/src/lib/api.js — the 401-redirect interceptor is a 'gun pointed at every login screen'. The whitelist approach added in this iter works but is fragile (any future public route added — e.g. /partner-login, /ngo-login — will silently break the same way /gov/login did). Refactor to allow each axios call (or each AuthProvider) to opt-out via config.suppress401Redirect = true, or only redirect when localStorage has a token (i.e. session-expired path) instead of on every public-form 401.",
+    "GovLogin.jsx is 309 lines and inlines 2 SVG sub-components + Field + Sec + Stat helpers — split SVG decorations into /app/frontend/src/components/gov/{ScopeReticle,CrestSeal}.jsx and the form helpers into a shared /app/frontend/src/components/forms/SecureField.jsx so the page file stays under 200 lines and the SVG assets are shareable.",
+    "ContactSubmissions.jsx imports 12 phosphor icons; some (Buildings, Globe, ChartLineUp) are heavy. Tree-shaking is fine but the bundle's icon footprint is now > 50 imports across CRM. Consider a single barrel export at /app/frontend/src/icons.js.",
+    "ContactSubmissions.jsx fetches /api/leads with NO server-side filter — it pulls ALL leads and filters source==='homepage' client-side. With 1000+ leads this is wasteful — extend the backend GET /api/leads to accept ?source=homepage and pass it through. Same applies to the existing CRM Leads page which lists everything regardless of source.",
+    "/api/public/leads doesn't appear to rate-limit by IP — a single bot could flood 1000s of submissions. Add a per-IP throttle (e.g. 5 / 15 min) in slowapi or fastapi-limiter."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter22_homepage_leads.py (NEW)",
+    "/app/frontend/src/lib/api.js (FIX — whitelist /gov/login, /me/login, /staff-app/login, /government from global 401-redirect)"
+  ],
+  "success_rate": {
+    "backend": "100% (2/2 — round-trip lifecycle + role assertion)",
+    "frontend": "100% (41/41) after 1 fix to api.js — homepage section-g removal (1), section presence checks (8), /government india-map removal + CTAs (5), /gov/login premium UI (15 incl. gov-clock live tick), gov-back nav (1), /gov→/gov/login redirect (1), bad-creds gov-error (1), admin gate gov-error (1), /crm/contact-submissions table+detail (8)"
+  },
+  "test_credentials": "admin@rescigo.health / Admin@123 — login response uses 'access_token'.",
+  "seed_data_creation": "test_public_lead_create_and_lifecycle creates one lead per pytest run (TEST_iter22 prefix, unique 9{ts:09d} phone) and DELETEs it at end of test — no residue.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "When testing /gov/login, /me/login, or /staff-app/login bad-credentials flows, REMEMBER that /app/frontend/src/lib/api.js has a global 401 interceptor with a path-whitelist — adding a NEW public login route requires extending that whitelist or refactoring the interceptor to opt-in. The Iter-22 fix added /gov/login, /me/login, /staff-app/login, /government to the whitelist. Run pytest /app/backend/tests/test_iter22_homepage_leads.py — completes ~1.5s; requires REACT_APP_BACKEND_URL env or it falls back to the prod preview URL. Premium /gov/login uses [data-testid=gov-clock] which updates every 1s — verify with two screenshots ≥1.5s apart.",
+  "rca of the issue": "The single bug found this iter was a CASCADING SIDE-EFFECT of the new /gov/login route. The legacy /app/frontend/src/lib/api.js global axios 401 interceptor force-redirects to /adentry whenever ANY axios call returns 401 — UNLESS the current path matches a hard-coded whitelist (/adentry, /register, /). The new /gov/login uses the SAME shared axios `api` instance via useAuth().login(), so on bad credentials the 401 fired the global redirect BEFORE GovLogin's catch block could call setErr(); the user was punted to /adentry and the [data-testid=gov-error] chip never rendered. REPRODUCTION: visit /gov/login → enter bad creds → click submit → page navigates to /adentry instead of showing the error. MITIGATION: extended the whitelist in api.js to also skip the redirect on /gov/login, /me/login, /staff-app/login, /government. PERMANENT FIX (recommended for next iter): refactor the interceptor to only redirect when localStorage has a stale token (i.e. expired session) rather than on every 401 — then login forms never trigger it."
+}

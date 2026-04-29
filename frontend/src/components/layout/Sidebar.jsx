@@ -88,6 +88,7 @@ const MODULES = [
     roles: ["superadmin", "admin", "manager", "office_staff", "office"],
     items: [
       { to: "/crm/leads", label: "Leads Pipeline", icon: ChatsCircle },
+      { to: "/crm/contact-submissions", label: "Contact Submissions", icon: ChatsCircle },
       { to: "/crm/tickets", label: "Tickets", icon: ChatsCircle },
     ],
   },

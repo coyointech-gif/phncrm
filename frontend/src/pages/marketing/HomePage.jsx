@@ -60,7 +60,6 @@ export default function HomePage() {
       <SectionD branding={branding} />
       <SectionE branding={branding} />
       <SectionF branding={branding} />
-      <SectionG branding={branding} />
       <SectionH branding={branding} />
       <SectionI branding={branding} />
       <Footer branding={branding} />

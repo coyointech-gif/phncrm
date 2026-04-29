@@ -57,7 +57,7 @@ export default function GovernmentPortal() {
             <Link to="/" className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1.5">
               <ArrowLeft size={11} weight="bold" /> Back to website
             </Link>
-            <Link to="/gov" data-testid="gov-secure-login"
+            <Link to="/gov/login" data-testid="gov-secure-login"
                   className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#2D5A27] hover:bg-[#3A7033] rounded-md text-xs font-medium">
               <Lock size={11} weight="fill" /> Secure officer login
             </Link>
@@ -66,7 +66,6 @@ export default function GovernmentPortal() {
       </header>
 
       <Hero branding={branding} />
-      <MapSection branding={branding} />
       <FeaturesSection branding={branding} />
       <ComplianceSection branding={branding} />
       <CtaSection />
@@ -339,7 +338,7 @@ const CtaSection = () => (
               className="h-12 px-6 inline-flex items-center gap-2 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-full text-sm font-medium shadow-lg shadow-green-900/30">
           Request demo <ArrowRight size={14} weight="bold" />
         </Link>
-        <Link to="/gov" data-testid="gov-cta-secure"
+        <Link to="/gov/login" data-testid="gov-cta-secure"
               className="h-12 px-6 inline-flex items-center gap-2 bg-white/5 border border-white/10 hover:bg-white/10 text-white rounded-full text-sm font-medium">
           <Lock size={13} weight="fill" /> Secure officer login
         </Link>
@@ -357,7 +356,7 @@ const Footer = ({ branding }) => (
       </div>
       <div className="flex items-center gap-4">
         <Link to="/" className="hover:text-slate-300">Public site</Link>
-        <Link to="/gov" className="hover:text-slate-300">Officer login</Link>
+        <Link to="/gov/login" className="hover:text-slate-300">Officer login</Link>
         <span>ISO 14001 · CPCB · GDPR-aware</span>
       </div>
     </div>

@@ -17,14 +17,18 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (r) => r,
   (err) => {
-    if (err?.response?.status === 401 && !window.location.pathname.startsWith("/adentry") &&
-        !window.location.pathname.startsWith("/register") &&
-        window.location.pathname !== "/") {
+    const path = window.location.pathname;
+    const skipRedirect = path.startsWith("/adentry") ||
+                         path.startsWith("/register") ||
+                         path.startsWith("/gov/login") ||
+                         path.startsWith("/me/login") ||
+                         path.startsWith("/staff-app/login") ||
+                         path === "/" ||
+                         path === "/government";
+    if (err?.response?.status === 401 && !skipRedirect) {
       localStorage.removeItem("rescigo_token");
       localStorage.removeItem("rescigo_user");
-      if (!window.location.pathname.startsWith("/adentry")) {
-        window.location.href = "/adentry";
-      }
+      window.location.href = "/adentry";
     }
     return Promise.reject(err);
   }

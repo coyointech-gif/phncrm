@@ -29,6 +29,7 @@ import WorkforceShifts from "./pages/workforce/WorkforceShifts";
 import WorkforcePayroll from "./pages/workforce/WorkforcePayroll";
 import WorkforceStaffProfile from "./pages/workforce/WorkforceStaffProfile";
 import GovLayout from "./pages/gov/GovLayout";
+import GovLogin from "./pages/gov/GovLogin";
 import GovDashboard from "./pages/gov/GovDashboard";
 import GovCustomers from "./pages/gov/GovCustomers";
 import GovWasteReport from "./pages/gov/GovWasteReport";
@@ -68,6 +69,7 @@ import Transactions from "./pages/finance/Transactions";
 import Revenue from "./pages/finance/Revenue";
 import FinanceSettings from "./pages/finance/FinanceSettings";
 import Leads from "./pages/crm/Leads";
+import ContactSubmissions from "./pages/crm/ContactSubmissions";
 import Tickets from "./pages/crm/Tickets";
 import Analytics from "./pages/Analytics";
 import Certificates from "./pages/Certificates";
@@ -191,6 +193,7 @@ function App() {
             <Route path="/disposal" element={<P><DisposalCenter /></P>} />
 
             {/* Government Portal (role=govt, read-only) */}
+            <Route path="/gov/login" element={<GovLogin />} />
             <Route path="/gov" element={<GovLayout/>}>
               <Route index element={<GovDashboard/>}/>
               <Route path="customers" element={<GovCustomers/>}/>
@@ -222,6 +225,7 @@ function App() {
 
             {/* Module 4 CRM */}
             <Route path="/crm/leads" element={<P><Leads /></P>} />
+            <Route path="/crm/contact-submissions" element={<P roles={["superadmin","admin","manager"]}><ContactSubmissions /></P>} />
             <Route path="/crm/tickets" element={<P><Tickets /></P>} />
 
             {/* Module 13 Analytics */}

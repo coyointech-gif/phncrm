@@ -16,7 +16,7 @@ const NAV = [
 export default function GovLayout() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
-  if (!user) { nav("/login"); return null; }
+  if (!user) { nav("/gov/login", { replace: true }); return null; }
   if (user.role !== "govt") {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F7F6F2]">
