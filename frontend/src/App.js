@@ -71,6 +71,7 @@ import InvoicesPending from "./pages/finance/InvoicesPending";
 import Transactions from "./pages/finance/Transactions";
 import Revenue from "./pages/finance/Revenue";
 import FinanceSettings from "./pages/finance/FinanceSettings";
+import RazorpayPayments from "./pages/finance/RazorpayPayments";
 import Leads from "./pages/crm/Leads";
 import ContactSubmissions from "./pages/crm/ContactSubmissions";
 import Tickets from "./pages/crm/Tickets";
@@ -226,6 +227,7 @@ function App() {
             <Route path="/finance/invoices" element={<P roles={["superadmin","admin","manager"]}><Invoices /></P>} />
             <Route path="/finance/invoices-pending" element={<P roles={["superadmin","admin","manager"]}><InvoicesPending /></P>} />
             <Route path="/finance/transactions" element={<P roles={["superadmin","admin","manager"]}><Transactions /></P>} />
+            <Route path="/finance/payments" element={<P roles={["superadmin","admin","manager"]}><RazorpayPayments /></P>} />
             <Route path="/finance/revenue" element={<P roles={["superadmin","admin","manager"]}><Revenue /></P>} />
             <Route path="/finance/settings" element={<P roles={["superadmin","admin"]}><FinanceSettings /></P>} />
 

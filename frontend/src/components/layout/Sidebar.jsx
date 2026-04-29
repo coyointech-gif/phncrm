@@ -137,6 +137,7 @@ const MODULES = [
       { to: "/finance/invoices", label: "Invoices", icon: CurrencyInr },
       { to: "/finance/invoices-pending", label: "Invoice Pending", icon: CurrencyInr },
       { to: "/finance/transactions", label: "Transactions", icon: CurrencyInr },
+      { to: "/finance/payments", label: "Razorpay Payments", icon: CurrencyInr },
       { to: "/finance/revenue", label: "Revenue", icon: ChartLine },
       { to: "/finance/settings", label: "Finance Settings", icon: Gear,
         roles: ADMIN_ONLY },

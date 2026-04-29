@@ -28,10 +28,9 @@ from pydantic import BaseModel
 
 from core import (
     db, audit, new_id, now_iso,
-    get_current_user, require_roles,
+    get_current_user, require_roles, get_current_customer,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
 )
-from me_service_requests_routes import _customer_auth
 
 router = APIRouter(prefix="/payments/razorpay", tags=["payments"])
 router_admin = APIRouter(tags=["payments"])  # admin listing
@@ -65,7 +64,7 @@ class OrderIn(BaseModel):
 
 
 @router.post("/order")
-async def create_order(body: OrderIn, customer: dict = Depends(_customer_auth)):
+async def create_order(body: OrderIn, customer: dict = Depends(get_current_customer)):
     """Customer-side: creates a Razorpay order for the given invoice.
     Returns order_id + amount in paise + currency, ready to feed into the JS SDK."""
     tid = customer["tenant_id"]
@@ -152,7 +151,7 @@ class VerifyIn(BaseModel):
 
 
 @router.post("/verify")
-async def verify_payment(body: VerifyIn, customer: dict = Depends(_customer_auth)):
+async def verify_payment(body: VerifyIn, customer: dict = Depends(get_current_customer)):
     """Called by the React handler immediately after Razorpay's modal returns success.
     HMAC-SHA256 of `<order_id>|<payment_id>` keyed with the SECRET must match the signature."""
     secret = os.environ.get("RAZORPAY_KEY_SECRET", "")
@@ -264,6 +263,8 @@ async def razorpay_webhook(request: Request):
         }, "$push": {"events": {"event": event, "at": now_iso()}}},
     )
     if new_status == "captured":
+        # Re-read the payment row so _mark_invoice_paid sees the just-stamped payment_id
+        pay = await db.payments.find_one({"razorpay_order_id": order_id}, {"_id": 0}) or pay
         await _mark_invoice_paid(pay["tenant_id"], pay["invoice_id"], pay)
 
     return {"received": True, "event": event, "status": new_status}

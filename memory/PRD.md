@@ -91,6 +91,38 @@
 
 ## Backlog
 
+### Iter 51 (2026-04-29) — Razorpay LIVE payments end-to-end
+
+**Live keys + module wiring** (`backend/.env`, `backend/server.py`):
+- `RAZORPAY_MODE=live`, `RAZORPAY_KEY_ID=rzp_live_…`, `RAZORPAY_KEY_SECRET=…`, `RAZORPAY_WEBHOOK_SECRET=…` all in `.env`. Webhook secret can be rotated without code changes.
+- `payment_routes.py` registered (customer router + admin router). Razorpay python SDK `razorpay==2.0.1` pinned in `requirements.txt`.
+- 5 new endpoints: `POST /api/payments/razorpay/order` (customer JWT), `POST /verify` (customer JWT, HMAC-SHA256 signature check), `POST /webhook` (no-auth, signature-validated), `GET /config` (no-auth public), `GET /api/payments` (admin listing) + `GET /api/payments/{id}` (admin detail).
+
+**Customer Pay Now** (`frontend/src/pages/me/MeDues.jsx`):
+- Razorpay Checkout SDK preloaded in `index.html` and lazily fallback-injected. Each unpaid invoice now shows a green "Pay ₹X now" button. Click → opens Razorpay modal with prefill (name/email/phone), order_id, INR currency, theme `#2D5A27`. On success: HMAC-verified server-side via `/verify`, invoice status flips, list reloads.
+- LIVE-mode badge (`LIVE MODE · REAL CHARGES APPLY`) shown when `mode === "live"` so customers always see real-money intent.
+- Paid invoices display the `razorpay_payment_id` (e.g. `pay_…`).
+
+**Admin Razorpay Payments** (`frontend/src/pages/finance/RazorpayPayments.jsx` at `/finance/payments`):
+- KPI cards (captured ₹/n · pending · failed · total) + filter pills (all/captured/created/failed/refunded/orphan).
+- Table with created_at, invoice, customer, order_id, payment_id, method (UPI/card/netbanking/wallet — including masked card last4, VPA, bank), amount, status pill.
+- Mode badge + key_id at top, refresh button, webhook URL hint at bottom.
+- Sidebar entry "Razorpay Payments" under group 8 · Risk & Finance.
+
+**Webhook flow** (idempotent, source-of-truth):
+- `payment.captured` / `order.paid` → bumps payment row to `captured`, marks invoice `paid`, stamps `razorpay_payment_id`, inserts a row in `transactions` ledger (`method='razorpay'`), back-links the SR if invoice was tied to one. `payment.failed` → marks payment `failed`. Orphan webhooks (no matching order) recorded for forensics.
+- Bug fix during integration: webhook now re-reads the payment doc after stamping `razorpay_payment_id` so `_mark_invoice_paid` propagates the new payment_id onto the invoice (was reading a stale local dict).
+
+**Verified end-to-end (LIVE keys)**:
+- Customer login (phone OTP) · `POST /payments/razorpay/order` returned a real Razorpay order (`order_SjIRqzxOydcMOm`) with amount in paise. Razorpay LIVE checkout modal rendered with Cards / Netbanking / Wallet options.
+- Webhook with bad sig → 400. Webhook with correct HMAC-SHA256 → 200 + invoice flipped to `paid` + `razorpay_payment_id=pay_TEST456` + transaction ledger row inserted + payment doc captured.
+- Admin `/finance/payments` listing renders both rows correctly with mode badge, KPIs, status pills, masked card last4.
+- All lint checks pass (ruff + eslint).
+
+**Files added/changed**:
+- Added: `frontend/src/pages/finance/RazorpayPayments.jsx`
+- Modified: `backend/server.py`, `backend/payment_routes.py`, `backend/requirements.txt` (razorpay==2.0.1), `backend/.env` (webhook secret), `frontend/public/index.html` (rzp checkout SDK), `frontend/src/App.js` (route), `frontend/src/components/layout/Sidebar.jsx` (nav), `frontend/src/pages/me/MeDues.jsx` (Pay Now button).
+
 ### Iter 50 (2026-04-29) — Legal pages: Terms · Refund · Privacy
 
 **Created** 3 statically-rendered legal pages from the user-supplied `pages.docx`:
