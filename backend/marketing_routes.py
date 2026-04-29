@@ -111,13 +111,65 @@ DEFAULT_BRANDING = {
     "logo_white_url": "/brand/rescigo-logo-white.png",
     "favicon_url": "/brand/favicon.png",
     "tagline": "India's Smart Waste Management Infrastructure",
-    "hero_image_url": "",  # blank → frontend uses default unsplash from design guidelines
+    "hero_image_url": "",
     "admin_hero_image_url": "",
     "footer_text": "Not just waste collection. A national-grade smart waste operations ecosystem.",
     "company_address": "Trivandrum, Kerala · India",
     "support_email": "support@rescigo.health",
     "support_phone": "",
     "social": {"linkedin": "", "instagram": "", "twitter": "", "youtube": ""},
+    # ---- Homepage section copy (all optional; falls back to component defaults)
+    "flow_title": "",
+    "section_a_title": "",
+    "section_a_body": "",
+    "section_c_title": "",
+    "section_c_body": "",
+    "section_c_cta": "",
+    "section_c_bullets": [],
+    "section_d_title": "",
+    "section_d_body": "",
+    "section_e_title": "",
+    "section_e_body": "",
+    "kpi_kg": "",
+    "kpi_co2": "",
+    "kpi_customers": "",
+    "kpi_zones": "",
+    "section_f_title": "",
+    "section_f_body": "",
+    "referral_customer_kicker": "",
+    "referral_customer_title": "",
+    "referral_customer_body": "",
+    "referral_customer_cta": "",
+    "referral_partner_kicker": "",
+    "referral_partner_title": "",
+    "referral_partner_body": "",
+    "referral_partner_cta": "",
+    "section_g_title": "",
+    "store_items": [],
+    "section_h_title": "",
+    "testimonials": [],
+    "section_i_title": "",
+    "section_i_body": "",
+    # ---- Government portal copy
+    "gov_hero_title": "",
+    "gov_hero_body": "",
+    "gov_map_title": "",
+    "gov_map_body": "",
+    "gov_jurisdictions": "",
+    "gov_zones": "",
+    "gov_citizens": "",
+    "gov_compliance": "",
+    "gov_features_title": "",
+    "gov_features_body": "",
+    "gov_feat_1_title": "",
+    "gov_feat_1_body": "",
+    "gov_feat_2_title": "",
+    "gov_feat_2_body": "",
+    "gov_feat_3_title": "",
+    "gov_feat_3_body": "",
+    "gov_compliance_title": "",
+    "gov_compliance_body": "",
+    "gov_compliance_bullets": [],
 }
 
 
@@ -132,6 +184,10 @@ async def public_branding(request: Request):
 
 
 class BrandingIn(BaseModel):
+    model_config = {"extra": "allow"}
+    # All fields optional — admin can update any subset. Unknown keys are
+    # accepted (lets us add new homepage section fields without breaking
+    # the contract).
     logo_url: Optional[str] = None
     logo_white_url: Optional[str] = None
     favicon_url: Optional[str] = None
@@ -143,8 +199,6 @@ class BrandingIn(BaseModel):
     support_email: Optional[str] = None
     support_phone: Optional[str] = None
     social: Optional[dict] = None
-    # Free-form list of additional homepage section image overrides
-    section_images: Optional[dict] = None
 
 
 @router.put("/branding")

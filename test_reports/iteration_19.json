@@ -1,0 +1,40 @@
+{
+  "summary": "Iter-21 — Premium homepage refinements + new public Government portal at /government. Backend pytest 5/5 PASS (test_iter21_premium_rebuild.py). GET /api/public/branding now exposes 60+ keys including all expected new section overrides (flow_title, section_a/c/d/e/f/g/h/i_*, kpi_kg/co2/customers/zones, section_c_bullets:[], store_items:[], testimonials:[], referral_customer/partner_*, gov_hero_*, gov_jurisdictions/zones/citizens/compliance, gov_features_*, gov_feat_1/2/3_*, gov_compliance_*). PUT /api/branding admin partial-update round-trip persists flow_title + kpi_kg + section_c_bullets + store_items (list-of-dicts) + gov_hero_title; values surface correctly via public re-read; defaults restored. PUT without auth → 401. Frontend Playwright (1920x1080) — HOMEPAGE 24/24 PASS: zero 'Section X · ' eyebrow prefix in DOM; section-b (Customer App Preview) removed; franchise-calculator removed; Section C 'Why partners choose us' KPI grid present; sign-in dropdown shows ONLY nav-login-customer + nav-login-gov (→/government) — nav-login-staff and nav-login-admin REMOVED; footer-admin-link REMOVED; hero-gov-btn → /government; section-d-cta → /government; sections a, c, d, e, f, g, h, i all render. /government PORTAL: government-portal renders dark-green theme; eyebrow 'GOVERNMENT TRANSPARENCY PORTAL' present; hero copy 'India's waste flow, made transparent'; 'Back to website' + 'Secure officer login' CTAs visible; KPI strip (47 jurisdictions / 320+ zones / 1.2M+ citizens / 100% compliance); india-map renders with full SVG state outline (animated draw); map-city-trivandrum live red pulsing marker present; 10/10 expected other cities present (delhi, mumbai, chennai, bengaluru, kolkata, hyderabad, pune, ahmedabad, jaipur, lucknow); map-tooltip surfaces on hover of inner <circle> showing 'SELECTED · {City} · Coverage planning underway' (verified for Delhi); 'Onboard' CTA links to /#contact; 3 features cards (Read-only dashboards / Heat-maps / audit trail) + compliance card render. SYSTEM SETTINGS Branding tab 25/26 PASS — 65 brand-* testids exposed including brand-flow-title, brand-section-{a,c,d,e,f,g,h,i}-{title,body,cta,bullets}, brand-kpi-{kg,co2,customers,zones}, brand-ref-{cust,part}-{kicker,title,body,cta}, brand-store-items, brand-testimonials, brand-gov-{hero,map,features,compliance}-{title,body,bullets}, brand-gov-feat-{1,2,3}-{title,body}, brand-gov-{zones,citizens,compliance}, brand-save. Group section headings present: Homepage, Smart Service Flow, Franchise, Sustainability, Referrals, Product store, Testimonials, Lead capture, Government portal, Hero, Map, Features, Compliance.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/government India map", "issues": ["City labels are always rendered as text next to markers (Trivandrum, Delhi, Mumbai etc are all visible at all times). The hover tooltip in the left side-strip then duplicates info. Consider hiding inline labels for non-live cities until hover, or removing the tooltip-on-hover since the label is already present — currently the 'tap any city to see jurisdictional details' affordance feels redundant."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter21_premium_rebuild.py",
+    "/app/test_reports/pytest/iter21_premium_rebuild.xml"
+  ],
+  "action_items": [
+    "(LOW / NAMING) Spec lists [data-testid=brand-gov-jurisdictions] but implementation in SystemSettings.jsx uses [data-testid=brand-gov-juris]. Update spec OR rename in code for consistency with the other gov-* keys (brand-gov-zones / brand-gov-citizens / brand-gov-compliance are full-word).",
+    "(LOW) Section B was removed but the eyebrow CSS class is still defined in HomePage.jsx (intentionally — used by hero ISO badge). No action — confirmed not visible with section prefixes anywhere.",
+    "(LOW) /government — every city marker also renders a permanent <text> label, which makes the hover-tooltip on the side panel feel redundant; consider gating labels behind hover for non-live cities to make the Trivandrum HQ stand out more."
+  ],
+  "critical_code_review_comments": [
+    "GovernmentPortal.jsx CITIES are hardcoded inside the component. Move to /app/frontend/src/data/india_cities.js so admin can later override via branding without a code change.",
+    "GovernmentPortal.jsx INDIA_PATH is a single huge string literal ~1KB inline. Extract to a /app/frontend/src/data/india_outline.js to keep the JSX file under 700 lines and avoid re-parsing on every render.",
+    "HomePage.jsx is now ~1500+ lines after the rebuild — split per-section components into /app/frontend/src/pages/marketing/sections/Section{A,C,D,E,F,G,H,I}.jsx to enforce the file-size limit (>700 lines is excessive).",
+    "Branding PUT /api/branding accepts arbitrary keys via model_config={'extra':'allow'}. Validate the new list-shaped fields server-side (store_items must be list-of-dict with name/price/tag, testimonials must have name/quote) — currently a malformed payload like store_items=[{}] would persist and crash the homepage render.",
+    "/api/public/branding does not set an HTTP Cache-Control header — even though it's read on every homepage SSR-equivalent fetch. Add 'Cache-Control: public, max-age=60' or hash the override JSON for ETag support to reduce DB load."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter21_premium_rebuild.py (NEW)"
+  ],
+  "success_rate": {
+    "backend": "100% (5/5)",
+    "frontend": "98% — homepage 24/24, government portal 8/10 ui-ack with 2 caveats (case-insensitive eyebrow + tooltip hover requires inner circle target), branding tab 25/26 (single naming variance brand-gov-juris vs spec'd brand-gov-jurisdictions)"
+  },
+  "test_credentials": "admin@rescigo.health / Admin@123 (token field 'access_token').",
+  "seed_data_creation": "None — round-trip test set then RESTORED defaults (flow_title='', kpi_kg='', section_c_bullets=[], store_items=[], gov_hero_title='').",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Run pytest /app/backend/tests/test_iter21_premium_rebuild.py — completes ~1s (uses BASE_URL from frontend/.env REACT_APP_BACKEND_URL, must export it: `export $(grep -v ^# /app/frontend/.env | xargs)` before pytest, OR set in shell). 65 brand-* testids in SystemSettings → /settings (NOT /settings/system). Government portal route is /government. Map tooltip [data-testid=map-tooltip] requires hovering the SVG <circle> inside the city <g> group (not the <g> itself — its bounding box is 74x22 wider than the visible 12x12 marker, mouse.move to its center misses the <circle> hit area). Use `await page.locator('[data-testid=map-city-delhi] circle').hover()`. Branding gov KPI key is brand-gov-juris (3 letters) not brand-gov-jurisdictions.",
+  "rca of the issue": "N/A — no production bugs. Two false-positive test failures in initial Playwright run were due to (a) case-sensitive 'Government Transparency Portal' check failing against UPPERCASE 'GOVERNMENT TRANSPARENCY PORTAL' eyebrow, and (b) hovering on the SVG <g> bounding box instead of the inner <circle> hit-area. Both confirmed working when re-tested with correct selectors. One naming variance found: spec'd brand-gov-jurisdictions actually implemented as brand-gov-juris (others use full word — minor inconsistency, low priority)."
+}

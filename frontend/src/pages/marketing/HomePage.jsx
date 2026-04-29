@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import {
   ArrowRight, ShieldCheck, Truck, Recycle, Trophy, Sparkle, Globe,
   ChartLineUp, Storefront, Users, MapTrifold, QrCode, CheckCircle,
-  Lightning, GraduationCap, BuildingOffice, EnvelopeSimple, Phone,
+  GraduationCap, BuildingOffice, EnvelopeSimple, Phone,
   MapPin, LinkedinLogo, InstagramLogo, TwitterLogo, YoutubeLogo,
   CaretDown, Leaf,
 } from "@phosphor-icons/react";
@@ -54,16 +54,15 @@ export default function HomePage() {
     <div className="bg-white text-slate-900 antialiased overflow-x-hidden" data-testid="homepage">
       <TopNav scrolled={scrolled} branding={branding} />
       <Hero branding={branding} />
-      <ScrollStory />
-      <SectionA />
-      <SectionB />
-      <SectionC />
-      <SectionD />
-      <SectionE />
-      <SectionF />
-      <SectionG />
-      <SectionH />
-      <SectionI />
+      <ScrollStory branding={branding} />
+      <SectionA branding={branding} />
+      <SectionC branding={branding} />
+      <SectionD branding={branding} />
+      <SectionE branding={branding} />
+      <SectionF branding={branding} />
+      <SectionG branding={branding} />
+      <SectionH branding={branding} />
+      <SectionI branding={branding} />
       <Footer branding={branding} />
     </div>
   );
@@ -108,10 +107,7 @@ const TopNav = ({ scrolled, branding }) => {
             {open && (
               <div onMouseLeave={() => setOpen(false)} className={`absolute right-0 mt-2 w-56 rounded-xl ${GLASS} p-2 z-10`}>
                 <LoginRow to="/me/login" testid="nav-login-customer" label="Customer" Icon={Users} />
-                <LoginRow to="/staff-app/login" testid="nav-login-staff" label="Field staff" Icon={Truck} />
-                <LoginRow to="/gov" testid="nav-login-gov" label="Government" Icon={BuildingOffice} />
-                <div className="my-1.5 h-px bg-slate-200" />
-                <LoginRow to="/adentry" testid="nav-login-admin" label="Admin · Operations" Icon={ShieldCheck} restricted />
+                <LoginRow to="/government" testid="nav-login-gov" label="Government" Icon={BuildingOffice} />
               </div>
             )}
           </div>
@@ -172,7 +168,7 @@ const Hero = ({ branding }) => {
             <a href="#franchise" data-testid="hero-partner-btn" className={`${BTN_RED}`}>
               <Trophy size={16} weight="fill" /> Become Partner
             </a>
-            <Link to="/gov" data-testid="hero-gov-btn" className="inline-flex items-center gap-1.5 text-sm text-slate-700 underline-offset-4 hover:underline px-3 py-2">
+            <Link to="/government" data-testid="hero-gov-btn" className="inline-flex items-center gap-1.5 text-sm text-slate-700 underline-offset-4 hover:underline px-3 py-2">
               <BuildingOffice size={14} /> Government access <ArrowRight size={12} weight="bold" />
             </Link>
           </motion.div>
@@ -190,7 +186,7 @@ const Hero = ({ branding }) => {
 };
 
 // =============== Scroll story (5 steps) ===============
-const ScrollStory = () => {
+const ScrollStory = ({ branding }) => {
   const ref = useRef(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "end start"] });
   const steps = [
@@ -204,8 +200,7 @@ const ScrollStory = () => {
     <section ref={ref} className={`${SECTION} bg-gradient-to-b from-white via-[#F7FAF6] to-white`} data-testid="scroll-story">
       <div className="max-w-7xl mx-auto">
         <div className="text-center mb-16">
-          <span className={EYEBROW}>The Rescigo flow</span>
-          <h2 className={`${H2} mt-3`}>Five steps. Fully traceable.</h2>
+          <h2 className={`${H2}`}>{branding?.flow_title || "Five steps. Fully traceable."}</h2>
         </div>
         <div className="relative">
           <div className="absolute left-1/2 -translate-x-1/2 top-0 bottom-0 w-px bg-gradient-to-b from-transparent via-[#2D5A27]/30 to-transparent" />
@@ -248,7 +243,7 @@ const StoryStep = ({ idx, I, title, desc }) => {
 };
 
 // =============== Section A — Smart Service Flow ===============
-const SectionA = () => {
+const SectionA = ({ branding }) => {
   const tiles = [
     { I: QrCode, label: "QR-tracked bags", desc: "Sequential codes, category locks, weight + GPS at scan", span: "lg:col-span-5 lg:row-span-2" },
     { I: MapTrifold, label: "Route automation", desc: "Sequence-locked stops, live nav, admin override", span: "lg:col-span-4" },
@@ -261,10 +256,9 @@ const SectionA = () => {
       <div className="max-w-7xl mx-auto">
         <div className="grid lg:grid-cols-2 gap-10 mb-14 items-end">
           <div>
-            <span className={EYEBROW}>Section A · Smart Service Flow</span>
-            <h2 className={`${H2} mt-3`}>An operating system for waste.</h2>
+            <h2 className={`${H2}`}>{branding?.section_a_title || "Smart Service Flow"}</h2>
           </div>
-          <p className={LEAD}>From the moment a customer books to the moment the certificate hits their inbox — every gram is observed, priced, and disposed under audit.</p>
+          <p className={LEAD}>{branding?.section_a_body || "From the moment a customer books to the moment the certificate hits their inbox — every gram is observed, priced, and disposed under audit."}</p>
         </div>
         <motion.div initial="hidden" whileInView="visible" viewport={{ once: true, margin: "-100px" }} variants={stagger}
                     className="grid grid-cols-1 lg:grid-cols-12 gap-5 auto-rows-[200px]">
@@ -285,114 +279,64 @@ const SectionA = () => {
   );
 };
 
-// =============== Section B — Customer Dashboard Preview ===============
-const SectionB = () => {
-  const ref = useRef(null);
-  const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "end start"] });
-  const rotateX = useTransform(scrollYProgress, [0, 0.5, 1], [25, 0, -10]);
-  const scale = useTransform(scrollYProgress, [0, 0.5, 1], [0.9, 1, 0.95]);
-  return (
-    <section ref={ref} className={`${SECTION} bg-[#050C07] text-white relative overflow-hidden`} data-testid="section-b">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_50%,rgba(45,90,39,0.4),transparent_60%)]" />
-      <div className="max-w-7xl mx-auto relative">
-        <div className="text-center mb-14">
-          <span className={`${EYEBROW} text-[#E8F0E7]`}>Section B · Customer App</span>
-          <h2 className="font-heading text-4xl sm:text-5xl tracking-tight font-medium leading-tight mt-3">
-            Your waste, in <span className="text-[#E63946]">your pocket</span>.
-          </h2>
-          <p className="text-slate-300 mt-4 max-w-2xl mx-auto">Live pickup tracking · QR balance · invoices · referral wallet · dispute resolution — all in one mobile-first dashboard.</p>
-        </div>
-        <motion.div style={{ rotateX, scale, transformPerspective: 1200 }}
-                    className="mx-auto max-w-5xl aspect-[16/10] rounded-3xl border border-white/10 bg-gradient-to-br from-[#0C170E] via-[#152517] to-[#0C170E] p-8 shadow-[0_40px_120px_rgba(45,90,39,0.4)]">
-          <div className="grid grid-cols-3 gap-4 h-full">
-            <DashChip label="Active pickups" value="3" />
-            <DashChip label="QR balance" value="42" highlight />
-            <DashChip label="CO₂ saved" value="18.4kg" />
-            <div className="col-span-2 rounded-xl bg-white/5 border border-white/10 p-4 flex flex-col">
-              <div className="text-[10px] uppercase tracking-[0.2em] text-slate-400">Next pickup</div>
-              <div className="font-heading text-2xl mt-2">Tue, 8:30 AM</div>
-              <div className="text-xs text-slate-400 mt-1">Sam · TVPM West Zone · 2.4 km away</div>
-              <div className="mt-auto h-1 rounded-full bg-white/10 overflow-hidden">
-                <div className="h-full w-3/5 bg-gradient-to-r from-[#E63946] to-[#2D5A27]" />
-              </div>
-            </div>
-            <div className="rounded-xl bg-white/5 border border-white/10 p-4">
-              <div className="text-[10px] uppercase tracking-[0.2em] text-slate-400">Wallet</div>
-              <div className="font-heading text-2xl mt-2 text-[#E63946]">₹1,240</div>
-              <div className="text-xs text-slate-400 mt-1">3 referrals rewarded</div>
-            </div>
-          </div>
-        </motion.div>
-      </div>
-    </section>
-  );
-};
-
-const DashChip = ({ label, value, highlight }) => (
-  <div className={`rounded-xl p-4 border ${highlight ? "bg-[#E63946]/10 border-[#E63946]/30" : "bg-white/5 border-white/10"}`}>
-    <div className="text-[10px] uppercase tracking-[0.2em] text-slate-400">{label}</div>
-    <div className={`font-heading text-3xl mt-2 ${highlight ? "text-[#E63946]" : "text-white"}`}>{value}</div>
-  </div>
-);
-
-// =============== Section C — Franchise ===============
-const SectionC = () => {
-  const [territory, setTerritory] = useState(50000);
-  const [packageRate, setPackageRate] = useState(380);
-  const monthly = Math.round((territory * 0.01 * packageRate) / 12);
-  const annual = monthly * 12;
+// =============== Section C — Franchise (no calculator) ===============
+const SectionC = ({ branding }) => {
+  const bullets = (branding?.section_c_bullets && branding.section_c_bullets.length)
+    ? branding.section_c_bullets
+    : [
+      "Exclusive zonal rights · LSGD-locked",
+      "10% partner commission · weekly payouts",
+      "Co-branded marketing kit + sales training",
+      "Live ops dashboard · GST + finance modules",
+      "Compliance + insurance handled centrally",
+    ];
   return (
     <section id="franchise" className={`${SECTION} bg-white`} data-testid="section-c">
-      <div className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-12 items-center">
-        <div>
-          <span className={EYEBROW}>Section C · Franchise</span>
-          <h2 className={`${H2} mt-3`}>Own your <span className="text-[#E63946]">territory</span>.</h2>
-          <p className={`${LEAD} mt-5`}>Operate Rescigo as a co-branded franchise. We handle technology, compliance, and supplier rails. You operate the field network and own the customer relationship.</p>
-          <ul className="mt-6 space-y-2.5">
-            {["Exclusive zonal rights · LSGD-locked", "10% partner commission · weekly payouts", "Co-branded marketing kit + sales training", "Live ops dashboard · GST + finance modules", "Compliance + insurance handled centrally"].map((x, i) => (
-              <li key={i} className="flex items-start gap-2 text-sm text-slate-700"><CheckCircle size={16} className="text-[#2D5A27] mt-0.5 shrink-0" weight="fill" />{x}</li>
+      <div className="max-w-7xl mx-auto grid lg:grid-cols-12 gap-12 items-center">
+        <div className="lg:col-span-7">
+          <h2 className={`${H2}`}>{branding?.section_c_title || "Own your territory."}</h2>
+          <p className={`${LEAD} mt-5 max-w-xl`}>{branding?.section_c_body || "Operate Rescigo as a co-branded franchise. We handle technology, compliance, and supplier rails. You operate the field network and own the customer relationship."}</p>
+          <ul className="mt-7 space-y-3">
+            {bullets.map((x, i) => (
+              <li key={i} className="flex items-start gap-2.5 text-sm text-slate-700"><CheckCircle size={16} className="text-[#2D5A27] mt-0.5 shrink-0" weight="fill" />{x}</li>
             ))}
           </ul>
-          <a href="#contact" className={`${BTN_RED} mt-8`}>Apply for franchise <ArrowRight size={14} weight="bold" /></a>
+          <a href="#contact" data-testid="franchise-cta" className={`${BTN_RED} mt-8`}>{branding?.section_c_cta || "Apply for franchise"} <ArrowRight size={14} weight="bold" /></a>
         </div>
-        <div className={`${GLASS} rounded-3xl p-7`} data-testid="franchise-calculator">
-          <div className="flex items-center gap-2 text-[#2D5A27] text-sm font-medium"><Lightning size={14} weight="fill" /> Revenue calculator</div>
-          <div className="font-heading text-2xl mt-2 mb-6">Estimate your monthly revenue</div>
-          <div className="space-y-5">
-            <RangeRow label="Households in territory" min={1000} max={200000} step={1000} value={territory} onChange={setTerritory} suffix="" />
-            <RangeRow label="Avg. package rate" min={100} max={1000} step={20} value={packageRate} onChange={setPackageRate} suffix="₹" />
+        <div className="lg:col-span-5">
+          <div className={`${GLASS} rounded-3xl p-7 lg:p-8 relative overflow-hidden`}>
+            <div className="absolute -top-10 -right-10 w-44 h-44 rounded-full bg-[#E63946]/10 blur-2xl" />
+            <div className="absolute -bottom-12 -left-12 w-44 h-44 rounded-full bg-[#2D5A27]/10 blur-2xl" />
+            <div className="relative">
+              <div className="flex items-center gap-2 text-[#2D5A27] text-xs uppercase tracking-[0.22em] font-medium">
+                <Trophy size={12} weight="fill" /> Why partners choose us
+              </div>
+              <div className="grid grid-cols-2 gap-3 mt-5">
+                {[
+                  { v: "47+", l: "Active jurisdictions" },
+                  { v: "10%", l: "Lifetime commission" },
+                  { v: "0", l: "Tech setup cost" },
+                  { v: "Wkly", l: "Payouts" },
+                ].map((k) => (
+                  <div key={k.l} className="rounded-xl p-4 bg-white/60 border border-white/50">
+                    <div className="font-heading text-2xl tracking-tight text-slate-900">{k.v}</div>
+                    <div className="text-[10px] uppercase tracking-[0.18em] text-slate-500 mt-1">{k.l}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-5 pt-5 border-t border-white/40 text-[11px] text-slate-600 leading-relaxed">
+                Best fit for: LSGD reps · waste-management entrepreneurs · housing-society aggregators · clinic chains.
+              </div>
+            </div>
           </div>
-          <div className="mt-7 grid grid-cols-2 gap-3">
-            <KpiCard label="Monthly" value={`₹${monthly.toLocaleString()}`} />
-            <KpiCard label="Annual" value={`₹${(annual / 100000).toFixed(1)}L`} highlight />
-          </div>
-          <div className="text-[10px] text-slate-400 mt-3">Indicative only · 1% adoption assumed · varies by zone</div>
         </div>
       </div>
     </section>
   );
 };
 
-const RangeRow = ({ label, min, max, step, value, onChange, suffix }) => (
-  <div>
-    <div className="flex items-center justify-between mb-2">
-      <span className="text-xs uppercase tracking-[0.18em] text-slate-500 font-medium">{label}</span>
-      <span className="font-mono text-sm font-semibold">{suffix}{value.toLocaleString()}</span>
-    </div>
-    <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseInt(e.target.value, 10))}
-           className="w-full accent-[#2D5A27]" />
-  </div>
-);
-
-const KpiCard = ({ label, value, highlight }) => (
-  <div className={`rounded-xl p-4 border ${highlight ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-slate-200"}`}>
-    <div className={`text-[10px] uppercase tracking-[0.2em] ${highlight ? "text-white/70" : "text-slate-500"}`}>{label}</div>
-    <div className={`font-heading text-2xl mt-1 ${highlight ? "text-white" : "text-slate-900"}`}>{value}</div>
-  </div>
-);
-
 // =============== Section D — Government transparency ===============
-const SectionD = () => (
+const SectionD = ({ branding }) => (
   <section id="government" className={`${SECTION} bg-slate-50 border-y border-slate-200`} data-testid="section-d">
     <div className="max-w-7xl mx-auto">
       <div className="overflow-hidden border-y border-slate-200 -mx-6 md:-mx-12 lg:-mx-24 mb-14 py-3 bg-white">
@@ -404,10 +348,9 @@ const SectionD = () => (
       </div>
       <div className="grid lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2">
-          <span className={EYEBROW}>Section D · Government</span>
-          <h2 className={`${H2} mt-3`}>Transparency, by default.</h2>
-          <p className={`${LEAD} mt-5 max-w-2xl`}>Read-only dashboards for state, district, and LSGD officials. Drill into ward-level compliance, complaint heat-maps, and waste reports — without ever touching operational data.</p>
-          <Link to="/gov" className={`${BTN_GREEN} mt-7`}>
+          <h2 className={`${H2}`}>{branding?.section_d_title || "Transparency, by default."}</h2>
+          <p className={`${LEAD} mt-5 max-w-2xl`}>{branding?.section_d_body || "Read-only dashboards for state, district, and LSGD officials. Drill into ward-level compliance, complaint heat-maps, and waste reports — without ever touching operational data."}</p>
+          <Link to="/government" data-testid="section-d-cta" className={`${BTN_GREEN} mt-7`}>
             <BuildingOffice size={16} weight="duotone" /> Government portal
           </Link>
         </div>
@@ -427,20 +370,20 @@ const SectionD = () => (
 );
 
 // =============== Section E — Sustainability ===============
-const SectionE = () => (
+const SectionE = ({ branding }) => (
   <section id="impact" className={`${SECTION} bg-[#1B3B17] text-white relative overflow-hidden`} data-testid="section-e">
     <div className="absolute inset-0 opacity-20"
          style={{ backgroundImage: "radial-gradient(circle at 20% 20%, #E63946 0, transparent 30%), radial-gradient(circle at 80% 60%, #5C9F4F 0, transparent 35%)" }} />
     <div className="max-w-7xl mx-auto relative">
       <div className="text-center mb-14">
-        <span className={`${EYEBROW} text-[#E8F0E7]`}>Section E · Impact</span>
-        <h2 className="font-heading text-4xl sm:text-5xl tracking-tight font-medium mt-3">Every gram, accounted for.</h2>
+        <h2 className="font-heading text-4xl sm:text-5xl tracking-tight font-medium">{branding?.section_e_title || "Every gram, accounted for."}</h2>
+        {branding?.section_e_body && <p className="text-slate-300 mt-4 max-w-2xl mx-auto text-sm">{branding.section_e_body}</p>}
       </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
-        {[{ v: 86420, suf: "kg", l: "Diverted from landfill", testid: "kpi-counter-kg" },
-          { v: 240, suf: "T", l: "CO₂ saved", testid: "kpi-counter-co2" },
-          { v: 12402, suf: "+", l: "Active customers", testid: "kpi-counter-customers" },
-          { v: 38, suf: "", l: "Health zones operational", testid: "kpi-counter-zones" }].map((k, i) => (
+        {[{ v: parseInt(branding?.kpi_kg || 86420, 10),    suf: "kg", l: "Diverted from landfill", testid: "kpi-counter-kg" },
+          { v: parseInt(branding?.kpi_co2 || 240, 10),       suf: "T",  l: "CO₂ saved", testid: "kpi-counter-co2" },
+          { v: parseInt(branding?.kpi_customers || 12402, 10), suf: "+", l: "Active customers", testid: "kpi-counter-customers" },
+          { v: parseInt(branding?.kpi_zones || 38, 10),      suf: "",   l: "Health zones operational", testid: "kpi-counter-zones" }].map((k, i) => (
           <CountUp key={i} value={k.v} suffix={k.suf} label={k.l} testid={k.testid} />
         ))}
       </div>
@@ -471,18 +414,26 @@ const CountUp = ({ value, suffix, label, testid }) => {
 };
 
 // =============== Section F — Referrals ===============
-const SectionF = () => (
+const SectionF = ({ branding }) => (
   <section className={`${SECTION} bg-white`} data-testid="section-f">
     <div className="max-w-7xl mx-auto">
       <div className="text-center mb-14">
-        <span className={EYEBROW}>Section F · Referrals & Rewards</span>
-        <h2 className={`${H2} mt-3`}>Earn while you waste less.</h2>
+        <h2 className={`${H2}`}>{branding?.section_f_title || "Earn while you waste less."}</h2>
+        {branding?.section_f_body && <p className={`${LEAD} mt-4 max-w-2xl mx-auto`}>{branding.section_f_body}</p>}
       </div>
       <div className="grid lg:grid-cols-2 gap-6">
-        <RewardCard tone="green" Icon={Users} kicker="For customers" title="10% lifetime affiliate" desc="Refer your neighbour. Earn 10% of their first package payment, lifetime — credited instantly to your in-app wallet."
-                    chips={["UPI payout from ₹100", "Auto-credit on payment", "Wallet · ledger · referral link"]} cta="Open customer wallet" to="/me/login" />
-        <RewardCard tone="red" Icon={Trophy} kicker="For partners" title="Up to 10% partner commission" desc="LSGD reps, retailers, service providers — onboard customers via your unique link, earn weekly payouts."
-                    chips={["2% / 5% / 10% tiers", "Public profile page", "Payout history · UTR audit"]} cta="Apply as partner" to="#contact" />
+        <RewardCard tone="green" Icon={Users}
+                    kicker={branding?.referral_customer_kicker || "For customers"}
+                    title={branding?.referral_customer_title || "10% lifetime affiliate"}
+                    desc={branding?.referral_customer_body || "Refer your neighbour. Earn 10% of their first package payment, lifetime — credited instantly to your in-app wallet."}
+                    chips={["UPI payout from ₹100", "Auto-credit on payment", "Wallet · ledger · referral link"]}
+                    cta={branding?.referral_customer_cta || "Open customer wallet"} to="/me/login" />
+        <RewardCard tone="red" Icon={Trophy}
+                    kicker={branding?.referral_partner_kicker || "For partners"}
+                    title={branding?.referral_partner_title || "Up to 10% partner commission"}
+                    desc={branding?.referral_partner_body || "LSGD reps, retailers, service providers — onboard customers via your unique link, earn weekly payouts."}
+                    chips={["2% / 5% / 10% tiers", "Public profile page", "Payout history · UTR audit"]}
+                    cta={branding?.referral_partner_cta || "Apply as partner"} to="#contact" />
       </div>
     </div>
   </section>
@@ -508,8 +459,8 @@ const RewardCard = ({ tone, Icon, kicker, title, desc, chips, cta, to }) => {
 };
 
 // =============== Section G — Product store ===============
-const SectionG = () => {
-  const items = [
+const SectionG = ({ branding }) => {
+  const items = (branding?.store_items && branding.store_items.length) ? branding.store_items : [
     { name: "RED biohazard bag · 5kg", price: 18, tag: "Bestseller" },
     { name: "Sanitary disposal pouch · 500g", price: 12, tag: "Eco" },
     { name: "Bulk packing kit · 10 bags", price: 380, tag: "Saver" },
@@ -520,8 +471,7 @@ const SectionG = () => {
       <div className="max-w-7xl mx-auto">
         <div className="flex items-end justify-between flex-wrap gap-4 mb-12">
           <div>
-            <span className={EYEBROW}>Section G · Store</span>
-            <h2 className={`${H2} mt-3`}>Supplies, on tap.</h2>
+            <h2 className={`${H2}`}>{branding?.section_g_title || "Supplies, on tap."}</h2>
           </div>
           <Link to="/me/login" className="text-sm text-slate-600 hover:text-slate-900 underline-offset-4 hover:underline">Order from app <ArrowRight size={12} weight="bold" className="inline" /></Link>
         </div>
@@ -548,8 +498,8 @@ const SectionG = () => {
 };
 
 // =============== Section H — Testimonials ===============
-const SectionH = () => {
-  const quotes = [
+const SectionH = ({ branding }) => {
+  const quotes = (branding?.testimonials && branding.testimonials.length) ? branding.testimonials : [
     { who: "Dr. R. Suresh", role: "Med Director, BMW Hospital", q: "We reduced manual disposal logging by 80%. Audit-ready in one click.", color: "green" },
     { who: "Asha Kumari", role: "Ward Member, Pattom", q: "First time citizens see WHERE their waste goes. Trust is back.", color: "red" },
     { who: "TKM College Trust", role: "Hostel Operations", q: "Bag balance + auto-billing eliminated 3 disputes a month.", color: "green" },
@@ -558,8 +508,7 @@ const SectionH = () => {
     <section className={`${SECTION} bg-white`} data-testid="section-h">
       <div className="max-w-7xl mx-auto">
         <div className="text-center mb-14">
-          <span className={EYEBROW}>Section H · Voices</span>
-          <h2 className={`${H2} mt-3`}>Trusted by the institutions India relies on.</h2>
+          <h2 className={`${H2}`}>{branding?.section_h_title || "Trusted by the institutions India relies on."}</h2>
         </div>
         <div className="grid lg:grid-cols-3 gap-6">
           {quotes.map((q, i) => (
@@ -578,7 +527,7 @@ const SectionH = () => {
 };
 
 // =============== Section I — Lead capture ===============
-const SectionI = () => {
+const SectionI = ({ branding }) => {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [form, setForm] = useState({
@@ -605,13 +554,12 @@ const SectionI = () => {
     <section id="contact" className={`${SECTION} bg-gradient-to-b from-white to-[#F7FAF6]`} data-testid="section-i">
       <div className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-12">
         <div>
-          <span className={EYEBROW}>Section I · Talk to us</span>
-          <h2 className={`${H2} mt-3`}>Build your <span className="text-[#E63946]">smart waste</span> stack.</h2>
-          <p className={`${LEAD} mt-5 max-w-md`}>Customer · Institution · Franchise applicant · Government department — drop a line. A specialist replies within 24 hours.</p>
+          <h2 className={`${H2}`}>{branding?.section_i_title || "Build your smart waste stack."}</h2>
+          <p className={`${LEAD} mt-5 max-w-md`}>{branding?.section_i_body || "Customer · Institution · Franchise applicant · Government department — drop a line. A specialist replies within 24 hours."}</p>
           <div className="mt-8 space-y-3 text-sm text-slate-700">
-            <ContactLine I={EnvelopeSimple} v="support@rescigo.health" />
-            <ContactLine I={Phone} v="+91 — coming soon" />
-            <ContactLine I={MapPin} v="Trivandrum, Kerala · India" />
+            <ContactLine I={EnvelopeSimple} v={branding?.support_email || "support@rescigo.health"} />
+            <ContactLine I={Phone} v={branding?.support_phone || "+91 — coming soon"} />
+            <ContactLine I={MapPin} v={branding?.company_address || "Trivandrum, Kerala · India"} />
           </div>
           <div className="flex gap-2 mt-6">
             <SocialLink Icon={LinkedinLogo} />
@@ -702,8 +650,7 @@ const Footer = ({ branding }) => (
         <FooterCol h="Company" items={["Franchise", "Partners", "Government", "Careers"]} />
         <FooterCol h="Sign in" items={[
           { label: "Customer", to: "/me/login" },
-          { label: "Field staff", to: "/staff-app/login" },
-          { label: "Government", to: "/gov" },
+          { label: "Government", to: "/government" },
         ]} />
       </div>
       <div className="border-t border-white/5 mt-12 pt-6 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
@@ -711,9 +658,6 @@ const Footer = ({ branding }) => (
         <div className="flex items-center gap-4">
           <a href="#" className="hover:text-slate-300">Privacy</a>
           <a href="#" className="hover:text-slate-300">Terms</a>
-          <Link to="/adentry" data-testid="footer-admin-link" className="hover:text-slate-300 inline-flex items-center gap-1">
-            <ShieldCheck size={11} /> Operations
-          </Link>
         </div>
       </div>
     </div>

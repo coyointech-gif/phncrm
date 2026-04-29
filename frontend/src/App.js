@@ -6,6 +6,7 @@ import { AuthProvider } from "./lib/auth";
 import ProtectedRoute from "./lib/ProtectedRoute";
 
 import HomePage from "./pages/marketing/HomePage";
+import GovernmentPortal from "./pages/marketing/GovernmentPortal";
 import AdminEntry from "./pages/AdminEntry";
 import Dashboard from "./pages/Dashboard";
 import Locations from "./pages/master/Locations";
@@ -105,6 +106,7 @@ function App() {
             <Toaster position="top-right" richColors />
             <Routes>
               <Route path="/" element={<HomePage />} />
+              <Route path="/government" element={<GovernmentPortal />} />
               <Route path="/adentry" element={<AdminEntry />} />
               <Route path="/login" element={<Navigate to="/" replace />} />
               <Route path="/register" element={<PublicRegister />} />

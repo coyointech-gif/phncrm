@@ -471,6 +471,127 @@ function BrandingTab() {
         <Input label="Footer text" v={b.footer_text || ""} onChange={upd("footer_text")} testid="brand-footer" />
       </div>
 
+      {/* ----------- Homepage sections ----------- */}
+      <Group title="Homepage · Flow (5 steps)">
+        <Input label="Section title (default: 'Five steps. Fully traceable.')" v={b.flow_title || ""} onChange={upd("flow_title")} testid="brand-flow-title" />
+      </Group>
+
+      <Group title="Homepage · Smart Service Flow">
+        <Input label="Section title" v={b.section_a_title || ""} onChange={upd("section_a_title")} testid="brand-section-a-title" />
+        <Textarea label="Section body" v={b.section_a_body || ""} onChange={upd("section_a_body")} testid="brand-section-a-body" />
+      </Group>
+
+      <Group title="Homepage · Franchise">
+        <Input label="Title" v={b.section_c_title || ""} onChange={upd("section_c_title")} testid="brand-section-c-title" />
+        <Textarea label="Body" v={b.section_c_body || ""} onChange={upd("section_c_body")} testid="brand-section-c-body" />
+        <Input label="CTA button label" v={b.section_c_cta || ""} onChange={upd("section_c_cta")} testid="brand-section-c-cta" />
+        <ListEditor label="Bullets (one per line)" value={b.section_c_bullets || []} onChange={(v) => setB((s) => ({ ...s, section_c_bullets: v }))} testid="brand-section-c-bullets" />
+      </Group>
+
+      <Group title="Homepage · Government strip">
+        <Input label="Title" v={b.section_d_title || ""} onChange={upd("section_d_title")} testid="brand-section-d-title" />
+        <Textarea label="Body" v={b.section_d_body || ""} onChange={upd("section_d_body")} testid="brand-section-d-body" />
+      </Group>
+
+      <Group title="Homepage · Sustainability impact">
+        <Input label="Title" v={b.section_e_title || ""} onChange={upd("section_e_title")} testid="brand-section-e-title" />
+        <Textarea label="Body" v={b.section_e_body || ""} onChange={upd("section_e_body")} testid="brand-section-e-body" />
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Input label="KPI · kg diverted" v={b.kpi_kg || ""} onChange={upd("kpi_kg")} placeholder="86420" testid="brand-kpi-kg" />
+          <Input label="KPI · CO₂ tonnes" v={b.kpi_co2 || ""} onChange={upd("kpi_co2")} placeholder="240" testid="brand-kpi-co2" />
+          <Input label="KPI · customers" v={b.kpi_customers || ""} onChange={upd("kpi_customers")} placeholder="12402" testid="brand-kpi-customers" />
+          <Input label="KPI · zones" v={b.kpi_zones || ""} onChange={upd("kpi_zones")} placeholder="38" testid="brand-kpi-zones" />
+        </div>
+      </Group>
+
+      <Group title="Homepage · Referrals & Rewards">
+        <Input label="Title" v={b.section_f_title || ""} onChange={upd("section_f_title")} testid="brand-section-f-title" />
+        <Textarea label="Body" v={b.section_f_body || ""} onChange={upd("section_f_body")} testid="brand-section-f-body" />
+        <div className="border-t border-[#F0ECE3] pt-4">
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] font-medium mb-3">Customer card</div>
+          <div className="grid md:grid-cols-2 gap-3">
+            <Input label="Kicker" v={b.referral_customer_kicker || ""} onChange={upd("referral_customer_kicker")} testid="brand-ref-cust-kicker" />
+            <Input label="Title" v={b.referral_customer_title || ""} onChange={upd("referral_customer_title")} testid="brand-ref-cust-title" />
+          </div>
+          <Textarea label="Body" v={b.referral_customer_body || ""} onChange={upd("referral_customer_body")} testid="brand-ref-cust-body" />
+          <Input label="CTA label" v={b.referral_customer_cta || ""} onChange={upd("referral_customer_cta")} testid="brand-ref-cust-cta" />
+        </div>
+        <div className="border-t border-[#F0ECE3] pt-4">
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] font-medium mb-3">Partner card</div>
+          <div className="grid md:grid-cols-2 gap-3">
+            <Input label="Kicker" v={b.referral_partner_kicker || ""} onChange={upd("referral_partner_kicker")} testid="brand-ref-part-kicker" />
+            <Input label="Title" v={b.referral_partner_title || ""} onChange={upd("referral_partner_title")} testid="brand-ref-part-title" />
+          </div>
+          <Textarea label="Body" v={b.referral_partner_body || ""} onChange={upd("referral_partner_body")} testid="brand-ref-part-body" />
+          <Input label="CTA label" v={b.referral_partner_cta || ""} onChange={upd("referral_partner_cta")} testid="brand-ref-part-cta" />
+        </div>
+      </Group>
+
+      <Group title="Homepage · Product store">
+        <Input label="Section title" v={b.section_g_title || ""} onChange={upd("section_g_title")} testid="brand-section-g-title" />
+        <ItemsEditor
+          label="Store items"
+          value={b.store_items || []}
+          fields={["name", "price", "tag"]}
+          onChange={(v) => setB((s) => ({ ...s, store_items: v }))}
+          testid="brand-store-items"
+        />
+      </Group>
+
+      <Group title="Homepage · Testimonials">
+        <Input label="Section title" v={b.section_h_title || ""} onChange={upd("section_h_title")} testid="brand-section-h-title" />
+        <ItemsEditor
+          label="Quotes"
+          value={b.testimonials || []}
+          fields={["who", "role", "q", "color"]}
+          onChange={(v) => setB((s) => ({ ...s, testimonials: v }))}
+          testid="brand-testimonials"
+          hint="color: green | red"
+        />
+      </Group>
+
+      <Group title="Homepage · Lead capture">
+        <Input label="Title" v={b.section_i_title || ""} onChange={upd("section_i_title")} testid="brand-section-i-title" />
+        <Textarea label="Body" v={b.section_i_body || ""} onChange={upd("section_i_body")} testid="brand-section-i-body" />
+      </Group>
+
+      {/* ----------- Government portal ----------- */}
+      <Group title="Government portal · Hero">
+        <Input label="Hero title" v={b.gov_hero_title || ""} onChange={upd("gov_hero_title")} testid="brand-gov-hero-title" />
+        <Textarea label="Hero body" v={b.gov_hero_body || ""} onChange={upd("gov_hero_body")} testid="brand-gov-hero-body" />
+      </Group>
+
+      <Group title="Government portal · Map">
+        <Input label="Map title" v={b.gov_map_title || ""} onChange={upd("gov_map_title")} testid="brand-gov-map-title" />
+        <Textarea label="Map body" v={b.gov_map_body || ""} onChange={upd("gov_map_body")} testid="brand-gov-map-body" />
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <Input label="Jurisdictions" v={b.gov_jurisdictions || ""} onChange={upd("gov_jurisdictions")} placeholder="47" testid="brand-gov-juris" />
+          <Input label="Zones live" v={b.gov_zones || ""} onChange={upd("gov_zones")} placeholder="320+" testid="brand-gov-zones" />
+          <Input label="Citizens" v={b.gov_citizens || ""} onChange={upd("gov_citizens")} placeholder="1.2M+" testid="brand-gov-citizens" />
+          <Input label="BMW compliance" v={b.gov_compliance || ""} onChange={upd("gov_compliance")} placeholder="100%" testid="brand-gov-compliance" />
+        </div>
+      </Group>
+
+      <Group title="Government portal · Features (3 cards)">
+        <Input label="Section title" v={b.gov_features_title || ""} onChange={upd("gov_features_title")} testid="brand-gov-features-title" />
+        <Textarea label="Section body" v={b.gov_features_body || ""} onChange={upd("gov_features_body")} testid="brand-gov-features-body" />
+        <div className="grid md:grid-cols-3 gap-3">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="space-y-2 p-3 bg-[#F7F6F2] rounded-md">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] font-medium">Card {n}</div>
+              <Input label="Title" v={b[`gov_feat_${n}_title`] || ""} onChange={upd(`gov_feat_${n}_title`)} testid={`brand-gov-feat-${n}-title`} />
+              <Textarea label="Body" v={b[`gov_feat_${n}_body`] || ""} onChange={upd(`gov_feat_${n}_body`)} testid={`brand-gov-feat-${n}-body`} />
+            </div>
+          ))}
+        </div>
+      </Group>
+
+      <Group title="Government portal · Compliance">
+        <Input label="Title" v={b.gov_compliance_title || ""} onChange={upd("gov_compliance_title")} testid="brand-gov-compliance-title" />
+        <Textarea label="Body" v={b.gov_compliance_body || ""} onChange={upd("gov_compliance_body")} testid="brand-gov-compliance-body" />
+        <ListEditor label="Bullets (one per line)" value={b.gov_compliance_bullets || []} onChange={(v) => setB((s) => ({ ...s, gov_compliance_bullets: v }))} testid="brand-gov-compliance-bullets" />
+      </Group>
+
       <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4">
         <div className="font-heading mb-2">Contact</div>
         <div className="grid md:grid-cols-2 gap-4">
@@ -523,3 +644,82 @@ function Input({ label, v, onChange, type = "text", placeholder, testid }) {
   );
 }
 
+
+
+function Textarea({ label, v, onChange, placeholder, testid, rows = 3 }) {
+  return (
+    <div>
+      <label className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5 font-medium">{label}</label>
+      <textarea value={v} onChange={onChange} placeholder={placeholder} rows={rows} data-testid={testid}
+                className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm bg-white resize-y" />
+    </div>
+  );
+}
+
+function Group({ title, children }) {
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4">
+      <div className="font-heading">{title}</div>
+      {children}
+    </div>
+  );
+}
+
+function ListEditor({ label, value, onChange, testid }) {
+  const [text, setText] = useState((value || []).join("\n"));
+  // Sync if upstream value changes (e.g. fresh load)
+  useEffect(() => { setText((value || []).join("\n")); /* eslint-disable-line */ }, [value?.length]);
+  const commit = () => {
+    const lines = text.split("\n").map((s) => s.trim()).filter(Boolean);
+    onChange(lines);
+  };
+  return (
+    <div>
+      <label className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5 font-medium">{label}</label>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} rows={5} data-testid={testid}
+                className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm bg-white font-mono resize-y" />
+      <div className="text-[10px] text-[#8A8780] mt-1">Tab/blur to save · {text.split("\n").filter(s => s.trim()).length} item(s)</div>
+    </div>
+  );
+}
+
+function ItemsEditor({ label, value, fields, onChange, testid, hint }) {
+  const items = value || [];
+  const updItem = (idx, key, val) => {
+    const next = items.map((it, i) => i === idx ? { ...it, [key]: val } : it);
+    onChange(next);
+  };
+  const addItem = () => {
+    const blank = {};
+    fields.forEach((f) => (blank[f] = ""));
+    onChange([...items, blank]);
+  };
+  const removeItem = (idx) => onChange(items.filter((_, i) => i !== idx));
+  return (
+    <div data-testid={testid}>
+      <div className="flex items-center justify-between mb-2">
+        <label className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] font-medium">{label}</label>
+        <button onClick={addItem} className="text-xs text-[#2D5A27] inline-flex items-center gap-1 hover:underline">
+          <Plus size={11} weight="bold" /> Add
+        </button>
+      </div>
+      {hint && <div className="text-[10px] text-[#8A8780] mb-2">{hint}</div>}
+      <div className="space-y-2">
+        {items.length === 0 && <div className="text-[11px] text-[#8A8780] py-2">No items · "Add" to create one (defaults will be used)</div>}
+        {items.map((it, idx) => (
+          <div key={idx} className="grid gap-2 p-3 bg-[#F7F6F2] rounded-md relative" style={{ gridTemplateColumns: `repeat(${fields.length}, 1fr) auto` }}>
+            {fields.map((f) => (
+              <input key={f} value={it[f] ?? ""}
+                     onChange={(e) => updItem(idx, f, e.target.value)}
+                     placeholder={f}
+                     className="h-9 px-2 border border-[#E5E2D9] rounded text-xs bg-white" />
+            ))}
+            <button onClick={() => removeItem(idx)} className="p-1.5 text-[#B91C1C] hover:bg-white rounded">
+              <Trash size={12} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
