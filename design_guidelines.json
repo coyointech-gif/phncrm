@@ -1,89 +1,169 @@
 {
   "theme": "light",
-  "archetype": "1 (Organic & Earthy)",
-  "brand": {
-    "name": "Rescigo Health",
-    "tone": "Trust, operational clarity, sustainable, functional"
+  "archetype": "Archetype 4 (Swiss & High-Contrast) tailored with Rescigo Identity",
+  "typography": {
+    "font_families": {
+      "heading": "Outfit, sans-serif",
+      "body": "Inter, sans-serif",
+      "mono": "JetBrains Mono, monospace"
+    },
+    "scale": {
+      "h1": "text-5xl sm:text-6xl tracking-tighter leading-none font-medium",
+      "h2": "text-4xl sm:text-5xl tracking-tight leading-none font-medium",
+      "h3": "text-2xl sm:text-3xl tracking-tight leading-snug font-medium",
+      "h4": "text-xl sm:text-2xl tracking-tight leading-snug font-medium",
+      "body": "text-base leading-relaxed text-slate-600",
+      "caption": "text-sm uppercase tracking-[0.2em] font-medium text-slate-500"
+    }
   },
   "colors": {
-    "primary": "#2D5A27",
-    "primary_hover": "#3A7033",
-    "primary_foreground": "#FFFFFF",
-    "secondary": "#D4E0D1",
-    "secondary_foreground": "#1A3317",
-    "background": "#F7F6F2",
-    "surface": "#FFFFFF",
-    "border": "#E5E2D9",
-    "accent": "#C25D38",
-    "muted": "#8A8780",
-    "text_primary": "#1A1A1A",
-    "text_secondary": "#5C5A55"
+    "brand": {
+      "red": "#E63946",
+      "green": "#2D5A27",
+      "green_light": "#E8F0E7",
+      "green_dark": "#1B3B17"
+    },
+    "light_mode": {
+      "background": "#FFFFFF",
+      "foreground": "#0A0F0D",
+      "surface": "#FAFAFA",
+      "surface_glass": "rgba(255, 255, 255, 0.7)",
+      "border": "rgba(45, 90, 39, 0.1)",
+      "muted": "#F1F5F9",
+      "muted_foreground": "#64748B"
+    },
+    "dark_mode": {
+      "background": "#050C07",
+      "foreground": "#F8FAFC",
+      "surface": "#0C170E",
+      "surface_glass": "rgba(12, 23, 14, 0.6)",
+      "border": "rgba(255, 255, 255, 0.1)",
+      "muted": "#152517",
+      "muted_foreground": "#94A3B8"
+    }
   },
-  "typography": {
-    "font_heading": "Work Sans",
-    "font_body": "IBM Plex Sans",
-    "h1": "text-4xl sm:text-5xl tracking-tight leading-none text-[#1A1A1A]",
-    "h2": "text-2xl sm:text-3xl tracking-tight leading-none text-[#1A1A1A]",
-    "h3": "text-xl sm:text-2xl tracking-tight text-[#1A1A1A]",
-    "body": "text-base leading-relaxed text-[#1A1A1A]",
-    "small": "text-sm uppercase tracking-[0.2em] text-[#5C5A55]"
+  "spacing_and_radius": {
+    "container_padding": "px-6 md:px-12 lg:px-24 py-20 lg:py-32",
+    "section_gap": "gap-20 lg:gap-32",
+    "radius": {
+      "sm": "rounded-md",
+      "md": "rounded-xl",
+      "lg": "rounded-2xl",
+      "full": "rounded-full"
+    },
+    "shadows": {
+      "glass": "shadow-[0_8px_32px_rgba(45,90,39,0.08)]",
+      "card_hover": "shadow-xl shadow-green-900/10",
+      "button_glow": "shadow-[0_0_20px_rgba(230,57,70,0.3)]"
+    }
   },
-  "layout_and_spacing": {
-    "grid_strategy": "Control Room Grid: Base grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 with tight gaps (gap-4 or gap-6). Use h-full on children for density.",
-    "sidebar": "Collapsible left-sidebar with 16 module groups, sticky placement.",
-    "page_container": "Generous spacing philosophy, use p-6, p-8, or p-12. Containers with borders must have internal padding.",
-    "hierarchy_view": "Split pane design for Master Control. Sidebar tree view on left, detail config form on right."
-  },
-  "surface_strategy": {
-    "style": "Grid Borders (The Technical Look)",
-    "container": "border-collapse style layout for data tables and feature grids.",
-    "items": "border-r border-b border-[#E5E2D9]",
-    "cards": "Flat background, 1px subtle border, no shadow by default. Hover gives slight lift and subtle shadow. Max 8px border-radius.",
-    "header": "Solid Background with a hard bottom border since it's a utility health app (no glassmorphism)."
-  },
-  "components": {
-    "general": "Shadcn/UI components heavily customized for the organic brand. DO NOT overuse the default Vercel-look Card component.",
-    "tables": "TanStack Table via Shadcn. Use zebra striping, sticky headers, right-aligned numbers, and compact cell padding for dense data.",
-    "forms": "Left-align labels and dense content. Never use native inputs, use Shadcn Input, Select, Form, Checkbox, Calendar.",
-    "buttons": "Flat, primary color limited to main CTA. Hover must be explicitly defined (e.g., hover:bg-[#3A7033] hover:text-white).",
-    "icons": "Phosphor Icons (@phosphor-icons/react) for dense dashboard layouts.",
-    "charts": "Shadcn chart components (Recharts) for data visualization. Use accessible color-blind friendly palettes."
+  "tailwind_recipes": {
+    "glassmorphism": "bg-white/70 backdrop-blur-xl backdrop-saturate-150 border border-white/40 shadow-sm",
+    "glassmorphism_dark": "bg-black/60 backdrop-blur-2xl backdrop-saturate-150 border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.4)]",
+    "gradient_border": "relative before:absolute before:inset-0 before:p-[1px] before:bg-gradient-to-r before:from-green-500/50 before:to-transparent before:rounded-2xl before:-z-10",
+    "button_primary_red": "bg-[#E63946] text-white hover:bg-red-700 hover:text-white transition-all duration-300 rounded-full px-6 py-3 font-medium flex items-center gap-2 shadow-lg",
+    "button_primary_green": "bg-[#2D5A27] text-white hover:bg-[#1B3B17] hover:text-white transition-all duration-300 rounded-full px-6 py-3 font-medium flex items-center gap-2 shadow-lg",
+    "button_secondary": "bg-white/10 backdrop-blur-md border border-slate-200 text-slate-800 hover:bg-slate-50 transition-all duration-300 rounded-full px-6 py-3 font-medium",
+    "card_hover_lift": "transition-transform duration-300 ease-out hover:-translate-y-2 hover:shadow-xl hover:shadow-green-900/5"
   },
   "motion": {
-    "interactions": "Minimalist micro-interactions for feedback. Hover, focus, and click states explicitly defined.",
-    "transitions": "Specific property transitions (e.g., transition-colors duration-200 ease-in-out).",
-    "accessibility": "Must respect prefers-reduced-motion."
-  },
-  "media_urls": {
-    "backgrounds": [
-      {
-        "url": "https://images.pexels.com/photos/6005194/pexels-photo-6005194.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-        "description": "Green scrabble tiles forming the word 'GREEN' with leaves on green background",
-        "category": "auth_background"
-      }
-    ],
-    "avatars": [
-      {
-        "url": "https://images.unsplash.com/photo-1758518731468-98e90ffd7430?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjh8MHwxfHNlYXJjaHw0fHxwcm9mZXNzaW9uYWwlMjBkaXZlcnNlJTIwYnVzaW5lc3MlMjBhdmF0YXJzfGVufDB8fHx8MTc3Njc3MjMwNnww&ixlib=rb-4.1.0&q=85",
-        "description": "Professional diverse business avatars",
-        "category": "user_avatar"
+    "timings": {
+      "fast": "0.2s",
+      "normal": "0.4s",
+      "slow": "0.8s"
+    },
+    "easing": {
+      "spring": "cubic-bezier(0.175, 0.885, 0.32, 1.275)",
+      "smooth": "cubic-bezier(0.16, 1, 0.3, 1)"
+    },
+    "framer_variants": {
+      "fade_up": {
+        "hidden": { "opacity": 0, "y": 40 },
+        "visible": { "opacity": 1, "y": 0, "transition": { "duration": 0.6, "ease": [0.16, 1, 0.3, 1] } }
       },
-      {
-        "url": "https://images.unsplash.com/photo-1697806959316-4864f26a09cf?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjh8MHwxfHNlYXJjaHwyfHxwcm9mZXNzaW9uYWwlMjBkaXZlcnNlJTIwYnVzaW5lc3MlMjBhdmF0YXJzfGVufDB8fHx8MTc3Njc3MjMwNnww&ixlib=rb-4.1.0&q=85",
-        "description": "Professional business avatars",
-        "category": "user_avatar"
+      "stagger_container": {
+        "hidden": { "opacity": 0 },
+        "visible": { "opacity": 1, "transition": { "staggerChildren": 0.1 } }
       }
-    ],
-    "logos": []
+    }
   },
-  "instructions_to_main_agent": [
-    "Install @phosphor-icons/react using yarn and use it for all iconography (dense dashboards).",
-    "Read /app/design_guidelines.json completely before building.",
-    "All interactive and key informational elements MUST include a data-testid attribute (e.g., data-testid='submit-button').",
-    "Avoid generic standard layouts. Use a split-pane layout for hierarchical Master Control configurations.",
-    "Use solid background for headers, not glassmorphism, as this is a health-focused operational tool.",
-    "Strictly follow the color palette. Avoid teal (#1B93A4) entirely.",
-    "Use Work Sans for headings and IBM Plex Sans for body text.",
-    "Do not exceed text-6xl for any typography. Utilize fluid scaling for responsive typography."
-  ]
+  "components_and_layouts": {
+    "global_nav": {
+      "style": "fixed top-0 w-full z-50 transition-all duration-300 data-[scrolled=true]:bg-white/80 data-[scrolled=true]:backdrop-blur-xl data-[scrolled=true]:border-b data-[scrolled=true]:border-slate-200",
+      "structure": "Logo left, Links center (hidden on mobile), Login CTA cluster right",
+      "links": ["Solutions", "Franchise", "Government", "Impact"]
+    },
+    "hero_section": {
+      "composition": "Centralized high-impact text block fading into a massive interactive 3D/scroll-sequence canvas.",
+      "scroll_animation_sequence": [
+        "Customer books service (Phone UI appears)",
+        "QR bag packed (Bag element scales up, QR code scans with green laser effect)",
+        "Waste enters collection truck (Truck icon traces route on abstract map)",
+        "Route optimized (Nodes connect on map)",
+        "Disposal certified (Certificate badge pops up with checkmark)"
+      ],
+      "ctas": "Primary green (Book Service), Secondary white-glass (Register), Text links (Become Partner, Gov Access)"
+    },
+    "section_a_smart_service": {
+      "layout": "Bento Grid - Tetris Mode. grid-cols-1 md:grid-cols-12 gap-8",
+      "style": "Cards with glassmorphism over subtle green gradient backgrounds."
+    },
+    "section_b_customer_dashboard": {
+      "layout": "Full width dark section. Center aligned text. Huge dashboard mockup container tilted in 3D perspective using Framer Motion (rotateX, rotateY on scroll).",
+      "style": "Dark mode styling to contrast with light homepage."
+    },
+    "section_c_franchise": {
+      "layout": "Split 50/50 layout. Left: Value prop text. Right: Interactive Territory Revenue Calculator card (Glassmorphism on white)."
+    },
+    "section_d_gov_transparency": {
+      "layout": "Wide container with a live-data marquee ticker running across the top. Below, a stylized abstract jurisdiction map visualization.",
+      "style": "Swiss high-contrast. Minimal borders, huge numbers."
+    },
+    "section_e_sustainability": {
+      "layout": "Grid of 4 massive KPI counters (kg diverted, CO2 saved, customers, zones). text-6xl+ numbers with 'count up' animation.",
+      "style": "Earthy green background (#1B3B17) with white text. Red accent dots."
+    },
+    "section_f_referrals": {
+      "layout": "Two equal bento cards side-by-side. One for Customer Affiliate, one for Partner Commission."
+    },
+    "section_g_product_store": {
+      "layout": "Horizontal swiper/carousel of product cards with 'hover to reveal cart button' behavior."
+    },
+    "section_h_testimonials": {
+      "layout": "Masonry or staggered 3-column grid of institutional client quotes."
+    },
+    "section_i_contact": {
+      "layout": "Split layout. Left: Lead capture form persisting to MongoDB. Right: Clean contact info and minimal map."
+    },
+    "admin_entry_split": {
+      "layout": "100vh h-screen flex. Left 50%: Dark green animated ecosystem visual (Network nodes connecting). Right 50%: Pure white/dark minimal form area.",
+      "features": "Security badges, OTP/MFA ready fields, IP session warning, NO demo creds."
+    }
+  },
+  "media_assets": {
+    "logos": {
+      "brand": "https://customer-assets.emergentagent.com/job_rescigo-master-panel/artifacts/y6fhclm4_ChatGPT%20Image%20Apr%2024%2C%202026%2C%2012_33_40%20PM.png"
+    },
+    "backgrounds": {
+      "hero_abstract": "https://images.unsplash.com/photo-1762278804923-37f066f5e834?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1Mjh8MHwxfHNlYXJjaHwyfHxhYnN0cmFjdCUyMGdyZWVuJTIwZGF0YSUyMG5ldHdvcmt8ZW58MHx8fHwxNzc3NDM2MjEyfDA&ixlib=rb-4.1.0&q=85",
+      "admin_dark_ecosystem": "https://images.pexels.com/photos/9951077/pexels-photo-9951077.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+    },
+    "products": {
+      "supplies_1": "https://images.pexels.com/photos/28727573/pexels-photo-28727573.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "supplies_2": "https://images.pexels.com/photos/8670456/pexels-photo-8670456.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+    },
+    "institutional_buildings": [
+      "https://images.unsplash.com/photo-1760940358966-d1a972bafb19?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDV8MHwxfHNlYXJjaHw0fHxtb2Rlcm4lMjBjb3Jwb3JhdGUlMjBidWlsZGluZyUyMGdsYXNzfGVufDB8fHx8MTc3NzQzNjE5OXww&ixlib=rb-4.1.0&q=85",
+      "https://images.pexels.com/photos/9651393/pexels-photo-9651393.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+    ]
+  },
+  "testing_attributes": {
+    "instruction": "All interactive and key informational elements MUST include a data-testid attribute in kebab-case, based on role.",
+    "examples": [
+      "data-testid='hero-book-service-btn'",
+      "data-testid='admin-login-submit-btn'",
+      "data-testid='lead-capture-form'",
+      "data-testid='kpi-counter-kg'"
+    ]
+  }
 }
