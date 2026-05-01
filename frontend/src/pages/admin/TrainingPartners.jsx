@@ -122,17 +122,19 @@ export default function TrainingPartners() {
                     <div className="font-medium">{p.name}</div>
                     <div className="text-[10px] text-[#5C5A55]">{p.contact_email || p.license_number || "—"}</div>
                   </td>
-                  <td className="p-3 text-xs uppercase tracking-[0.15em] text-[#5C5A55]">{p.category.replace(/_/g, " ")}</td>
+                  <td className="p-3 text-xs uppercase tracking-[0.15em] text-[#5C5A55]">{(p.category || "—").replace(/_/g, " ")}</td>
                   <td className="p-3">
                     <TierPill tier={p.tier}/>
                   </td>
                   <td className="p-3 text-xs"><Users size={11} className="inline mr-1"/>{p.user_count ?? 0}</td>
                   <td className="p-3 text-xs"><Certificate size={11} className="inline mr-1"/>{p.certificate_count ?? 0}</td>
                   <td className="p-3 text-xs">
-                    <a href={`/training/hospital/${p.slug}`} target="_blank" rel="noreferrer"
-                       className="text-[#0B2B66] hover:underline inline-flex items-center gap-1" data-testid={`partner-public-${p.id}`}>
-                      /{p.slug} <ArrowRight size={9}/>
-                    </a>
+                    {p.slug ? (
+                      <a href={`/training/hospital/${p.slug}`} target="_blank" rel="noreferrer"
+                         className="text-[#0B2B66] hover:underline inline-flex items-center gap-1" data-testid={`partner-public-${p.id}`}>
+                        /{p.slug} <ArrowRight size={9}/>
+                      </a>
+                    ) : <span className="text-[#5C5A55]">—</span>}
                   </td>
                   <td className="p-3">
                     <span className={`px-2 py-0.5 rounded text-[9px] uppercase tracking-[0.15em] font-semibold ${p.status === "active" ? "bg-[#D4E0D1] text-[#1A3317]" : "bg-[#F4C7B9] text-[#7A2E18]"}`}>
@@ -284,7 +286,7 @@ function PartnerModal({ data, courses, onSave, onClose }) {
               <div className="bg-[#FAFBFF] border border-[#0B2B66]/10 rounded-lg p-4">
                 <h3 className="font-heading text-lg mb-3" style={{ color: BLUE }}>{f.name || "(Untitled)"}</h3>
                 <div className="grid grid-cols-2 gap-3 text-sm">
-                  <KV k="Category" v={f.category.replace(/_/g, " ")}/>
+                  <KV k="Category" v={(f.category || "—").replace(/_/g, " ")}/>
                   <KV k="Tier" v={f.tier}/>
                   <KV k="License #" v={f.license_number || "—"}/>
                   <KV k="Contact" v={`${f.contact_person || "—"} · ${f.contact_email || "—"}`}/>

@@ -400,11 +400,11 @@ async def _issue_certificate(*, tenant_id: str, cert_type: str,
 # =============================================================================
 @public_router.post("/public/partner-inquiry")
 async def submit_partner_inquiry(body: PartnerInquiryIn, request: Request):
-    """Public form from /training/partner. Persists in `training_partners`
+    """Public form from /training/partner. Persists in `training_partner_inquiries`
     AND `leads` (CRM Contact Submissions) with lead_source=training_website."""
     tid = os.environ.get("DEFAULT_TENANT_ID", "tenant_rescigo_default")
     partner_id = new_id()
-    await db.training_partners.insert_one({
+    await db.training_partner_inquiries.insert_one({
         "id": partner_id,
         "tenant_id": tid,
         "name": body.name, "organization": body.organization,
@@ -1358,22 +1358,22 @@ async def upsert_cert_design(body: CertDesignIn,
     return await _get_cert_design(tid)
 
 
-# ---- Partners ----
+# ---- Partner Inquiries (public training website inquiries — distinct from institutional partners) ----
 @admin_router.get("/partners")
-async def list_partners(status: Optional[str] = None,
-                          user: dict = Depends(_ADMIN_DEP)):
+async def list_partner_inquiries(status: Optional[str] = None,
+                                   user: dict = Depends(_ADMIN_DEP)):
     q = {"tenant_id": _tenant_of(user)}
     if status:
         q["status"] = status
-    return await db.training_partners.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
+    return await db.training_partner_inquiries.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
 
 
 @admin_router.put("/partners/{pid}/status")
-async def update_partner_status(pid: str, status: str,
-                                  user: dict = Depends(_ADMIN_DEP)):
+async def update_partner_inquiry_status(pid: str, status: str,
+                                           user: dict = Depends(_ADMIN_DEP)):
     if status not in ("pending", "approved", "rejected", "contacted"):
         raise HTTPException(400, "Invalid status")
-    r = await db.training_partners.update_one(
+    r = await db.training_partner_inquiries.update_one(
         {"id": pid, "tenant_id": _tenant_of(user)},
         {"$set": {"status": status, "updated_at": now_iso(),
                    "updated_by": user["id"]}},

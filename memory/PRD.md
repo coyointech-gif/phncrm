@@ -7,6 +7,29 @@
 
 ## Implemented
 
+### Iter 62 (2026-05-01) — Institutional Partners crash fix (collection collision)
+
+**Bug**: `/admin/training-partners` crashed with `TypeError: Cannot read properties of undefined (reading 'replace')` inside `rows.map`.
+
+**Root cause**: Two distinct domains shared the `db.training_partners` collection:
+1. **Institutional partners** (B2B LMS — `partner_routes.py`) with `slug` / `category` / `tier`.
+2. **Public partner inquiries** (training website contact form — `training_routes.py::POST /public/partner-inquiry`) with only `organization` / `interest_type` / `lead_source`.
+
+Admin list pulled **both** kinds; inquiry rows had no `category`, so `p.category.replace(...)` crashed the render.
+
+**Fix**:
+- **Backend** (`training_routes.py`): Public inquiry writer + admin list (`GET /admin/training/partners`) + status update now use a new **`db.training_partner_inquiries`** collection.
+- **Backend** (`partner_routes.py`): Institutional `list_partners` now filters `slug` + `category` existence as a belt-and-suspenders guard against future data pollution.
+- **Data migration**: Moved 1 legacy row ("Test Partner / Acme Hospitals") from `training_partners` → `training_partner_inquiries`.
+- **Frontend** (`TrainingPartners.jsx`): Defensive `(p.category || "—").replace(...)` and null-safe slug anchor rendering.
+
+**Verified**:
+- `GET /api/admin/training-partners` → 2 clean institutional partners (TEST_UI_Partner, Amrita).
+- `GET /api/admin/training/partners` → 1 inquiry (Acme Hospitals).
+- Screenshot at `/admin/training-partners` renders page with 2 rows, 0 console errors.
+
+
+
 ### Iter 59 (2026-05-01) — Training & Certification Ecosystem (LMS) · full feature
 
 **Goal**: Ship the complete LMS so Rescigo can deliver biomedical-waste training + CPCB-aligned certification to customers, staff, and government officials. End-to-end: public academy, trainee auth, course catalog, sequential video lessons, exam engine, premium PDF certificates, public verification, Razorpay-paid courses, and full admin configuration.

@@ -149,7 +149,10 @@ async def list_partners(user: dict = Depends(ADMIN_DEP),
                          category: Optional[str] = None,
                          tier: Optional[str] = None,
                          status: Optional[str] = None):
-    q = {"tenant_id": user["tenant_id"]}
+    q = {"tenant_id": user["tenant_id"],
+         # Only institutional partner rows (skip legacy inquiry rows that lack slug/category)
+         "slug": {"$exists": True, "$ne": None},
+         "category": {"$exists": True, "$ne": None}}
     if category:
         q["category"] = category
     if tier:
