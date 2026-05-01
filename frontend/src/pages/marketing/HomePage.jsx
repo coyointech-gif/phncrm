@@ -8,7 +8,7 @@ import {
   ChartLineUp, Storefront, Users, MapTrifold, QrCode, CheckCircle,
   GraduationCap, BuildingOffice, EnvelopeSimple, Phone,
   MapPin, LinkedinLogo, InstagramLogo, TwitterLogo, YoutubeLogo,
-  CaretDown, Leaf,
+  CaretDown, Leaf, Briefcase,
 } from "@phosphor-icons/react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -106,6 +106,7 @@ const TopNav = ({ scrolled, branding }) => {
             {open && (
               <div onMouseLeave={() => setOpen(false)} className={`absolute right-0 mt-2 w-56 rounded-xl ${GLASS} p-2 z-10`}>
                 <LoginRow to="/me/login" testid="nav-login-customer" label="Customer" Icon={Users} />
+                <LoginRow to="/work" testid="nav-login-staff" label="Staff workspace" Icon={Briefcase} />
                 <LoginRow to="/government" testid="nav-login-gov" label="Government" Icon={BuildingOffice} />
               </div>
             )}

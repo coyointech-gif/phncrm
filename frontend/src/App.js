@@ -11,6 +11,7 @@ import Terms from "./pages/marketing/Terms";
 import Refund from "./pages/marketing/Refund";
 import Privacy from "./pages/marketing/Privacy";
 import AdminEntry from "./pages/AdminEntry";
+import WorkLogin from "./pages/WorkLogin";
 import Dashboard from "./pages/Dashboard";
 import Locations from "./pages/master/Locations";
 import Zones from "./pages/master/Zones";
@@ -118,6 +119,7 @@ function App() {
               <Route path="/refund" element={<Refund />} />
               <Route path="/privacy" element={<Privacy />} />
               <Route path="/adentry" element={<AdminEntry />} />
+              <Route path="/work" element={<WorkLogin />} />
               <Route path="/login" element={<Navigate to="/" replace />} />
               <Route path="/register" element={<PublicRegister />} />
 

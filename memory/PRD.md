@@ -91,6 +91,35 @@
 
 ## Backlog
 
+### Iter 57 (2026-05-01) — `/work` non-field staff workspace login (encouragement-led)
+
+**New URL `/work`** — dedicated, motivational sign-in for office, manager, HR, and service-coordinator staff. Distinct from `/adentry` (intentionally restrictive for admins) — this one's warm, calm, energising.
+
+**Design highlights**:
+- **Time-aware greeting**: switches between morning / afternoon / evening / night with a corresponding mood-palette gradient (peach + coral for morning, dusk-violet for evening, deep navy for night).
+- **Animated background**: 6 organic blurred shapes floating with eased x/y/scale transforms, plus a subtle noise texture overlay for depth.
+- **Floating glass card**: backdrop-blur-2xl, inner top-edge gradient line, soft shadow.
+- **Rotating motivational quotes**: 8 curated lines (Robin Sharma, Muhammad Ali, Gandhi, Howard Schultz, Tim Notke, Albert Pike, Jim Rohn, Steve Jobs) cycling every 8 seconds with crossfade.
+- **Brand panel** (left, lg+): pill greeting → massive "Show up. *Make it count.*" headline (italic mix) → warm body copy → rotating quote + author.
+- **2-step flow** matching `/adentry` (creds → 8-digit OTP) but with calm, warm UI: spring-animated shield icon on OTP step, "Almost there ✨" headline, bigger monospace boxes, live `mm:ss` countdown, resend, "use a different account" back link.
+- **Mobile responsive**: brand panel collapses, greeting shows above the card, all interactions work.
+
+**Wired into homepage**:
+- New menu item "💼 Staff workspace" (Briefcase icon) added to the navbar Sign-in dropdown between "Customer" and "Government".
+- Footer hint links Field staff to `/staff-app/login` — keeps URL surface clear.
+
+**Backend reuse**: same `/api/auth/login` + `/auth/login/verify-otp` endpoints — zero new backend code (admins already require 2FA, so the same path works).
+
+**Verified end-to-end**:
+- `/work` renders with morning palette + floating shapes + glass card + quote ✅
+- Submit `manager@rescigo.health / Manager@123` → OTP step appears with countdown ✅
+- Homepage dropdown shows 3 entries (Customer / Staff workspace / Government) ✅
+- Lint clean.
+
+**Files changed**:
+- Added: `frontend/src/pages/WorkLogin.jsx`
+- Modified: `frontend/src/App.js` (route), `frontend/src/pages/marketing/HomePage.jsx` (menu item)
+
 ### Iter 56 (2026-05-01) — Invoice actions UX + e-bill cache fix
 
 **Issue 1 — Actions row redesigned as compact icons**:
