@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import axios from "axios";
 import { motion, useScroll, useTransform, useInView } from "framer-motion";
 import { toast } from "sonner";
+import { useJsonLd, ORG_SCHEMA } from "../../lib/seo";
 import {
   ArrowRight, ShieldCheck, Truck, Recycle, Trophy, Sparkle, Globe,
   ChartLineUp, Storefront, Users, MapTrifold, QrCode, CheckCircle,
@@ -41,6 +42,7 @@ const LEAD = "text-base sm:text-lg leading-relaxed text-slate-600";
 export default function HomePage() {
   const [branding, setBranding] = useState(null);
   const [scrolled, setScrolled] = useState(false);
+  useJsonLd(ORG_SCHEMA, "organization");
   useEffect(() => {
     axios.get(`${API}/public/branding`).then((r) => setBranding(r.data)).catch(() => {});
   }, []);

@@ -11,6 +11,9 @@ import {
 import {
   MarketingNav, MarketingFooter, Eyebrow, BTN_GREEN,
 } from "./_shared";
+import {
+  useJsonLd, useMeta, publicationSchema, collectionSchema, breadcrumbSchema,
+} from "../../lib/seo";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -58,11 +61,24 @@ export function PublicationsListing({ variant = "newsroom" }) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [loading, setLoading] = useState(true);
+  const pageUrl = typeof window !== "undefined"
+    ? `${window.location.origin}${meta.basePath}` : "";
 
-  useEffect(() => {
-    document.title = `Rescigo · ${meta.title}`;
-    window.scrollTo(0, 0);
-  }, [variant]);
+  useMeta({
+    title: `Rescigo · ${meta.title}`,
+    description: meta.sub,
+    url: pageUrl,
+  });
+  useJsonLd(collectionSchema({
+    name: meta.title, description: meta.sub,
+    url: pageUrl, items: rows,
+  }), `collection-${variant}`);
+  useJsonLd(breadcrumbSchema([
+    { name: "Home", url: typeof window !== "undefined" ? window.location.origin : "" },
+    { name: meta.title, url: pageUrl },
+  ]), `breadcrumb-${variant}`);
+
+  useEffect(() => { window.scrollTo(0, 0); }, [variant]);
 
   useEffect(() => {
     (async () => {
@@ -180,13 +196,27 @@ export function PublicationDetail({ variant = "newsroom" }) {
   const [p, setP] = useState(null);
   const [err, setErr] = useState("");
   const [showGate, setShowGate] = useState(false);
+  const pageUrl = typeof window !== "undefined"
+    ? `${window.location.origin}${meta.basePath}/${slug}` : "";
+
+  useMeta({
+    title: p ? `Rescigo · ${p.seo_title || p.title}` : undefined,
+    description: p?.seo_description || p?.summary,
+    image: p?.cover_url,
+    url: pageUrl,
+  });
+  useJsonLd(publicationSchema(p, pageUrl), `pub-${slug}`);
+  useJsonLd(p ? breadcrumbSchema([
+    { name: "Home", url: typeof window !== "undefined" ? window.location.origin : "" },
+    { name: meta.title, url: typeof window !== "undefined" ? `${window.location.origin}${meta.basePath}` : "" },
+    { name: p.title, url: pageUrl },
+  ]) : null, `bcrumb-${slug}`);
 
   useEffect(() => { window.scrollTo(0, 0); }, [slug]);
   useEffect(() => {
-    axios.get(`${API}/publications/${slug}`).then(r => {
-      setP(r.data);
-      document.title = `Rescigo · ${r.data.seo_title || r.data.title}`;
-    }).catch(e => setErr(e?.response?.data?.detail || "Not found"));
+    axios.get(`${API}/publications/${slug}`)
+      .then(r => setP(r.data))
+      .catch(e => setErr(e?.response?.data?.detail || "Not found"));
   }, [slug]);
 
   if (err) return (

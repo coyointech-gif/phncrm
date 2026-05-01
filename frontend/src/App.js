@@ -46,6 +46,7 @@ import {
 import GovUserManagement from "./pages/admin/GovUserManagement";
 import TrainingPartners from "./pages/admin/TrainingPartners";
 import ContentManagement from "./pages/admin/ContentManagement";
+import MediaLibrary from "./pages/admin/MediaLibrary";
 import ForGovernment from "./pages/marketing/ForGovernment";
 import ForCompanies from "./pages/marketing/ForCompanies";
 import ForHealthcare from "./pages/marketing/ForHealthcare";
@@ -273,6 +274,7 @@ function App() {
             {/* Training Partners (admin-only) + Partner Portal + Hospital Landing */}
             <Route path="/admin/training-partners" element={<P roles={["superadmin","admin","manager"]}><TrainingPartners/></P>}/>
             <Route path="/admin/content" element={<P roles={["superadmin","admin"]}><ContentManagement/></P>}/>
+            <Route path="/admin/media" element={<P roles={["superadmin","admin"]}><MediaLibrary/></P>}/>
             <Route path="/partner/login" element={<PartnerLogin/>}/>
             <Route path="/partner" element={<PartnerLayout/>}>
               <Route index element={<PartnerOverview/>}/>

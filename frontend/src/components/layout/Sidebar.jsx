@@ -4,7 +4,7 @@ import {
   Gauge, MapTrifold, CurrencyInr, Users, ChatsCircle, Path, MapPin, UsersThree,
   Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
-  GraduationCap, Buildings, Newspaper,
+  GraduationCap, Buildings, Newspaper, Image,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -167,6 +167,7 @@ const MODULES = [
     roles: ADMIN_ONLY,
     items: [
       { to: "/admin/content", label: "Publications CMS", icon: Newspaper },
+      { to: "/admin/media", label: "Media Library", icon: Image },
     ],
   },
   {

@@ -7,6 +7,42 @@
 
 ## Implemented
 
+### Iter 65 (2026-05-01) — Media Library admin UI + SEO JSON-LD
+
+**Media Library** (`/admin/media` · superadmin + admin only):
+- Grid UI with image previews, AI-badge chip on Nano Banana assets, source filter (All / AI-generated / Uploaded).
+- Upload flow: POST `/api/admin/media/upload` (multipart, 10MB cap, stamps original_filename + size_bytes + mime_type + `source="upload"`).
+- Delete flow: DELETE `/api/admin/media/{id}` — removes DB row + file on disk, audit-logged as `media.delete`.
+- Inline AI-generate modal (prompt + aspect ratio selector) — re-uses the existing `/api/admin/media/generate` Nano Banana endpoint.
+- Preview modal: full-size image, original AI prompt (if present), copy-URL + open + delete actions.
+- Sidebar: added "Media Library" under group 11 · Content Management.
+
+**SEO JSON-LD** (`/app/frontend/src/lib/seo.js` — 3 helper hooks + 3 schema generators):
+- `useJsonLd(data, key)` — injects `<script type="application/ld+json">` into document.head, scoped to component lifecycle (cleans up on unmount).
+- `useMeta({title, description, image, url})` — updates `<title>` + open-graph + twitter-card meta tags.
+- `ORG_SCHEMA` — canonical Organization schema with contact points (customer / IR / security), addresses, SDG alignment.
+- `publicationSchema(p, url)` — emits `BlogPosting` for newsroom, `Report` for white-papers / research / csr_report.
+- `collectionSchema({...})` — `CollectionPage` with nested `hasPart` entries for listing pages.
+- `breadcrumbSchema(items)` — `BreadcrumbList` for nav depth.
+
+**Wired**:
+- `HomePage.jsx` → `Organization` schema.
+- `PublicationsListing` → `CollectionPage` + `BreadcrumbList` + meta tags.
+- `PublicationDetail` → `BlogPosting`/`Report` + `BreadcrumbList` + OG image/URL meta.
+
+**Verified** (screenshot + evaluate):
+- Homepage: 1 JSON-LD script (`Organization`).
+- `/newsroom`: 2 JSON-LD scripts (`BreadcrumbList`, `CollectionPage`).
+- `/newsroom/<slug>`: 2 JSON-LD scripts (`BlogPosting`, `BreadcrumbList`).
+- Media Library: 1 asset grid renders, 0 console errors, upload + delete lifecycle confirmed via curl.
+
+**Files added/changed**:
+- Backend: `publications_routes.py` (added `POST /upload`, `DELETE /{id}`, extended list with `source` filter).
+- Frontend (new): `pages/admin/MediaLibrary.jsx`, `lib/seo.js`.
+- Frontend (modified): `App.js` (route), `components/layout/Sidebar.jsx` (nav entry), `pages/marketing/HomePage.jsx` (ORG schema), `pages/marketing/Publications.jsx` (listing + detail SEO wiring).
+
+
+
 ### Iter 64 (2026-05-01) — Phase 3 + Phase 4 · Trust pages + CMS-driven public surfaces
 
 **Phase 3 (trust pages)**:

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, EmailStr, Field
 
 from core import db, require_roles, new_id, now_iso, audit
@@ -314,8 +314,61 @@ async def generate_image(body: ImageGenIn, user: dict = Depends(ADMIN_DEP)):
 
 @media_router.get("")
 async def list_media(limit: int = Query(60, le=200),
+                      source: Optional[str] = None,
                       user: dict = Depends(ADMIN_DEP)):
-    rows = await db.media_assets.find(
-        {"tenant_id": user["tenant_id"]}, {"_id": 0}
-    ).sort("created_at", -1).to_list(limit)
+    q: dict = {"tenant_id": user["tenant_id"]}
+    if source:
+        q["source"] = source
+    rows = await db.media_assets.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
     return rows
+
+
+@media_router.post("/upload")
+async def upload_media(file: UploadFile = File(...),
+                        user: dict = Depends(ADMIN_DEP)):
+    """Accept an uploaded image/document, save to disk, return URL."""
+    ext_map = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+               "image/gif": "gif", "application/pdf": "pdf"}
+    mime = file.content_type or "application/octet-stream"
+    ext = ext_map.get(mime, (file.filename or "bin").rsplit(".", 1)[-1].lower()[:5] or "bin")
+    data = await file.read()
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(400, "File exceeds 10MB limit")
+    fname = f"{new_id()}.{ext}"
+    (MEDIA_DIR / fname).write_bytes(data)
+    url = f"/api/media/{fname}"
+    asset_id = new_id()
+    await db.media_assets.insert_one({
+        "id": asset_id,
+        "tenant_id": user["tenant_id"],
+        "filename": fname,
+        "original_filename": file.filename or fname,
+        "url": url,
+        "mime_type": mime,
+        "size_bytes": len(data),
+        "source": "upload",
+        "created_at": now_iso(),
+        "created_by_id": user["id"],
+    })
+    return {"ok": True, "id": asset_id, "url": url, "mime_type": mime,
+            "filename": fname, "size_bytes": len(data)}
+
+
+@media_router.delete("/{asset_id}")
+async def delete_media(asset_id: str, user: dict = Depends(ADMIN_DEP)):
+    asset = await db.media_assets.find_one(
+        {"id": asset_id, "tenant_id": user["tenant_id"]}, {"_id": 0}
+    )
+    if not asset:
+        raise HTTPException(404, "Asset not found")
+    # Delete file on disk (best-effort — never block on missing file)
+    try:
+        path = MEDIA_DIR / asset["filename"]
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
+    await db.media_assets.delete_one({"id": asset_id})
+    await audit(user["tenant_id"], user["id"], "media.delete", asset_id,
+                meta={"filename": asset["filename"], "source": asset.get("source")})
+    return {"ok": True}
