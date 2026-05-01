@@ -729,7 +729,7 @@ class TrainingVerifyIn(BaseModel):
     enrollment_id: str
 
 
-@public_router.post("/me/enroll/verify")
+@public_router.post("/me/enrollment-verify")
 async def verify_enrollment_payment(body: TrainingVerifyIn,
                                       me: dict = Depends(get_current_trainee)):
     """HMAC-SHA256 verify for trainee payments. Flips payment to captured and

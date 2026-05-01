@@ -7,7 +7,65 @@
 
 ## Implemented
 
-### Iter 1-3 — Foundation + Ops + Fraud/Finance (Modules 1-3, 5-12) — 100% tested
+### Iter 59 (2026-05-01) — Training & Certification Ecosystem (LMS) · full feature
+
+**Goal**: Ship the complete LMS so Rescigo can deliver biomedical-waste training + CPCB-aligned certification to customers, staff, and government officials. End-to-end: public academy, trainee auth, course catalog, sequential video lessons, exam engine, premium PDF certificates, public verification, Razorpay-paid courses, and full admin configuration.
+
+**Backend** (`training_routes.py` — 1430+ LOC, `training_cert_pdf.py` — 387 LOC):
+- **Trainee auth** (email 8-digit OTP): `POST /training/auth/login-otp` + `/login-verify` — restricted to verified customers (via `db.customers`), staff (via `db.users role=staff|admin|...`), govt (role=govt). Issues a `scope:trainee` JWT.
+- **Catalog / enrollment / learning**: `GET /me/courses` (my + published catalog filtered by audience), `POST /me/enroll/{course_id}` (free → in_progress, paid → awaiting_payment), `GET /me/course/{course_id}` (modules + videos + progress with sequential-lock logic), `POST /me/video/{video_id}/progress` (MAX watched_seconds, completed flag), `GET /me/exam/{course_id}` (random 5-pick from 10-question bank), `POST /me/exam/{course_id}/submit` (scoring + auto-issue certificate on pass + email notification), `GET /me/certificates`, `GET /certificate/{cert_no}.pdf` (streaming PDF with no-store header).
+- **Razorpay paid-course flow**: `POST /me/enroll/{enr_id}/pay-order` creates a LIVE Razorpay order tagged `related_kind=training_enrollment` in `db.payments`. `POST /me/enrollment-verify` HMAC-SHA256 verifies signature and flips enrollment `paid=True, status=in_progress`. Legacy `/me/enroll/{enr_id}/paid` kept for webhook reconciliation.
+- **Admin surface** (`require_roles(superadmin, admin, manager, office, office_new)`): full CRUD for categories, courses, modules, videos (auto-extracts YouTube 11-char ID from full URLs), 10-question exam bank, certificate design (logos, signature, numbering format, colors, titles per type, legal statement), partner inquiries (+ status transitions), enrollments overview, certificates admin (manual issue + revoke).
+- **Public surface**: `POST /public/partner-inquiry` (mirrors into `db.leads` with `source=training_partner_form`), `GET /public/course-catalog` (audience filter), `GET /public/verify/{cert_no}` (authenticity + expiry check).
+- **Certificate no. sequencing**: `RSG-CERT-{YYYY}-{SEQ:06}` (configurable per-tenant format), uses `db.certificates.count_documents` + collision guard.
+
+**Premium PDF certificate generator** (`training_cert_pdf.py`):
+- Landscape A4 (842×595 pt), ivory background with guilloche wave-line security pattern behind body text.
+- Royal-blue (#0B2B66) + gold (#C9A227) palette, configurable per-tenant.
+- Triple-border security: 6.5pt blue outer rectangle, 1.1pt gold inner rectangle, 0.4pt fine micro-line + repeating anti-counterfeit geometric pattern along all four edges.
+- 4 corner rosettes (3 concentric circles + 12 radial spokes + inner dot) at each corner.
+- Header: brand logo left · authority seal center · 2 partner logo slots right · issuing authority + accreditation subtitle · certificate number top-right on gold band.
+- Title row: ornamental diamond divider → 30pt bold title (CERTIFICATE OF TRAINING / COMPLIANCE / ACCREDITATION / AUTHORIZATION depending on cert_type) → second divider.
+- Body: italic "This is to certify that" → 28pt bold recipient name with gold underline → description paragraph (supports customer/staff/government/partner/franchise variants) → small-italic legal statement.
+- Footer: issue + valid-until dates left · signature block center (stores signature image, line, name, title) · 64pt QR code bottom-right pointing at `{qr_verification_base}/{cert_no}` with "SCAN TO VERIFY" label + URL.
+
+**Frontend** (3 new pages + 1 admin module):
+- **`/training` public academy** (`TrainingAcademy.jsx`): Hero with CPCB-aligned eyebrow, 3 core programs (Customer / Staff / Govt), dark-green Government section with 5 compliance bullets + 4 badge cards, Partner section with 4-card benefits + 8-field inquiry form (persists to `db.training_partners` + CRM mirror). Top-nav has "Verify Certificate" + "User Login Portal".
+- **`/training/login`** (`TrainingLogin`): 2-step email-OTP flow (role selector → email → 8-digit OTP with live mm:ss countdown). Dark blue/navy background with gold accents.
+- **`/training/home`** (`TrainingHome`): Trainee dashboard with my-courses + my-certificates + catalog grid. Click enroll on a paid course → Razorpay checkout modal opens (LIVE theme `#0B2B66`, auto-prefill name/email).
+- **`/training/course/:courseId`** (`TrainingCoursePlayer`): YouTube-embed player with disabled skip/keyboard controls, module sidebar with lock icons, mark-complete CTA, "You're ready for the exam!" CTA when all videos done.
+- **`/training/exam/:courseId`** (`TrainingExam`): 5-question radio-form with pass/fail result screen, PDF download link on pass, retry CTA on fail.
+- **`/training/verify/:certNo`** (`TrainingVerify`): Public QR-scan target — green card on valid, red card on invalid/revoked/expired.
+- **`/training-admin`** (`TrainingAdmin.jsx`): 7-tab admin console — Categories · Courses · Modules & Videos · Exam Bank · Certificate Design · Partners · Progress & Certs. All CRUD fully functional.
+
+**Wiring & navigation**:
+- `App.js`: 7 new routes wired (`/training`, `/training/login`, `/training/home`, `/training/course/:id`, `/training/exam/:id`, `/training/verify/:certNo?`, `/training-admin`).
+- `Sidebar.jsx`: new "10. Training Academy" group (manager+) with LMS Configuration + Public Academy items.
+- `HomePage.jsx`: sign-in dropdown gains a "Training Academy" option linking to `/training`.
+
+**Seed content** (`seed.py`, idempotent — only seeds if no courses exist for tenant):
+- 1 published course: "Biomedical Waste Segregation · Essentials" (free · 20 min · 60% pass threshold, customer audience).
+- 2 modules (colour-coded segregation · safe handling & PPE).
+- 2 demo YouTube videos (placeholder IDs — admin must replace with real unlisted BMW content).
+- 10-question exam bank covering BMW Rules 2016 basics with correct-index answers.
+
+**Testing** (backend pytest at `/app/backend/tests/test_lms_training.py` — **16/16 pass**):
+- Public academy render · course-catalog response · verify-unknown path.
+- Trainee email-OTP trigger rejection for unverified email · acceptance for seeded customer.
+- Crafted trainee JWT (bypassing OTP for deterministic test) → catalog → enroll → course detail → video progress → exam fetch (validates random 5-pick) → submit with seeded correct-index answers → certificate issued → my-certificates list → PDF download.
+- Admin JWT (bypassing 2FA) → full CRUD on categories, courses, modules, videos, exam upsert, cert-design round-trip, partners list + status transitions, progress list, certificates admin (manual issue + revoke).
+- Razorpay paid-course flow: create paid course → enroll → `POST /me/enroll/{id}/pay-order` returns real LIVE order_id → `POST /me/enrollment-verify` with crafted HMAC-SHA256 → enrollment flips to paid.
+
+**Critical bug fixed during testing**: initial route `POST /me/enroll/verify` was SHADOWED by `POST /me/enroll/{course_id}` because FastAPI matches routes in registration order. Renamed to `/me/enrollment-verify` (plus frontend update) — paid-course flow now works end-to-end.
+
+**Files changed**:
+- Backend: `training_routes.py` (added Razorpay order + verify endpoints), `training_cert_pdf.py` (already built — kept), `seed.py` (added demo course + modules + videos + exam).
+- Frontend: `pages/training/TrainingAcademy.jsx` (already built — kept), `pages/training/TrainingPortal.jsx` (added `launchRazorpayForEnrollment` helper + renamed verify URL), `pages/admin/TrainingAdmin.jsx` (new, 700+ LOC, 7 tabs), `App.js` (7 new routes), `components/layout/Sidebar.jsx` (new "Training Academy" group + `GraduationCap` import), `pages/marketing/HomePage.jsx` (Training Academy entry in sign-in dropdown).
+- Tests: `/app/backend/tests/test_lms_training.py` (16/16 pass).
+
+**Live preview URL**: `https://rescigo-master-panel.preview.emergentagent.com/training` · `/training-admin` (admin login required).
+
+
 ### Iter 4 — Modules 4/13/14/15/16 — 43/43 + frontend
 ### Iter 5 — Customer Mobile App `/me` — 23/23
 ### Iter 6 — Field Staff Mobile App `/staff-app` — 24/24

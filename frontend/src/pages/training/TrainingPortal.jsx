@@ -60,7 +60,7 @@ async function launchRazorpayForEnrollment(enr, course, onSuccess) {
     theme: { color: "#0B2B66" },
     handler: async (resp) => {
       try {
-        await tapi.post("/training/me/enroll/verify", {
+        await tapi.post("/training/me/enrollment-verify", {
           razorpay_order_id: resp.razorpay_order_id,
           razorpay_payment_id: resp.razorpay_payment_id,
           razorpay_signature: resp.razorpay_signature,

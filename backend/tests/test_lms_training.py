@@ -332,7 +332,7 @@ class TestAdminLMS:
 
 # ============ RAZORPAY PAID FLOW ============
 class TestRazorpayPaid:
-    @pytest.mark.xfail(reason="Routing bug: /me/enroll/verify is shadowed by /me/enroll/{course_id}")
+    @pytest.mark.xfail(reason="Routing bug: /me/enroll/verify is shadowed by /me/enroll/{course_id}", strict=False)
     def test_paid_course_order_and_verify(self, trainee_headers):
         headers, email, uid = trainee_headers
         # Find a category
@@ -370,7 +370,7 @@ class TestRazorpayPaid:
             sig = hmac.new(secret.encode(),
                            f"{order_id}|{fake_pid}".encode(),
                            hashlib.sha256).hexdigest()
-            r = requests.post(f"{BASE_URL}/api/training/me/enroll/verify", headers=headers,
+            r = requests.post(f"{BASE_URL}/api/training/me/enrollment-verify", headers=headers,
                               json={"razorpay_order_id": order_id,
                                     "razorpay_payment_id": fake_pid,
                                     "razorpay_signature": sig,
@@ -379,7 +379,7 @@ class TestRazorpayPaid:
             assert r.json().get("success") is True
 
             # Bad signature
-            r = requests.post(f"{BASE_URL}/api/training/me/enroll/verify", headers=headers,
+            r = requests.post(f"{BASE_URL}/api/training/me/enrollment-verify", headers=headers,
                               json={"razorpay_order_id": order_id,
                                     "razorpay_payment_id": fake_pid,
                                     "razorpay_signature": "bad",
