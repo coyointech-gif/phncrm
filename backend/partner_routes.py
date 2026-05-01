@@ -140,6 +140,11 @@ class PartnerIn(BaseModel):
     website: Optional[str] = None
     # Course assignment
     assigned_course_ids: list[str] = Field(default_factory=list)
+    # Custom certificate design (only 2 fields; the rest inherits from
+    # the tenant's main LMS Configuration → Certificate Design)
+    use_custom_cert: bool = False
+    custom_issuing_authority: Optional[str] = None
+    custom_authority_seal_url: Optional[str] = None
     # Status
     status: str = "active"               # active | inactive | onboarding
 
@@ -199,10 +204,18 @@ async def create_partner(body: PartnerIn, user: dict = Depends(ADMIN_DEP)):
         raise HTTPException(400, f"category must be one of {PARTNER_CATEGORIES}")
     slug = await _unique_slug(body.name)
     pid = new_id()
+    payload = body.dict()
+    # When custom cert is enabled, default the 2 cert fields to the
+    # institution's primary identity (name + logo) when not explicitly set.
+    if payload.get("use_custom_cert"):
+        if not payload.get("custom_issuing_authority"):
+            payload["custom_issuing_authority"] = body.name
+        if not payload.get("custom_authority_seal_url"):
+            payload["custom_authority_seal_url"] = body.logo_url
     await db.training_partners.insert_one({
         "id": pid, "slug": slug, "tenant_id": user["tenant_id"],
         "created_at": now_iso(), "created_by": user["id"],
-        **body.dict(),
+        **payload,
     })
     await audit(user["tenant_id"], user["id"], "partner.create", pid,
                 meta={"slug": slug, "tier": body.tier})
@@ -214,9 +227,15 @@ async def update_partner(pid: str, body: PartnerIn,
                           user: dict = Depends(ADMIN_DEP)):
     if body.tier not in TIERS:
         raise HTTPException(400, f"tier must be one of {TIERS}")
+    payload = body.dict()
+    if payload.get("use_custom_cert"):
+        if not payload.get("custom_issuing_authority"):
+            payload["custom_issuing_authority"] = body.name
+        if not payload.get("custom_authority_seal_url"):
+            payload["custom_authority_seal_url"] = body.logo_url
     r = await db.training_partners.update_one(
         {"id": pid, "tenant_id": user["tenant_id"]},
-        {"$set": {**body.dict(), "updated_at": now_iso(),
+        {"$set": {**payload, "updated_at": now_iso(),
                    "updated_by": user["id"]}},
     )
     if r.matched_count == 0:

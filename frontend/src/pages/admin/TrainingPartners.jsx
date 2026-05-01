@@ -45,7 +45,9 @@ const EMPTY = () => ({
   address: "", region: "",
   logo_url: "", partner_logo_1_url: "", partner_logo_2_url: "",
   primary_color: "#0B2B66", banner_url: "", intro_message: "", website: "",
-  assigned_course_ids: [], status: "active",
+  assigned_course_ids: [],
+  use_custom_cert: false, custom_issuing_authority: "", custom_authority_seal_url: "",
+  status: "active",
 });
 
 export default function TrainingPartners() {
@@ -187,7 +189,7 @@ export default function TrainingPartners() {
 function PartnerModal({ data, courses, onSave, onClose }) {
   const [f, setF] = useState(data);
   const [step, setStep] = useState(1);
-  const steps = ["Profile", "Branding", "Compliance", "Courses", "Review"];
+  const steps = ["Profile", "Branding", "Compliance", "Courses", "Certificate", "Review"];
   const isEdit = !!f.id;
 
   return (
@@ -297,6 +299,99 @@ function PartnerModal({ data, courses, onSave, onClose }) {
             </div>
           )}
           {step === 5 && (
+            <div className="space-y-4">
+              <div className="bg-gradient-to-br from-[#FAFBFF] to-white border border-[#0B2B66]/15 rounded-lg p-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-[0.22em] font-semibold" style={{ color: GOLD }}>Custom Certificate Design</div>
+                    <h3 className="font-heading text-lg mt-1" style={{ color: BLUE }}>Issue certificates under <b>{f.name || "your institution"}</b>'s authority</h3>
+                    <p className="text-xs text-[#5C5A55] mt-2 leading-relaxed">
+                      When enabled, certificates earned through your branded URL show your
+                      institution's name as the <b>Issuing Authority</b> and your logo as the
+                      <b> Authority Seal</b>. All other layout, typography, signatures, and
+                      legal text inherit from the platform-wide design configured in
+                      <span className="text-[#0B2B66] mx-1">LMS Configuration → Certificate Design</span>.
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center cursor-pointer flex-none">
+                    <input type="checkbox" checked={!!f.use_custom_cert}
+                           onChange={(e) => setF({
+                             ...f,
+                             use_custom_cert: e.target.checked,
+                             // auto-default the 2 fields when toggled on
+                             custom_issuing_authority: e.target.checked && !f.custom_issuing_authority ? f.name : f.custom_issuing_authority,
+                             custom_authority_seal_url: e.target.checked && !f.custom_authority_seal_url ? f.logo_url : f.custom_authority_seal_url,
+                           })}
+                           data-testid="cert-toggle"
+                           className="sr-only peer"/>
+                    <div className="w-11 h-6 bg-slate-300 rounded-full peer-checked:bg-[#2D5A27] transition relative
+                                      after:content-[''] after:absolute after:top-0.5 after:left-0.5
+                                      after:w-5 after:h-5 after:bg-white after:rounded-full after:transition
+                                      peer-checked:after:translate-x-5"/>
+                  </label>
+                </div>
+              </div>
+
+              {f.use_custom_cert && (
+                <div className="grid md:grid-cols-2 gap-3">
+                  <div>
+                    <Fi label="Issuing Authority"
+                        v={f.custom_issuing_authority}
+                        on={(v) => setF({ ...f, custom_issuing_authority: v })}
+                        placeholder={f.name || "e.g. Amrita Institute of Medical Sciences"}
+                        testid="cert-issuing-authority"/>
+                    <div className="text-[10px] text-[#5C5A55] mt-1">Defaults to the institution name. Shown as <b>"Issued by"</b> on the certificate.</div>
+                  </div>
+                  <div>
+                    <Fi label="Authority Seal URL"
+                        v={f.custom_authority_seal_url}
+                        on={(v) => setF({ ...f, custom_authority_seal_url: v })}
+                        placeholder={f.logo_url || "https://…/seal.png"}
+                        testid="cert-seal-url"/>
+                    <div className="text-[10px] text-[#5C5A55] mt-1">Defaults to the primary logo. Embossed near the signature line.</div>
+                  </div>
+
+                  {/* Live preview block */}
+                  <div className="md:col-span-2 mt-4 p-5 rounded-lg border-2 border-dashed border-[#C9A227]/40 bg-white">
+                    <div className="text-[9px] uppercase tracking-[0.25em] font-semibold text-[#C9A227] mb-3">Preview · how it appears on the cert</div>
+                    <div className="flex items-center justify-between border-t border-b border-[#0B2B66]/10 py-4">
+                      <div className="flex items-center gap-3">
+                        {(f.custom_authority_seal_url || f.logo_url) ? (
+                          <img src={f.custom_authority_seal_url || f.logo_url}
+                               alt="seal"
+                               className="w-14 h-14 object-contain bg-white rounded-full border border-[#0B2B66]/10 p-1.5"/>
+                        ) : (
+                          <div className="w-14 h-14 rounded-full bg-slate-100 grid place-items-center"><Buildings size={20} className="text-slate-400"/></div>
+                        )}
+                        <div>
+                          <div className="text-[9px] uppercase tracking-[0.22em] text-[#5C5A55]">Issued by</div>
+                          <div className="font-heading text-base mt-0.5" style={{ color: BLUE }}>
+                            {f.custom_issuing_authority || f.name || "Your Institution"}
+                          </div>
+                        </div>
+                      </div>
+                      <Certificate size={28} weight="duotone" className="text-[#C9A227] opacity-50"/>
+                    </div>
+                    <div className="text-[10px] text-[#5C5A55] mt-3 italic">
+                      Layout · signatures · numbering format · validity period are all inherited from
+                      the main <b>LMS Configuration → Certificate Design</b> settings — only these 2
+                      fields are customized per partner.
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {!f.use_custom_cert && (
+                <div className="text-xs text-[#5C5A55] bg-slate-50 border border-slate-200 rounded p-3">
+                  When disabled, certificates earned via this partner's URL still get the
+                  partner logo as a co-brand mark, but the issuing authority remains
+                  Rescigo Health (the platform default).
+                </div>
+              )}
+            </div>
+          )}
+
+          {step === 6 && (
             <div className="space-y-3">
               <div className="bg-[#FAFBFF] border border-[#0B2B66]/10 rounded-lg p-4">
                 <h3 className="font-heading text-lg mb-3" style={{ color: BLUE }}>{f.name || "(Untitled)"}</h3>
@@ -309,6 +404,9 @@ function PartnerModal({ data, courses, onSave, onClose }) {
                   <KV k="Region" v={f.region || "—"}/>
                   <KV k="Primary Color" v={<span style={{ background: f.primary_color, color: "#fff", padding: "2px 8px", borderRadius: 4 }} className="font-mono text-xs">{f.primary_color}</span>}/>
                   <KV k="Assigned Courses" v={`${f.assigned_course_ids.length} of ${courses.length}`}/>
+                  <KV k="Custom Certificate" v={f.use_custom_cert
+                    ? <span className="text-emerald-700 font-semibold">Enabled · {f.custom_issuing_authority || f.name}</span>
+                    : <span className="text-[#5C5A55]">Default (Rescigo authority)</span>}/>
                 </div>
               </div>
               {!isEdit && (

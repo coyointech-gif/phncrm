@@ -7,6 +7,32 @@
 
 ## Implemented
 
+### Iter 69 (2026-05-01) — Custom Certificate Design submodule (per partner)
+
+**Feature**: Per-partner custom cert design — only 2 fields override the platform-wide design from LMS Configuration → Certificate Design.
+
+**Backend** (`partner_routes.py` + `training_routes.py`):
+- Added 3 fields to `PartnerIn` schema: `use_custom_cert: bool`, `custom_issuing_authority: Optional[str]`, `custom_authority_seal_url: Optional[str]`.
+- `create_partner` and `update_partner` auto-default `custom_issuing_authority = name` and `custom_authority_seal_url = logo_url` when `use_custom_cert=True` and the field is empty (the user's exact requirement: institution name → Issuing Authority, primary logo URL → Authority Seal URL).
+- Cert PDF render override (`/api/training/certificate/{cert_no}.pdf`): when partner has `use_custom_cert=True`, the design `issuing_authority` flips to the partner name and `authority_seal_url` flips to the partner's logo. Otherwise, the partner's logo is placed as a co-brand mark (existing behaviour).
+- All other layout (typography, signatures, numbering format, validity period, security pattern, legal text) inherits from the tenant-wide cert design — only these 2 fields are partner-customizable.
+
+**Frontend** (`pages/admin/TrainingPartners.jsx`):
+- Wizard expanded from 5 steps to 6: **Profile → Branding → Compliance → Courses → Certificate → Review**.
+- New step 5 ("Certificate"): toggle to enable custom cert, two input fields with auto-default placeholders, live preview block showing how the seal + "Issued by" line will appear, and inheritance copy confirming the rest comes from LMS Configuration.
+- Review step now shows "Custom Certificate · Enabled · {authority}" status badge.
+
+**Verified end-to-end**:
+- Curl PUT with empty custom fields → backend auto-defaults to name + logo_url.
+- Generated cert PDF for `RSG-CUSTOM-CERT` (Amrita partner) — extracted text contains "AMRITA INSTITUTE OF MEDICAL SCIENCES" rendered as the centered issuing authority under the seal.
+- Playwright: wizard step renders with auto-populated fields, toggle works, preview live-updates.
+
+**Files changed**:
+- Backend: `partner_routes.py`, `training_routes.py`.
+- Frontend: `pages/admin/TrainingPartners.jsx`.
+
+
+
 ### Iter 68 (2026-05-01) — Partner Progress & Certs submodule + auto co-branded certificates
 
 **Two-part feature**:

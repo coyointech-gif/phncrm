@@ -1128,18 +1128,32 @@ async def certificate_pdf(cert_no: str):
         partner = await db.training_partners.find_one(
             {"id": partner_id, "tenant_id": cert["tenant_id"]},
             {"_id": 0, "name": 1, "logo_url": 1, "primary_color": 1,
-              "partner_logo_1_url": 1, "partner_logo_2_url": 1},
+              "partner_logo_1_url": 1, "partner_logo_2_url": 1,
+              "use_custom_cert": 1, "custom_issuing_authority": 1,
+              "custom_authority_seal_url": 1},
         )
         if partner:
-            # Place the institutional logo in partner_logo_1, keep their
-            # auxiliary logos as 2 if any.
             design = dict(design)
-            if partner.get("logo_url"):
-                design["partner_logo_1_url"] = partner["logo_url"]
-            if partner.get("partner_logo_1_url"):
-                design["partner_logo_2_url"] = partner["partner_logo_1_url"]
-            elif partner.get("partner_logo_2_url"):
-                design["partner_logo_2_url"] = partner["partner_logo_2_url"]
+            # When partner has opted into custom certs, flip the issuing
+            # authority + seal to the partner identity (the partner becomes
+            # the cert issuer instead of being a secondary co-brand mark).
+            if partner.get("use_custom_cert"):
+                ia = partner.get("custom_issuing_authority") or partner.get("name")
+                seal = (partner.get("custom_authority_seal_url")
+                          or partner.get("logo_url"))
+                if ia:
+                    design["issuing_authority"] = ia
+                if seal:
+                    design["authority_seal_url"] = seal
+            else:
+                # Default behaviour — keep Rescigo as authority, place
+                # partner logo as co-brand mark 1.
+                if partner.get("logo_url"):
+                    design["partner_logo_1_url"] = partner["logo_url"]
+                if partner.get("partner_logo_1_url"):
+                    design["partner_logo_2_url"] = partner["partner_logo_1_url"]
+                elif partner.get("partner_logo_2_url"):
+                    design["partner_logo_2_url"] = partner["partner_logo_2_url"]
             if partner.get("primary_color"):
                 design["primary_color"] = partner["primary_color"]
             design["co_branded_partner_name"] = partner.get("name")
