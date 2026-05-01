@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { motion } from "framer-motion";
@@ -29,32 +29,155 @@ api.interceptors.request.use((cfg) => {
 const fmtErr = (e) => e?.response?.data?.detail || e?.message || "Error";
 
 // ============================================================================
-// Regulatory Dashboard (upgraded)
+// Regulatory Dashboard (upgraded with hierarchy filter, performance, PDF)
 // ============================================================================
+const LEVELS = [
+  { key: "state", label: "State" },
+  { key: "district", label: "District" },
+  { key: "lsgd", label: "LSGD" },
+  { key: "ward", label: "Ward" },
+];
+
 export function GovRegulatoryDashboard() {
   const [d, setD] = useState(null);
   const [bmw, setBmw] = useState(null);
+  const [sust, setSust] = useState(null);
+  const [hier, setHier] = useState({ states: [], districts: [], lsgds: [], wards: [] });
+  const [level, setLevel] = useState("district");
+  const [scopeId, setScopeId] = useState("");
+  const [perf, setPerf] = useState(null);
+  const [perfSort, setPerfSort] = useState("compliance_desc");
   const [load, setLoading] = useState(true);
+
+  // Cascading filter state (dashboard filter bar)
+  const [fState, setFState] = useState("");
+  const [fDistrict, setFDistrict] = useState("");
+  const [fLsgd, setFLsgd] = useState("");
+  const [fWard, setFWard] = useState("");
 
   useEffect(() => { (async () => {
     try {
-      const [a, b] = await Promise.all([
+      const [a, b, h, s] = await Promise.all([
         api.get("/gov/dashboard"),
         api.get("/gov/bmw-analytics?period=monthly"),
+        api.get("/gov/hierarchy"),
+        api.get("/gov/sustainability"),
       ]);
-      setD(a.data); setBmw(b.data);
+      setD(a.data); setBmw(b.data); setHier(h.data); setSust(s.data);
     } catch (e) { toast.error(fmtErr(e)); }
     setLoading(false);
   })(); }, []);
+
+  // Re-fetch dashboard + performance when scope filter changes
+  useEffect(() => {
+    (async () => {
+      try {
+        const q = scopeId ? `?level=${level}&scope_id=${scopeId}` : "";
+        const r = await api.get(`/gov/dashboard${q}`);
+        setD(r.data);
+      } catch (e) { toast.error(fmtErr(e)); }
+    })();
+  }, [level, scopeId]);
+
+  // Performance table: re-fetch on level + sort change
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await api.get(`/gov/performance?level=${level}&sort=${perfSort}&limit=20`);
+        setPerf(r.data);
+      } catch (e) { toast.error(fmtErr(e)); }
+    })();
+  }, [level, perfSort]);
+
+  const filteredDistricts = useMemo(() =>
+    fState ? hier.districts.filter(x => x.parent_id === fState) : hier.districts,
+    [fState, hier.districts]);
+  const filteredLsgds = useMemo(() =>
+    fDistrict ? hier.lsgds.filter(x => x.parent_id === fDistrict) : hier.lsgds,
+    [fDistrict, hier.lsgds]);
+  const filteredWards = useMemo(() =>
+    fLsgd ? hier.wards.filter(x => x.parent_id === fLsgd) : hier.wards,
+    [fLsgd, hier.wards]);
+
+  const applyScope = () => {
+    if (fWard) { setLevel("ward"); setScopeId(fWard); }
+    else if (fLsgd) { setLevel("lsgd"); setScopeId(fLsgd); }
+    else if (fDistrict) { setLevel("district"); setScopeId(fDistrict); }
+    else if (fState) { setLevel("state"); setScopeId(fState); }
+    else { setScopeId(""); }
+  };
+  const clearScope = () => {
+    setFState(""); setFDistrict(""); setFLsgd(""); setFWard("");
+    setScopeId("");
+  };
+
+  const activeScopeLabel = () => {
+    if (fWard) return hier.wards.find(x => x.id === fWard)?.name;
+    if (fLsgd) return hier.lsgds.find(x => x.id === fLsgd)?.name;
+    if (fDistrict) return hier.districts.find(x => x.id === fDistrict)?.name;
+    if (fState) return hier.states.find(x => x.id === fState)?.name;
+    return null;
+  };
+
+  const downloadPdf = async () => {
+    try {
+      const q = `?level=${level}${scopeId ? `&scope_id=${scopeId}` : ""}`;
+      const r = await api.get(`/gov/dashboard/report.pdf${q}`, { responseType: "blob" });
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `regulatory-dashboard-${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+      toast.success("PDF report downloaded");
+    } catch (e) { toast.error(fmtErr(e)); }
+  };
 
   if (load) return <Loader/>;
 
   return (
     <div className="space-y-6" data-testid="gov-dashboard">
-      <Header
-        eyebrow="Jurisdiction Intelligence"
-        title="Regulatory Dashboard"
-        sub="Real-time compliance state of your jurisdiction"/>
+      <div className="flex items-start justify-between flex-wrap gap-3">
+        <Header
+          eyebrow="Jurisdiction Intelligence"
+          title="Regulatory Dashboard"
+          sub={activeScopeLabel() ? `Filtered view: ${activeScopeLabel()}` : "Real-time compliance state of your jurisdiction"}/>
+        <button onClick={downloadPdf} data-testid="dashboard-pdf"
+           className="inline-flex items-center gap-2 h-10 px-4 rounded-md text-white text-sm font-medium" style={{ background: BLUE }}>
+          <FileText size={13}/> Download PDF Report
+        </button>
+      </div>
+
+      {/* Hierarchy filter bar */}
+      <section className="bg-white rounded-xl border border-[#0B2B66]/10 p-4" data-testid="hier-filter">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="text-[10px] uppercase tracking-[0.22em] font-semibold text-[#5C5A55] pb-2.5">Hierarchy filter</div>
+          <HierSelect label="State" value={fState}
+                       options={hier.states} onChange={(v) => { setFState(v); setFDistrict(""); setFLsgd(""); setFWard(""); }}
+                       testid="hier-state"/>
+          <HierSelect label="District" value={fDistrict}
+                       options={filteredDistricts} disabled={hier.states.length > 0 && !fState}
+                       onChange={(v) => { setFDistrict(v); setFLsgd(""); setFWard(""); }}
+                       testid="hier-district"/>
+          <HierSelect label="LSGD" value={fLsgd}
+                       options={filteredLsgds} disabled={!fDistrict}
+                       onChange={(v) => { setFLsgd(v); setFWard(""); }}
+                       testid="hier-lsgd"/>
+          <HierSelect label="Ward" value={fWard}
+                       options={filteredWards} disabled={!fLsgd}
+                       onChange={setFWard} testid="hier-ward"/>
+          <div className="flex items-center gap-2 pb-0.5">
+            <button onClick={applyScope} data-testid="hier-apply"
+                    className="h-9 px-4 rounded-md text-white text-xs font-medium" style={{ background: BLUE }}>
+              Apply
+            </button>
+            <button onClick={clearScope} data-testid="hier-clear"
+                    className="h-9 px-3 rounded-md text-xs border border-[#0B2B66]/20 text-[#5C5A55] hover:bg-[#0B2B66]/5">
+              Reset
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* KPI row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -75,6 +198,141 @@ export function GovRegulatoryDashboard() {
         <KpiCard label="Missed Pickups 30d" v={d?.missed_pickups_30d} Icon={Warning} accent={RED}/>
         <KpiCard label="Disposal Certificates" v={d?.disposal_certificates} Icon={Certificate} accent={BLUE}/>
       </div>
+
+      {/* Performance chart — monthly trend */}
+      {sust && (
+        <section className="bg-white rounded-xl border border-[#0B2B66]/10 p-6" data-testid="perf-trend">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <div className="text-[10px] uppercase tracking-[0.22em] font-semibold" style={{ color: GOLD }}>Performance Trend</div>
+              <h2 className="font-heading text-xl" style={{ color: BLUE }}>12-month Waste Volume & CO2 Impact</h2>
+            </div>
+          </div>
+          <div style={{ width: "100%", height: 220 }}>
+            <ResponsiveContainer>
+              <BarChart data={sust.months}>
+                <CartesianGrid stroke="#eee" strokeDasharray="3 3"/>
+                <XAxis dataKey="month" fontSize={10}/>
+                <YAxis fontSize={10}/>
+                <Tooltip/>
+                <Bar dataKey="kg" fill={BLUE} name="Waste (kg)"/>
+                <Bar dataKey="co2_kg" fill={GREEN} name="CO2 saved (kg)"/>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+      )}
+
+      {/* Performance ranking — who's doing best/worst */}
+      <section className="bg-white rounded-xl border border-[#0B2B66]/10 p-6" data-testid="perf-ranking">
+        <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.22em] font-semibold" style={{ color: GOLD }}>Comparative Performance</div>
+            <h2 className="font-heading text-xl" style={{ color: BLUE }}>Ranking by {LEVELS.find(l => l.key === level)?.label}</h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="flex rounded-md border border-[#0B2B66]/20 overflow-hidden" data-testid="perf-level">
+              {LEVELS.map(l => (
+                <button key={l.key} onClick={() => setLevel(l.key)}
+                        className={`px-3 h-9 text-xs ${level === l.key ? "bg-[#0B2B66] text-white" : "bg-white text-[#5C5A55] hover:bg-[#0B2B66]/5"}`}
+                        data-testid={`perf-level-${l.key}`}>
+                  {l.label}
+                </button>
+              ))}
+            </div>
+            <select value={perfSort} onChange={(e) => setPerfSort(e.target.value)} data-testid="perf-sort"
+                    className="h-9 px-3 border border-[#0B2B66]/20 rounded-md text-xs bg-white">
+              <option value="compliance_desc">Best compliance first</option>
+              <option value="compliance_asc">Worst compliance first</option>
+              <option value="generators_desc">Most generators</option>
+              <option value="waste_desc">Highest waste volume</option>
+            </select>
+          </div>
+        </div>
+
+        {perf && (
+          <>
+            {/* Comparative bar chart */}
+            {perf.rows.length > 0 && (
+              <div style={{ width: "100%", height: 240 }} className="mb-6">
+                <ResponsiveContainer>
+                  <BarChart data={perf.rows.slice(0, 10)} layout="vertical" margin={{ left: 20 }}>
+                    <CartesianGrid stroke="#eee" strokeDasharray="3 3"/>
+                    <XAxis type="number" fontSize={10} domain={[0, 100]}/>
+                    <YAxis type="category" dataKey="name" fontSize={10} width={110}/>
+                    <Tooltip formatter={(v) => `${v}%`}/>
+                    <Bar dataKey="compliance_pct" name="Compliance %">
+                      {perf.rows.slice(0, 10).map((r, i) => (
+                        <Cell key={i} fill={r.compliance_pct >= 75 ? GREEN :
+                                               r.compliance_pct >= 50 ? GOLD : RED}/>
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+
+            {/* Ranking table */}
+            <div className="overflow-x-auto -mx-6 px-6">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-[#0B2B66]/15 text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+                    <th className="p-2 text-left font-semibold w-10">#</th>
+                    <th className="p-2 text-left font-semibold">{LEVELS.find(l => l.key === level)?.label}</th>
+                    <th className="p-2 text-right font-semibold">Generators</th>
+                    <th className="p-2 text-right font-semibold">Active</th>
+                    <th className="p-2 text-left font-semibold w-56">Compliance</th>
+                    <th className="p-2 text-right font-semibold">Waste 30d (kg)</th>
+                    <th className="p-2 text-center font-semibold">Rating</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {perf.rows.map((r, i) => (
+                    <tr key={r.id} className="border-b border-[#0B2B66]/5 hover:bg-[#0B2B66]/2" data-testid={`perf-row-${r.id}`}>
+                      <td className="p-2 font-mono text-xs text-[#5C5A55]">{i + 1}</td>
+                      <td className="p-2 font-medium">{r.name}</td>
+                      <td className="p-2 text-right">{r.total_generators}</td>
+                      <td className="p-2 text-right">{r.active_generators}</td>
+                      <td className="p-2">
+                        <div className="flex items-center gap-3">
+                          <div className="flex-1 h-1.5 rounded-full bg-[#0B2B66]/10 overflow-hidden">
+                            <motion.div initial={{ width: 0 }} animate={{ width: `${r.compliance_pct}%` }}
+                              transition={{ duration: 0.8, delay: i * 0.03 }}
+                              className="h-full rounded-full"
+                              style={{ background: r.compliance_pct >= 75 ? GREEN : r.compliance_pct >= 50 ? GOLD : RED }}/>
+                          </div>
+                          <span className="text-xs font-mono font-semibold w-12 text-right">{r.compliance_pct}%</span>
+                        </div>
+                      </td>
+                      <td className="p-2 text-right font-mono text-xs">{r.waste_kg_30d.toLocaleString()}</td>
+                      <td className="p-2 text-center">
+                        <RatingPill r={r.rating}/>
+                      </td>
+                    </tr>
+                  ))}
+                  {perf.rows.length === 0 && (
+                    <tr><td colSpan={7} className="py-10 text-center text-sm text-[#5C5A55] italic">
+                      No data at this level for your jurisdiction.
+                    </td></tr>
+                  )}
+                </tbody>
+                {perf.rows.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t-2 border-[#0B2B66]/15 text-xs font-semibold" style={{ color: BLUE }}>
+                      <td className="p-2" colSpan={2}>TOTAL · {perf.rows.length} {level}(s)</td>
+                      <td className="p-2 text-right">{perf.totals.total_generators}</td>
+                      <td className="p-2 text-right">{perf.totals.active_generators}</td>
+                      <td className="p-2">Avg: <span className="font-mono">{perf.totals.avg_compliance_pct}%</span></td>
+                      <td className="p-2 text-right font-mono">{perf.totals.waste_kg_30d.toLocaleString()}</td>
+                      <td/>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </>
+        )}
+      </section>
 
       {/* BMW analytics mini */}
       <section className="bg-white rounded-xl border border-[#0B2B66]/10 p-6">
@@ -529,3 +787,27 @@ const Loader = () => (
     <Gauge size={20} className="inline animate-pulse mr-2"/>Loading…
   </div>
 );
+
+const HierSelect = ({ label, value, options, onChange, disabled, testid }) => (
+  <div className={disabled ? "opacity-40" : ""}>
+    <label className="text-[9px] uppercase tracking-[0.2em] font-semibold text-[#5C5A55] block mb-1">{label}</label>
+    <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}
+            data-testid={testid}
+            className="h-9 px-3 border border-[#0B2B66]/20 rounded-md text-xs bg-white min-w-[130px] outline-none focus:border-[#0B2B66]">
+      <option value="">All {label.toLowerCase()}s</option>
+      {options.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+    </select>
+  </div>
+);
+
+const RATING = {
+  excellent: { bg: "#D4E0D1", color: "#1A3317", label: "Excellent" },
+  good:      { bg: "#EAF1FD", color: "#11427A", label: "Good" },
+  moderate:  { bg: "#F9E4B7", color: "#7A5A11", label: "Moderate" },
+  at_risk:   { bg: "#F4C7B9", color: "#7A2E18", label: "At risk" },
+};
+const RatingPill = ({ r }) => {
+  const s = RATING[r] || RATING.moderate;
+  return <span className="px-2 py-0.5 rounded text-[9px] uppercase tracking-[0.15em] font-semibold"
+                 style={{ background: s.bg, color: s.color }}>{s.label}</span>;
+};

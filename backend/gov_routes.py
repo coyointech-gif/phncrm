@@ -273,8 +273,18 @@ async def me(request: Request, user: dict = Depends(require_roles(ROLE_GOVT))):
 
 @router.get("/dashboard")
 async def dashboard(request: Request,
+                     level: Optional[str] = None,
+                     scope_id: Optional[str] = None,
                      user: dict = Depends(require_roles(ROLE_GOVT))):
+    """Jurisdiction intelligence snapshot.
+
+    Optional `level`+`scope_id` narrows the view further inside the user's
+    permitted jurisdiction (e.g., a state-authority can drill down into one
+    district). Valid levels: state, district, lsgd, ward.
+    """
     jq = await _jurisdiction_filter(user)
+    if level and scope_id and level in ("state", "district", "lsgd", "ward"):
+        jq[f"{level}_id"] = scope_id
     tid = user["tenant_id"]
 
     cust_q = {**jq, "status": {"$in": ["active", "approved"]}}
@@ -340,6 +350,325 @@ async def dashboard(request: Request,
         "zones": zones, "wards": wards,
         "complaints_open": complaints_open,
     }
+
+
+# ============================================================================
+# HIERARCHY TREE — what levels can the logged-in gov user drill into?
+# ============================================================================
+@router.get("/hierarchy")
+async def hierarchy(request: Request,
+                      user: dict = Depends(require_roles(ROLE_GOVT))):
+    """Returns the 4-level geography tree restricted to the user's jurisdiction.
+
+    Each node: {id, name, type, parent_id, children[]}. Used by the dashboard
+    filter-bar cascading dropdowns (State → District → LSGD → Ward).
+    """
+    tid = user["tenant_id"]
+    # Which nodes is the user allowed to see at each level?
+    allowed_states = _jl(user.get("gov_states")) or _jl(user.get("gov_state_id"))
+    allowed_districts = _jl(user.get("gov_districts")) or _jl(user.get("gov_district_id"))
+    allowed_lsgds = _jl(user.get("gov_lsgds")) or _jl(user.get("gov_lsgd_id"))
+    allowed_wards = _jl(user.get("gov_wards"))
+
+    async def _fetch(type_: str, ids: list[str] | None, parent_ids: list[str] | None):
+        q: dict = {"tenant_id": tid, "type": type_}
+        if ids:
+            q["id"] = {"$in": ids}
+        elif parent_ids:
+            q["parent_id"] = {"$in": parent_ids}
+        return await db.locations.find(
+            q, {"_id": 0, "id": 1, "name": 1, "type": 1, "parent_id": 1},
+        ).sort("name", 1).to_list(2000)
+
+    states = await _fetch("state", allowed_states, None)
+    state_ids = [s["id"] for s in states]
+    if allowed_districts:
+        districts = await _fetch("district", allowed_districts, None)
+    else:
+        districts = await _fetch("district", None, state_ids) if state_ids else \
+                    await _fetch("district", None, None)
+    district_ids = [d["id"] for d in districts]
+    if allowed_lsgds:
+        lsgds = await _fetch("lsgd", allowed_lsgds, None)
+    else:
+        lsgds = await _fetch("lsgd", None, district_ids) if district_ids else \
+                await _fetch("lsgd", None, None)
+    lsgd_ids = [lg["id"] for lg in lsgds]
+    if allowed_wards:
+        wards = await _fetch("ward", allowed_wards, None)
+    else:
+        wards = await _fetch("ward", None, lsgd_ids) if lsgd_ids else \
+                await _fetch("ward", None, None)
+
+    await _audit_gov_read(user, request, "gov.hierarchy")
+    return {"states": states, "districts": districts,
+             "lsgds": lsgds, "wards": wards}
+
+
+# ============================================================================
+# PERFORMANCE RANKING — which regions are performing best/worst?
+# ============================================================================
+@router.get("/performance")
+async def performance(request: Request,
+                        level: str = "district",
+                        sort: str = "compliance_desc",
+                        limit: int = 50,
+                        user: dict = Depends(require_roles(ROLE_GOVT))):
+    """Rank geographies by performance.
+
+    `level` ∈ state, district, lsgd, ward.
+    `sort`  ∈ compliance_desc (best first), compliance_asc (worst first),
+               generators_desc, waste_desc.
+    """
+    if level not in ("state", "district", "lsgd", "ward"):
+        raise HTTPException(400, "level must be one of state/district/lsgd/ward")
+    jq = await _jurisdiction_filter(user)
+    tid = user["tenant_id"]
+    field = f"{level}_id"
+
+    # Aggregate generators + active count per node
+    pipeline = [
+        {"$match": jq},
+        {"$group": {"_id": f"${field}",
+                     "total": {"$sum": 1},
+                     "active": {"$sum": {"$cond": [
+                         {"$in": ["$status", ["active", "approved"]]}, 1, 0
+                     ]}},
+                     "pending": {"$sum": {"$cond": [
+                         {"$in": ["$status", ["pending", "pending_verification"]]}, 1, 0
+                     ]}}}},
+    ]
+    grp = {r["_id"]: r async for r in db.customers.aggregate(pipeline)}
+
+    # Name lookup for these nodes
+    ids = [k for k in grp.keys() if k]
+    names: dict[str, str] = {}
+    if ids:
+        async for loc in db.locations.find(
+            {"tenant_id": tid, "id": {"$in": ids}, "type": level},
+            {"_id": 0, "id": 1, "name": 1, "parent_id": 1},
+        ):
+            names[loc["id"]] = loc["name"]
+
+    # Waste aggregation (last 30d) per customer → roll up to level
+    since = (_utcnow() - timedelta(days=30)).isoformat()
+    cust_map = {}
+    async for c in db.customers.find(jq, {"_id": 0, "id": 1, field: 1}):
+        cust_map[c["id"]] = c.get(field)
+    id_q = {"$in": list(cust_map.keys())} if cust_map else {"$in": ["__none__"]}
+    w_rollup: dict[str, dict] = {}
+    async for r in db.qr_bags.aggregate([
+        {"$match": {"tenant_id": tid, "collected_at": {"$gte": since},
+                     "customer_id": id_q}},
+        {"$group": {"_id": "$customer_id", "bags": {"$sum": 1},
+                     "kg": {"$sum": "$collected_weight_kg"}}},
+    ]):
+        node_id = cust_map.get(r["_id"])
+        if not node_id:
+            continue
+        w = w_rollup.setdefault(node_id, {"bags": 0, "kg": 0.0})
+        w["bags"] += int(r.get("bags", 0) or 0)
+        w["kg"] += float(r.get("kg", 0) or 0)
+
+    rows = []
+    for node_id, g in grp.items():
+        if not node_id:
+            continue
+        total = int(g.get("total", 0) or 0)
+        active = int(g.get("active", 0) or 0)
+        compliance = round(100 * active / max(total, 1), 1)
+        w = w_rollup.get(node_id, {"bags": 0, "kg": 0.0})
+        rows.append({
+            "id": node_id,
+            "name": names.get(node_id, "Unknown"),
+            "level": level,
+            "total_generators": total,
+            "active_generators": active,
+            "pending_generators": int(g.get("pending", 0) or 0),
+            "compliance_pct": compliance,
+            "waste_bags_30d": w["bags"],
+            "waste_kg_30d": round(w["kg"], 2),
+            "rating": ("excellent" if compliance >= 90 else
+                        "good" if compliance >= 75 else
+                        "moderate" if compliance >= 50 else "at_risk"),
+        })
+
+    sort_map = {
+        "compliance_desc": lambda x: -x["compliance_pct"],
+        "compliance_asc":  lambda x: x["compliance_pct"],
+        "generators_desc": lambda x: -x["total_generators"],
+        "waste_desc":      lambda x: -x["waste_kg_30d"],
+    }
+    rows.sort(key=sort_map.get(sort, sort_map["compliance_desc"]))
+    rows = rows[:limit]
+
+    totals = {
+        "total_generators": sum(r["total_generators"] for r in rows),
+        "active_generators": sum(r["active_generators"] for r in rows),
+        "waste_kg_30d": round(sum(r["waste_kg_30d"] for r in rows), 2),
+        "avg_compliance_pct": round(
+            sum(r["compliance_pct"] for r in rows) / max(len(rows), 1), 1
+        ),
+    }
+    await _audit_gov_read(user, request, "gov.performance",
+                           {"level": level, "sort": sort})
+    return {"level": level, "sort": sort, "rows": rows, "totals": totals}
+
+
+# ============================================================================
+# DASHBOARD PDF REPORT — multi-page A4 landscape with KPIs + top performers
+# ============================================================================
+@router.get("/dashboard/report.pdf")
+async def dashboard_pdf(request: Request,
+                          level: str = "district",
+                          scope_id: Optional[str] = None,
+                          user: dict = Depends(require_roles(ROLE_GOVT))):
+    """Court-grade PDF dashboard export for the logged-in jurisdiction."""
+    # Re-use dashboard + performance aggregations
+    d = await dashboard(request, level=None, scope_id=scope_id, user=user)
+    perf = await performance(request, level=level, sort="compliance_desc",
+                               limit=15, user=user)
+    me_payload = await me(request, user)
+
+    from reportlab.lib.pagesizes import landscape, A4
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.colors import HexColor
+    buf = io.BytesIO()
+    PAGE = landscape(A4)
+    c = canvas.Canvas(buf, pagesize=PAGE)
+    PW, PH = PAGE
+    BLUE = HexColor("#0B2B66")
+    GOLD = HexColor("#C9A227")
+    GREEN = HexColor("#2D5A27")
+    RED = HexColor("#B12A1E")
+    INK = HexColor("#111111")
+    MUTED = HexColor("#5C5A55")
+
+    # Header band
+    c.setFillColor(BLUE)
+    c.rect(0, PH - 70, PW, 70, fill=1, stroke=0)
+    c.setFillColor(HexColor("#FFFFFF"))
+    c.setFont("Helvetica-Bold", 16)
+    c.drawString(40, PH - 34, "REGULATORY INTELLIGENCE REPORT")
+    c.setFont("Helvetica", 9)
+    c.drawString(40, PH - 52, "Government of India · Rescigo Health Compliance Platform")
+    c.setFillColor(GOLD)
+    c.setFont("Helvetica-Bold", 11)
+    c.drawRightString(PW - 40, PH - 34,
+                       (me_payload.get("department") or "Jurisdiction").upper())
+    c.setFillColor(HexColor("#FFFFFF"))
+    c.setFont("Helvetica", 8)
+    c.drawRightString(PW - 40, PH - 50,
+                       f"{me_payload.get('email','')} · {_utcnow().strftime('%Y-%m-%d %H:%M UTC')}")
+
+    # KPI grid (4x2)
+    kpis = [
+        ("Total Generators", d["total_generators"], BLUE),
+        ("Compliance Score", f"{d['compliance_score_pct']}%", GREEN),
+        ("Waste 30d (kg)", f"{d['waste_30d_kg']:,.0f}", GREEN),
+        ("CO2 Saved (kg)", f"{d['co2_30d_kg']:,.0f}", GREEN),
+        ("Missed Pickups", d["missed_pickups_30d"], RED),
+        ("Pending Generators", d["pending_generators"], RED),
+        ("Open Complaints", d["complaints_open"], RED),
+        ("Disposal Certs", d["disposal_certificates"], BLUE),
+    ]
+    box_w = (PW - 80) / 4
+    box_h = 62
+    y0 = PH - 90 - box_h
+    for i, (label, value, color) in enumerate(kpis):
+        col = i % 4
+        row = i // 4
+        x = 40 + col * box_w
+        y = y0 - row * (box_h + 10)
+        c.setFillColor(HexColor("#FAFBFF"))
+        c.setStrokeColor(HexColor("#E5E2D9"))
+        c.roundRect(x, y, box_w - 10, box_h, 4, fill=1, stroke=1)
+        c.setFillColor(color)
+        c.rect(x, y + box_h - 3, 30, 3, fill=1, stroke=0)
+        c.setFillColor(MUTED)
+        c.setFont("Helvetica", 7)
+        c.drawString(x + 10, y + box_h - 16, label.upper())
+        c.setFillColor(color)
+        c.setFont("Helvetica-Bold", 20)
+        c.drawString(x + 10, y + 16, str(value))
+
+    # Performance table — top 15 by compliance
+    table_y = y0 - box_h - 25
+    c.setFillColor(INK)
+    c.setFont("Helvetica-Bold", 11)
+    c.drawString(40, table_y, f"TOP PERFORMERS · By {perf['level'].upper()}")
+    c.setStrokeColor(GOLD)
+    c.setLineWidth(0.5)
+    c.line(40, table_y - 3, PW - 40, table_y - 3)
+
+    # Column positions
+    cols = [("#", 40), ("Name", 70),
+             ("Generators", 310), ("Active", 380),
+             ("Compliance", 450), ("Waste 30d kg", 540), ("Rating", 650)]
+    y = table_y - 20
+    c.setFont("Helvetica-Bold", 8)
+    c.setFillColor(MUTED)
+    for label, xp in cols:
+        c.drawString(xp, y, label.upper())
+    c.setStrokeColor(HexColor("#E5E2D9"))
+    c.line(40, y - 3, PW - 40, y - 3)
+
+    y -= 16
+    c.setFont("Helvetica", 9)
+    for idx, r in enumerate(perf["rows"][:15], start=1):
+        if y < 60:
+            c.showPage()
+            y = PH - 60
+        # alternating row bg
+        if idx % 2 == 0:
+            c.setFillColor(HexColor("#FAFBFF"))
+            c.rect(40, y - 4, PW - 80, 16, fill=1, stroke=0)
+        c.setFillColor(INK)
+        c.setFont("Helvetica", 9)
+        c.drawString(40, y, str(idx))
+        c.drawString(70, y, (r["name"] or "—")[:40])
+        c.drawRightString(370, y, str(r["total_generators"]))
+        c.drawRightString(440, y, str(r["active_generators"]))
+        # Compliance bar
+        pct = r["compliance_pct"]
+        bar_color = GREEN if pct >= 75 else (GOLD if pct >= 50 else RED)
+        c.setFillColor(HexColor("#E5E2D9"))
+        c.rect(450, y + 2, 70, 6, fill=1, stroke=0)
+        c.setFillColor(bar_color)
+        c.rect(450, y + 2, 70 * pct / 100, 6, fill=1, stroke=0)
+        c.setFillColor(INK)
+        c.setFont("Helvetica-Bold", 8)
+        c.drawString(525, y, f"{pct}%")
+        c.setFont("Helvetica", 9)
+        c.drawRightString(620, y, f"{r['waste_kg_30d']:,.1f}")
+        # Rating pill
+        rating = r["rating"].replace("_", " ").upper()
+        pc = {"excellent": GREEN, "good": BLUE, "moderate": GOLD,
+               "at_risk": RED}.get(r["rating"], MUTED)
+        c.setFillColor(pc)
+        c.setFont("Helvetica-Bold", 7)
+        c.drawString(650, y, rating)
+        y -= 16
+
+    # Footer
+    c.setFillColor(MUTED)
+    c.setFont("Helvetica-Oblique", 7)
+    c.drawString(40, 30,
+                  "Generated by Rescigo Government Portal · "
+                  "Read-only intelligence · Data signed & audit-logged")
+    c.drawRightString(PW - 40, 30,
+                        f"Officer: {me_payload.get('email','')} · "
+                        f"Scope: {(me_payload.get('jurisdiction') or {}).get('scope','')}")
+    c.showPage()
+    c.save()
+
+    await _audit_gov_read(user, request, "gov.dashboard.pdf",
+                           {"level": level, "scope_id": scope_id})
+    return StreamingResponse(
+        io.BytesIO(buf.getvalue()), media_type="application/pdf",
+        headers={"Content-Disposition":
+                 f'attachment; filename="regulatory-dashboard-{_utcnow().strftime("%Y%m%d")}.pdf"'},
+    )
 
 
 # ---- BMW 2016 color-coded analytics ----
