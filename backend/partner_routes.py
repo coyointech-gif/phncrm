@@ -309,6 +309,140 @@ async def list_partner_users(pid: str, user: dict = Depends(ADMIN_DEP)):
     ).sort("created_at", -1).to_list(2000)
 
 
+# ---- Progress & Certificates per partner ----
+@admin_router.get("/{pid}/progress")
+async def admin_partner_progress(pid: str, user: dict = Depends(ADMIN_DEP)):
+    """Return all training-partner users for this partner with their
+    enrollment status + certificates earned. Includes both rows from
+    `training_partner_users` (registered by the partner admin) and
+    any `training_users` whose certificates were tagged with this
+    partner_id (verified users who completed via the branded URL)."""
+    partner = await db.training_partners.find_one(
+        {"id": pid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not partner:
+        raise HTTPException(404, "Partner not found")
+
+    # 1) Partner-registered users
+    pusers = await db.training_partner_users.find(
+        {"partner_id": pid, "tenant_id": user["tenant_id"]},
+        {"_id": 0, "magic_token": 0, "otp_hash": 0},
+    ).to_list(2000)
+    emails = {u["email"].lower() for u in pusers}
+
+    # 2) Also include any external (training_users) trainees who earned
+    #    a cert through this partner's branded flow (cert.partner_id == pid)
+    extra_certs = await db.certificates.find(
+        {"partner_id": pid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    ).to_list(5000)
+    for c in extra_certs:
+        em = (c.get("recipient_email") or "").lower()
+        if em and em not in emails:
+            emails.add(em)
+            pusers.append({
+                "id": f"ext-{em}",
+                "email": em,
+                "name": c.get("recipient_name") or em,
+                "role": "external",
+                "status": "external",
+                "partner_id": pid,
+                "tenant_id": user["tenant_id"],
+                "external": True,
+            })
+
+    if not emails:
+        return {"partner_id": pid, "partner_name": partner.get("name"),
+                "rows": [], "totals": {"users": 0, "in_progress": 0,
+                                         "passed": 0, "certs": 0}}
+
+    email_list = list(emails)
+
+    # Enrollments — group by trainee_email
+    enr_rows = await db.training_enrollments.find(
+        {"trainee_email": {"$in": email_list}}, {"_id": 0},
+    ).to_list(10000)
+
+    enr_by_email: dict = {}
+    for e in enr_rows:
+        enr_by_email.setdefault(e["trainee_email"].lower(), []).append(e)
+
+    # Certificates — group by recipient_email AND scoped to partner OR no partner
+    cert_rows = await db.certificates.find(
+        {"recipient_email": {"$in": email_list}}, {"_id": 0},
+    ).to_list(10000)
+    cert_by_email: dict = {}
+    for ct in cert_rows:
+        cert_by_email.setdefault((ct.get("recipient_email") or "").lower(),
+                                   []).append(ct)
+
+    # Course-name lookup
+    course_ids = list({e.get("course_id") for e in enr_rows
+                        if e.get("course_id")})
+    course_names = {}
+    if course_ids:
+        async for crs in db.training_courses.find(
+            {"id": {"$in": course_ids}}, {"_id": 0, "id": 1, "name": 1}
+        ):
+            course_names[crs["id"]] = crs.get("name") or ""
+
+    rows = []
+    total_in_progress = total_passed = total_certs = 0
+    for u in pusers:
+        em = u["email"].lower()
+        enrs = enr_by_email.get(em, [])
+        crts = cert_by_email.get(em, [])
+        in_prog = sum(1 for e in enrs if e.get("status") == "in_progress")
+        passed = sum(1 for e in enrs if e.get("status") == "passed")
+        total_in_progress += in_prog
+        total_passed += passed
+        total_certs += len(crts)
+        rows.append({
+            "user_id": u["id"],
+            "email": em,
+            "name": u.get("name") or em,
+            "role": u.get("role") or "trainee",
+            "status": u.get("status") or "active",
+            "external": bool(u.get("external")),
+            "enrollments": [{
+                "id": e["id"],
+                "course_id": e.get("course_id"),
+                "course_name": course_names.get(e.get("course_id")) or e.get("course_name") or "",
+                "status": e.get("status") or "in_progress",
+                "started_at": e.get("started_at") or e.get("created_at"),
+                "completed_at": e.get("completed_at"),
+                "certificate_no": e.get("certificate_no"),
+            } for e in enrs],
+            "certificates": [{
+                "certificate_no": c.get("certificate_no"),
+                "course_name": c.get("course_name"),
+                "cert_type": c.get("cert_type"),
+                "issued_at": c.get("issued_at"),
+                "valid_until": c.get("valid_until"),
+                "verify_url": c.get("verify_url"),
+                "partner_id": c.get("partner_id"),
+            } for c in crts],
+            "stats": {"in_progress": in_prog, "passed": passed,
+                       "cert_count": len(crts)},
+        })
+
+    rows.sort(key=lambda r: (-r["stats"]["cert_count"],
+                              -r["stats"]["passed"], r["email"]))
+    return {
+        "partner_id": pid,
+        "partner_name": partner.get("name"),
+        "partner_logo_url": partner.get("logo_url"),
+        "rows": rows,
+        "totals": {
+            "users": len(rows),
+            "in_progress": total_in_progress,
+            "passed": total_passed,
+            "certs": total_certs,
+        },
+    }
+
+
+
+
 @admin_router.delete("/{pid}/users/{uid}")
 async def deactivate_partner_user(pid: str, uid: str,
                                      user: dict = Depends(ADMIN_DEP)):

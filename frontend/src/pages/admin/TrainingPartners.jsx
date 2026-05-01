@@ -5,7 +5,8 @@ import { toast } from "sonner";
 import axios from "axios";
 import {
   Buildings, Plus, Trash, PencilSimple, X, FloppyDisk, Link as LinkIcon,
-  UserPlus, UploadSimple, Copy, ArrowRight, Certificate, Users,
+  UserPlus, UploadSimple, Copy, ArrowRight, Certificate, Users, ChartBar,
+  CheckCircle, Clock, DownloadSimple, Sparkle,
 } from "@phosphor-icons/react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -52,6 +53,7 @@ export default function TrainingPartners() {
   const [courses, setCourses] = useState([]);
   const [editing, setEditing] = useState(null);
   const [manageUsers, setManageUsers] = useState(null);
+  const [progress, setProgress] = useState(null);
   const [filterCat, setFilterCat] = useState("");
   const [filterTier, setFilterTier] = useState("");
 
@@ -152,6 +154,7 @@ export default function TrainingPartners() {
                     </span>
                   </td>
                   <td className="p-3 text-right whitespace-nowrap">
+                    <IconBtn onClick={() => setProgress(p)} title="Progress & Certificates" testid={`partner-progress-${p.id}`}><ChartBar size={12}/></IconBtn>
                     <IconBtn onClick={() => setManageUsers(p)} title="Manage users" testid={`partner-users-${p.id}`}><UserPlus size={12}/></IconBtn>
                     <IconBtn onClick={() => setEditing(p)} title="Edit"><PencilSimple size={12}/></IconBtn>
                     {p.status === "active" && <IconBtn onClick={() => deactivate(p.id)} title="Deactivate" red><Trash size={12}/></IconBtn>}
@@ -171,6 +174,8 @@ export default function TrainingPartners() {
                                      onSave={save} onClose={() => setEditing(null)}/>}
         {manageUsers && <UsersModal partner={manageUsers}
                                        onClose={() => { setManageUsers(null); load(); }}/>}
+        {progress && <ProgressModal partner={progress}
+                                       onClose={() => { setProgress(null); load(); }}/>}
       </div>
     </AppShell>
   );
@@ -543,3 +548,245 @@ const KV = ({ k, v }) => (
   <div><div className="text-[9px] uppercase tracking-[0.18em] text-[#5C5A55]">{k}</div>
     <div className="mt-0.5 font-medium text-sm">{v}</div></div>
 );
+
+
+// ============================================================================
+// Progress & Certificates Modal
+// ============================================================================
+function ProgressModal({ partner, onClose }) {
+  const [data, setData] = useState(null);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all"); // all | with_cert | in_progress | external
+  const [expand, setExpand] = useState(null);
+
+  useEffect(() => {
+    api.get(`/admin/training-partners/${partner.id}/progress`)
+      .then(r => setData(r.data))
+      .catch(e => toast.error(fmtErr(e)));
+  }, [partner.id]);
+
+  const exportCsv = () => {
+    if (!data?.rows?.length) return;
+    const headers = ["Name", "Email", "Role", "Status", "External", "In Progress", "Passed", "Certs", "Latest Cert No"];
+    const rows = data.rows.map(r => [
+      r.name, r.email, r.role, r.status, r.external ? "Yes" : "No",
+      r.stats.in_progress, r.stats.passed, r.stats.cert_count,
+      (r.certificates[0]?.certificate_no) || "",
+    ]);
+    const csv = [headers, ...rows].map(r =>
+      r.map(c => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")
+    ).join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `${partner.slug}-progress-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click(); URL.revokeObjectURL(url);
+  };
+
+  const filtered = (data?.rows || []).filter(r => {
+    if (filter === "with_cert" && r.stats.cert_count === 0) return false;
+    if (filter === "in_progress" && r.stats.in_progress === 0) return false;
+    if (filter === "external" && !r.external) return false;
+    if (search) {
+      const s = search.toLowerCase();
+      return r.name.toLowerCase().includes(s) || r.email.toLowerCase().includes(s);
+    }
+    return true;
+  });
+
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-start justify-center p-4 overflow-y-auto" data-testid="progress-modal">
+      <div className="bg-white rounded-xl w-full max-w-5xl my-6 shadow-2xl">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#0B2B66]/10 sticky top-0 bg-white z-10 rounded-t-xl">
+          <div className="flex items-center gap-3">
+            {partner.logo_url
+              ? <img src={partner.logo_url} alt="" className="w-10 h-10 rounded object-contain bg-white border border-[#0B2B66]/10"/>
+              : <Buildings size={24} className="text-[#0B2B66]"/>}
+            <div>
+              <div className="text-[10px] uppercase tracking-[0.22em] font-semibold" style={{ color: GOLD }}>Progress & Certificates</div>
+              <h2 className="font-heading text-xl mt-0.5" style={{ color: BLUE }}>{partner.name}</h2>
+            </div>
+          </div>
+          <button onClick={onClose} className="w-9 h-9 rounded grid place-items-center hover:bg-slate-100">
+            <X size={16}/>
+          </button>
+        </div>
+
+        {!data ? (
+          <div className="p-16 text-center text-sm text-[#5C5A55]">Loading…</div>
+        ) : (
+          <div className="p-6 space-y-5">
+            {/* KPI strip */}
+            <div className="grid grid-cols-4 gap-3">
+              <PStat label="Users" v={data.totals.users} Icon={Users} color="#0B2B66"/>
+              <PStat label="In progress" v={data.totals.in_progress} Icon={Clock} color="#FF8A00"/>
+              <PStat label="Passed" v={data.totals.passed} Icon={CheckCircle} color="#2D5A27"/>
+              <PStat label="Certificates" v={data.totals.certs} Icon={Certificate} color="#C9A227"/>
+            </div>
+
+            {/* Toolbar */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <input value={search} onChange={(e) => setSearch(e.target.value)}
+                       placeholder="Search by name or email…"
+                       data-testid="progress-search"
+                       className="w-full h-9 px-3 border border-[#0B2B66]/20 rounded-md text-sm outline-none focus:border-[#0B2B66]"/>
+              </div>
+              {[
+                ["all", `All (${data.rows.length})`],
+                ["with_cert", "With certificate"],
+                ["in_progress", "In progress"],
+                ["external", "External (via partner URL)"],
+              ].map(([v, l]) => (
+                <button key={v} onClick={() => setFilter(v)}
+                        data-testid={`progress-filter-${v}`}
+                        className={`h-8 px-3 rounded-full text-xs font-medium ${
+                          filter === v ? "bg-[#0B2B66] text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        }`}>
+                  {l}
+                </button>
+              ))}
+              <div className="ml-auto"/>
+              <button onClick={exportCsv} disabled={!data.rows.length}
+                      data-testid="progress-export"
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium disabled:opacity-50">
+                <DownloadSimple size={11}/> Export CSV
+              </button>
+            </div>
+
+            {/* Table */}
+            <div className="border border-[#0B2B66]/10 rounded-lg overflow-hidden">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50">
+                  <tr className="text-[9px] uppercase tracking-[0.18em] text-[#5C5A55]">
+                    <th className="p-3 text-left font-semibold">User</th>
+                    <th className="p-3 text-left font-semibold">Role</th>
+                    <th className="p-3 text-center font-semibold">In Progress</th>
+                    <th className="p-3 text-center font-semibold">Passed</th>
+                    <th className="p-3 text-center font-semibold">Certs</th>
+                    <th className="p-3 text-left font-semibold">Latest activity</th>
+                    <th className="p-3"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map(r => {
+                    const lastCert = r.certificates[0];
+                    const lastEnr = r.enrollments[0];
+                    const isOpen = expand === r.user_id;
+                    return (
+                      <React.Fragment key={r.user_id}>
+                        <tr className="border-t border-[#0B2B66]/5 hover:bg-slate-50/60"
+                            data-testid={`progress-row-${r.user_id}`}>
+                          <td className="p-3">
+                            <div className="font-medium text-slate-900 flex items-center gap-2">
+                              {r.name}
+                              {r.external && <span title="Earned cert via your partner URL — not registered as a partner user"
+                                                     className="text-[8px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 uppercase tracking-[0.15em] font-bold inline-flex items-center gap-0.5">
+                                <Sparkle size={8} weight="fill"/> External
+                              </span>}
+                            </div>
+                            <div className="text-[10px] text-slate-500 font-mono">{r.email}</div>
+                          </td>
+                          <td className="p-3 text-xs uppercase tracking-[0.15em] text-[#5C5A55]">{r.role.replace(/_/g, " ")}</td>
+                          <td className="p-3 text-center text-xs">{r.stats.in_progress || "—"}</td>
+                          <td className="p-3 text-center text-xs">{r.stats.passed || "—"}</td>
+                          <td className="p-3 text-center text-xs font-semibold" style={{ color: r.stats.cert_count ? "#2D5A27" : "#94A3B8" }}>
+                            {r.stats.cert_count || "—"}
+                          </td>
+                          <td className="p-3 text-[11px] text-slate-600">
+                            {lastCert ? `Issued ${new Date(lastCert.issued_at).toLocaleDateString()}`
+                              : lastEnr ? `${lastEnr.status === "in_progress" ? "Started" : "Completed"} ${new Date(lastEnr.started_at || lastEnr.completed_at).toLocaleDateString()}`
+                              : "No activity"}
+                          </td>
+                          <td className="p-3 text-right">
+                            {(r.enrollments.length > 0 || r.certificates.length > 0) && (
+                              <button onClick={() => setExpand(isOpen ? null : r.user_id)}
+                                      className="text-[10px] uppercase tracking-[0.15em] text-[#0B2B66] hover:underline font-semibold">
+                                {isOpen ? "Hide" : "Details"}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                        {isOpen && (
+                          <tr className="bg-slate-50/40">
+                            <td colSpan={7} className="p-4">
+                              <div className="grid md:grid-cols-2 gap-5">
+                                <div>
+                                  <div className="text-[10px] uppercase tracking-[0.2em] font-semibold text-[#5C5A55] mb-2">Enrollments</div>
+                                  {r.enrollments.length === 0
+                                    ? <div className="text-xs text-slate-500 italic">No enrollments yet.</div>
+                                    : <ul className="space-y-1.5">
+                                        {r.enrollments.map(e => (
+                                          <li key={e.id} className="text-xs flex items-center gap-2">
+                                            <StatusDot s={e.status}/>
+                                            <span className="flex-1 truncate">{e.course_name || "—"}</span>
+                                            <span className="text-[10px] uppercase tracking-[0.15em] text-slate-500">{e.status.replace(/_/g, " ")}</span>
+                                          </li>
+                                        ))}
+                                      </ul>}
+                                </div>
+                                <div>
+                                  <div className="text-[10px] uppercase tracking-[0.2em] font-semibold text-[#5C5A55] mb-2">Certificates ({r.certificates.length})</div>
+                                  {r.certificates.length === 0
+                                    ? <div className="text-xs text-slate-500 italic">No certificates yet.</div>
+                                    : <ul className="space-y-1.5">
+                                        {r.certificates.map(c => (
+                                          <li key={c.certificate_no} className="text-xs flex items-center gap-2">
+                                            <Certificate size={11} weight="duotone" className="text-[#C9A227]"/>
+                                            <span className="flex-1 truncate">{c.course_name || c.cert_type}</span>
+                                            <span className="font-mono text-[10px] text-slate-500">{c.certificate_no}</span>
+                                            <a href={`${process.env.REACT_APP_BACKEND_URL}/api/training/certificate/${c.certificate_no}.pdf`}
+                                               target="_blank" rel="noreferrer"
+                                               data-testid={`cert-pdf-${c.certificate_no}`}
+                                               className="text-[10px] text-[#0B2B66] hover:underline inline-flex items-center gap-0.5">
+                                              <DownloadSimple size={10}/> PDF
+                                            </a>
+                                          </li>
+                                        ))}
+                                      </ul>}
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                  {filtered.length === 0 && (
+                    <tr><td colSpan={7} className="text-center py-12 text-sm text-[#5C5A55] italic">
+                      No users match this filter.
+                    </td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="text-[11px] text-[#5C5A55] flex items-center gap-2 pt-2">
+              <Sparkle size={11} weight="fill" className="text-[#C9A227]"/>
+              External users earned certificates by signing in through{" "}
+              <a href={`/training/hospital/${partner.slug}/login`} target="_blank" rel="noreferrer"
+                 className="text-[#0B2B66] underline">your branded login</a>.
+              Their certificates are auto co-branded with your institutional logo.
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const PStat = ({ label, v, Icon, color }) => (
+  <div className="bg-white border border-[#0B2B66]/10 rounded-lg p-4">
+    <div className="flex items-center justify-between">
+      <div className="text-[9px] uppercase tracking-[0.2em] font-semibold text-[#5C5A55]">{label}</div>
+      <Icon size={14} weight="duotone" style={{ color }}/>
+    </div>
+    <div className="font-heading text-3xl mt-1.5" style={{ color }}>{v}</div>
+  </div>
+);
+
+const StatusDot = ({ s }) => {
+  const c = s === "passed" ? "#2D5A27" : s === "in_progress" ? "#FF8A00" : "#94A3B8";
+  return <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ background: c, boxShadow: `0 0 0 3px ${c}20` }}/>;
+};
+

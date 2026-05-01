@@ -7,6 +7,36 @@
 
 ## Implemented
 
+### Iter 68 (2026-05-01) — Partner Progress & Certs submodule + auto co-branded certificates
+
+**Two-part feature**:
+
+**1) Auto-co-branded certificates** — every cert PDF now embeds the partner's logo when the recipient is associated with a partner.
+   - `_issue_certificate` accepts `partner_id`. If not provided, it auto-detects via email lookup against `training_partner_users`.
+   - `GET /api/training/certificate/{cert_no}.pdf` re-checks at render time: if `cert.partner_id` empty but `recipient_email` matches a partner_user → looks up partner branding (logo_url, primary_color), overrides `design.partner_logo_1_url`, and stamps the cert with `partner_id` so subsequent renders skip the lookup.
+   - Result: ANY verified user who logs in via `/training/hospital/<slug>/login` and completes a course gets a co-branded certificate automatically. Confirmed via curl test on `RSG-TEST-AUTO` — partner_id auto-attached after first PDF render.
+
+**2) Progress & Certs submodule** in admin Training Partners page.
+   - New backend endpoint `GET /api/admin/training-partners/{pid}/progress` returns per-partner aggregated rows: registered partner users + "external" users (whose certs were tagged with this partner_id), each with enrollments + certificates + per-user stats. Returns totals strip (users, in_progress, passed, certs).
+   - New `<ChartBar/>` icon button on every partner row → opens a Progress & Certs modal (`data-testid="progress-modal"`).
+   - Modal features:
+     - 4-tile KPI strip (Users · In Progress · Passed · Certificates).
+     - Search by name/email + 4 filter chips (All · With cert · In progress · External via partner URL).
+     - **Export CSV** for the filtered roster.
+     - Per-row "Details" expand revealing enrollments list + certificates list (with direct PDF download links).
+     - "External" badge marks users who earned certs without being formally registered by the partner admin.
+
+**Files changed**:
+- Backend: `partner_routes.py` (new `/{pid}/progress` endpoint), `training_routes.py` (`_issue_certificate` partner_id auto-detect + cert PDF render with co-branding override).
+- Frontend: `pages/admin/TrainingPartners.jsx` (Progress button + `ProgressModal` component + CSV export).
+
+**Verified end-to-end via curl + Playwright**:
+- Cert PDF render auto-stamps `partner_id` when recipient email matches a partner_user.
+- Progress modal renders with correct totals, expandable details, and PDF link visible.
+- 0 console errors.
+
+
+
 ### Iter 67 (2026-05-01) — Partner-branded custom login at `/training/hospital/:slug/login`
 
 **Feature**: Per-partner branded sign-in page that reuses the existing verified-user OTP flow — no backend changes, no new user types.

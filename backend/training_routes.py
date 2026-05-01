@@ -362,7 +362,8 @@ async def _issue_certificate(*, tenant_id: str, cert_type: str,
                               recipient_name: str, recipient_email: Optional[str],
                               course_id: Optional[str], course_name: Optional[str],
                               enrollment_id: Optional[str],
-                              issued_by_name: str = "") -> dict:
+                              issued_by_name: str = "",
+                              partner_id: Optional[str] = None) -> dict:
     design = await _get_cert_design(tenant_id)
     cert_no = await _next_certificate_no(tenant_id,
                                           design.get("numbering_format") or "")
@@ -371,6 +372,16 @@ async def _issue_certificate(*, tenant_id: str, cert_type: str,
     valid_until = (issued_at + timedelta(days=365 * valid_years)).date().isoformat()
     verify_base = (design.get("qr_verification_base") or "").rstrip("/")
     verify_url = f"{verify_base}/{cert_no}" if verify_base else cert_no
+
+    # Auto-attach partner_id if recipient is a registered partner user
+    if not partner_id and recipient_email:
+        pu = await db.training_partner_users.find_one(
+            {"email": recipient_email.lower(), "tenant_id": tenant_id,
+              "status": "active"},
+            {"_id": 0, "partner_id": 1},
+        )
+        if pu:
+            partner_id = pu["partner_id"]
 
     doc = {
         "id": new_id(),
@@ -383,6 +394,7 @@ async def _issue_certificate(*, tenant_id: str, cert_type: str,
         "course_id": course_id,
         "course_name": course_name,
         "enrollment_id": enrollment_id,
+        "partner_id": partner_id,
         "issued_at": issued_at.isoformat(),
         "valid_until": valid_until,
         "issued_by_name": issued_by_name,
@@ -1094,6 +1106,44 @@ async def certificate_pdf(cert_no: str):
     if not cert:
         raise HTTPException(404, "Certificate not found")
     design = await _get_cert_design(cert["tenant_id"])
+
+    # Co-branding: prefer cert.partner_id, fall back to a partner_user
+    # whose email matches the recipient (so any verified user who
+    # logs in via the branded /training/hospital/<slug>/login URL and
+    # finishes a course gets a co-branded certificate automatically).
+    partner_id = cert.get("partner_id")
+    if not partner_id and cert.get("recipient_email"):
+        pu = await db.training_partner_users.find_one(
+            {"email": (cert["recipient_email"] or "").lower(),
+              "tenant_id": cert["tenant_id"], "status": "active"},
+            {"_id": 0, "partner_id": 1},
+        )
+        if pu:
+            partner_id = pu["partner_id"]
+            # Stamp the cert so future renders skip the lookup
+            await db.certificates.update_one(
+                {"id": cert["id"]}, {"$set": {"partner_id": partner_id}},
+            )
+    if partner_id:
+        partner = await db.training_partners.find_one(
+            {"id": partner_id, "tenant_id": cert["tenant_id"]},
+            {"_id": 0, "name": 1, "logo_url": 1, "primary_color": 1,
+              "partner_logo_1_url": 1, "partner_logo_2_url": 1},
+        )
+        if partner:
+            # Place the institutional logo in partner_logo_1, keep their
+            # auxiliary logos as 2 if any.
+            design = dict(design)
+            if partner.get("logo_url"):
+                design["partner_logo_1_url"] = partner["logo_url"]
+            if partner.get("partner_logo_1_url"):
+                design["partner_logo_2_url"] = partner["partner_logo_1_url"]
+            elif partner.get("partner_logo_2_url"):
+                design["partner_logo_2_url"] = partner["partner_logo_2_url"]
+            if partner.get("primary_color"):
+                design["primary_color"] = partner["primary_color"]
+            design["co_branded_partner_name"] = partner.get("name")
+
     pdf_bytes = generate_certificate_pdf(cert, design)
     return StreamingResponse(
         io.BytesIO(pdf_bytes), media_type="application/pdf",
