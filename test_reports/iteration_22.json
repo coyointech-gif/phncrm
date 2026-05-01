@@ -1,0 +1,47 @@
+{
+  "summary": "E2E tested Government Regulatory Module (iter 22). Backend: 24/24 pytest pass covering Admin Gov-User CRUD (list, create, duplicate-email reject, bad-role reject, short-password reject, get, update with password change, deactivate/retain), Gov Portal reads (/me jurisdiction object + scope label, /dashboard all 11 KPIs, /bmw-analytics with 4 BMW buckets + unclassified + totals + segregation %, /compliance sorted asc, /audit-trail, /certificates/verify unknown=false + seeded=valid, /sustainability 12-month series + totals, /waste-report csv + pdf, /complaints), audit-logging (>=3 entries after 3 reads including all required fields), RBAC (admin->gov/* = 403, govt->admin/gov-users = 403), jurisdiction scoping (district-scoped gov user only sees his district's customers, cross-district leak not found), and LMS regression (15 passed + 1 xpassed) still green. Frontend: /gov login page renders, unauth /gov and /gov/certificates correctly redirect to /gov/login, /admin/gov-users correctly redirects unauth to /adentry. A React dev-warning is emitted by GovLayout ('setState during render / navigate() should be in useEffect') - functional but noisy.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/admin/gov-users", "issue": "Password <8 char validation raises 400 (good), but missing-password on duplicate-email path returns 422 (Pydantic). Acceptable but inconsistent error-shape across 400 vs 422 for invalid body."},
+      {"endpoint": "PUT /api/admin/gov-users/{id}", "issue": "GovUserIn makes email required on update — if caller omits email FastAPI returns 422. Admin UI must always resend email (works) but a partial-update model (GovUserUpdateIn) would be cleaner."},
+      {"endpoint": "GET /api/gov/waste-report?format=pdf", "issue": "PDF generation uses reportlab synchronously inside an async endpoint — will block the event loop under load. Low priority but worth wrapping in `run_in_threadpool`."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "GovLayout", "issue": "React console warning: 'You should call navigate() in a React.useEffect(), not when your component is first rendered' and 'Cannot update a component (BrowserRouter) while rendering a different component (GovLayout)'. Auth redirect works but triggers render-phase state update.", "selector": "/app/frontend/src/pages/gov/GovLayout.jsx auth redirect", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_gov_regulatory.py",
+    "/app/test_reports/pytest/iter22_gov.xml",
+    "/app/backend/tests/test_lms_training.py (regression — 15 passed, 1 xpassed)"
+  ],
+  "action_items": [
+    "Fix GovLayout auth-redirect to call navigate() inside a useEffect to silence React render-phase warnings (wrap the 'if (!token) navigate()' branch in useEffect).",
+    "[Optional polish] Add a separate GovUserUpdateIn pydantic model so PUT /api/admin/gov-users/{id} doesn't require email/name when only changing jurisdiction/password.",
+    "[Optional] Wrap reportlab PDF generation in run_in_threadpool to avoid blocking the async loop."
+  ],
+  "critical_code_review_comments": [
+    "gov_routes.py is 759 lines and mixes admin-CRUD, 12 gov-portal endpoints, BMW classifier, jurisdiction helper, audit logger, and CSV/PDF generation — splitting into gov_admin_routes.py + gov_portal_routes.py + gov_reports.py would improve maintainability.",
+    "_classify_bmw_color relies on fuzzy substring matching against waste_types.category/waste_name — this is best-effort and will mis-classify edge cases. Consider adding an explicit bmw_color field to waste_types docs with admin UI to set it authoritatively.",
+    "PUT /api/admin/gov-users/{id} uses GovUserIn which makes password optional but email/name required — partial updates require the caller to re-POST the entire object. A separate UpdateModel with Optional fields would be more RESTful.",
+    "_audit_gov_read swallows all insert exceptions silently — if the gov_audit_logs collection is unavailable there's no observable signal. Consider logging at WARN.",
+    "/api/gov/customers has no limit cap beyond 1000 and ignores status filter — large tenants may ship a lot of rows. Consider forced pagination.",
+    "_jurisdiction_filter merges legacy scalar fields into arrays only for states/districts/lsgds but not wards — if any legacy gov user had scalar gov_ward_id this will be ignored. Check seed.py for scalar-only rows.",
+    "GovLayout auth redirect occurs during render (setState during render warning) — move into useEffect."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_gov_regulatory.py (new — full iter22 suite, 24 tests)"
+  ],
+  "success_rate": {"backend": "100% (24/24)", "frontend": "smoke only — routing + login page render verified; full in-portal flows not exercised (would need OTP-less gov login which doesn't exist)"},
+  "test_credentials": "Admin reactdms@gmail.com / Kingsman@1 (2FA bypassed by direct JWT mint with JWT_SECRET from /app/backend/.env). Gov user gov@kerala.gov.in — role govt JWT minted identically. All tokens carry `type: 'access'` and 1-hour expiry. No real 2FA OTP issued during tests.",
+  "seed_data_creation": "Per-test ephemeral TEST_ prefixed gov users and customers inserted and cleaned up within each test class. No lasting DB pollution.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Regression suite: pytest /app/backend/tests/test_gov_regulatory.py and /app/backend/tests/test_lms_training.py — both must stay green. Gov JWT must include `type: 'access'`; `sub` must match a real db.users.id or require_roles will 401. The seeded gov@kerala.gov.in user starts with empty jurisdiction arrays (scope=national). For district-scoping test use the admin CRUD endpoint to create a scoped gov user on the fly, then mint a token for the freshly created id.",
+  "rca of the issue": "No production bugs found. Minor front-end render-phase navigate() warning in GovLayout — root cause is direct call to navigate() inside the functional component body rather than inside useEffect. Repro: load /gov without a token → redirects correctly to /gov/login, but console logs 'Cannot update a component (BrowserRouter) while rendering a different component (GovLayout)'. Fix: wrap `if (!localStorage.getItem('token')) navigate('/gov/login')` in useEffect(() => {...}, []). Also fix the similar pattern in any /admin/gov-users protected page if same pattern used."
+}

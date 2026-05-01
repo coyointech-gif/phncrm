@@ -3,14 +3,20 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
 import {
   Gauge, Users, MapTrifold, ChartLine, ChatsCircle, SignOut, Buildings,
+  ShieldCheck, Certificate, Leaf, FileText, User,
 } from "@phosphor-icons/react";
 
 const NAV = [
-  { to: "/gov", label: "Dashboard", icon: Gauge, end: true },
-  { to: "/gov/customers", label: "Citizens", icon: Users },
+  { to: "/gov", label: "Regulatory Dashboard", icon: Gauge, end: true },
+  { to: "/gov/customers", label: "Jurisdiction Analytics", icon: Users },
+  { to: "/gov/bmw", label: "BMW Waste Reports", icon: ChartLine },
+  { to: "/gov/compliance", label: "Compliance Monitoring", icon: ShieldCheck },
+  { to: "/gov/audit", label: "Audit Trails", icon: FileText },
+  { to: "/gov/certificates", label: "Certificate Verification", icon: Certificate },
+  { to: "/gov/sustainability", label: "Sustainability Metrics", icon: Leaf },
+  { to: "/gov/complaints", label: "Public Complaints", icon: ChatsCircle },
   { to: "/gov/map", label: "Compliance Map", icon: MapTrifold },
-  { to: "/gov/waste", label: "Waste Report", icon: ChartLine },
-  { to: "/gov/complaints", label: "Complaints", icon: ChatsCircle },
+  { to: "/gov/profile", label: "User Profile", icon: User },
 ];
 
 export default function GovLayout() {

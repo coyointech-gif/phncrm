@@ -39,6 +39,11 @@ import GovCustomers from "./pages/gov/GovCustomers";
 import GovWasteReport from "./pages/gov/GovWasteReport";
 import GovComplianceMap from "./pages/gov/GovComplianceMap";
 import GovComplaints from "./pages/gov/GovComplaints";
+import {
+  GovRegulatoryDashboard, GovBMWReports, GovCompliance, GovAuditTrail,
+  GovCertificateVerification, GovSustainability, GovProfile,
+} from "./pages/gov/GovPages";
+import GovUserManagement from "./pages/admin/GovUserManagement";
 import OfficeStaffList from "./pages/admin/OfficeStaffList";
 import OfficeStaffForm from "./pages/admin/OfficeStaffForm";
 import OfficeStaffProfile from "./pages/admin/OfficeStaffProfile";
@@ -222,12 +227,22 @@ function App() {
             {/* Government Portal (role=govt, read-only) */}
             <Route path="/gov/login" element={<GovLogin />} />
             <Route path="/gov" element={<GovLayout/>}>
-              <Route index element={<GovDashboard/>}/>
+              <Route index element={<GovRegulatoryDashboard/>}/>
               <Route path="customers" element={<GovCustomers/>}/>
               <Route path="map" element={<GovComplianceMap/>}/>
               <Route path="waste" element={<GovWasteReport/>}/>
+              <Route path="bmw" element={<GovBMWReports/>}/>
+              <Route path="compliance" element={<GovCompliance/>}/>
+              <Route path="audit" element={<GovAuditTrail/>}/>
+              <Route path="certificates" element={<GovCertificateVerification/>}/>
+              <Route path="sustainability" element={<GovSustainability/>}/>
+              <Route path="profile" element={<GovProfile/>}/>
               <Route path="complaints" element={<GovComplaints/>}/>
+              <Route path="legacy-dashboard" element={<GovDashboard/>}/>
             </Route>
+
+            {/* Government User Management (admin-only) */}
+            <Route path="/admin/gov-users" element={<P roles={["superadmin","admin","manager"]}><GovUserManagement/></P>}/>
 
             {/* Staff Management Module (superadmin / admin / hr) */}
             <Route path="/admin/staff-mgmt" element={<P roles={["superadmin","admin","hr"]}><OfficeStaffList/></P>}/>
