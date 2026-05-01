@@ -41,6 +41,7 @@ from data_reset_routes import router as data_reset_router  # noqa: E402
 from marketing_routes import router as marketing_router  # noqa: E402
 from payment_routes import router as payment_router, router_admin as payment_admin_router  # noqa: E402
 from email_routes import router as email_router  # noqa: E402
+from training_routes import public_router as training_public_router, admin_router as training_admin_router  # noqa: E402
 from seed import seed, create_indexes  # noqa: E402
 
 app = FastAPI(title="Rescigo Health Admin API", version="1.0.0")
@@ -92,6 +93,8 @@ api_router.include_router(marketing_router)
 api_router.include_router(payment_router)
 api_router.include_router(payment_admin_router)
 api_router.include_router(email_router)
+api_router.include_router(training_public_router)
+api_router.include_router(training_admin_router)
 
 app.include_router(api_router)
 

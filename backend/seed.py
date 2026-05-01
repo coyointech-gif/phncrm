@@ -131,6 +131,55 @@ async def seed():
             upsert=True,
         )
 
+    # Training categories — ensure the 3 canonical audiences exist (idempotent)
+    canonical_cats = [
+        ("Customer Training", "customer", "Safety, segregation & compliance training for healthcare customers.", 1),
+        ("Staff Training", "staff", "Operational training for collection, handling, and processing staff.", 2),
+        ("Official / Government Training", "official",
+         "Compliance oversight and regulatory training for pollution boards and government officials.", 3),
+    ]
+    for name, audience, desc, order in canonical_cats:
+        await db.training_categories.update_one(
+            {"tenant_id": default_tid, "slug": audience},
+            {"$setOnInsert": {
+                "id": new_id(), "tenant_id": default_tid,
+                "name": name, "slug": audience, "audience": audience,
+                "description": desc, "order": order, "is_active": True,
+                "created_at": now_iso(),
+            }},
+            upsert=True,
+        )
+
+    # Certificate design defaults
+    if public_app_url:
+        await db.certificate_designs.update_one(
+            {"tenant_id": default_tid},
+            {"$setOnInsert": {
+                "tenant_id": default_tid,
+                "issuing_authority": "Rescigo Health",
+                "accreditation_subtitle":
+                    "CPCB-Compliant Biomedical Waste Management Partner",
+                "numbering_format": "RSG-CERT-{YYYY}-{SEQ:06}",
+                "qr_verification_base": f"{public_app_url.rstrip('/')}/verify/cert",
+                "validity_period_years": 2,
+                "title_customer": "CERTIFICATE OF TRAINING",
+                "title_staff": "CERTIFICATE OF COMPLIANCE",
+                "title_govt": "CERTIFICATE OF ACCREDITATION",
+                "title_partner": "CERTIFICATE OF ACCREDITATION",
+                "title_franchise": "CERTIFICATE OF AUTHORIZATION",
+                "primary_color": "#0B2B66",
+                "gold_accent_color": "#C9A227",
+                "legal_statement": (
+                    "This certificate is issued under the regulatory framework "
+                    "of the Bio-Medical Waste Management Rules, 2016 (and "
+                    "amendments thereof) and constitutes an official record "
+                    "of the holder's training and compliance."
+                ),
+                "created_at": now_iso(),
+            }},
+            upsert=True,
+        )
+
     # Backfill staff_code for pre-existing office/manager/hr users
     from staff_id_service import generate_staff_code
     async for u in db.users.find(
