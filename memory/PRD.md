@@ -7,6 +7,26 @@
 
 ## Implemented
 
+### Iter 73 (2026-05-01) — Interactive 404 + Biomedical Segregation Game
+
+**Feature A — Premium /404 page** replaces the old `Navigate to /dashboard` catch-all so any unknown URL now lands on a brand-building, biomedical-themed error experience.
+
+**Feature B — /game** is a state-of-the-art client-side biomedical waste segregation challenge.
+
+**Frontend** (`pages/marketing/NotFound.jsx`, `pages/game/SegregationGame.jsx`):
+- **404**: dark `#04140d` palette, big gradient "4 [biohazard] 4" glyph (the biohazard rotates 360° on a glowing amber aura — implemented as inline SVG so it's pixel-perfect), 3 CTAs (Home / Dashboard / Play Segregation Challenge), brand logo top-left → /, floating Phosphor waste icons (Syringe/Flask/Bandaids/Drop/Pill/Trash), 30 animated particles, "Compliance · Online" status pill.
+- **Game**: 3 difficulty levels (Beginner 5 / Intermediate 7 / Advanced 10 items), 15 waste items mapped to 4 colour-coded bins (yellow/red/white/blue) per BMW Rules 2016, framer-motion drag with hit-test on bin elements (works on touch + mouse), Web-Audio-API synthesized SFX (correct chord, wrong sawtooth, drop tick, level-up arpeggio) with mute toggle, compliance-fact toast on every drop, score + streak (×N multiplier) + best-streak, share via Web Share API or clipboard, results screen with rank ("Compliance Champion / Waste Steward / Apprentice / Needs Refresher").
+- **Routing** (`App.js`): `/404`, `/game`, and the catch-all `*` all render `<NotFound/>`. Brand logo on both pages links to `/`.
+
+**Verified end-to-end**: visiting any non-existent URL renders 404; visiting /game starts the intro; clicking Start renders the play stage with all 4 bins + draggable card; dragging a card onto a bin fires the feedback toast (tested with a wrong-drop — "Belongs in Blue Bin" + score -25 confirmed).
+
+**Files changed/created**:
+- `frontend/src/pages/marketing/NotFound.jsx` (new)
+- `frontend/src/pages/game/SegregationGame.jsx` (new)
+- `frontend/src/App.js` (imports + 3 route changes)
+
+---
+
 ### Iter 72 (2026-05-01) — Partner Reports + Audit Logs (P1)
 
 **Feature**: The Partner Portal `/partner/reports` and `/partner/audit` pages are now fully functional for institutional partner admins.

@@ -56,6 +56,8 @@ import SecurityCompliance from "./pages/marketing/SecurityCompliance";
 import Contact from "./pages/marketing/Contact";
 import { PublicationsListing, PublicationDetail } from "./pages/marketing/Publications";
 import ComingSoon from "./pages/marketing/ComingSoon";
+import NotFound from "./pages/marketing/NotFound";
+import SegregationGame from "./pages/game/SegregationGame";
 import SitePages from "./pages/admin/SitePages";
 import { SitePagesProvider, useIsPageEnabled } from "./lib/sitePages";
 import {
@@ -166,6 +168,8 @@ function App() {
               <Route path="/terms" element={<Terms />} />
               <Route path="/refund" element={<Refund />} />
               <Route path="/privacy" element={<Privacy />} />
+              <Route path="/404" element={<NotFound />} />
+              <Route path="/game" element={<SegregationGame />} />
               <Route path="/adentry" element={<AdminEntry />} />
               <Route path="/work" element={<WorkLogin />} />
               <Route path="/login" element={<Navigate to="/" replace />} />
@@ -348,7 +352,7 @@ function App() {
             {/* Future modules (stubs) */}
             <Route path="/mod/:name" element={<P><ModuleStub /></P>} />
 
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
           </StaffAuthProvider>
           </CustomerAuthProvider>
