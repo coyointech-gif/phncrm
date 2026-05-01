@@ -253,7 +253,7 @@ export function GovRegulatoryDashboard() {
         {perf && (
           <>
             {/* Comparative bar chart */}
-            {perf.rows.length > 0 && (
+            {perf.rows.length > 0 ? (
               <div style={{ width: "100%", height: 240 }} className="mb-6">
                 <ResponsiveContainer>
                   <BarChart data={perf.rows.slice(0, 10)} layout="vertical" margin={{ left: 20 }}>
@@ -269,6 +269,10 @@ export function GovRegulatoryDashboard() {
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="text-center py-10 text-sm text-[#5C5A55] italic bg-[#FAFBFF] rounded-lg mb-4 border border-dashed border-[#0B2B66]/10">
+                No regions to rank at this level yet — data will appear once generators register in this jurisdiction.
               </div>
             )}
 
