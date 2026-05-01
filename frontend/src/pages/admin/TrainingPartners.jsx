@@ -18,7 +18,12 @@ api.interceptors.request.use((cfg) => {
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
   return cfg;
 });
-const fmtErr = (e) => e?.response?.data?.detail || e?.message || "Error";
+const fmtErr = (e) => {
+  const d = e?.response?.data?.detail;
+  if (Array.isArray(d)) return d.map(x => x?.msg || JSON.stringify(x)).join("; ");
+  if (d && typeof d === "object") return d.msg || JSON.stringify(d);
+  return d || e?.message || "Error";
+};
 
 const CATEGORIES = [
   ["hospital", "Hospital"], ["clinic", "Clinic"], ["diagnostic_lab", "Diagnostic Lab"],
@@ -65,8 +70,13 @@ export default function TrainingPartners() {
 
   const save = async (data) => {
     try {
-      if (data.id) await api.put(`/admin/training-partners/${data.id}`, data);
-      else await api.post("/admin/training-partners", data);
+      // Backend EmailStr rejects "" — send null instead
+      const payload = { ...data };
+      for (const k of ["contact_email", "compliance_officer_email"]) {
+        if (!payload[k]) payload[k] = null;
+      }
+      if (data.id) await api.put(`/admin/training-partners/${data.id}`, payload);
+      else await api.post("/admin/training-partners", payload);
       toast.success("Saved"); setEditing(null); load();
     } catch (e) { toast.error(fmtErr(e)); }
   };

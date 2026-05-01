@@ -32,7 +32,12 @@ tapi.interceptors.request.use((cfg) => {
   return cfg;
 });
 
-const fmtErr = (e) => e?.response?.data?.detail || e?.message || "Something went wrong";
+const fmtErr = (e) => {
+  const d = e?.response?.data?.detail;
+  if (Array.isArray(d)) return d.map(x => x?.msg || JSON.stringify(x)).join("; ");
+  if (d && typeof d === "object") return d.msg || JSON.stringify(d);
+  return d || e?.message || "Something went wrong";
+};
 
 // ============================== Razorpay helper ==============================
 const loadRazorpayScript = () =>

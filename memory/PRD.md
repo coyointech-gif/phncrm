@@ -7,6 +7,27 @@
 
 ## Implemented
 
+### Iter 66 (2026-05-01) — Bug fix · Partner save crash + empty-string email validation
+
+**Bug reported**: On the New Partner wizard, clicking Save crashed with `Objects are not valid as a React child (found: object with keys {type, loc, msg, input, ctx})`.
+
+**Root cause** (two-layer):
+1. **Backend rejection**: The wizard submits `contact_email: ""` and `compliance_officer_email: ""` by default. Pydantic v2's `Optional[EmailStr]` rejects empty strings (requires `None` or a valid email), returning HTTP 422 with `detail` as an **array** of validation objects.
+2. **Frontend crash**: `fmtErr` returned `detail` directly, and `toast.error(detail)` passed the array of objects as a React child → crash inside sonner's renderer.
+
+**Fix applied**:
+1. **Defensive `fmtErr`** — patched in all 8 files that use the pattern (`TrainingPartners.jsx`, `ContentManagement.jsx`, `MediaLibrary.jsx`, `GovUserManagement.jsx`, `TrainingAdmin.jsx`, `PartnerPages.jsx`, `GovPages.jsx`, `TrainingPortal.jsx`). Now handles FastAPI 422 array detail + object detail by joining `msg` fields into a clean string.
+2. **Payload sanitization** in `TrainingPartners.jsx::save` — converts `""` to `null` for `contact_email` and `compliance_officer_email` before POST/PUT. Backend's `Optional[EmailStr]` accepts `null`.
+
+**Verified via curl**:
+- Empty-string emails → 422 (reproduced). Null emails → 200 + partner created with correct slug.
+- UI smoke-test: new partner ("E2E Smoketest Partner") saved successfully, table refreshed with 3 rows, 0 console errors.
+
+**Files changed**:
+- Frontend: 8 files touched for `fmtErr` hardening, 1 file (`TrainingPartners.jsx`) for payload sanitization.
+
+
+
 ### Iter 65 (2026-05-01) — Media Library admin UI + SEO JSON-LD
 
 **Media Library** (`/admin/media` · superadmin + admin only):
