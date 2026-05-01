@@ -22,16 +22,32 @@ DEFAULT_TENANT = os.environ.get("DEFAULT_TENANT_ID", "tenant_rescigo_default")
 
 # Canonical catalog of toggleable pages (display order = render order)
 SITE_PAGES = [
+    # Main
+    {"path": "/",                    "label": "Home",                "group": "Main"},
+    {"path": "/contact",             "label": "Contact",             "group": "Main"},
+
+    # Solutions
     {"path": "/for-government",      "label": "For Government",      "group": "Solutions"},
     {"path": "/for-companies",       "label": "For Companies",       "group": "Solutions"},
     {"path": "/for-healthcare",      "label": "For Healthcare",      "group": "Solutions"},
-    {"path": "/training",            "label": "Training & Certification", "group": "Solutions"},
+    {"path": "/training",            "label": "Training & Certification Academy", "group": "Solutions"},
+
+    # Resources
     {"path": "/newsroom",            "label": "Newsroom",            "group": "Resources"},
     {"path": "/white-papers",        "label": "White Papers",        "group": "Resources"},
     {"path": "/csr-sustainability",  "label": "CSR & Sustainability", "group": "Resources"},
     {"path": "/security-compliance", "label": "Security & Compliance", "group": "Resources"},
     {"path": "/investors",           "label": "Investor Relations",  "group": "Resources"},
-    {"path": "/contact",             "label": "Contact",             "group": "Company"},
+
+    # Engagement
+    {"path": "/game",                "label": "Segregation Challenge (Game)", "group": "Engagement"},
+    {"path": "/training/verify",     "label": "Certificate Verification", "group": "Engagement"},
+    {"path": "/register",            "label": "Public Register",     "group": "Engagement"},
+
+    # Legal
+    {"path": "/terms",               "label": "Terms of Service",    "group": "Legal"},
+    {"path": "/refund",              "label": "Refund Policy",       "group": "Legal"},
+    {"path": "/privacy",             "label": "Privacy Policy",      "group": "Legal"},
 ]
 
 

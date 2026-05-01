@@ -7,6 +7,29 @@
 
 ## Implemented
 
+### Iter 75 (2026-05-01) — Public Pages Visibility · full website coverage
+
+**Feature**: Admins can now toggle every public-facing page of the main website from `/admin/site-pages`, not just the marketing pages.
+
+**Catalog expanded** from 10 → 17 pages, organised into 5 groups:
+- **Main**: Home (`/`), Contact
+- **Solutions**: For Government, For Companies, For Healthcare, Training & Certification Academy
+- **Resources**: Newsroom, White Papers, CSR & Sustainability, Security & Compliance, Investor Relations
+- **Engagement**: Segregation Challenge (Game), Certificate Verification, Public Register
+- **Legal**: Terms of Service, Refund Policy, Privacy Policy
+
+**Backend** (`site_pages_routes.py`): expanded `SITE_PAGES` constant.
+
+**Frontend**:
+- `App.js`: wrapped `<HomePage>`, `<TrainingAcademy>`, `<SegregationGame>`, `<Terms/Refund/Privacy>`, `<TrainingVerify>` (both routes), and `<PublicRegister>` in the existing `<G>` route guard.
+- `pages/admin/SitePages.jsx`: extended `GROUP_META` with new icons (House for Main, GameController for Engagement, Scales for Legal) so each group renders with its themed accent colour.
+
+**Verified**: `/api/public/site-pages` returns 17 entries; admin UI renders all 17 toggle rows across 5 groups; "17 live / 17 pages" badge accurate.
+
+**Files changed**: `backend/site_pages_routes.py`, `frontend/src/App.js`, `frontend/src/pages/admin/SitePages.jsx`.
+
+---
+
 ### Iter 74 (2026-05-01) — Audit Logs · Filters + Analytics + PDF/CSV exports
 
 **Feature**: The Admin / System → Audit Logs page is now an enterprise-grade compliance dashboard with full filtering, analytics rollups, and one-click PDF/CSV reports.

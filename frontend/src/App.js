@@ -152,7 +152,7 @@ function App() {
           <StaffAuthProvider>
             <Toaster position="top-right" richColors />
             <Routes>
-              <Route path="/" element={<HomePage />} />
+              <Route path="/" element={<G path="/" label="Home"><HomePage /></G>} />
               <Route path="/government" element={<GovernmentPortal />} />
               <Route path="/for-government" element={<G path="/for-government" label="For Government"><ForGovernment /></G>} />
               <Route path="/for-companies" element={<G path="/for-companies" label="For Companies"><ForCompanies /></G>} />
@@ -165,15 +165,15 @@ function App() {
               <Route path="/newsroom/:slug" element={<G path="/newsroom" label="Newsroom"><PublicationDetail variant="newsroom" /></G>} />
               <Route path="/white-papers" element={<G path="/white-papers" label="White Papers"><PublicationsListing variant="white_papers" /></G>} />
               <Route path="/white-papers/:slug" element={<G path="/white-papers" label="White Papers"><PublicationDetail variant="white_papers" /></G>} />
-              <Route path="/terms" element={<Terms />} />
-              <Route path="/refund" element={<Refund />} />
-              <Route path="/privacy" element={<Privacy />} />
+              <Route path="/terms" element={<G path="/terms" label="Terms of Service"><Terms /></G>} />
+              <Route path="/refund" element={<G path="/refund" label="Refund Policy"><Refund /></G>} />
+              <Route path="/privacy" element={<G path="/privacy" label="Privacy Policy"><Privacy /></G>} />
               <Route path="/404" element={<NotFound />} />
-              <Route path="/game" element={<SegregationGame />} />
+              <Route path="/game" element={<G path="/game" label="Segregation Challenge"><SegregationGame /></G>} />
               <Route path="/adentry" element={<AdminEntry />} />
               <Route path="/work" element={<WorkLogin />} />
               <Route path="/login" element={<Navigate to="/" replace />} />
-              <Route path="/register" element={<PublicRegister />} />
+              <Route path="/register" element={<G path="/register" label="Public Register"><PublicRegister /></G>} />
 
               {/* Public e-bill (no auth) */}
               <Route path="/ebill/:invoiceNo" element={<PublicEbill />} />
@@ -204,13 +204,13 @@ function App() {
               </Route>
 
               {/* Training & Certification Academy (public + trainee) */}
-              <Route path="/training" element={<TrainingAcademy />} />
+              <Route path="/training" element={<G path="/training" label="Training Academy"><TrainingAcademy /></G>} />
               <Route path="/training/login" element={<TrainingLogin />} />
               <Route path="/training/home" element={<RequiredHome />} />
               <Route path="/training/course/:courseId" element={<RequiredCourse />} />
               <Route path="/training/exam/:courseId" element={<RequiredExam />} />
-              <Route path="/training/verify" element={<TrainingVerify />} />
-              <Route path="/training/verify/:certNo" element={<TrainingVerify />} />
+              <Route path="/training/verify" element={<G path="/training/verify" label="Certificate Verification"><TrainingVerify /></G>} />
+              <Route path="/training/verify/:certNo" element={<G path="/training/verify" label="Certificate Verification"><TrainingVerify /></G>} />
 
               <Route path="/dashboard" element={<P><Dashboard /></P>} />
               <Route path="/coordinator" element={<Navigate to="/dashboard" replace />} />

@@ -5,6 +5,7 @@ import axios from "axios";
 import { toast } from "sonner";
 import {
   Eye, EyeSlash, ArrowSquareOut, Globe, Article, ChartLine,
+  House, GameController, Scales,
 } from "@phosphor-icons/react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -21,9 +22,12 @@ const fmtErr = (e) => {
 };
 
 const GROUP_META = {
-  Solutions: { Icon: ChartLine, color: "#0A2540" },
-  Resources: { Icon: Article, color: "#2D5A27" },
-  Company: { Icon: Globe, color: "#B12A1E" },
+  Main:       { Icon: House,          color: "#0B2B66" },
+  Solutions:  { Icon: ChartLine,      color: "#0A2540" },
+  Resources:  { Icon: Article,        color: "#2D5A27" },
+  Engagement: { Icon: GameController, color: "#C9A227" },
+  Legal:      { Icon: Scales,         color: "#5C5A55" },
+  Company:    { Icon: Globe,          color: "#B12A1E" },
 };
 
 export default function SitePages() {
