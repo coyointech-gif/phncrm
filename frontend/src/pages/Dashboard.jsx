@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import AppShell from "../components/layout/AppShell";
 import { api } from "../lib/api";
+import PresenceWidget from "../components/PresenceWidget";
 import {
   Users, MapTrifold, Path, MapPin, UsersThree, Leaf, ShieldCheck,
   ArrowUpRight, Gauge,
@@ -27,6 +28,10 @@ const CHART_COLORS = ["#2D5A27", "#C25D38", "#8A8780"];
 export default function Dashboard() {
   const [kpi, setKpi] = useState(null);
   const [audit, setAudit] = useState([]);
+  const me = (() => {
+    try { return JSON.parse(localStorage.getItem("rescigo_user") || "null"); }
+    catch { return null; }
+  })();
 
   useEffect(() => {
     api.get("/dashboard/kpis").then(r => setKpi(r.data)).catch(() => {});
@@ -56,7 +61,8 @@ export default function Dashboard() {
         </Link>
       }
     >
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4" data-testid="kpi-grid">
+      <PresenceWidget user={me} />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4" data-testid="kpi-grid">
         {stats.map((s) => {
           const Icon = s.icon;
           return (

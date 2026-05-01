@@ -3,7 +3,10 @@ import { useParams, Link } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { UserCircle, ArrowLeft, Clock, PencilSimple } from "@phosphor-icons/react";
+import {
+  UserCircle, ArrowLeft, Clock, PencilSimple, CalendarBlank,
+  Coffee, SignIn, SignOut, Hourglass,
+} from "@phosphor-icons/react";
 
 function fmtMs(ms) {
   if (!ms || ms < 0) return "0h 0m";
@@ -11,6 +14,12 @@ function fmtMs(ms) {
   const m = Math.floor((ms % 3_600_000) / 60_000);
   return `${h}h ${m}m`;
 }
+function fmtTs(ts) {
+  if (!ts) return "—";
+  try { return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+  catch { return ts; }
+}
+const todayISO = () => new Date().toISOString().slice(0, 10);
 
 export default function OfficeStaffProfile() {
   const { id } = useParams();
@@ -18,6 +27,9 @@ export default function OfficeStaffProfile() {
   const [sessions, setSessions] = useState([]);
   const [logs, setLogs] = useState([]);
   const [payroll, setPayroll] = useState(null);
+  const [reportDate, setReportDate] = useState(todayISO());
+  const [report, setReport] = useState(null);
+  const [reportLoading, setReportLoading] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -32,6 +44,15 @@ export default function OfficeStaffProfile() {
       } catch (e) { toast.error(formatApiError(e)); }
     })();
   }, [id]);
+
+  useEffect(() => {
+    if (!id) return;
+    setReportLoading(true);
+    api.get(`/office-staff/${id}/daily-report?date=${reportDate}`)
+      .then(r => setReport(r.data))
+      .catch(() => setReport(null))
+      .finally(() => setReportLoading(false));
+  }, [id, reportDate]);
 
   if (!s) return <AppShell title="Staff Profile"><div className="text-sm text-[#8A8780]">Loading…</div></AppShell>;
 
@@ -86,6 +107,67 @@ export default function OfficeStaffProfile() {
               </div>
             </div>
           )}
+
+          {/* Daily Activity Report */}
+          <div className="bg-white border border-[#E5E2D9] rounded-md" data-testid="daily-report-card">
+            <div className="px-5 py-3 border-b border-[#E5E2D9] flex items-center gap-3 flex-wrap">
+              <CalendarBlank size={14} color="#2D5A27"/>
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Daily Activity Report</div>
+              <div className="flex-1"/>
+              <input type="date" value={reportDate}
+                      max={todayISO()}
+                      onChange={e => setReportDate(e.target.value)}
+                      data-testid="daily-report-date"
+                      className="h-9 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+            </div>
+            {reportLoading && <div className="px-5 py-8 text-center text-xs text-[#8A8780]">Loading…</div>}
+            {!reportLoading && report && (
+              <div className="p-5 space-y-5">
+                {/* KPIs */}
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                  <ReportKpi label="First login"  Icon={SignIn}    color="#2D5A27" v={fmtTs(report.first_login)}/>
+                  <ReportKpi label="Last logout"  Icon={SignOut}   color="#B12A1E" v={report.session_open ? "● live" : fmtTs(report.last_logout)}/>
+                  <ReportKpi label="Active"       Icon={Clock}     color="#2D5A27" v={fmtMs(report.total_active_ms)}/>
+                  <ReportKpi label="On break"     Icon={Coffee}    color="#C9A227" v={fmtMs(report.total_break_ms)}/>
+                  <ReportKpi label="Idle"         Icon={Hourglass} color="#5C5A55" v={fmtMs(report.total_inactive_ms)}/>
+                </div>
+                {/* Counts */}
+                <div className="text-[11px] text-[#8A8780] flex flex-wrap gap-4">
+                  <span><b className="text-[#1A1A1A]">{report.session_count}</b> session{report.session_count !== 1 ? "s" : ""}</span>
+                  <span><b className="text-[#1A1A1A]">{report.break_count}</b> break{report.break_count !== 1 ? "s" : ""} · {report.manual_break_count} manual · {report.auto_break_count} auto</span>
+                </div>
+                {/* Event timeline */}
+                {report.events.length > 0 ? (
+                  <div className="border-t border-[#F1EFE7] pt-4">
+                    <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Event timeline</div>
+                    <ul className="space-y-1.5">
+                      {report.events.map((e, i) => (
+                        <li key={i} className="flex items-center gap-3 text-xs"
+                              data-testid={`report-event-${i}`}>
+                          <div className="font-mono text-[11px] text-[#5C5A55] w-14">{fmtTs(e.ts)}</div>
+                          <span className={`inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider font-semibold
+                            ${e.type === "login" ? "bg-emerald-100 text-emerald-800"
+                            : e.type === "logout" ? "bg-rose-100 text-rose-800"
+                            : e.type === "break_start" ? "bg-amber-100 text-amber-900"
+                            : "bg-blue-100 text-blue-900"}`}>
+                            {e.type.replace("_", " ")}
+                            {e.kind === "auto" ? " · auto" : ""}
+                          </span>
+                          {e.duration_ms ? (
+                            <span className="text-[11px] text-[#8A8780] font-mono">{fmtMs(e.duration_ms)}</span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="text-center text-xs text-[#8A8780] italic py-4">
+                    No activity recorded for {reportDate}.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="bg-white border border-[#E5E2D9] rounded-md">
             <div className="px-5 py-3 border-b border-[#E5E2D9] text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Duty Sessions</div>
@@ -147,3 +229,14 @@ const Kpi = ({ label, v }) => (
     <div className="font-heading text-2xl leading-tight">{v}</div>
   </div>
 );
+
+function ReportKpi({ label, v, Icon, color }) {
+  return (
+    <div className="rounded-md border border-[#E5E2D9] p-3 bg-[#FAFAF7]">
+      <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+        <Icon size={10} weight="duotone" style={{ color }}/> {label}
+      </div>
+      <div className="font-heading text-lg mt-1" style={{ color }}>{v}</div>
+    </div>
+  );
+}

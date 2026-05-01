@@ -355,7 +355,8 @@ async def start_duty(body: GpsIn, request: Request,
 
 
 @router.post("/my-duty/break")
-async def start_break(user: dict = Depends(get_current_user)):
+async def start_break(kind: str = "manual",
+                       user: dict = Depends(get_current_user)):
     _assert_tracked(user)
     s = await _active_session(user["tenant_id"], user["id"])
     if not s:
@@ -363,12 +364,14 @@ async def start_break(user: dict = Depends(get_current_user)):
     if s["status"] == "ON_BREAK":
         return {"success": True, "status": "ON_BREAK"}
     now = _utcnow().isoformat()
-    events = s["events"] + [{"ts": now, "type": "break_start"}]
+    kind = "auto" if kind == "auto" else "manual"
+    events = s["events"] + [{"ts": now, "type": "break_start", "kind": kind}]
     await db.user_duty_sessions.update_one(
         {"id": s["id"]}, {"$set": {"status": "ON_BREAK", "events": events}}
     )
-    await audit(user["tenant_id"], user["id"], "my_duty.break", s["id"])
-    return {"success": True, "status": "ON_BREAK"}
+    await audit(user["tenant_id"], user["id"], "my_duty.break", s["id"],
+                meta={"kind": kind})
+    return {"success": True, "status": "ON_BREAK", "kind": kind}
 
 
 @router.post("/my-duty/resume")
@@ -440,6 +443,151 @@ async def my_history(limit: int = 30, user: dict = Depends(get_current_user)):
         {"_id": 0},
     ).sort("start_time", -1).to_list(min(limit, 200))
     return rows
+
+
+def _build_daily_report(sessions: list[dict], date_str: str) -> dict:
+    """Aggregate per-day totals + a flat list of events (logins, logouts,
+    breaks) for the given YYYY-MM-DD. `sessions` may span multiple days."""
+    day_start = datetime.fromisoformat(date_str + "T00:00:00+00:00")
+    day_end = day_start + timedelta(days=1)
+    total_active_ms = 0
+    total_break_ms = 0
+    total_inactive_ms = 0
+    events: list[dict] = []
+    first_login: Optional[str] = None
+    last_logout: Optional[str] = None
+    open_session = False
+    breaks: list[dict] = []
+
+    for s in sessions:
+        st = _parse_iso(s.get("start_time"))
+        et = _parse_iso(s.get("end_time")) or _utcnow()
+        if not st or et < day_start or st > day_end:
+            continue
+        clipped_start = max(st, day_start)
+        clipped_end = min(et, day_end)
+        seg_ms = int((clipped_end - clipped_start).total_seconds() * 1000)
+        total_ms = int((et - st).total_seconds() * 1000) or 1
+        weight = seg_ms / total_ms
+        total_active_ms += int((s.get("active_ms", 0) or 0) * weight)
+        total_break_ms += int((s.get("break_ms", 0) or 0) * weight)
+        total_inactive_ms += int((s.get("inactive_ms", 0) or 0) * weight)
+
+        if not first_login or st.isoformat() < first_login:
+            first_login = clipped_start.isoformat()
+        if not s.get("end_time"):
+            open_session = True
+        else:
+            if not last_logout or et.isoformat() > last_logout:
+                last_logout = clipped_end.isoformat()
+        events.append({
+            "type": "login",
+            "ts": clipped_start.isoformat(),
+            "session_id": s["id"],
+        })
+        # Break events from session.events[]
+        cur_break_start: Optional[datetime] = None
+        cur_break_kind: str = "manual"
+        for ev in s.get("events", []) or []:
+            ts = _parse_iso(ev.get("ts"))
+            if not ts or ts < day_start or ts > day_end:
+                continue
+            if ev.get("type") == "break_start":
+                cur_break_start = ts
+                cur_break_kind = ev.get("kind", "manual")
+                events.append({
+                    "type": "break_start", "ts": ts.isoformat(),
+                    "kind": cur_break_kind, "session_id": s["id"],
+                })
+            elif ev.get("type") == "break_end" and cur_break_start:
+                events.append({
+                    "type": "break_end", "ts": ts.isoformat(),
+                    "kind": cur_break_kind, "session_id": s["id"],
+                    "duration_ms": int((ts - cur_break_start).total_seconds() * 1000),
+                })
+                breaks.append({
+                    "started_at": cur_break_start.isoformat(),
+                    "ended_at": ts.isoformat(),
+                    "kind": cur_break_kind,
+                    "duration_ms": int((ts - cur_break_start).total_seconds() * 1000),
+                })
+                cur_break_start = None
+                cur_break_kind = "manual"
+        if cur_break_start:  # break still open
+            breaks.append({
+                "started_at": cur_break_start.isoformat(),
+                "ended_at": None,
+                "kind": cur_break_kind,
+                "duration_ms": int((min(_utcnow(), day_end) - cur_break_start).total_seconds() * 1000),
+            })
+        if s.get("end_time"):
+            events.append({
+                "type": "logout", "ts": clipped_end.isoformat(),
+                "session_id": s["id"],
+            })
+
+    events.sort(key=lambda e: e["ts"])
+    return {
+        "date": date_str,
+        "first_login": first_login,
+        "last_logout": last_logout if not open_session else None,
+        "session_open": open_session,
+        "total_active_ms": total_active_ms,
+        "total_break_ms": total_break_ms,
+        "total_inactive_ms": total_inactive_ms,
+        "session_count": sum(
+            1 for s in sessions
+            if (st := _parse_iso(s.get("start_time")))
+            and st >= day_start and st < day_end
+        ),
+        "break_count": len(breaks),
+        "auto_break_count": sum(1 for b in breaks if b["kind"] == "auto"),
+        "manual_break_count": sum(1 for b in breaks if b["kind"] != "auto"),
+        "breaks": breaks,
+        "events": events,
+    }
+
+
+def _today_iso_date() -> str:
+    return _utcnow().date().isoformat()
+
+
+@router.get("/my-duty/daily-report")
+async def my_daily_report(
+    date: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    d = date or _today_iso_date()
+    day_start = datetime.fromisoformat(d + "T00:00:00+00:00")
+    day_end = day_start + timedelta(days=1)
+    sessions = await db.user_duty_sessions.find(
+        {"tenant_id": user["tenant_id"], "user_id": user["id"],
+          "start_time": {"$lt": day_end.isoformat()},
+          "$or": [{"end_time": None},
+                   {"end_time": {"$gte": day_start.isoformat()}}]},
+        {"_id": 0},
+    ).sort("start_time", 1).to_list(50)
+    sessions = [await _recalc(s) for s in sessions]
+    return _build_daily_report(sessions, d)
+
+
+@router.get("/office-staff/{sid}/daily-report")
+async def staff_daily_report(
+    sid: str, date: Optional[str] = None,
+    user: dict = Depends(require_roles(*_MANAGE_ROLES)),
+):
+    d = date or _today_iso_date()
+    day_start = datetime.fromisoformat(d + "T00:00:00+00:00")
+    day_end = day_start + timedelta(days=1)
+    sessions = await db.user_duty_sessions.find(
+        {"tenant_id": user["tenant_id"], "user_id": sid,
+          "start_time": {"$lt": day_end.isoformat()},
+          "$or": [{"end_time": None},
+                   {"end_time": {"$gte": day_start.isoformat()}}]},
+        {"_id": 0},
+    ).sort("start_time", 1).to_list(50)
+    sessions = [await _recalc(s) for s in sessions]
+    return _build_daily_report(sessions, d)
 
 
 # ============================================================

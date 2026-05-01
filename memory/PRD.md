@@ -7,6 +7,32 @@
 
 ## Implemented
 
+### Iter 78 (2026-05-01) — Office staff Take-a-break + 3-min auto-idle + Admin daily report
+
+**Feature**: Tracked office staff (manager / hr / office / office_staff) get a Take-a-break / Resume widget on the admin Dashboard. After 3 min of no input the widget auto-flips to break with `kind: auto`. Admins see a per-day activity report on each staff profile.
+
+**Backend** (`office_staff_routes.py`):
+- `POST /my-duty/break?kind=manual|auto` — break event now records `kind` (defaults to manual). Audit meta carries the kind.
+- `GET /my-duty/daily-report?date=YYYY-MM-DD` (self) and `GET /office-staff/{sid}/daily-report?date=YYYY-MM-DD` (admin) — aggregate the day's `user_duty_sessions` (clipped to UTC day, weighted recalc) returning `{first_login, last_logout, session_open, total_active_ms, total_break_ms, total_inactive_ms, session_count, break_count, manual_break_count, auto_break_count, breaks[], events[]}`. Events include login/logout/break_start/break_end with `kind` annotation.
+
+**Frontend**:
+- `components/PresenceWidget.jsx` (new): auto-creates session on dashboard mount; activity listener (mousemove/keydown/click/scroll/touch) drives idle detection; heartbeat every 60s; auto-`POST /my-duty/break?kind=auto` after 3 min idle; auto-resume on first input post-auto-break; live break timer; manual Take-a-break and Resume work buttons; session totals (active/break/idle).
+- `pages/Dashboard.jsx`: imports & renders `<PresenceWidget user={me}/>` above the KPI grid (no-op for non-tracked roles like superadmin/admin).
+- `pages/admin/OfficeStaffProfile.jsx`: new "Daily Activity Report" panel between payroll & sessions. Date picker (default today, max today). Renders 5-KPI strip (First login / Last logout · live / Active / On break / Idle), session+break counters with manual-vs-auto split, and a coloured event timeline.
+
+**Verified end-to-end via curl + Playwright**:
+- Manager-token start → manual break → resume → auto break → daily-report shows `breaks: 2 (1 manual, 1 auto)`, 4 events.
+- Dashboard widget renders for `manager` role; click "Take a break" → "On break · 0:01" banner + Resume button + green toast; click Resume → back to active.
+- Admin view of the manager profile shows "Ops Manager" Daily Activity Report with 8 timeline events, "BREAK START · AUTO" chip colour-coded, KPI strip populated.
+
+**Files changed/created**:
+- `backend/office_staff_routes.py` (added daily-report endpoints + kind on break)
+- `frontend/src/components/PresenceWidget.jsx` (new)
+- `frontend/src/pages/Dashboard.jsx` (widget mount)
+- `frontend/src/pages/admin/OfficeStaffProfile.jsx` (Daily Activity Report panel)
+
+---
+
 ### Iter 77 (2026-05-01) — `/sdg2030` · Premium SDG localization landing page
 
 **Feature**: New public marketing page positioning Rescigo as India's SDG 2030 localization platform for LSGDs, state governments and public institutions.
