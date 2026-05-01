@@ -7,6 +7,38 @@
 
 ## Implemented
 
+### Iter 64 (2026-05-01) — Phase 3 + Phase 4 · Trust pages + CMS-driven public surfaces
+
+**Phase 3 (trust pages)**:
+- **`/investors`** · Investor Relations — dark hero with 4 stat cards (TAM · live jurisdictions · revenue growth · NRR), 4 market-tailwind cards, 5-stream revenue model bar, defensibility section, IR CTA.
+- **`/csr-sustainability`** · SDG-aligned impact — 4 impact KPIs (waste diverted · CO₂ saved · communities · citizens educated), 6 SDGs, 6 flagship programs, KPMG-assured report block, CSR CTA.
+- **`/security-compliance`** · Enterprise-grade security — animated lock SVG, 6 security controls (RBAC · MFA · audit logs · QR chain · API security · payment security), standards table (ISO 27001, SOC 2, GDPR, DPDP, BMW, CPCB, IT Act), responsible-disclosure card.
+- **`/contact`** · Upgraded standalone contact page — 5 direct-channel cards (Enterprise/Government · Security · Investors · Phone · HQ) + full form persisting to `/api/public/leads` with `source="contact_page"`.
+
+**Phase 4 (CMS-driven public)**:
+- **`/newsroom` + `/newsroom/[slug]`** — list with search + category filters + featured pin-to-top + latest grid. Detail page with cover, summary, key highlights, body HTML, CTA, share bar, view-count tracking.
+- **`/white-papers` + `/white-papers/[slug]`** — same shared component, lists `white_paper` + `research` kinds. Detail page shows download button; when `download_gate=true`, opens modal (name · email · org · phone) → POST `/api/publications/{slug}/download` → creates CRM lead with `source="white_paper_download"` → returns `pdf_url` which opens in new tab.
+- Single DRY component `Publications.jsx` (named exports `PublicationsListing` + `PublicationDetail`) with a `variant` prop drives both surfaces.
+
+**Bug fixed during retest** (Iter 26 report):
+- `/contact` form phone field was not `required` but backend `LeadIn` requires `min_length=6` → 422 on submit. Also field-name mismatch: form sent `organization` but backend expected `organisation`. Both fixed — phone now required in UI, organisation key renamed. Verified curl round-trip returns `{success: true, id: ...}`.
+
+**Seeded sample content** (for demo):
+- 2 newsroom articles (Kerala SPCB partnership · Product v2.1 heat-maps update) — 1 featured.
+- 1 white-paper (BMW Compliance Blueprint 2026) — featured, download-gate enabled.
+- 1 research report (BMW Compliance Gap Report 2026) — featured, download-gate enabled.
+
+**Testing**: Iter 26 test report — 8/9 flows passed (contact phone-required bug fixed post-retest). Newsroom listing · detail navigation · featured pinning · white-paper download gate + CRM lead creation all verified end-to-end via Playwright.
+
+**Files added/changed**:
+- Frontend (new): `pages/marketing/Investors.jsx`, `pages/marketing/CSRSustainability.jsx`, `pages/marketing/SecurityCompliance.jsx`, `pages/marketing/Contact.jsx`, `pages/marketing/Publications.jsx`.
+- Frontend (modified): `App.js` (7 new routes).
+
+**Remaining phases (backlog)**:
+- Phase 5: Media library admin UI · SEO structured data · per-publication analytics dashboard · expose CSR reports & Security docs on dedicated listing surfaces.
+
+
+
 ### Iter 63 (2026-05-01) — Publications CMS + 3 premium marketing pages + Nano Banana
 
 **Scope shipped** (Phase 1+2 of a 5-phase rollout):

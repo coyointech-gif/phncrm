@@ -17,7 +17,7 @@ export default function Contact() {
     window.scrollTo(0, 0);
   }, []);
   const [form, setForm] = useState({
-    name: "", email: "", phone: "", organization: "",
+    name: "", email: "", phone: "", organisation: "",
     organization_type: "Enterprise", interest_type: "general", message: "",
   });
   const [busy, setBusy] = useState(false);
@@ -93,8 +93,8 @@ export default function Contact() {
                   <CF label="Work email" type="email" v={form.email} on={(v) => setForm({ ...form, email: v })} required testid="contact-email"/>
                 </div>
                 <div className="grid md:grid-cols-2 gap-3">
-                  <CF label="Phone (+91)" v={form.phone} on={(v) => setForm({ ...form, phone: v })}/>
-                  <CF label="Organization" v={form.organization} on={(v) => setForm({ ...form, organization: v })}/>
+                  <CF label="Phone (+91)" v={form.phone} on={(v) => setForm({ ...form, phone: v })} required testid="contact-phone"/>
+                  <CF label="Organisation" v={form.organisation} on={(v) => setForm({ ...form, organisation: v })}/>
                 </div>
                 <div className="grid md:grid-cols-2 gap-3">
                   <CS label="Organization type" v={form.organization_type}
