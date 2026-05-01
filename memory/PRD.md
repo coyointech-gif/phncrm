@@ -7,6 +7,36 @@
 
 ## Implemented
 
+### Iter 74 (2026-05-01) — Audit Logs · Filters + Analytics + PDF/CSV exports
+
+**Feature**: The Admin / System → Audit Logs page is now an enterprise-grade compliance dashboard with full filtering, analytics rollups, and one-click PDF/CSV reports.
+
+**Backend** (`dashboard_routes.py` — fully rewritten):
+- `GET /api/audit-logs` now accepts `action`, `user_id`, `from_date`, `to_date` (each optional, ISO date or full ISO timestamp), and returns `{total, returned, rows[]}` with each row enriched with `actor` + `actor_email`.
+- `GET /api/audit-logs/actors` — distinct actor list with name/email/role/events/last (used for the user filter dropdown).
+- `GET /api/audit-logs/analytics` — full rollup respecting the same filter set:
+  - `totals`: total_activities, distinct_users, active_minutes, inactive_minutes, inactive_periods_count, distinct_actions
+  - `per_user[]`: events_count, active_minutes, inactive_minutes, first/last, top_actions, last 10 inactive periods
+  - `top_visited[]`: most-frequent actions / "pages"
+  - `most_spent[]`: actions ranked by accumulated active minutes
+  - `inactive_periods[]`: most recent 50 gaps > 30 min, with user/from/to/duration/after_action
+- `GET /api/audit-logs/export.csv` — filtered CSV (Timestamp · Action · Actor · Email · Target · IP · Meta).
+- `GET /api/audit-logs/export.pdf` — premium reportlab A4 PDF with green accent bar, cover meta-block (filters + summary + top 8 actions), paginated event table, confidentiality footer. Verified `%PDF-1.4`, ~16 KB sample.
+- Helper `_compute_user_metrics` calculates active vs inactive time per user (gap > 30min = inactive; smaller gaps capped at 30min count as time-spent on the prior action).
+
+**Frontend** (`pages/AuditLogs.jsx` — fully rewritten):
+- **Filter bar**: From/To date pickers, Staff/User dropdown (38 actors loaded), Action contains text, 1d/7d/30d/90d presets, Reset button, Download CSV / Download PDF Report buttons.
+- **Tabs**: "Event Log" (existing detailed table now with email column) + "Analytics".
+- **Analytics tab**: 6-KPI strip + Per-user activity rollup table (events / active / inactive / first / last / top action) + side-by-side "Most visited pages/actions" and "Most time spent" bar lists + "Inactive periods (gaps > 30min)" timeline table.
+
+**Verified**: 226 events in 24-hour window correctly broken down (488m active / 2265m inactive across 21 users). PDF & CSV downloads verified end-to-end.
+
+**Files changed**:
+- `backend/dashboard_routes.py` (full rewrite)
+- `frontend/src/pages/AuditLogs.jsx` (full rewrite)
+
+---
+
 ### Iter 73 (2026-05-01) — Interactive 404 + Biomedical Segregation Game
 
 **Feature A — Premium /404 page** replaces the old `Navigate to /dashboard` catch-all so any unknown URL now lands on a brand-building, biomedical-themed error experience.
