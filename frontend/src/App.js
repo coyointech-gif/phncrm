@@ -45,6 +45,10 @@ import {
 } from "./pages/gov/GovPages";
 import GovUserManagement from "./pages/admin/GovUserManagement";
 import TrainingPartners from "./pages/admin/TrainingPartners";
+import ContentManagement from "./pages/admin/ContentManagement";
+import ForGovernment from "./pages/marketing/ForGovernment";
+import ForCompanies from "./pages/marketing/ForCompanies";
+import ForHealthcare from "./pages/marketing/ForHealthcare";
 import {
   PartnerLogin, PartnerLayout, PartnerOverview, PartnerUsers, PartnerPrograms,
   PartnerProgress, PartnerCertificates, PartnerBranding, PartnerBilling,
@@ -131,6 +135,9 @@ function App() {
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/government" element={<GovernmentPortal />} />
+              <Route path="/for-government" element={<ForGovernment />} />
+              <Route path="/for-companies" element={<ForCompanies />} />
+              <Route path="/for-healthcare" element={<ForHealthcare />} />
               <Route path="/terms" element={<Terms />} />
               <Route path="/refund" element={<Refund />} />
               <Route path="/privacy" element={<Privacy />} />
@@ -252,6 +259,7 @@ function App() {
 
             {/* Training Partners (admin-only) + Partner Portal + Hospital Landing */}
             <Route path="/admin/training-partners" element={<P roles={["superadmin","admin","manager"]}><TrainingPartners/></P>}/>
+            <Route path="/admin/content" element={<P roles={["superadmin","admin"]}><ContentManagement/></P>}/>
             <Route path="/partner/login" element={<PartnerLogin/>}/>
             <Route path="/partner" element={<PartnerLayout/>}>
               <Route index element={<PartnerOverview/>}/>

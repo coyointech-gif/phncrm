@@ -47,6 +47,12 @@ from marketing_routes import router as marketing_router  # noqa: E402
 from payment_routes import router as payment_router, router_admin as payment_admin_router  # noqa: E402
 from email_routes import router as email_router  # noqa: E402
 from training_routes import public_router as training_public_router, admin_router as training_admin_router  # noqa: E402
+from publications_routes import (  # noqa: E402
+    public_router as publications_public_router,
+    admin_router as publications_admin_router,
+    media_router as publications_media_router,
+    MEDIA_DIR as PUB_MEDIA_DIR,
+)
 from seed import seed, create_indexes  # noqa: E402
 
 app = FastAPI(title="Rescigo Health Admin API", version="1.0.0")
@@ -104,8 +110,15 @@ api_router.include_router(payment_admin_router)
 api_router.include_router(email_router)
 api_router.include_router(training_public_router)
 api_router.include_router(training_admin_router)
+api_router.include_router(publications_public_router)
+api_router.include_router(publications_admin_router)
+api_router.include_router(publications_media_router)
 
 app.include_router(api_router)
+
+# Serve uploaded / AI-generated media files as static (no auth)
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+app.mount("/api/media", StaticFiles(directory=str(PUB_MEDIA_DIR)), name="media")
 
 app.add_middleware(
     CORSMiddleware,
