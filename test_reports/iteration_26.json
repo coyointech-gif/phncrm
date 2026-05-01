@@ -1,0 +1,42 @@
+{
+  "summary": "Iter 26 (Phase 3+4) — Frontend-only verification of /investors, /csr-sustainability, /security-compliance, /contact, /newsroom, /newsroom/:slug, /white-papers, /white-papers/:slug, and homepage Resources nav dropdown. 8/9 flows passed. ONE INTEGRATION BUG found in /contact: form submission with empty phone returns 422 from /api/public/leads (backend requires phone min 6 chars, UI doesn't enforce it). White-paper download gate (lead capture + pdf_url return), publication detail view_count increment, all other testids and content rendered correctly.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/public/leads (called from /contact)", "issue": "Backend LeadIn.phone is required (min_length=6) but Contact.jsx form does not mark phone as required and sends phone='' → 422 string_too_short. This blocks the entire /contact happy path documented in the test request.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/public/leads", "issue": "Field-name mismatch: Contact.jsx sends 'organization' but backend Pydantic expects 'organisation' (British) — the user-typed company name is silently dropped (Pydantic ignores unknown keys by default)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Contact form", "issue": "Phone input not marked required but backend rejects empty phone. Either (a) make phone required in UI, or (b) loosen backend LeadIn.phone to Optional, or (c) only send phone if non-empty.", "selector": "[data-testid='contact-submit']", "priority": "HIGH"},
+      {"component": "Contact form", "issue": "Form payload uses key 'organization' while backend model is 'organisation' — server drops the field. Rename the frontend key to 'organisation' to match backend.", "selector": "[data-testid='contact-form']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "/contact → /api/public/leads (source=contact_page)", "issue": "422 returned when phone field is left blank — toast 'Something went wrong' shows and lead is never created.", "affected_selectors": ["[data-testid='contact-submit']", "[data-testid='contact-name']", "[data-testid='contact-email']", "[data-testid='contact-message']"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/test_reports/iteration_26.json"],
+  "action_items": [
+    "Fix /contact phone-required mismatch: simplest fix is to mark phone as required in Contact.jsx (add required attr on the phone CF) AND/OR make backend phone Optional. Recommend backend Optional since the UI calls phone optional in label '(optional? +91)'.",
+    "Rename Contact.jsx form key 'organization' → 'organisation' to match backend LeadIn schema (or rename backend field — backend is more invasive given existing data)."
+  ],
+  "critical_code_review_comments": [
+    "Contact.jsx line 30-34 spreads {...form, role, source} directly into the public/leads payload. Field-name 'organization' does not match Pydantic's 'organisation' — silent data loss, no test caught it earlier because previous iter22 used the correct key.",
+    "Contact.jsx error handling (line 37) shows generic toast on any failure — server's 422 detail array is not surfaced to the user. Consider e?.response?.data?.detail formatting like GateModal does.",
+    "Publications.jsx GateModal (line 328) uses window.open which can be blocked by browsers; it is fired from within an async submit handler (after await) — not directly from the click event — so popups are likely to be blocked. Consider returning the URL inline or using a hidden anchor click.",
+    "Publications.jsx PublicationsListing fires N parallel fetches per kind on each variant change; for white_papers this means 2 calls. Could be merged into a single GET /api/publications?kinds=white_paper,research server-side.",
+    "Investors.jsx 'Contact IR' link points to /#contact (anchor) but Contact is now a standalone /contact page — clicking it goes to home with empty hash. Update to /contact for consistency with Phase 3 spec.",
+    "CSRSustainability.jsx and SecurityCompliance.jsx CTAs also link to /#contact — same drift, should be /contact."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (frontend-only)", "frontend": "8/9 flows passed (89%) — only /contact submission blocked by phone required mismatch"},
+  "test_credentials": "No auth needed for any tested page. /contact, /white-papers download gate, /api/publications all public.",
+  "seed_data_creation": "Created 1 lead via white-paper gate (test-iter26-wp@example.com, source='white_paper_download'). Created 1 lead via contact page successful curl (test-iter26-contact2@example.com, source='contact_page'). Both have TEST_ name prefix for easy cleanup.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All Phase 3+4 testids verified present: page-investors, page-csr, page-security, page-contact, page-newsroom, page-white-papers, pub-download-btn, gate-modal, gate-name/email/submit, contact-name/email/message/submit. Newsroom currently shows 2 cards (1 featured Kerala-PCB partnership + 1 latest product update). White-papers shows 2 (BMW Compliance Blueprint + BMW Compliance Gap Report — both download_gate=true, both featured). Investors/CSR/Security CTAs use /#contact anchor instead of /contact page. View_count increment verified (2→3 on rescigo-partners-with-kerala-pollution-control-board). Download gate POST returns 200 + pdf_url and creates db.leads row (source=white_paper_download) — already covered by /app/backend/tests/test_publications.py in iter25.",
+  "rca of the issue": "RCA for /contact 422: Reproduction → open /contact, fill name/email/message only, click Send. Expected: 200 + 'Thank you' screen. Actual: toast 'Something went wrong'. Network: POST /api/public/leads → 422 with detail '[phone] String should have at least 6 characters' (input '''). Root cause: Contact.jsx form initializes phone='' and does NOT mark it required, but backend marketing_routes.py LeadIn.phone is `Field(min_length=6)`. Mitigation: easiest fix is to either mark phone required in Contact.jsx (add required prop on the phone CF and adjust label) OR change backend LeadIn.phone to Optional[str] (more aligned with the UI's '(optional)' tone). Additionally, rename 'organization' → 'organisation' in Contact.jsx form payload so the company name is actually persisted."
+}

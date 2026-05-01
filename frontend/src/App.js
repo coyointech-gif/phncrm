@@ -49,6 +49,11 @@ import ContentManagement from "./pages/admin/ContentManagement";
 import ForGovernment from "./pages/marketing/ForGovernment";
 import ForCompanies from "./pages/marketing/ForCompanies";
 import ForHealthcare from "./pages/marketing/ForHealthcare";
+import Investors from "./pages/marketing/Investors";
+import CSRSustainability from "./pages/marketing/CSRSustainability";
+import SecurityCompliance from "./pages/marketing/SecurityCompliance";
+import Contact from "./pages/marketing/Contact";
+import { PublicationsListing, PublicationDetail } from "./pages/marketing/Publications";
 import {
   PartnerLogin, PartnerLayout, PartnerOverview, PartnerUsers, PartnerPrograms,
   PartnerProgress, PartnerCertificates, PartnerBranding, PartnerBilling,
@@ -138,6 +143,14 @@ function App() {
               <Route path="/for-government" element={<ForGovernment />} />
               <Route path="/for-companies" element={<ForCompanies />} />
               <Route path="/for-healthcare" element={<ForHealthcare />} />
+              <Route path="/investors" element={<Investors />} />
+              <Route path="/csr-sustainability" element={<CSRSustainability />} />
+              <Route path="/security-compliance" element={<SecurityCompliance />} />
+              <Route path="/contact" element={<Contact />} />
+              <Route path="/newsroom" element={<PublicationsListing variant="newsroom" />} />
+              <Route path="/newsroom/:slug" element={<PublicationDetail variant="newsroom" />} />
+              <Route path="/white-papers" element={<PublicationsListing variant="white_papers" />} />
+              <Route path="/white-papers/:slug" element={<PublicationDetail variant="white_papers" />} />
               <Route path="/terms" element={<Terms />} />
               <Route path="/refund" element={<Refund />} />
               <Route path="/privacy" element={<Privacy />} />
