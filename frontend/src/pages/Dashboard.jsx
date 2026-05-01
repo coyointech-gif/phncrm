@@ -30,7 +30,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     api.get("/dashboard/kpis").then(r => setKpi(r.data)).catch(() => {});
-    api.get("/audit-logs?limit=8").then(r => setAudit(r.data)).catch(() => {});
+    api.get("/audit-logs?limit=8").then(r => setAudit(r.data?.rows || [])).catch(() => {});
   }, []);
 
   const barData = kpi ? [
