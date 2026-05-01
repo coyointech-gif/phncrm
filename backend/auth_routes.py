@@ -82,10 +82,19 @@ def _client_ip(request: Request) -> str:
 
 
 def _user_requires_2fa(user: dict) -> bool:
-    """A user requires 2FA when explicitly enabled OR when role=superadmin."""
+    """2FA gate.
+    - Required for ALL admin-panel roles (every role in ALL_ROLES) so admins,
+      managers, office staff, HR, service coordinators and govt users always
+      verify a one-time code on login.
+    - A user can opt out only by an explicit `two_factor_enabled=False` flag
+      (allows targeted exceptions, e.g. break-glass automation).
+    - Field staff log in through the staff app (phone OTP) — not this gate.
+    """
+    if user.get("two_factor_enabled") is False:
+        return False  # explicit opt-out
     if user.get("two_factor_enabled") is True:
         return True
-    return user.get("role") == "superadmin"
+    return user.get("role") in ALL_ROLES
 
 
 def _gen_otp(length: int = OTP_LENGTH) -> str:

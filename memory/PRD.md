@@ -91,6 +91,35 @@
 
 ## Backlog
 
+### Iter 55 (2026-05-01) — 2FA universalised + welcome email on staff creation
+
+**2FA universalised** (admin panel):
+- `_user_requires_2fa()` rule rewritten: required for ALL roles in `ALL_ROLES` (superadmin, admin, manager, service_coordinator, office_staff, office, hr, govt). Explicit `two_factor_enabled=False` allows targeted opt-out (break-glass automation).
+- Field staff log in via the staff-app phone-OTP flow — they don't hit this gate.
+- Customers already use phone-OTP-only login — that IS their first factor (no password). No changes needed; their auth model is already OTP-based.
+- DB migration: 9 existing admin-panel users flagged `two_factor_enabled=True`. The previously-opt-out admin (`reactdms@gmail.com`) was switched to True per new policy.
+
+**Welcome-email-on-create** for office/manager/HR/coordinator staff:
+- `POST /api/office-staff` (the Staff Management module's create endpoint) now:
+  - Sets `two_factor_enabled=True` on the new user record by default.
+  - Sends a branded welcome email via Resend with email + temporary password + login URL (honours tenant `public_app_url`).
+  - Tags the email with `kind=welcome` and `role=...` for filtering on the Email Log page.
+  - Best-effort — never blocks staff creation if email infra is down.
+
+**Verified end-to-end**:
+- Admin login → `requires_otp: true` ✅
+- Manager login → `requires_otp: true` ✅
+- Office staff login → `requires_otp: true` ✅
+- HR login → `requires_otp: true` ✅
+- Real OTP emails fired via Resend with valid message IDs ✅
+- Created `newstaff_test@rescigo.health` via Staff Management → welcome email dispatched (msg `d0eab901...`) + `two_factor_enabled=true` confirmed ✅
+- All linters clean.
+
+**Files changed**:
+- `backend/auth_routes.py` (broadened 2FA rule)
+- `backend/office_staff_routes.py` (welcome email + 2FA flag)
+- `memory/test_credentials.md` (note 2FA universal across admin-panel)
+
 ### Iter 54 (2026-05-01) — Production credentials reset + 2-step verification for superadmin
 
 **Account changes**:

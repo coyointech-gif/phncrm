@@ -90,6 +90,7 @@ def _assert_role(role: str):
 
 @router.post("/office-staff")
 async def create_office_staff(body: OfficeStaffIn,
+                               request: Request,
                                user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     _assert_role(body.role)
     if not body.password:
@@ -119,11 +120,44 @@ async def create_office_staff(body: OfficeStaffIn,
         "emergency_contact": body.emergency_contact,
         "date_of_joining": body.date_of_joining,
         "status": "active",
+        "two_factor_enabled": True,  # 2FA on by default for all admin-panel users
         "created_at": now_iso(),
     }
     await db.users.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "office_staff.create", doc["id"],
                 meta={"role": body.role, "email": email})
+
+    # Best-effort welcome email with credentials. Never blocks staff creation.
+    try:
+        from email_service import send_email, render_login_credentials_html
+        proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+        host = (request.headers.get("x-forwarded-host")
+                or request.headers.get("host")
+                or request.url.netloc)
+        login_url = f"{proto}://{host}/adentry"
+        b = await db.branding.find_one(
+            {"tenant_id": user["tenant_id"]},
+            {"_id": 0, "public_app_url": 1},
+        )
+        if b and (b.get("public_app_url") or "").strip():
+            login_url = f"{b['public_app_url'].rstrip('/')}/adentry"
+        html = render_login_credentials_html(
+            name=body.name, email=email, password=body.password,
+            login_url=login_url, role=body.role,
+        )
+        await send_email(
+            to=email,
+            subject=f"Your Rescigo Health {body.role} account is ready",
+            html=html, template_kind="login_credentials",
+            tenant_id=user["tenant_id"],
+            related_id=doc["id"], related_kind="user",
+            actor=user["id"], actor_name=user.get("name") or user["email"],
+            tags=[{"name": "kind", "value": "welcome"},
+                  {"name": "role", "value": body.role}],
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
     return _sanitize(doc)
 
 
