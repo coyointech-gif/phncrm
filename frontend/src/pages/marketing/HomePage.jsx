@@ -91,6 +91,7 @@ const TopNav = ({ scrolled, branding }) => {
           <a href="#solutions" className="hover:text-slate-900 transition-colors">Solutions</a>
           <a href="#franchise" className="hover:text-slate-900 transition-colors">Franchise</a>
           <a href="#government" className="hover:text-slate-900 transition-colors">Government</a>
+          <Link to="/training" data-testid="nav-training" className="hover:text-slate-900 transition-colors">Training</Link>
           <a href="#impact" className="hover:text-slate-900 transition-colors">Impact</a>
           <a href="#contact" className="hover:text-slate-900 transition-colors">Contact</a>
         </nav>
