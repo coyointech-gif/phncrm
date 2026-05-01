@@ -55,6 +55,9 @@ import CSRSustainability from "./pages/marketing/CSRSustainability";
 import SecurityCompliance from "./pages/marketing/SecurityCompliance";
 import Contact from "./pages/marketing/Contact";
 import { PublicationsListing, PublicationDetail } from "./pages/marketing/Publications";
+import ComingSoon from "./pages/marketing/ComingSoon";
+import SitePages from "./pages/admin/SitePages";
+import { SitePagesProvider, useIsPageEnabled } from "./lib/sitePages";
 import {
   PartnerLogin, PartnerBrandedLogin, PartnerLayout, PartnerOverview, PartnerUsers, PartnerPrograms,
   PartnerProgress, PartnerCertificates, PartnerBranding, PartnerBilling,
@@ -130,10 +133,18 @@ const P = ({ children, roles }) => (
   <ProtectedRoute roles={roles}>{children}</ProtectedRoute>
 );
 
+// Public-page visibility guard: renders ComingSoon when the page has been
+// disabled via /admin/site-pages.
+const G = ({ path, label, children }) => {
+  const enabled = useIsPageEnabled(path);
+  return enabled ? children : <ComingSoon pageLabel={label}/>;
+};
+
 function App() {
   return (
     <div className="App">
       <BrowserRouter>
+        <SitePagesProvider>
         <AuthProvider>
           <CustomerAuthProvider>
           <StaffAuthProvider>
@@ -141,17 +152,17 @@ function App() {
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/government" element={<GovernmentPortal />} />
-              <Route path="/for-government" element={<ForGovernment />} />
-              <Route path="/for-companies" element={<ForCompanies />} />
-              <Route path="/for-healthcare" element={<ForHealthcare />} />
-              <Route path="/investors" element={<Investors />} />
-              <Route path="/csr-sustainability" element={<CSRSustainability />} />
-              <Route path="/security-compliance" element={<SecurityCompliance />} />
-              <Route path="/contact" element={<Contact />} />
-              <Route path="/newsroom" element={<PublicationsListing variant="newsroom" />} />
-              <Route path="/newsroom/:slug" element={<PublicationDetail variant="newsroom" />} />
-              <Route path="/white-papers" element={<PublicationsListing variant="white_papers" />} />
-              <Route path="/white-papers/:slug" element={<PublicationDetail variant="white_papers" />} />
+              <Route path="/for-government" element={<G path="/for-government" label="For Government"><ForGovernment /></G>} />
+              <Route path="/for-companies" element={<G path="/for-companies" label="For Companies"><ForCompanies /></G>} />
+              <Route path="/for-healthcare" element={<G path="/for-healthcare" label="For Healthcare"><ForHealthcare /></G>} />
+              <Route path="/investors" element={<G path="/investors" label="Investor Relations"><Investors /></G>} />
+              <Route path="/csr-sustainability" element={<G path="/csr-sustainability" label="CSR & Sustainability"><CSRSustainability /></G>} />
+              <Route path="/security-compliance" element={<G path="/security-compliance" label="Security & Compliance"><SecurityCompliance /></G>} />
+              <Route path="/contact" element={<G path="/contact" label="Contact"><Contact /></G>} />
+              <Route path="/newsroom" element={<G path="/newsroom" label="Newsroom"><PublicationsListing variant="newsroom" /></G>} />
+              <Route path="/newsroom/:slug" element={<G path="/newsroom" label="Newsroom"><PublicationDetail variant="newsroom" /></G>} />
+              <Route path="/white-papers" element={<G path="/white-papers" label="White Papers"><PublicationsListing variant="white_papers" /></G>} />
+              <Route path="/white-papers/:slug" element={<G path="/white-papers" label="White Papers"><PublicationDetail variant="white_papers" /></G>} />
               <Route path="/terms" element={<Terms />} />
               <Route path="/refund" element={<Refund />} />
               <Route path="/privacy" element={<Privacy />} />
@@ -275,6 +286,7 @@ function App() {
             <Route path="/admin/training-partners" element={<P roles={["superadmin","admin","manager"]}><TrainingPartners/></P>}/>
             <Route path="/admin/content" element={<P roles={["superadmin","admin"]}><ContentManagement/></P>}/>
             <Route path="/admin/media" element={<P roles={["superadmin","admin"]}><MediaLibrary/></P>}/>
+            <Route path="/admin/site-pages" element={<P roles={["superadmin","admin"]}><SitePages/></P>}/>
             <Route path="/partner/login" element={<PartnerLogin/>}/>
             <Route path="/training/hospital/:slug/login" element={<PartnerBrandedLogin/>}/>
             <Route path="/partner" element={<PartnerLayout/>}>
@@ -341,6 +353,7 @@ function App() {
           </StaffAuthProvider>
           </CustomerAuthProvider>
         </AuthProvider>
+        </SitePagesProvider>
       </BrowserRouter>
     </div>
   );

@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import {
   CaretDown, ArrowRight, CheckCircle, ShieldCheck,
 } from "@phosphor-icons/react";
+import { useIsPageEnabled } from "../../lib/sitePages";
 
 export const BTN_DARK = "inline-flex items-center justify-center gap-2 rounded-full px-5 bg-[#0A2540] text-white hover:bg-[#0E3358] transition h-12 text-sm font-medium";
 export const BTN_GREEN = "inline-flex items-center justify-center gap-2 rounded-full px-5 bg-[#2D5A27] text-white hover:bg-[#234920] transition h-12 text-sm font-medium";
@@ -16,6 +17,20 @@ export const BTN_OUTLINE = "inline-flex items-center justify-center gap-2 rounde
 export const MarketingNav = ({ scrolled = true }) => {
   const [solutions, setSolutions] = React.useState(false);
   const [resources, setResources] = React.useState(false);
+  const isOn = {
+    "/for-government": useIsPageEnabled("/for-government"),
+    "/for-companies": useIsPageEnabled("/for-companies"),
+    "/for-healthcare": useIsPageEnabled("/for-healthcare"),
+    "/training": useIsPageEnabled("/training"),
+    "/newsroom": useIsPageEnabled("/newsroom"),
+    "/white-papers": useIsPageEnabled("/white-papers"),
+    "/csr-sustainability": useIsPageEnabled("/csr-sustainability"),
+    "/security-compliance": useIsPageEnabled("/security-compliance"),
+    "/investors": useIsPageEnabled("/investors"),
+    "/contact": useIsPageEnabled("/contact"),
+  };
+  const solutionsOn = isOn["/for-government"] || isOn["/for-companies"] || isOn["/for-healthcare"];
+  const resourcesOn = isOn["/newsroom"] || isOn["/white-papers"] || isOn["/csr-sustainability"] || isOn["/security-compliance"] || isOn["/investors"];
   return (
     <header data-testid="marketing-nav"
             className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
@@ -26,40 +41,45 @@ export const MarketingNav = ({ scrolled = true }) => {
           <img src="/brand/rescigo-logo.png" alt="Rescigo Health" className="h-9 w-auto"/>
         </Link>
         <nav className="hidden md:flex items-center gap-7 ml-4 text-sm text-slate-700">
-          <div className="relative" onMouseEnter={() => setSolutions(true)} onMouseLeave={() => setSolutions(false)}>
-            <button data-testid="nav-solutions" className="inline-flex items-center gap-1 hover:text-slate-900 h-16">
-              Solutions <CaretDown size={11} weight="bold"/>
-            </button>
-            {solutions && (
-              <div className="absolute top-14 left-0 w-64 bg-white rounded-xl shadow-xl ring-1 ring-slate-200/60 p-2">
-                <NavItem to="/for-government" title="For Government" desc="Regulatory intelligence for waste governance" testid="nav-sub-gov"/>
-                <NavItem to="/for-companies" title="For Companies" desc="ESG, compliance & waste intelligence" testid="nav-sub-companies"/>
-                <NavItem to="/for-healthcare" title="For Healthcare" desc="BMW-compliant biomedical infrastructure" testid="nav-sub-healthcare"/>
-              </div>
-            )}
-          </div>
-          <div className="relative" onMouseEnter={() => setResources(true)} onMouseLeave={() => setResources(false)}>
-            <button data-testid="nav-resources" className="inline-flex items-center gap-1 hover:text-slate-900 h-16">
-              Resources <CaretDown size={11} weight="bold"/>
-            </button>
-            {resources && (
-              <div className="absolute top-14 left-0 w-64 bg-white rounded-xl shadow-xl ring-1 ring-slate-200/60 p-2">
-                <NavItem to="/newsroom" title="Newsroom" desc="Press releases, company updates"/>
-                <NavItem to="/white-papers" title="White Papers" desc="Research & policy frameworks"/>
-                <NavItem to="/csr-sustainability" title="CSR & Sustainability" desc="Impact metrics & SDG alignment"/>
-                <NavItem to="/security-compliance" title="Security & Compliance" desc="Enterprise-grade data integrity"/>
-                <NavItem to="/investors" title="Investor Relations" desc="Market opportunity & scale"/>
-              </div>
-            )}
-          </div>
-          <Link to="/training" className="hover:text-slate-900">Training</Link>
-          <Link to="/#contact" className="hover:text-slate-900">Contact</Link>
+          {solutionsOn && (
+            <div className="relative" onMouseEnter={() => setSolutions(true)} onMouseLeave={() => setSolutions(false)}>
+              <button data-testid="nav-solutions" className="inline-flex items-center gap-1 hover:text-slate-900 h-16">
+                Solutions <CaretDown size={11} weight="bold"/>
+              </button>
+              {solutions && (
+                <div className="absolute top-14 left-0 w-64 bg-white rounded-xl shadow-xl ring-1 ring-slate-200/60 p-2">
+                  {isOn["/for-government"] && <NavItem to="/for-government" title="For Government" desc="Regulatory intelligence for waste governance" testid="nav-sub-gov"/>}
+                  {isOn["/for-companies"] && <NavItem to="/for-companies" title="For Companies" desc="ESG, compliance & waste intelligence" testid="nav-sub-companies"/>}
+                  {isOn["/for-healthcare"] && <NavItem to="/for-healthcare" title="For Healthcare" desc="BMW-compliant biomedical infrastructure" testid="nav-sub-healthcare"/>}
+                </div>
+              )}
+            </div>
+          )}
+          {resourcesOn && (
+            <div className="relative" onMouseEnter={() => setResources(true)} onMouseLeave={() => setResources(false)}>
+              <button data-testid="nav-resources" className="inline-flex items-center gap-1 hover:text-slate-900 h-16">
+                Resources <CaretDown size={11} weight="bold"/>
+              </button>
+              {resources && (
+                <div className="absolute top-14 left-0 w-64 bg-white rounded-xl shadow-xl ring-1 ring-slate-200/60 p-2">
+                  {isOn["/newsroom"] && <NavItem to="/newsroom" title="Newsroom" desc="Press releases, company updates"/>}
+                  {isOn["/white-papers"] && <NavItem to="/white-papers" title="White Papers" desc="Research & policy frameworks"/>}
+                  {isOn["/csr-sustainability"] && <NavItem to="/csr-sustainability" title="CSR & Sustainability" desc="Impact metrics & SDG alignment"/>}
+                  {isOn["/security-compliance"] && <NavItem to="/security-compliance" title="Security & Compliance" desc="Enterprise-grade data integrity"/>}
+                  {isOn["/investors"] && <NavItem to="/investors" title="Investor Relations" desc="Market opportunity & scale"/>}
+                </div>
+              )}
+            </div>
+          )}
+          {isOn["/training"] && <Link to="/training" className="hover:text-slate-900">Training</Link>}
+          {isOn["/contact"] && <Link to="/contact" className="hover:text-slate-900">Contact</Link>}
         </nav>
         <div className="ml-auto flex items-center gap-2">
           <Link to="/adentry" className="hidden sm:inline-flex text-sm text-slate-600 hover:text-slate-900 px-3 py-2 rounded-full hover:bg-slate-100">
             Sign in
           </Link>
-          <Link to="/#contact" data-testid="nav-cta-demo" className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-[#0A2540] text-white text-sm font-medium hover:bg-[#0E3358]">
+          <Link to={isOn["/contact"] ? "/contact" : "/#contact"} data-testid="nav-cta-demo"
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-[#0A2540] text-white text-sm font-medium hover:bg-[#0E3358]">
             Book a demo <ArrowRight size={12} weight="bold"/>
           </Link>
         </div>
