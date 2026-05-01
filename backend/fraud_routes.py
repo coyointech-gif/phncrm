@@ -7,7 +7,7 @@ from typing import Optional
 from datetime import datetime, timezone, timedelta
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
-    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW,
 )
 
 router = APIRouter(tags=["fraud"])
@@ -151,7 +151,7 @@ async def get_rules(user: dict = Depends(get_current_user)):
 
 @router.put("/fraud/rules")
 async def set_rules(body: RulesIn,
-                    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW))):
     await db.fraud_rules.update_one(
         {"tenant_id": user["tenant_id"]},
         {"$set": {"tenant_id": user["tenant_id"], **body.model_dump()}},
@@ -162,7 +162,7 @@ async def set_rules(body: RulesIn,
 
 
 @router.post("/fraud/run")
-async def run_now(user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+async def run_now(user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW))):
     raised = await run_detection_for_tenant(user["tenant_id"])
     await audit(user["tenant_id"], user["id"], "fraud.run", meta=raised)
     return {"raised": raised}
@@ -170,7 +170,7 @@ async def run_now(user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN
 
 @router.get("/fraud/audit")
 async def fraud_audit_stream(limit: int = 100,
-                              user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                              user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW))):
     logs = await db.alerts.find(
         {"tenant_id": user["tenant_id"], "type": {"$regex": "^fraud\\."}},
         {"_id": 0},

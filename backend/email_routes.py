@@ -23,7 +23,7 @@ from pydantic import BaseModel, EmailStr
 from core import (
     db, audit, now_iso,
     get_current_user, require_roles,
-    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW,
 )
 from email_service import (
     send_email, render_invoice_html, render_login_credentials_html,
@@ -41,7 +41,7 @@ async def list_emails(
     status: Optional[str] = None,
     related_id: Optional[str] = None,
     limit: int = 200,
-    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW)),
 ):
     q: dict = {"tenant_id": user["tenant_id"]}
     if template_kind:
@@ -57,7 +57,7 @@ async def list_emails(
 @router.get("/emails/{eid}")
 async def get_email(
     eid: str,
-    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW)),
 ):
     e = await db.emails.find_one(
         {"id": eid, "tenant_id": user["tenant_id"]}, {"_id": 0},
@@ -102,7 +102,7 @@ async def test_send(
 async def email_invoice(
     iid: str,
     request: Request,
-    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW)),
 ):
     from finance_routes import _public_base_url_for_tenant, _build_ebill_url, _get_settings
     from pdf_service import generate_invoice_pdf

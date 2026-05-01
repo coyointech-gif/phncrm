@@ -224,15 +224,15 @@ function App() {
             <Route path="/admin/my-duty" element={<P><MyDuty/></P>}/>
 
             {/* Module 11 Fraud */}
-            <Route path="/fraud" element={<P roles={["superadmin","admin","manager"]}><FraudDashboard /></P>} />
+            <Route path="/fraud" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><FraudDashboard /></P>} />
 
             {/* Module 12 Finance */}
-            <Route path="/finance/invoices" element={<P roles={["superadmin","admin","manager"]}><Invoices /></P>} />
-            <Route path="/finance/invoices-pending" element={<P roles={["superadmin","admin","manager"]}><InvoicesPending /></P>} />
-            <Route path="/finance/transactions" element={<P roles={["superadmin","admin","manager"]}><Transactions /></P>} />
-            <Route path="/finance/payments" element={<P roles={["superadmin","admin","manager"]}><RazorpayPayments /></P>} />
-            <Route path="/finance/emails" element={<P roles={["superadmin","admin","manager"]}><EmailLog /></P>} />
-            <Route path="/finance/revenue" element={<P roles={["superadmin","admin","manager"]}><Revenue /></P>} />
+            <Route path="/finance/invoices" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><Invoices /></P>} />
+            <Route path="/finance/invoices-pending" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><InvoicesPending /></P>} />
+            <Route path="/finance/transactions" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><Transactions /></P>} />
+            <Route path="/finance/payments" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><RazorpayPayments /></P>} />
+            <Route path="/finance/emails" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><EmailLog /></P>} />
+            <Route path="/finance/revenue" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><Revenue /></P>} />
             <Route path="/finance/settings" element={<P roles={["superadmin","admin"]}><FinanceSettings /></P>} />
 
             {/* Module 4 CRM */}

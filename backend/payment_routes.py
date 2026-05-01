@@ -29,7 +29,7 @@ from pydantic import BaseModel
 from core import (
     db, audit, new_id, now_iso,
     get_current_user, require_roles, get_current_customer,
-    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW,
 )
 
 router = APIRouter(prefix="/payments/razorpay", tags=["payments"])
@@ -442,7 +442,7 @@ async def _mark_invoice_paid(tenant_id: str, invoice_id: str, pay: dict):
 async def list_payments(
     status: Optional[str] = None,
     limit: int = 500,
-    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW)),
 ):
     q = {"tenant_id": user["tenant_id"]}
     if status:

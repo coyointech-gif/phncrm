@@ -91,6 +91,29 @@
 
 ## Backlog
 
+### Iter 58 (2026-05-01) — Office staff get Risk & Finance access (Finance Settings still admin-only)
+
+**Sidebar visibility** (`Sidebar.jsx`):
+- `FINANCE` role list extended: `["superadmin", "admin", "accountant", "manager", "office_staff", "office"]`. Office staff can now see the entire **8. Risk & Finance** group: Fraud & Control, Invoices, Invoice Pending, Transactions, Razorpay Payments, Email Log, Revenue.
+- "Finance Settings" sub-item retained `roles: ADMIN_ONLY` — invisible for office staff.
+
+**Frontend route guards** (`App.js`): `/finance/invoices`, `/finance/invoices-pending`, `/finance/transactions`, `/finance/payments`, `/finance/emails`, `/finance/revenue`, `/fraud` — all updated to allow `office_staff` + `office`. `/finance/settings` stays admin-only.
+
+**Backend authorization** (centralised pattern):
+- `finance_routes.py` — added `FINANCE_OPERATORS = (SUPERADMIN, ADMIN, MANAGER, OFFICE, OFFICE_NEW)` constant. Replaced 7 individual `require_roles(SUPERADMIN, ADMIN, MANAGER)` calls with `require_roles(*FINANCE_OPERATORS)`. Refunds + bulk-delete remain stricter.
+- `email_routes.py`, `payment_routes.py` — opened admin endpoints (`/emails`, `/emails/{id}`, `/api/payments`, etc.) to `office_staff` + `office`. The customer-auth and webhook endpoints are unchanged (no auth changes there).
+- `fraud_routes.py` — opened all manager-tier endpoints to `office_staff` + `office`.
+- `PUT /finance/settings` and `POST /finance/transactions/{id}/refund` remain ADMIN-only — a safety boundary that office staff can't cross even if they manually craft the request.
+
+**Verified end-to-end with office staff token**:
+- All 6 finance GET endpoints return 200 ✅
+- Sidebar renders the Risk & Finance group with 7 sub-items, no Finance Settings, no Administration group ✅
+- Browser screenshot of `/finance/invoices` confirms invoice table + 6 action icons + role badge "OFFICE_STAFF" ✅
+
+**Files changed**:
+- Backend: `finance_routes.py`, `email_routes.py`, `payment_routes.py`, `fraud_routes.py`
+- Frontend: `components/layout/Sidebar.jsx`, `App.js`
+
 ### Iter 57 (2026-05-01) — `/work` non-field staff workspace login (encouragement-led)
 
 **New URL `/work`** — dedicated, motivational sign-in for office, manager, HR, and service-coordinator staff. Distinct from `/adentry` (intentionally restrictive for admins) — this one's warm, calm, energising.

@@ -8,12 +8,19 @@ import io
 from datetime import datetime, timezone
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
-    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW,
 )
 from payment_providers import get_provider, PROVIDERS
 from pdf_service import generate_invoice_pdf
 
 router = APIRouter(tags=["finance"])
+
+# Roles allowed to operate the Risk & Finance module (read + day-to-day actions
+# like creating invoices, sending emails, recording payments). Excludes
+# tenant-level finance settings — those remain admin-only.
+FINANCE_OPERATORS = (
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW,
+)
 
 
 # ---------------- Models ----------------
@@ -326,7 +333,7 @@ def _build_ebill_url(base: str, invoice_no: str) -> str:
 
 @router.post("/finance/invoices")
 async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
-                                  user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                                  user: dict = Depends(require_roles(*FINANCE_OPERATORS))):
     tid = user["tenant_id"]
     settings = await _get_settings(tid)
     customer_snapshot = None
@@ -747,7 +754,7 @@ def _build_invoice_whatsapp_message(inv: dict, tenant: dict, ebill_url: str,
 async def send_invoice_whatsapp(iid: str, body: InvoiceWhatsAppIn,
                                   request: Request,
                                   user: dict = Depends(require_roles(
-                                      ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                                      ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW))):
     """Generate the invoice WhatsApp message + wa.me URL for the agent to open
     (mode=manual) or simulate API send (mode=api). Tracks send count + audit.
     Returns {url, message, phone, sent, mode}.
@@ -844,7 +851,7 @@ async def public_create_order(invoice_no: str,
 # ---------------- Payments ----------------
 @router.post("/finance/orders")
 async def create_order(body: CreateOrderIn,
-                        user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                        user: dict = Depends(require_roles(*FINANCE_OPERATORS))):
     tid = user["tenant_id"]
     inv = await db.invoices.find_one({"id": body.invoice_id, "tenant_id": tid}, {"_id": 0})
     if not inv:
@@ -884,7 +891,7 @@ async def create_order(body: CreateOrderIn,
 
 @router.post("/finance/orders/{txn_id}/confirm-demo")
 async def confirm_demo_payment(txn_id: str,
-                                 user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                                 user: dict = Depends(require_roles(*FINANCE_OPERATORS))):
     """Simulate a successful gateway webhook (DEMO only)."""
     tid = user["tenant_id"]
     txn = await db.transactions.find_one({"id": txn_id, "tenant_id": tid}, {"_id": 0})
@@ -1034,7 +1041,7 @@ async def refund(txn_id: str, body: RefundIn,
 # ============================================================
 @router.get("/finance/pending-invoices")
 async def list_pending_invoices(
-    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+    user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
 ):
     """All COMPLETED service requests that have not yet had an invoice generated.
     Drives the new "Finance → Invoice Pending" submodule."""
@@ -1083,7 +1090,7 @@ async def list_pending_invoices(
 
 @router.get("/finance/draft-invoices")
 async def list_draft_invoices(
-    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+    user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
 ):
     """Field-staff-generated DRAFT invoices awaiting admin approval/finalisation."""
     tid = user["tenant_id"]
@@ -1108,7 +1115,7 @@ async def finalize_draft_invoice(
     iid: str,
     body: FinalizeDraftIn,
     request: Request,
-    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+    user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
 ):
     """Approve/finalize a field-draft invoice — flips status to 'unpaid' and
     stamps the public ebill URL. Optional admin overrides."""
@@ -1169,7 +1176,7 @@ async def finalize_draft_invoice(
 async def create_invoice_from_request(
     rid: str,
     request: Request,
-    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+    user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
 ):
     """Auto-prefill + create an invoice from a COMPLETED service request.
 

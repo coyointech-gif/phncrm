@@ -23,7 +23,7 @@ const ALL_LOGGED_IN = null; // null/omitted = all
 const ADMIN_ONLY = ["superadmin", "admin"];
 const MGMT = ["superadmin", "admin", "manager"];
 const HR_ROLES = ["superadmin", "admin", "hr"];
-const FINANCE = ["superadmin", "admin", "accountant", "manager"];
+const FINANCE = ["superadmin", "admin", "accountant", "manager", "office_staff", "office"];
 const OPS = ["superadmin", "admin", "manager", "service_coordinator", "office_staff", "office"];
 const CUSTOMER_MGMT = ["superadmin", "admin", "manager", "service_coordinator",
                         "office_staff", "office"];
@@ -133,7 +133,7 @@ const MODULES = [
     roles: FINANCE,
     items: [
       { to: "/fraud", label: "Fraud & Control", icon: ShieldCheck,
-        roles: ["superadmin", "admin", "manager"] },
+        roles: ["superadmin", "admin", "manager", "office_staff", "office"] },
       { to: "/finance/invoices", label: "Invoices", icon: CurrencyInr },
       { to: "/finance/invoices-pending", label: "Invoice Pending", icon: CurrencyInr },
       { to: "/finance/transactions", label: "Transactions", icon: CurrencyInr },
