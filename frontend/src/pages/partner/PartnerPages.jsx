@@ -49,29 +49,36 @@ export function PartnerLogin() {
   const [ttl, setTtl] = useState(0);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const magicConsumed = React.useRef(false);
 
   // Auto-magic login on mount if ?magic= is in URL
   useEffect(() => {
+    // If a partner token already exists (e.g., refresh after magic activation),
+    // skip straight to the portal without burning the magic link twice.
+    if (localStorage.getItem("rescigo_partner_token")) {
+      nav("/partner", { replace: true });
+      return;
+    }
     const m = new URL(window.location.href).searchParams.get("magic");
     const em = new URL(window.location.href).searchParams.get("email");
-    if (m && em) {
-      (async () => {
-        try {
-          const r = await axios.post(`${API}/public/partner/auth/login-otp`,
-            { email: em, magic: m });
-          if (r.data.access_token) {
-            localStorage.setItem("rescigo_partner_token", r.data.access_token);
-            setPartnerUser(r.data.user);
-            toast.success("Account activated · welcome!");
-            nav("/partner", { replace: true });
-          } else {
-            setEmail(em); toast.message("Enter the OTP we just sent.");
-            setChallengeId(r.data.challenge_id); setTtl(r.data.ttl_seconds || 600);
-            setStep("otp");
-          }
-        } catch (e) { setErr(fmtErr(e)); }
-      })();
-    }
+    if (!m || !em || magicConsumed.current) return;
+    magicConsumed.current = true;
+    (async () => {
+      try {
+        const r = await axios.post(`${API}/public/partner/auth/login-otp`,
+          { email: em, magic: m });
+        if (r.data.access_token) {
+          localStorage.setItem("rescigo_partner_token", r.data.access_token);
+          setPartnerUser(r.data.user);
+          toast.success("Account activated · welcome!");
+          nav("/partner", { replace: true });
+        } else {
+          setEmail(em); toast.message("Enter the OTP we just sent.");
+          setChallengeId(r.data.challenge_id); setTtl(r.data.ttl_seconds || 600);
+          setStep("otp");
+        }
+      } catch (e) { setErr(fmtErr(e)); }
+    })();
   }, []);
 
   useEffect(() => {
