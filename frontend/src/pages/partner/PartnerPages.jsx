@@ -741,36 +741,193 @@ export function PartnerBilling() {
 }
 
 export function PartnerReports() {
+  const [summary, setSummary] = useState(null);
+  const [busy, setBusy] = useState(null); // string of currently downloading id
+  const tok = typeof window !== "undefined"
+    ? localStorage.getItem("rescigo_partner_token") : null;
+
+  useEffect(() => {
+    papi.get("/partner/reports/summary")
+      .then(r => setSummary(r.data))
+      .catch(e => toast.error(fmtErr(e)));
+  }, []);
+
+  const download = async (kind, format) => {
+    const id = `${kind}-${format}`;
+    setBusy(id);
+    try {
+      const res = await fetch(
+        `${API}/partner/reports/${kind}.${format}`,
+        { headers: { Authorization: `Bearer ${tok}` } },
+      );
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${kind}-report.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`${kind} ${format.toUpperCase()} downloaded`);
+    } catch (e) { toast.error(e.message || "Download failed"); }
+    setBusy(null);
+  };
+
   return (
-    <Page title="Reports" sub="Export user progress and compliance data">
-      <div className="bg-white rounded-xl border border-[#0B2B66]/10 p-8 text-center">
-        <FileText size={32} className="mx-auto text-[#5C5A55] mb-3"/>
-        <h3 className="font-heading text-lg" style={{ color: BLUE }}>Coming in Phase 2</h3>
-        <p className="text-sm text-[#5C5A55] mt-2">Progress + compliance PDF/CSV exports will ship next iteration. For now, use the <Link to="/partner/progress" className="text-[#0B2B66] underline">Course Progress</Link> page.</p>
+    <Page title="Reports" sub="Export learner progress and partner compliance data">
+      {/* Summary stats */}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="reports-summary">
+        <Kpi label="Enrollments" v={summary?.progress_count} Icon={GraduationCap}/>
+        <Kpi label="In Progress" v={summary?.in_progress} Icon={ChartBar} accent={GOLD}/>
+        <Kpi label="Passed" v={summary?.passed} Icon={ShieldCheck} accent={GREEN}/>
+        <Kpi label="Certificates" v={summary?.compliance_count} Icon={Certificate} accent={BLUE}/>
+        <Kpi label="Active Certs" v={summary?.active_certs} Icon={Certificate} accent={GREEN}/>
+      </div>
+
+      {/* Two report cards */}
+      <div className="grid md:grid-cols-2 gap-4">
+        <ReportCard
+          title="Course Progress"
+          desc="Per-learner enrollment, status, completion date, and certificate number."
+          Icon={GraduationCap}
+          accent={BLUE}
+          rowsLabel={`${summary?.progress_count ?? 0} learners`}
+          onCSV={() => download("progress", "csv")}
+          onPDF={() => download("progress", "pdf")}
+          busy={busy}
+          kind="progress"
+        />
+        <ReportCard
+          title="Compliance Certificates"
+          desc="All issued certificates with verification URLs, validity, and revocation status. Co-branded PDF for regulator-ready submission."
+          Icon={Certificate}
+          accent={GOLD}
+          rowsLabel={`${summary?.compliance_count ?? 0} certificates`}
+          onCSV={() => download("compliance", "csv")}
+          onPDF={() => download("compliance", "pdf")}
+          busy={busy}
+          kind="compliance"
+        />
+      </div>
+
+      <div className="text-[11px] text-[#5C5A55] italic">
+        PDFs include your partner logo, primary colour and a confidentiality footer — share directly with auditors.
       </div>
     </Page>
   );
 }
 
+function ReportCard({ title, desc, Icon, accent, rowsLabel,
+                       onCSV, onPDF, busy, kind }) {
+  const csvBusy = busy === `${kind}-csv`;
+  const pdfBusy = busy === `${kind}-pdf`;
+  return (
+    <div className="bg-white rounded-xl border border-[#0B2B66]/10 p-6"
+          data-testid={`report-card-${kind}`}>
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-lg grid place-items-center flex-none"
+              style={{ background: `${accent}14`, color: accent }}>
+          <Icon size={18} weight="duotone"/>
+        </div>
+        <div className="flex-1">
+          <div className="font-heading text-lg" style={{ color: BLUE }}>{title}</div>
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mt-0.5">{rowsLabel}</div>
+        </div>
+      </div>
+      <p className="text-sm text-[#5C5A55] mt-3 leading-relaxed">{desc}</p>
+      <div className="mt-5 flex flex-wrap gap-2">
+        <button onClick={onCSV} disabled={csvBusy}
+                data-testid={`btn-${kind}-csv`}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-md border border-[#0B2B66]/20 text-sm text-[#0B2B66] hover:bg-[#0B2B66]/5 disabled:opacity-60">
+          <DownloadSimple size={13} weight="bold"/>
+          {csvBusy ? "Preparing…" : "Download CSV"}
+        </button>
+        <button onClick={onPDF} disabled={pdfBusy}
+                data-testid={`btn-${kind}-pdf`}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-md text-sm text-white disabled:opacity-60"
+                style={{ background: BLUE }}>
+          <FileText size={13} weight="bold"/>
+          {pdfBusy ? "Preparing…" : "Download PDF"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function PartnerAudit() {
   const [rows, setRows] = useState([]);
-  useEffect(() => { papi.get("/partner/audit-logs").then(r => setRows(r.data)).catch(() => setRows([])); }, []);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState("");
+  useEffect(() => {
+    papi.get("/partner/audit-logs")
+      .then(r => setRows(r.data || []))
+      .catch(() => setRows([]))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const filtered = rows.filter(r =>
+    !filter ||
+    (r.action || "").toLowerCase().includes(filter.toLowerCase()) ||
+    (r.actor_email || "").toLowerCase().includes(filter.toLowerCase()),
+  );
+
+  const formatMeta = (m) => {
+    if (!m || typeof m !== "object") return "";
+    const keys = Object.keys(m);
+    if (!keys.length) return "";
+    return keys.slice(0, 3).map(k => `${k}: ${m[k]}`).join(" · ");
+  };
+
   return (
-    <Page title="Audit Logs" sub="Changes to your partner account">
-      <div className="bg-white rounded-xl border border-[#0B2B66]/10 p-6">
-        {rows.length === 0 ? (
-          <div className="text-center text-sm text-[#5C5A55] py-8 italic">No audit events yet.</div>
+    <Page title="Audit Logs"
+          sub="Every change made to your partner account, exportable on request"
+          action={
+            <input value={filter} onChange={e => setFilter(e.target.value)}
+                    placeholder="Filter by action or actor…"
+                    data-testid="audit-filter"
+                    className="h-10 px-3 border border-[#0B2B66]/20 rounded-md text-sm w-72"/>
+          }>
+      <div className="bg-white rounded-xl border border-[#0B2B66]/10 overflow-hidden"
+            data-testid="audit-table">
+        {loading ? (
+          <div className="p-10 text-center text-sm text-[#5C5A55]">Loading…</div>
+        ) : filtered.length === 0 ? (
+          <div className="p-10 text-center text-sm text-[#5C5A55] italic">
+            {rows.length === 0 ? "No audit events yet." : "No events match your filter."}
+          </div>
         ) : (
-          <ul className="space-y-2 text-xs">
-            {rows.map((r, i) => (
-              <li key={i} className="flex items-center gap-3 border-b border-[#0B2B66]/5 py-2">
-                <span className="font-mono text-[10px] text-[#5C5A55]">{(r.created_at || "").slice(0, 16).replace("T", " ")}</span>
-                <span className="font-medium">{r.action}</span>
-                <span className="text-[#5C5A55]">{r.actor_email}</span>
-              </li>
-            ))}
-          </ul>
+          <table className="w-full text-sm">
+            <thead className="bg-[#0B2B66]/5 text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
+              <tr>
+                <th className="text-left px-4 py-3 font-medium">When</th>
+                <th className="text-left px-4 py-3 font-medium">Action</th>
+                <th className="text-left px-4 py-3 font-medium">Actor</th>
+                <th className="text-left px-4 py-3 font-medium">Details</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#0B2B66]/5">
+              {filtered.map((r) => (
+                <tr key={r.id} className="hover:bg-[#F7F6F2]/40">
+                  <td className="px-4 py-3 font-mono text-[11px] text-[#5C5A55] whitespace-nowrap">
+                    {(r.created_at || "").slice(0, 16).replace("T", " ")}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#0B2B66]/8 text-[#0B2B66]">
+                      {r.action}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-[#1A1A1A]">{r.actor_email || "—"}</td>
+                  <td className="px-4 py-3 text-xs text-[#5C5A55]">{formatMeta(r.meta)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
+      </div>
+      <div className="text-[11px] text-[#5C5A55] italic">
+        Showing {filtered.length} of {rows.length} most-recent events.
       </div>
     </Page>
   );

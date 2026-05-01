@@ -36,6 +36,8 @@ from core import (
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
 )
 
+from reportlab.lib.units import mm
+
 admin_router = APIRouter(prefix="/admin/training-partners", tags=["partners-admin"])
 partner_router = APIRouter(prefix="/partner", tags=["partner"])
 public_router = APIRouter(prefix="/public/partner", tags=["partner-public"])
@@ -1013,11 +1015,336 @@ async def partner_programs(pu: dict = Depends(get_current_partner_user)):
 
 @partner_router.get("/audit-logs")
 async def partner_audit_logs(pu: dict = Depends(get_current_partner_user)):
+    """Surface audit events scoped to this partner.
+
+    Matches either:
+      • `target == partner_id`     (current convention)
+      • `meta.partner_id`          (forward-compat richer events)
+
+    Enriches each row with `actor_email` (looked up from db.users) and
+    aliases `timestamp` → `created_at` for the frontend.
+    """
     _require_partner_admin(pu)
-    return await db.audit_logs.find(
-        {"tenant_id": pu["tenant_id"], "meta.partner_id": pu["partner_id"]},
+    pid = pu["partner_id"]
+    rows = await db.audit_logs.find(
+        {"tenant_id": pu["tenant_id"],
+          "$or": [{"target": pid}, {"meta.partner_id": pid}]},
         {"_id": 0},
-    ).sort("created_at", -1).to_list(500)
+    ).sort("timestamp", -1).to_list(500)
+
+    # Bulk-load actor emails
+    user_ids = list({r.get("user_id") for r in rows if r.get("user_id")})
+    email_map: dict[str, str] = {}
+    if user_ids:
+        async for u in db.users.find(
+            {"id": {"$in": user_ids}}, {"_id": 0, "id": 1, "email": 1},
+        ):
+            email_map[u["id"]] = u.get("email", "")
+    out = []
+    for r in rows:
+        ts = r.get("timestamp") or r.get("created_at") or ""
+        out.append({
+            "id": r.get("id"),
+            "action": r.get("action"),
+            "target": r.get("target"),
+            "meta": r.get("meta") or {},
+            "ip": r.get("ip", ""),
+            "actor_email": email_map.get(r.get("user_id"), ""),
+            "created_at": ts,
+            "timestamp": ts,
+        })
+    return out
+
+
+# ====================================================================
+# Partner · Report exports (CSV + PDF)
+# ====================================================================
+async def _partner_progress_rows(pu: dict) -> list[dict]:
+    emails = [e["email"] async for e in db.training_partner_users.find(
+        {"partner_id": pu["partner_id"]}, {"_id": 0, "email": 1},
+    )]
+    if not emails:
+        return []
+    enrs = await db.training_enrollments.find(
+        {"trainee_email": {"$in": emails}}, {"_id": 0},
+    ).sort("created_at", -1).to_list(5000)
+    user_map: dict[str, str] = {}
+    async for u in db.training_partner_users.find(
+        {"partner_id": pu["partner_id"]},
+        {"_id": 0, "email": 1, "name": 1},
+    ):
+        user_map[u["email"]] = u.get("name") or ""
+    out = []
+    for e in enrs:
+        out.append({
+            "trainee_name": user_map.get(e.get("trainee_email"), ""),
+            "trainee_email": e.get("trainee_email", ""),
+            "course_name": e.get("course_name", ""),
+            "status": e.get("status", ""),
+            "progress_pct": e.get("progress_pct") or 0,
+            "enrolled_at": (e.get("created_at") or "")[:10],
+            "completed_at": (e.get("completed_at") or "")[:10],
+            "certificate_no": e.get("certificate_no", ""),
+        })
+    return out
+
+
+async def _partner_compliance_rows(pu: dict) -> list[dict]:
+    emails = [e["email"] async for e in db.training_partner_users.find(
+        {"partner_id": pu["partner_id"]}, {"_id": 0, "email": 1},
+    )]
+    if not emails:
+        return []
+    certs = await db.certificates.find(
+        {"recipient_email": {"$in": emails}}, {"_id": 0},
+    ).sort("issued_at", -1).to_list(5000)
+    out = []
+    for c in certs:
+        out.append({
+            "certificate_no": c.get("certificate_no", ""),
+            "recipient_name": c.get("recipient_name", ""),
+            "recipient_email": c.get("recipient_email", ""),
+            "course_name": c.get("course_name", ""),
+            "cert_type": c.get("cert_type", ""),
+            "issued_at": (c.get("issued_at") or "")[:10],
+            "valid_until": c.get("valid_until", ""),
+            "verify_url": c.get("verify_url", ""),
+            "revoked": "yes" if c.get("revoked") else "no",
+        })
+    return out
+
+
+def _csv_response(rows: list[dict], headers: list[tuple[str, str]],
+                   filename: str) -> StreamingResponse:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([label for _, label in headers])
+    for r in rows:
+        writer.writerow([r.get(key, "") for key, _ in headers])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@partner_router.get("/reports/progress.csv")
+async def partner_report_progress_csv(
+    pu: dict = Depends(get_current_partner_user),
+):
+    _require_partner_admin(pu)
+    rows = await _partner_progress_rows(pu)
+    headers = [
+        ("trainee_name", "Trainee Name"),
+        ("trainee_email", "Email"),
+        ("course_name", "Course"),
+        ("status", "Status"),
+        ("progress_pct", "Progress %"),
+        ("enrolled_at", "Enrolled"),
+        ("completed_at", "Completed"),
+        ("certificate_no", "Certificate No."),
+    ]
+    return _csv_response(rows, headers,
+                          f"progress_{pu['partner_id'][:8]}.csv")
+
+
+@partner_router.get("/reports/compliance.csv")
+async def partner_report_compliance_csv(
+    pu: dict = Depends(get_current_partner_user),
+):
+    _require_partner_admin(pu)
+    rows = await _partner_compliance_rows(pu)
+    headers = [
+        ("certificate_no", "Certificate No."),
+        ("recipient_name", "Recipient"),
+        ("recipient_email", "Email"),
+        ("course_name", "Course"),
+        ("cert_type", "Type"),
+        ("issued_at", "Issued"),
+        ("valid_until", "Valid Until"),
+        ("revoked", "Revoked"),
+        ("verify_url", "Verification URL"),
+    ]
+    return _csv_response(rows, headers,
+                          f"compliance_{pu['partner_id'][:8]}.csv")
+
+
+def _build_report_pdf(title: str, partner_name: str, partner_logo: str,
+                       primary_color: str,
+                       columns: list[tuple[str, str, float]],
+                       rows: list[dict]) -> bytes:
+    """Generic A4-portrait tabular PDF with partner header."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.lib.colors import HexColor
+    from reportlab.pdfgen import canvas as rl_canvas
+    from training_cert_pdf import _fetch_image_bytes
+    from reportlab.lib.utils import ImageReader
+
+    buf = io.BytesIO()
+    page_w, page_h = A4
+    c = rl_canvas.Canvas(buf, pagesize=A4)
+
+    try:
+        accent = HexColor(primary_color or "#0B2B66")
+    except Exception:  # noqa: BLE001
+        accent = HexColor("#0B2B66")
+
+    def _draw_header(page_no: int):
+        # Accent bar
+        c.setFillColor(accent)
+        c.rect(0, page_h - 18 * mm, page_w, 18 * mm, stroke=0, fill=1)
+        # Logo
+        logo_x = 14 * mm
+        if partner_logo:
+            data = _fetch_image_bytes(partner_logo)
+            if data:
+                try:
+                    img = ImageReader(io.BytesIO(data))
+                    c.drawImage(img, logo_x, page_h - 16 * mm, width=12 * mm,
+                                height=12 * mm, mask="auto",
+                                preserveAspectRatio=True)
+                    logo_x += 16 * mm
+                except Exception:  # noqa: BLE001
+                    pass
+        c.setFillColorRGB(1, 1, 1)
+        c.setFont("Helvetica-Bold", 11)
+        c.drawString(logo_x, page_h - 8 * mm, partner_name or "Partner Report")
+        c.setFont("Helvetica", 8)
+        c.drawString(logo_x, page_h - 13 * mm, title)
+        c.setFont("Helvetica", 7)
+        c.drawRightString(page_w - 14 * mm, page_h - 13 * mm,
+                           f"Page {page_no}")
+        # Issued meta
+        c.setFillColor(HexColor("#5C5A55"))
+        c.setFont("Helvetica", 7)
+        c.drawString(14 * mm, page_h - 22 * mm,
+                      f"Generated {datetime.now(timezone.utc).strftime('%d %b %Y %H:%M UTC')}  ·  "
+                      f"Total rows: {len(rows)}")
+        # Header row
+        y = page_h - 30 * mm
+        c.setFillColor(HexColor("#0B2B66"))
+        c.setFont("Helvetica-Bold", 8)
+        x = 14 * mm
+        for _, label, w in columns:
+            c.drawString(x, y, label)
+            x += w
+        c.setStrokeColor(HexColor("#0B2B66"))
+        c.setLineWidth(0.5)
+        c.line(14 * mm, y - 2, page_w - 14 * mm, y - 2)
+        return y - 6 * mm
+
+    page_no = 1
+    y = _draw_header(page_no)
+    c.setFillColor(HexColor("#1A1A1A"))
+    c.setFont("Helvetica", 7.5)
+    row_h = 5 * mm
+    for r in rows:
+        if y < 18 * mm:
+            c.setFillColor(HexColor("#5C5A55"))
+            c.setFont("Helvetica-Oblique", 6.5)
+            c.drawCentredString(page_w / 2, 10 * mm,
+                                 "Confidential · partner-issued compliance export")
+            c.showPage()
+            page_no += 1
+            y = _draw_header(page_no)
+            c.setFillColor(HexColor("#1A1A1A"))
+            c.setFont("Helvetica", 7.5)
+        x = 14 * mm
+        for key, _, w in columns:
+            val = str(r.get(key, "") or "")
+            # crude truncation
+            max_chars = max(8, int(w / mm * 1.6))
+            if len(val) > max_chars:
+                val = val[: max_chars - 1] + "…"
+            c.drawString(x, y, val)
+            x += w
+        y -= row_h
+    # Footer
+    c.setFillColor(HexColor("#5C5A55"))
+    c.setFont("Helvetica-Oblique", 6.5)
+    c.drawCentredString(page_w / 2, 10 * mm,
+                         "Confidential · partner-issued compliance export")
+    c.save()
+    return buf.getvalue()
+
+
+async def _partner_brand_for_pdf(pu: dict) -> tuple[str, str, str]:
+    p = await db.training_partners.find_one(
+        {"id": pu["partner_id"]},
+        {"_id": 0, "name": 1, "logo_url": 1, "primary_color": 1},
+    ) or {}
+    return (p.get("name") or "Partner",
+            p.get("logo_url") or "",
+            p.get("primary_color") or "#0B2B66")
+
+
+@partner_router.get("/reports/progress.pdf")
+async def partner_report_progress_pdf(
+    pu: dict = Depends(get_current_partner_user),
+):
+    _require_partner_admin(pu)
+    rows = await _partner_progress_rows(pu)
+    name, logo, color = await _partner_brand_for_pdf(pu)
+    cols = [
+        ("trainee_name", "Trainee", 38 * mm),
+        ("trainee_email", "Email", 50 * mm),
+        ("course_name", "Course", 46 * mm),
+        ("status", "Status", 20 * mm),
+        ("enrolled_at", "Enrolled", 20 * mm),
+        ("completed_at", "Completed", 20 * mm),
+    ]
+    pdf = _build_report_pdf("Course Progress Report", name, logo, color,
+                              cols, rows)
+    return StreamingResponse(
+        iter([pdf]),
+        media_type="application/pdf",
+        headers={"Content-Disposition":
+                 f'attachment; filename="progress_{pu["partner_id"][:8]}.pdf"'},
+    )
+
+
+@partner_router.get("/reports/compliance.pdf")
+async def partner_report_compliance_pdf(
+    pu: dict = Depends(get_current_partner_user),
+):
+    _require_partner_admin(pu)
+    rows = await _partner_compliance_rows(pu)
+    name, logo, color = await _partner_brand_for_pdf(pu)
+    cols = [
+        ("certificate_no", "Cert No.", 34 * mm),
+        ("recipient_name", "Recipient", 36 * mm),
+        ("recipient_email", "Email", 50 * mm),
+        ("course_name", "Course", 42 * mm),
+        ("issued_at", "Issued", 16 * mm),
+        ("valid_until", "Valid Until", 16 * mm),
+    ]
+    pdf = _build_report_pdf("Compliance Certificates Report", name, logo,
+                              color, cols, rows)
+    return StreamingResponse(
+        iter([pdf]),
+        media_type="application/pdf",
+        headers={"Content-Disposition":
+                 f'attachment; filename="compliance_{pu["partner_id"][:8]}.pdf"'},
+    )
+
+
+@partner_router.get("/reports/summary")
+async def partner_report_summary(
+    pu: dict = Depends(get_current_partner_user),
+):
+    """Counts rendered above the export buttons."""
+    _require_partner_admin(pu)
+    progress = await _partner_progress_rows(pu)
+    certs = await _partner_compliance_rows(pu)
+    return {
+        "progress_count": len(progress),
+        "compliance_count": len(certs),
+        "in_progress": sum(1 for r in progress if r["status"] == "in_progress"),
+        "passed": sum(1 for r in progress if r["status"] == "passed"),
+        "active_certs": sum(1 for r in certs if r["revoked"] == "no"),
+    }
 
 
 # ====================================================================

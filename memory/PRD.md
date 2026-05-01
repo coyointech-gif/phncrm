@@ -7,6 +7,53 @@
 
 ## Implemented
 
+### Iter 72 (2026-05-01) — Partner Reports + Audit Logs (P1)
+
+**Feature**: The Partner Portal `/partner/reports` and `/partner/audit` pages are now fully functional for institutional partner admins.
+
+**Backend** (`partner_routes.py`):
+- New endpoints (all `_require_partner_admin`-gated):
+  - `GET /partner/reports/summary` → `{progress_count, in_progress, passed, compliance_count, active_certs}`
+  - `GET /partner/reports/progress.csv` / `.pdf` — per-learner enrollment + status + completion + cert no.
+  - `GET /partner/reports/compliance.csv` / `.pdf` — issued certificates with verify URLs + revocation.
+- PDFs rendered via `_build_report_pdf` (reportlab, A4 portrait, partner-branded header bar with logo + primary colour, paginated, confidentiality footer).
+- `/partner/audit-logs` now matches `target == partner_id OR meta.partner_id`, enriches each row with `actor_email` (bulk user lookup), and aliases `timestamp` → `created_at`.
+
+**Frontend** (`pages/partner/PartnerPages.jsx`):
+- `PartnerReports` rebuilt: 5-stat KPI strip + two `ReportCard`s with CSV/PDF buttons that fetch with the partner JWT and trigger blob download.
+- `PartnerAudit` rebuilt: full table (When · Action · Actor · Details), live filter input, action chips, meta key/value preview.
+
+**Verified**:
+- `progress.csv`, `compliance.csv` return correct headers; `progress.pdf`, `compliance.pdf` are valid `%PDF-1.4` (≈289 KB each).
+- `/partner/audit-logs` returns 8 events with `actor_email` populated.
+- Smoke screenshot: both pages render perfectly with a partner_admin token.
+
+**Files changed**: `backend/partner_routes.py`, `frontend/src/pages/partner/PartnerPages.jsx`.
+
+---
+
+### Iter 71 (2026-05-01) — Public Pages Visibility toggle (Admin)
+
+**Feature**: Admins can toggle public marketing pages on/off from `/admin/site-pages`. Disabled pages are hidden from the marketing nav and replaced with a polished `ComingSoon` placeholder when visited directly.
+
+**Backend** (`site_pages_routes.py`):
+- `GET /api/public/site-pages` → `{ "/path": bool, ... }` (no auth, used by nav + route guard).
+- `GET /api/admin/site-pages` → admin list with group/label/enabled.
+- `PUT /api/admin/site-pages/toggle` → `{path, enabled}` (validates against the canonical `SITE_PAGES` catalog, audit-logged).
+
+**Frontend**:
+- `lib/sitePages.jsx` — `SitePagesProvider` + `useIsPageEnabled(path)`.
+- `App.js` — wraps every toggleable public route in a `<G>` guard that renders `ComingSoon` when disabled.
+- `pages/admin/SitePages.jsx` — premium grouped admin UI (Solutions / Resources / Company sections, optimistic toggles, deep-link buttons, eye icons).
+- `pages/marketing/ComingSoon.jsx` — branded fallback page with CTA → /contact.
+- `components/layout/Sidebar.jsx` — added "Public Pages Visibility" link (Eye icon) under Content Management.
+
+**Verified end-to-end**: toggled `/investors` off → `/investors` rendered ComingSoon; toggled back on → visible again. All curl checks pass.
+
+**Files changed**: `backend/site_pages_routes.py`, `frontend/src/lib/sitePages.jsx`, `frontend/src/App.js`, `frontend/src/pages/admin/SitePages.jsx`, `frontend/src/pages/marketing/ComingSoon.jsx`, `frontend/src/components/layout/Sidebar.jsx`.
+
+---
+
 ### Iter 70 (2026-05-01) — Trainee invite flow (NOT admin) + course-page redirect
 
 **Feature**: Partners can now invite **trainees/learners** (not admins) who land directly on the course catalog — never on the partner dashboard. The invitation email is rewritten as eager-to-learn marketing copy.
