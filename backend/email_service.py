@@ -227,6 +227,57 @@ def _wrap(body_html: str, *, brand_name: str, footer_lines: Optional[list[str]] 
 </body></html>"""
 
 
+def render_login_otp_html(
+    *, name: str, otp: str, expires_in_minutes: int = 10,
+    ip: str = "", user_agent: str = "", brand_name: str = "Rescigo Health",
+) -> str:
+    """8-digit OTP email for 2-step verification on superadmin login."""
+    digits = "".join(
+        f'<span style="display:inline-block;width:38px;height:48px;line-height:48px;text-align:center;'
+        f'margin:0 3px;background:#FAFAF7;border:1px solid {_BORDER};border-radius:6px;'
+        f'font-family:\'SFMono-Regular\',Menlo,Consolas,monospace;font-size:22px;font-weight:600;'
+        f'color:{_BRAND_DARK};letter-spacing:0;">{ch}</span>'
+        for ch in otp
+    )
+    src_meta = []
+    if ip:
+        src_meta.append(f"IP <b style='color:{_BRAND_DARK};'>{ip}</b>")
+    if user_agent:
+        src_meta.append(f"Device <b style='color:{_BRAND_DARK};'>{user_agent[:60]}</b>")
+    src_block = (
+        f"<p style='margin:14px 0 0 0;color:{_MUTED};font-size:12px;line-height:1.6;'>"
+        f"Login attempt from {' · '.join(src_meta)}.</p>"
+    ) if src_meta else ""
+    body = f"""
+      <tr><td style="padding:32px;">
+        <div style="display:inline-block;padding:4px 12px;border-radius:999px;background:#F4C7B9;color:#7A2E18;
+                    font-size:11px;letter-spacing:0.16em;text-transform:uppercase;font-weight:600;margin-bottom:16px;">
+          🔒 Two-step verification
+        </div>
+        <h1 style="margin:0 0 8px 0;font-size:22px;font-weight:600;color:{_BRAND_DARK};">Hi {name},</h1>
+        <p style="margin:0 0 18px 0;color:{_MUTED};font-size:14px;line-height:1.6;">
+          A sign-in attempt to your <b style="color:{_BRAND_DARK};">{brand_name}</b> account requires verification.
+          Enter the code below to complete your login.
+        </p>
+        <div style="text-align:center;margin:24px 0;padding:18px;background:#FAFAF7;border:1px solid {_BORDER};border-radius:8px;">
+          <div style="font-size:10px;letter-spacing:0.22em;text-transform:uppercase;color:{_MUTED};margin-bottom:10px;">Your verification code</div>
+          {digits}
+          <div style="font-size:11px;color:{_MUTED};margin-top:14px;">Valid for {expires_in_minutes} minutes · single use</div>
+        </div>
+        {src_block}
+        <div style="margin-top:20px;padding:12px 14px;background:#FBE9E2;border-left:3px solid #C25D38;border-radius:4px;">
+          <p style="margin:0;color:#7A2E18;font-size:12px;line-height:1.6;">
+            <b>Didn't request this?</b> Someone may have your password.
+            Reset it immediately and contact your security team.
+          </p>
+        </div>
+      </td></tr>
+    """
+    return _wrap(body, brand_name=brand_name,
+                 footer_lines=["Never share this code with anyone — Rescigo Health staff will never ask.",
+                               "© Rescigo Health · Operations Control Plane"])
+
+
 def render_login_credentials_html(
     *, name: str, email: str, password: str, login_url: str,
     role: Optional[str] = None, brand_name: str = "Rescigo Health",

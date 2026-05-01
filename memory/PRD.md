@@ -91,6 +91,43 @@
 
 ## Backlog
 
+### Iter 54 (2026-05-01) — Production credentials reset + 2-step verification for superadmin
+
+**Account changes**:
+- **Removed legacy demo accounts** from DB: `admin@rescigo.health` and `superadmin@rescigo.health`. Removed them from `seed.py` so they don't get re-created on startup. `.env` `ADMIN_EMAIL/ADMIN_PASSWORD` now point to the new admin.
+- **Created superadmin** `hello.reactdm@gmail.com` / `Devalokam@1` with `two_factor_enabled=true`.
+- **Created admin** `reactdms@gmail.com` / `Kingsman@1`.
+- Both received branded welcome emails via Resend (msg_ids `96ca0fec...` + `98c93709...`).
+- Deleted unused `frontend/src/pages/Login.jsx` (legacy, contained hardcoded demo creds).
+
+**2-step verification (email OTP)** for superadmin (and any user with `two_factor_enabled=true`):
+- Backend (`auth_routes.py`):
+  - `POST /api/auth/login` now branches: when `_user_requires_2fa(user)` is true (role==superadmin OR explicit flag), it generates a cryptographically random 8-digit OTP via `secrets.choice`, persists a `db.login_otps` row with bcrypt-hashed OTP, 10-minute TTL, attempts counter, IP/user-agent metadata, and returns `{requires_otp:true, challenge_id, ttl_seconds:600, message}` — NOT a token.
+  - `POST /api/auth/login/verify-otp` — body `{challenge_id, otp}`. Validates expiry, attempt count (max 5), bcrypt-verifies the code, marks the challenge `consumed`, issues access+refresh tokens.
+  - `POST /api/auth/login/resend-otp` — same `challenge_id` body shape, mints a new challenge, max 3 resends per chain, prevents replay.
+- Email template `render_login_otp_html` in `email_service.py` — branded HTML with 8 separate digit boxes, IP/device meta, 10-minute TTL, anti-phishing footer ("staff will never ask"). Subject formats the code as `NNNN NNNN` for readability.
+- Frontend (`pages/AdminEntry.jsx`) — refactored as a 2-step flow:
+  - Step 1 (creds): unchanged visuals, removes demo-cred hints completely. Submit calls `/auth/login` and inspects `requires_otp`.
+  - Step 2 (otp): green "TWO-STEP VERIFICATION" badge, 8-digit monospace input (numeric input mode, auto-strips non-digits, enforces length=8), live mm:ss countdown synced to `ttl_seconds`, resend button, "use a different account" back button. On verify success, persists token + user and redirects per role.
+  - `lib/auth.jsx` exports `setUserAfterLogin` so AdminEntry can commit the session after the OTP step.
+
+**Verified end-to-end**:
+- Admin `/auth/login` → `{access_token, user.role:"admin"}` (no 2FA) ✅
+- Superadmin `/auth/login` → `{requires_otp:true, challenge_id}` + Resend OTP email dispatched (msg_id `324ea3f7...`) ✅
+- Wrong OTP → 401 + attempt counter incremented ✅
+- Correct OTP → access_token issued + login finalized ✅
+- Browser screenshots: clean credentials screen + 8-digit OTP screen with countdown rendering correctly ✅
+- All linters clean (ruff + eslint).
+
+**Files changed**:
+- Backend: `auth_routes.py` (2FA flow), `email_service.py` (OTP template), `seed.py` (removed legacy super), `.env` (new admin creds)
+- Frontend: `pages/AdminEntry.jsx` (rewritten as 2-step), `lib/auth.jsx` (added `setUserAfterLogin`)
+- Deleted: `pages/Login.jsx`
+- Memory: `test_credentials.md` updated, `PRD.md` (this entry)
+
+**DB collections added/used**:
+- `login_otps` — `{id, user_id, tenant_id, email, otp_hash, expires_at, attempts, consumed, resend_count, ip, user_agent, created_at, verified_at?}`
+
 ### Iter 53 (2026-05-01) — Resend transactional email integration
 
 **Goal**: Wire Resend (`https://resend.com/`) for outbound transactional email — login credentials when admin creates users, invoice emails (PDF attached + e-bill link), and a public webhook receiver for real-time delivery / open / bounce / click events.

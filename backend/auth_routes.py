@@ -1,14 +1,25 @@
 """Auth endpoints: login, logout, me, refresh, register."""
+import logging
+import secrets
+from datetime import datetime, timezone, timedelta
+
 from fastapi import APIRouter, Request, Response, HTTPException, Depends
 from pydantic import BaseModel, EmailStr
-from datetime import datetime, timezone, timedelta
+
 from core import (
     db, hash_password, verify_password, create_access_token, create_refresh_token,
     decode_token, set_auth_cookies, clear_auth_cookies, get_current_user,
     audit, new_id, now_iso, ROLE_ADMIN, ALL_ROLES,
 )
 
+logger = logging.getLogger("auth")
+
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+# 2FA OTP config
+OTP_LENGTH = 8
+OTP_TTL_MINUTES = 10
+OTP_MAX_ATTEMPTS = 5
 
 
 class LoginIn(BaseModel):
@@ -70,10 +81,64 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "?"
 
 
+def _user_requires_2fa(user: dict) -> bool:
+    """A user requires 2FA when explicitly enabled OR when role=superadmin."""
+    if user.get("two_factor_enabled") is True:
+        return True
+    return user.get("role") == "superadmin"
+
+
+def _gen_otp(length: int = OTP_LENGTH) -> str:
+    """Cryptographically random N-digit OTP."""
+    return "".join(secrets.choice("0123456789") for _ in range(length))
+
+
+async def _issue_login_otp(user: dict, ip: str, ua: str) -> str:
+    """Generate, persist, and email a fresh OTP for 2FA. Returns challenge_id."""
+    challenge_id = new_id()
+    otp = _gen_otp()
+    expires_at = (datetime.now(timezone.utc)
+                  + timedelta(minutes=OTP_TTL_MINUTES)).isoformat()
+    await db.login_otps.insert_one({
+        "id": challenge_id,
+        "user_id": user["id"],
+        "tenant_id": user["tenant_id"],
+        "email": user["email"],
+        "otp_hash": hash_password(otp),  # never store the plain code
+        "expires_at": expires_at,
+        "attempts": 0,
+        "consumed": False,
+        "ip": ip,
+        "user_agent": ua[:200] if ua else "",
+        "created_at": now_iso(),
+    })
+    # Best-effort email — never blocks login flow
+    try:
+        from email_service import send_email, render_login_otp_html
+        html = render_login_otp_html(
+            name=user.get("name") or user["email"], otp=otp,
+            expires_in_minutes=OTP_TTL_MINUTES, ip=ip, user_agent=ua,
+        )
+        await send_email(
+            to=user["email"],
+            subject=f"Rescigo Health · {otp[:4]} {otp[4:]} is your verification code",
+            html=html,
+            template_kind="login_otp",
+            tenant_id=user["tenant_id"],
+            related_id=user["id"], related_kind="user",
+            actor=user["id"], actor_name=user.get("name"),
+            tags=[{"name": "kind", "value": "login_otp"}],
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("OTP email send failed")
+    return challenge_id
+
+
 @router.post("/login")
 async def login(body: LoginIn, request: Request, response: Response):
     email = body.email.lower().strip()
     ip = _client_ip(request)
+    ua = request.headers.get("user-agent", "")
     identifier = f"{ip}:{email}"
     await _brute_force_guard(identifier)
     user = await db.users.find_one({"email": email})
@@ -81,11 +146,99 @@ async def login(body: LoginIn, request: Request, response: Response):
         await _record_failed(identifier)
         raise HTTPException(status_code=401, detail="Invalid credentials")
     await _clear_attempts(identifier)
+
+    # 2-step verification gate
+    if _user_requires_2fa(user):
+        challenge_id = await _issue_login_otp(user, ip, ua)
+        await audit(user["tenant_id"], user["id"], "auth.login.otp_issued",
+                    user["email"], ip=ip)
+        return {
+            "requires_otp": True,
+            "challenge_id": challenge_id,
+            "email": user["email"],
+            "ttl_seconds": OTP_TTL_MINUTES * 60,
+            "message": (
+                f"A {OTP_LENGTH}-digit verification code has been emailed to "
+                f"{user['email']}. Enter it within {OTP_TTL_MINUTES} minutes."
+            ),
+        }
+
     access = create_access_token(user["id"], user["email"], user["role"], user["tenant_id"])
     refresh = create_refresh_token(user["id"], user["tenant_id"])
     set_auth_cookies(response, access, refresh)
     await audit(user["tenant_id"], user["id"], "auth.login", user["email"], ip=ip)
     return {"user": _sanitize_user(user), "access_token": access}
+
+
+class VerifyOtpIn(BaseModel):
+    challenge_id: str
+    otp: str
+
+
+@router.post("/login/verify-otp")
+async def verify_login_otp(body: VerifyOtpIn, request: Request, response: Response):
+    """Second factor: completes a 2FA-gated login by validating the emailed OTP."""
+    ip = _client_ip(request)
+    challenge = await db.login_otps.find_one(
+        {"id": body.challenge_id}, {"_id": 0},
+    )
+    if not challenge:
+        raise HTTPException(404, "Invalid or expired challenge")
+    if challenge.get("consumed"):
+        raise HTTPException(400, "Code already used — please request a new login")
+    expires_dt = datetime.fromisoformat(challenge["expires_at"])
+    if expires_dt <= datetime.now(timezone.utc):
+        raise HTTPException(400, "Code has expired — please log in again")
+    if challenge.get("attempts", 0) >= OTP_MAX_ATTEMPTS:
+        await db.login_otps.update_one(
+            {"id": body.challenge_id}, {"$set": {"consumed": True}},
+        )
+        raise HTTPException(429, "Too many attempts — please log in again")
+    if not verify_password(body.otp.strip(), challenge["otp_hash"]):
+        await db.login_otps.update_one(
+            {"id": body.challenge_id}, {"$inc": {"attempts": 1}},
+        )
+        await audit(challenge.get("tenant_id"), challenge.get("user_id"),
+                    "auth.login.otp_invalid", challenge.get("email"), ip=ip)
+        raise HTTPException(401, "Incorrect code")
+
+    # Success — finalize login
+    user = await db.users.find_one({"id": challenge["user_id"]})
+    if not user:
+        raise HTTPException(404, "User not found")
+    await db.login_otps.update_one(
+        {"id": body.challenge_id},
+        {"$set": {"consumed": True, "verified_at": now_iso()}},
+    )
+    access = create_access_token(user["id"], user["email"], user["role"], user["tenant_id"])
+    refresh = create_refresh_token(user["id"], user["tenant_id"])
+    set_auth_cookies(response, access, refresh)
+    await audit(user["tenant_id"], user["id"], "auth.login.otp_verified",
+                user["email"], ip=ip)
+    return {"user": _sanitize_user(user), "access_token": access}
+
+
+@router.post("/login/resend-otp")
+async def resend_login_otp(body: VerifyOtpIn, request: Request):
+    """Resend the OTP using the same challenge_id (rate-limited via attempts)."""
+    challenge = await db.login_otps.find_one({"id": body.challenge_id}, {"_id": 0})
+    if not challenge:
+        raise HTTPException(404, "Invalid challenge")
+    if challenge.get("consumed"):
+        raise HTTPException(400, "Challenge already used")
+    if challenge.get("resend_count", 0) >= 3:
+        raise HTTPException(429, "Resend limit reached — please log in again")
+    user = await db.users.find_one({"id": challenge["user_id"]})
+    if not user:
+        raise HTTPException(404, "User not found")
+    new_challenge_id = await _issue_login_otp(
+        user, _client_ip(request), request.headers.get("user-agent", ""),
+    )
+    await db.login_otps.update_one(
+        {"id": body.challenge_id},
+        {"$set": {"consumed": True}, "$inc": {"resend_count": 1}},
+    )
+    return {"challenge_id": new_challenge_id, "ttl_seconds": OTP_TTL_MINUTES * 60}
 
 
 @router.post("/logout")

@@ -22,11 +22,18 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => {
     const r = await api.post("/auth/login", { email, password });
+    if (r.data.requires_otp) {
+      // 2FA flow — caller (AdminEntry) handles the OTP step itself.
+      return { requires_otp: true, ...r.data };
+    }
     localStorage.setItem("rescigo_token", r.data.access_token);
     localStorage.setItem("rescigo_user", JSON.stringify(r.data.user));
     setUser(r.data.user);
     return r.data.user;
   };
+
+  // Used by AdminEntry to commit the session after the OTP step succeeds.
+  const setUserAfterLogin = (u) => setUser(u);
 
   const logout = async () => {
     try { await api.post("/auth/logout"); } catch { /* ignore */ }
@@ -43,7 +50,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, bootstrapped, can }}>
+    <AuthContext.Provider value={{ user, login, logout, bootstrapped, can, setUserAfterLogin }}>
       {children}
     </AuthContext.Provider>
   );

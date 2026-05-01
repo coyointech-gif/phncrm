@@ -4,16 +4,17 @@ import axios from "axios";
 import { motion } from "framer-motion";
 import {
   ShieldCheck, ArrowRight, EyeSlash, Eye, LockKey, EnvelopeSimple,
-  Sparkle, ArrowLeft, Globe, Pulse,
+  Sparkle, ArrowLeft, Globe, Pulse, ShieldStar, ArrowsClockwise,
 } from "@phosphor-icons/react";
 import { useAuth } from "../lib/auth";
-import { formatApiError } from "../lib/api";
+import { api, formatApiError } from "../lib/api";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 export default function AdminEntry() {
-  const { login } = useAuth();
+  const { setUserAfterLogin } = useAuth();
   const nav = useNavigate();
+  const [step, setStep] = useState("creds"); // creds | otp
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPwd, setShowPwd] = useState(false);
@@ -22,18 +23,62 @@ export default function AdminEntry() {
   const [branding, setBranding] = useState(null);
   const [ip, setIp] = useState("");
 
+  // 2FA state
+  const [challengeId, setChallengeId] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpMessage, setOtpMessage] = useState("");
+  const [ttl, setTtl] = useState(0);
+  const [resendBusy, setResendBusy] = useState(false);
+
   useEffect(() => {
     axios.get(`${API}/public/branding`).then((r) => setBranding(r.data)).catch(() => {});
-    // Lightweight client-side fingerprint indicator (real IP captured server-side)
     setIp(`${navigator.platform || "unknown"} · ${(navigator.language || "")}`.slice(0, 40));
   }, []);
 
-  const submit = async (e) => {
+  // Countdown for OTP TTL
+  useEffect(() => {
+    if (step !== "otp" || ttl <= 0) return;
+    const t = setInterval(() => setTtl((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(t);
+  }, [step, ttl]);
+
+  const submitCreds = async (e) => {
     e.preventDefault();
-    setErr("");
-    setBusy(true);
+    setErr(""); setBusy(true);
     try {
-      const u = await login(email, password);
+      const r = await api.post("/auth/login", { email, password });
+      if (r.data.requires_otp) {
+        setChallengeId(r.data.challenge_id);
+        setOtpMessage(r.data.message || `A verification code was sent to ${r.data.email}.`);
+        setTtl(r.data.ttl_seconds || 600);
+        setOtp("");
+        setStep("otp");
+      } else {
+        // Direct login (no 2FA required)
+        localStorage.setItem("rescigo_token", r.data.access_token);
+        localStorage.setItem("rescigo_user", JSON.stringify(r.data.user));
+        setUserAfterLogin?.(r.data.user);
+        const u = r.data.user;
+        const target = u?.role === "govt" ? "/gov" : u?.role === "service_coordinator" ? "/coordinator" : "/dashboard";
+        nav(target);
+      }
+    } catch (ex) {
+      setErr(formatApiError(ex));
+    }
+    setBusy(false);
+  };
+
+  const submitOtp = async (e) => {
+    e.preventDefault();
+    setErr(""); setBusy(true);
+    try {
+      const r = await api.post("/auth/login/verify-otp", {
+        challenge_id: challengeId, otp: otp.trim(),
+      });
+      localStorage.setItem("rescigo_token", r.data.access_token);
+      localStorage.setItem("rescigo_user", JSON.stringify(r.data.user));
+      setUserAfterLogin?.(r.data.user);
+      const u = r.data.user;
       const target = u?.role === "govt" ? "/gov" : u?.role === "service_coordinator" ? "/coordinator" : "/dashboard";
       nav(target);
     } catch (ex) {
@@ -42,9 +87,32 @@ export default function AdminEntry() {
     setBusy(false);
   };
 
+  const resendOtp = async () => {
+    setErr(""); setResendBusy(true);
+    try {
+      const r = await api.post("/auth/login/resend-otp", {
+        challenge_id: challengeId, otp: "",
+      });
+      setChallengeId(r.data.challenge_id);
+      setTtl(r.data.ttl_seconds || 600);
+      setOtp("");
+      setOtpMessage("A new code has been emailed to you.");
+    } catch (ex) {
+      setErr(formatApiError(ex));
+    }
+    setResendBusy(false);
+  };
+
+  const goBackToCreds = () => {
+    setStep("creds"); setOtp(""); setChallengeId(""); setErr("");
+  };
+
+  const ttlMm = String(Math.floor(ttl / 60)).padStart(2, "0");
+  const ttlSs = String(ttl % 60).padStart(2, "0");
+
   return (
     <div className="min-h-screen flex bg-[#050C07] text-white" data-testid="admin-entry">
-      {/* Left animated ecosystem visual */}
+      {/* Left visual panel (unchanged) */}
       <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden border-r border-white/5">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_30%,rgba(45,90,39,0.5),transparent_60%),radial-gradient(circle_at_70%_70%,rgba(230,57,70,0.25),transparent_55%)]" />
         <div className="absolute inset-0 opacity-30"
@@ -68,20 +136,21 @@ export default function AdminEntry() {
               Authorized personnel only.
             </p>
           </motion.div>
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <ShieldCheck size={12} weight="fill" color="#5C9F4F" />
-            ISO 27001 · GDPR-aware · TLS 1.3 · session-bound
+          <div className="text-[10px] uppercase tracking-[0.22em] text-slate-500 flex items-center gap-3">
+            <ShieldCheck size={11} className="text-[#5C9F4F]" /> ISO 27001
+            <span className="opacity-50">·</span> GDPR
+            <span className="opacity-50">·</span> TLS 1.3
           </div>
         </div>
       </div>
 
-      {/* Right form */}
+      {/* Right form panel */}
       <div className="flex-1 flex flex-col">
-        <div className="px-6 lg:px-12 pt-6 pb-2 flex items-center justify-between">
-          <Link to="/" data-testid="ae-back-home" className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition">
-            <ArrowLeft size={12} weight="bold" /> Back to website
+        <div className="flex items-center justify-between p-5 lg:p-7">
+          <Link to="/" className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1.5" data-testid="ae-back">
+            <ArrowLeft size={12} /> back to website
           </Link>
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] text-slate-500">
+          <span className="text-[10px] text-slate-500 uppercase tracking-[0.2em] flex items-center gap-1.5">
             <Globe size={11} /> {ip}
           </span>
         </div>
@@ -91,65 +160,113 @@ export default function AdminEntry() {
             <div className="lg:hidden mb-6">
               <img src={branding?.logo_white_url || "/brand/rescigo-logo-white.png"} alt="Rescigo Health" className="h-9 w-auto opacity-95" />
             </div>
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#E63946]/10 border border-[#E63946]/20 text-[10px] uppercase tracking-[0.22em] text-[#FF8A95] font-medium" data-testid="ae-restricted">
-              <LockKey size={11} weight="fill" /> Restricted access
-            </div>
-            <h2 className="font-heading text-3xl sm:text-4xl tracking-tight font-medium mt-5 leading-tight">
-              Authorized<br />
-              <span className="italic font-light text-[#E8F0E7]">operations personnel</span> only
-            </h2>
-            <p className="text-sm text-slate-400 mt-3">
-              Sign in with your assigned admin credentials. All sessions are IP-bound and audit-logged.
-            </p>
-
-            <form onSubmit={submit} className="mt-8 space-y-4" data-testid="ae-form">
-              <Field
-                label="Work email"
-                Icon={EnvelopeSimple}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="firstname.lastname@rescigo.health"
-                testid="ae-email"
-                type="email"
-                autoFocus
-              />
-              <Field
-                label="Password"
-                Icon={LockKey}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                testid="ae-password"
-                type={showPwd ? "text" : "password"}
-                trailing={
-                  <button type="button" onClick={() => setShowPwd((v) => !v)}
-                          className="p-1.5 text-slate-500 hover:text-slate-200" tabIndex={-1}>
-                    {showPwd ? <EyeSlash size={14} /> : <Eye size={14} />}
+            {step === "creds" && (
+              <>
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#E63946]/10 border border-[#E63946]/20 text-[10px] uppercase tracking-[0.22em] text-[#FF8A95] font-medium" data-testid="ae-restricted">
+                  <LockKey size={11} weight="fill" /> Restricted access
+                </div>
+                <h2 className="font-heading text-3xl sm:text-4xl tracking-tight font-medium mt-5 leading-tight">
+                  Authorized<br />
+                  <span className="italic font-light text-[#E8F0E7]">operations personnel</span> only
+                </h2>
+                <p className="text-sm text-slate-400 mt-3">
+                  Sign in with your assigned admin credentials. All sessions are IP-bound and audit-logged.
+                </p>
+                <form onSubmit={submitCreds} className="mt-8 space-y-4" data-testid="ae-form">
+                  <Field
+                    label="Work email" Icon={EnvelopeSimple}
+                    value={email} onChange={(e) => setEmail(e.target.value)}
+                    placeholder="firstname.lastname@yourdomain.com"
+                    testid="ae-email" type="email" autoFocus
+                  />
+                  <Field
+                    label="Password" Icon={LockKey}
+                    value={password} onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    testid="ae-password" type={showPwd ? "text" : "password"}
+                    trailing={
+                      <button type="button" onClick={() => setShowPwd((v) => !v)}
+                              className="p-1.5 text-slate-500 hover:text-slate-200" tabIndex={-1}>
+                        {showPwd ? <EyeSlash size={14} /> : <Eye size={14} />}
+                      </button>
+                    }
+                  />
+                  <div className="flex items-center justify-between">
+                    <label className="flex items-center gap-2 text-xs text-slate-400">
+                      <input type="checkbox" className="accent-[#5C9F4F] w-3.5 h-3.5" /> Trusted device · 8h session
+                    </label>
+                    <a href="mailto:support@rescigo.health" className="text-xs text-slate-400 hover:text-white">Need access?</a>
+                  </div>
+                  {err && <div className="text-xs text-[#FF8A95] bg-[#E63946]/10 border border-[#E63946]/20 rounded-lg px-3 py-2" data-testid="ae-error">{err}</div>}
+                  <button type="submit" disabled={busy} data-testid="admin-login-submit-btn"
+                          className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-xl font-medium inline-flex items-center justify-center gap-2 shadow-lg shadow-green-900/30 transition">
+                    {busy ? "Authenticating…" : "Continue"}
+                    <ArrowRight size={14} weight="bold" />
                   </button>
-                }
-              />
-              <div className="flex items-center justify-between">
-                <label className="flex items-center gap-2 text-xs text-slate-400">
-                  <input type="checkbox" className="accent-[#5C9F4F] w-3.5 h-3.5" /> Trusted device · 8h session
-                </label>
-                <a href="mailto:support@rescigo.health" className="text-xs text-slate-400 hover:text-white">Need access?</a>
-              </div>
-              {err && <div className="text-xs text-[#FF8A95] bg-[#E63946]/10 border border-[#E63946]/20 rounded-lg px-3 py-2" data-testid="ae-error">{err}</div>}
-              <button type="submit" disabled={busy} data-testid="admin-login-submit-btn"
-                      className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-xl font-medium inline-flex items-center justify-center gap-2 shadow-lg shadow-green-900/30 transition">
-                {busy ? "Authenticating…" : "Enter operations panel"}
-                <ArrowRight size={14} weight="bold" />
-              </button>
-              <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-white/5">
-                <Sec label="MFA" status="ready" />
-                <Sec label="Audit" status="on" />
-                <Sec label="IP-bound" status="active" />
-              </div>
-              <div className="text-[10px] text-slate-500 text-center pt-2">
-                <Sparkle size={10} className="inline mr-1" />
-                Unauthorized access is monitored and prosecuted under the IT Act, 2000.
-              </div>
-            </form>
+                  <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-white/5">
+                    <Sec label="MFA" status="ready" />
+                    <Sec label="Audit" status="on" />
+                    <Sec label="IP-bound" status="active" />
+                  </div>
+                  <div className="text-[10px] text-slate-500 text-center pt-2">
+                    <Sparkle size={10} className="inline mr-1" />
+                    Unauthorized access is monitored and prosecuted under the IT Act, 2000.
+                  </div>
+                </form>
+              </>
+            )}
+
+            {step === "otp" && (
+              <>
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#5C9F4F]/15 border border-[#5C9F4F]/30 text-[10px] uppercase tracking-[0.22em] text-[#9CD18C] font-medium" data-testid="ae-step-otp">
+                  <ShieldStar size={11} weight="fill" /> Two-step verification
+                </div>
+                <h2 className="font-heading text-3xl sm:text-4xl tracking-tight font-medium mt-5 leading-tight">
+                  Enter the<br />
+                  <span className="italic font-light text-[#E8F0E7]">8-digit code</span>
+                </h2>
+                <p className="text-sm text-slate-400 mt-3" data-testid="ae-otp-message">
+                  {otpMessage}
+                </p>
+                <form onSubmit={submitOtp} className="mt-8 space-y-4" data-testid="ae-otp-form">
+                  <div>
+                    <label className="text-[10px] uppercase tracking-[0.22em] text-slate-500 font-medium block mb-1.5">Verification code</label>
+                    <input
+                      autoFocus type="text" inputMode="numeric" maxLength={8} pattern="[0-9]{8}"
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                      placeholder="••••••••"
+                      data-testid="ae-otp-input"
+                      className="w-full h-14 px-4 bg-[#0A1410] border border-white/10 focus:border-[#5C9F4F] focus:ring-1 focus:ring-[#5C9F4F]/30 rounded-xl text-center text-2xl font-mono tracking-[0.4em] text-white placeholder:text-slate-700 outline-none transition"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-500" data-testid="ae-otp-ttl">
+                      {ttl > 0 ? <>Code expires in <b className="text-slate-300">{ttlMm}:{ttlSs}</b></> : <span className="text-[#FF8A95]">Code expired</span>}
+                    </span>
+                    <button type="button" onClick={resendOtp} disabled={resendBusy}
+                            data-testid="ae-otp-resend"
+                            className="text-[#9CD18C] hover:text-white disabled:opacity-50 inline-flex items-center gap-1">
+                      <ArrowsClockwise size={11} />
+                      {resendBusy ? "Resending…" : "Resend code"}
+                    </button>
+                  </div>
+                  {err && <div className="text-xs text-[#FF8A95] bg-[#E63946]/10 border border-[#E63946]/20 rounded-lg px-3 py-2" data-testid="ae-otp-error">{err}</div>}
+                  <button type="submit" disabled={busy || otp.length !== 8} data-testid="ae-otp-submit"
+                          className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-xl font-medium inline-flex items-center justify-center gap-2 shadow-lg shadow-green-900/30 transition">
+                    {busy ? "Verifying…" : "Verify & sign in"}
+                    <ArrowRight size={14} weight="bold" />
+                  </button>
+                  <button type="button" onClick={goBackToCreds} data-testid="ae-otp-back"
+                          className="w-full text-xs text-slate-400 hover:text-white inline-flex items-center justify-center gap-1.5 pt-2">
+                    <ArrowLeft size={11} /> use a different account
+                  </button>
+                  <div className="text-[10px] text-slate-500 text-center pt-2">
+                    Never share this code. {`Rescigo Health staff will never ask for it.`}
+                  </div>
+                </form>
+              </>
+            )}
           </motion.div>
         </div>
       </div>
@@ -163,9 +280,10 @@ const Field = ({ label, Icon, trailing, testid, ...props }) => (
     <div className="relative">
       <Icon size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
       <input
-        {...props}
         data-testid={testid}
-        className="w-full h-12 pl-10 pr-10 bg-white/5 border border-white/10 rounded-xl text-sm placeholder-slate-600 focus:outline-none focus:border-[#5C9F4F]/50 focus:ring-2 focus:ring-[#5C9F4F]/10 transition"
+        className="w-full h-12 pl-10 pr-10 bg-[#0A1410] border border-white/10 focus:border-[#5C9F4F] focus:ring-1 focus:ring-[#5C9F4F]/30 rounded-xl text-sm text-white placeholder:text-slate-600 outline-none transition"
+        required
+        {...props}
       />
       {trailing && <div className="absolute right-2 top-1/2 -translate-y-1/2">{trailing}</div>}
     </div>
@@ -173,39 +291,41 @@ const Field = ({ label, Icon, trailing, testid, ...props }) => (
 );
 
 const Sec = ({ label, status }) => (
-  <div className="text-center">
-    <div className="text-[9px] uppercase tracking-[0.18em] text-slate-500">{label}</div>
-    <div className="text-[10px] text-[#5C9F4F] font-mono mt-0.5">● {status}</div>
+  <div className="flex items-center gap-1.5 text-[10px] text-slate-500 uppercase tracking-[0.18em]">
+    <span className="w-1.5 h-1.5 bg-[#5C9F4F] rounded-full animate-pulse"></span>
+    {label} · <span className="text-slate-300 normal-case tracking-normal">{status}</span>
   </div>
 );
 
-// Animated network nodes/edges visual for the left pane
-const NetworkVisual = () => {
-  const nodes = Array.from({ length: 14 }).map((_, i) => ({
-    id: i,
-    x: 10 + (i * 47) % 80,
-    y: 15 + (i * 31) % 70,
+function NetworkVisual() {
+  // Animated SVG network of operational nodes
+  const nodes = Array.from({ length: 14 }, (_, i) => ({
+    x: 20 + (i * 47) % 460, y: 60 + (i * 73) % 380, r: 3 + (i % 3),
+    delay: (i * 0.18) % 2.4,
   }));
   return (
-    <svg className="absolute inset-0 w-full h-full opacity-40" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+    <svg className="absolute inset-0 w-full h-full opacity-40" viewBox="0 0 500 500" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <radialGradient id="nodeG" cx="50%" cy="50%">
+          <stop offset="0%" stopColor="#5C9F4F" stopOpacity="0.9" />
+          <stop offset="100%" stopColor="#5C9F4F" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      {nodes.map((n, i) =>
+        nodes.slice(i + 1).filter((m) => Math.hypot(m.x - n.x, m.y - n.y) < 130).map((m, j) => (
+          <line key={`${i}-${j}`} x1={n.x} y1={n.y} x2={m.x} y2={m.y}
+                stroke="rgba(92,159,79,0.15)" strokeWidth="0.8" />
+        )),
+      )}
       {nodes.map((n, i) => (
         <g key={i}>
-          {nodes.slice(i + 1).map((m, j) => {
-            const dx = n.x - m.x;
-            const dy = n.y - m.y;
-            const d = Math.sqrt(dx * dx + dy * dy);
-            if (d > 30) return null;
-            return (
-              <line key={j}
-                    x1={n.x} y1={n.y} x2={m.x} y2={m.y}
-                    stroke="#5C9F4F" strokeWidth={0.1} strokeOpacity={Math.max(0.05, 0.5 - d / 60)} />
-            );
-          })}
-          <circle cx={n.x} cy={n.y} r={0.6} fill="#5C9F4F">
-            <animate attributeName="r" values="0.5;1.2;0.5" dur={`${2 + (i % 4)}s`} repeatCount="indefinite" begin={`${i * 0.2}s`} />
+          <circle cx={n.x} cy={n.y} r={n.r * 4} fill="url(#nodeG)">
+            <animate attributeName="r" values={`${n.r * 2};${n.r * 5};${n.r * 2}`} dur="3.2s" begin={`${n.delay}s`} repeatCount="indefinite" />
+            <animate attributeName="opacity" values="0.2;0.7;0.2" dur="3.2s" begin={`${n.delay}s`} repeatCount="indefinite" />
           </circle>
+          <circle cx={n.x} cy={n.y} r={n.r} fill="#5C9F4F" />
         </g>
       ))}
     </svg>
   );
-};
+}
