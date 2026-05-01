@@ -1,6 +1,16 @@
-"""Seed default tenant, admin user and sample data."""
+"""Seed default tenant, admin user and sample data.
+
+Idempotent — safe to run on every backend boot. This is the only way
+production-deployed MongoDB gets bootstrapped with the canonical accounts.
+"""
 import os
 from core import db, hash_password, new_id, now_iso, verify_password
+
+
+ADMIN_PANEL_ROLES = [
+    "superadmin", "admin", "manager", "service_coordinator",
+    "office_staff", "office", "hr", "govt",
+]
 
 
 async def seed():
@@ -8,6 +18,8 @@ async def seed():
     default_name = os.environ.get("DEFAULT_TENANT_NAME", "Rescigo Health (Default)")
     admin_email = os.environ["ADMIN_EMAIL"].lower()
     admin_password = os.environ["ADMIN_PASSWORD"]
+    super_email = os.environ.get("SUPERADMIN_EMAIL", "").lower().strip()
+    super_password = os.environ.get("SUPERADMIN_PASSWORD", "")
 
     # Tenant
     if not await db.tenants.find_one({"id": default_tid}):
@@ -18,7 +30,7 @@ async def seed():
             "created_at": now_iso(),
         })
 
-    # Admin user - idempotent
+    # Admin user (from ADMIN_EMAIL/ADMIN_PASSWORD) — idempotent
     existing = await db.users.find_one({"email": admin_email})
     if not existing:
         await db.users.insert_one({
@@ -26,15 +38,41 @@ async def seed():
             "tenant_id": default_tid,
             "email": admin_email,
             "password_hash": hash_password(admin_password),
-            "name": "Super Administrator",
+            "name": "Administrator",
             "role": "admin",
+            "status": "active",
+            "two_factor_enabled": True,
             "created_at": now_iso(),
         })
     elif not verify_password(admin_password, existing.get("password_hash", "")):
         await db.users.update_one(
             {"email": admin_email},
-            {"$set": {"password_hash": hash_password(admin_password)}},
+            {"$set": {"password_hash": hash_password(admin_password),
+                       "status": "active", "two_factor_enabled": True}},
         )
+
+    # Superadmin user (from SUPERADMIN_EMAIL/PASSWORD) — idempotent
+    if super_email and super_password:
+        s_existing = await db.users.find_one({"email": super_email})
+        if not s_existing:
+            await db.users.insert_one({
+                "id": new_id(),
+                "tenant_id": default_tid,
+                "email": super_email,
+                "password_hash": hash_password(super_password),
+                "name": "Super Administrator",
+                "role": "superadmin",
+                "status": "active",
+                "two_factor_enabled": True,
+                "created_at": now_iso(),
+            })
+        elif not verify_password(super_password, s_existing.get("password_hash", "")):
+            await db.users.update_one(
+                {"email": super_email},
+                {"$set": {"password_hash": hash_password(super_password),
+                           "role": "superadmin", "status": "active",
+                           "two_factor_enabled": True}},
+            )
 
     # Secondary test users (for role testing)
     test_users = [
@@ -59,11 +97,33 @@ async def seed():
                 "role": role,
                 "status": "active",
                 "staff_code": code,
+                "two_factor_enabled": True,
                 "hourly_rate": 200.0 if role == "manager" else 150.0 if role == "hr" else 100.0,
                 "base_salary": 0.0,
                 "daily_hours": 8.0,
                 "created_at": now_iso(),
             })
+
+    # Universal 2FA migration: ensure every admin-panel user is 2FA-enabled
+    # unless they have an explicit two_factor_enabled=False opt-out.
+    await db.users.update_many(
+        {"tenant_id": default_tid,
+         "role": {"$in": ADMIN_PANEL_ROLES},
+         "two_factor_enabled": {"$exists": False}},
+        {"$set": {"two_factor_enabled": True}},
+    )
+
+    # Branding — seed `public_app_url` so e-bill / login URLs use the
+    # production custom domain. Honoured by `_public_base_url_for_tenant`
+    # in finance_routes.
+    public_app_url = os.environ.get("PUBLIC_APP_URL", "").strip()
+    if public_app_url:
+        await db.branding.update_one(
+            {"tenant_id": default_tid},
+            {"$set": {"public_app_url": public_app_url, "updated_at": now_iso()},
+             "$setOnInsert": {"tenant_id": default_tid, "created_at": now_iso()}},
+            upsert=True,
+        )
 
     # Backfill staff_code for pre-existing office/manager/hr users
     from staff_id_service import generate_staff_code
