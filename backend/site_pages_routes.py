@@ -1,18 +1,27 @@
-"""Admin-controlled visibility for public marketing pages.
+"""Admin-controlled visibility for public marketing pages + health-check emails.
 
 Single document in `db.site_settings` keyed by tenant_id holds a map:
   { "page_path": bool }
 
 Default (no document): every page is enabled. Disabling a page hides its
 nav link AND replaces the page body with a "coming soon" placeholder.
+
+This module also runs a background loop that emails tenant admins:
+  • immediately whenever any page is toggled (alert vs. info)
+  • a daily 08:00 UTC summary if any pages are still hidden
 """
+import asyncio
+import logging
 import os
-from typing import Dict, Optional
+from datetime import datetime, timezone
+from typing import Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core import db, require_roles, now_iso, audit
+
+logger = logging.getLogger("site_pages")
 
 public_router = APIRouter(prefix="/public/site-pages", tags=["site-pages-public"])
 admin_router = APIRouter(prefix="/admin/site-pages", tags=["site-pages-admin"])
@@ -49,6 +58,7 @@ SITE_PAGES = [
     {"path": "/refund",              "label": "Refund Policy",       "group": "Legal"},
     {"path": "/privacy",             "label": "Privacy Policy",      "group": "Legal"},
 ]
+PATH_TO_LABEL = {p["path"]: p["label"] for p in SITE_PAGES}
 
 
 async def _get_doc(tenant_id: str) -> dict:
@@ -67,6 +77,204 @@ def _resolve(doc_pages: Dict[str, bool]) -> Dict[str, dict]:
     return out
 
 
+async def _admin_recipients(tenant_id: str) -> list[str]:
+    """Email addresses of all active superadmins/admins in the tenant."""
+    rows = await db.users.find(
+        {"tenant_id": tenant_id,
+          "role": {"$in": ["superadmin", "admin"]},
+          "is_active": {"$ne": False}},
+        {"_id": 0, "email": 1},
+    ).to_list(50)
+    return [r["email"] for r in rows if r.get("email")]
+
+
+def _summary_block(resolved: Dict[str, dict]) -> tuple[list[dict], list[dict]]:
+    live = [p for p in resolved.values() if p["enabled"]]
+    hidden = [p for p in resolved.values() if not p["enabled"]]
+    return live, hidden
+
+
+def _render_toggle_email(actor: str, label: str, path: str, enabled: bool,
+                          live: list[dict], hidden: list[dict]) -> tuple[str, str]:
+    from email_service import _wrap  # internal but stable
+    color = "#2D5A27" if enabled else "#B12A1E"
+    headline = "Page is back online" if enabled else "Page hidden from public site"
+    icon = "✓" if enabled else "!"
+    hidden_html = ""
+    if hidden:
+        hidden_html = (
+            '<p style="margin:18px 0 6px 0;color:#5C5A55;font-size:12px;'
+            'text-transform:uppercase;letter-spacing:0.18em;">'
+            f'Currently hidden ({len(hidden)})</p>'
+            '<ul style="margin:0;padding-left:18px;color:#1A1A1A;font-size:13px;">'
+            + "".join(
+                f'<li style="margin:0 0 3px 0;">{p["label"]} <span style="color:#8A8780;font-family:monospace;font-size:11px;">{p["path"]}</span></li>'
+                for p in hidden
+            )
+            + "</ul>"
+        )
+    body = f"""
+      <tr><td style="padding:28px 32px 8px 32px;">
+        <div style="display:inline-block;padding:6px 12px;border-radius:999px;
+                    background:{color}1A;color:{color};
+                    font-size:11px;letter-spacing:0.22em;text-transform:uppercase;
+                    font-weight:600;margin-bottom:18px;">
+          {icon} Site Pages · {headline}
+        </div>
+        <h1 style="margin:0;font-size:22px;line-height:1.25;color:#1A1A1A;font-weight:600;">
+          {label} <span style="color:{color};">is now {"live" if enabled else "hidden"}.</span>
+        </h1>
+        <p style="margin:14px 0 0 0;color:#5C5A55;font-size:14px;line-height:1.6;">
+          Path: <span style="font-family:monospace;color:#1A1A1A;">{path}</span><br/>
+          Toggled by: <strong>{actor}</strong> at {datetime.now(timezone.utc).strftime('%d %b %Y · %H:%M UTC')}.
+        </p>
+        <p style="margin:20px 0 0 0;color:#5C5A55;font-size:13px;line-height:1.6;">
+          <strong>{len(live)}</strong> live · <strong>{len(hidden)}</strong> hidden across {len(live)+len(hidden)} total pages.
+        </p>
+        {hidden_html}
+        <p style="margin:24px 0 0 0;">
+          <a href="https://rescigo-master-panel.preview.emergentagent.com/admin/site-pages"
+             style="display:inline-block;padding:10px 18px;background:#2D5A27;color:#fff;
+                    border-radius:6px;text-decoration:none;font-size:13px;font-weight:600;">
+            Open Site Pages Visibility
+          </a>
+        </p>
+      </td></tr>
+      <tr><td style="padding:0 32px 24px 32px;"></td></tr>
+    """
+    html = _wrap(body, brand_name="Site Pages Visibility",
+                  footer_lines=[
+                      "Automated alert · sent on every page toggle.",
+                      "You're receiving this as an admin of this tenant.",
+                  ])
+    subject = (f"[Rescigo] {label} hidden from public site"
+                if not enabled else
+                f"[Rescigo] {label} is back online")
+    return subject, html
+
+
+def _render_daily_health_email(live: list[dict], hidden: list[dict]) -> tuple[str, str]:
+    from email_service import _wrap
+    if not hidden:
+        body = f"""
+          <tr><td style="padding:28px 32px 24px 32px;">
+            <div style="display:inline-block;padding:6px 12px;border-radius:999px;
+                        background:#2D5A271A;color:#2D5A27;
+                        font-size:11px;letter-spacing:0.22em;text-transform:uppercase;
+                        font-weight:600;margin-bottom:18px;">
+              ✓ All systems live
+            </div>
+            <h1 style="margin:0;font-size:22px;color:#1A1A1A;font-weight:600;">
+              Site is fully live.
+            </h1>
+            <p style="margin:14px 0 0 0;color:#5C5A55;font-size:14px;line-height:1.6;">
+              All <strong>{len(live)}</strong> public pages are visible to visitors.
+              No action needed today.
+            </p>
+          </td></tr>
+        """
+        subject = "[Rescigo] Site is fully live · daily health check"
+    else:
+        rows_html = "".join(
+            f'<tr><td style="padding:6px 0;border-bottom:1px solid #F1EFE7;color:#1A1A1A;font-size:13px;">{p["label"]}</td>'
+            f'<td style="padding:6px 0;border-bottom:1px solid #F1EFE7;color:#8A8780;font-family:monospace;font-size:11px;text-align:right;">{p["path"]}</td></tr>'
+            for p in hidden
+        )
+        body = f"""
+          <tr><td style="padding:28px 32px 24px 32px;">
+            <div style="display:inline-block;padding:6px 12px;border-radius:999px;
+                        background:#B12A1E1A;color:#B12A1E;
+                        font-size:11px;letter-spacing:0.22em;text-transform:uppercase;
+                        font-weight:600;margin-bottom:18px;">
+              ! {len(hidden)} page{'s' if len(hidden) > 1 else ''} still hidden
+            </div>
+            <h1 style="margin:0;font-size:22px;color:#1A1A1A;font-weight:600;">
+              Daily site health check.
+            </h1>
+            <p style="margin:14px 0 0 0;color:#5C5A55;font-size:14px;line-height:1.6;">
+              <strong>{len(live)}</strong> pages live · <strong style="color:#B12A1E;">{len(hidden)}</strong> hidden.
+              Hidden pages serve a "coming soon" placeholder to visitors — review whether that's intentional.
+            </p>
+            <table cellspacing="0" cellpadding="0" style="margin-top:16px;width:100%;">
+              {rows_html}
+            </table>
+            <p style="margin:22px 0 0 0;">
+              <a href="https://rescigo-master-panel.preview.emergentagent.com/admin/site-pages"
+                 style="display:inline-block;padding:10px 18px;background:#2D5A27;color:#fff;
+                        border-radius:6px;text-decoration:none;font-size:13px;font-weight:600;">
+                Review Site Pages Visibility
+              </a>
+            </p>
+          </td></tr>
+        """
+        subject = (f"[Rescigo] Daily health check · "
+                    f"{len(hidden)} page{'s' if len(hidden) > 1 else ''} hidden")
+    html = _wrap(body, brand_name="Daily Site Health Check",
+                  footer_lines=[
+                      "Sent every morning at 08:00 UTC.",
+                      "You're receiving this as an admin of this tenant.",
+                  ])
+    return subject, html
+
+
+async def _send_toggle_alert(tenant_id: str, actor: str, path: str,
+                                enabled: bool):
+    try:
+        from email_service import send_email
+        recipients = await _admin_recipients(tenant_id)
+        if not recipients:
+            return
+        doc = await _get_doc(tenant_id)
+        resolved = _resolve(doc.get("pages") or {})
+        live, hidden = _summary_block(resolved)
+        label = PATH_TO_LABEL.get(path, path)
+        subject, html = _render_toggle_email(
+            actor, label, path, enabled, live, hidden,
+        )
+        await send_email(
+            to=recipients, subject=subject, html=html,
+            template_kind="site_pages.toggle",
+            tenant_id=tenant_id,
+            related_kind="site-page", related_id=path,
+            tags=[{"name": "category", "value": "site-pages"},
+                   {"name": "kind",     "value": "toggle"}],
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"site-page toggle alert failed: {e}")
+
+
+async def _send_daily_health_check(tenant_id: str):
+    try:
+        from email_service import send_email
+        recipients = await _admin_recipients(tenant_id)
+        if not recipients:
+            return
+        doc = await _get_doc(tenant_id)
+        resolved = _resolve(doc.get("pages") or {})
+        live, hidden = _summary_block(resolved)
+        subject, html = _render_daily_health_email(live, hidden)
+        await send_email(
+            to=recipients, subject=subject, html=html,
+            template_kind="site_pages.daily_health",
+            tenant_id=tenant_id,
+            tags=[{"name": "category", "value": "site-pages"},
+                   {"name": "kind",     "value": "daily-health"}],
+        )
+        await db.site_settings.update_one(
+            {"tenant_id": tenant_id},
+            {"$set": {"last_health_check_at": now_iso(),
+                       "last_health_check_live": len(live),
+                       "last_health_check_hidden": len(hidden)}},
+            upsert=True,
+        )
+        logger.info(
+            f"site-pages daily health check sent to {len(recipients)} admin(s) "
+            f"({len(live)} live · {len(hidden)} hidden) for tenant {tenant_id}"
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"site-pages daily health check failed: {e}")
+
+
 # ----------- Public ----------- (no auth — used by the public nav)
 @public_router.get("")
 async def public_site_pages():
@@ -79,7 +287,11 @@ async def public_site_pages():
 @admin_router.get("")
 async def admin_list_site_pages(user: dict = Depends(ADMIN_DEP)):
     doc = await _get_doc(user["tenant_id"])
-    return {"pages": list(_resolve(doc.get("pages") or {}).values())}
+    pages = list(_resolve(doc.get("pages") or {}).values())
+    return {
+        "pages": pages,
+        "last_health_check_at": doc.get("last_health_check_at"),
+    }
 
 
 class ToggleIn(BaseModel):
@@ -100,4 +312,64 @@ async def toggle_site_page(body: ToggleIn, user: dict = Depends(ADMIN_DEP)):
     )
     await audit(user["tenant_id"], user["id"], "site-page.toggle", body.path,
                 meta={"enabled": body.enabled})
+    # Fire admin alert (best-effort; never blocks the response)
+    try:
+        actor = user.get("name") or user.get("email") or user.get("id")
+        asyncio.create_task(
+            _send_toggle_alert(user["tenant_id"], actor,
+                                 body.path, body.enabled),
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"toggle alert dispatch failed: {e}")
     return {"ok": True, "path": body.path, "enabled": body.enabled}
+
+
+@admin_router.post("/health-check/run")
+async def run_health_check_now(user: dict = Depends(ADMIN_DEP)):
+    """Manually fire the daily health-check email (useful for testing)."""
+    await _send_daily_health_check(user["tenant_id"])
+    return {"ok": True}
+
+
+# ============================================================
+# Background loop · daily site-health email at 08:00 UTC
+# ============================================================
+HEALTH_CHECK_HOUR_UTC = int(os.environ.get("SITE_HEALTH_CHECK_HOUR_UTC", "8"))
+_HEALTH_TASK = None
+
+
+async def _health_loop():
+    """Wakes every 30 minutes; once the UTC hour matches HEALTH_CHECK_HOUR_UTC
+    AND we haven't sent in the last 23h for a tenant, fire the daily summary."""
+    while True:
+        try:
+            now = datetime.now(timezone.utc)
+            if now.hour == HEALTH_CHECK_HOUR_UTC:
+                tenants = await db.tenants.find(
+                    {}, {"_id": 0, "id": 1}).to_list(500)
+                for t in tenants:
+                    tid = t["id"]
+                    doc = await db.site_settings.find_one(
+                        {"tenant_id": tid},
+                        {"_id": 0, "last_health_check_at": 1}) or {}
+                    last = doc.get("last_health_check_at") or ""
+                    skip = False
+                    if last:
+                        try:
+                            last_dt = datetime.fromisoformat(
+                                last.replace("Z", "+00:00"))
+                            if (now - last_dt).total_seconds() < 23 * 3600:
+                                skip = True
+                        except Exception:  # noqa: BLE001
+                            pass
+                    if not skip:
+                        await _send_daily_health_check(tid)
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"site-pages health loop iteration failed: {e}")
+        await asyncio.sleep(30 * 60)  # 30 min
+
+
+def start_health_loop():
+    global _HEALTH_TASK
+    if _HEALTH_TASK is None or _HEALTH_TASK.done():
+        _HEALTH_TASK = asyncio.create_task(_health_loop())

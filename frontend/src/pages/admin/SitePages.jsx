@@ -5,7 +5,7 @@ import axios from "axios";
 import { toast } from "sonner";
 import {
   Eye, EyeSlash, ArrowSquareOut, Globe, Article, ChartLine,
-  House, GameController, Scales,
+  House, GameController, Scales, Envelope, PaperPlane,
 } from "@phosphor-icons/react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -33,11 +33,14 @@ const GROUP_META = {
 export default function SitePages() {
   const [pages, setPages] = useState([]);
   const [busy, setBusy] = useState({});
+  const [lastCheck, setLastCheck] = useState(null);
+  const [sending, setSending] = useState(false);
 
   const load = async () => {
     try {
       const r = await api.get("/admin/site-pages");
       setPages(r.data.pages || []);
+      setLastCheck(r.data.last_health_check_at || null);
     } catch (e) { toast.error(fmtErr(e)); }
   };
   useEffect(() => { load(); }, []);
@@ -47,12 +50,24 @@ export default function SitePages() {
     setPages(p => p.map(x => x.path === path ? { ...x, enabled } : x));
     try {
       await api.put("/admin/site-pages/toggle", { path, enabled });
-      toast.success(enabled ? "Page is live" : "Page hidden from public site");
+      toast.success(enabled
+        ? "Page is live · admins notified"
+        : "Page hidden · admin alert email queued");
     } catch (e) {
       toast.error(fmtErr(e));
       setPages(p => p.map(x => x.path === path ? { ...x, enabled: !enabled } : x));
     }
     setBusy({ ...busy, [path]: false });
+  };
+
+  const sendHealthCheck = async () => {
+    setSending(true);
+    try {
+      await api.post("/admin/site-pages/health-check/run");
+      toast.success("Health check email sent to all admins");
+      setTimeout(load, 800);
+    } catch (e) { toast.error(fmtErr(e)); }
+    setSending(false);
   };
 
   const groups = pages.reduce((acc, p) => {
@@ -80,6 +95,35 @@ export default function SitePages() {
             <div className="text-sm text-slate-700"><b>{live}</b> live <span className="text-slate-400 mx-1">/</span> {total} pages</div>
           </div>
         </header>
+
+        {/* Health-check banner */}
+        <div className="bg-gradient-to-r from-emerald-50 to-emerald-50/40 border border-emerald-200/60 rounded-xl p-5 flex items-start gap-4 flex-wrap"
+              data-testid="health-check-banner">
+          <div className="w-10 h-10 rounded-lg bg-emerald-600/10 grid place-items-center text-emerald-700 flex-none">
+            <Envelope size={18} weight="duotone"/>
+          </div>
+          <div className="flex-1 min-w-[260px]">
+            <div className="text-[10px] uppercase tracking-[0.22em] font-semibold text-emerald-800">Daily Site Health Check</div>
+            <div className="font-heading text-base text-slate-900 mt-0.5">
+              {live === total
+                ? "Site is fully live — all pages visible to visitors."
+                : `${total - live} page${total - live > 1 ? "s" : ""} currently hidden — admins notified.`}
+            </div>
+            <div className="text-[12px] text-slate-600 mt-1.5 leading-relaxed">
+              Admin alert emails fire <strong>immediately</strong> on every page toggle, plus a
+              consolidated summary at <strong>08:00 UTC daily</strong>.
+              {lastCheck
+                ? <> Last summary sent: <span className="font-mono text-[11px] text-slate-700">{new Date(lastCheck).toLocaleString()}</span>.</>
+                : <> No daily summary sent yet.</>}
+            </div>
+          </div>
+          <button onClick={sendHealthCheck} disabled={sending}
+                  data-testid="send-health-check"
+                  className="inline-flex items-center gap-2 h-10 px-4 rounded-md bg-emerald-700 text-white text-sm font-medium hover:bg-emerald-800 disabled:opacity-60">
+            <PaperPlane size={13} weight="bold"/>
+            {sending ? "Sending…" : "Send health check now"}
+          </button>
+        </div>
 
         {Object.entries(groups).map(([group, rows]) => {
           const meta = GROUP_META[group] || GROUP_META.Company;

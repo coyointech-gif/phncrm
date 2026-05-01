@@ -7,6 +7,35 @@
 
 ## Implemented
 
+### Iter 76 (2026-05-01) — Site Pages · Health-check email automation
+
+**Feature**: Admins now receive automatic email alerts whenever a public page is hidden/restored AND a daily 08:00 UTC summary of overall site health.
+
+**Backend** (`site_pages_routes.py`):
+- `_send_toggle_alert()` — fires immediately on every `PUT /admin/site-pages/toggle`. Payload: green-themed "page is back online" or red-themed "page hidden from public site", actor name, full hidden-list block, "Open Site Pages Visibility" CTA. Sent to all `superadmin`/`admin` users in the tenant via Resend (template_kind `site_pages.toggle`).
+- `_send_daily_health_check()` — sends a "Site is fully live" success email when zero pages are hidden, OR a "{N} pages still hidden" warning email with a tabular breakdown (template_kind `site_pages.daily_health`). Persists `last_health_check_at` on the tenant's `site_settings` doc.
+- `_health_loop()` — background asyncio loop, wakes every 30 min; when current UTC hour == `SITE_HEALTH_CHECK_HOUR_UTC` (default 8) and the tenant hasn't received a summary in the last 23h, fires the daily email. Hooked into `server.startup_event` next to `fraud_start()`.
+- `POST /admin/site-pages/health-check/run` — manual fire (used by the new "Send health check now" button + ops debugging).
+- `GET /admin/site-pages` now also returns `last_health_check_at`.
+
+**Frontend** (`pages/admin/SitePages.jsx`):
+- New emerald gradient **Daily Site Health Check banner** above the page list with:
+  - Live status copy ("Site is fully live" vs. "{N} pages currently hidden")
+  - Schedule explainer (immediate alerts + 08:00 UTC daily)
+  - "Last summary sent" timestamp
+  - **"Send health check now"** primary button (green) for instant testing
+- Toast on toggle now confirms admin notification ("admins notified" / "alert email queued")
+
+**Verified end-to-end**: tested via Resend — three emails fired with `status: sent`:
+1. Toggle off `/game` → "[Rescigo] Segregation Challenge (Game) hidden from public site"
+2. Manual run → "[Rescigo] Daily health check · 11 pages hidden"
+3. Toggle on → "[Rescigo] Segregation Challenge (Game) is back online"
+All three delivered to both admin addresses (`hello.reactdm@gmail.com`, `reactdms@gmail.com`).
+
+**Files changed**: `backend/site_pages_routes.py`, `backend/server.py`, `frontend/src/pages/admin/SitePages.jsx`.
+
+---
+
 ### Iter 75 (2026-05-01) — Public Pages Visibility · full website coverage
 
 **Feature**: Admins can now toggle every public-facing page of the main website from `/admin/site-pages`, not just the marketing pages.

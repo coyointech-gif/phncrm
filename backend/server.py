@@ -56,6 +56,7 @@ from publications_routes import (  # noqa: E402
 from site_pages_routes import (  # noqa: E402
     public_router as site_pages_public_router,
     admin_router as site_pages_admin_router,
+    start_health_loop as site_pages_start_health_loop,
 )
 from seed import seed, create_indexes  # noqa: E402
 
@@ -183,6 +184,7 @@ async def startup_event():
         logger.warning(f"Customer backfill skipped: {e}")
     await create_indexes()
     fraud_start()
+    site_pages_start_health_loop()
     logger.info("Startup complete. Fraud detection loop running.")
 
 
