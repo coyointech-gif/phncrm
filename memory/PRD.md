@@ -7,6 +7,34 @@
 
 ## Implemented
 
+### Iter 63 (2026-05-01) — Publications CMS + 3 premium marketing pages + Nano Banana
+
+**Scope shipped** (Phase 1+2 of a 5-phase rollout):
+- **Unified Publications backend** (`publications_routes.py`): single `db.publications` collection with `kind` discriminator supporting newsroom / white_paper / research / csr_report / security_doc. Admin CRUD + public list/detail + email-gate download (creates CRM lead with `source="white_paper_download"`).
+- **Nano Banana image generation** (`/api/admin/media/generate`): admin-only endpoint that takes a prompt, calls Gemini via `emergentintegrations` + `EMERGENT_LLM_KEY`, persists the image to `/app/backend/_media/`, returns a served URL. Mounted via `app.mount("/api/media", StaticFiles(...))`.
+- **Admin CMS UI** (`/admin/content` · superadmin+admin only): 5-tab interface (Newsroom · White Papers · Research · CSR · Security) with status filters, inline "Generate with AI (Nano Banana)" on the Media tab of each editor, full CRUD.
+- **3 new public marketing pages**:
+  - `/for-government` · Regulatory intelligence for smarter waste governance (hero + 6 core capabilities + KPI strip + officer-experience timeline + CTA).
+  - `/for-companies` · ESG + compliance + waste intelligence (hero with live KPI tiles + 6 features + 4 industries + ROI case study + CTA).
+  - `/for-healthcare` · BMW compliance for modern healthcare (chain-of-custody visualization + 6 features + 4 institution types + certification section + CTA).
+- **Homepage nav restructure**: 2 dropdown menus (Solutions → 3 B2B pages · Resources → 5 thought-leadership pages) + Training + Contact.
+- **Shared marketing components** (`_shared.jsx`): `MarketingNav`, `MarketingFooter`, `Eyebrow`, `FeatureCard`, `KpiTile`, `BulletList`, `CtaBanner` for future pages to reuse.
+- **Sidebar**: new group "11. Content Management" (admin-only).
+
+**Testing**: Backend 16/16 pytest pass (`/app/backend/tests/test_publications.py` — CRUD, auth, filters, download-gate with lead creation, media list, 400 on missing pdf_url). Frontend Playwright: all 3 pages render, nav dropdown reveals sub-items, admin CMS full CRUD flow works. Nano Banana manually verified — real image generated, stored, served at `/api/media/*.jpg`.
+
+**Remaining phases (backlog)**:
+- Phase 3: `/investors`, `/csr-sustainability`, `/security-compliance`, `/contact` upgrade.
+- Phase 4: CMS-driven public pages — `/newsroom`, `/newsroom/[slug]`, `/white-papers`, `/white-papers/[slug]` with email-gate UX.
+- Phase 5: Media library admin UI, SEO structured data, per-publication analytics dashboard.
+
+**Files added/changed**:
+- Backend: `publications_routes.py` (new, 290 LOC), `server.py` (router + StaticFiles mount), `.env` (`EMERGENT_LLM_KEY`).
+- Frontend: `pages/marketing/_shared.jsx` (new), `pages/marketing/ForGovernment.jsx` (new), `pages/marketing/ForCompanies.jsx` (new), `pages/marketing/ForHealthcare.jsx` (new), `pages/admin/ContentManagement.jsx` (new), `pages/marketing/HomePage.jsx` (nav dropdowns), `App.js` (4 new routes), `components/layout/Sidebar.jsx` (CMS group).
+- Tests: `/app/backend/tests/test_publications.py` (new).
+
+
+
 ### Iter 62 (2026-05-01) — Institutional Partners crash fix (collection collision)
 
 **Bug**: `/admin/training-partners` crashed with `TypeError: Cannot read properties of undefined (reading 'replace')` inside `rows.map`.
