@@ -31,6 +31,11 @@ from customer_app_routes import router as customer_app_router  # noqa: E402
 from staff_app_routes import router as staff_app_router  # noqa: E402
 from workforce_routes import router as workforce_router  # noqa: E402
 from gov_routes import router as gov_router, admin_router as gov_admin_router  # noqa: E402
+from partner_routes import (  # noqa: E402
+    admin_router as partner_admin_router,
+    partner_router,
+    public_router as partner_public_router,
+)
 from office_staff_routes import router as office_staff_router  # noqa: E402
 from service_requests_routes import router as service_requests_router  # noqa: E402
 from sr_scheduler_routes import router as sr_scheduler_router  # noqa: E402
@@ -83,6 +88,9 @@ api_router.include_router(staff_app_router)
 api_router.include_router(workforce_router)
 api_router.include_router(gov_router)
 api_router.include_router(gov_admin_router)
+api_router.include_router(partner_admin_router)
+api_router.include_router(partner_router)
+api_router.include_router(partner_public_router)
 api_router.include_router(office_staff_router)
 api_router.include_router(service_requests_router)
 api_router.include_router(sr_scheduler_router)

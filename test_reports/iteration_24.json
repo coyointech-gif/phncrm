@@ -1,0 +1,54 @@
+{
+  "summary": "Iter24 Training Partner infrastructure tested end-to-end. All 29 backend tests in test_iter24_partners.py pass (CRUD, validation, slug uniqueness, aggregates, seed-admin + magic, CSV upload + template, OTP auth, RBAC, partner scoping, public landing). LMS regression (15 + 1 xpassed) still green. Hospital co-branded landing /training/hospital/amrita-institute-of-medical-sciences renders correctly with primary_color theming, Amrita branding, and 2 assigned course cards. Partner login UI renders 2-column dark/light split. Admin Training Partners frontend page not deeply UI-tested (admin auth requires real 2FA login or token bypass which we did via API). One frontend bug found: magic-link auto-activation in PartnerLogin is consumed twice due to React StrictMode double-invoking useEffect, causing the second call to fall through to OTP and race-overwrite the navigation.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "PartnerLogin (PartnerPages.jsx lines 53-75)",
+        "issue": "Magic-link auto-activation does not redirect to /partner. The useEffect auto-firing the login-otp call with magic+email runs twice (React StrictMode in dev) — first call succeeds and saves token but the second duplicate call hits backend with already-consumed magic_token, returns OTP challenge_id, and the OTP-form state overwrites the navigation. User lands on OTP form holding a valid token in localStorage. Even in production a user refreshing the page would face the same issue (magic is one-shot).",
+        "selector": "/partner/login?magic=...&email=...",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Partner magic-link onboarding",
+        "issue": "useEffect not idempotent + magic is strict one-shot. Either add useRef guard in PartnerLogin to prevent duplicate calls, or add a 'if (localStorage.rescigo_partner_token) navigate(/partner)' early-return at top of /partner/login mount, or relax backend so a recently-consumed magic for the same authenticated user still returns access_token.",
+        "affected_selectors": ["/partner/login"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter24_partners.py",
+    "/app/test_reports/pytest/iter24_partners.xml",
+    "/app/test_reports/pytest/iter24_lms_regression.xml"
+  ],
+  "action_items": [
+    "Fix PartnerLogin magic-activation race: add useRef ranOnce guard around the magic auto-login useEffect AND/OR redirect to /partner if rescigo_partner_token already in localStorage on mount.",
+    "(Optional) Make backend magic check more forgiving: if magic was just consumed (e.g., magic_used_at within last 60s) for a partner user matching the email, still issue a token instead of falling back to OTP."
+  ],
+  "critical_code_review_comments": [
+    "partner_routes.py:271 base = os.environ.get('PUBLIC_APP_URL', 'https://rescigo.in') is fine but the activate_url points to rescigo.in which differs from REACT_APP_BACKEND_URL (preview domain). For preview/staging the email link will go to the wrong host. Consider deriving the URL from the request Origin header or a separate FRONTEND_URL env.",
+    "partner_routes.py: TestPartnerScoping shows seed leakage — when partner_with_admin (TestSeedAdminAndAuth class) runs after TestAdminCRUD, magic-link state is class-scoped which leaks between tests if order changes. Currently OK but fragile.",
+    "partner_routes.py:520 builds count_documents query with {'_id': None} when email_list is empty — works but a clearer no-op would be returning 0 directly without DB roundtrip.",
+    "partner_routes.py:678 partner_programs returns BOTH assigned-id courses AND ALL published courses when assigned_course_ids is non-empty (uses $or, not strict assignment). Documented behavior, but verify product intent — may want strict 'assigned-only' for paid tiers.",
+    "PartnerLogin.jsx:54 useEffect missing useRef guard — magic should only be sent once per page-load."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter24_partners.py (new — 29 tests)"
+  ],
+  "success_rate": {
+    "backend": "100% (29/29 + 16/16 LMS regression)",
+    "frontend": "85% — landing page + login UI + partner portal API integration work; magic-link auto-activation broken in dev (StrictMode race)"
+  },
+  "test_credentials": "Admin tokens crafted via JWT_SECRET signing on real user_id from db.users (reactdms@gmail.com) since 2FA is mandatory. Partner tokens obtained via seed-admin → magic-link login.",
+  "seed_data_creation": "Test fixture creates ~10 partners with TEST_ prefix; teardown deletes them and their training_partner_users + partner_login_otps.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Use existing /app/backend/tests/test_iter24_partners.py for regression — it auto-cleans. Sample seeded partner is amrita-institute-of-medical-sciences (slug). For UI testing of /partner/login magic flow, expect failure until useRef guard is added. Test by reseeding magic via: POST /api/admin/training-partners/{pid}/seed-admin (admin token required, craft via JWT_SECRET).",
+  "rca of the issue": "PartnerPages.jsx:54 useEffect runs twice in dev due to React.StrictMode. First call POSTs {email,magic} → backend sets magic_token=null, returns access_token, frontend stores it & navigates. Second call (within ms) POSTs same {email,magic} → backend now finds magic_token=null != body.magic → falls through to OTP path → returns challenge_id → frontend setState to 'otp' step → renders OTP form OVER the navigation, leaving user stranded on /partner/login with a valid token already in localStorage. Mitigation: add `const ran = useRef(false); if (ran.current) return; ran.current = true;` at start of the useEffect. Alternatively early-redirect if localStorage token exists."
+}

@@ -158,6 +158,7 @@ const MODULES = [
     roles: MGMT,
     items: [
       { to: "/training-admin", label: "LMS Configuration", icon: GraduationCap },
+      { to: "/admin/training-partners", label: "Institutional Partners", icon: Buildings },
       { to: "/training", label: "Public Academy", icon: Certificate },
     ],
   },
