@@ -211,14 +211,7 @@ def generate_certificate_pdf(cert: dict, design: dict) -> bytes:
     _draw_security_borders(c, blue, gold)
     _draw_corner_seals(c, blue, gold)
 
-    # Certificate number — top-right on a gold band
     cert_no = cert.get("certificate_no", "")
-    c.setFillColor(gold)
-    c.setFont("Helvetica", 7.5)
-    c.drawRightString(PAGE_W - 52, PAGE_H - 46, "CERTIFICATE No.")
-    c.setFillColor(blue)
-    c.setFont("Helvetica-Bold", 11)
-    c.drawRightString(PAGE_W - 52, PAGE_H - 59, cert_no)
 
     # Header logos
     logo_y = PAGE_H - 88
@@ -319,6 +312,7 @@ def generate_certificate_pdf(cert: dict, design: dict) -> bytes:
 
     # Legal statement — small italic under the description
     legal = (design.get("legal_statement") or "").strip()
+    legal_last_y = None
     if legal:
         c.setFillColor(Color(0, 0, 0, alpha=0.58))
         c.setFont("Helvetica-Oblique", 7.5)
@@ -332,8 +326,30 @@ def generate_certificate_pdf(cert: dict, design: dict) -> bytes:
                 cur = line2
             cur.append(w)
         c.drawCentredString(PAGE_W / 2, 108, " ".join(line1))
+        legal_last_y = 108
         if line2:
             c.drawCentredString(PAGE_W / 2, 98, " ".join(line2))
+            legal_last_y = 98
+
+    # Certificate number — centered below the legal statement
+    if cert_no:
+        cert_y = (legal_last_y - 16) if legal_last_y else 92
+        # Tiny gold ornamental divider above the number
+        cx = PAGE_W / 2
+        c.setStrokeColor(gold)
+        c.setLineWidth(0.6)
+        c.line(cx - 40, cert_y + 9, cx - 6, cert_y + 9)
+        c.line(cx + 6, cert_y + 9, cx + 40, cert_y + 9)
+        c.setFillColor(gold)
+        c.circle(cx, cert_y + 9, 1.3, stroke=0, fill=1)
+        # Label
+        c.setFillColor(gold)
+        c.setFont("Helvetica", 6.5)
+        c.drawCentredString(cx, cert_y, "CERTIFICATE No.")
+        # Number
+        c.setFillColor(blue)
+        c.setFont("Helvetica-Bold", 10.5)
+        c.drawCentredString(cx, cert_y - 11, cert_no)
 
     # Footer row: Issue/valid-until | Signature | QR
     footer_y = 55
