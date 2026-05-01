@@ -107,6 +107,7 @@ const TopNav = ({ scrolled, branding }) => {
               <div onMouseLeave={() => setOpen(false)} className={`absolute right-0 mt-2 w-56 rounded-xl ${GLASS} p-2 z-10`}>
                 <LoginRow to="/me/login" testid="nav-login-customer" label="Customer" Icon={Users} />
                 <LoginRow to="/work" testid="nav-login-staff" label="Staff workspace" Icon={Briefcase} />
+                <LoginRow to="/training" testid="nav-login-training" label="Training Academy" Icon={GraduationCap} />
                 <LoginRow to="/government" testid="nav-login-gov" label="Government" Icon={BuildingOffice} />
               </div>
             )}

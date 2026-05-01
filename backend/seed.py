@@ -150,6 +150,81 @@ async def seed():
             upsert=True,
         )
 
+    # Demo course + modules + videos + exam (idempotent — only seeds if no
+    # courses exist yet for this tenant so admins can wipe + reconfigure).
+    if await db.training_courses.count_documents({"tenant_id": default_tid}) == 0:
+        cust_cat = await db.training_categories.find_one(
+            {"tenant_id": default_tid, "slug": "customer"}, {"_id": 0, "id": 1},
+        )
+        if cust_cat:
+            course_id = new_id()
+            await db.training_courses.insert_one({
+                "id": course_id, "tenant_id": default_tid,
+                "category_id": cust_cat["id"],
+                "name": "Biomedical Waste Segregation · Essentials",
+                "description": ("Learn the colour-coded segregation system, safe "
+                                "handling, and basic storage protocols as per "
+                                "BMW Rules 2016."),
+                "audience": "customer", "duration_minutes": 20,
+                "is_paid": False, "price_paise": 0, "pass_threshold": 60,
+                "order": 1, "status": "published",
+                "cover_image_url": None, "created_at": now_iso(),
+            })
+            m1 = new_id(); m2 = new_id()
+            await db.training_modules.insert_many([
+                {"id": m1, "tenant_id": default_tid, "course_id": course_id,
+                 "name": "Module 1 · Colour-coded segregation",
+                 "description": "Yellow, red, blue, white containers and what goes where.",
+                 "order": 1, "created_at": now_iso()},
+                {"id": m2, "tenant_id": default_tid, "course_id": course_id,
+                 "name": "Module 2 · Safe handling & storage",
+                 "description": "PPE, spill response and temporary storage rules.",
+                 "order": 2, "created_at": now_iso()},
+            ])
+            await db.training_videos.insert_many([
+                {"id": new_id(), "tenant_id": default_tid, "module_id": m1,
+                 "title": "BMW colour-coding in 3 minutes",
+                 "youtube_id": "dQw4w9WgXcQ",  # placeholder YT id (demo)
+                 "duration_seconds": 180, "order": 1, "created_at": now_iso()},
+                {"id": new_id(), "tenant_id": default_tid, "module_id": m2,
+                 "title": "Safe handling & PPE protocols",
+                 "youtube_id": "ScMzIvxBSi4",  # placeholder YT id (demo)
+                 "duration_seconds": 210, "order": 1, "created_at": now_iso()},
+            ])
+            await db.training_exams.insert_one({
+                "id": new_id(), "tenant_id": default_tid, "course_id": course_id,
+                "display_count": 5, "retake_allowed": True,
+                "questions": [
+                    {"question": "Which colour container is used for highly infectious waste?",
+                     "options": ["Blue", "Yellow", "Red", "White"], "correct_index": 1},
+                    {"question": "Sharps must be disposed in which container?",
+                     "options": ["Yellow bag", "Red bag", "White translucent puncture-proof container", "Blue bag"],
+                     "correct_index": 2},
+                    {"question": "Recyclable contaminated plastics go in which bag?",
+                     "options": ["Red", "Yellow", "White", "Blue"], "correct_index": 0},
+                    {"question": "How long can biomedical waste be temporarily stored on-site before disposal?",
+                     "options": ["4 hours", "24 hours", "48 hours", "72 hours"], "correct_index": 2},
+                    {"question": "Which PPE is mandatory while handling biomedical waste?",
+                     "options": ["Gloves only", "Mask only", "Gloves + mask + apron + shoe-cover",
+                                 "No PPE required"], "correct_index": 2},
+                    {"question": "Glass vials with chemical residue go in which bag?",
+                     "options": ["Yellow", "Red", "Blue puncture-proof", "White"], "correct_index": 2},
+                    {"question": "Who notifies the pollution control board of waste generation?",
+                     "options": ["Patient", "HCF operator", "Collection driver", "Ward boy"],
+                     "correct_index": 1},
+                    {"question": "What does the symbol on biomedical waste containers represent?",
+                     "options": ["Recycle", "Biohazard", "Poison", "Radiation"], "correct_index": 1},
+                    {"question": "Which of these is NOT biomedical waste?",
+                     "options": ["Used syringe", "Blood-soaked bandage",
+                                 "Packaging carton of medicine", "Expired vaccine"],
+                     "correct_index": 2},
+                    {"question": "Chemical liquid waste is disposed via…",
+                     "options": ["Flushing down drain", "Authorised CPCB-approved facility",
+                                 "Burying in soil", "Open burning"], "correct_index": 1},
+                ],
+                "created_at": now_iso(), "updated_at": now_iso(),
+            })
+
     # Certificate design defaults
     if public_app_url:
         await db.certificate_designs.update_one(

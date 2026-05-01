@@ -34,6 +34,51 @@ tapi.interceptors.request.use((cfg) => {
 
 const fmtErr = (e) => e?.response?.data?.detail || e?.message || "Something went wrong";
 
+// ============================== Razorpay helper ==============================
+const loadRazorpayScript = () =>
+  new Promise((resolve) => {
+    if (window.Razorpay) return resolve(true);
+    const s = document.createElement("script");
+    s.src = "https://checkout.razorpay.com/v1/checkout.js";
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.body.appendChild(s);
+  });
+
+async function launchRazorpayForEnrollment(enr, course, onSuccess) {
+  const ok = await loadRazorpayScript();
+  if (!ok) { toast.error("Could not load Razorpay. Check your connection."); return; }
+  let order;
+  try {
+    const r = await tapi.post(`/training/me/enroll/${enr.id}/pay-order`);
+    order = r.data;
+  } catch (e) { toast.error(fmtErr(e)); return; }
+  const opts = {
+    key: order.key_id, amount: order.amount, currency: order.currency,
+    name: "Rescigo Academy", description: course?.name || "Training Enrollment",
+    order_id: order.order_id, prefill: order.prefill || {},
+    theme: { color: "#0B2B66" },
+    handler: async (resp) => {
+      try {
+        await tapi.post("/training/me/enroll/verify", {
+          razorpay_order_id: resp.razorpay_order_id,
+          razorpay_payment_id: resp.razorpay_payment_id,
+          razorpay_signature: resp.razorpay_signature,
+          enrollment_id: enr.id,
+        });
+        toast.success("Payment successful · Enrollment activated");
+        if (onSuccess) await onSuccess();
+      } catch (e) { toast.error(fmtErr(e)); }
+    },
+    modal: { ondismiss: () => toast.message("Payment cancelled — you can retry anytime.") },
+  };
+  const rz = new window.Razorpay(opts);
+  rz.on("payment.failed", (ev) => {
+    toast.error(`Payment failed: ${ev?.error?.description || "unknown error"}`);
+  });
+  rz.open();
+}
+
 // Require auth HOC
 const RequireTrainee = ({ children }) => {
   const u = trainee.get();
@@ -191,11 +236,11 @@ export function TrainingHome() {
   const enroll = async (course) => {
     try {
       const r = await tapi.post(`/training/me/enroll/${course.id}`);
-      toast.success(`Enrolled in ${course.name}`);
       if (r.data.status === "awaiting_payment") {
-        // TODO: launch Razorpay flow — for v1 link users to payments
-        toast.message(`Paid course — pay ₹${(course.price_paise / 100).toFixed(0)} to unlock.`);
+        await launchRazorpayForEnrollment(r.data, course, load);
+        return;
       }
+      toast.success(`Enrolled in ${course.name}`);
       nav(`/training/course/${course.id}`);
     } catch (e) { toast.error(fmtErr(e)); }
   };

@@ -662,11 +662,129 @@ async def enroll(course_id: str, me: dict = Depends(get_current_trainee)):
     return enr
 
 
+@public_router.post("/me/enroll/{enr_id}/pay-order")
+async def create_enrollment_payment_order(enr_id: str,
+                                           me: dict = Depends(get_current_trainee)):
+    """Creates a Razorpay order for a paid enrollment. Returns the order_id +
+    key_id + prefill ready for the Razorpay Checkout JS SDK. The resulting
+    `db.payments` row is tagged with related_kind=training_enrollment."""
+    import hashlib as _hashlib  # noqa: F401
+    import razorpay
+    tid = me["tenant_id"]
+    enr = await db.training_enrollments.find_one(
+        {"id": enr_id, "trainee_id": me["id"], "tenant_id": tid}, {"_id": 0},
+    )
+    if not enr:
+        raise HTTPException(404, "Enrollment not found")
+    if enr.get("paid"):
+        raise HTTPException(400, "Enrollment is already paid")
+    amount_paise = int(enr.get("price_paise") or 0)
+    if amount_paise <= 0:
+        raise HTTPException(400, "Enrollment has no payable amount")
+    key = os.environ.get("RAZORPAY_KEY_ID", "")
+    secret = os.environ.get("RAZORPAY_KEY_SECRET", "")
+    if not key or not secret:
+        raise HTTPException(503, "Razorpay is not configured on the server")
+    client = razorpay.Client(auth=(key, secret))
+    client.set_app_details({"title": "Rescigo Academy", "version": "1.0"})
+    trainee = await db.training_users.find_one({"id": me["id"]}, {"_id": 0})
+    notes = {
+        "tenant_id": tid, "enrollment_id": enr_id,
+        "course_id": enr.get("course_id"), "trainee_id": me["id"],
+        "trainee_email": me["email"],
+    }
+    order = client.order.create({
+        "amount": amount_paise, "currency": "INR",
+        "receipt": f"TRN-{enr_id[:32]}", "payment_capture": 1, "notes": notes,
+    })
+    await db.payments.insert_one({
+        "id": new_id(), "tenant_id": tid,
+        "related_kind": "training_enrollment", "related_id": enr_id,
+        "course_id": enr.get("course_id"),
+        "trainee_id": me["id"], "trainee_email": me["email"],
+        "razorpay_order_id": order["id"], "razorpay_payment_id": None,
+        "amount": amount_paise / 100, "amount_paise": amount_paise,
+        "currency": "INR", "status": "created",
+        "mode": os.environ.get("RAZORPAY_MODE", "test"),
+        "source": "training_enrollment",
+        "events": [{"event": "order.created", "at": now_iso()}],
+        "created_at": now_iso(), "updated_at": now_iso(),
+    })
+    await audit(tid, me["id"], "training.enrollment.pay_order", enr_id,
+                meta={"order_id": order["id"], "amount_paise": amount_paise})
+    return {
+        "order_id": order["id"], "amount": amount_paise, "currency": "INR",
+        "key_id": key, "enrollment_id": enr_id,
+        "mode": os.environ.get("RAZORPAY_MODE", "test"),
+        "prefill": {"name": (trainee or {}).get("name") or me["email"],
+                     "email": me["email"], "contact": ""},
+        "notes": notes,
+    }
+
+
+class TrainingVerifyIn(BaseModel):
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+    enrollment_id: str
+
+
+@public_router.post("/me/enroll/verify")
+async def verify_enrollment_payment(body: TrainingVerifyIn,
+                                      me: dict = Depends(get_current_trainee)):
+    """HMAC-SHA256 verify for trainee payments. Flips payment to captured and
+    marks enrollment paid in one hop. Webhook still acts as source-of-truth
+    for asynchronous reconciliation — this is optimistic but signature-bound."""
+    import hashlib
+    import hmac
+    secret = os.environ.get("RAZORPAY_KEY_SECRET", "")
+    if not secret:
+        raise HTTPException(503, "Razorpay not configured")
+    expected = hmac.new(
+        secret.encode(),
+        f"{body.razorpay_order_id}|{body.razorpay_payment_id}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected, body.razorpay_signature):
+        raise HTTPException(400, "Signature mismatch — payment not verified")
+    pay = await db.payments.find_one(
+        {"razorpay_order_id": body.razorpay_order_id,
+         "related_kind": "training_enrollment",
+         "related_id": body.enrollment_id,
+         "trainee_id": me["id"]}, {"_id": 0},
+    )
+    if not pay:
+        raise HTTPException(404, "Order not found for this enrollment")
+    if pay.get("status") != "captured":
+        await db.payments.update_one(
+            {"razorpay_order_id": body.razorpay_order_id},
+            {"$set": {
+                "razorpay_payment_id": body.razorpay_payment_id,
+                "razorpay_signature": body.razorpay_signature,
+                "status": "captured", "captured_at": now_iso(),
+                "updated_at": now_iso(),
+            }, "$push": {"events": {"event": "verify.success",
+                                     "at": now_iso()}}},
+        )
+    await db.training_enrollments.update_one(
+        {"id": body.enrollment_id, "trainee_id": me["id"]},
+        {"$set": {"paid": True, "status": "in_progress",
+                   "razorpay_order_id": body.razorpay_order_id,
+                   "razorpay_payment_id": body.razorpay_payment_id,
+                   "paid_at": now_iso()}},
+    )
+    await audit(me["tenant_id"], me["id"],
+                "training.enrollment.captured", body.enrollment_id,
+                meta={"order_id": body.razorpay_order_id,
+                       "payment_id": body.razorpay_payment_id})
+    return {"success": True, "enrollment_id": body.enrollment_id}
+
+
 @public_router.post("/me/enroll/{enr_id}/paid")
 async def mark_enrollment_paid(enr_id: str, me: dict = Depends(get_current_trainee)):
-    """Called by the frontend after a successful Razorpay `/payments/razorpay/verify`.
-    This endpoint does NOT re-verify the signature — it's a second read that
-    walks the `db.payments` table for a captured row linked to this enrollment."""
+    """Legacy/idempotent re-check — walks the payments table for a captured row
+    tied to this enrollment and flips the enrollment state. Kept for webhook
+    reconciliation retries."""
     enr = await db.training_enrollments.find_one(
         {"id": enr_id, "trainee_id": me["id"]}, {"_id": 0},
     )

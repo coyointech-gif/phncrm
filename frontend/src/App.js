@@ -99,6 +99,11 @@ import StaffLayout from "./pages/staff-app/StaffLayout";
 import StaffDuty from "./pages/staff-app/StaffDuty";
 import StaffTasks from "./pages/staff-app/StaffTasks";
 import StaffTaskDetail from "./pages/staff-app/StaffTaskDetail";
+import TrainingAcademy from "./pages/training/TrainingAcademy";
+import {
+  TrainingLogin, RequiredHome, RequiredCourse, RequiredExam, TrainingVerify,
+} from "./pages/training/TrainingPortal";
+import TrainingAdmin from "./pages/admin/TrainingAdmin";
 
 const P = ({ children, roles }) => (
   <ProtectedRoute roles={roles}>{children}</ProtectedRoute>
@@ -151,8 +156,20 @@ function App() {
                 <Route path="tasks/:id" element={<StaffTaskDetail />} />
               </Route>
 
+              {/* Training & Certification Academy (public + trainee) */}
+              <Route path="/training" element={<TrainingAcademy />} />
+              <Route path="/training/login" element={<TrainingLogin />} />
+              <Route path="/training/home" element={<RequiredHome />} />
+              <Route path="/training/course/:courseId" element={<RequiredCourse />} />
+              <Route path="/training/exam/:courseId" element={<RequiredExam />} />
+              <Route path="/training/verify" element={<TrainingVerify />} />
+              <Route path="/training/verify/:certNo" element={<TrainingVerify />} />
+
               <Route path="/dashboard" element={<P><Dashboard /></P>} />
               <Route path="/coordinator" element={<Navigate to="/dashboard" replace />} />
+
+            {/* Training Academy — Admin Configuration */}
+            <Route path="/training-admin" element={<P roles={["superadmin","admin","manager"]}><TrainingAdmin /></P>} />
 
             {/* Master Control (admin/manager only) */}
             <Route path="/master/locations" element={<P roles={["superadmin","admin","manager"]}><Locations /></P>} />

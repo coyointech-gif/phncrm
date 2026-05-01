@@ -4,6 +4,7 @@ import {
   Gauge, MapTrifold, CurrencyInr, Users, ChatsCircle, Path, MapPin, UsersThree,
   Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
+  GraduationCap,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -153,7 +154,15 @@ const MODULES = [
     ],
   },
   {
-    group: "10. Administration",
+    group: "10. Training Academy",
+    roles: MGMT,
+    items: [
+      { to: "/training-admin", label: "LMS Configuration", icon: GraduationCap },
+      { to: "/training", label: "Public Academy", icon: Certificate },
+    ],
+  },
+  {
+    group: "11. Administration",
     roles: ADMIN_ONLY,
     items: [
       { to: "/franchise", label: "Franchise Management", icon: Handshake },
