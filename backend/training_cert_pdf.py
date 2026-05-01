@@ -310,46 +310,53 @@ def generate_certificate_pdf(cert: dict, design: dict) -> bytes:
             c.setFont("Helvetica", 11.5)
         c.drawCentredString(PAGE_W / 2, y - i * 15, ln)
 
-    # Legal statement — small italic under the description
+    # Certificate number — centered, placed ABOVE the legal statement
+    # Layout (bottom-up):
+    #   footer (date/sig/QR) at y≈55
+    #   legal line 2 at y=82
+    #   legal line 1 at y=92
+    #   cert number value at y=110
+    #   cert "No." label at y=121
+    #   gold ornament divider at y=130
+    cert_no = cert_no  # from earlier assignment
+    if cert_no:
+        cx = PAGE_W / 2
+        # Tiny gold ornamental divider above the label
+        c.setStrokeColor(gold)
+        c.setLineWidth(0.6)
+        c.line(cx - 40, 130, cx - 6, 130)
+        c.line(cx + 6, 130, cx + 40, 130)
+        c.setFillColor(gold)
+        c.circle(cx, 130, 1.3, stroke=0, fill=1)
+        # Label
+        c.setFillColor(gold)
+        c.setFont("Helvetica", 6.5)
+        c.drawCentredString(cx, 121, "CERTIFICATE No.")
+        # Number
+        c.setFillColor(blue)
+        c.setFont("Helvetica-Bold", 10.5)
+        c.drawCentredString(cx, 110, cert_no)
+
+    # Legal statement — small italic, 2 lines, narrower column so line wraps cleanly
     legal = (design.get("legal_statement") or "").strip()
-    legal_last_y = None
     if legal:
         c.setFillColor(Color(0, 0, 0, alpha=0.58))
         c.setFont("Helvetica-Oblique", 7.5)
-        # Wrap to 2 lines
+        # Force 2-line wrap by targeting roughly half the statement width per line.
+        # max_width is narrower than before (was PAGE_W-180; now 440pt ≈ 155mm)
+        # so long statements wrap earlier into 2 balanced lines.
+        max_width = 440.0
         words = legal.split()
         line1, line2 = [], []
         cur = line1
         for w in words:
-            test = " ".join(cur + [w])
-            if c.stringWidth(test, "Helvetica-Oblique", 7.5) > PAGE_W - 180:
+            trial = (" ".join(cur + [w])) if cur else w
+            if cur is line1 and c.stringWidth(trial, "Helvetica-Oblique", 7.5) > max_width:
                 cur = line2
             cur.append(w)
-        c.drawCentredString(PAGE_W / 2, 108, " ".join(line1))
-        legal_last_y = 108
+        c.drawCentredString(PAGE_W / 2, 92, " ".join(line1))
         if line2:
-            c.drawCentredString(PAGE_W / 2, 98, " ".join(line2))
-            legal_last_y = 98
-
-    # Certificate number — centered below the legal statement
-    if cert_no:
-        cert_y = (legal_last_y - 16) if legal_last_y else 92
-        # Tiny gold ornamental divider above the number
-        cx = PAGE_W / 2
-        c.setStrokeColor(gold)
-        c.setLineWidth(0.6)
-        c.line(cx - 40, cert_y + 9, cx - 6, cert_y + 9)
-        c.line(cx + 6, cert_y + 9, cx + 40, cert_y + 9)
-        c.setFillColor(gold)
-        c.circle(cx, cert_y + 9, 1.3, stroke=0, fill=1)
-        # Label
-        c.setFillColor(gold)
-        c.setFont("Helvetica", 6.5)
-        c.drawCentredString(cx, cert_y, "CERTIFICATE No.")
-        # Number
-        c.setFillColor(blue)
-        c.setFont("Helvetica-Bold", 10.5)
-        c.drawCentredString(cx, cert_y - 11, cert_no)
+            c.drawCentredString(PAGE_W / 2, 82, " ".join(line2))
 
     # Footer row: Issue/valid-until | Signature | QR
     footer_y = 55

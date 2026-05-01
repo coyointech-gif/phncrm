@@ -166,7 +166,7 @@ async def seed():
                                 "handling, and basic storage protocols as per "
                                 "BMW Rules 2016."),
                 "audience": "customer", "duration_minutes": 20,
-                "is_paid": False, "price_paise": 0, "pass_threshold": 60,
+                "is_paid": False, "price_paise": 0, "pass_threshold": 100,
                 "order": 1, "status": "published",
                 "cover_image_url": None, "created_at": now_iso(),
             })
@@ -236,7 +236,7 @@ async def seed():
                     "CPCB-Compliant Biomedical Waste Management Partner",
                 "numbering_format": "RSG-CERT-{YYYY}-{SEQ:06}",
                 "qr_verification_base": f"{public_app_url.rstrip('/')}/verify/cert",
-                "validity_period_years": 2,
+                "validity_period_years": 1,
                 "title_customer": "CERTIFICATE OF TRAINING",
                 "title_staff": "CERTIFICATE OF COMPLIANCE",
                 "title_govt": "CERTIFICATE OF ACCREDITATION",
@@ -245,14 +245,27 @@ async def seed():
                 "primary_color": "#0B2B66",
                 "gold_accent_color": "#C9A227",
                 "legal_statement": (
-                    "This certificate is issued under the regulatory framework "
-                    "of the Bio-Medical Waste Management Rules, 2016 (and "
-                    "amendments thereof) and constitutes an official record "
-                    "of the holder's training and compliance."
+                    "Issued under the Bio-Medical Waste Management Rules, 2016 "
+                    "as an official record of the holder's training and compliance."
                 ),
                 "created_at": now_iso(),
             }},
             upsert=True,
+        )
+        # Migration: if the cert design was previously seeded with the old
+        # 2-year default + long legal text, upgrade to 1-year + concise text.
+        OLD_LEGAL_START = "This certificate is issued under the regulatory framework"
+        await db.certificate_designs.update_one(
+            {"tenant_id": default_tid, "validity_period_years": 2},
+            {"$set": {"validity_period_years": 1, "updated_at": now_iso()}},
+        )
+        await db.certificate_designs.update_one(
+            {"tenant_id": default_tid,
+             "legal_statement": {"$regex": f"^{OLD_LEGAL_START}"}},
+            {"$set": {"legal_statement": (
+                "Issued under the Bio-Medical Waste Management Rules, 2016 "
+                "as an official record of the holder's training and compliance."
+            ), "updated_at": now_iso()}},
         )
 
     # Backfill staff_code for pre-existing office/manager/hr users

@@ -103,7 +103,7 @@ class CourseIn(BaseModel):
     duration_minutes: int = 0
     is_paid: bool = False
     price_paise: int = 0  # 0 for free
-    pass_threshold: int = 60  # % required to pass the exam
+    pass_threshold: int = 100  # % required to pass the exam — default 100
     order: int = 0
     status: str = "draft"  # draft | published
     cover_image_url: Optional[str] = None
@@ -148,7 +148,7 @@ class CertDesignIn(BaseModel):
     accreditation_subtitle: Optional[str] = None
     numbering_format: Optional[str] = None     # e.g. "RSG-CERT-{YYYY}-{SEQ:06}"
     qr_verification_base: Optional[str] = None
-    validity_period_years: int = 2
+    validity_period_years: int = 1
     title_customer: Optional[str] = None
     title_staff: Optional[str] = None
     title_govt: Optional[str] = None
@@ -342,7 +342,7 @@ async def _get_cert_design(tenant_id: str) -> dict:
             "numbering_format": "RSG-CERT-{YYYY}-{SEQ:06}",
             "qr_verification_base": os.environ.get(
                 "PUBLIC_APP_URL", "https://rescigo.in") + "/verify/cert",
-            "validity_period_years": 2,
+            "validity_period_years": 1,
             "title_customer": "CERTIFICATE OF TRAINING",
             "title_staff": "CERTIFICATE OF COMPLIANCE",
             "title_govt": "CERTIFICATE OF ACCREDITATION",
@@ -351,9 +351,8 @@ async def _get_cert_design(tenant_id: str) -> dict:
             "primary_color": "#0B2B66",
             "gold_accent_color": "#C9A227",
             "legal_statement": (
-                "This certificate is issued under the regulatory framework of "
-                "the Bio-Medical Waste Management Rules, 2016 (and amendments) "
-                "and is an official record of the holder's compliance."
+                "Issued under the Bio-Medical Waste Management Rules, 2016 "
+                "as an official record of the holder's training and compliance."
             ),
         }
     return doc
@@ -367,7 +366,7 @@ async def _issue_certificate(*, tenant_id: str, cert_type: str,
     design = await _get_cert_design(tenant_id)
     cert_no = await _next_certificate_no(tenant_id,
                                           design.get("numbering_format") or "")
-    valid_years = int(design.get("validity_period_years") or 2)
+    valid_years = int(design.get("validity_period_years") or 1)
     issued_at = datetime.now(timezone.utc)
     valid_until = (issued_at + timedelta(days=365 * valid_years)).date().isoformat()
     verify_base = (design.get("qr_verification_base") or "").rstrip("/")
@@ -979,7 +978,7 @@ async def get_exam(course_id: str, me: dict = Depends(get_current_trainee)):
     return {"attempt_id": attempt_id, "display_count": display_count,
             "pass_threshold": (await db.training_courses.find_one(
                 {"id": course_id}, {"_id": 0, "pass_threshold": 1}
-            ) or {}).get("pass_threshold", 60),
+            ) or {}).get("pass_threshold", 100),
             "questions": safe}
 
 
@@ -1010,8 +1009,12 @@ async def submit_exam(course_id: str, body: ExamSubmitIn,
     course = await db.training_courses.find_one(
         {"id": course_id, "tenant_id": tid}, {"_id": 0},
     ) or {}
-    threshold = int(course.get("pass_threshold") or 60)
-    passed = score_pct >= threshold
+    # Certificate is issued ONLY on a perfect 100% score — strict rule so every
+    # certificate holder has demonstrably answered every question correctly.
+    # The course's `pass_threshold` is reported back to the trainee for UX but
+    # is not used for certificate eligibility.
+    threshold = 100
+    passed = score_pct >= 100
     await db.training_exam_attempts.update_one(
         {"id": attempt["id"]},
         {"$set": {"submitted": True, "correct": correct, "total": total,
