@@ -50,6 +50,7 @@ SITE_PAGES = [
 
     # Engagement
     {"path": "/game",                "label": "Segregation Challenge (Game)", "group": "Engagement"},
+    {"path": "/sdg2030",             "label": "SDG 2030 Impact",     "group": "Engagement"},
     {"path": "/training/verify",     "label": "Certificate Verification", "group": "Engagement"},
     {"path": "/register",            "label": "Public Register",     "group": "Engagement"},
 

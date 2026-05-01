@@ -58,6 +58,7 @@ import { PublicationsListing, PublicationDetail } from "./pages/marketing/Public
 import ComingSoon from "./pages/marketing/ComingSoon";
 import NotFound from "./pages/marketing/NotFound";
 import SegregationGame from "./pages/game/SegregationGame";
+import SDG2030 from "./pages/marketing/SDG2030";
 import SitePages from "./pages/admin/SitePages";
 import { SitePagesProvider, useIsPageEnabled } from "./lib/sitePages";
 import {
@@ -170,6 +171,7 @@ function App() {
               <Route path="/privacy" element={<G path="/privacy" label="Privacy Policy"><Privacy /></G>} />
               <Route path="/404" element={<NotFound />} />
               <Route path="/game" element={<G path="/game" label="Segregation Challenge"><SegregationGame /></G>} />
+              <Route path="/sdg2030" element={<G path="/sdg2030" label="SDG 2030"><SDG2030 /></G>} />
               <Route path="/adentry" element={<AdminEntry />} />
               <Route path="/work" element={<WorkLogin />} />
               <Route path="/login" element={<Navigate to="/" replace />} />

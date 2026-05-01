@@ -7,6 +7,32 @@
 
 ## Implemented
 
+### Iter 77 (2026-05-01) — `/sdg2030` · Premium SDG localization landing page
+
+**Feature**: New public marketing page positioning Rescigo as India's SDG 2030 localization platform for LSGDs, state governments and public institutions.
+
+**Frontend** (`pages/marketing/SDG2030.jsx`, new — ~440 lines):
+- **7-section flow**: Hero (gradient + animated particles, headline, KPI cluster, alignment tags) → SDG Impact Map (8 SDG cards in official UN palette: 3, 6, 9, 11, 12, 13, 14, 15 — each with Phosphor icon, levers list, and a measured KPI) → LSGD Solutions (7 modules) → Measurable Governance (6-KPI strip + 3 Impact Blocks) → Policy Alignment (dark gradient panel: LSGD Digitalization, SDG Localization, Swachh Bharat 2.0, Public Health Infra) → Case for Governments → CSR + Private Sector (split layout with sample CSR Impact Ledger) → Final emerald CTA.
+- Reuses `MarketingNav` + `MarketingFooter` for consistency.
+- All SDG cards use UN brand colours; hero hosts 24 framer-animated particles + radial gradients.
+
+**Wiring**:
+- `App.js`: imports `SDG2030`, registers `/sdg2030` wrapped in `<G>` guard.
+- `site_pages_routes.py`: added to `SITE_PAGES` catalog under "Engagement" group → toggleable from `/admin/site-pages`. Public visibility map now returns 18 pages.
+- `_shared.jsx`: added "SDG 2030 Impact" link in the Resources nav dropdown + Resources footer column (both respect `useIsPageEnabled('/sdg2030')`).
+
+**Verified**: page renders end-to-end (screenshot captured), all 8 SDG cards present, lint clean across all touched files. `useIsPageEnabled` integration means admin can hide/show via the Site Pages Visibility module + receive immediate Resend alert email.
+
+**Note (admin SDG dashboard deferred)**: Spec mentioned an "Admin Module Possibility — SDG Impact Dashboard" (SDG metrics, LSGD performance, sustainability reports, CSR tracking, carbon metrics). Real metrics need source-data wiring (LSGD ID + waste-stream linking + CSR ledger). Recommend tackling in a dedicated phase once we agree on the data model.
+
+**Files changed/created**:
+- `frontend/src/pages/marketing/SDG2030.jsx` (new)
+- `frontend/src/App.js` (import + route)
+- `frontend/src/pages/marketing/_shared.jsx` (nav + footer)
+- `backend/site_pages_routes.py` (catalog)
+
+---
+
 ### Iter 76 (2026-05-01) — Site Pages · Health-check email automation
 
 **Feature**: Admins now receive automatic email alerts whenever a public page is hidden/restored AND a daily 08:00 UTC summary of overall site health.

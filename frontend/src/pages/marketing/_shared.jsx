@@ -28,9 +28,10 @@ export const MarketingNav = ({ scrolled = true }) => {
     "/security-compliance": useIsPageEnabled("/security-compliance"),
     "/investors": useIsPageEnabled("/investors"),
     "/contact": useIsPageEnabled("/contact"),
+    "/sdg2030": useIsPageEnabled("/sdg2030"),
   };
   const solutionsOn = isOn["/for-government"] || isOn["/for-companies"] || isOn["/for-healthcare"];
-  const resourcesOn = isOn["/newsroom"] || isOn["/white-papers"] || isOn["/csr-sustainability"] || isOn["/security-compliance"] || isOn["/investors"];
+  const resourcesOn = isOn["/newsroom"] || isOn["/white-papers"] || isOn["/csr-sustainability"] || isOn["/security-compliance"] || isOn["/investors"] || isOn["/sdg2030"];
   return (
     <header data-testid="marketing-nav"
             className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
@@ -65,6 +66,7 @@ export const MarketingNav = ({ scrolled = true }) => {
                   {isOn["/newsroom"] && <NavItem to="/newsroom" title="Newsroom" desc="Press releases, company updates"/>}
                   {isOn["/white-papers"] && <NavItem to="/white-papers" title="White Papers" desc="Research & policy frameworks"/>}
                   {isOn["/csr-sustainability"] && <NavItem to="/csr-sustainability" title="CSR & Sustainability" desc="Impact metrics & SDG alignment"/>}
+                  {isOn["/sdg2030"] && <NavItem to="/sdg2030" title="SDG 2030 Impact" desc="UN-aligned localization framework" testid="nav-sub-sdg"/>}
                   {isOn["/security-compliance"] && <NavItem to="/security-compliance" title="Security & Compliance" desc="Enterprise-grade data integrity"/>}
                   {isOn["/investors"] && <NavItem to="/investors" title="Investor Relations" desc="Market opportunity & scale"/>}
                 </div>
@@ -119,6 +121,7 @@ export const MarketingFooter = () => (
         ["Newsroom", "/newsroom"],
         ["White Papers", "/white-papers"],
         ["CSR & Sustainability", "/csr-sustainability"],
+        ["SDG 2030 Impact", "/sdg2030"],
         ["Security & Compliance", "/security-compliance"],
         ["Investor Relations", "/investors"],
       ]}/>
