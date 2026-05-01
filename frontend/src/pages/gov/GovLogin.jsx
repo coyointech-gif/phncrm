@@ -8,13 +8,14 @@ import {
   ShieldStar, Crosshair, Lightning,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
-import { formatApiError } from "../../lib/api";
+import { formatApiError, api } from "../../lib/api";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 export default function GovLogin() {
-  const { login, user } = useAuth();
+  const { login, user, setUserAfterLogin } = useAuth();
   const nav = useNavigate();
+  const [step, setStep] = useState("creds"); // creds | otp
   const [employeeId, setEmployeeId] = useState("");
   const [password, setPassword] = useState("");
   const [showPwd, setShowPwd] = useState(false);
@@ -22,12 +23,24 @@ export default function GovLogin() {
   const [busy, setBusy] = useState(false);
   const [branding, setBranding] = useState(null);
   const [tick, setTick] = useState(0);
+  // 2FA state
+  const [challengeId, setChallengeId] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpMsg, setOtpMsg] = useState("");
+  const [ttl, setTtl] = useState(0);
 
   useEffect(() => {
     axios.get(`${API}/public/branding`).then((r) => setBranding(r.data)).catch(() => {});
     const id = setInterval(() => setTick((t) => t + 1), 1000);
     return () => clearInterval(id);
   }, []);
+
+  // OTP TTL countdown
+  useEffect(() => {
+    if (step !== "otp" || ttl <= 0) return;
+    const id = setInterval(() => setTtl((t) => Math.max(0, t - 1)), 1000);
+    return () => clearInterval(id);
+  }, [step, ttl]);
 
   // Already-authenticated officers shouldn't see this page — redirect to portal.
   if (user?.role === "govt") {
@@ -39,10 +52,15 @@ export default function GovLogin() {
     setErr("");
     setBusy(true);
     try {
-      // The platform identifies users by email; treat the typed identifier as
-      // either an officer-id OR an email. The backend already maps email → user.
       const u = await login(employeeId.trim(), password);
-      if (u?.role !== "govt") {
+      if (u?.requires_otp) {
+        // 2FA gate — jump into OTP step
+        setChallengeId(u.challenge_id);
+        setOtpMsg(u.message || `Verification code sent to ${u.email}`);
+        setTtl(u.ttl_seconds || 600);
+        setOtp("");
+        setStep("otp");
+      } else if (u?.role !== "govt") {
         setErr("This portal is restricted to authorised government officers.");
       } else {
         nav("/gov", { replace: true });
@@ -52,6 +70,48 @@ export default function GovLogin() {
     }
     setBusy(false);
   };
+
+  const submitOtp = async (e) => {
+    e.preventDefault();
+    setErr("");
+    setBusy(true);
+    try {
+      const r = await api.post("/auth/login/verify-otp", {
+        challenge_id: challengeId, otp: otp.trim(),
+      });
+      localStorage.setItem("rescigo_token", r.data.access_token);
+      localStorage.setItem("rescigo_user", JSON.stringify(r.data.user));
+      setUserAfterLogin?.(r.data.user);
+      if (r.data.user.role !== "govt") {
+        setErr("This portal is restricted to authorised government officers.");
+        setStep("creds");
+      } else {
+        nav("/gov", { replace: true });
+      }
+    } catch (ex) { setErr(formatApiError(ex)); }
+    setBusy(false);
+  };
+
+  const resendOtp = async () => {
+    setErr(""); setBusy(true);
+    try {
+      const r = await api.post("/auth/login/resend-otp", {
+        challenge_id: challengeId, otp: "",
+      });
+      setChallengeId(r.data.challenge_id);
+      setTtl(r.data.ttl_seconds || 600);
+      setOtpMsg(r.data.message || "New verification code sent");
+      setOtp("");
+    } catch (ex) { setErr(formatApiError(ex)); }
+    setBusy(false);
+  };
+
+  const backToCreds = () => {
+    setStep("creds"); setOtp(""); setChallengeId(""); setErr("");
+  };
+
+  const ttlMm = String(Math.floor(ttl / 60)).padStart(2, "0");
+  const ttlSs = String(ttl % 60).padStart(2, "0");
 
   const now = new Date();
   const istHr = ((now.getUTCHours() + 5) % 24).toString().padStart(2, "0");
@@ -170,6 +230,7 @@ export default function GovLogin() {
               cryptographically signed and entered into the audit ledger.
             </p>
 
+            {step === "creds" && (
             <form onSubmit={submit} className="mt-8 space-y-4" data-testid="gov-login-form">
               <Field
                 label="Officer ID / Email"
@@ -213,23 +274,67 @@ export default function GovLogin() {
                 <span className="relative">{busy ? "Authenticating…" : "Authenticate & enter portal"}</span>
                 <ArrowRight size={14} weight="bold" className="relative" />
               </button>
-
-              <div className="grid grid-cols-3 gap-2 pt-4 border-t border-white/5">
-                <Sec label="MFA" status="armed" />
-                <Sec label="Audit-ledger" status="recording" />
-                <Sec label="Geo-fence" status="IN-only" />
-              </div>
-              <div className="flex items-start gap-2 text-[10px] text-slate-500 leading-relaxed pt-2">
-                <ShieldCheck size={11} weight="fill" className="text-[#5C9F4F] mt-0.5 shrink-0" />
-                <span>
-                  Unauthorised access is monitored and prosecuted under the
-                  Information Technology Act, 2000 (Sec 66) and the Indian Penal Code.
-                  By proceeding you acknowledge that this terminal will record
-                  your IP address, device fingerprint, and session metadata for
-                  audit and discovery.
-                </span>
-              </div>
             </form>
+            )}
+
+            {step === "otp" && (
+            <form onSubmit={submitOtp} className="mt-8 space-y-4" data-testid="gov-otp-form">
+              <div className="text-[10px] uppercase tracking-[0.22em] font-semibold text-[#5C9F4F] flex items-center gap-2">
+                <Fingerprint size={11} weight="fill"/> Two-factor verification
+              </div>
+              <div className="text-sm text-slate-200">{otpMsg}</div>
+              <Field
+                label="8-digit verification code"
+                Icon={LockKey}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                placeholder="• • • • • • • •"
+                testid="gov-otp-input"
+                autoFocus
+                mono
+              />
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span>Expires in <span className="font-mono text-[#5C9F4F]">{ttlMm}:{ttlSs}</span></span>
+                <button type="button" onClick={resendOtp} disabled={busy || ttl > 540}
+                        data-testid="gov-otp-resend"
+                        className="hover:text-white disabled:opacity-40">
+                  Resend code
+                </button>
+              </div>
+              {err && (
+                <div className="text-xs text-[#FF8A95] bg-[#E63946]/10 border border-[#E63946]/20 rounded-lg px-3 py-2 inline-flex items-start gap-2" data-testid="gov-error">
+                  <ShieldStar size={12} className="mt-0.5 shrink-0" /> {err}
+                </div>
+              )}
+              <button type="submit" disabled={busy || otp.length !== 8} data-testid="gov-otp-submit"
+                      className="group relative w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-xl font-medium inline-flex items-center justify-center gap-2 shadow-lg shadow-green-900/40 transition-all overflow-hidden">
+                <Lightning size={14} weight="fill" className="relative" />
+                <span className="relative">{busy ? "Verifying…" : "Verify & enter portal"}</span>
+                <ArrowRight size={14} weight="bold" className="relative" />
+              </button>
+              <button type="button" onClick={backToCreds}
+                      className="w-full h-10 text-xs text-slate-400 hover:text-white inline-flex items-center justify-center gap-1">
+                <ArrowLeft size={12}/> Use different credentials
+              </button>
+            </form>
+            )}
+
+            {/* shared security strip */}
+            <div className="mt-6 grid grid-cols-3 gap-2 pt-4 border-t border-white/5">
+              <Sec label="MFA" status="armed" />
+              <Sec label="Audit-ledger" status="recording" />
+              <Sec label="Geo-fence" status="IN-only" />
+            </div>
+            <div className="flex items-start gap-2 text-[10px] text-slate-500 leading-relaxed pt-2">
+              <ShieldCheck size={11} weight="fill" className="text-[#5C9F4F] mt-0.5 shrink-0" />
+              <span>
+                Unauthorised access is monitored and prosecuted under the
+                Information Technology Act, 2000 (Sec 66) and the Indian Penal Code.
+                By proceeding you acknowledge that this terminal will record
+                your IP address, device fingerprint, and session metadata for
+                audit and discovery.
+              </span>
+            </div>
           </motion.div>
         </div>
       </div>
@@ -237,7 +342,7 @@ export default function GovLogin() {
   );
 }
 
-const Field = ({ label, Icon, trailing, testid, ...props }) => (
+const Field = ({ label, Icon, trailing, testid, mono, ...props }) => (
   <div>
     <label className="text-[10px] uppercase tracking-[0.28em] text-slate-500 font-semibold block mb-1.5">{label}</label>
     <div className="relative group">
@@ -245,7 +350,7 @@ const Field = ({ label, Icon, trailing, testid, ...props }) => (
       <input
         {...props}
         data-testid={testid}
-        className="w-full h-12 pl-10 pr-10 bg-white/[0.04] border border-white/10 rounded-xl text-sm placeholder-slate-600 font-mono tracking-wide focus:outline-none focus:border-[#5C9F4F]/60 focus:ring-2 focus:ring-[#5C9F4F]/15 focus:bg-white/[0.06] transition"
+        className={`w-full h-12 pl-10 pr-10 bg-white/[0.04] border border-white/10 rounded-xl text-sm placeholder-slate-600 tracking-wide focus:outline-none focus:border-[#5C9F4F]/60 focus:ring-2 focus:ring-[#5C9F4F]/15 focus:bg-white/[0.06] transition ${mono ? "font-mono text-center text-xl tracking-[0.5em]" : "font-mono"}`}
       />
       {trailing && <div className="absolute right-2 top-1/2 -translate-y-1/2">{trailing}</div>}
     </div>
