@@ -1,6 +1,6 @@
 """Module 12: Finance & Payments — invoices, transactions, dues, provider abstraction."""
 import os
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from typing import Optional, List, Literal
@@ -576,9 +576,18 @@ async def verify_invoice(invoice_no: str):
 
 
 @router.get("/ebill/{invoice_no}")
-async def public_ebill(invoice_no: str, request: Request):
-    """Public ebill view — no auth. Returns invoice JSON for downstream PDF/HTML rendering."""
+async def public_ebill(invoice_no: str, request: Request, response: Response):
+    """Public ebill view — no auth. Returns invoice JSON for downstream PDF/HTML rendering.
+
+    No-store headers are critical here: each invoice_no is a distinct URL, but
+    some intermediaries (and aggressive browsers) cache the previous response
+    by URL key. Forcing no-store guarantees the e-bill always reflects the
+    canonical DB state — never a stale "previous bill" snapshot.
+    """
     from num_to_words import amount_in_words
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
     inv = await db.invoices.find_one({"invoice_no": invoice_no}, {"_id": 0})
     if not inv:
         raise HTTPException(404, "Invoice not found")

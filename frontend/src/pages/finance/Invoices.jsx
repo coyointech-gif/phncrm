@@ -149,50 +149,82 @@ export default function Invoices() {
                     {inv.manual_flag && <span className="ml-1 text-[9px] uppercase tracking-[0.18em] text-[#C25D38]">MANUAL</span>}
                   </td>
                   <td className="px-6 py-3 text-right whitespace-nowrap">
-                    <button onClick={() => pdf(inv)} data-testid={`inv-pdf-${inv.id}`}
-                            className="text-[#2D5A27] text-xs inline-flex items-center gap-1 mr-3"><Download size={12}/>PDF</button>
-                    {inv.ebill_url && (
-                      <button
-                        data-testid={`inv-ebill-${inv.id}`}
+                    <div className="inline-flex items-center gap-1" data-testid={`inv-actions-${inv.id}`}>
+                      <ActionIcon
+                        title="Download PDF"
+                        testid={`inv-pdf-${inv.id}`}
+                        onClick={() => pdf(inv)}
+                        color="#2D5A27"
+                        bg="hover:bg-[#E8EFE6]"
+                        Icon={Download}
+                      />
+                      <ActionIcon
+                        title={inv.ebill_url ? "Copy e-bill share link" : "E-bill link not ready"}
+                        testid={`inv-ebill-${inv.id}`}
+                        disabled={!inv.ebill_url}
                         onClick={() => {
+                          if (!inv.ebill_url) return;
                           navigator.clipboard?.writeText(inv.ebill_url);
-                          toast.success("ebill URL copied");
+                          toast.success("e-bill URL copied");
                         }}
-                        className="text-[#5C5A55] text-xs inline-flex items-center gap-1 mr-3">
-                        <LinkIcon size={12}/>ebill
-                      </button>
-                    )}
-                    {inv.customer?.phone && (
-                      <span className="inline-flex items-center gap-2 mr-3">
-                        <button onClick={() => sendWhatsApp(inv, "api")}
-                                data-testid={`inv-wa-api-${inv.id}`}
-                                title="Send via WhatsApp API"
-                                className="text-[#25D366] text-xs inline-flex items-center gap-1 hover:text-[#1EAE54]">
-                          <WhatsappLogo size={13} weight="fill"/>API
-                        </button>
-                        <button onClick={() => sendWhatsApp(inv, "manual")}
-                                data-testid={`inv-wa-manual-${inv.id}`}
-                                title="Open WhatsApp web with prefilled message"
-                                className="text-[#25D366] text-xs inline-flex items-center gap-1 hover:text-[#1EAE54]">
-                          <WhatsappLogo size={13}/>Open
-                        </button>
-                        {inv.whatsapp_count > 0 && (
-                          <span className="text-[9px] text-[#8A8780]">×{inv.whatsapp_count}</span>
-                        )}
-                      </span>
-                    )}
-                    {inv.customer?.email && (
-                      <button onClick={() => sendEmail(inv)} data-testid={`inv-email-${inv.id}`}
-                              title={`Email invoice to ${inv.customer.email}`}
-                              className="text-[#2D5A27] text-xs inline-flex items-center gap-1 mr-3 hover:text-[#3A7033]">
-                        <Envelope size={13} weight="fill"/>Email
-                        {inv.email_count > 0 && <span className="text-[9px] text-[#8A8780]">×{inv.email_count}</span>}
-                      </button>
-                    )}
-                    {inv.payment_status === "unpaid" && (
-                      <button onClick={() => setOpenPay(inv)} data-testid={`inv-pay-${inv.id}`}
-                              className="text-[#C25D38] text-xs inline-flex items-center gap-1"><CreditCard size={12}/>Payment</button>
-                    )}
+                        color="#5C5A55"
+                        bg="hover:bg-[#F0EEE8]"
+                        Icon={LinkIcon}
+                      />
+                      <ActionIcon
+                        title={
+                          inv.customer?.phone
+                            ? `Send via WhatsApp API → ${inv.customer.phone}`
+                            : "Customer has no phone on file"
+                        }
+                        testid={`inv-wa-api-${inv.id}`}
+                        disabled={!inv.customer?.phone}
+                        onClick={() => sendWhatsApp(inv, "api")}
+                        color="#25D366"
+                        bg="hover:bg-[#DEF7E5]"
+                        Icon={WhatsappLogo}
+                        iconWeight="fill"
+                        badge={inv.whatsapp_count > 0 ? `×${inv.whatsapp_count}` : null}
+                      />
+                      <ActionIcon
+                        title={
+                          inv.customer?.phone
+                            ? `Open WhatsApp manually with prefilled message`
+                            : "Customer has no phone on file"
+                        }
+                        testid={`inv-wa-manual-${inv.id}`}
+                        disabled={!inv.customer?.phone}
+                        onClick={() => sendWhatsApp(inv, "manual")}
+                        color="#1EAE54"
+                        bg="hover:bg-[#DEF7E5]"
+                        Icon={WhatsappLogo}
+                      />
+                      <ActionIcon
+                        title={
+                          inv.customer?.email
+                            ? `Email invoice to ${inv.customer.email}`
+                            : "Customer has no email on file"
+                        }
+                        testid={`inv-email-${inv.id}`}
+                        disabled={!inv.customer?.email}
+                        onClick={() => sendEmail(inv)}
+                        color="#2D5A27"
+                        bg="hover:bg-[#E8EFE6]"
+                        Icon={Envelope}
+                        iconWeight="fill"
+                        badge={inv.email_count > 0 ? `×${inv.email_count}` : null}
+                      />
+                      {inv.payment_status === "unpaid" && (
+                        <ActionIcon
+                          title="Record manual payment / verify"
+                          testid={`inv-pay-${inv.id}`}
+                          onClick={() => setOpenPay(inv)}
+                          color="#C25D38"
+                          bg="hover:bg-[#FBE7DD]"
+                          Icon={CreditCard}
+                        />
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -960,4 +992,30 @@ function PaymentModal({ invoice, onClose, onDone }) {
 const ML = ({ children }) => (
   <label className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5">{children}</label>
 );
+
+// Compact icon-only action button for the Invoice row.
+// Always visible; disabled state explains "why not" via tooltip.
+function ActionIcon({
+  Icon, onClick, title, testid, color = "#5C5A55",
+  bg = "hover:bg-[#F0EEE8]", iconWeight, badge, disabled,
+}) {
+  return (
+    <button
+      data-testid={testid}
+      title={title}
+      aria-label={title}
+      onClick={disabled ? undefined : onClick}
+      disabled={disabled}
+      className={`relative w-8 h-8 inline-flex items-center justify-center rounded-md transition ${bg} ${disabled ? "opacity-30 cursor-not-allowed" : ""}`}
+      style={{ color }}
+    >
+      <Icon size={15} weight={iconWeight} />
+      {badge && (
+        <span className="absolute -top-1 -right-1 bg-[#1A1A1A] text-white text-[8px] font-mono rounded-full min-w-[14px] h-[14px] px-1 inline-flex items-center justify-center leading-none">
+          {badge}
+        </span>
+      )}
+    </button>
+  );
+}
 

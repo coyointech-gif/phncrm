@@ -91,6 +91,33 @@
 
 ## Backlog
 
+### Iter 56 (2026-05-01) — Invoice actions UX + e-bill cache fix
+
+**Issue 1 — Actions row redesigned as compact icons**:
+- Built `ActionIcon` component (compact 32×32 button, hover bg, badge support, accessible via `title` + `aria-label`).
+- Replaced the per-invoice row's text-link actions with **6 always-visible icon-only buttons**: PDF download, copy e-bill, WhatsApp API send, WhatsApp manual (open with prefilled), Email, Manual Payment (only on unpaid).
+- Disabled state shows the icon at 30% opacity with a clear tooltip ("Customer has no phone on file" / "no email on file") so admins know exactly *why* a channel isn't actionable instead of having the button silently absent.
+- Send-history counter badges (×N) are now rendered as black-pill badges on the top-right corner of WhatsApp / Email icons.
+- All `data-testid` attributes preserved for E2E continuity (`inv-pdf-{id}`, `inv-ebill-{id}`, `inv-wa-api-{id}`, `inv-wa-manual-{id}`, `inv-email-{id}`, `inv-pay-{id}`) plus a new `inv-actions-{id}` wrapper.
+
+**Issue 2 — "ebill is generating of previous bill" cache bug**:
+- Root cause: aggressive browser HTTP caching of the public `GET /api/ebill/{invoice_no}` response. After creating a new invoice, opening its share link sometimes served the previously-loaded e-bill from cache (especially when admins copied/pasted URLs in the same tab).
+- Backend fix: `public_ebill` now always emits `Cache-Control: no-store, no-cache, must-revalidate` + `Pragma: no-cache` + `Expires: 0`. Each invoice_no remains a unique URL, but no intermediary will ever serve a stale snapshot.
+- Frontend fix: `PublicEbill.jsx` adds a `?_={timestamp}` cache-buster + `Cache-Control: no-cache` request header, guaranteeing a fresh fetch per render.
+- Verified: 2 different invoice_nos return distinct payloads, response headers contain the no-store directive, payload body matches the canonical DB state.
+
+**Files changed**:
+- `backend/finance_routes.py` (no-store headers on `/ebill/{no}` + added `Response` import)
+- `frontend/src/pages/finance/Invoices.jsx` (`ActionIcon` component + redesigned actions cell)
+- `frontend/src/pages/public/PublicEbill.jsx` (cache-buster + no-cache request header)
+
+**Verified end-to-end via screenshot**:
+- `/finance/invoices` shows 8 rows; each renders 6 icon-only buttons in its actions cell.
+- Walk-in invoice (no phone/email) → WhatsApp + Email icons greyed-out with explanatory tooltip.
+- Customer invoice (with phone) → WhatsApp icons enabled with brand-green tint.
+- Paid invoice → Payment icon correctly hidden.
+- Counter badges visible (×1, ×2, ×3) on rows with prior send history.
+
 ### Iter 55 (2026-05-01) — 2FA universalised + welcome email on staff creation
 
 **2FA universalised** (admin panel):

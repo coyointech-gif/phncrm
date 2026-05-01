@@ -15,7 +15,10 @@ export default function PublicEbill() {
   const [err, setErr] = useState(null);
   const [paying, setPaying] = useState(false);
 
-  const load = () => axios.get(`${API}/ebill/${invoiceNo}`)
+  const load = () => axios.get(`${API}/ebill/${invoiceNo}`, {
+    params: { _: Date.now() },  // cache-buster — invoice content can change
+    headers: { "Cache-Control": "no-cache" },
+  })
     .then(r => setBill(r.data))
     .catch(e => setErr(e.response?.data?.detail || "Could not load invoice"));
 
