@@ -189,6 +189,190 @@ const LField = ({ Icon, label, mono, testid, ...props }) => (
 );
 
 // ============================================================================
+// Partner-branded Login (per-hospital URL: /training/hospital/:slug/login)
+// ----------------------------------------------------------------------------
+// Same backend (public/partner/auth/login-otp + login-verify) but hero half
+// renders the partner's logo + name; sign-in half is minimalist: email → OTP.
+// No "I am signing in as…" selector — role is inferred from the email.
+// ============================================================================
+export function PartnerBrandedLogin() {
+  const { slug } = useParams();
+  const nav = useNavigate();
+  const [partner, setPartner] = useState(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [step, setStep] = useState("creds");
+  const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [challengeId, setChallengeId] = useState("");
+  const [ttl, setTtl] = useState(0);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (localStorage.getItem("rescigo_partner_token")) {
+      nav("/partner", { replace: true }); return;
+    }
+    axios.get(`${API}/public/partner/hospital/${slug}`)
+      .then(r => setPartner(r.data.partner))
+      .catch(e => setLoadErr(fmtErr(e)));
+  }, [slug, nav]);
+
+  useEffect(() => {
+    if (step !== "otp" || ttl <= 0) return;
+    const id = setInterval(() => setTtl(t => Math.max(0, t - 1)), 1000);
+    return () => clearInterval(id);
+  }, [step, ttl]);
+
+  const sendOtp = async (e) => {
+    e.preventDefault(); setErr(""); setBusy(true);
+    try {
+      const r = await axios.post(`${API}/public/partner/auth/login-otp`,
+        { email: email.trim().toLowerCase(), partner_slug: slug });
+      setChallengeId(r.data.challenge_id); setTtl(r.data.ttl_seconds || 600);
+      setOtp(""); setStep("otp");
+    } catch (ex) { setErr(fmtErr(ex)); }
+    setBusy(false);
+  };
+  const verifyOtp = async (e) => {
+    e.preventDefault(); setErr(""); setBusy(true);
+    try {
+      const r = await axios.post(`${API}/public/partner/auth/login-verify`,
+        { challenge_id: challengeId, otp: otp.trim() });
+      localStorage.setItem("rescigo_partner_token", r.data.access_token);
+      setPartnerUser(r.data.user);
+      toast.success(`Welcome to ${partner?.name || "your Partner Portal"}`);
+      nav("/partner", { replace: true });
+    } catch (ex) { setErr(fmtErr(ex)); }
+    setBusy(false);
+  };
+
+  if (loadErr) return <ErrorBlock msg={loadErr}/>;
+  if (!partner) return <div className="min-h-screen grid place-items-center text-[#5C5A55]">Loading…</div>;
+
+  const accent = partner.primary_color || BLUE;
+  const mm = String(Math.floor(ttl / 60)).padStart(2, "0");
+  const ss = String(ttl % 60).padStart(2, "0");
+
+  return (
+    <div className="min-h-screen grid md:grid-cols-2" data-testid="partner-branded-login">
+      {/* Hero half */}
+      <div className="relative flex flex-col text-white overflow-hidden min-h-[40vh] md:min-h-screen"
+           style={{ background: `linear-gradient(135deg, ${accent}, #051434)` }}>
+        {/* Rescigo master-brand mark (top-left) */}
+        <div className="p-6 md:p-10 flex items-center gap-2.5">
+          <img src="/brand/rescigo-logo-white.png" alt="Rescigo Academy"
+               className="h-7 opacity-90"
+               onError={(e) => { e.currentTarget.src = "/brand/rescigo-logo.png"; e.currentTarget.className = "h-7 bg-white rounded px-1.5 py-0.5"; }}/>
+          <div className="text-[10px] uppercase tracking-[0.28em] text-white/70 border-l border-white/20 pl-2.5 ml-1 hidden sm:block">
+            Powered by Rescigo Academy
+          </div>
+        </div>
+
+        {/* Decorative ring */}
+        <div className="absolute top-1/2 right-0 -translate-y-1/2 translate-x-1/3 w-[520px] h-[520px] rounded-full border border-white/10 pointer-events-none"/>
+        <div className="absolute top-1/2 right-0 -translate-y-1/2 translate-x-1/4 w-[380px] h-[380px] rounded-full border border-white/5 pointer-events-none"/>
+
+        {/* Centered partner identity */}
+        <div className="flex-1 flex items-center justify-center px-8 py-10 md:py-0 relative">
+          <div className="text-center max-w-md">
+            {partner.logo_url ? (
+              <div className="w-36 h-36 md:w-44 md:h-44 mx-auto bg-white rounded-2xl shadow-2xl grid place-items-center p-6 ring-1 ring-white/20">
+                <img src={partner.logo_url} alt={partner.name}
+                     className="max-w-full max-h-full object-contain"
+                     data-testid="partner-branded-logo"/>
+              </div>
+            ) : (
+              <div className="w-36 h-36 md:w-44 md:h-44 mx-auto rounded-2xl bg-white/10 ring-1 ring-white/20 grid place-items-center shadow-2xl">
+                <Buildings size={72} weight="duotone" className="text-white/80"/>
+              </div>
+            )}
+            <h1 className="font-heading text-3xl md:text-4xl mt-8 leading-tight tracking-tight"
+                data-testid="partner-branded-name">
+              {partner.name}
+            </h1>
+            {partner.region && (
+              <div className="text-[11px] uppercase tracking-[0.25em] text-white/60 mt-3">{partner.region}</div>
+            )}
+            <div className="mt-8 inline-flex items-center gap-2 text-[11px] uppercase tracking-[0.22em] text-white/70 bg-white/5 backdrop-blur px-3 py-1.5 rounded-full ring-1 ring-white/15">
+              <Certificate size={11} weight="fill"/> Institutional Training Portal
+            </div>
+          </div>
+        </div>
+
+        {/* Compliance badges strip */}
+        <div className="px-6 md:px-10 pb-6 md:pb-10 flex items-center gap-4 text-[10px] uppercase tracking-[0.2em] text-white/50">
+          <span className="flex items-center gap-1.5"><ShieldCheck size={11}/> BMW Rules 2016</span>
+          <span className="opacity-50">·</span>
+          <span>NABH aligned</span>
+          <span className="opacity-50">·</span>
+          <span>ISO 27001</span>
+        </div>
+      </div>
+
+      {/* Sign-in half */}
+      <div className="flex items-center justify-center p-6 md:p-12 bg-white">
+        <div className="w-full max-w-sm">
+          <div className="text-[10px] uppercase tracking-[0.28em] font-semibold" style={{ color: accent }}>Staff sign-in</div>
+          <h2 className="font-heading text-3xl mt-1.5 text-slate-900">Enter your email</h2>
+          <p className="text-sm text-slate-500 mt-1.5 mb-8 leading-relaxed">
+            We'll email you an 8-digit verification code.
+          </p>
+
+          {step === "creds" && (
+            <form onSubmit={sendOtp} className="space-y-4" data-testid="branded-creds-form">
+              <LField Icon={Envelope} label="Registered work email" type="email" value={email}
+                       onChange={(e) => setEmail(e.target.value)} required autoFocus
+                       placeholder="you@institution.org"
+                       testid="branded-email"/>
+              {err && <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">{err}</div>}
+              <button type="submit" disabled={busy || !email.trim()} data-testid="branded-send-code"
+                      className="w-full h-12 rounded-md text-white font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50 transition"
+                      style={{ background: accent }}>
+                <Lightning size={13} weight="fill"/> {busy ? "Sending…" : "Send 8-digit code"}
+              </button>
+              <div className="pt-4 text-[11px] text-slate-500 leading-relaxed">
+                Only staff members registered by <b style={{ color: accent }}>{partner.name}</b> can sign in here.
+                If your email isn't registered, contact your institution's training admin.
+              </div>
+            </form>
+          )}
+
+          {step === "otp" && (
+            <form onSubmit={verifyOtp} className="space-y-4" data-testid="branded-otp-form">
+              <div className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2.5 text-xs text-slate-700">
+                Code sent to <b>{email}</b>
+                <span className="ml-2 text-[10px] font-mono bg-white border border-slate-200 rounded px-1.5 py-0.5">{mm}:{ss}</span>
+              </div>
+              <LField Icon={LockKey} label="8-digit code" value={otp} mono
+                       onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                       required autoFocus inputMode="numeric" placeholder="— — — — — — — —"
+                       testid="branded-otp"/>
+              {err && <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">{err}</div>}
+              <button type="submit" disabled={busy || otp.length !== 8} data-testid="branded-verify-code"
+                      className="w-full h-12 rounded-md text-white font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50 transition"
+                      style={{ background: accent }}>
+                Verify & sign in <ArrowRight size={13} weight="bold"/>
+              </button>
+              <button type="button" onClick={() => { setStep("creds"); setOtp(""); setErr(""); }}
+                      className="w-full h-9 text-xs text-slate-500 hover:text-slate-800" data-testid="branded-change-email">
+                ← Use a different email
+              </button>
+            </form>
+          )}
+
+          <div className="mt-10 pt-6 border-t border-slate-100 text-[11px] text-slate-500 flex items-center gap-1.5">
+            <ShieldCheck size={11} className="text-[#2D5A27]"/>
+            Session is 8 hours · All access audit-logged
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+
+// ============================================================================
 // Partner Layout
 // ============================================================================
 const NAV = [
@@ -565,8 +749,8 @@ export function HospitalLanding() {
                 {p.partner_logo_2_url && <img src={p.partner_logo_2_url} alt="" className="h-8"/>}
               </div>
             )}
-            <Link to="/training/login" className="inline-flex items-center gap-2 h-10 px-4 rounded-md text-white text-sm font-medium" style={{ background: accent }} data-testid="hl-login">
-              Trainee Login <ArrowRight size={11}/>
+            <Link to={`/training/hospital/${slug}/login`} className="inline-flex items-center gap-2 h-10 px-4 rounded-md text-white text-sm font-medium" style={{ background: accent }} data-testid="hl-login">
+              Staff sign-in <ArrowRight size={11}/>
             </Link>
           </div>
         </div>

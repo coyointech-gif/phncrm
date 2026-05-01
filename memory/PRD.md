@@ -7,6 +7,42 @@
 
 ## Implemented
 
+### Iter 67 (2026-05-01) — Partner-branded custom login at `/training/hospital/:slug/login`
+
+**Feature**: Per-partner branded sign-in page that reuses the existing verified-user OTP flow — no backend changes, no new user types.
+
+**UI**:
+- **Left half** (min-height screen, partner primary color gradient → `#051434`):
+  - Top-left: Rescigo Academy master-brand mark with "Powered by Rescigo Academy" subtitle.
+  - Center: Partner logo rendered large (9rem square, white card with shadow + ring). Falls back to a `Buildings` glyph when `logo_url` is empty.
+  - Partner name in large font-heading.
+  - Region (if present) in tracked caps.
+  - "Institutional Training Portal" pill.
+  - Compliance badges strip at bottom: BMW Rules 2016 · NABH aligned · ISO 27001.
+  - Decorative concentric rings bleeding off the right edge.
+- **Right half** (white, centered):
+  - Eyebrow "Staff sign-in" in partner accent color.
+  - Headline "Enter your email" + subline "We'll email you an 8-digit verification code."
+  - Single email field with envelope icon.
+  - **Send 8-digit code** button (partner primary color).
+  - Trust microcopy: "Only staff members registered by **{Partner Name}** can sign in here."
+  - Session footer: "Session is 8 hours · All access audit-logged".
+- **OTP step** (after email submit): Code-sent banner with TTL countdown, 8-digit mono input (`tracking-[0.3em]`), verify button, "← Use a different email" back link.
+- **No** "I am signing in as…" role selector — by design; role is inferred from the email.
+
+**Backend**: Zero changes. Reuses `/api/public/partner/auth/login-otp` and `/login-verify`. Backend's `PartnerLoginIn` silently drops the extra `partner_slug` key sent from the UI (forward-compatible for future slug scoping if desired).
+
+**Routing**:
+- New route: `/training/hospital/:slug/login` → `<PartnerBrandedLogin/>`.
+- `HospitalLanding` top-right button changed from "Trainee Login" (generic) → "Staff sign-in" pointing to the new branded URL.
+
+**Verified**: Playwright visited `/training/hospital/amrita-institute-of-medical-sciences/login` and `/training/hospital/test-ui-partner/login` — both render with correct partner logo + name, email field + send button present, 0 console errors. OTP step transition confirmed.
+
+**Files changed**:
+- Frontend: `pages/partner/PartnerPages.jsx` (new `PartnerBrandedLogin` named export, `HospitalLanding` button rewrite), `App.js` (import + route).
+
+
+
 ### Iter 66 (2026-05-01) — Bug fix · Partner save crash + empty-string email validation
 
 **Bug reported**: On the New Partner wizard, clicking Save crashed with `Objects are not valid as a React child (found: object with keys {type, loc, msg, input, ctx})`.

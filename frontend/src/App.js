@@ -56,7 +56,7 @@ import SecurityCompliance from "./pages/marketing/SecurityCompliance";
 import Contact from "./pages/marketing/Contact";
 import { PublicationsListing, PublicationDetail } from "./pages/marketing/Publications";
 import {
-  PartnerLogin, PartnerLayout, PartnerOverview, PartnerUsers, PartnerPrograms,
+  PartnerLogin, PartnerBrandedLogin, PartnerLayout, PartnerOverview, PartnerUsers, PartnerPrograms,
   PartnerProgress, PartnerCertificates, PartnerBranding, PartnerBilling,
   PartnerReports, PartnerAudit, HospitalLanding,
 } from "./pages/partner/PartnerPages";
@@ -276,6 +276,7 @@ function App() {
             <Route path="/admin/content" element={<P roles={["superadmin","admin"]}><ContentManagement/></P>}/>
             <Route path="/admin/media" element={<P roles={["superadmin","admin"]}><MediaLibrary/></P>}/>
             <Route path="/partner/login" element={<PartnerLogin/>}/>
+            <Route path="/training/hospital/:slug/login" element={<PartnerBrandedLogin/>}/>
             <Route path="/partner" element={<PartnerLayout/>}>
               <Route index element={<PartnerOverview/>}/>
               <Route path="users" element={<PartnerUsers/>}/>
