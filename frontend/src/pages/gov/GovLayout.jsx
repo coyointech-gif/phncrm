@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
 import {
@@ -22,7 +22,10 @@ const NAV = [
 export default function GovLayout() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
-  if (!user) { nav("/gov/login", { replace: true }); return null; }
+  useEffect(() => {
+    if (!user) nav("/gov/login", { replace: true });
+  }, [user, nav]);
+  if (!user) return null;
   if (user.role !== "govt") {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F7F6F2]">
