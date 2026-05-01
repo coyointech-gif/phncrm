@@ -30,7 +30,8 @@ async def seed():
             "created_at": now_iso(),
         })
 
-    # Admin user (from ADMIN_EMAIL/ADMIN_PASSWORD) — idempotent
+    # Admin user (from ADMIN_EMAIL/ADMIN_PASSWORD) — idempotent, always
+    # ensures the account is active + 2FA-enabled + password matches env.
     existing = await db.users.find_one({"email": admin_email})
     if not existing:
         await db.users.insert_one({
@@ -44,11 +45,14 @@ async def seed():
             "two_factor_enabled": True,
             "created_at": now_iso(),
         })
-    elif not verify_password(admin_password, existing.get("password_hash", "")):
+    else:
+        # Always converge to env: correct password, role, status, 2FA on.
+        update = {"role": "admin", "status": "active",
+                  "two_factor_enabled": True}
+        if not verify_password(admin_password, existing.get("password_hash", "")):
+            update["password_hash"] = hash_password(admin_password)
         await db.users.update_one(
-            {"email": admin_email},
-            {"$set": {"password_hash": hash_password(admin_password),
-                       "status": "active", "two_factor_enabled": True}},
+            {"email": admin_email}, {"$set": update},
         )
 
     # Superadmin user (from SUPERADMIN_EMAIL/PASSWORD) — idempotent
@@ -66,12 +70,14 @@ async def seed():
                 "two_factor_enabled": True,
                 "created_at": now_iso(),
             })
-        elif not verify_password(super_password, s_existing.get("password_hash", "")):
+        else:
+            update = {"role": "superadmin", "status": "active",
+                      "two_factor_enabled": True}
+            if not verify_password(super_password,
+                                    s_existing.get("password_hash", "")):
+                update["password_hash"] = hash_password(super_password)
             await db.users.update_one(
-                {"email": super_email},
-                {"$set": {"password_hash": hash_password(super_password),
-                           "role": "superadmin", "status": "active",
-                           "two_factor_enabled": True}},
+                {"email": super_email}, {"$set": update},
             )
 
     # Secondary test users (for role testing)
