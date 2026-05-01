@@ -458,11 +458,20 @@ function UsersModal({ partner, onClose }) {
 
   const seedAdmin = async (body) => {
     try {
-      const r = await api.post(`/admin/training-partners/${partner.id}/seed-admin`, body);
-      toast.success(`User seeded · activation link sent to ${body.email}`);
+      const isTrainee = body.role === "partner_learner";
+      const url = isTrainee
+        ? `/admin/training-partners/${partner.id}/invite-trainee`
+        : `/admin/training-partners/${partner.id}/seed-admin`;
+      const payload = isTrainee
+        ? { email: body.email, name: body.name, phone: body.phone || null }
+        : body;
+      const r = await api.post(url, payload);
+      toast.success(isTrainee
+        ? `Course invitation sent to ${body.email}`
+        : `Admin user seeded · activation link sent to ${body.email}`);
       setAdding(null); load();
       if (r.data.activate_url) {
-        if (confirm(`One-time activation link (also emailed):\n\n${r.data.activate_url}\n\nCopy to clipboard?`)) {
+        if (confirm(`One-time link (also emailed):\n\n${r.data.activate_url}\n\nCopy to clipboard?`)) {
           navigator.clipboard.writeText(r.data.activate_url);
         }
       }
@@ -502,11 +511,16 @@ function UsersModal({ partner, onClose }) {
           <button onClick={onClose} className="w-9 h-9 rounded grid place-items-center hover:bg-[#0B2B66]/5"><X size={16}/></button>
         </div>
         <div className="p-6">
-          <div className="flex items-center gap-2 mb-4">
+          <div className="flex items-center gap-2 mb-4 flex-wrap">
+            <button onClick={() => setAdding({ email: "", name: "", phone: "", role: "partner_learner" })}
+                    data-testid="partner-trainee-add"
+                    className="inline-flex items-center gap-2 h-9 px-4 rounded-md text-white text-xs font-medium bg-[#2D5A27] hover:bg-[#234920]">
+              <Plus size={11}/> Invite trainee to course
+            </button>
             <button onClick={() => setAdding({ email: "", name: "", phone: "", role: "partner_admin" })}
                     data-testid="partner-user-add"
-                    className="inline-flex items-center gap-2 h-9 px-4 rounded-md text-white text-xs font-medium" style={{ background: BLUE }}>
-              <Plus size={11}/> Seed admin user
+                    className="inline-flex items-center gap-2 h-9 px-4 rounded-md text-xs font-medium border border-[#0B2B66]/20 text-[#0B2B66] hover:bg-[#0B2B66]/5">
+              <UserPlus size={11}/> Seed admin user
             </button>
             <label className="inline-flex items-center gap-2 h-9 px-4 rounded-md text-xs font-medium border border-[#0B2B66]/20 text-[#0B2B66] cursor-pointer hover:bg-[#0B2B66]/5"
                    data-testid="partner-user-csv">
@@ -579,16 +593,29 @@ function UsersModal({ partner, onClose }) {
       {adding && (
         <div className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl w-full max-w-md p-6">
-            <h3 className="font-heading text-lg mb-4" style={{ color: BLUE }}>Seed partner user</h3>
+            {adding.role === "partner_learner" ? (
+              <>
+                <div className="text-[10px] uppercase tracking-[0.22em] font-semibold text-[#2D5A27] mb-1">Invite Trainee</div>
+                <h3 className="font-heading text-lg mb-1" style={{ color: BLUE }}>Send a course invitation</h3>
+                <p className="text-xs text-[#5C5A55] mb-4">They'll receive an attractive welcome email and land directly on the course catalog when they click the activation link — never on the partner dashboard.</p>
+              </>
+            ) : (
+              <h3 className="font-heading text-lg mb-4" style={{ color: BLUE }}>Seed admin user</h3>
+            )}
             <form onSubmit={(e) => { e.preventDefault(); seedAdmin(adding); }} className="space-y-3">
               <Fi label="Name" v={adding.name} on={(v) => setAdding({ ...adding, name: v })} required testid="seed-name"/>
               <Fi label="Email" type="email" v={adding.email} on={(v) => setAdding({ ...adding, email: v })} required testid="seed-email"/>
               <Fi label="Phone" v={adding.phone} on={(v) => setAdding({ ...adding, phone: v })}/>
-              <FS label="Role" value={adding.role} onChange={(v) => setAdding({ ...adding, role: v })}
-                  opts={[["partner_admin", "Partner Admin"], ["partner_manager", "Partner Manager"], ["partner_learner", "Partner Learner"]]}/>
+              {adding.role !== "partner_learner" && (
+                <FS label="Role" value={adding.role} onChange={(v) => setAdding({ ...adding, role: v })}
+                    opts={[["partner_admin", "Partner Admin"], ["partner_manager", "Partner Manager"]]}/>
+              )}
               <div className="flex items-center gap-2 pt-2 border-t border-[#0B2B66]/10">
                 <button type="submit" data-testid="seed-save"
-                        className="h-10 px-4 rounded-md text-white text-sm font-medium" style={{ background: BLUE }}>Seed & send magic link</button>
+                        className="h-10 px-4 rounded-md text-white text-sm font-medium"
+                        style={{ background: adding.role === "partner_learner" ? "#2D5A27" : BLUE }}>
+                  {adding.role === "partner_learner" ? "Send course invitation" : "Seed & send magic link"}
+                </button>
                 <button type="button" onClick={() => setAdding(null)} className="h-10 px-3 text-sm text-[#5C5A55]">Cancel</button>
               </div>
             </form>

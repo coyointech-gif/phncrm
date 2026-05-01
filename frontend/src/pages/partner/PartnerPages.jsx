@@ -58,14 +58,18 @@ export function PartnerLogin() {
 
   // Auto-magic login on mount if ?magic= is in URL
   useEffect(() => {
-    // If a partner token already exists (e.g., refresh after magic activation),
-    // skip straight to the portal without burning the magic link twice.
     if (localStorage.getItem("rescigo_partner_token")) {
-      nav("/partner", { replace: true });
+      const cached = (() => {
+        try { return JSON.parse(localStorage.getItem("rescigo_partner_user") || "null"); }
+        catch { return null; }
+      })();
+      const next = new URL(window.location.href).searchParams.get("next");
+      nav(_postLoginPath(next, cached), { replace: true });
       return;
     }
     const m = new URL(window.location.href).searchParams.get("magic");
     const em = new URL(window.location.href).searchParams.get("email");
+    const next = new URL(window.location.href).searchParams.get("next");
     if (!m || !em || magicConsumed.current) return;
     magicConsumed.current = true;
     (async () => {
@@ -74,9 +78,10 @@ export function PartnerLogin() {
           { email: em, magic: m });
         if (r.data.access_token) {
           localStorage.setItem("rescigo_partner_token", r.data.access_token);
+          _persistTraineeFromPartnerLogin(r.data);
           setPartnerUser(r.data.user);
           toast.success("Account activated · welcome!");
-          nav("/partner", { replace: true });
+          nav(_postLoginPath(next, r.data.user), { replace: true });
         } else {
           setEmail(em); toast.message("Enter the OTP we just sent.");
           setChallengeId(r.data.challenge_id); setTtl(r.data.ttl_seconds || 600);
@@ -107,9 +112,11 @@ export function PartnerLogin() {
       const r = await axios.post(`${API}/public/partner/auth/login-verify`,
         { challenge_id: challengeId, otp: otp.trim() });
       localStorage.setItem("rescigo_partner_token", r.data.access_token);
+      _persistTraineeFromPartnerLogin(r.data);
       setPartnerUser(r.data.user);
       toast.success("Welcome back");
-      nav("/partner", { replace: true });
+      const next = new URL(window.location.href).searchParams.get("next");
+      nav(_postLoginPath(next, r.data.user), { replace: true });
     } catch (e) { setErr(fmtErr(e)); }
     setBusy(false);
   };
@@ -188,9 +195,26 @@ const LField = ({ Icon, label, mono, testid, ...props }) => (
   </div>
 );
 
-// ============================================================================
-// Partner-branded Login (per-hospital URL: /training/hospital/:slug/login)
-// ----------------------------------------------------------------------------
+// Smart redirect helper: trainees go to the course catalog, admins to the
+// partner dashboard. Honours an explicit ?next= query param.
+const _postLoginPath = (queryNext, userObj) => {
+  if (queryNext && queryNext.startsWith("/")) return queryNext;
+  const role = userObj?.role || "";
+  if (role === "partner_learner") return "/training/home";
+  return "/partner";
+};
+
+// When the partner-login response carries a parallel trainee_token (issued
+// for `partner_learner` users), persist it so the existing /training/* surface
+// works out-of-the-box for them.
+const _persistTraineeFromPartnerLogin = (data) => {
+  if (data?.trainee_token && data?.trainee) {
+    localStorage.setItem("rescigo_trainee_token", data.trainee_token);
+    localStorage.setItem("rescigo_trainee_user", JSON.stringify(data.trainee));
+  }
+};
+
+
 // Same backend (public/partner/auth/login-otp + login-verify) but hero half
 // renders the partner's logo + name; sign-in half is minimalist: email → OTP.
 // No "I am signing in as…" selector — role is inferred from the email.
@@ -208,13 +232,45 @@ export function PartnerBrandedLogin() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const magicConsumed = React.useRef(false);
+
   useEffect(() => {
+    const url = new URL(window.location.href);
     if (localStorage.getItem("rescigo_partner_token")) {
-      nav("/partner", { replace: true }); return;
+      const cached = (() => {
+        try { return JSON.parse(localStorage.getItem("rescigo_partner_user") || "null"); }
+        catch { return null; }
+      })();
+      nav(_postLoginPath(url.searchParams.get("next"), cached), { replace: true });
+      return;
     }
     axios.get(`${API}/public/partner/hospital/${slug}`)
       .then(r => setPartner(r.data.partner))
       .catch(e => setLoadErr(fmtErr(e)));
+
+    // Auto-consume ?magic=&email= if present (trainee invitation link)
+    const m = url.searchParams.get("magic");
+    const em = url.searchParams.get("email");
+    const next = url.searchParams.get("next");
+    if (!m || !em || magicConsumed.current) return;
+    magicConsumed.current = true;
+    (async () => {
+      try {
+        const r = await axios.post(`${API}/public/partner/auth/login-otp`,
+          { email: em, magic: m });
+        if (r.data.access_token) {
+          localStorage.setItem("rescigo_partner_token", r.data.access_token);
+          _persistTraineeFromPartnerLogin(r.data);
+          setPartnerUser(r.data.user);
+          toast.success("You're in · let's start your first course!");
+          nav(_postLoginPath(next, r.data.user), { replace: true });
+        } else {
+          setEmail(em); toast.message("Enter the OTP we just sent.");
+          setChallengeId(r.data.challenge_id); setTtl(r.data.ttl_seconds || 600);
+          setStep("otp");
+        }
+      } catch (ex) { setErr(fmtErr(ex)); }
+    })();
   }, [slug, nav]);
 
   useEffect(() => {
@@ -239,9 +295,11 @@ export function PartnerBrandedLogin() {
       const r = await axios.post(`${API}/public/partner/auth/login-verify`,
         { challenge_id: challengeId, otp: otp.trim() });
       localStorage.setItem("rescigo_partner_token", r.data.access_token);
+      _persistTraineeFromPartnerLogin(r.data);
       setPartnerUser(r.data.user);
       toast.success(`Welcome to ${partner?.name || "your Partner Portal"}`);
-      nav("/partner", { replace: true });
+      const next = new URL(window.location.href).searchParams.get("next");
+      nav(_postLoginPath(next, r.data.user), { replace: true });
     } catch (ex) { setErr(fmtErr(ex)); }
     setBusy(false);
   };
@@ -394,8 +452,13 @@ export function PartnerLayout() {
     if (!localStorage.getItem("rescigo_partner_token")) {
       nav("/partner/login", { replace: true }); return;
     }
-    papi.get("/partner/me").then(r => setMe(r.data))
-      .catch(() => { clearPartnerAuth(); nav("/partner/login", { replace: true }); });
+    papi.get("/partner/me").then(r => {
+      // Trainees never enter the admin portal — bounce to course catalog.
+      if (r.data?.user?.role === "partner_learner") {
+        nav("/training/home", { replace: true }); return;
+      }
+      setMe(r.data);
+    }).catch(() => { clearPartnerAuth(); nav("/partner/login", { replace: true }); });
   }, []);
   const logout = () => { clearPartnerAuth(); nav("/partner/login"); };
   if (!me) return <div className="p-12 text-center text-[#5C5A55]">Loading…</div>;

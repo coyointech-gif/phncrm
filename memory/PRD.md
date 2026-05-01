@@ -7,6 +7,42 @@
 
 ## Implemented
 
+### Iter 70 (2026-05-01) — Trainee invite flow (NOT admin) + course-page redirect
+
+**Feature**: Partners can now invite **trainees/learners** (not admins) who land directly on the course catalog — never on the partner dashboard. The invitation email is rewritten as eager-to-learn marketing copy.
+
+**Backend** (`partner_routes.py`):
+- New `POST /admin/training-partners/{pid}/invite-trainee` endpoint creates a `partner_learner` user with a magic link of form `/training/hospital/<slug>/login?magic=…&email=…&next=/training/home`.
+- Eager email template (HTML, gradient hero, partner seal, "What's waiting for you" bullets, big CTA "Start my first course →", motivational footer "1,280+ professionals · 14 institutions · 4 states").
+- Extracted `_build_partner_login_response(pu)` helper that returns the partner JWT AND, when the user is a `partner_learner`, also issues a parallel **trainee_token** + creates a `training_users` record (`source="partner_invite"`, `user_type="external"`) so the existing `/training/*` surface works seamlessly for them. Both magic-link and OTP-verify paths go through this helper.
+- Response now carries `redirect: "/training/home"` for trainees.
+
+**Frontend** (`pages/partner/PartnerPages.jsx`):
+- New helpers `_postLoginPath(queryNext, user)` (route by role) and `_persistTraineeFromPartnerLogin(data)` (store both tokens).
+- All 4 login success points (`PartnerLogin` magic + OTP, `PartnerBrandedLogin` magic + OTP) now call both helpers.
+- Honour `?next=` query param so the trainee email's `next=/training/home` actually takes them there.
+- `PartnerLayout` defensive check: if the JWT decodes to `partner_learner`, immediately bounce to `/training/home`.
+- `PartnerBrandedLogin` now consumes `?magic=&email=` automatically (previously only the generic `/partner/login` did).
+
+**Frontend admin** (`pages/admin/TrainingPartners.jsx`):
+- Two distinct buttons in Manage Users:
+  - 🟢 **"+ Invite trainee to course"** (`partner_learner`, green, primary action) — opens the simplified modal.
+  - 🟦 **"Seed admin user"** (`partner_admin`/`partner_manager`, blue outline, secondary).
+- Trainee modal shows title "Send a course invitation" with explanatory copy and hides the role selector.
+- `seedAdmin` dispatches to either endpoint and customises the success toast.
+
+**Verified end-to-end** via curl:
+- Invite trainee → activate URL contains `next=/training/home` ✓.
+- Magic-link consumption returns `access_token` + `trainee_token` + `redirect: "/training/home"` + `user.role: partner_learner` ✓.
+- `training_users` row auto-created with `source="partner_invite"` ✓.
+- Playwright: admin sees both buttons, modal copy + 0 errors.
+
+**Files changed**:
+- Backend: `partner_routes.py` (new endpoint, helper, dual-token).
+- Frontend: `pages/partner/PartnerPages.jsx` (helpers + 4 login paths + layout guard + branded login magic-link consume), `pages/admin/TrainingPartners.jsx` (two-button UI + dispatch).
+
+
+
 ### Iter 69 (2026-05-01) — Custom Certificate Design submodule (per partner)
 
 **Feature**: Per-partner custom cert design — only 2 fields override the platform-wide design from LMS Configuration → Certificate Design.

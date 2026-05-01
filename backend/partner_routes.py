@@ -319,6 +319,147 @@ async def seed_partner_admin(pid: str, body: SeedPartnerAdminIn,
              "activate_url": activate_url}
 
 
+# ---- Invite trainee (NOT an admin — just a learner) ----
+class InviteTraineeIn(BaseModel):
+    email: EmailStr
+    name: str
+    phone: Optional[str] = None
+
+
+@admin_router.post("/{pid}/invite-trainee")
+async def invite_partner_trainee(pid: str, body: InviteTraineeIn,
+                                    user: dict = Depends(ADMIN_DEP)):
+    """Add a trainee/learner (NOT an admin) to this partner. Sends an
+    eager-to-learn email with a magic link that drops them straight on
+    the course catalog (NOT the partner dashboard)."""
+    partner = await db.training_partners.find_one(
+        {"id": pid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not partner:
+        raise HTTPException(404, "Partner not found")
+    email = body.email.lower().strip()
+    if await db.training_partner_users.find_one({"email": email, "partner_id": pid}):
+        raise HTTPException(400, "This email is already invited for this partner")
+
+    magic = secrets.token_urlsafe(24)
+    uid = new_id()
+    await db.training_partner_users.insert_one({
+        "id": uid, "partner_id": pid, "tenant_id": user["tenant_id"],
+        "email": email, "name": body.name, "phone": body.phone,
+        "role": "partner_learner", "status": "active",
+        "magic_token": magic, "magic_expires_at": (
+            datetime.now(timezone.utc) + timedelta(hours=72)
+        ).isoformat(),
+        "created_at": now_iso(), "created_by": user["id"],
+    })
+
+    # Course-catalogue magic link (NOT partner dashboard)
+    base = os.environ.get("PUBLIC_APP_URL", "https://rescigo.in")
+    next_url = f"{base}/training/home"
+    activate_url = (f"{base}/training/hospital/{partner['slug']}/login"
+                     f"?magic={magic}&email={email}&next=/training/home")
+
+    # Eager-to-learn email — NOT the dry "activate your account"
+    primary = partner.get("primary_color") or "#0B2B66"
+    institution = partner.get("name") or "your institution"
+    seal_url = (partner.get("custom_authority_seal_url")
+                  or partner.get("logo_url") or "")
+    seal_block = (
+        f'<img src="{seal_url}" alt="{institution}" '
+        f'style="height:54px;display:block;margin:0 auto 16px;border-radius:8px;background:#fff;padding:6px"/>'
+    ) if seal_url else ""
+    course_count = len(partner.get("assigned_course_ids") or [])
+    course_line = (
+        f"{course_count} curated course"
+        + ("s are" if course_count != 1 else " is")
+        + " waiting for you"
+    ) if course_count else "Premium courses are waiting for you"
+
+    try:
+        from email_service import send_email
+        html = f"""<!doctype html>
+<html><body style="margin:0;background:#F4F7FB;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased">
+<table cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#F4F7FB;padding:32px 16px">
+  <tr><td align="center">
+    <table cellpadding="0" cellspacing="0" border="0" width="600" style="background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 8px 30px rgba(11,43,102,0.08)">
+      <!-- Hero band -->
+      <tr><td style="background:linear-gradient(135deg,{primary} 0%,#051434 100%);padding:40px 36px;text-align:center;color:#fff">
+        {seal_block}
+        <div style="font-size:11px;letter-spacing:0.28em;text-transform:uppercase;opacity:0.7;margin-bottom:8px">{institution} · Rescigo Academy</div>
+        <h1 style="margin:0;font-size:26px;line-height:1.2;font-weight:700">You're in. Time to level up.</h1>
+        <p style="margin:14px 0 0;font-size:14px;opacity:0.85;line-height:1.55">{body.name}, {institution} has enrolled you in the Rescigo Biomedical Compliance Academy. Your seat is reserved.</p>
+      </td></tr>
+      <!-- What's inside -->
+      <tr><td style="padding:36px">
+        <div style="font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:{primary};font-weight:600">What's waiting for you</div>
+        <h2 style="margin:8px 0 18px;font-size:20px;color:#0F172A">{course_line}.</h2>
+        <table cellpadding="0" cellspacing="0" border="0" width="100%">
+          <tr>
+            <td style="padding:14px 0;border-top:1px solid #E2E8F0;color:#334155;font-size:14px;line-height:1.5">
+              <span style="display:inline-block;width:22px;color:{primary};font-weight:700">·</span>
+              Self-paced video lessons across BMW Rules 2016, hazardous waste, and segregation
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:14px 0;border-top:1px solid #E2E8F0;color:#334155;font-size:14px;line-height:1.5">
+              <span style="display:inline-block;width:22px;color:{primary};font-weight:700">·</span>
+              Premium QR-verifiable certificate <b>co-branded with {institution}</b>, valid 1 year
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:14px 0;border-top:1px solid #E2E8F0;color:#334155;font-size:14px;line-height:1.5">
+              <span style="display:inline-block;width:22px;color:{primary};font-weight:700">·</span>
+              Take exams when you're ready &mdash; randomised questions, instant grading
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:14px 0;border-top:1px solid #E2E8F0;border-bottom:1px solid #E2E8F0;color:#334155;font-size:14px;line-height:1.5">
+              <span style="display:inline-block;width:22px;color:{primary};font-weight:700">·</span>
+              Recognised across India for NABH, JCI, and pollution-board audits
+            </td>
+          </tr>
+        </table>
+        <!-- CTA button -->
+        <div style="text-align:center;margin:34px 0 18px">
+          <a href="{activate_url}" style="display:inline-block;background:{primary};color:#fff;padding:16px 36px;border-radius:999px;text-decoration:none;font-weight:600;font-size:15px;box-shadow:0 6px 20px {primary}40">
+            Start my first course →
+          </a>
+        </div>
+        <p style="margin:0;text-align:center;color:#64748B;font-size:12px">
+          One-click sign-in · No password to remember · Activation link valid 72 hours
+        </p>
+      </td></tr>
+      <!-- Motivational stat band -->
+      <tr><td style="background:#F8FAFC;padding:24px 36px;border-top:1px solid #E2E8F0">
+        <div style="font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:#64748B">Trusted by</div>
+        <div style="font-size:13px;color:#0F172A;margin-top:6px;line-height:1.5">
+          <b>1,280+</b> healthcare professionals · <b>14</b> institutions · <b>4</b> Indian states
+        </div>
+      </td></tr>
+      <!-- Footer -->
+      <tr><td style="padding:22px 36px;text-align:center;color:#94A3B8;font-size:11px;line-height:1.6">
+        Sent by Rescigo Health on behalf of {institution}.<br/>
+        If this email reached you in error, please ignore — no account will be activated until you click the button.
+      </td></tr>
+    </table>
+  </td></tr>
+</table></body></html>"""
+        await send_email(
+            to=email,
+            subject=f"You're in! Start your first course at {institution}'s Academy",
+            html=html, template_kind="trainee_invite",
+            tenant_id=user["tenant_id"], related_id=uid,
+            related_kind="partner_trainee",
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+    await audit(user["tenant_id"], user["id"], "partner.trainee.invite", pid,
+                meta={"email": email})
+    return {"id": uid, "email": email, "magic_token": magic,
+             "activate_url": activate_url, "next_url": next_url}
+
+
 # ---- List / export partner users ----
 @admin_router.get("/{pid}/users")
 async def list_partner_users(pid: str, user: dict = Depends(ADMIN_DEP)):
@@ -550,6 +691,44 @@ class PartnerLoginIn(BaseModel):
     magic: Optional[str] = None
 
 
+async def _build_partner_login_response(pu: dict) -> dict:
+    """Return the partner login response. For partner_learner roles, also
+    issue a parallel trainee token + ensure a `training_users` record exists
+    so they can use the existing /training/* surface seamlessly."""
+    token = _partner_token(pu)
+    resp = {"access_token": token, "token_type": "bearer",
+             "user": _partner_user_public(pu)}
+    if pu.get("role") == "partner_learner":
+        from training_routes import _create_trainee_token
+        tu = await db.training_users.find_one(
+            {"email": pu["email"], "tenant_id": pu["tenant_id"]}, {"_id": 0},
+        )
+        if not tu:
+            tu = {
+                "id": new_id(),
+                "tenant_id": pu["tenant_id"],
+                "email": pu["email"],
+                "name": pu.get("name") or pu["email"],
+                "phone": pu.get("phone"),
+                "user_type": "external",
+                "audience_tags": [],
+                "verified": True,
+                "created_at": now_iso(),
+                "source": "partner_invite",
+                "partner_id": pu["partner_id"],
+            }
+            await db.training_users.insert_one(tu)
+        resp["trainee_token"] = _create_trainee_token(
+            user_type=tu.get("user_type") or "external",
+            user_id=tu["id"], email=tu["email"], tenant_id=tu["tenant_id"],
+        )
+        resp["trainee"] = {
+            "id": tu["id"], "email": tu["email"], "name": tu.get("name"),
+        }
+        resp["redirect"] = "/training/home"
+    return resp
+
+
 @public_router.post("/auth/login-otp")
 async def partner_login_otp(body: PartnerLoginIn):
     """Request OTP. Accepts optional ?magic= token from the onboarding email
@@ -569,9 +748,9 @@ async def partner_login_otp(body: PartnerLoginIn):
                 {"$set": {"magic_token": None, "magic_used_at": now_iso(),
                            "last_login_at": now_iso()}},
             )
-            token = _partner_token(pu)
-            return {"access_token": token, "token_type": "bearer",
-                     "user": _partner_user_public(pu), "via": "magic"}
+            resp = await _build_partner_login_response(pu)
+            resp["via"] = "magic"
+            return resp
     otp = _otp()
     ch_id = new_id()
     from passlib.hash import bcrypt as _b
@@ -628,9 +807,7 @@ async def partner_login_verify(body: PartnerVerifyIn):
         {"id": pu["id"]}, {"$set": {"last_login_at": now_iso()}},
     )
     await db.partner_login_otps.delete_one({"id": body.challenge_id})
-    token = _partner_token(pu)
-    return {"access_token": token, "token_type": "bearer",
-             "user": _partner_user_public(pu)}
+    return await _build_partner_login_response(pu)
 
 
 def _partner_user_public(pu: dict) -> dict:
