@@ -149,6 +149,43 @@ async def register(body: RegisterIn, request: Request, response: Response,
     await db.users.insert_one(user)
     ip = request.client.host if request.client else "?"
     await audit(actor["tenant_id"], actor["id"], "auth.register_user", email, ip=ip)
+
+    # Best-effort welcome email with login credentials.
+    # Never fail user creation if email infra is down.
+    try:
+        from email_service import send_email, render_login_credentials_html
+        proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+        host = (request.headers.get("x-forwarded-host")
+                or request.headers.get("host")
+                or request.url.netloc)
+        login_path = "/gov/login" if body.role == "govt" else "/adentry"
+        login_url = f"{proto}://{host}{login_path}"
+        # Tenant-aware override
+        b = await db.branding.find_one(
+            {"tenant_id": actor["tenant_id"]},
+            {"_id": 0, "public_app_url": 1},
+        )
+        if b and (b.get("public_app_url") or "").strip():
+            login_url = f"{b['public_app_url'].rstrip('/')}{login_path}"
+        html = render_login_credentials_html(
+            name=body.name, email=email, password=body.password,
+            login_url=login_url, role=body.role,
+        )
+        await send_email(
+            to=email,
+            subject=f"Your Rescigo Health account is ready ({body.role})",
+            html=html,
+            template_kind="login_credentials",
+            tenant_id=actor["tenant_id"],
+            related_id=user["id"], related_kind="user",
+            actor=actor["id"], actor_name=actor.get("name") or actor["email"],
+            tags=[{"name": "kind", "value": "welcome"},
+                  {"name": "role", "value": body.role}],
+        )
+    except Exception:  # noqa: BLE001
+        # email failures are logged inside send_email; never block registration
+        pass
+
     return _sanitize_user(user)
 
 

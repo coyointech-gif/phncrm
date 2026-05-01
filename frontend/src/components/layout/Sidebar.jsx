@@ -3,7 +3,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import {
   Gauge, MapTrifold, CurrencyInr, Users, ChatsCircle, Path, MapPin, UsersThree,
   Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
-  Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown,
+  Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -138,6 +138,7 @@ const MODULES = [
       { to: "/finance/invoices-pending", label: "Invoice Pending", icon: CurrencyInr },
       { to: "/finance/transactions", label: "Transactions", icon: CurrencyInr },
       { to: "/finance/payments", label: "Razorpay Payments", icon: CurrencyInr },
+      { to: "/finance/emails", label: "Email Log", icon: Envelope },
       { to: "/finance/revenue", label: "Revenue", icon: ChartLine },
       { to: "/finance/settings", label: "Finance Settings", icon: Gear,
         roles: ADMIN_ONLY },

@@ -414,7 +414,65 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
                 meta={"total": total, "manual": True,
                       "payout_amount": invoice.get("payout_amount", 0)})
     invoice.pop("_id", None)
+    # Best-effort auto-email to the customer (manual invoice creation only —
+    # field-staff drafts will email at finalize time). Never blocks the response.
+    try:
+        await _auto_email_invoice(invoice, request, user)
+    except Exception:  # noqa: BLE001
+        pass
     return invoice
+
+
+async def _auto_email_invoice(invoice: dict, request: Request, user: dict) -> None:
+    """Background-style email send for newly-created/finalized invoices.
+    Skips if customer has no email on file. Never raises."""
+    cust = invoice.get("customer") or {}
+    to_email = (cust.get("email") or "").strip()
+    if not to_email:
+        return
+    tid = invoice["tenant_id"]
+    base = await _public_base_url_for_tenant(request, tid)
+    ebill_url = _build_ebill_url(base, invoice["invoice_no"])
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0}) or {}
+    settings = await _get_settings(tid)
+    try:
+        pdf_bytes = generate_invoice_pdf(invoice, tenant, cust, ebill_url, settings=settings)
+    except Exception:  # noqa: BLE001
+        pdf_bytes = None
+    from email_service import send_email, render_invoice_html
+    brand_name = tenant.get("name") or "Rescigo Health"
+    html = render_invoice_html(
+        customer_name=cust.get("name") or "Customer",
+        invoice_no=invoice["invoice_no"], invoice_date=invoice.get("date") or "",
+        total=float(invoice.get("total") or 0), ebill_url=ebill_url,
+        brand_name=brand_name, items=invoice.get("items"),
+        is_paid=(invoice.get("payment_status") == "paid"),
+    )
+    subject = (
+        f"[{brand_name}] Invoice {invoice['invoice_no']} — Paid · ₹{float(invoice.get('total') or 0):.2f}"
+        if invoice.get("payment_status") == "paid"
+        else f"[{brand_name}] Invoice {invoice['invoice_no']} — ₹{float(invoice.get('total') or 0):.2f} due"
+    )
+    attachments = [{"filename": f"{invoice['invoice_no']}.pdf",
+                    "content_bytes": pdf_bytes}] if pdf_bytes else []
+    rec = await send_email(
+        to=to_email, subject=subject, html=html,
+        template_kind="invoice", tenant_id=tid,
+        related_id=invoice["id"], related_kind="invoice",
+        attachments=attachments,
+        actor=user["id"], actor_name=user.get("name") or user.get("email"),
+        tags=[{"name": "kind", "value": "invoice_auto"},
+              {"name": "invoice_no", "value": invoice["invoice_no"]}],
+    )
+    if rec.get("status") == "sent":
+        await db.invoices.update_one(
+            {"id": invoice["id"], "tenant_id": tid},
+            {"$set": {
+                "email_last_sent_at": rec["created_at"],
+                "email_last_to": to_email,
+                "email_last_message_id": rec.get("message_id"),
+            }, "$inc": {"email_count": 1}},
+        )
 
 
 @router.get("/finance/invoices")
@@ -479,7 +537,6 @@ async def get_invoice(iid: str, request: Request,
     inv = await db.invoices.find_one({"id": iid, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not inv:
         raise HTTPException(404, "Not found")
-    url = inv.get("ebill_url") or ""
     base = await _public_base_url_for_tenant(request, user["tenant_id"])
     inv["ebill_url"] = _build_ebill_url(base, inv["invoice_no"])
     return inv
@@ -1091,6 +1148,11 @@ async def finalize_draft_invoice(
     await audit(tid, user["id"], "finance.invoice.finalize_draft",
                 inv["invoice_no"], meta={"total": upd.get("total", inv.get("total"))})
     out = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    # Auto-email the finalized invoice (best-effort)
+    try:
+        await _auto_email_invoice(out, request, user)
+    except Exception:  # noqa: BLE001
+        pass
     return out
 
 

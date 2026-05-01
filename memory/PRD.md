@@ -91,6 +91,55 @@
 
 ## Backlog
 
+### Iter 53 (2026-05-01) — Resend transactional email integration
+
+**Goal**: Wire Resend (`https://resend.com/`) for outbound transactional email — login credentials when admin creates users, invoice emails (PDF attached + e-bill link), and a public webhook receiver for real-time delivery / open / bounce / click events.
+
+**Domain status**: `rescigo.in` is **verified** in Resend (sending enabled). Sender = `noreply@rescigo.in` via `RESEND_FROM_EMAIL`.
+
+**Backend**:
+- Pinned `resend==2.29.0` + `svix==1.92.2` (webhook signature verification).
+- `email_service.py` — central `send_email(...)` async helper:
+  - Wraps the sync Resend SDK in `asyncio.to_thread` to keep FastAPI non-blocking.
+  - Persists every send in `db.emails` with `template_kind`, `related_id`, `message_id`, `status` lifecycle, attachments count, tags, actor.
+  - Per-tenant sender override via `branding.sender_email` / `sender_name` / `reply_to`.
+  - Stamps custom headers `X-Rescigo-Email-Id` + `X-Rescigo-Template` so the webhook can correlate even if Resend's own event payload is partial.
+  - Two HTML templates: **welcome / login credentials** + **invoice notification**, both inline-styled (email-client safe), branded with Rescigo Health colors.
+- `email_routes.py` — 5 endpoints:
+  - `GET /api/emails` (admin) — list with `template_kind` / `status` / `related_id` filters
+  - `GET /api/emails/{id}` (admin) — full detail with events timeline
+  - `POST /api/emails/test` (admin) — quick "send anything to anyone" tester
+  - `POST /api/finance/invoices/{iid}/email` (admin) — generates PDF, sends to `customer.email` with branded HTML body + PDF attachment, stamps `email_count` / `email_last_*` on the invoice
+  - `POST /api/emails/webhook` (no-auth, Svix-verified) — Resend events. Verifies HMAC signature using the `svix` Python SDK (same crypto Resend uses). Maps event types `delivered/bounced/opened/clicked/complained/delivery_delayed/sent/failed` to internal statuses, advances the email row idempotently (open/click never overwrite a terminal state), tracks `first_opened_at` / `first_clicked_at` for analytics. Orphan webhooks (no matching message) are persisted for forensics.
+- **Auto-hooks** (best-effort, never blocks the originating action):
+  - `auth_routes.register` → fires welcome email with login credentials + role + login URL (uses `/adentry` for admins, `/gov/login` for govt; honors tenant `public_app_url` for the URL host).
+  - `finance_routes.create_manual_invoice` + `finalize_draft_invoice` → fires invoice email with PDF attachment + e-bill link.
+- `.env` additions: `RESEND_API_KEY` (real key), `RESEND_FROM_EMAIL=noreply@rescigo.in`, `RESEND_FROM_NAME=Rescigo Health`, `RESEND_REPLY_TO`, `RESEND_WEBHOOK_SECRET` (empty placeholder until user pastes their Resend webhook signing secret).
+
+**Frontend**:
+- New admin page `/finance/emails` — `EmailLog.jsx`:
+  - Top bar with inline test-send (email + button) + Refresh.
+  - 6 KPI cards (Sent / Delivered / Opened / Bounced / Failed / Total).
+  - Status + Kind filter pills.
+  - Table with sent date, kind label, to, subject (paperclip icon for attachments), status pill, events count, View action.
+  - Detail pane (right slide-over) with full metadata + lifecycle timeline + error message (if any).
+  - Webhook URL hint at bottom for ops setup.
+- Sidebar entry "Email Log" (envelope icon) under group 8 · Risk & Finance.
+- Admin Invoices.jsx row Actions: new green **"Email"** button (envelope icon, `data-testid="inv-email-{id}"`) that calls `/finance/invoices/{id}/email`. Hidden when customer has no email. Shows `×N` send count.
+
+**Verified end-to-end**:
+- `POST /api/emails/test` → real email sent via Resend (`message_id: 9c6b0f8a-...`), record persisted with `status=sent`.
+- `POST /api/finance/invoices/{id}/email` on RSG-INV-2026-000031 → email with PDF attachment dispatched (`message_id: cc8f5018-...`), invoice stamped with `email_count=1` + `email_last_*`.
+- Webhook (no secret configured) → accepts and matches by `data.email_id`, advances `sent → delivered`.
+- Webhook with Svix `RESEND_WEBHOOK_SECRET` configured → bad-sig → 400, correct HMAC → 200 + status flipped to `bounced`. Events array tracks every transition.
+- Browser screenshot: `/finance/emails` page renders KPIs + filters + table with both rows correctly.
+
+**Files added/changed**:
+- Added: `backend/email_service.py`, `backend/email_routes.py`, `frontend/src/pages/finance/EmailLog.jsx`
+- Modified: `backend/server.py` (router), `backend/auth_routes.py` (welcome email hook), `backend/finance_routes.py` (auto-email hook + helper), `backend/.env` (Resend config), `backend/requirements.txt` (resend + svix), `frontend/src/App.js` (route), `frontend/src/components/layout/Sidebar.jsx` (nav), `frontend/src/pages/finance/Invoices.jsx` (Email button).
+
+**Next-action for the user**: in Resend dashboard → Webhooks → Add endpoint → URL `https://rescigo.in/api/emails/webhook` (or current preview URL during testing) → enable events `email.sent`, `email.delivered`, `email.bounced`, `email.complained`, `email.opened`, `email.clicked`, `email.delivery_delayed` → copy the signing secret → paste into `RESEND_WEBHOOK_SECRET` in `backend/.env` → restart backend.
+
 ### Iter 52 (2026-04-29) — Custom domain for e-bill URLs + Razorpay on public e-bill
 
 **Custom domain (`https://rescigo.in`)**:

@@ -4,7 +4,7 @@ import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
-  Link as LinkIcon, Trash, Warning, WhatsappLogo,
+  Link as LinkIcon, Trash, Warning, WhatsappLogo, Envelope,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -54,6 +54,18 @@ export default function Invoices() {
       } else {
         toast.success(r.data.sent ? "Sent via WhatsApp API" : "Queued");
       }
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  const sendEmail = async (inv) => {
+    if (!inv.customer?.email) {
+      toast.error("Customer has no email on file");
+      return;
+    }
+    try {
+      const r = await api.post(`/finance/invoices/${inv.id}/email`);
+      toast.success(`Emailed to ${r.data.to}`);
       load();
     } catch (e) { toast.error(formatApiError(e)); }
   };
@@ -168,6 +180,14 @@ export default function Invoices() {
                           <span className="text-[9px] text-[#8A8780]">×{inv.whatsapp_count}</span>
                         )}
                       </span>
+                    )}
+                    {inv.customer?.email && (
+                      <button onClick={() => sendEmail(inv)} data-testid={`inv-email-${inv.id}`}
+                              title={`Email invoice to ${inv.customer.email}`}
+                              className="text-[#2D5A27] text-xs inline-flex items-center gap-1 mr-3 hover:text-[#3A7033]">
+                        <Envelope size={13} weight="fill"/>Email
+                        {inv.email_count > 0 && <span className="text-[9px] text-[#8A8780]">×{inv.email_count}</span>}
+                      </button>
                     )}
                     {inv.payment_status === "unpaid" && (
                       <button onClick={() => setOpenPay(inv)} data-testid={`inv-pay-${inv.id}`}
