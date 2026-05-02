@@ -460,7 +460,11 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
             rng["$gte"] = from_date
         if to_date:
             rng["$lte"] = to_date
-        q["preferred_date"] = rng
+        # A request belongs in the date window if EITHER its preferred date OR
+        # its locked scheduled date falls inside the range — that way the week
+        # strip in Operations shows requests bucketed by whichever date ops
+        # cares about for that row.
+        q["$or"] = [{"preferred_date": rng}, {"scheduled_date": rng}]
     rows = await db.service_requests.find(q, {"_id": 0}).sort(
         "created_at", -1
     ).to_list(2000)

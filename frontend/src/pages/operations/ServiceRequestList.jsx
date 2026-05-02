@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Plus, Warning, Clock, CheckCircle, XCircle, Eye } from "@phosphor-icons/react";
+import {
+  Plus, Warning, Clock, CheckCircle, XCircle, Eye,
+  CaretLeft, CaretRight, CalendarBlank,
+} from "@phosphor-icons/react";
 
 const STATE_STYLE = {
   NEW: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -31,13 +34,71 @@ function fmtDue(iso) {
   return (diff < 0 ? "−" : "") + `${h}h ${m}m`;
 }
 
+// ---------- Week-strip helpers ----------
+const WEEK_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function startOfWeek(d) {
+  // ISO week (Mon-first). Returns a fresh Date set to 00:00:00 local.
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  const dow = (x.getDay() + 6) % 7;  // 0 = Mon
+  x.setDate(x.getDate() - dow);
+  return x;
+}
+function isoDate(d) {
+  const x = new Date(d);
+  // Use local-date components so calendar matches the operator's wall clock,
+  // not a UTC drift that would push 12:30am IST entries onto the wrong day.
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+}
+function shiftDays(d, n) {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+function rangeLabel(start, end) {
+  const sameMonth = start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear();
+  const sameYear = start.getFullYear() === end.getFullYear();
+  if (sameMonth) {
+    return `${MONTHS[start.getMonth()]} ${start.getDate()} – ${end.getDate()}, ${end.getFullYear()}`;
+  }
+  if (sameYear) {
+    return `${MONTHS[start.getMonth()]} ${start.getDate()} – ${MONTHS[end.getMonth()]} ${end.getDate()}, ${end.getFullYear()}`;
+  }
+  return `${MONTHS[start.getMonth()]} ${start.getDate()}, ${start.getFullYear()} – ${MONTHS[end.getMonth()]} ${end.getDate()}, ${end.getFullYear()}`;
+}
+
 export default function ServiceRequestList() {
   const [items, setItems] = useState([]);
   const [stats, setStats] = useState(null);
   const [status, setStatus] = useState("");
   const [priority, setPriority] = useState("");
   const [overdue, setOverdue] = useState(false);
+  // Week strip state
+  const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
+  const [weekItems, setWeekItems] = useState([]);
+  const [weekLoading, setWeekLoading] = useState(false);
   const nav = useNavigate();
+
+  const weekDays = useMemo(() => {
+    return Array.from({ length: 7 }, (_, i) => shiftDays(weekStart, i));
+  }, [weekStart]);
+  const weekEnd = weekDays[6];
+  const todayIso = isoDate(new Date());
+
+  const itemsByDay = useMemo(() => {
+    const map = {};
+    for (const it of weekItems) {
+      // Prefer the actually-scheduled date; fall back to preferred when ops
+      // hasn't yet locked a slot. Skip rows without any date attached.
+      const key = it.scheduled_date || it.preferred_date;
+      if (!key) continue;
+      (map[key] ||= []).push(it);
+    }
+    return map;
+  }, [weekItems]);
 
   const load = async () => {
     try {
@@ -55,6 +116,20 @@ export default function ServiceRequestList() {
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [status, priority, overdue]);
 
+  const loadWeek = async () => {
+    setWeekLoading(true);
+    try {
+      const from = isoDate(weekStart);
+      const to = isoDate(weekEnd);
+      const r = await api.get(
+        `/service-requests?from_date=${from}&to_date=${to}`,
+      );
+      setWeekItems(r.data || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+    setWeekLoading(false);
+  };
+  useEffect(() => { loadWeek(); /* eslint-disable-next-line */ }, [weekStart]);
+
   return (
     <AppShell title="Service Requests" subtitle="Operations · Ad-hoc pickup intake"
       actions={
@@ -63,6 +138,120 @@ export default function ServiceRequestList() {
           <Plus size={14} weight="bold"/>New request
         </button>
       }>
+      {/* ─────────────── Weekly schedule strip ─────────────── */}
+      <section className="bg-white border border-[#E5E2D9] rounded-md mb-5"
+                data-testid="sr-week-strip">
+        <header className="flex items-center justify-between px-4 py-3 border-b border-[#F0ECE3]">
+          <div className="flex items-center gap-2">
+            <CalendarBlank size={15} weight="duotone" color="#2D5A27"/>
+            <div>
+              <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780] font-semibold">
+                Week schedule
+              </div>
+              <div className="font-heading text-base text-[#1A1A1A]" data-testid="week-range-label">
+                {rangeLabel(weekStart, weekEnd)}
+                {weekLoading && (
+                  <span className="ml-2 text-[10px] text-[#8A8780] font-normal italic">loading…</span>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1">
+            <button onClick={() => setWeekStart(startOfWeek(shiftDays(weekStart, -7)))}
+                    data-testid="week-prev"
+                    className="h-8 w-8 grid place-items-center rounded-md hover:bg-[#F7F6F2] text-[#5C5A55]"
+                    title="Previous week">
+              <CaretLeft size={14} weight="bold"/>
+            </button>
+            <button onClick={() => setWeekStart(startOfWeek(new Date()))}
+                    data-testid="week-today"
+                    className="h-8 px-3 rounded-md hover:bg-[#F7F6F2] text-[#2D5A27] text-xs font-medium">
+              This week
+            </button>
+            <button onClick={() => setWeekStart(startOfWeek(shiftDays(weekStart, 7)))}
+                    data-testid="week-next"
+                    className="h-8 w-8 grid place-items-center rounded-md hover:bg-[#F7F6F2] text-[#5C5A55]"
+                    title="Next week">
+              <CaretRight size={14} weight="bold"/>
+            </button>
+          </div>
+        </header>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 divide-x divide-[#F0ECE3] border-t border-[#F0ECE3]">
+          {weekDays.map((d, idx) => {
+            const key = isoDate(d);
+            const list = itemsByDay[key] || [];
+            const isToday = key === todayIso;
+            const isWeekend = idx >= 5;
+            return (
+              <div key={key} data-testid={`week-day-${key}`}
+                   className={`min-h-[180px] p-3 flex flex-col gap-2 ${
+                     isToday ? "bg-[#F0F7EE]" : isWeekend ? "bg-[#FAFAF7]" : "bg-white"
+                   }`}>
+                <div className="flex items-baseline justify-between">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-[0.18em] font-semibold text-[#8A8780]">
+                      {WEEK_LABELS[idx]}
+                    </div>
+                    <div className={`font-heading text-xl ${isToday ? "text-[#2D5A27]" : "text-[#1A1A1A]"}`}>
+                      {d.getDate()} <span className="text-[10px] font-sans uppercase tracking-[0.15em] text-[#8A8780] font-normal">{MONTHS[d.getMonth()]}</span>
+                    </div>
+                  </div>
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+                    list.length === 0 ? "bg-[#F7F6F2] text-[#8A8780]" :
+                    list.length >= 5 ? "bg-[#F4C7B9] text-[#7A2E18]" :
+                    "bg-[#D4E0D1] text-[#1A3317]"
+                  }`} data-testid={`week-day-count-${key}`}>
+                    {list.length}
+                  </span>
+                </div>
+                {list.length === 0 && (
+                  <div className="text-[11px] text-[#B5B2AB] italic mt-1">No requests</div>
+                )}
+                <div className="flex flex-col gap-1.5">
+                  {list.slice(0, 6).map((r) => (
+                    <Link key={r.id} to={`/operations/service-requests/${r.id}`}
+                          data-testid={`week-item-${r.id}`}
+                          className="block rounded border border-[#F0ECE3] hover:border-[#2D5A27] hover:bg-white px-2 py-1.5 transition group">
+                      <div className="flex items-center gap-1.5 mb-0.5">
+                        <span className={`w-1.5 h-1.5 rounded-full flex-none ${
+                          r.priority === "URGENT" ? "bg-[#C25D38]" :
+                          r.priority === "HIGH" ? "bg-[#D4A017]" :
+                          "bg-[#2D5A27]"
+                        }`}/>
+                        <span className="font-mono text-[10px] text-[#8A8780] truncate">
+                          {r.request_no}
+                        </span>
+                        {r.preferred_slot && (
+                          <span className="ml-auto text-[10px] text-[#5C5A55] font-mono whitespace-nowrap">
+                            {r.preferred_slot}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[12px] text-[#1A1A1A] font-medium truncate group-hover:text-[#2D5A27]">
+                        {r.customer_name}
+                      </div>
+                      <div className="flex items-center gap-1 mt-1">
+                        <span className={`px-1.5 py-0.5 text-[9px] uppercase tracking-[0.15em] rounded ${STATE_STYLE[r.status]}`}>
+                          {r.status}
+                        </span>
+                        {(r.is_overdue_response || r.is_overdue_completion) && (
+                          <Warning size={10} className="text-[#C25D38]" weight="fill"/>
+                        )}
+                      </div>
+                    </Link>
+                  ))}
+                  {list.length > 6 && (
+                    <div className="text-[10px] text-[#8A8780] italic px-1">
+                      + {list.length - 6} more
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {stats && (
         <div className="grid grid-cols-5 gap-3 mb-5" data-testid="sr-stats">
           <Stat label="Total" value={stats.total}/>
