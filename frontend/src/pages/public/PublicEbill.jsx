@@ -172,17 +172,35 @@ export default function PublicEbill() {
             </tr>
           </thead>
           <tbody>
-            {(bill.items || []).map((it, i) => (
-              <tr key={i} className="border-t border-[#F0ECE3]">
-                <td className="px-8 py-3">
-                  <div className="font-medium">{it.name || it.label || it.description}</div>
-                  {it.transaction_type === "PAY" && <div className="text-[10px] text-[#2D5A27]">Customer payout (waste sale)</div>}
-                </td>
-                <td className="px-4 py-3 text-right">{it.qty || 1}</td>
-                <td className="px-4 py-3 text-right">₹{(it.rate ?? 0).toFixed(2)}</td>
-                <td className="px-8 py-3 text-right font-medium">₹{(it.amount ?? 0).toFixed(2)}</td>
-              </tr>
-            ))}
+            {(bill.items || []).map((it, i) => {
+              if (it.is_segment_header) {
+                const sd = it.service_date || (it.label || "").replace(/^━\s*/, "").split(" · ")[0] || "";
+                const fsName = it.field_staff_name
+                  || ((it.label || "").includes(" · by ") ? (it.label || "").split(" · by ").pop() : "");
+                const text = fsName
+                  ? `${sd}  ·  Field staff: ${fsName}`
+                  : (it.field_staff_id ? `${sd}  ·  Field staff: —` : sd);
+                return (
+                  <tr key={i} className="border-t-2 border-[#2D5A27]/20 bg-[#F4F8F2]"
+                      data-testid={`ebill-segment-header-${i}`}>
+                    <td colSpan={4} className="px-8 py-2 text-[11px] uppercase tracking-[0.2em] text-[#2D5A27] font-semibold">
+                      {text}
+                    </td>
+                  </tr>
+                );
+              }
+              return (
+                <tr key={i} className="border-t border-[#F0ECE3]">
+                  <td className="px-8 py-3">
+                    <div className="font-medium">{it.name || it.label || it.description}</div>
+                    {it.transaction_type === "PAY" && <div className="text-[10px] text-[#2D5A27]">Customer payout (waste sale)</div>}
+                  </td>
+                  <td className="px-4 py-3 text-right">{it.qty || 1}</td>
+                  <td className="px-4 py-3 text-right">₹{(it.rate ?? 0).toFixed(2)}</td>
+                  <td className="px-8 py-3 text-right font-medium">₹{(it.amount ?? 0).toFixed(2)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
 

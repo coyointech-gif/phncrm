@@ -94,6 +94,39 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
         if y < 5 * cm:
             c.showPage()
             y = H - 3 * cm
+        # Segment header (consolidated multi-bill date separator) — render
+        # as a divider-only row showing date + field staff, with NO
+        # qty/rate/amount columns.
+        if item.get("is_segment_header"):
+            sd = item.get("service_date") or ""
+            fs_name = item.get("field_staff_name") or ""
+            # Fallback: parse "━ DATE · by NAME" style label for older invoices
+            if not fs_name:
+                lbl = (item.get("label") or "").lstrip("━ ").strip()
+                if " · by " in lbl:
+                    parts = lbl.split(" · by ", 1)
+                    if not sd:
+                        sd = parts[0].strip()
+                    fs_name = parts[1].strip()
+                elif not sd:
+                    sd = lbl
+            label_txt = sd
+            if fs_name:
+                label_txt = f"{sd}  ·  Field staff: {fs_name}"
+            elif item.get("field_staff_id"):
+                label_txt = f"{sd}  ·  Field staff: —"
+            # Top hairline divider
+            c.setStrokeColor(BORDER)
+            c.setLineWidth(0.4)
+            c.line(2 * cm, y + 0.32 * cm, W - 2 * cm, y + 0.32 * cm)
+            # Date + field staff label
+            c.setFillColor(PRIMARY)
+            c.setFont("Helvetica-Bold", 9)
+            c.drawString(2.2 * cm, y, label_txt[:90])
+            # Reset for next normal rows
+            c.setFillColor(black)
+            c.setFont("Helvetica", 10)
+            continue
         c.drawString(2.2 * cm, y, str(item.get("label", ""))[:60])
         c.drawRightString(W - 8 * cm, y, str(item.get("qty", "")))
         rate = item.get("rate")

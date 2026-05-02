@@ -406,6 +406,7 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
                 "transaction_type": "CHARGE", "is_segment_header": True,
                 "service_date": seg.service_date,
                 "field_staff_id": seg.field_staff_id,
+                "field_staff_name": staff_name,
             })
             calc["items"].append({
                 "label": f"  {seg.label}", "qty": 1, "rate": amt, "amount": amt,
@@ -439,6 +440,7 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
                 "transaction_type": "CHARGE", "is_segment_header": True,
                 "service_date": seg.service_date,
                 "field_staff_id": seg.field_staff_id,
+                "field_staff_name": staff_name,
             })
             for it in seg_calc["items"]:
                 calc["items"].append({
