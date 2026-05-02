@@ -759,6 +759,12 @@ async def public_ebill(invoice_no: str, request: Request, response: Response):
         "total_in_words": amount_in_words(inv.get("total") or 0),
         "payment_status": inv.get("payment_status"),
         "package_id": inv.get("package_id"),
+        # Service & billing attribution
+        "service_date": inv.get("service_date"),
+        "due_date": inv.get("due_date"),
+        "field_staff_id": inv.get("field_staff_id"),
+        "field_staff_name": inv.get("field_staff_name"),
+        "consolidated_segments": inv.get("consolidated_segments") or [],
         "created_by_name": inv.get("created_by_name"),
         "created_by_role": inv.get("created_by_role"),
         # Verification trail
