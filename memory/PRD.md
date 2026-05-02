@@ -7,6 +7,25 @@
 
 ## Implemented
 
+### Iter 83 (2026-05-02) — Manual invoice · package-inclusion qty pickers + segments included in live total
+
+**Two refinements to the Consolidate Multiple Bills experience**:
+
+**1. Package Inclusions panel inside each segment**
+- When a segment's package is selected, a green-bordered "Package Inclusions · fill collected qty" card now lists each `pkg.items[]` entry (category, allowed quota, excess rate)
+- Each inclusion row shows: label + "allowed {N}kg · ₹{X}/kg over", an optional waste-type picker (filtered by category when the package item is category-only), and a qty input bound to `seg.waste_lines[]`
+- Live status under the row: "collected: 3.00 kg · 1.00 kg over → ₹40.00 excess" (red) or "within quota" (green); the row itself glows amber when over-quota
+
+**2. Live total now includes consolidated segments**
+- Refactored the duplicated 100-line preview-calc block into a reusable `computeLines({packageId, wasteLines, productLines, extraIds})` function inside `InvoiceBuilder`
+- The live preview now runs `computeLines` for the primary segment AND each consolidated segment, prepends `━ YYYY-MM-DD · by {staff}` segment headers, indents each segment's items, and aggregates subtotal/inclusive/GST exactly like the backend does
+
+**Files changed**: `frontend/src/pages/finance/Invoices.jsx`.
+
+**Verified end-to-end** (screenshot): added 1 segment → picked RED DROP package → entered 3 kg in the D-BMW row → Live total updated to `Net subtotal ₹140.00 · GST ₹7.20 · Total due ₹147.20`, including segment header `━ 2026-05-02`, package line, quota line, and excess line. Inclusion row turned amber and showed "1 kg over → ₹40 excess".
+
+---
+
 ### Iter 82 (2026-05-02) — E-bill + PDF show field staff, generator name & role
 
 **Feature**: Both the public `/ebill/{no}` page and the downloaded `/api/ebill/{no}/pdf` now surface full service & issuance attribution.

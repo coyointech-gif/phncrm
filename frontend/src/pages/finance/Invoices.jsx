@@ -362,47 +362,36 @@ function InvoiceBuilder({ onClose, onSaved }) {
   const addProduct = () => setProductLines(p => [...p, { product_id: products[0]?.id || "", quantity: 1 }]);
   const toggleExtra = (id) => setExtraIds(l => l.includes(id) ? l.filter(x => x !== id) : [...l, id]);
 
-  // live preview
-  const [preview, setPreview] = useState({ subtotal: 0, gst_amount: 0, total: 0, items: [] });
-  useEffect(() => {
-    if (!settings) return;
-    let items = [];
-    let sub = 0;
-    let inclusive = 0;
-    const pkg = packages.find((p) => p.id === packageId);
+  // --- Reusable line calculator for primary + consolidated segments ---
+  const computeLines = (input) => {
+    const { packageId: pid, wasteLines: wls = [], productLines: pls = [],
+             extraIds: exIds = [] } = input;
+    const out = { items: [], sub: 0, inclusive: 0 };
+    const pkg = packages.find(p => p.id === pid);
     if (pkg) {
       const amt = Number(pkg.price);
-      const isIncl = pkg.gst_inclusive !== false; // default incl
-      items.push({
+      const isIncl = pkg.gst_inclusive !== false;
+      out.items.push({
         label: `Package: ${pkg.name}${isIncl ? " (GST incl.)" : ""}`,
         qty: 1, rate: amt, amount: amt,
       });
-      sub += amt;
-      if (isIncl) inclusive += amt;
+      out.sub += amt;
+      if (isIncl) out.inclusive += amt;
     }
-    const svc = services.find(s => s.id === serviceId);
-    if (svc) {
-      const amt = Number(svc.base_charge);
-      items.push({ label: `Service: ${svc.name}`, qty: 1, rate: amt, amount: amt });
-      sub += amt;
-    }
-    // Track per-category kg totals. When a waste line's category is covered
-    // by the selected package, do NOT bill the per-kg customer_rate — the
-    // package price already covers it; only the excess (computed below) adds.
     const kgByCategory = {};
     const packageCategories = new Set(
       (pkg?.items || [])
         .filter(pi => pi.kind === "waste" && pi.category)
         .map(pi => pi.category),
     );
-    wasteLines.forEach(l => {
+    wls.forEach(l => {
       const wt = wasteTypes.find(w => w.id === l.waste_type_id);
       if (!wt) return;
       const qty = Number(l.quantity_kg || 0);
       if (qty <= 0) return;
       const covered = wt.category && packageCategories.has(wt.category);
       if (covered) {
-        items.push({
+        out.items.push({
           label: `  ↳ ${wt.waste_name} (covered by package)`,
           qty: `${qty}kg`, rate: 0, amount: 0,
           transaction_type: "CHARGE",
@@ -412,18 +401,17 @@ function InvoiceBuilder({ onClose, onSaved }) {
         const rate = Number(wt.customer_rate ?? wt.rate_per_kg ?? 0);
         const dir = txn === "PAY" ? -1 : 1;
         const amt = dir * rate * qty;
-        items.push({
+        out.items.push({
           label: `${txn === "PAY" ? "PAY " : ""}${wt.waste_name}`,
           qty: `${qty}kg`, rate: dir > 0 ? rate : -rate,
           amount: amt, transaction_type: txn,
         });
-        sub += amt;
+        out.sub += amt;
       }
       if (wt.category) {
         kgByCategory[wt.category] = (kgByCategory[wt.category] || 0) + qty;
       }
     });
-    // Per-category quota summary + excess
     if (pkg && Array.isArray(pkg.items)) {
       pkg.items.forEach(pi => {
         if (pi.kind !== "waste" || !pi.category) return;
@@ -431,40 +419,75 @@ function InvoiceBuilder({ onClose, onSaved }) {
         const excessRate = Number(pi.excess_rate || 0);
         const collected = Number((kgByCategory[pi.category] || 0).toFixed(3));
         const overage = Math.max(0, Number((collected - allowed).toFixed(3)));
-        // Informational quota summary
-        items.push({
+        out.items.push({
           label: `${pi.category} quota: ${collected} kg of ${allowed} kg allowed${overage > 0 ? ` · ${overage} kg over` : " · within"}`,
-          qty: "", rate: 0, amount: 0,
-          transaction_type: "CHARGE",
+          qty: "", rate: 0, amount: 0, transaction_type: "CHARGE",
         });
         if (excessRate > 0 && overage > 0) {
           const amt = Number((overage * excessRate).toFixed(2));
-          items.push({
+          out.items.push({
             label: `Excess: ${pi.category} (${overage} kg × ₹${excessRate}/kg)`,
             qty: `${overage}kg`, rate: excessRate, amount: amt,
             transaction_type: "CHARGE",
           });
-          sub += amt;
+          out.sub += amt;
         }
       });
     }
-    productLines.forEach(l => {
+    pls.forEach(l => {
       const p = products.find(x => x.id === l.product_id);
       if (!p) return;
       const amt = Number(p.price) * Number(l.quantity || 0);
-      items.push({ label: p.name, qty: l.quantity, rate: p.price, amount: amt });
-      sub += amt;
+      out.items.push({ label: p.name, qty: l.quantity, rate: p.price, amount: amt });
+      out.sub += amt;
     });
-    extraIds.forEach(id => {
+    exIds.forEach(id => {
       const e = charges.find(x => x.id === id);
       if (!e) return;
-      items.push({ label: `Extra: ${e.type}`, qty: 1, rate: e.amount, amount: Number(e.amount) });
-      sub += Number(e.amount);
+      out.items.push({ label: `Extra: ${e.type}`, qty: 1, rate: e.amount, amount: Number(e.amount) });
+      out.sub += Number(e.amount);
+    });
+    return out;
+  };
+
+  // live preview
+  const [preview, setPreview] = useState({ subtotal: 0, gst_amount: 0, total: 0, items: [] });
+  useEffect(() => {
+    if (!settings) return;
+    const primary = computeLines({
+      packageId, wasteLines, productLines, extraIds,
+    });
+    let items = [...primary.items];
+    let sub = primary.sub;
+    let inclusive = primary.inclusive;
+    extraSegments.forEach(seg => {
+      const c = computeLines({
+        packageId: seg.package_id,
+        wasteLines: seg.waste_lines || [],
+        productLines: seg.product_lines || [],
+        extraIds: seg.extra_charge_ids || [],
+      });
+      if (c.items.length > 0 || c.sub !== 0) {
+        const staffName = fieldStaff.find(s => s.id === seg.field_staff_id)?.name;
+        const header = staffName
+          ? `━ ${seg.service_date} · by ${staffName}`
+          : `━ ${seg.service_date}`;
+        items.push({
+          label: header, qty: "", rate: 0, amount: 0,
+          is_segment_header: true, transaction_type: "CHARGE",
+        });
+        c.items.forEach(it => items.push({ ...it, label: `  ${it.label}` }));
+      }
+      sub += c.sub;
+      inclusive += c.inclusive;
     });
     const taxable = Math.max(0, sub - inclusive);
     const gst = taxable * Number(settings.gst_rate) / 100;
     setPreview({ items, subtotal: sub, gst_amount: gst, total: sub + gst });
-  }, [serviceId, packageId, packages, wasteLines, productLines, extraIds, services, wasteTypes, products, charges, settings]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [packageId, wasteLines, productLines, extraIds,
+       extraSegments,
+       packages, wasteTypes, products, charges, settings, fieldStaff]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -1220,6 +1243,28 @@ function SegmentEditor({ idx, seg, packages, wasteTypes, products, charges, fiel
         </select>
       </div>
 
+      {/* Package Inclusions — per-category qty entry from selected package */}
+      {seg.package_id && (() => {
+        const pkg = packages.find(p => p.id === seg.package_id);
+        if (!pkg || !Array.isArray(pkg.items) || pkg.items.length === 0) return null;
+        return (
+          <div className="mb-3 p-3 rounded-md border border-[#2D5A27]/20 bg-[#F2F7F0]"
+                data-testid={`inv-segment-pkg-inclusions-${idx}`}>
+            <div className="text-[10px] uppercase tracking-[0.18em] text-[#2D5A27] font-semibold mb-2">
+              Package Inclusions · fill collected qty
+            </div>
+            <div className="space-y-2">
+              {pkg.items.map((pi, k) => (
+                <PackageItemRow key={k} pi={pi} segIdx={idx}
+                                 wasteTypes={wasteTypes}
+                                 wasteLines={seg.waste_lines || []}
+                                 setWaste={setWaste}/>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Waste lines */}
       <div className="mb-3">
         <div className="flex items-center justify-between mb-1.5">
@@ -1312,3 +1357,99 @@ function SegmentEditor({ idx, seg, packages, wasteTypes, products, charges, fiel
     </div>
   );
 }
+
+/* ============================================================
+ * PackageItemRow — one row per package inclusion with category-
+ * filtered waste-type selector + qty input. Auto-syncs to
+ * seg.waste_lines so the live preview picks up the entry.
+ * ============================================================ */
+function PackageItemRow({ pi, segIdx, wasteTypes, wasteLines, setWaste }) {
+  // Find the matching waste line(s) — by ref_id or by category match
+  const matchingTypes = pi.ref_id
+    ? wasteTypes.filter(w => w.id === pi.ref_id)
+    : pi.category
+      ? wasteTypes.filter(w => w.category === pi.category)
+      : wasteTypes;
+
+  // Total kg already entered for this item's coverage
+  const coveredIds = new Set(matchingTypes.map(w => w.id));
+  const myLines = (wasteLines || []).filter(l => coveredIds.has(l.waste_type_id));
+  const totalKg = myLines.reduce((s, l) => s + Number(l.quantity_kg || 0), 0);
+
+  // The "primary" line we'll bind a qty input to (single matching ref or
+  // first matching line, else create one against the first matching type)
+  const primaryIdx = (wasteLines || []).findIndex(l =>
+    pi.ref_id ? l.waste_type_id === pi.ref_id
+              : coveredIds.has(l.waste_type_id),
+  );
+
+  const [pickType, setPickType] = React.useState(
+    pi.ref_id || matchingTypes[0]?.id || "",
+  );
+
+  const setQty = (newQty) => {
+    const n = Number(newQty || 0);
+    if (primaryIdx >= 0) {
+      // update existing
+      setWaste(wasteLines.map((x, k) => k === primaryIdx
+        ? { ...x, quantity_kg: n } : x));
+    } else if (pickType) {
+      // create new
+      setWaste([...(wasteLines || []),
+        { waste_type_id: pickType, quantity_kg: n }]);
+    }
+  };
+
+  const allowed = Number(pi.allowed_quantity || 0);
+  const overage = Math.max(0, totalKg - allowed);
+  const tone = totalKg === 0 ? "border-[#E5E2D9]"
+    : overage > 0 ? "border-[#C9A227] bg-amber-50/60"
+    : "border-[#2D5A27]/40 bg-emerald-50/30";
+
+  const label = pi.ref_id
+    ? (matchingTypes[0]?.waste_name || pi.name)
+    : (pi.category || pi.name);
+
+  const currentQty = primaryIdx >= 0
+    ? (wasteLines[primaryIdx].quantity_kg || 0) : 0;
+
+  return (
+    <div className={`grid grid-cols-12 gap-2 items-center p-2 rounded-md border ${tone}`}
+          data-testid={`pkg-incl-row-${segIdx}-${pi.category || pi.ref_id || ""}`}>
+      <div className="col-span-5">
+        <div className="text-xs font-semibold text-[#1A1A1A]">{label}</div>
+        <div className="text-[10px] text-[#5C5A55]">
+          allowed {allowed} kg · ₹{pi.excess_rate || 0}/kg over
+        </div>
+      </div>
+      {!pi.ref_id && matchingTypes.length > 1 && (
+        <select value={pickType}
+                onChange={e => setPickType(e.target.value)}
+                className="col-span-4 h-8 px-2 border border-[#E5E2D9] rounded text-[11px] bg-white">
+          {matchingTypes.map(w => (
+            <option key={w.id} value={w.id}>
+              {w.waste_name}
+            </option>
+          ))}
+        </select>
+      )}
+      <input
+        type="number" min="0" step="0.01"
+        value={currentQty}
+        onChange={e => setQty(e.target.value)}
+        placeholder="kg"
+        data-testid={`pkg-incl-qty-${segIdx}-${pi.category || pi.ref_id || ""}`}
+        className={`${pi.ref_id || matchingTypes.length <= 1 ? "col-span-7" : "col-span-3"} h-8 px-2 border border-[#E5E2D9] rounded text-xs bg-white text-right font-mono`}
+      />
+      {totalKg > 0 && (
+        <div className="col-span-12 text-[10px] text-[#5C5A55] -mt-1 pl-1">
+          collected: <span className="font-mono">{totalKg.toFixed(2)} kg</span>
+          {overage > 0
+            ? <> · <span className="text-[#B12A1E]">{overage.toFixed(2)} kg over → ₹{(overage * Number(pi.excess_rate || 0)).toFixed(2)} excess</span></>
+            : <> · <span className="text-[#2D5A27]">within quota</span></>}
+        </div>
+      )}
+    </div>
+  );
+}
+
