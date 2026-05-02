@@ -235,9 +235,15 @@ export default function PublicEbill() {
                 <CreditCard size={14} weight="bold"/>{paying ? "Starting…" : `Pay ₹${(bill.total ?? 0).toFixed(2)} Now`}
               </button>
             )}
+            <a href={`${API}/ebill/${invoiceNo}/pdf`}
+                target="_blank" rel="noopener noreferrer"
+                data-testid="ebill-download-pdf"
+                className="h-10 px-4 bg-white border border-[#E5E2D9] hover:bg-[#F7F6F2] rounded-md text-xs font-medium inline-flex items-center gap-1.5 w-full justify-center">
+              <Printer size={12} weight="bold"/>Download PDF
+            </a>
             <button onClick={() => window.print()} data-testid="ebill-print"
-                    className="h-10 px-4 bg-white border border-[#E5E2D9] hover:bg-[#F7F6F2] rounded-md text-xs font-medium inline-flex items-center gap-1.5 w-full justify-center">
-              <Printer size={12} weight="bold"/>Print / Save PDF
+                    className="h-9 px-3 bg-transparent text-[#5C5A55] hover:text-[#2D2B26] rounded-md text-[11px] font-medium inline-flex items-center gap-1.5 w-full justify-center">
+              Print this page
             </button>
           </div>
         </div>

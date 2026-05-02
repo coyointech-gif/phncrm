@@ -606,8 +606,18 @@ function BrandingTab() {
           placeholder="https://rescigo.in"
         />
         {b.public_app_url && (
-          <div className="text-[11px] text-[#2D5A27] font-mono">
-            E-bills will be shared as: {b.public_app_url.replace(/\/$/, "")}/ebill/&lt;invoice_no&gt;
+          <div className="space-y-1.5">
+            <div className="text-[11px] text-[#2D5A27] font-mono">
+              E-bills will be shared as: {b.public_app_url.replace(/\/$/, "")}/ebill/&lt;invoice_no&gt;
+            </div>
+            <div className="text-[11px] text-[#B12A1E] bg-[#FEF1EE] border border-[#FBD9D2] px-3 py-2 rounded">
+              <b>Heads-up:</b> only set this if your custom domain (<code className="font-mono">{b.public_app_url.replace(/^https?:\/\//, "")}</code>) is serving <i>this same backend</i>. Otherwise the link will say "Invoice not found" because the deployed site won't have the invoice in its database. Leave blank to use the current app URL automatically — works everywhere.
+            </div>
+            <button type="button" onClick={() => upd("public_app_url")("")}
+                    data-testid="brand-clear-public-app-url"
+                    className="text-[11px] text-[#5C5A55] underline hover:text-[#1A1A1A]">
+              Clear custom domain (use auto)
+            </button>
           </div>
         )}
       </div>

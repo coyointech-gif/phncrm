@@ -7,6 +7,31 @@
 
 ## Implemented
 
+### Iter 79 (2026-05-02) — E-bill PDF download + "Invoice not found" link guidance
+
+**Problem reported**: "ebill is not generating, link creating but showing Invoice not found, generate same ebill. and pdf bill"
+
+**Root-cause analysis**:
+1. **PDF bill** — the existing `Print / Save PDF` button only fired `window.print()` (browser dialog), so the saved file quality varied wildly and didn't match the e-mailed PDF.
+2. **"Invoice not found"** — the tenant's `branding.public_app_url = https://rescigo.in` overrode the auto-detected base URL. The deployed site at `rescigo.in` has its own bundled backend pointing to a separate database, so invoices created in the preview environment don't exist there → `404 Invoice not found`. This is a deployment-data-sync issue, not a code bug.
+
+**Fixes**:
+
+**Backend** (`finance_routes.py`):
+- New `GET /api/ebill/{invoice_no}/pdf` (no auth) — generates the canonical PDF via `generate_invoice_pdf()` with proper Cache-Control no-store, returns `application/pdf` attachment. Verified with curl: `HTTP=200, bytes=101510, magic=%PDF-1.4`. 404 for missing invoices.
+
+**Frontend**:
+- `pages/public/PublicEbill.jsx`: replaced "Print / Save PDF" button with a primary `<a href="/api/ebill/{no}/pdf" target="_blank">Download PDF</a>` (real attachment download) + a secondary tiny "Print this page" link as fallback.
+- `pages/settings/SystemSettings.jsx`: added a red warning banner under the `public_app_url` input explaining that custom domains must serve THIS backend or links will 404, with a one-click "Clear custom domain (use auto)" reset button.
+
+**Verified end-to-end**: PDF endpoint renders 101 KB valid PDF; ebill page screenshot shows new button beside Pay Now; PDF download URL: `https://…/api/ebill/RSG-INV-2026-000041/pdf`.
+
+**User action needed for the link issue**: in System Settings → Branding, either clear `public_app_url` (links will use the live preview/prod URL automatically) OR ensure `rescigo.in` is actually pointing to this backend & MongoDB.
+
+**Files changed**: `backend/finance_routes.py`, `frontend/src/pages/public/PublicEbill.jsx`, `frontend/src/pages/settings/SystemSettings.jsx`.
+
+---
+
 ### Iter 78 (2026-05-01) — Office staff Take-a-break + 3-min auto-idle + Admin daily report
 
 **Feature**: Tracked office staff (manager / hr / office / office_staff) get a Take-a-break / Resume widget on the admin Dashboard. After 3 min of no input the widget auto-flips to break with `kind: auto`. Admins see a per-day activity report on each staff profile.

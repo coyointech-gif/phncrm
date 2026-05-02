@@ -582,6 +582,40 @@ async def verify_invoice(invoice_no: str):
     }
 
 
+@router.get("/ebill/{invoice_no}/pdf")
+async def public_ebill_pdf(invoice_no: str, request: Request):
+    """Public PDF download — no auth, by invoice_no.
+
+    Generates a real PDF using the same `generate_invoice_pdf` pipeline used
+    by the email-send flow, so the saved file matches the e-mailed
+    attachment exactly. Returns 404 if the invoice doesn't exist.
+    """
+    from pdf_service import generate_invoice_pdf
+    inv = await db.invoices.find_one({"invoice_no": invoice_no}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    tid = inv["tenant_id"]
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0}) or {}
+    settings = await _get_settings(tid)
+    base = await _public_base_url_for_tenant(request, tid)
+    ebill_url = _build_ebill_url(base, invoice_no)
+    cust = inv.get("customer") or {}
+    try:
+        pdf_bytes = generate_invoice_pdf(inv, tenant, cust, ebill_url,
+                                           settings=settings)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"PDF generation failed: {e}")
+    return StreamingResponse(
+        iter([pdf_bytes]),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition":
+            f'attachment; filename="{invoice_no}.pdf"',
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+        },
+    )
+
+
 @router.get("/ebill/{invoice_no}")
 async def public_ebill(invoice_no: str, request: Request, response: Response):
     """Public ebill view — no auth. Returns invoice JSON for downstream PDF/HTML rendering.
