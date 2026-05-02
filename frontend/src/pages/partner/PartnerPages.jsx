@@ -989,7 +989,7 @@ export function HospitalLanding() {
           </h1>
           {p.intro_message && <p className="text-lg opacity-90 max-w-2xl mt-5">{p.intro_message}</p>}
           <div className="mt-8 flex items-center gap-3">
-            <Link to="/training/login" className="inline-flex items-center gap-2 h-12 px-6 rounded-md text-sm font-medium bg-white" style={{ color: accent }} data-testid="hl-cta">
+            <Link to={`/training/hospital/${slug}/login`} className="inline-flex items-center gap-2 h-12 px-6 rounded-md text-sm font-medium bg-white" style={{ color: accent }} data-testid="hl-cta">
               Start training <ArrowRight size={12} weight="bold"/>
             </Link>
             <span className="text-sm opacity-75">{data.course_count} course(s) ready</span>
