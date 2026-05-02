@@ -45,19 +45,33 @@ export default function SitePages() {
   };
   useEffect(() => { load(); }, []);
 
-  const toggle = async (path, enabled) => {
-    setBusy({ ...busy, [path]: true });
-    setPages(p => p.map(x => x.path === path ? { ...x, enabled } : x));
+  const toggle = async (path, field, value) => {
+    const busyKey = `${path}:${field}`;
+    setBusy({ ...busy, [busyKey]: true });
+    setPages(p => p.map(x => x.path === path
+      ? { ...x, ...(field === "page" ? { enabled: value } : { menu_enabled: value }) }
+      : x));
     try {
-      await api.put("/admin/site-pages/toggle", { path, enabled });
-      toast.success(enabled
-        ? "Page is live · admins notified"
-        : "Page hidden · admin alert email queued");
+      const payload = { path };
+      if (field === "page") payload.enabled = value;
+      else payload.menu_enabled = value;
+      await api.put("/admin/site-pages/toggle", payload);
+      if (field === "page") {
+        toast.success(value
+          ? "Page is live · admins notified"
+          : "Page hidden · admin alert email queued");
+      } else {
+        toast.success(value
+          ? "Menu link visible on public nav"
+          : "Menu link hidden from public nav");
+      }
     } catch (e) {
       toast.error(fmtErr(e));
-      setPages(p => p.map(x => x.path === path ? { ...x, enabled: !enabled } : x));
+      setPages(p => p.map(x => x.path === path
+        ? { ...x, ...(field === "page" ? { enabled: !value } : { menu_enabled: !value }) }
+        : x));
     }
-    setBusy({ ...busy, [path]: false });
+    setBusy({ ...busy, [busyKey]: false });
   };
 
   const sendHealthCheck = async () => {
@@ -132,9 +146,15 @@ export default function SitePages() {
               <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-2 bg-slate-50/50">
                 <meta.Icon size={14} weight="duotone" style={{ color: meta.color }}/>
                 <div className="text-[10px] uppercase tracking-[0.22em] font-semibold text-slate-700">{group}</div>
+                <div className="ml-auto hidden md:flex items-center gap-10 pr-1 text-[9px] uppercase tracking-[0.22em] font-semibold text-slate-400">
+                  <span className="w-[72px] text-center">Page live</span>
+                  <span className="w-[72px] text-center">In menu</span>
+                </div>
               </div>
               <div className="divide-y divide-slate-100">
-                {rows.map(p => (
+                {rows.map(p => {
+                  const menuOn = p.menu_enabled !== false;  // default ON
+                  return (
                   <div key={p.path} data-testid={`site-page-row-${p.path.slice(1)}`}
                        className="px-5 py-4 flex items-center gap-4 hover:bg-slate-50/30">
                     <div className={`w-9 h-9 rounded-lg grid place-items-center flex-none ${
@@ -145,6 +165,18 @@ export default function SitePages() {
                     <div className="flex-1 min-w-0">
                       <div className="font-medium text-slate-900">{p.label}</div>
                       <div className="text-[11px] font-mono text-slate-500 mt-0.5">{p.path}</div>
+                      {p.enabled && !menuOn && (
+                        <div className="text-[10px] text-amber-700 mt-1 inline-flex items-center gap-1"
+                             data-testid={`hidden-menu-badge-${p.path.slice(1)}`}>
+                          Page is live but hidden from nav menu
+                        </div>
+                      )}
+                      {!p.enabled && menuOn && (
+                        <div className="text-[10px] text-rose-700 mt-1 inline-flex items-center gap-1"
+                             data-testid={`dead-menu-badge-${p.path.slice(1)}`}>
+                          Menu link visible — page itself is hidden
+                        </div>
+                      )}
                     </div>
                     {p.enabled && (
                       <a href={p.path} target="_blank" rel="noreferrer"
@@ -153,19 +185,30 @@ export default function SitePages() {
                         <ArrowSquareOut size={11}/> View
                       </a>
                     )}
-                    <Toggle checked={p.enabled} disabled={!!busy[p.path]}
-                            onChange={(v) => toggle(p.path, v)}
-                            testid={`toggle-${p.path.slice(1)}`}/>
+                    <div className="flex items-center gap-8 pr-1">
+                      <div className="flex flex-col items-center gap-1 w-[72px]">
+                        <Toggle checked={p.enabled} disabled={!!busy[`${p.path}:page`]}
+                                onChange={(v) => toggle(p.path, "page", v)}
+                                testid={`toggle-${p.path.slice(1)}`}/>
+                        <span className="md:hidden text-[9px] uppercase tracking-[0.2em] text-slate-500">Page</span>
+                      </div>
+                      <div className="flex flex-col items-center gap-1 w-[72px]">
+                        <Toggle checked={menuOn} disabled={!!busy[`${p.path}:menu`]}
+                                onChange={(v) => toggle(p.path, "menu", v)}
+                                testid={`toggle-menu-${p.path.slice(1)}`}/>
+                        <span className="md:hidden text-[9px] uppercase tracking-[0.2em] text-slate-500">Menu</span>
+                      </div>
+                    </div>
                   </div>
-                ))}
+                );})}
               </div>
             </section>
           );
         })}
 
-        <div className="text-[11px] text-slate-500 italic">
-          Tip: changes propagate to the public site within seconds. Visitors get a polished
-          "coming soon" screen on disabled pages — no broken 404s.
+        <div className="text-[11px] text-slate-500 italic leading-relaxed">
+          <b>Page live</b> controls whether the public page itself loads — hidden pages show a "coming soon" screen.&nbsp;
+          <b>In menu</b> controls whether the page appears in the public nav dropdown — you can keep a live page off the menu, or keep a menu link pointing to a hidden page.
         </div>
       </div>
     </AppShell>

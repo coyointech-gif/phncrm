@@ -14,7 +14,7 @@ import asyncio
 import logging
 import os
 from datetime import datetime, timezone
-from typing import Dict
+from typing import Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -68,12 +68,34 @@ async def _get_doc(tenant_id: str) -> dict:
     ) or {"tenant_id": tenant_id, "pages": {}}
 
 
-def _resolve(doc_pages: Dict[str, bool]) -> Dict[str, dict]:
+def _resolve(doc_pages: Dict[str, object]) -> Dict[str, dict]:
+    """Normalizes the per-page flag map.
+
+    Historically each `pages.{path}` was a bare bool controlling BOTH the
+    public route AND the nav-menu link. We've since split that into two
+    independent flags:
+      • page  — is the public page itself live?
+      • menu  — should this page appear in the public nav menu?
+
+    Legacy bool values are treated as "both flags equal this bool" so existing
+    tenant docs continue to behave exactly as before until an admin re-toggles.
+    """
     out: Dict[str, dict] = {}
     for p in SITE_PAGES:
+        raw = doc_pages.get(p["path"])
+        if isinstance(raw, bool):
+            page_enabled = raw
+            menu_enabled = raw
+        elif isinstance(raw, dict):
+            page_enabled = bool(raw.get("page", True))
+            menu_enabled = bool(raw.get("menu", True))
+        else:  # missing -> default ON for both
+            page_enabled = True
+            menu_enabled = True
         out[p["path"]] = {
             **p,
-            "enabled": bool(doc_pages.get(p["path"], True)),  # default ON
+            "enabled": page_enabled,            # legacy alias = page visibility
+            "menu_enabled": menu_enabled,
         }
     return out
 
@@ -281,7 +303,9 @@ async def _send_daily_health_check(tenant_id: str):
 async def public_site_pages():
     doc = await _get_doc(DEFAULT_TENANT)
     pages = _resolve(doc.get("pages") or {})
-    return {p: v["enabled"] for p, v in pages.items()}
+    # Returns {path: {page: bool, menu: bool}} for each configured route.
+    return {p: {"page": v["enabled"], "menu": v["menu_enabled"]}
+             for p, v in pages.items()}
 
 
 # ----------- Admin -----------
@@ -297,32 +321,57 @@ async def admin_list_site_pages(user: dict = Depends(ADMIN_DEP)):
 
 class ToggleIn(BaseModel):
     path: str
-    enabled: bool
+    # Either/both may be supplied. Omitted fields keep their current value.
+    enabled: Optional[bool] = None        # controls public page visibility
+    menu_enabled: Optional[bool] = None   # controls nav-menu link visibility
 
 
 @admin_router.put("/toggle")
 async def toggle_site_page(body: ToggleIn, user: dict = Depends(ADMIN_DEP)):
     if body.path not in {p["path"] for p in SITE_PAGES}:
         raise HTTPException(400, "Unknown page path")
+    if body.enabled is None and body.menu_enabled is None:
+        raise HTTPException(400, "Provide `enabled` and/or `menu_enabled`")
+    # Read current value so we can migrate legacy bool -> {page, menu} dict
+    # atomically on first write of either flag.
+    doc = await _get_doc(user["tenant_id"])
+    raw = (doc.get("pages") or {}).get(body.path)
+    if isinstance(raw, bool):
+        curr = {"page": raw, "menu": raw}
+    elif isinstance(raw, dict):
+        curr = {"page": bool(raw.get("page", True)),
+                 "menu": bool(raw.get("menu", True))}
+    else:
+        curr = {"page": True, "menu": True}
+    if body.enabled is not None:
+        curr["page"] = body.enabled
+    if body.menu_enabled is not None:
+        curr["menu"] = body.menu_enabled
     await db.site_settings.update_one(
         {"tenant_id": user["tenant_id"]},
-        {"$set": {f"pages.{body.path}": body.enabled,
+        {"$set": {f"pages.{body.path}": curr,
                    "updated_at": now_iso(),
                    "updated_by_id": user["id"]}},
         upsert=True,
     )
     await audit(user["tenant_id"], user["id"], "site-page.toggle", body.path,
-                meta={"enabled": body.enabled})
-    # Fire admin alert (best-effort; never blocks the response)
-    try:
-        actor = user.get("name") or user.get("email") or user.get("id")
-        asyncio.create_task(
-            _send_toggle_alert(user["tenant_id"], actor,
-                                 body.path, body.enabled),
-        )
-    except Exception as e:  # noqa: BLE001
-        logger.warning(f"toggle alert dispatch failed: {e}")
-    return {"ok": True, "path": body.path, "enabled": body.enabled}
+                meta={"page": curr["page"], "menu": curr["menu"],
+                       "changed_page": body.enabled is not None,
+                       "changed_menu": body.menu_enabled is not None})
+    # Email alert fires only when the public-page visibility flips — menu-only
+    # toggles are an admin UX concern and don't warrant a tenant-wide alert.
+    if body.enabled is not None:
+        try:
+            actor = user.get("name") or user.get("email") or user.get("id")
+            asyncio.create_task(
+                _send_toggle_alert(user["tenant_id"], actor,
+                                     body.path, body.enabled),
+            )
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"toggle alert dispatch failed: {e}")
+    return {"ok": True, "path": body.path,
+             "enabled": curr["page"],
+             "menu_enabled": curr["menu"]}
 
 
 @admin_router.post("/health-check/run")

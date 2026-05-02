@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import {
   CaretDown, ArrowRight, CheckCircle, ShieldCheck,
 } from "@phosphor-icons/react";
-import { useIsPageEnabled } from "../../lib/sitePages";
+import { useIsPageEnabled, useIsMenuEnabled } from "../../lib/sitePages";
 
 export const BTN_DARK = "inline-flex items-center justify-center gap-2 rounded-full px-5 bg-[#0A2540] text-white hover:bg-[#0E3358] transition h-12 text-sm font-medium";
 export const BTN_GREEN = "inline-flex items-center justify-center gap-2 rounded-full px-5 bg-[#2D5A27] text-white hover:bg-[#234920] transition h-12 text-sm font-medium";
@@ -17,19 +17,23 @@ export const BTN_OUTLINE = "inline-flex items-center justify-center gap-2 rounde
 export const MarketingNav = ({ scrolled = true }) => {
   const [solutions, setSolutions] = React.useState(false);
   const [resources, setResources] = React.useState(false);
+  // Menu-visibility flag decides what's rendered in the nav dropdowns.
   const isOn = {
-    "/for-government": useIsPageEnabled("/for-government"),
-    "/for-companies": useIsPageEnabled("/for-companies"),
-    "/for-healthcare": useIsPageEnabled("/for-healthcare"),
-    "/training": useIsPageEnabled("/training"),
-    "/newsroom": useIsPageEnabled("/newsroom"),
-    "/white-papers": useIsPageEnabled("/white-papers"),
-    "/csr-sustainability": useIsPageEnabled("/csr-sustainability"),
-    "/security-compliance": useIsPageEnabled("/security-compliance"),
-    "/investors": useIsPageEnabled("/investors"),
-    "/contact": useIsPageEnabled("/contact"),
-    "/sdg2030": useIsPageEnabled("/sdg2030"),
+    "/for-government": useIsMenuEnabled("/for-government"),
+    "/for-companies": useIsMenuEnabled("/for-companies"),
+    "/for-healthcare": useIsMenuEnabled("/for-healthcare"),
+    "/training": useIsMenuEnabled("/training"),
+    "/newsroom": useIsMenuEnabled("/newsroom"),
+    "/white-papers": useIsMenuEnabled("/white-papers"),
+    "/csr-sustainability": useIsMenuEnabled("/csr-sustainability"),
+    "/security-compliance": useIsMenuEnabled("/security-compliance"),
+    "/investors": useIsMenuEnabled("/investors"),
+    "/contact": useIsMenuEnabled("/contact"),
+    "/sdg2030": useIsMenuEnabled("/sdg2030"),
   };
+  // Page-visibility flag for the "Book a demo" CTA fallback (only send users
+  // to /contact if the page itself is actually live).
+  const contactPageLive = useIsPageEnabled("/contact");
   const solutionsOn = isOn["/for-government"] || isOn["/for-companies"] || isOn["/for-healthcare"];
   const resourcesOn = isOn["/newsroom"] || isOn["/white-papers"] || isOn["/csr-sustainability"] || isOn["/security-compliance"] || isOn["/investors"] || isOn["/sdg2030"];
   return (
@@ -80,7 +84,7 @@ export const MarketingNav = ({ scrolled = true }) => {
           <Link to="/adentry" className="hidden sm:inline-flex text-sm text-slate-600 hover:text-slate-900 px-3 py-2 rounded-full hover:bg-slate-100">
             Sign in
           </Link>
-          <Link to={isOn["/contact"] ? "/contact" : "/#contact"} data-testid="nav-cta-demo"
+          <Link to={contactPageLive ? "/contact" : "/#contact"} data-testid="nav-cta-demo"
                 className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-[#0A2540] text-white text-sm font-medium hover:bg-[#0E3358]">
             Book a demo <ArrowRight size={12} weight="bold"/>
           </Link>

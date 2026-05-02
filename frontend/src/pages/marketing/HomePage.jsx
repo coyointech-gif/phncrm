@@ -4,6 +4,7 @@ import axios from "axios";
 import { motion, useScroll, useTransform, useInView } from "framer-motion";
 import { toast } from "sonner";
 import { useJsonLd, ORG_SCHEMA } from "../../lib/seo";
+import { useIsMenuEnabled } from "../../lib/sitePages";
 import {
   ArrowRight, ShieldCheck, Truck, Recycle, Trophy, Sparkle, Globe,
   ChartLineUp, Storefront, Users, MapTrifold, QrCode, CheckCircle,
@@ -74,6 +75,21 @@ const TopNav = ({ scrolled, branding }) => {
   const [open, setOpen] = useState(false);
   const [solOpen, setSolOpen] = useState(false);
   const [resOpen, setResOpen] = useState(false);
+  // Each nav entry respects the superadmin "Show in menu" toggle.
+  const menuOn = {
+    "/for-government": useIsMenuEnabled("/for-government"),
+    "/for-companies": useIsMenuEnabled("/for-companies"),
+    "/for-healthcare": useIsMenuEnabled("/for-healthcare"),
+    "/training": useIsMenuEnabled("/training"),
+    "/contact": useIsMenuEnabled("/contact"),
+    "/newsroom": useIsMenuEnabled("/newsroom"),
+    "/white-papers": useIsMenuEnabled("/white-papers"),
+    "/csr-sustainability": useIsMenuEnabled("/csr-sustainability"),
+    "/security-compliance": useIsMenuEnabled("/security-compliance"),
+    "/investors": useIsMenuEnabled("/investors"),
+  };
+  const solutionsOn = menuOn["/for-government"] || menuOn["/for-companies"] || menuOn["/for-healthcare"];
+  const resourcesOn = menuOn["/newsroom"] || menuOn["/white-papers"] || menuOn["/csr-sustainability"] || menuOn["/security-compliance"] || menuOn["/investors"];
   return (
     <header
       data-scrolled={scrolled}
@@ -92,34 +108,38 @@ const TopNav = ({ scrolled, branding }) => {
           />
         </Link>
         <nav className="hidden md:flex items-center gap-7 ml-4 text-sm text-slate-600">
-          <div className="relative" onMouseEnter={() => setSolOpen(true)} onMouseLeave={() => setSolOpen(false)}>
-            <button data-testid="nav-solutions" className="inline-flex items-center gap-1 hover:text-slate-900 h-16">
-              Solutions <CaretDown size={11} weight="bold"/>
-            </button>
-            {solOpen && (
-              <div className="absolute top-14 left-0 w-64 bg-white rounded-xl shadow-xl ring-1 ring-slate-200/60 p-2">
-                <NavSubItem to="/for-government" title="For Government" desc="Regulatory intelligence for waste governance" testid="nav-sub-gov"/>
-                <NavSubItem to="/for-companies" title="For Companies" desc="ESG, compliance & waste intelligence" testid="nav-sub-companies"/>
-                <NavSubItem to="/for-healthcare" title="For Healthcare" desc="BMW-compliant biomedical infrastructure" testid="nav-sub-healthcare"/>
-              </div>
-            )}
-          </div>
-          <div className="relative" onMouseEnter={() => setResOpen(true)} onMouseLeave={() => setResOpen(false)}>
-            <button data-testid="nav-resources" className="inline-flex items-center gap-1 hover:text-slate-900 h-16">
-              Resources <CaretDown size={11} weight="bold"/>
-            </button>
-            {resOpen && (
-              <div className="absolute top-14 left-0 w-64 bg-white rounded-xl shadow-xl ring-1 ring-slate-200/60 p-2">
-                <NavSubItem to="/newsroom" title="Newsroom" desc="Press releases & company updates"/>
-                <NavSubItem to="/white-papers" title="White Papers" desc="Research & policy frameworks"/>
-                <NavSubItem to="/csr-sustainability" title="CSR & Sustainability" desc="Impact metrics & SDG alignment"/>
-                <NavSubItem to="/security-compliance" title="Security & Compliance" desc="Enterprise-grade data integrity"/>
-                <NavSubItem to="/investors" title="Investor Relations" desc="Market opportunity & scale"/>
-              </div>
-            )}
-          </div>
-          <Link to="/training" data-testid="nav-training" className="hover:text-slate-900 transition-colors">Training</Link>
-          <a href="#contact" className="hover:text-slate-900 transition-colors">Contact</a>
+          {solutionsOn && (
+            <div className="relative" onMouseEnter={() => setSolOpen(true)} onMouseLeave={() => setSolOpen(false)}>
+              <button data-testid="nav-solutions" className="inline-flex items-center gap-1 hover:text-slate-900 h-16">
+                Solutions <CaretDown size={11} weight="bold"/>
+              </button>
+              {solOpen && (
+                <div className="absolute top-14 left-0 w-64 bg-white rounded-xl shadow-xl ring-1 ring-slate-200/60 p-2">
+                  {menuOn["/for-government"] && <NavSubItem to="/for-government" title="For Government" desc="Regulatory intelligence for waste governance" testid="nav-sub-gov"/>}
+                  {menuOn["/for-companies"] && <NavSubItem to="/for-companies" title="For Companies" desc="ESG, compliance & waste intelligence" testid="nav-sub-companies"/>}
+                  {menuOn["/for-healthcare"] && <NavSubItem to="/for-healthcare" title="For Healthcare" desc="BMW-compliant biomedical infrastructure" testid="nav-sub-healthcare"/>}
+                </div>
+              )}
+            </div>
+          )}
+          {resourcesOn && (
+            <div className="relative" onMouseEnter={() => setResOpen(true)} onMouseLeave={() => setResOpen(false)}>
+              <button data-testid="nav-resources" className="inline-flex items-center gap-1 hover:text-slate-900 h-16">
+                Resources <CaretDown size={11} weight="bold"/>
+              </button>
+              {resOpen && (
+                <div className="absolute top-14 left-0 w-64 bg-white rounded-xl shadow-xl ring-1 ring-slate-200/60 p-2">
+                  {menuOn["/newsroom"] && <NavSubItem to="/newsroom" title="Newsroom" desc="Press releases & company updates"/>}
+                  {menuOn["/white-papers"] && <NavSubItem to="/white-papers" title="White Papers" desc="Research & policy frameworks"/>}
+                  {menuOn["/csr-sustainability"] && <NavSubItem to="/csr-sustainability" title="CSR & Sustainability" desc="Impact metrics & SDG alignment"/>}
+                  {menuOn["/security-compliance"] && <NavSubItem to="/security-compliance" title="Security & Compliance" desc="Enterprise-grade data integrity"/>}
+                  {menuOn["/investors"] && <NavSubItem to="/investors" title="Investor Relations" desc="Market opportunity & scale"/>}
+                </div>
+              )}
+            </div>
+          )}
+          {menuOn["/training"] && <Link to="/training" data-testid="nav-training" className="hover:text-slate-900 transition-colors">Training</Link>}
+          {menuOn["/contact"] && <a href="#contact" className="hover:text-slate-900 transition-colors">Contact</a>}
         </nav>
         <div className="ml-auto flex items-center gap-2">
           <div className="relative hidden sm:block">
