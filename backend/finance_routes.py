@@ -54,15 +54,27 @@ class ProductItem(BaseModel):
     quantity: int = Field(ge=0)
 
 
+class ConsolidatedSegmentIn(BaseModel):
+    service_date: str  # YYYY-MM-DD
+    field_staff_id: Optional[str] = None
+    label: str
+    amount: float = 0
+
+
 class ManualInvoiceIn(BaseModel):
     customer_id: Optional[str] = None
     walkin_name: Optional[str] = None
-    service_type_id: Optional[str] = None
+    service_type_id: Optional[str] = None  # DEPRECATED · kept for back-compat
+    service_category_id: Optional[str] = None
     package_id: Optional[str] = None
     waste_lines: List[WasteItem] = []
     product_lines: List[ProductItem] = []
     extra_charge_ids: List[str] = []
     distance_km: float = 0
+    service_date: Optional[str] = None  # YYYY-MM-DD (when service was rendered)
+    due_date: Optional[str] = None      # YYYY-MM-DD (payment due)
+    field_staff_id: Optional[str] = None
+    consolidated_segments: List[ConsolidatedSegmentIn] = []
 
 
 class CreateOrderIn(BaseModel):
@@ -359,11 +371,48 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
     calc = await _calc_items(tid, body)
     subtotal = calc["subtotal"]
     inclusive_total = calc.get("inclusive_total", 0.0)
+
+    # Consolidated date segments — append "Service on YYYY-MM-DD" line items
+    seg_label_lookup: dict[str, str] = {}
+    if body.field_staff_id or any(s.field_staff_id for s in body.consolidated_segments):
+        ids = [body.field_staff_id] + [s.field_staff_id for s in body.consolidated_segments]
+        ids = [i for i in ids if i]
+        async for fs in db.field_staff.find(
+            {"id": {"$in": ids}, "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1},
+        ):
+            seg_label_lookup[fs["id"]] = fs.get("name") or fs["id"][:8]
+    consolidated_meta: list[dict] = []
+    for seg in body.consolidated_segments:
+        amt = float(seg.amount or 0)
+        staff_name = seg_label_lookup.get(seg.field_staff_id or "", "")
+        line_label = f"[{seg.service_date}] {seg.label}"
+        if staff_name:
+            line_label += f" · by {staff_name}"
+        calc["items"].append({
+            "label": line_label, "qty": 1, "rate": amt, "amount": amt,
+            "transaction_type": "CHARGE",
+            "service_date": seg.service_date,
+            "field_staff_id": seg.field_staff_id,
+        })
+        subtotal += amt
+        consolidated_meta.append({
+            "service_date": seg.service_date,
+            "field_staff_id": seg.field_staff_id,
+            "field_staff_name": staff_name,
+            "label": seg.label,
+            "amount": amt,
+        })
+
     gst_rate = settings["gst_rate"]
     # Don't double-tax GST-inclusive package lines — exclude them from tenant-level GST
     taxable = max(0.0, subtotal - inclusive_total)
     gst_amount = round(taxable * gst_rate / 100, 2)
     total = round(subtotal + gst_amount, 2)
+
+    today_iso_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    primary_staff_name = (seg_label_lookup.get(body.field_staff_id or "")
+                            if body.field_staff_id else "")
 
     invoice = {
         "id": new_id(),
@@ -372,6 +421,12 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         "customer": customer_snapshot,
         "customer_id": body.customer_id,
         "package_id": body.package_id,
+        "service_category_id": body.service_category_id,
+        "service_date": body.service_date or today_iso_date,
+        "due_date": body.due_date or today_iso_date,
+        "field_staff_id": body.field_staff_id,
+        "field_staff_name": primary_staff_name,
+        "consolidated_segments": consolidated_meta,
         "items": calc["items"],
         "subtotal": subtotal,
         "gst_rate": gst_rate,
@@ -384,7 +439,7 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         "created_by_name": user.get("name") or user.get("email"),
         "created_by_role": user.get("role"),
         "created_at": now_iso(),
-        "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "date": today_iso_date,
     }
     # Public ebill URL — full URL with custom domain when configured
     base = await _public_base_url_for_tenant(request, tid)

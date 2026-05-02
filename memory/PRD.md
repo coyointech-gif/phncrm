@@ -7,6 +7,30 @@
 
 ## Implemented
 
+### Iter 80 (2026-05-02) — Manual invoice builder UX overhaul
+
+**Feature**: Removed "Service type", added Service Category, Service Date, Payment Due Date, Field Staff dropdowns plus a "Consolidate Multiple Bills" section that lets admins add charges from multiple service dates to a single invoice.
+
+**Backend** (`finance_routes.py`):
+- New Pydantic `ConsolidatedSegmentIn` (service_date, field_staff_id?, label, amount)
+- `ManualInvoiceIn` now accepts: `service_category_id`, `service_date`, `due_date`, `field_staff_id`, `consolidated_segments[]` (and `service_type_id` kept as deprecated stub for back-compat)
+- `create_manual_invoice` resolves field-staff names from `db.field_staff`, appends each segment as a labelled line item (`[YYYY-MM-DD] {label} · by {staff}`), accumulates segment amounts into subtotal so GST applies correctly, persists `consolidated_segments` meta on the invoice doc plus `service_date`, `due_date`, `field_staff_name`.
+
+**Frontend** (`pages/finance/Invoices.jsx`, `InvoiceBuilder`):
+- Loads `/service-categories` and `/staff` in parallel with existing data fetches
+- "Service type" dropdown replaced with **Service Category** dropdown — auto-selects from `customer.preferred_service_category` → falls back to package's `service_category_id`
+- New 3-column row: **Service Date** (date picker, default today, max today), **Payment Due Date** (default today), **Field Staff** (dropdown — auto-picks `customer.assigned_field_staff_id` if present)
+- New **Consolidate Multiple Bills** card with **+ Add Another Date's Bill** button — each segment row has date · field staff · description · ₹ amount · remove
+- POST sends `service_category_id`, `service_date`, `due_date`, `field_staff_id`, `consolidated_segments[]` (filtered to require date+label+amount>0)
+
+**Verified end-to-end via curl**: created invoice `RSG-INV-2026-000042` with primary service_date `2026-04-30`, due_date `2026-05-15`, field_staff="sam"; 2 consolidated segments (₹120 wet-waste 2026-04-28 by sam + ₹350 hazardous 2026-04-29 unassigned) → subtotal ₹470, GST ₹84.60, total ₹554.60. Items list shows each date as its own line.
+
+**Files changed**:
+- `backend/finance_routes.py` (model + create_manual_invoice)
+- `frontend/src/pages/finance/Invoices.jsx` (InvoiceBuilder UI + submit)
+
+---
+
 ### Iter 79 (2026-05-02) — E-bill PDF download + "Invoice not found" link guidance
 
 **Problem reported**: "ebill is not generating, link creating but showing Invoice not found, generate same ebill. and pdf bill"

@@ -296,6 +296,8 @@ const InvoiceBulkDeleteModal = ({ mode, count, onClose, onConfirm }) => {
 function InvoiceBuilder({ onClose, onSaved }) {
   const [customers, setCustomers] = useState([]);
   const [services, setServices] = useState([]);
+  const [serviceCategories, setServiceCategories] = useState([]);
+  const [fieldStaff, setFieldStaff] = useState([]);
   const [wasteTypes, setWasteTypes] = useState([]);
   const [charges, setCharges] = useState([]);
   const [products, setProducts] = useState([]);
@@ -306,11 +308,17 @@ function InvoiceBuilder({ onClose, onSaved }) {
   const [customerId, setCustomerId] = useState("");
   const [walkinName, setWalkinName] = useState("");
   const [serviceId, setServiceId] = useState("");
+  const [serviceCategoryId, setServiceCategoryId] = useState("");
   const [packageId, setPackageId] = useState("");
   const [wasteLines, setWasteLines] = useState([]);
   const [productLines, setProductLines] = useState([]);
   const [extraIds, setExtraIds] = useState([]);
   const [distance, setDistance] = useState(0);
+  const todayIso = () => new Date().toISOString().slice(0, 10);
+  const [serviceDate, setServiceDate] = useState(todayIso());
+  const [dueDate, setDueDate] = useState(todayIso());
+  const [fieldStaffId, setFieldStaffId] = useState("");
+  const [extraSegments, setExtraSegments] = useState([]); // [{date, field_staff_id, label, amount}]
 
   useEffect(() => {
     Promise.all([
@@ -318,19 +326,32 @@ function InvoiceBuilder({ onClose, onSaved }) {
       api.get("/services"), api.get("/waste-types"),
       api.get("/charges"), api.get("/products"), api.get("/packages"),
       api.get("/finance/settings"),
-    ]).then(([c, s, w, ch, p, pkgs, st]) => {
+      api.get("/service-categories").catch(() => ({ data: [] })),
+      api.get("/staff").catch(() => ({ data: [] })),
+    ]).then(([c, s, w, ch, p, pkgs, st, sc, fs]) => {
       setCustomers(c.data); setServices(s.data); setWasteTypes(w.data);
       setCharges(ch.data); setProducts(p.data); setPackages(pkgs.data);
-      setSettings(st.data);
+      setSettings(st.data); setServiceCategories(sc.data || []);
+      setFieldStaff(fs.data || []);
     });
   }, []);
 
-  // Default the package to the customer's mapped package when customer is selected
+  // Default the package + service category to the customer's mapped values
   useEffect(() => {
     if (mode !== "existing" || !customerId) return;
     const c = customers.find((x) => x.id === customerId);
-    if (c?.package_id) setPackageId(c.package_id);
-  }, [customerId, customers, mode]);
+    if (!c) return;
+    if (c.package_id) setPackageId(c.package_id);
+    // Auto service-category: customer.preferred_service_category OR derive from package
+    let sc = c.preferred_service_category || c.service_category_id || "";
+    if (!sc && c.package_id) {
+      const pkg = packages.find(p => p.id === c.package_id);
+      if (pkg?.service_category_id) sc = pkg.service_category_id;
+    }
+    if (sc) setServiceCategoryId(sc);
+    // Auto field staff: customer.assigned_field_staff_id (if exists)
+    if (c.assigned_field_staff_id) setFieldStaffId(c.assigned_field_staff_id);
+  }, [customerId, customers, packages, mode]);
 
   const switchMode = (m) => {
     setMode(m);
@@ -451,7 +472,7 @@ function InvoiceBuilder({ onClose, onSaved }) {
       const r = await api.post("/finance/invoices", {
         customer_id: mode === "existing" ? customerId : null,
         walkin_name: mode === "walkin" ? walkinName : null,
-        service_type_id: serviceId || null,
+        service_category_id: serviceCategoryId || null,
         package_id: packageId || null,
         waste_lines: wasteLines
           .map(l => ({ waste_type_id: l.waste_type_id, quantity_kg: Number(l.quantity_kg) }))
@@ -459,6 +480,17 @@ function InvoiceBuilder({ onClose, onSaved }) {
         product_lines: productLines.map(l => ({ product_id: l.product_id, quantity: Number(l.quantity) })),
         extra_charge_ids: extraIds,
         distance_km: Number(distance),
+        service_date: serviceDate,
+        due_date: dueDate,
+        field_staff_id: fieldStaffId || null,
+        consolidated_segments: extraSegments
+          .filter(s => s.service_date && s.label && Number(s.amount) > 0)
+          .map(s => ({
+            service_date: s.service_date,
+            field_staff_id: s.field_staff_id || null,
+            label: s.label,
+            amount: Number(s.amount),
+          })),
       });
       toast.success(`Invoice ${r.data.invoice_no} created`);
       onSaved?.(); onClose?.();
@@ -547,11 +579,19 @@ function InvoiceBuilder({ onClose, onSaved }) {
             )}
 
             <div>
-              <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Service type</label>
-              <select value={serviceId} onChange={e => setServiceId(e.target.value)}
+              <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2 flex items-center gap-2">
+                Service Category
+                {mode === "existing" && customerId && serviceCategoryId && (
+                  <span className="text-[10px] text-[#2D5A27] normal-case tracking-normal font-medium">· auto from customer / package</span>
+                )}
+              </label>
+              <select value={serviceCategoryId} onChange={e => setServiceCategoryId(e.target.value)}
+                      data-testid="inv-service-category"
                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
                 <option value="">— none —</option>
-                {services.map(s => <option key={s.id} value={s.id}>{s.name} (₹{s.base_charge})</option>)}
+                {serviceCategories.map(c => (
+                  <option key={c.id} value={c.id}>{c.name}{c.kind ? ` · ${c.kind}` : ""}</option>
+                ))}
               </select>
             </div>
 
@@ -572,6 +612,94 @@ function InvoiceBuilder({ onClose, onSaved }) {
                   </option>
                 ))}
               </select>
+            </div>
+
+            {/* Service date · Due date · Field staff */}
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Service Date</label>
+                <input type="date" value={serviceDate}
+                        onChange={e => setServiceDate(e.target.value)}
+                        max={todayIso()}
+                        data-testid="inv-service-date"
+                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm"/>
+              </div>
+              <div>
+                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Payment Due Date</label>
+                <input type="date" value={dueDate}
+                        onChange={e => setDueDate(e.target.value)}
+                        data-testid="inv-due-date"
+                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm"/>
+              </div>
+              <div>
+                <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Field Staff</label>
+                <select value={fieldStaffId}
+                        onChange={e => setFieldStaffId(e.target.value)}
+                        data-testid="inv-field-staff"
+                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+                  <option value="">— unassigned —</option>
+                  {fieldStaff.map(s => (
+                    <option key={s.id} value={s.id}>{s.name}{s.phone ? ` · ${s.phone}` : ""}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Consolidated segments — additional dates billed in this invoice */}
+            <div className="border border-[#E5E2D9] rounded-md p-4 bg-[#FAFAF7]"
+                  data-testid="inv-consolidated-section">
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Consolidate Multiple Bills</div>
+                  <div className="text-[11px] text-[#8A8780] mt-0.5">Add charges from other service dates onto this single invoice.</div>
+                </div>
+                <button type="button"
+                        onClick={() => setExtraSegments(s => [
+                          ...s,
+                          { service_date: todayIso(), field_staff_id: fieldStaffId || "", label: "", amount: "" },
+                        ])}
+                        data-testid="inv-add-segment"
+                        className="h-8 px-3 border border-[#2D5A27] text-[#2D5A27] rounded-md text-xs inline-flex items-center gap-1">
+                  <Plus size={10}/>Add Another Date's Bill
+                </button>
+              </div>
+              {extraSegments.length === 0 ? (
+                <div className="text-[11px] italic text-[#8A8780]">No additional dates yet.</div>
+              ) : (
+                <div className="space-y-2">
+                  {extraSegments.map((seg, i) => (
+                    <div key={i} className="grid grid-cols-12 gap-2"
+                          data-testid={`inv-segment-row-${i}`}>
+                      <input type="date" value={seg.service_date}
+                              onChange={e => setExtraSegments(s => s.map((x, j) => j === i ? { ...x, service_date: e.target.value } : x))}
+                              max={todayIso()}
+                              className="col-span-3 h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white"/>
+                      <select value={seg.field_staff_id}
+                              onChange={e => setExtraSegments(s => s.map((x, j) => j === i ? { ...x, field_staff_id: e.target.value } : x))}
+                              className="col-span-3 h-9 px-2 border border-[#E5E2D9] rounded-md text-xs bg-white">
+                        <option value="">— field staff —</option>
+                        {fieldStaff.map(fs => (
+                          <option key={fs.id} value={fs.id}>{fs.name}</option>
+                        ))}
+                      </select>
+                      <input value={seg.label}
+                              onChange={e => setExtraSegments(s => s.map((x, j) => j === i ? { ...x, label: e.target.value } : x))}
+                              placeholder="Service description"
+                              className="col-span-4 h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white"/>
+                      <input type="number" min="0" step="0.01" value={seg.amount}
+                              onChange={e => setExtraSegments(s => s.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))}
+                              placeholder="₹"
+                              className="col-span-1 h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white"/>
+                      <button type="button"
+                              onClick={() => setExtraSegments(s => s.filter((_, j) => j !== i))}
+                              data-testid={`inv-segment-remove-${i}`}
+                              className="col-span-1 h-9 border border-[#E5E2D9] rounded-md text-[#B12A1E] hover:bg-[#FEF1EE]">
+                        <X size={12} className="mx-auto"/>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="border border-[#E5E2D9] rounded-md p-4">
