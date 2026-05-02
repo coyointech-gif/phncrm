@@ -57,8 +57,14 @@ class ProductItem(BaseModel):
 class ConsolidatedSegmentIn(BaseModel):
     service_date: str  # YYYY-MM-DD
     field_staff_id: Optional[str] = None
-    label: str
-    amount: float = 0
+    package_id: Optional[str] = None
+    waste_lines: List[WasteItem] = []
+    product_lines: List[ProductItem] = []
+    extra_charge_ids: List[str] = []
+    distance_km: float = 0
+    # Free-form fallback for very simple consolidations (label + amount)
+    label: Optional[str] = None
+    amount: Optional[float] = None
 
 
 class ManualInvoiceIn(BaseModel):
@@ -372,7 +378,9 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
     subtotal = calc["subtotal"]
     inclusive_total = calc.get("inclusive_total", 0.0)
 
-    # Consolidated date segments — append "Service on YYYY-MM-DD" line items
+    # Consolidated date segments — compute each via the same _calc_items
+    # pipeline so package + waste + products + extras work identically to
+    # the primary segment. Each segment is prefixed with a date+staff header.
     seg_label_lookup: dict[str, str] = {}
     if body.field_staff_id or any(s.field_staff_id for s in body.consolidated_segments):
         ids = [body.field_staff_id] + [s.field_staff_id for s in body.consolidated_segments]
@@ -384,24 +392,69 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
             seg_label_lookup[fs["id"]] = fs.get("name") or fs["id"][:8]
     consolidated_meta: list[dict] = []
     for seg in body.consolidated_segments:
-        amt = float(seg.amount or 0)
         staff_name = seg_label_lookup.get(seg.field_staff_id or "", "")
-        line_label = f"[{seg.service_date}] {seg.label}"
+        header = f"━ {seg.service_date}"
         if staff_name:
-            line_label += f" · by {staff_name}"
-        calc["items"].append({
-            "label": line_label, "qty": 1, "rate": amt, "amount": amt,
-            "transaction_type": "CHARGE",
-            "service_date": seg.service_date,
-            "field_staff_id": seg.field_staff_id,
-        })
-        subtotal += amt
+            header += f" · by {staff_name}"
+        # Free-form fallback (label + amount): single line
+        if seg.label and (seg.amount or 0) > 0 and not (
+            seg.package_id or seg.waste_lines or seg.product_lines or seg.extra_charge_ids
+        ):
+            amt = float(seg.amount or 0)
+            calc["items"].append({
+                "label": header, "qty": "", "rate": 0, "amount": 0,
+                "transaction_type": "CHARGE", "is_segment_header": True,
+                "service_date": seg.service_date,
+                "field_staff_id": seg.field_staff_id,
+            })
+            calc["items"].append({
+                "label": f"  {seg.label}", "qty": 1, "rate": amt, "amount": amt,
+                "transaction_type": "CHARGE",
+            })
+            subtotal += amt
+            consolidated_meta.append({
+                "service_date": seg.service_date,
+                "field_staff_id": seg.field_staff_id,
+                "field_staff_name": staff_name,
+                "subtotal": amt,
+                "items_count": 1,
+            })
+            continue
+        # Rich segment: package + waste + products + extras
+        seg_body = ManualInvoiceIn(
+            customer_id=body.customer_id,
+            walkin_name=body.walkin_name,
+            package_id=seg.package_id,
+            waste_lines=seg.waste_lines,
+            product_lines=seg.product_lines,
+            extra_charge_ids=seg.extra_charge_ids,
+            distance_km=seg.distance_km,
+        )
+        seg_calc = await _calc_items(tid, seg_body)
+        seg_subtotal = seg_calc["subtotal"]
+        seg_inclusive = seg_calc.get("inclusive_total", 0.0)
+        if seg_calc["items"]:
+            calc["items"].append({
+                "label": header, "qty": "", "rate": 0, "amount": 0,
+                "transaction_type": "CHARGE", "is_segment_header": True,
+                "service_date": seg.service_date,
+                "field_staff_id": seg.field_staff_id,
+            })
+            for it in seg_calc["items"]:
+                calc["items"].append({
+                    **it,
+                    "label": f"  {it['label']}",
+                    "service_date": seg.service_date,
+                    "field_staff_id": seg.field_staff_id,
+                })
+        subtotal += seg_subtotal
+        inclusive_total += seg_inclusive
         consolidated_meta.append({
             "service_date": seg.service_date,
             "field_staff_id": seg.field_staff_id,
             "field_staff_name": staff_name,
-            "label": seg.label,
-            "amount": amt,
+            "subtotal": round(seg_subtotal, 2),
+            "items_count": len(seg_calc["items"]),
         })
 
     gst_rate = settings["gst_rate"]

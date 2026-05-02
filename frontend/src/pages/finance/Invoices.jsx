@@ -484,12 +484,21 @@ function InvoiceBuilder({ onClose, onSaved }) {
         due_date: dueDate,
         field_staff_id: fieldStaffId || null,
         consolidated_segments: extraSegments
-          .filter(s => s.service_date && s.label && Number(s.amount) > 0)
+          .filter(s => s.service_date && (
+            (s.package_id || s.waste_lines?.length || s.product_lines?.length || s.extra_charge_ids?.length)
+          ))
           .map(s => ({
             service_date: s.service_date,
             field_staff_id: s.field_staff_id || null,
-            label: s.label,
-            amount: Number(s.amount),
+            package_id: s.package_id || null,
+            waste_lines: (s.waste_lines || [])
+              .filter(l => l.waste_type_id && Number(l.quantity_kg) > 0)
+              .map(l => ({ waste_type_id: l.waste_type_id, quantity_kg: Number(l.quantity_kg) })),
+            product_lines: (s.product_lines || [])
+              .filter(l => l.product_id && Number(l.quantity) > 0)
+              .map(l => ({ product_id: l.product_id, quantity: Number(l.quantity) })),
+            extra_charge_ids: s.extra_charge_ids || [],
+            distance_km: Number(s.distance_km || 0),
           })),
       });
       toast.success(`Invoice ${r.data.invoice_no} created`);
@@ -645,63 +654,6 @@ function InvoiceBuilder({ onClose, onSaved }) {
               </div>
             </div>
 
-            {/* Consolidated segments — additional dates billed in this invoice */}
-            <div className="border border-[#E5E2D9] rounded-md p-4 bg-[#FAFAF7]"
-                  data-testid="inv-consolidated-section">
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Consolidate Multiple Bills</div>
-                  <div className="text-[11px] text-[#8A8780] mt-0.5">Add charges from other service dates onto this single invoice.</div>
-                </div>
-                <button type="button"
-                        onClick={() => setExtraSegments(s => [
-                          ...s,
-                          { service_date: todayIso(), field_staff_id: fieldStaffId || "", label: "", amount: "" },
-                        ])}
-                        data-testid="inv-add-segment"
-                        className="h-8 px-3 border border-[#2D5A27] text-[#2D5A27] rounded-md text-xs inline-flex items-center gap-1">
-                  <Plus size={10}/>Add Another Date's Bill
-                </button>
-              </div>
-              {extraSegments.length === 0 ? (
-                <div className="text-[11px] italic text-[#8A8780]">No additional dates yet.</div>
-              ) : (
-                <div className="space-y-2">
-                  {extraSegments.map((seg, i) => (
-                    <div key={i} className="grid grid-cols-12 gap-2"
-                          data-testid={`inv-segment-row-${i}`}>
-                      <input type="date" value={seg.service_date}
-                              onChange={e => setExtraSegments(s => s.map((x, j) => j === i ? { ...x, service_date: e.target.value } : x))}
-                              max={todayIso()}
-                              className="col-span-3 h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white"/>
-                      <select value={seg.field_staff_id}
-                              onChange={e => setExtraSegments(s => s.map((x, j) => j === i ? { ...x, field_staff_id: e.target.value } : x))}
-                              className="col-span-3 h-9 px-2 border border-[#E5E2D9] rounded-md text-xs bg-white">
-                        <option value="">— field staff —</option>
-                        {fieldStaff.map(fs => (
-                          <option key={fs.id} value={fs.id}>{fs.name}</option>
-                        ))}
-                      </select>
-                      <input value={seg.label}
-                              onChange={e => setExtraSegments(s => s.map((x, j) => j === i ? { ...x, label: e.target.value } : x))}
-                              placeholder="Service description"
-                              className="col-span-4 h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white"/>
-                      <input type="number" min="0" step="0.01" value={seg.amount}
-                              onChange={e => setExtraSegments(s => s.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))}
-                              placeholder="₹"
-                              className="col-span-1 h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white"/>
-                      <button type="button"
-                              onClick={() => setExtraSegments(s => s.filter((_, j) => j !== i))}
-                              data-testid={`inv-segment-remove-${i}`}
-                              className="col-span-1 h-9 border border-[#E5E2D9] rounded-md text-[#B12A1E] hover:bg-[#FEF1EE]">
-                        <X size={12} className="mx-auto"/>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
             <div className="border border-[#E5E2D9] rounded-md p-4">
               <div className="flex items-center justify-between mb-3">
                 <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Waste items</div>
@@ -808,6 +760,53 @@ function InvoiceBuilder({ onClose, onSaved }) {
                   );
                 })}
               </div>
+            </div>
+
+            {/* Consolidate Multiple Bills — full sub-invoice editor per date */}
+            <div className="border-2 border-[#2D5A27]/30 rounded-md p-4 bg-[#F2F7F0]"
+                  data-testid="inv-consolidated-section">
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <div className="text-[11px] uppercase tracking-[0.2em] text-[#2D5A27] font-semibold">Consolidate Multiple Bills</div>
+                  <div className="text-[11px] text-[#5C5A55] mt-0.5">Add charges from other service dates as full sub-invoices — each with its own package, waste, products & extras.</div>
+                </div>
+                <button type="button"
+                        onClick={() => {
+                          const c = customers.find(x => x.id === customerId);
+                          setExtraSegments(s => [
+                            ...s,
+                            {
+                              service_date: todayIso(),
+                              field_staff_id: fieldStaffId || c?.assigned_field_staff_id || "",
+                              package_id: c?.package_id || "",
+                              waste_lines: [], product_lines: [], extra_charge_ids: [],
+                              distance_km: 0,
+                            },
+                          ]);
+                        }}
+                        data-testid="inv-add-segment"
+                        className="h-9 px-3 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-xs font-medium inline-flex items-center gap-1">
+                  <Plus size={10} weight="bold"/>Add Another Date's Bill
+                </button>
+              </div>
+              {extraSegments.length === 0 ? (
+                <div className="text-[11px] italic text-[#8A8780] py-2">
+                  No additional dates yet. Click <b>Add Another Date's Bill</b> to consolidate a previous service date into this single invoice.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {extraSegments.map((seg, i) => (
+                    <SegmentEditor
+                      key={i} idx={i} seg={seg}
+                      packages={packages} wasteTypes={wasteTypes}
+                      products={products} charges={charges} fieldStaff={fieldStaff}
+                      onChange={(patch) => setExtraSegments(s =>
+                        s.map((x, j) => j === i ? { ...x, ...patch } : x))}
+                      onRemove={() => setExtraSegments(s => s.filter((_, j) => j !== i))}
+                      todayIso={todayIso}/>
+                  ))}
+                </div>
+              )}
             </div>
 
             <button data-testid="inv-save" type="submit"
@@ -1147,3 +1146,169 @@ function ActionIcon({
   );
 }
 
+
+/* ============================================================
+ * SegmentEditor — full sub-invoice form for one consolidated date.
+ * ============================================================ */
+function SegmentEditor({ idx, seg, packages, wasteTypes, products, charges, fieldStaff, onChange, onRemove, todayIso }) {
+  const setWaste = (lines) => onChange({ waste_lines: lines });
+  const setProds = (lines) => onChange({ product_lines: lines });
+  const toggleExtra = (id) => onChange({
+    extra_charge_ids: (seg.extra_charge_ids || []).includes(id)
+      ? seg.extra_charge_ids.filter(x => x !== id)
+      : [...(seg.extra_charge_ids || []), id],
+  });
+
+  return (
+    <div className="bg-white border border-[#2D5A27]/30 rounded-md p-4"
+          data-testid={`inv-segment-${idx}`}>
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.2em] text-[#2D5A27] font-semibold">
+          <span className="bg-[#2D5A27] text-white rounded-full w-5 h-5 inline-flex items-center justify-center text-[10px]">{idx + 1}</span>
+          Bill segment
+        </div>
+        <button type="button" onClick={onRemove}
+                data-testid={`inv-segment-remove-${idx}`}
+                className="h-7 px-2 border border-[#E5E2D9] rounded text-[11px] text-[#B12A1E] hover:bg-[#FEF1EE]">
+          <X size={10} className="inline -mt-0.5 mr-0.5"/>Remove
+        </button>
+      </div>
+
+      {/* Date · Field staff · Distance */}
+      <div className="grid grid-cols-3 gap-2 mb-3">
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] block mb-1">Service Date</label>
+          <input type="date" value={seg.service_date}
+                  onChange={e => onChange({ service_date: e.target.value })}
+                  max={todayIso()}
+                  data-testid={`inv-segment-date-${idx}`}
+                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-sm"/>
+        </div>
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] block mb-1">Field Staff</label>
+          <select value={seg.field_staff_id || ""}
+                  onChange={e => onChange({ field_staff_id: e.target.value })}
+                  data-testid={`inv-segment-staff-${idx}`}
+                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-xs">
+            <option value="">— unassigned —</option>
+            {fieldStaff.map(s => (
+              <option key={s.id} value={s.id}>{s.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] block mb-1">Distance (km)</label>
+          <input type="number" min="0" step="0.1" value={seg.distance_km || 0}
+                  onChange={e => onChange({ distance_km: Number(e.target.value) })}
+                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-sm"/>
+        </div>
+      </div>
+
+      {/* Package */}
+      <div className="mb-3">
+        <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] block mb-1">Package <span className="text-[#2D5A27] normal-case tracking-normal">· auto from customer</span></label>
+        <select value={seg.package_id || ""}
+                onChange={e => onChange({ package_id: e.target.value })}
+                data-testid={`inv-segment-package-${idx}`}
+                className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-sm">
+          <option value="">— no package —</option>
+          {packages.map(p => (
+            <option key={p.id} value={p.id}>
+              {p.name} · ₹{Number(p.price).toFixed(0)}{p.gst_percent > 0 ? ` · ${p.gst_percent}% ${p.gst_inclusive ? "incl" : "excl"}` : ""}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Waste lines */}
+      <div className="mb-3">
+        <div className="flex items-center justify-between mb-1.5">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Waste items</div>
+          <button type="button"
+                  onClick={() => setWaste([...(seg.waste_lines || []),
+                    { waste_type_id: wasteTypes[0]?.id || "", quantity_kg: 0 }])}
+                  className="text-[11px] text-[#2D5A27] inline-flex items-center gap-1">
+            <Plus size={9}/>Add waste
+          </button>
+        </div>
+        {(seg.waste_lines || []).length === 0 ? (
+          <div className="text-[11px] text-[#8A8780] italic">No waste lines.</div>
+        ) : (
+          <div className="space-y-1.5">
+            {seg.waste_lines.map((wl, j) => (
+              <div key={j} className="grid grid-cols-12 gap-2">
+                <select value={wl.waste_type_id}
+                        onChange={e => setWaste(seg.waste_lines.map((x, k) => k === j ? { ...x, waste_type_id: e.target.value } : x))}
+                        className="col-span-7 h-8 px-2 border border-[#E5E2D9] rounded-md text-xs bg-white">
+                  {wasteTypes.map(w => <option key={w.id} value={w.id}>{w.name}{w.recyclable ? " · ♻" : ""} (₹{w.rate_per_kg}/kg)</option>)}
+                </select>
+                <input type="number" min="0" step="0.01" value={wl.quantity_kg || 0}
+                        onChange={e => setWaste(seg.waste_lines.map((x, k) => k === j ? { ...x, quantity_kg: Number(e.target.value) } : x))}
+                        placeholder="kg"
+                        className="col-span-4 h-8 px-2 border border-[#E5E2D9] rounded-md text-xs bg-white"/>
+                <button type="button"
+                        onClick={() => setWaste(seg.waste_lines.filter((_, k) => k !== j))}
+                        className="col-span-1 h-8 border border-[#E5E2D9] rounded text-[#B12A1E]">
+                  <X size={10} className="mx-auto"/>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Product lines */}
+      <div className="mb-3">
+        <div className="flex items-center justify-between mb-1.5">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Products</div>
+          <button type="button"
+                  onClick={() => setProds([...(seg.product_lines || []),
+                    { product_id: products[0]?.id || "", quantity: 1 }])}
+                  className="text-[11px] text-[#2D5A27] inline-flex items-center gap-1">
+            <Plus size={9}/>Add product
+          </button>
+        </div>
+        {(seg.product_lines || []).length === 0 ? (
+          <div className="text-[11px] text-[#8A8780] italic">No products.</div>
+        ) : (
+          <div className="space-y-1.5">
+            {seg.product_lines.map((pl, j) => (
+              <div key={j} className="grid grid-cols-12 gap-2">
+                <select value={pl.product_id}
+                        onChange={e => setProds(seg.product_lines.map((x, k) => k === j ? { ...x, product_id: e.target.value } : x))}
+                        className="col-span-7 h-8 px-2 border border-[#E5E2D9] rounded-md text-xs bg-white">
+                  {products.map(p => <option key={p.id} value={p.id}>{p.name} · ₹{p.price}</option>)}
+                </select>
+                <input type="number" min="0" step="1" value={pl.quantity || 1}
+                        onChange={e => setProds(seg.product_lines.map((x, k) => k === j ? { ...x, quantity: Number(e.target.value) } : x))}
+                        placeholder="qty"
+                        className="col-span-4 h-8 px-2 border border-[#E5E2D9] rounded-md text-xs bg-white"/>
+                <button type="button"
+                        onClick={() => setProds(seg.product_lines.filter((_, k) => k !== j))}
+                        className="col-span-1 h-8 border border-[#E5E2D9] rounded text-[#B12A1E]">
+                  <X size={10} className="mx-auto"/>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Extra charges */}
+      <div>
+        <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1.5">Extra charges</div>
+        <div className="flex flex-wrap gap-1.5">
+          {charges.map(c => {
+            const on = (seg.extra_charge_ids || []).includes(c.id);
+            return (
+              <button type="button" key={c.id} onClick={() => toggleExtra(c.id)}
+                      className={`px-2.5 h-7 rounded text-[11px] border ${on ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "border-[#E5E2D9] text-[#5C5A55]"}`}>
+                {c.type} · ₹{c.amount}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

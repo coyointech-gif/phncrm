@@ -7,6 +7,31 @@
 
 ## Implemented
 
+### Iter 81 (2026-05-02) — Manual invoice · richer consolidation segments + relocation
+
+**Refinement**: The Consolidate Multiple Bills section moved from above-the-product-block to the bottom of the form (after Extra Charges, immediately above the Create Invoice button) and each segment is now a **full sub-invoice editor** matching the primary form.
+
+**Backend** (`finance_routes.py`):
+- `ConsolidatedSegmentIn` extended: `package_id, waste_lines[], product_lines[], extra_charge_ids[], distance_km` (plus the legacy `label/amount` free-form fields preserved for back-compat).
+- `create_manual_invoice` now constructs a synthetic `ManualInvoiceIn` per segment, runs it through the existing `_calc_items` pipeline so all pricing rules (package GST inclusivity, waste rates, BMW quotas, PAY-type recyclables, extras) apply identically. Each segment renders an indented sub-block led by a `━ YYYY-MM-DD · by {staff}` header line. `consolidated_segments` meta now carries `subtotal` and `items_count` per segment.
+
+**Frontend** (`pages/finance/Invoices.jsx`):
+- Old simple 4-column segment row replaced with a new `<SegmentEditor/>` component: per-segment Service Date · Field Staff · Distance, then auto-filled Package, Waste items list (add/remove rows), Products list (add/remove rows), Extra Charges chip toggles.
+- New segments are seeded with the customer's mapped `package_id` + `assigned_field_staff_id` + today's date so the common case is one click.
+- Section moved to its final position (after Extra Charges, before submit).
+
+**Verified end-to-end via curl** (`RSG-INV-2026-000044`):
+- Segment 1: 2026-04-28 · package "RED DROP" + 2.5 kg PET buyback (-₹37.5) + BMW quota line → segment subtotal ₹62.50
+- Segment 2: 2026-04-29 · only 1.0 kg PET buyback (-₹15.00)
+- Final invoice: subtotal ₹47.50, GST ₹0 (both lines are GST-incl package or PAY items), total ₹47.50
+- Items list shows segment headers + indented child items perfectly
+
+**Smoke screenshot**: form displays Extra Charges → Consolidate card → green "Add Another Date's Bill" button → click → numbered "1 BILL SEGMENT" with all sub-fields → Create invoice button.
+
+**Files changed**: `backend/finance_routes.py`, `frontend/src/pages/finance/Invoices.jsx`.
+
+---
+
 ### Iter 80 (2026-05-02) — Manual invoice builder UX overhaul
 
 **Feature**: Removed "Service type", added Service Category, Service Date, Payment Due Date, Field Staff dropdowns plus a "Consolidate Multiple Bills" section that lets admins add charges from multiple service dates to a single invoice.
