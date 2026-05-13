@@ -120,6 +120,7 @@ import MeDues from "./pages/me/MeDues";
 import MeCertificates from "./pages/me/MeCertificates";
 import MeRequests from "./pages/me/MeRequests";
 import MeAffiliate from "./pages/me/MeAffiliate";
+import { MeServicesHub, MeServicePartners, MePartnerDetail } from "./pages/me/MeServices";
 import MeProfile from "./pages/me/MeProfile";
 import PublicPartner from "./pages/public/PublicPartner";
 import { CustomerAuthProvider } from "./lib/customerAuth";
@@ -198,6 +199,9 @@ function App() {
                 <Route path="affiliate" element={<MeAffiliate />} />
                 <Route path="profile" element={<MeProfile />} />
                 <Route path="certificates" element={<MeCertificates />} />
+                <Route path="services" element={<MeServicesHub />} />
+                <Route path="services/partner/:id" element={<MePartnerDetail />} />
+                <Route path="services/:subcategory" element={<MeServicePartners />} />
               </Route>
 
               {/* Field staff mobile app */}

@@ -63,9 +63,25 @@ export default function MeDashboard() {
         </Link>
       )}
 
+      {/* Cross-service hub entrance — Phase 2 */}
+      <Link to="/me/services" data-testid="me-more-services"
+            className="group block bg-gradient-to-br from-[#0B2B66] via-[#1A4080] to-[#2D5A27] text-white rounded-xl p-5 relative overflow-hidden hover:shadow-md transition">
+        <div className="absolute -right-8 -top-8 w-44 h-44 rounded-full opacity-10 bg-[#C9A227]"/>
+        <div className="relative flex items-center gap-4">
+          <div className="w-11 h-11 rounded-lg grid place-items-center bg-white/15 backdrop-blur">
+            <ShoppingBag size={18} weight="duotone"/>
+          </div>
+          <div className="flex-1">
+            <div className="text-[10px] uppercase tracking-[0.22em] opacity-80">More from Rescigo</div>
+            <div className="font-heading text-xl leading-tight">Pharmacy · Lab · Doctor · Rental · Ambulance</div>
+            <div className="text-xs opacity-80 mt-1">Browse partners and services available near you.</div>
+          </div>
+          <ArrowRight size={16} weight="bold" className="opacity-80 group-hover:translate-x-1 transition"/>
+        </div>
+      </Link>
+
       {/* Next pickup */}
-      <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-next-task">
-        <div className="flex items-start gap-3">
+      <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-next-task">        <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center">
             <Calendar size={18} color="#2D5A27" weight="fill" />
           </div>

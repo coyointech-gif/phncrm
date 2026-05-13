@@ -517,3 +517,157 @@ async def list_my_tickets(cust: dict = Depends(get_current_customer)):
         {"tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
         {"_id": 0},
     ).sort("created_at", -1).to_list(100)
+
+
+# ============================================================
+# Phase 2 — Service marketplace discovery (Retail/Health/Delivery)
+# Customers browse partners from the unified portal. Booking & cart
+# flows attach in Phase 3+ once catalogs go live.
+# ============================================================
+SERVICE_TILES = [
+    # path → category dropdown shown on the customer portal home.
+    # `existing` flags route into already-shipped flows (waste pickup, etc.).
+    {"key": "waste",      "label": "Waste Collection", "icon": "Leaf",
+      "category": None, "subcategory": None, "existing": True,
+      "blurb": "Schedule pickups · track bags · pay dues"},
+    {"key": "pharmacy",   "label": "Pharmacy",         "icon": "Pill",
+      "category": "retail", "subcategory": "pharmacy",
+      "blurb": "Order medicines · home delivery"},
+    {"key": "rental",     "label": "Equipment Rental", "icon": "Wheelchair",
+      "category": "retail", "subcategory": "equipment_rental",
+      "blurb": "Wheelchairs · oxygen concentrators · hospital beds"},
+    {"key": "biohazard",  "label": "Biohazard Store",  "icon": "Warning",
+      "category": "retail", "subcategory": "biohazard_store",
+      "blurb": "PPE · gloves · safety supplies"},
+    {"key": "doctor",     "label": "Doctor Consultation", "icon": "Stethoscope",
+      "category": "health", "subcategory": "doctor",
+      "blurb": "Teleconsult · clinic · home visits"},
+    {"key": "lab",        "label": "Lab Tests",        "icon": "TestTube",
+      "category": "health", "subcategory": "lab",
+      "blurb": "Sample collection at home · digital reports"},
+    {"key": "ambulance",  "label": "Ambulance",        "icon": "Ambulance",
+      "category": "health", "subcategory": "ambulance",
+      "blurb": "Emergency · scheduled · ICU transport"},
+    {"key": "home_nursing", "label": "Home Nursing",   "icon": "FirstAid",
+      "category": "health", "subcategory": "home_nursing",
+      "blurb": "Trained caregivers · post-op recovery"},
+]
+
+
+def _haversine_km(a_lat, a_lng, b_lat, b_lng) -> float:
+    if None in (a_lat, a_lng, b_lat, b_lng):
+        return float("inf")
+    r = 6371.0
+    p1, p2 = radians(a_lat), radians(b_lat)
+    dphi = radians(b_lat - a_lat)
+    dlmb = radians(b_lng - a_lng)
+    h = sin(dphi / 2) ** 2 + cos(p1) * cos(p2) * sin(dlmb / 2) ** 2
+    return 2 * r * atan2(sqrt(h), sqrt(1 - h))
+
+
+@router.get("/me/services-overview")
+async def services_overview(cust: dict = Depends(get_current_customer)):
+    """Returns the service tiles + how many partners are available for each.
+
+    Counts are tenant-scoped and only include active partners so the dashboard
+    never shows a "browse" tile that would dead-end on an empty list. The
+    `waste` tile is always shown — it routes into the existing pickup flow.
+    """
+    rows = await db.service_partners.find(
+        {"tenant_id": cust["tenant_id"], "is_active": True},
+        {"_id": 0, "subcategory": 1, "category": 1},
+    ).to_list(5000)
+    by_sub: dict = {}
+    by_cat: dict = {}
+    for r in rows:
+        s = r.get("subcategory")
+        c = r.get("category")
+        if s:
+            by_sub[s] = by_sub.get(s, 0) + 1
+        if c:
+            by_cat[c] = by_cat.get(c, 0) + 1
+    tiles = []
+    for t in SERVICE_TILES:
+        tile = {**t}
+        if t["existing"] if t.get("existing") else False:
+            # Waste — pull count from customer task pipeline (not partners).
+            tile["available_count"] = None
+        else:
+            tile["available_count"] = by_sub.get(t["subcategory"], 0)
+        tiles.append(tile)
+    return {"tiles": tiles, "by_category": by_cat, "by_subcategory": by_sub}
+
+
+@router.get("/me/partners")
+async def list_partners_for_customer(
+    category: Optional[str] = None,
+    subcategory: Optional[str] = None,
+    near_lat: Optional[float] = None,
+    near_lng: Optional[float] = None,
+    q: Optional[str] = None,
+    cust: dict = Depends(get_current_customer),
+):
+    """Browse active partners by category. Optional GPS filter sorts by
+    haversine distance and includes radius-coverage checks (a partner with
+    no GPS or radius is always included — admins can tighten later)."""
+    qdoc: dict = {"tenant_id": cust["tenant_id"], "is_active": True}
+    if category:
+        qdoc["category"] = category
+    if subcategory:
+        qdoc["subcategory"] = subcategory
+    if q:
+        qdoc["$or"] = [
+            {"name": {"$regex": q, "$options": "i"}},
+            {"business_name": {"$regex": q, "$options": "i"}},
+        ]
+    rows = await db.service_partners.find(qdoc, {"_id": 0}).to_list(2000)
+    # Distance + radius coverage
+    out = []
+    for p in rows:
+        dist = None
+        in_radius = True
+        if near_lat is not None and near_lng is not None:
+            dist = _haversine_km(near_lat, near_lng, p.get("lat"), p.get("lng"))
+            if dist != float("inf") and p.get("service_radius_km"):
+                in_radius = dist <= float(p["service_radius_km"])
+        out.append({
+            "id": p["id"],
+            "name": p["name"],
+            "business_name": p.get("business_name"),
+            "category": p["category"],
+            "subcategory": p["subcategory"],
+            "phone": p.get("phone"),
+            "address": p.get("address"),
+            "lat": p.get("lat"), "lng": p.get("lng"),
+            "service_mode": p.get("service_mode"),
+            "service_radius_km": p.get("service_radius_km"),
+            "hours_open": p.get("hours_open"),
+            "hours_close": p.get("hours_close"),
+            "days_open": p.get("days_open") or [],
+            "distance_km": round(dist, 2) if dist not in (None, float("inf")) else None,
+            "in_radius": in_radius,
+        })
+    if near_lat is not None and near_lng is not None:
+        out.sort(key=lambda x: (
+            0 if x["in_radius"] else 1,
+            x["distance_km"] if x["distance_km"] is not None else 1e9,
+        ))
+    else:
+        out.sort(key=lambda x: x["name"].lower())
+    return {"partners": out, "total": len(out)}
+
+
+@router.get("/me/partners/{pid}")
+async def partner_detail_for_customer(pid: str,
+                                          cust: dict = Depends(get_current_customer)):
+    p = await db.service_partners.find_one(
+        {"id": pid, "tenant_id": cust["tenant_id"], "is_active": True},
+        {"_id": 0},
+    )
+    if not p:
+        raise HTTPException(404, "Partner not found or unavailable")
+    # Strip sensitive admin-only fields before returning
+    p.pop("created_by", None)
+    p.pop("subscription_plan_id", None)
+    p.pop("commission_pct", None)   # internal economics
+    return p
