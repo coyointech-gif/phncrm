@@ -7,6 +7,56 @@
 
 ## Implemented
 
+### Iter 85 (2026-05-13) — Phase 6: Unified billing & CRM rollup
+
+Single admin page that aggregates revenue across the **entire Rescigo ecosystem** so finance can see one P&L view spanning:
+1. Waste invoices · 2. Commerce sales · 3. Equipment rentals · 4. Doctor consultations · 5. Lab tests · 6. Ambulance · 7. Platform commission (derived as `revenue × partner.commission_pct`).
+
+**Backend** (`backend/billing_rollup_routes.py` — new, ~580 lines, role-gated to superadmin/admin/manager/office_staff/office):
+- `GET /api/admin/finance/rollup/summary?from=&to=` — per-source `booked`/`collected`/`count` + grand totals + **previous-period % change** comparison + `customers.unique`/`repeat`/`repeat_rate_pct`.
+- `GET /api/admin/finance/rollup/customer-clv` — top-50 customers by lifetime value (booked DESC), hydrated with phone, sources list, last activity date. Commission rows correctly excluded.
+- `GET /api/admin/finance/rollup/partner-performance` — top-50 partners with orders, AOV, completion rate, unique customers, revenue booked/collected, commission booked/collected.
+- `GET /api/admin/finance/rollup/timeseries?granularity=day|month` — stacked area-chart series keyed by source (Recharts-ready).
+- `GET /api/admin/finance/rollup/export/{revenue|customer-clv|partner-performance}.csv` — `Content-Disposition: attachment` text/csv streaming exports. Revenue CSV supports `source` filter.
+
+**Source attribution rules** (deterministic, documented inline):
+- Waste invoice → `payment_status ∈ {paid, partially_paid}` counts as collected; `total` is booked.
+- Partner order → split sale vs rental by item.type, allocated proportionally on `total` (so deposit/GST/delivery don't double-count). Collected when `payment_status=='paid'` OR (cod+delivered).
+- Health booking → `amount` per `type` (doctor/lab/ambulance); cancelled/no_show contribute 0; completed = collected.
+- Commission → derived from partner-side rows × `service_partners.commission_pct`.
+
+Lexicographic date range on `created_at` ISO strings (safe because every write uses `+00:00`). Empty windows return zeros, never 500. `_pct_change` returns null when prev==curr==0.
+
+**Frontend** (`frontend/src/pages/finance/FinanceRollup.jsx` — new):
+- Date filter (native pickers) + presets 7d / 30d / 90d / This year.
+- 4 KPI cards: Booked, Collected, Outstanding, Customers/Repeat — with **arrow + % vs prev period**.
+- "Revenue by source" panel with proportional dual bars (booked = light, collected = solid) per source, 7 rows.
+- Stacked-area timeseries (Recharts) with day/month toggle.
+- Two parallel tables: Top customers (CLV) + Top partners (perf), both scrollable with sticky headers.
+- 3 CSV download buttons in the filter bar.
+
+**Sidebar**: added `Rollup & CRM` entry under `8. Risk & Finance` group, linking to `/finance/rollup`.
+
+**Tested**:
+- 29/29 pytest pass (`/app/backend/tests/test_iter28_finance_rollup.py`): auth guards (anon 401, customer-role 403), source breakdown sums, prev-window math, CLV sort+hydration, partner perf AOV+commission_pct math, timeseries day/month + invalid 400, 3 CSV exports with Content-Disposition+text/csv.
+- Frontend regression (testing agent + screenshot): all 11 data-testid elements render, CSV download triggers a real file, sidebar nav appears, Phase 5 spot-check still works.
+- Real-data sanity (curl): KPIs ₹10,399 booked / ₹39 collected / ₹10,360 outstanding; commission ≈10% of partner-side revenue ₹5,885 = ₹589. 100% repeat rate (single test customer).
+
+**Known follow-ups** (none blocking, per testing agent):
+- Native date pickers could be upgraded to shadcn Calendar for visual consistency.
+- For tenants with 100k+ orders/window: commission computed on the fly per summary call — consider pre-materialized daily totals if hot.
+- CSV export uses `limit=10000` — switch to cursor-streaming at scale.
+
+**Files changed/created**:
+- `backend/billing_rollup_routes.py` (new)
+- `backend/server.py` (router registered)
+- `backend/tests/test_iter28_finance_rollup.py` (new, by testing agent)
+- `frontend/src/pages/finance/FinanceRollup.jsx` (new)
+- `frontend/src/App.js` (route `/finance/rollup`)
+- `frontend/src/components/layout/Sidebar.jsx` (new sidebar entry)
+
+---
+
 ### Iter 84 (2026-05-13) — Phase 5: Health Service Booking (Doctor / Lab / Ambulance)
 
 Built the full P0 Phase 5 health-booking module on top of the Service Partners foundation. **Three sub-flows** unified under a single `health_bookings` collection so customer "My Bookings" stays O(1):
