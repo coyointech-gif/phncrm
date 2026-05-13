@@ -1,0 +1,173 @@
+/* eslint-disable react-hooks/exhaustive-deps */
+import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { custApi } from "../../lib/customerApi";
+import {
+  ShoppingBag, Clock, CheckCircle, Truck, Package, XCircle,
+  ArrowRight, ArrowLeft, MapPin, Receipt, X,
+} from "@phosphor-icons/react";
+
+const STATUS_META = {
+  placed:      { label: "Placed",      Icon: Clock,       color: "#0B2B66" },
+  confirmed:   { label: "Confirmed",   Icon: CheckCircle, color: "#2D5A27" },
+  in_progress: { label: "On the way",  Icon: Truck,       color: "#C9A227" },
+  delivered:   { label: "Delivered",   Icon: Package,     color: "#1A3317" },
+  cancelled:   { label: "Cancelled",   Icon: XCircle,     color: "#7A2E18" },
+};
+
+export default function MeOrders() {
+  const [orders, setOrders] = useState(null);
+  const [selected, setSelected] = useState(null);
+
+  const load = async () => {
+    try {
+      const r = await custApi.get("/me/orders");
+      setOrders(r.data.orders || []);
+    } catch (e) { toast.error(e?.response?.data?.detail || "Could not load orders"); }
+  };
+  useEffect(() => { load(); }, []);
+
+  const cancel = async (o) => {
+    if (!window.confirm(`Cancel ${o.order_no}?`)) return;
+    try {
+      await custApi.post(`/me/orders/${o.id}/cancel`);
+      toast.success("Order cancelled");
+      load();
+      setSelected(null);
+    } catch (e) { toast.error(e?.response?.data?.detail || "Could not cancel"); }
+  };
+
+  if (!orders) {
+    return <div className="text-sm text-[#8A8780]">Loading orders…</div>;
+  }
+
+  return (
+    <div className="space-y-5" data-testid="me-orders">
+      <header className="flex items-center justify-between">
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">My orders</div>
+          <h1 className="font-heading text-2xl text-[#1A1A1A]">Order history</h1>
+        </div>
+        <Link to="/me/services" className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#2D5A27]">
+          <ShoppingBag size={11}/> Browse services
+        </Link>
+      </header>
+
+      {orders.length === 0 ? (
+        <div className="bg-white border border-[#E5E2D9] rounded-xl p-8 text-center">
+          <div className="text-sm text-[#5C5A55] mb-3">You haven't placed any orders yet.</div>
+          <Link to="/me/services" className="inline-flex items-center gap-1.5 h-10 px-4 rounded bg-[#2D5A27] text-white text-xs font-medium">
+            Browse services <ArrowRight size={11} weight="bold"/>
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {orders.map(o => {
+            const m = STATUS_META[o.status] || STATUS_META.placed;
+            return (
+              <button key={o.id} onClick={() => setSelected(o)}
+                       data-testid={`order-${o.id}`}
+                       className="w-full text-left bg-white border border-[#E5E2D9] rounded-md p-4 flex items-center gap-3 hover:border-[#2D5A27] transition">
+                <div className="w-10 h-10 rounded-md grid place-items-center flex-none"
+                      style={{ background: m.color + "20", color: m.color }}>
+                  <m.Icon size={14} weight="duotone"/>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="font-mono text-[10px] text-[#8A8780]">{o.order_no}</div>
+                  <div className="font-heading text-base text-[#1A1A1A] truncate">{o.partner_name}</div>
+                  <div className="text-[11px] text-[#5C5A55]">
+                    {o.items.length} item{o.items.length > 1 ? "s" : ""} · ₹{o.total.toFixed(2)}
+                  </div>
+                </div>
+                <span className="text-[10px] uppercase tracking-[0.18em] px-2 py-0.5 rounded"
+                      style={{ background: m.color + "20", color: m.color }}>
+                  {m.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {selected && (
+        <OrderDetailDrawer o={selected} onClose={() => setSelected(null)} onCancel={() => cancel(selected)}/>
+      )}
+    </div>
+  );
+}
+
+function OrderDetailDrawer({ o, onClose, onCancel }) {
+  const m = STATUS_META[o.status] || STATUS_META.placed;
+  const canCancel = ["placed", "confirmed"].includes(o.status);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-3"
+          onClick={onClose} data-testid="order-detail">
+      <div className="bg-white rounded-t-2xl sm:rounded-xl w-full max-w-md p-6 space-y-4 max-h-[90vh] overflow-auto"
+            onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between">
+          <div>
+            <div className="font-mono text-[10px] text-[#8A8780]">{o.order_no}</div>
+            <div className="font-heading text-xl">{o.partner_name}</div>
+            <span className="inline-flex items-center gap-1.5 mt-1 text-[10px] uppercase tracking-[0.18em] px-2 py-0.5 rounded"
+                  style={{ background: m.color + "20", color: m.color }}>
+              <m.Icon size={10} weight="fill"/> {m.label}
+            </span>
+          </div>
+          <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
+        </div>
+
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55] mb-2">Items</div>
+          <div className="space-y-1.5">
+            {o.items.map((it, i) => (
+              <div key={i} className="flex items-start justify-between gap-3 text-xs">
+                <div className="flex-1 min-w-0">
+                  <div className="text-[#1A1A1A] font-medium">{it.name}</div>
+                  <div className="text-[10px] text-[#8A8780]">
+                    {it.qty} × {it.type === "rental" ? `${it.rental_days || 1} day(s) @ ₹${it.rate_used}/day` : `₹${it.unit_price}`}
+                  </div>
+                </div>
+                <div className="font-mono text-[#1A1A1A]">₹{it.line_total.toFixed(2)}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1 text-xs border-t border-[#F0ECE3] pt-3">
+          <div className="flex justify-between"><span className="text-[#5C5A55]">Subtotal</span><span className="font-mono">₹{o.subtotal.toFixed(2)}</span></div>
+          {o.deposit_total > 0 && (
+            <div className="flex justify-between"><span className="text-[#5C5A55]">Refundable deposit</span><span className="font-mono">₹{o.deposit_total.toFixed(2)}</span></div>
+          )}
+          <div className="flex justify-between font-medium pt-1 border-t border-[#F0ECE3]">
+            <span>Total</span>
+            <span className="font-mono text-base">₹{o.total.toFixed(2)}</span>
+          </div>
+          <div className="text-[10px] text-[#8A8780] uppercase tracking-[0.18em] pt-1">
+            Payment · {o.payment_method.toUpperCase()} · {o.payment_status}
+          </div>
+        </div>
+
+        <div className="space-y-1 text-xs border-t border-[#F0ECE3] pt-3">
+          <div className="flex items-start gap-2">
+            <MapPin size={11} className="text-[#8A8780] mt-0.5 flex-none"/>
+            <span>{o.delivery_address}</span>
+          </div>
+          {o.customer_notes && (
+            <div className="flex items-start gap-2">
+              <Receipt size={11} className="text-[#8A8780] mt-0.5 flex-none"/>
+              <span>{o.customer_notes}</span>
+            </div>
+          )}
+        </div>
+
+        {canCancel && (
+          <button onClick={onCancel} data-testid="cancel-order"
+                   className="w-full h-10 rounded border border-[#F4C7B9] text-[#7A2E18] text-xs hover:bg-[#FBE7E0]">
+            Cancel order
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,433 @@
+"""Phase 3 — Multi-vendor commerce + rental engine.
+
+Partner-managed product catalog + customer ordering. Hangs off the
+`service_partners` foundation from Phase 1 and the `/me/partners`
+discovery from Phase 2.
+
+Two collections:
+  • partner_products  — SKU catalog per partner (sale OR rental SKUs)
+  • partner_orders    — customer orders against a single partner
+
+Payment: this v1 ships cash-on-delivery only. Razorpay hooks land in 3.1
+once the live key is wired (same flow already used for waste invoices).
+"""
+import logging
+from datetime import datetime, timezone
+from typing import Optional, List
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from core import db, new_id, now_iso, audit, get_current_customer
+from service_partners_routes import get_current_partner
+
+logger = logging.getLogger("commerce")
+
+# Two router blocks: partner self-serve + customer-facing
+partner_router = APIRouter(prefix="/service-partners/me",
+                            tags=["commerce-partner"])
+customer_router = APIRouter(prefix="/me", tags=["commerce-customer"])
+
+
+PRODUCT_TYPES = {"sale", "rental"}
+ORDER_STATUSES = ["placed", "confirmed", "in_progress", "delivered",
+                  "cancelled"]
+RENTAL_STATUSES = ["placed", "confirmed", "issued", "returned",
+                   "cancelled", "damaged"]
+
+
+# ============================================================
+# Models
+# ============================================================
+class ProductIn(BaseModel):
+    name: str = Field(..., min_length=2, max_length=160)
+    description: Optional[str] = None
+    sku: Optional[str] = None
+    type: str = "sale"                    # sale | rental
+    unit: str = "unit"                    # piece, pack, day, hour
+    image_url: Optional[str] = None
+    # Pricing — interpret per `type`
+    price: Optional[float] = None         # sale: per-unit
+    daily_rate: Optional[float] = None    # rental: per-day
+    weekly_rate: Optional[float] = None
+    monthly_rate: Optional[float] = None
+    deposit: Optional[float] = None       # rental refundable deposit
+    stock: Optional[int] = None           # null = unlimited
+    is_active: bool = True
+
+
+class ProductUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    sku: Optional[str] = None
+    unit: Optional[str] = None
+    image_url: Optional[str] = None
+    price: Optional[float] = None
+    daily_rate: Optional[float] = None
+    weekly_rate: Optional[float] = None
+    monthly_rate: Optional[float] = None
+    deposit: Optional[float] = None
+    stock: Optional[int] = None
+    is_active: Optional[bool] = None
+
+
+class OrderItemIn(BaseModel):
+    product_id: str
+    qty: int = Field(default=1, ge=1, le=200)
+    # Rental-only knobs
+    rental_days: Optional[int] = Field(default=None, ge=1, le=365)
+
+
+class OrderIn(BaseModel):
+    partner_id: str
+    items: List[OrderItemIn]
+    delivery_address: str = Field(..., min_length=4)
+    delivery_phone: Optional[str] = None
+    customer_notes: Optional[str] = None
+    payment_method: str = "cod"           # cod (Razorpay lands in 3.1)
+
+
+class StatusIn(BaseModel):
+    status: str
+    note: Optional[str] = None
+
+
+# ============================================================
+# Helpers
+# ============================================================
+async def _next_order_no(tenant_id: str) -> str:
+    """Sequence per tenant per year, format RSG-ORD-YYYY-XXXXXX."""
+    yr = datetime.now(timezone.utc).year
+    key = f"order_no_{tenant_id}_{yr}"
+    doc = await db.counters.find_one_and_update(
+        {"_id": key},
+        {"$inc": {"n": 1}},
+        upsert=True, return_document=True,
+    )
+    n = (doc or {}).get("n", 1)
+    return f"RSG-ORD-{yr}-{n:06d}"
+
+
+def _price_line(prod: dict, item: OrderItemIn) -> tuple[float, dict]:
+    """Returns (line_total, snapshot). Snapshot is embedded in the order so
+    later edits to the SKU don't rewrite historical orders."""
+    snap = {
+        "product_id": prod["id"], "name": prod["name"],
+        "type": prod["type"], "unit": prod.get("unit"),
+        "qty": item.qty,
+    }
+    if prod["type"] == "sale":
+        price = float(prod.get("price") or 0)
+        snap["unit_price"] = price
+        line = price * item.qty
+        snap["line_total"] = line
+        return line, snap
+    # Rental — needs day count
+    days = item.rental_days or 1
+    snap["rental_days"] = days
+    # Prefer monthly → weekly → daily slabs when applicable
+    if days >= 30 and prod.get("monthly_rate"):
+        rate = float(prod["monthly_rate"])
+        slabs = days // 30
+        rem = days - (slabs * 30)
+        amt = (slabs * rate) + (rem * float(prod.get("daily_rate") or 0))
+        snap["slab"] = "monthly"
+        snap["rate_used"] = rate
+    elif days >= 7 and prod.get("weekly_rate"):
+        rate = float(prod["weekly_rate"])
+        slabs = days // 7
+        rem = days - (slabs * 7)
+        amt = (slabs * rate) + (rem * float(prod.get("daily_rate") or 0))
+        snap["slab"] = "weekly"
+        snap["rate_used"] = rate
+    else:
+        rate = float(prod.get("daily_rate") or 0)
+        amt = rate * days
+        snap["slab"] = "daily"
+        snap["rate_used"] = rate
+    line = amt * item.qty
+    snap["line_total"] = line
+    snap["deposit_per_unit"] = float(prod.get("deposit") or 0)
+    return line, snap
+
+
+# ============================================================
+# Partner side — catalog CRUD
+# ============================================================
+@partner_router.get("/products")
+async def partner_list_products(ctx: dict = Depends(get_current_partner)):
+    rows = await db.partner_products.find(
+        {"partner_id": ctx["partner"]["id"]},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(2000)
+    return {"products": rows}
+
+
+@partner_router.post("/products")
+async def partner_create_product(body: ProductIn,
+                                   request: Request,
+                                   ctx: dict = Depends(get_current_partner)):
+    if body.type not in PRODUCT_TYPES:
+        raise HTTPException(400, "type must be 'sale' or 'rental'")
+    if body.type == "sale" and (body.price is None or body.price < 0):
+        raise HTTPException(400, "sale products require a non-negative price")
+    if body.type == "rental":
+        rates = [body.daily_rate, body.weekly_rate, body.monthly_rate]
+        if all(r is None for r in rates):
+            raise HTTPException(400,
+                "rental products need at least one of daily / weekly / monthly rates")
+    pid = new_id()
+    doc = {
+        "id": pid,
+        "partner_id": ctx["partner"]["id"],
+        "tenant_id": ctx["partner"]["tenant_id"],
+        "category": ctx["partner"]["category"],
+        "subcategory": ctx["partner"]["subcategory"],
+        **body.model_dump(),
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    await db.partner_products.insert_one(doc)
+    doc.pop("_id", None)
+    await audit(ctx["partner"]["tenant_id"], ctx["user"]["id"],
+                "partner_product.create", pid,
+                meta={"name": body.name, "type": body.type})
+    return doc
+
+
+@partner_router.put("/products/{pid}")
+async def partner_update_product(pid: str, body: ProductUpdate,
+                                    ctx: dict = Depends(get_current_partner)):
+    prod = await db.partner_products.find_one(
+        {"id": pid, "partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    )
+    if not prod:
+        raise HTTPException(404, "Product not found")
+    patch = {k: v for k, v in body.model_dump(exclude_unset=True).items()
+              if v is not None}
+    if not patch:
+        return prod
+    patch["updated_at"] = now_iso()
+    await db.partner_products.update_one({"id": pid}, {"$set": patch})
+    await audit(ctx["partner"]["tenant_id"], ctx["user"]["id"],
+                "partner_product.update", pid,
+                meta={"fields": list(patch.keys())})
+    return await db.partner_products.find_one({"id": pid}, {"_id": 0})
+
+
+@partner_router.delete("/products/{pid}")
+async def partner_delete_product(pid: str,
+                                    ctx: dict = Depends(get_current_partner)):
+    res = await db.partner_products.delete_one(
+        {"id": pid, "partner_id": ctx["partner"]["id"]},
+    )
+    if not res.deleted_count:
+        raise HTTPException(404, "Product not found")
+    await audit(ctx["partner"]["tenant_id"], ctx["user"]["id"],
+                "partner_product.delete", pid)
+    return {"ok": True}
+
+
+@partner_router.get("/orders")
+async def partner_list_orders(status: Optional[str] = None,
+                                limit: int = 100,
+                                ctx: dict = Depends(get_current_partner)):
+    q = {"partner_id": ctx["partner"]["id"]}
+    if status:
+        q["status"] = status
+    rows = await db.partner_orders.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(limit)
+    # Group counters for the partner dashboard tile
+    counts = {s: 0 for s in ORDER_STATUSES}
+    for r in rows:
+        counts[r.get("status", "placed")] = counts.get(r.get("status"), 0) + 1
+    return {"orders": rows, "counts": counts}
+
+
+@partner_router.get("/orders/{oid}")
+async def partner_order_detail(oid: str,
+                                  ctx: dict = Depends(get_current_partner)):
+    o = await db.partner_orders.find_one(
+        {"id": oid, "partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    )
+    if not o:
+        raise HTTPException(404, "Order not found")
+    return o
+
+
+@partner_router.put("/orders/{oid}/status")
+async def partner_update_order_status(oid: str, body: StatusIn,
+                                           ctx: dict = Depends(get_current_partner)):
+    if body.status not in ORDER_STATUSES:
+        raise HTTPException(400,
+            f"status must be one of {ORDER_STATUSES}")
+    o = await db.partner_orders.find_one(
+        {"id": oid, "partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    )
+    if not o:
+        raise HTTPException(404, "Order not found")
+    event = {
+        "status": body.status, "at": now_iso(),
+        "by": ctx["user"]["id"], "by_kind": "partner",
+        "note": body.note,
+    }
+    await db.partner_orders.update_one(
+        {"id": oid},
+        {"$set": {"status": body.status, "updated_at": now_iso()},
+          "$push": {"events": event}},
+    )
+    await audit(ctx["partner"]["tenant_id"], ctx["user"]["id"],
+                "partner_order.status", oid,
+                meta={"status": body.status, "note": body.note})
+    return await db.partner_orders.find_one({"id": oid}, {"_id": 0})
+
+
+# ============================================================
+# Customer side — browse + order
+# ============================================================
+@customer_router.get("/partners/{pid}/products")
+async def cust_list_partner_products(pid: str,
+                                          cust: dict = Depends(get_current_customer)):
+    # Must be an active partner in same tenant — re-checks for safety
+    partner = await db.service_partners.find_one(
+        {"id": pid, "tenant_id": cust["tenant_id"], "is_active": True},
+        {"_id": 0, "id": 1},
+    )
+    if not partner:
+        raise HTTPException(404, "Partner not found or unavailable")
+    rows = await db.partner_products.find(
+        {"partner_id": pid, "is_active": True},
+        {"_id": 0},
+    ).sort("type", 1).sort("name", 1).to_list(500)
+    return {"products": rows}
+
+
+@customer_router.post("/orders")
+async def cust_place_order(body: OrderIn, request: Request,
+                              cust: dict = Depends(get_current_customer)):
+    partner = await db.service_partners.find_one(
+        {"id": body.partner_id, "tenant_id": cust["tenant_id"],
+          "is_active": True},
+        {"_id": 0},
+    )
+    if not partner:
+        raise HTTPException(404, "Partner not found or unavailable")
+    if not body.items:
+        raise HTTPException(400, "Order must include at least one item")
+    if body.payment_method not in ("cod",):
+        raise HTTPException(400, "Only cash-on-delivery is supported in v1")
+    # Build line items
+    line_items, subtotal, deposit_total = [], 0.0, 0.0
+    for it in body.items:
+        prod = await db.partner_products.find_one(
+            {"id": it.product_id, "partner_id": body.partner_id,
+              "is_active": True},
+            {"_id": 0},
+        )
+        if not prod:
+            raise HTTPException(404, f"Product {it.product_id} unavailable")
+        if prod.get("stock") is not None and prod["stock"] < it.qty:
+            raise HTTPException(409,
+                f"{prod['name']} — only {prod['stock']} left in stock")
+        amt, snap = _price_line(prod, it)
+        if prod["type"] == "rental":
+            deposit_total += float(prod.get("deposit") or 0) * it.qty
+        line_items.append(snap)
+        subtotal += amt
+
+    order_no = await _next_order_no(cust["tenant_id"])
+    oid = new_id()
+    total = subtotal + deposit_total
+    order_doc = {
+        "id": oid, "order_no": order_no,
+        "tenant_id": cust["tenant_id"],
+        "partner_id": body.partner_id,
+        "partner_name": partner["name"],
+        "partner_category": partner["category"],
+        "partner_subcategory": partner["subcategory"],
+        "customer_id": cust["id"],
+        "customer_name": cust.get("name") or cust.get("phone"),
+        "customer_phone": cust.get("phone"),
+        "delivery_address": body.delivery_address,
+        "delivery_phone": body.delivery_phone or cust.get("phone"),
+        "customer_notes": body.customer_notes,
+        "items": line_items,
+        "subtotal": round(subtotal, 2),
+        "deposit_total": round(deposit_total, 2),
+        "total": round(total, 2),
+        "payment_method": body.payment_method,
+        "payment_status": "pending",
+        "status": "placed",
+        "events": [{
+            "status": "placed", "at": now_iso(),
+            "by": cust["id"], "by_kind": "customer",
+            "note": "Order placed",
+        }],
+        "has_rental": any(li["type"] == "rental" for li in line_items),
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    await db.partner_orders.insert_one(order_doc)
+    order_doc.pop("_id", None)
+    # Decrement stock for tracked SKUs
+    for li in line_items:
+        await db.partner_products.update_one(
+            {"id": li["product_id"], "stock": {"$ne": None}},
+            {"$inc": {"stock": -li["qty"]}},
+        )
+    await audit(cust["tenant_id"], cust["id"], "partner_order.placed",
+                oid, meta={"partner_id": body.partner_id,
+                            "total": order_doc["total"],
+                            "items": len(line_items)})
+    return order_doc
+
+
+@customer_router.get("/orders")
+async def cust_list_orders(cust: dict = Depends(get_current_customer)):
+    rows = await db.partner_orders.find(
+        {"customer_id": cust["id"]},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(200)
+    return {"orders": rows}
+
+
+@customer_router.get("/orders/{oid}")
+async def cust_order_detail(oid: str,
+                                cust: dict = Depends(get_current_customer)):
+    o = await db.partner_orders.find_one(
+        {"id": oid, "customer_id": cust["id"]}, {"_id": 0},
+    )
+    if not o:
+        raise HTTPException(404, "Order not found")
+    return o
+
+
+@customer_router.post("/orders/{oid}/cancel")
+async def cust_cancel_order(oid: str,
+                                cust: dict = Depends(get_current_customer)):
+    o = await db.partner_orders.find_one(
+        {"id": oid, "customer_id": cust["id"]}, {"_id": 0},
+    )
+    if not o:
+        raise HTTPException(404, "Order not found")
+    if o["status"] not in ("placed", "confirmed"):
+        raise HTTPException(409,
+            "Cannot cancel once order is in progress — please contact partner")
+    await db.partner_orders.update_one(
+        {"id": oid},
+        {"$set": {"status": "cancelled", "updated_at": now_iso()},
+          "$push": {"events": {
+              "status": "cancelled", "at": now_iso(),
+              "by": cust["id"], "by_kind": "customer",
+              "note": "Cancelled by customer",
+          }}},
+    )
+    # Replenish stock — only on cancellations from a placed/confirmed state
+    for li in o.get("items", []):
+        await db.partner_products.update_one(
+            {"id": li["product_id"], "stock": {"$ne": None}},
+            {"$inc": {"stock": li["qty"]}},
+        )
+    await audit(cust["tenant_id"], cust["id"],
+                "partner_order.cancelled", oid)
+    return await db.partner_orders.find_one({"id": oid}, {"_id": 0})

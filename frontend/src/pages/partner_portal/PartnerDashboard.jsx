@@ -125,6 +125,16 @@ export default function PartnerDashboard() {
                 </li>
               ))}
             </ul>
+            <div className="flex flex-wrap gap-2 mt-5 pt-4 border-t border-[#F0ECE3]">
+              <Link to="/service-partner/listings" data-testid="link-listings"
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded text-xs font-medium bg-[#2D5A27] hover:bg-[#3A7033] text-white">
+                <ShoppingBag size={11} weight="bold"/> Manage listings
+              </Link>
+              <Link to="/service-partner/orders" data-testid="link-orders"
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded text-xs font-medium border border-[#E5E2D9] text-[#5C5A55] hover:border-[#2D5A27]">
+                View orders
+              </Link>
+            </div>
           </div>
           <div className="bg-white rounded-xl border border-[#E5E2D9] p-5">
             <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">Business profile</div>

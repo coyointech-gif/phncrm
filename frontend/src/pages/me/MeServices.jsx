@@ -264,16 +264,22 @@ function PartnerCard({ p, accent }) {
 }
 
 // ====================================================================
-//  Partner detail: /me/services/partner/:id
+//  Partner detail: /me/services/partner/:id  +  catalog + checkout
 // ====================================================================
 export function MePartnerDetail() {
   const { id } = useParams();
   const [p, setP] = useState(null);
+  const [products, setProducts] = useState([]);
   const [err, setErr] = useState("");
+  const [checkout, setCheckout] = useState(null);  // product opened in modal
+
   useEffect(() => {
     custApi.get(`/me/partners/${id}`)
       .then(r => setP(r.data))
       .catch(e => setErr(e?.response?.data?.detail || "Could not load partner"));
+    custApi.get(`/me/partners/${id}/products`)
+      .then(r => setProducts(r.data.products || []))
+      .catch(() => {});
   }, [id]);
 
   if (err) return <Empty msg={err}/>;
@@ -310,25 +316,200 @@ export function MePartnerDetail() {
         </dl>
       </header>
 
-      <section className="bg-[#F7F6F2] border border-[#E5E2D9] rounded-xl p-6">
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">Booking</div>
-        <h2 className="font-heading text-xl mt-1 text-[#1A1A1A]">Catalog & checkout coming soon</h2>
-        <p className="text-sm text-[#5C5A55] mt-1.5 max-w-md">
-          {p.name} is onboarded. Once their listings &amp; pricing go live (Phase 3),
-          you'll be able to order, schedule, or rent directly from here.
-        </p>
-        <div className="mt-4 flex gap-2 flex-wrap">
-          {p.phone && (
-            <a href={`tel:${p.phone}`} data-testid="partner-call"
-                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-md text-xs font-medium border border-[#E5E2D9] bg-white hover:border-[#2D5A27]">
-              <Phone size={11} weight="bold"/> Call partner directly
-            </a>
-          )}
-          <Link to="/contact" className="inline-flex items-center gap-1.5 h-10 px-4 rounded-md text-xs font-medium bg-[#2D5A27] hover:bg-[#3A7033] text-white">
-            Notify me on launch <ArrowRight size={11} weight="bold"/>
+      {/* Catalog */}
+      <section>
+        <div className="flex items-baseline justify-between mb-3">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">Catalog</div>
+            <h2 className="font-heading text-xl text-[#1A1A1A]">Available now</h2>
+          </div>
+          <Link to="/me/orders" className="text-xs text-[#2D5A27] hover:underline inline-flex items-center gap-1">
+            My orders <ArrowRight size={10} weight="bold"/>
           </Link>
         </div>
+        {products.length === 0 ? (
+          <div className="bg-white border border-[#E5E2D9] rounded-xl p-8 text-center text-sm text-[#8A8780]">
+            {p.name} hasn't published listings yet. Check back soon.
+          </div>
+        ) : (
+          <div className="grid sm:grid-cols-2 gap-3" data-testid="partner-catalog">
+            {products.map(prod => (
+              <ProductCard key={prod.id} prod={prod} accent={accent}
+                            onOrder={() => setCheckout(prod)}/>
+            ))}
+          </div>
+        )}
       </section>
+
+      {checkout && (
+        <CheckoutModal product={checkout} partner={p}
+                        onClose={() => setCheckout(null)}/>
+      )}
+    </div>
+  );
+}
+
+function ProductCard({ prod, accent, onOrder }) {
+  const isRental = prod.type === "rental";
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-xl p-4 hover:border-[#2D5A27] transition flex flex-col gap-2"
+          data-testid={`product-card-${prod.id}`}>
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-md grid place-items-center text-white flex-none" style={{ background: accent }}>
+          <Storefront size={14} weight="duotone"/>
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="font-heading text-base text-[#1A1A1A]">{prod.name}</div>
+          {prod.description && <div className="text-[11px] text-[#5C5A55] line-clamp-2">{prod.description}</div>}
+        </div>
+        <span className={`text-[9px] uppercase tracking-[0.15em] px-1.5 py-0.5 rounded ${
+          isRental ? "bg-[#F4C7B9] text-[#7A2E18]" : "bg-[#D4E0D1] text-[#1A3317]"
+        }`}>{prod.type}</span>
+      </div>
+      <div className="text-xs text-[#1A1A1A] font-mono">
+        {isRental
+          ? <>
+              {prod.daily_rate != null && <span>₹{prod.daily_rate}/day · </span>}
+              {prod.weekly_rate != null && <span>₹{prod.weekly_rate}/wk · </span>}
+              {prod.monthly_rate != null && <span>₹{prod.monthly_rate}/mo</span>}
+              {prod.deposit > 0 && <div className="text-[10px] text-[#8A8780] mt-0.5">Deposit ₹{prod.deposit}</div>}
+            </>
+          : <span>₹{(prod.price ?? 0).toFixed(2)} <span className="text-[10px] text-[#8A8780]">/ {prod.unit}</span></span>}
+      </div>
+      <div className="flex items-center justify-between mt-1 pt-2 border-t border-[#F0ECE3]">
+        <span className="text-[10px] text-[#8A8780]">
+          {prod.stock != null ? `${prod.stock} in stock` : "In stock"}
+        </span>
+        <button onClick={onOrder} data-testid={`order-${prod.id}`}
+                 disabled={prod.stock === 0}
+                 className="inline-flex items-center gap-1 text-xs h-8 px-3 rounded bg-[#2D5A27] hover:bg-[#3A7033] text-white disabled:opacity-50 disabled:cursor-not-allowed">
+          {isRental ? "Rent now" : "Order"} <ArrowRight size={10} weight="bold"/>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CheckoutModal({ product, partner, onClose }) {
+  const [qty, setQty] = useState(1);
+  const [rentalDays, setRentalDays] = useState(1);
+  const [address, setAddress] = useState("");
+  const [phone, setPhone] = useState("");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const isRental = product.type === "rental";
+
+  const lineTotal = (() => {
+    if (!isRental) return (product.price ?? 0) * qty;
+    const d = rentalDays;
+    let rate = product.daily_rate || 0;
+    if (d >= 30 && product.monthly_rate)      rate = (Math.floor(d/30) * product.monthly_rate + (d % 30) * (product.daily_rate || 0)) / d;
+    else if (d >= 7 && product.weekly_rate)   rate = (Math.floor(d/7) * product.weekly_rate + (d % 7) * (product.daily_rate || 0)) / d;
+    return rate * d * qty;
+  })();
+  const depositTotal = isRental ? ((product.deposit || 0) * qty) : 0;
+  const grand = lineTotal + depositTotal;
+
+  const submit = async () => {
+    if (!address.trim()) { toast.error("Delivery address is required"); return; }
+    setBusy(true);
+    try {
+      const r = await custApi.post("/me/orders", {
+        partner_id: partner.id,
+        items: [{ product_id: product.id, qty,
+                   rental_days: isRental ? rentalDays : null }],
+        delivery_address: address.trim(),
+        delivery_phone: phone.trim() || null,
+        customer_notes: notes.trim() || null,
+        payment_method: "cod",
+      });
+      toast.success(`Order placed · ${r.data.order_no}`);
+      onClose();
+      window.location.href = "/me/orders";
+    } catch (e) { toast.error(e?.response?.data?.detail || "Could not place order"); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-3 overflow-auto"
+          onClick={onClose} data-testid="checkout-modal">
+      <div className="bg-white rounded-t-2xl sm:rounded-xl w-full max-w-md p-6 space-y-4"
+            onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">
+              {isRental ? "Rent · cash on delivery" : "Order · cash on delivery"}
+            </div>
+            <div className="font-heading text-xl">{product.name}</div>
+            <div className="text-[11px] text-[#5C5A55]">from {partner.name}</div>
+          </div>
+          <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded">×</button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block">
+            <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Quantity</div>
+            <input type="number" min="1" value={qty}
+                    onChange={e => setQty(Math.max(1, Number(e.target.value) || 1))}
+                    data-testid="ckt-qty"
+                    className="w-full h-9 px-3 border border-[#E5E2D9] rounded text-sm"/>
+          </label>
+          {isRental && (
+            <label className="block">
+              <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Rental days</div>
+              <input type="number" min="1" value={rentalDays}
+                      onChange={e => setRentalDays(Math.max(1, Number(e.target.value) || 1))}
+                      data-testid="ckt-days"
+                      className="w-full h-9 px-3 border border-[#E5E2D9] rounded text-sm"/>
+            </label>
+          )}
+        </div>
+
+        <label className="block">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Delivery address *</div>
+          <textarea value={address} onChange={e => setAddress(e.target.value)} rows={2}
+                    data-testid="ckt-address" required
+                    placeholder="Door no, street, city, pincode"
+                    className="w-full px-3 py-2 border border-[#E5E2D9] rounded text-sm"/>
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block">
+            <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Contact phone</div>
+            <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="Optional"
+                    className="w-full h-9 px-3 border border-[#E5E2D9] rounded text-sm"/>
+          </label>
+          <label className="block">
+            <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Notes</div>
+            <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g., Call before delivery"
+                    className="w-full h-9 px-3 border border-[#E5E2D9] rounded text-sm"/>
+          </label>
+        </div>
+
+        <div className="bg-[#F7F6F2] rounded p-3 text-xs space-y-1">
+          <div className="flex justify-between">
+            <span>{qty} × {product.name}{isRental ? ` · ${rentalDays} day(s)` : ""}</span>
+            <span className="font-mono">₹{lineTotal.toFixed(2)}</span>
+          </div>
+          {depositTotal > 0 && (
+            <div className="flex justify-between text-[#5C5A55]">
+              <span>Refundable deposit</span>
+              <span className="font-mono">₹{depositTotal.toFixed(2)}</span>
+            </div>
+          )}
+          <div className="flex justify-between pt-1 border-t border-[#E5E2D9] font-medium">
+            <span>Pay on delivery</span>
+            <span className="font-mono text-base text-[#1A1A1A]">₹{grand.toFixed(2)}</span>
+          </div>
+        </div>
+
+        <button onClick={submit} disabled={busy} data-testid="ckt-submit"
+                 className="w-full h-11 rounded bg-[#2D5A27] hover:bg-[#3A7033] text-white text-sm font-medium disabled:opacity-60">
+          {busy ? "Placing order…" : "Place order"}
+        </button>
+        <div className="text-[10px] text-[#8A8780] text-center">
+          You'll pay {partner.name} directly on delivery. Card &amp; UPI launch in Phase 3.1.
+        </div>
+      </div>
     </div>
   );
 }

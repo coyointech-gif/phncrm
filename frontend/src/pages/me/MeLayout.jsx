@@ -1,11 +1,12 @@
 import React from "react";
 import { NavLink, Outlet, Navigate, Link } from "react-router-dom";
-import { House, Calendar, Truck, Receipt, Certificate, Leaf, PaperPlaneTilt, Coins, User, ShoppingBag } from "@phosphor-icons/react";
+import { House, Calendar, Truck, Receipt, Certificate, Leaf, PaperPlaneTilt, Coins, User, ShoppingBag, Package } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
 
 const TABS = [
   { to: "/me", label: "Home", icon: House, end: true },
   { to: "/me/services", label: "Services", icon: ShoppingBag },
+  { to: "/me/orders", label: "Orders", icon: Package },
   { to: "/me/bookings", label: "Bookings", icon: Calendar },
   { to: "/me/requests", label: "Requests", icon: PaperPlaneTilt },
   { to: "/me/tracking", label: "Tracking", icon: Truck },
