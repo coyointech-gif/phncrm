@@ -141,6 +141,7 @@ const MODULES = [
       { to: "/finance/payments", label: "Razorpay Payments", icon: CurrencyInr },
       { to: "/finance/emails", label: "Email Log", icon: Envelope },
       { to: "/finance/revenue", label: "Revenue", icon: ChartLine },
+      { to: "/finance/rollup", label: "Rollup & CRM", icon: ChartLine },
       { to: "/finance/settings", label: "Finance Settings", icon: Gear,
         roles: ADMIN_ONLY },
     ],

@@ -107,6 +107,7 @@ import Invoices from "./pages/finance/Invoices";
 import InvoicesPending from "./pages/finance/InvoicesPending";
 import Transactions from "./pages/finance/Transactions";
 import Revenue from "./pages/finance/Revenue";
+import FinanceRollup from "./pages/finance/FinanceRollup";
 import FinanceSettings from "./pages/finance/FinanceSettings";
 import RazorpayPayments from "./pages/finance/RazorpayPayments";
 import EmailLog from "./pages/finance/EmailLog";
@@ -370,6 +371,7 @@ function App() {
             <Route path="/finance/payments" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><RazorpayPayments /></P>} />
             <Route path="/finance/emails" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><EmailLog /></P>} />
             <Route path="/finance/revenue" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><Revenue /></P>} />
+            <Route path="/finance/rollup" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><FinanceRollup /></P>} />
             <Route path="/finance/settings" element={<P roles={["superadmin","admin"]}><FinanceSettings /></P>} />
 
             {/* Module 4 CRM */}

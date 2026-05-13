@@ -1,0 +1,37 @@
+{
+  "summary": "Iter 28 — Phase 6 Unified Billing & CRM Rollup regression. Backend: 29/29 pytest pass (test_iter28_finance_rollup.py) covering auth guards (anon→401/403, customer-role→403), summary with 7 by_source entries + totals + prev-window math, CLV (sorted DESC, no commission, phone hydration), partner-performance (sorted DESC, aov math, commission_pct correctness), timeseries day/month with total=sum(sources) + invalid granularity 400, and all 3 CSV exports (Content-Disposition+text/csv, source filter, garbage-source returns header-only not 500). Verified date math: from=2026-03-14&to=2026-05-13 → prev_window=2026-01-12..2026-03-13 and outstanding=booked−collected. Frontend: /finance/rollup renders all 11 data-testid elements (filters, date pickers, 7d/30d/90d/This-year presets, KPI cards, source-breakdown bars, Recharts AreaChart, CLV table, partner table, 3 CSV buttons). CSV download button actually triggers a file download (revenue-2026-04-14-2026-05-13.csv). Sidebar entry 'Rollup & CRM' confirmed under '8. RISK & FINANCE'. KPIs show ₹10,399 booked / ₹39 collected / ₹10,360 outstanding / 1 customer 100% repeat, with all 7 source bars rendering (waste ₹3,925, retail ₹35, equipment ₹0, doctor ₹1,600, lab ₹2,650, ambulance ₹1,600, commission ₹589). Phase 5 spot-check: /me/health hub + /me/health/bookings still render correctly (8 prior bookings visible).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/finance/rollup date pickers", "issues": ["Uses native HTML5 <input type=date> instead of shadcn Calendar component (same pattern as legacy pages — consistent with platform but not on-brand styled)."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter28_finance_rollup.py",
+    "/app/test_reports/pytest/iter28_finance_rollup.xml"
+  ],
+  "action_items": [
+    "(NONE — all features verified). Optional: replace native date pickers in /finance/rollup with shadcn Calendar to match modern UI components."
+  ],
+  "critical_code_review_comments": [
+    "billing_rollup_routes.py is concise (~580 lines, single domain — within limit). Section headers separate date helpers / pullers / endpoints / CSV exports clearly.",
+    "Source attribution for partner_orders splits sale vs rental proportionally on the order.total (so deposits/GST/delivery are allocated proportionally). Correct behavior — verified.",
+    "Commission rows are derived in-process from partner-side rows (not stored). This keeps the data layer simple but means every summary recalculates commission. For tenants with 100k+ orders/window this could be slow — consider an aggregation pipeline or pre-materialized daily totals if it gets hot.",
+    "Lex range on created_at ISO strings works only because every write uses +00:00 offset — if a future writer emits Z-suffix or naive ISO, the range will silently exclude rows. Add a write-time invariant or migrate to a Date type.",
+    "_parse_range returns 400 for bad dates but the empty-window case (1990) returns 200 with zeros — correct, no crash.",
+    "_pct_change returns None when prev=0 AND curr=0 but 100.0 when prev=0 AND curr>0 — this means UI must handle nulls in pct fields (already does — verified rendering '100%' or '↑').",
+    "CSV export reuses customer_clv()/partner_performance() with limit=10000 — for very large tenants this could OOM. Cursor-based streaming would be safer, but acceptable at current scale.",
+    "Customer CLV correctly excludes platform_commission rows (since commission has no customer attribution).",
+    "Partner perf groups commission rows separately and adds to commission_booked/collected — confirmed working ₹589 ≈ 10% of partner-side ₹5,885."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter28_finance_rollup.py", "/app/test_reports/iteration_28.json"],
+  "success_rate": {"backend": "100% (29/29)", "frontend": "100% — all 11 testids render, CSV download works, sidebar entry present"},
+  "test_credentials": "Admin JWT minted via core.create_access_token(sub='ae261b3a-cbc7-4e5b-aee9-cb953598d3e2', email='hello.reactdm@gmail.com', role='superadmin', tenant_id='tenant_rescigo_default'). Customer phone 9019069059 (dev_otp from /api/public/customer/login/otp).",
+  "seed_data_creation": "None new — used existing health/commerce/invoice data from prior iterations.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Phase 6 rollup routes live at /api/admin/finance/rollup/*. The 7 SOURCES are fixed in billing_rollup_routes.py:48. Auth: require_roles('superadmin','admin','manager','office_staff','office'). Customer-role tokens correctly return 403. Test suite test_iter28_finance_rollup.py runs in ~5s and is safe to re-run as regression. To mint admin JWT in tests, use core.create_access_token after load_dotenv('/app/backend/.env'). Frontend uses localStorage keys 'rescigo_token' (admin) and 'rescigo_cust_token'/'rescigo_cust_user' (customer) — injecting these lets you bypass OTP flows for UI testing.",
+  "rca of the issue": "No bugs found in Phase 6."
+}
