@@ -67,6 +67,7 @@ import PartnerListings from "./pages/partner_portal/PartnerListings";
 import PartnerOrders from "./pages/partner_portal/PartnerOrders";
 import PartnerDeliveries from "./pages/partner_portal/PartnerDeliveries";
 import MeOrders from "./pages/me/MeOrders";
+import { CourierAuthExchange, CourierLogin, CourierHome, CourierTaskDetail } from "./pages/courier/CourierApp";
 import { SitePagesProvider, useIsPageEnabled } from "./lib/sitePages";
 import {
   PartnerLogin, PartnerBrandedLogin, PartnerLayout, PartnerOverview, PartnerUsers, PartnerPrograms,
@@ -313,6 +314,12 @@ function App() {
             <Route path="/service-partner/listings" element={<PartnerListings/>}/>
             <Route path="/service-partner/orders" element={<PartnerOrders/>}/>
             <Route path="/service-partner/deliveries" element={<PartnerDeliveries/>}/>
+
+            {/* Courier mobile portal — separate auth (magic-link → JWT) */}
+            <Route path="/delivery-app/auth" element={<CourierAuthExchange/>}/>
+            <Route path="/delivery-app/login" element={<CourierLogin/>}/>
+            <Route path="/delivery-app" element={<CourierHome/>}/>
+            <Route path="/delivery-app/tasks/:id" element={<CourierTaskDetail/>}/>
             <Route path="/partner/login" element={<PartnerLogin/>}/>
             <Route path="/training/hospital/:slug/login" element={<PartnerBrandedLogin/>}/>
             <Route path="/partner" element={<PartnerLayout/>}>

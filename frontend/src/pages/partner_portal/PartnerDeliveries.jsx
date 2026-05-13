@@ -9,6 +9,7 @@ import {
   ArrowLeft, SignOut, Truck, Plus, Pencil, Trash, X, MapPin,
   CheckCircle, XCircle, Phone, User, Package, Clock, Lightning,
   ShieldCheck, Warning, ShoppingBag, ToggleLeft, ToggleRight, GpsFix,
+  PaperPlaneTilt, Copy, WhatsappLogo, ChatCircle,
 } from "@phosphor-icons/react";
 
 const STATUS_META = {
@@ -29,6 +30,15 @@ export default function PartnerDeliveries() {
   const [staffForm, setStaffForm] = useState(null);  // null | {} | existing
   const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(true);
+  const [linkDialog, setLinkDialog] = useState(null);    // {staff, link}
+
+  const issueLink = async (s) => {
+    try {
+      const r = await partnerApi.post(
+        `/service-partners/me/delivery/staff/${s.id}/magic-link`);
+      setLinkDialog({ staff: s, link: r.data });
+    } catch (e) { toast.error(fmtPartnerErr(e)); }
+  };
 
   const load = async () => {
     try {
@@ -159,7 +169,8 @@ export default function PartnerDeliveries() {
             {selected ? (
               <TaskDetailPanel task={selected} staff={staff} onChanged={load} onClose={() => setSelected(null)}/>
             ) : (
-              <StaffPanel staff={staff} onEdit={(s) => setStaffForm(s || {})} onDelete={deleteStaff}/>
+              <StaffPanel staff={staff} onEdit={(s) => setStaffForm(s || {})}
+                            onDelete={deleteStaff} onSendLink={issueLink}/>
             )}
           </aside>
         </div>
@@ -170,7 +181,71 @@ export default function PartnerDeliveries() {
                       onClose={() => setStaffForm(null)}
                       onSaved={() => { setStaffForm(null); load(); }}/>
         )}
+        {linkDialog && (
+          <MagicLinkDialog data={linkDialog}
+                            onClose={() => setLinkDialog(null)}/>
+        )}
       </main>
+    </div>
+  );
+}
+
+function MagicLinkDialog({ data, onClose }) {
+  const { staff, link } = data;
+  const copy = () => {
+    navigator.clipboard.writeText(link.auth_url);
+    toast.success("Link copied — paste in any chat to share");
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 grid place-items-center p-4"
+          onClick={onClose} data-testid="magic-link-dialog">
+      <div className="bg-white rounded-xl p-6 w-full max-w-md space-y-5"
+            onClick={e => e.stopPropagation()}>
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-full bg-[#E1EFDE] grid place-items-center text-[#2D5A27] flex-none">
+            <PaperPlaneTilt size={16} weight="duotone"/>
+          </div>
+          <div>
+            <div className="font-heading text-xl">Login link ready</div>
+            <div className="text-xs text-[#5C5A55] mt-1">
+              Share this with <b>{staff.name}</b> ({staff.phone}). They'll tap it on their
+              phone and be signed into the courier app instantly. The link works for
+              24 hours and one tap only.
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded-md p-3 break-all text-[10px] font-mono text-[#1A1A1A]"
+              data-testid="magic-link-url">
+          {link.auth_url}
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <a href={link.whatsapp_share_url} target="_blank" rel="noreferrer"
+              data-testid="share-whatsapp"
+              className="h-11 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#25D366] text-white text-xs font-medium">
+            <WhatsappLogo size={13} weight="fill"/> WhatsApp
+          </a>
+          <a href={link.sms_share_url} data-testid="share-sms"
+              className="h-11 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#0B2B66] text-white text-xs font-medium">
+            <ChatCircle size={13} weight="fill"/> SMS
+          </a>
+          <button onClick={copy} data-testid="copy-link"
+                   className="h-11 inline-flex items-center justify-center gap-1.5 rounded-md border border-[#E5E2D9] text-[#5C5A55] text-xs font-medium hover:border-[#2D5A27]">
+            <Copy size={13}/> Copy
+          </button>
+        </div>
+
+        <div className="text-[10px] text-[#5C5A55] italic bg-[#F9F4D9] border border-[#E5DBA0] rounded p-2">
+          When SMS-via-Twilio gets wired (Phase 6.x), this dialog will also auto-send the
+          link to {staff.phone} so you won't need to share manually.
+        </div>
+
+        <button onClick={onClose}
+                 className="w-full h-10 rounded bg-[#2D5A27] hover:bg-[#3A7033] text-white text-sm font-medium">
+          Done
+        </button>
+      </div>
     </div>
   );
 }
@@ -380,7 +455,7 @@ function TaskDetailPanel({ task, staff, onChanged, onClose }) {
   );
 }
 
-function StaffPanel({ staff, onEdit, onDelete }) {
+function StaffPanel({ staff, onEdit, onDelete, onSendLink }) {
   return (
     <div className="bg-white border border-[#E5E2D9] rounded-xl p-5 space-y-4" data-testid="staff-panel">
       <div className="flex items-center justify-between">
@@ -411,13 +486,22 @@ function StaffPanel({ staff, onEdit, onDelete }) {
                 <div className="text-sm text-[#1A1A1A] font-medium">{s.name}</div>
                 <div className="text-[10px] text-[#5C5A55]">{s.phone}{s.vehicle ? ` · ${s.vehicle}` : ""}</div>
               </div>
-              <span className="text-[9px] uppercase tracking-[0.15em] text-[#8A8780]">{s.staff_type.replace(/_/g, " ")}</span>
+              <button onClick={() => onSendLink(s)}
+                       data-testid={`send-link-${s.id}`}
+                       title="Send login link to courier"
+                       className="text-[#2D5A27] hover:bg-[#F0F7EE] p-1.5 rounded">
+                <PaperPlaneTilt size={12} weight="duotone"/>
+              </button>
               <button onClick={() => onEdit(s)} className="text-[#5C5A55] p-1"><Pencil size={11}/></button>
               <button onClick={() => onDelete(s)} className="text-[#C25D38] p-1"><Trash size={11}/></button>
             </div>
           ))}
         </div>
       )}
+      <div className="text-[10px] text-[#8A8780] italic border-t border-[#F0ECE3] pt-3">
+        Tap <PaperPlaneTilt size={9} className="inline"/> on a staff row to send them a one-tap
+        login link via WhatsApp or SMS. They'll be able to use the courier app on their own phone.
+      </div>
     </div>
   );
 }
