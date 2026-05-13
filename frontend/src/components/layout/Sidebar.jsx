@@ -175,6 +175,7 @@ const MODULES = [
     group: "12. Administration",
     roles: ADMIN_ONLY,
     items: [
+      { to: "/admin/service-partners", label: "Service Partners", icon: Handshake },
       { to: "/admin/gov-users", label: "Government Users", icon: Buildings },
       { to: "/franchise", label: "Franchise Management", icon: Handshake },
       { to: "/settings", label: "System Settings", icon: Gear },

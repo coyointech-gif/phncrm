@@ -60,6 +60,9 @@ import NotFound from "./pages/marketing/NotFound";
 import SegregationGame from "./pages/game/SegregationGame";
 import SDG2030 from "./pages/marketing/SDG2030";
 import SitePages from "./pages/admin/SitePages";
+import ServicePartnersAdmin from "./pages/admin/ServicePartners";
+import PartnerPortalLogin from "./pages/partner_portal/PartnerLogin";
+import PartnerPortalDashboard from "./pages/partner_portal/PartnerDashboard";
 import { SitePagesProvider, useIsPageEnabled } from "./lib/sitePages";
 import {
   PartnerLogin, PartnerBrandedLogin, PartnerLayout, PartnerOverview, PartnerUsers, PartnerPrograms,
@@ -293,6 +296,11 @@ function App() {
             <Route path="/admin/content" element={<P roles={["superadmin","admin"]}><ContentManagement/></P>}/>
             <Route path="/admin/media" element={<P roles={["superadmin","admin"]}><MediaLibrary/></P>}/>
             <Route path="/admin/site-pages" element={<P roles={["superadmin","admin"]}><SitePages/></P>}/>
+            <Route path="/admin/service-partners" element={<P roles={["superadmin","admin"]}><ServicePartnersAdmin/></P>}/>
+
+            {/* Service Partner portal (Retail / Health / Delivery) — separate auth */}
+            <Route path="/service-partner/login" element={<PartnerPortalLogin/>}/>
+            <Route path="/service-partner/dashboard" element={<PartnerPortalDashboard/>}/>
             <Route path="/partner/login" element={<PartnerLogin/>}/>
             <Route path="/training/hospital/:slug/login" element={<PartnerBrandedLogin/>}/>
             <Route path="/partner" element={<PartnerLayout/>}>

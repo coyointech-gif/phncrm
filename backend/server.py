@@ -58,6 +58,10 @@ from site_pages_routes import (  # noqa: E402
     admin_router as site_pages_admin_router,
     start_health_loop as site_pages_start_health_loop,
 )
+from service_partners_routes import (  # noqa: E402
+    admin_router as service_partners_admin_router,
+    partner_router as service_partners_partner_router,
+)
 from seed import seed, create_indexes  # noqa: E402
 
 app = FastAPI(title="Rescigo Health Admin API", version="1.0.0")
@@ -120,6 +124,8 @@ api_router.include_router(publications_admin_router)
 api_router.include_router(publications_media_router)
 api_router.include_router(site_pages_public_router)
 api_router.include_router(site_pages_admin_router)
+api_router.include_router(service_partners_admin_router)
+api_router.include_router(service_partners_partner_router)
 
 app.include_router(api_router)
 
