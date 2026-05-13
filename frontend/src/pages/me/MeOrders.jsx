@@ -3,9 +3,10 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { custApi } from "../../lib/customerApi";
+import { openRazorpay } from "../../lib/razorpay";
 import {
   ShoppingBag, Clock, CheckCircle, Truck, Package, XCircle,
-  ArrowRight, ArrowLeft, MapPin, Receipt, X,
+  ArrowRight, ArrowLeft, MapPin, Receipt, X, CreditCard,
 } from "@phosphor-icons/react";
 
 const STATUS_META = {
@@ -36,6 +37,28 @@ export default function MeOrders() {
       load();
       setSelected(null);
     } catch (e) { toast.error(e?.response?.data?.detail || "Could not cancel"); }
+  };
+
+  const payNow = async (o) => {
+    try {
+      const chk = await custApi.post(`/me/orders/${o.id}/checkout`);
+      if (!chk.data.key_id) {
+        toast.error("Online payment not configured — please use cash on delivery");
+        return;
+      }
+      const result = await openRazorpay(chk.data);
+      await custApi.post(`/me/orders/${o.id}/verify-payment`, {
+        razorpay_order_id: result.razorpay_order_id,
+        razorpay_payment_id: result.razorpay_payment_id,
+        razorpay_signature: result.razorpay_signature,
+      });
+      toast.success(`Payment successful · ${o.order_no}`);
+      load();
+      setSelected(null);
+    } catch (e) {
+      const msg = e?.response?.data?.detail || e.message;
+      if (msg !== "Payment cancelled") toast.error(msg || "Payment failed");
+    }
   };
 
   if (!orders) {
@@ -91,15 +114,20 @@ export default function MeOrders() {
       )}
 
       {selected && (
-        <OrderDetailDrawer o={selected} onClose={() => setSelected(null)} onCancel={() => cancel(selected)}/>
+        <OrderDetailDrawer o={selected} onClose={() => setSelected(null)}
+                            onCancel={() => cancel(selected)}
+                            onPayNow={() => payNow(selected)}/>
       )}
     </div>
   );
 }
 
-function OrderDetailDrawer({ o, onClose, onCancel }) {
+function OrderDetailDrawer({ o, onClose, onCancel, onPayNow }) {
   const m = STATUS_META[o.status] || STATUS_META.placed;
   const canCancel = ["placed", "confirmed"].includes(o.status);
+  const canPay = o.payment_status !== "paid"
+                  && o.status !== "cancelled"
+                  && o.status !== "delivered";
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-3"
           onClick={onClose} data-testid="order-detail">
@@ -160,6 +188,13 @@ function OrderDetailDrawer({ o, onClose, onCancel }) {
             </div>
           )}
         </div>
+
+        {canPay && (
+          <button onClick={onPayNow} data-testid="pay-now"
+                   className="w-full h-11 rounded bg-[#2D5A27] hover:bg-[#3A7033] text-white text-sm font-medium inline-flex items-center justify-center gap-2">
+            <CreditCard size={13} weight="bold"/> Pay ₹{o.total.toFixed(2)} online
+          </button>
+        )}
 
         {canCancel && (
           <button onClick={onCancel} data-testid="cancel-order"

@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from core import db, new_id, now_iso, audit, get_current_customer
 from service_partners_routes import get_current_partner
+from payment_providers import get_provider
 
 logger = logging.getLogger("commerce")
 
@@ -84,12 +85,18 @@ class OrderIn(BaseModel):
     delivery_address: str = Field(..., min_length=4)
     delivery_phone: Optional[str] = None
     customer_notes: Optional[str] = None
-    payment_method: str = "cod"           # cod (Razorpay lands in 3.1)
+    payment_method: str = "cod"           # cod | online
 
 
 class StatusIn(BaseModel):
     status: str
     note: Optional[str] = None
+
+
+class PayVerifyIn(BaseModel):
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
 
 
 # ============================================================
@@ -314,8 +321,8 @@ async def cust_place_order(body: OrderIn, request: Request,
         raise HTTPException(404, "Partner not found or unavailable")
     if not body.items:
         raise HTTPException(400, "Order must include at least one item")
-    if body.payment_method not in ("cod",):
-        raise HTTPException(400, "Only cash-on-delivery is supported in v1")
+    if body.payment_method not in ("cod", "online"):
+        raise HTTPException(400, "payment_method must be 'cod' or 'online'")
     # Build line items
     line_items, subtotal, deposit_total = [], 0.0, 0.0
     for it in body.items:
@@ -430,4 +437,105 @@ async def cust_cancel_order(oid: str,
         )
     await audit(cust["tenant_id"], cust["id"],
                 "partner_order.cancelled", oid)
+    return await db.partner_orders.find_one({"id": oid}, {"_id": 0})
+
+
+# ============================================================
+# Online payment (Razorpay) — only fires for payment_method=online
+# ============================================================
+@customer_router.post("/orders/{oid}/checkout")
+async def cust_create_payment_checkout(oid: str,
+                                            cust: dict = Depends(get_current_customer)):
+    """Create a Razorpay order for an already-placed partner order.
+
+    Returns the data needed to launch Razorpay Standard Checkout on the
+    React client:
+       { key_id, order_id, amount, currency, name, description, prefill }
+    """
+    o = await db.partner_orders.find_one(
+        {"id": oid, "customer_id": cust["id"]}, {"_id": 0},
+    )
+    if not o:
+        raise HTTPException(404, "Order not found")
+    if o.get("payment_status") == "paid":
+        raise HTTPException(400, "Order is already paid")
+    if o.get("status") == "cancelled":
+        raise HTTPException(400, "Cannot pay for a cancelled order")
+    provider = get_provider("razorpay")
+    if not provider:
+        raise HTTPException(500, "Razorpay provider not configured")
+    rzp_order = await provider.create_order(
+        amount=round(o["total"] * 100), currency="INR",
+        meta={"order_id": o["id"], "order_no": o["order_no"],
+               "customer_id": cust["id"],
+               "partner_id": o["partner_id"]},
+    )
+    # Persist the provider order id on our record so the verify step can
+    # cross-check it. Don't flip payment_status yet — that happens on verify.
+    await db.partner_orders.update_one(
+        {"id": oid},
+        {"$set": {
+            "rzp_order_id": rzp_order["order_id"],
+            "payment_method": "online",
+            "updated_at": now_iso(),
+        }},
+    )
+    return {
+        "key_id": rzp_order.get("key_id"),
+        "order_id": rzp_order["order_id"],
+        "amount": rzp_order["amount"],
+        "currency": rzp_order["currency"],
+        "demo": rzp_order.get("demo", False),
+        "name": "Rescigo",
+        "description": f"Order {o['order_no']} · {o['partner_name']}",
+        "prefill": {
+            "name": cust.get("name") or "",
+            "contact": cust.get("phone") or "",
+            "email": cust.get("email") or "",
+        },
+    }
+
+
+@customer_router.post("/orders/{oid}/verify-payment")
+async def cust_verify_payment(oid: str, body: PayVerifyIn, request: Request,
+                                  cust: dict = Depends(get_current_customer)):
+    """Verify the Razorpay signature returned by the client SDK and flip
+    the order to paid + confirmed. Idempotent on already-paid orders.
+    """
+    o = await db.partner_orders.find_one(
+        {"id": oid, "customer_id": cust["id"]}, {"_id": 0},
+    )
+    if not o:
+        raise HTTPException(404, "Order not found")
+    if o.get("payment_status") == "paid":
+        return o
+    if o.get("rzp_order_id") != body.razorpay_order_id:
+        raise HTTPException(400, "Razorpay order id mismatch")
+    provider = get_provider("razorpay")
+    if not provider or not provider.verify_payment_signature(body.model_dump()):
+        raise HTTPException(400, "Invalid signature — payment not verified")
+    now = now_iso()
+    await db.partner_orders.update_one(
+        {"id": oid},
+        {"$set": {
+            "payment_status": "paid",
+            "payment_method": "online",
+            "payment_provider": "razorpay",
+            "rzp_payment_id": body.razorpay_payment_id,
+            "paid_at": now,
+            # An online-paid order auto-progresses to confirmed so the partner
+            # acts on it without needing to manually click "Confirm" first.
+            "status": "confirmed" if o["status"] == "placed" else o["status"],
+            "updated_at": now,
+        },
+          "$push": {"events": {
+              "status": "paid", "at": now,
+              "by": cust["id"], "by_kind": "customer",
+              "note": f"Razorpay payment {body.razorpay_payment_id}",
+          }}},
+    )
+    await audit(cust["tenant_id"], cust["id"],
+                "partner_order.paid", oid,
+                meta={"rzp_payment_id": body.razorpay_payment_id,
+                       "total": o["total"]})
     return await db.partner_orders.find_one({"id": oid}, {"_id": 0})

@@ -1,12 +1,22 @@
-"""Payment provider abstraction for Razorpay, PhonePe, Zoho Payments.
+"""Payment provider abstraction.
 
-Currently operates in DEMO/STUB mode — returns fake payment links so the
-full flow can be tested end-to-end. Real integration replaces the body of
-each provider's create_order / verify_webhook methods without changing any
-caller code.
+`RazorpayProvider` uses the official Razorpay Python SDK and respects the
+live/test mode set by `RAZORPAY_MODE` in env. PhonePe and Zoho remain in
+stub mode pending live credentials.
+
+Used by:
+  • finance_routes — waste-invoice e-bill payments
+  • commerce_routes — partner-order checkout
 """
+import os
+import logging
 from typing import Optional, Protocol
+
+import razorpay
+
 from core import new_id
+
+logger = logging.getLogger("payment_providers")
 
 PROVIDERS = ["razorpay", "phonepe", "zoho"]
 
@@ -14,40 +24,141 @@ PROVIDERS = ["razorpay", "phonepe", "zoho"]
 class PaymentProvider(Protocol):
     key: str
     label: str
+    demo: bool
 
     async def create_order(self, amount: int, currency: str, meta: dict) -> dict: ...
-    async def verify_webhook(self, payload: dict, signature: str) -> bool: ...
+    def verify_payment_signature(self, params: dict) -> bool: ...
+    async def verify_webhook(self, payload: bytes, signature: str) -> bool: ...
 
 
+# ============================================================
+# Razorpay — live SDK
+# ============================================================
+_RZP_CLIENT: Optional[razorpay.Client] = None
+
+
+def _rzp_client() -> Optional[razorpay.Client]:
+    """Lazy-init the Razorpay SDK client only if keys are present in env."""
+    global _RZP_CLIENT
+    if _RZP_CLIENT is not None:
+        return _RZP_CLIENT
+    kid = os.environ.get("RAZORPAY_KEY_ID")
+    ksec = os.environ.get("RAZORPAY_KEY_SECRET")
+    if not kid or not ksec:
+        return None
+    _RZP_CLIENT = razorpay.Client(auth=(kid, ksec))
+    return _RZP_CLIENT
+
+
+class RazorpayProvider:
+    key = "razorpay"
+    label = "Razorpay"
+
+    @property
+    def demo(self) -> bool:
+        return _rzp_client() is None
+
+    @property
+    def key_id(self) -> Optional[str]:
+        """Public key id — safe to expose to the React client."""
+        return os.environ.get("RAZORPAY_KEY_ID")
+
+    async def create_order(self, amount: int, currency: str,
+                              meta: dict) -> dict:
+        """Create a Razorpay Order. `amount` is in the smallest unit (paise).
+
+        Returns a dict with `order_id`, `provider`, `amount`, `currency`,
+        `demo` (true if running without live keys) and `key_id` (for the
+        React client to bootstrap Standard Checkout).
+        """
+        client = _rzp_client()
+        if client is None:
+            # Stub fallback — preserves dev flows when env keys missing
+            order_id = f"DEMO-RZP-{new_id()[:12]}"
+            return {
+                "order_id": order_id, "provider": self.key,
+                "amount": amount, "currency": currency,
+                "key_id": None, "demo": True,
+                "checkout_url": f"/pay/demo?provider={self.key}&order_id={order_id}&amount={amount}",
+            }
+        # Razorpay's `receipt` must be ≤ 40 chars
+        receipt = (meta.get("order_no") or meta.get("invoice_no")
+                    or new_id()[:24])[:40]
+        try:
+            order = client.order.create({
+                "amount": int(amount),
+                "currency": currency,
+                "receipt": receipt,
+                "payment_capture": 1,
+                "notes": {k: str(v)[:512] for k, v in (meta or {}).items()},
+            })
+        except Exception:  # noqa: BLE001
+            logger.exception("Razorpay order.create failed")
+            raise
+        return {
+            "order_id": order["id"], "provider": self.key,
+            "amount": order["amount"], "currency": order["currency"],
+            "key_id": self.key_id, "demo": False,
+            "receipt": receipt,
+        }
+
+    def verify_payment_signature(self, params: dict) -> bool:
+        """Verify the signature returned by Razorpay Checkout on success.
+
+        params must contain razorpay_order_id, razorpay_payment_id, and
+        razorpay_signature. Returns True only on a valid HMAC-SHA256 match.
+        """
+        client = _rzp_client()
+        if client is None:
+            # In demo mode we accept a canned token so tests keep working
+            return params.get("razorpay_signature") == "DEMO_SIGNATURE_OK"
+        try:
+            client.utility.verify_payment_signature({
+                "razorpay_order_id": params["razorpay_order_id"],
+                "razorpay_payment_id": params["razorpay_payment_id"],
+                "razorpay_signature": params["razorpay_signature"],
+            })
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def verify_webhook(self, payload: bytes, signature: str) -> bool:
+        client = _rzp_client()
+        if client is None:
+            return signature == "DEMO_SIGNATURE_OK"
+        secret = os.environ.get("RAZORPAY_WEBHOOK_SECRET")
+        if not secret:
+            return False
+        try:
+            client.utility.verify_webhook_signature(
+                payload.decode("utf-8"), signature, secret)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+
+# ============================================================
+# PhonePe & Zoho — keep stubs until live credentials are added
+# ============================================================
 class _BaseStub:
-    """Shared stub logic. Replace with SDK calls when keys are added."""
-
     key = "base"
     label = "Base"
     demo = True
 
     async def create_order(self, amount: int, currency: str, meta: dict) -> dict:
-        """amount is in smallest unit (paise for INR)."""
         order_id = f"{self.key.upper()}-{new_id()[:12]}"
-        # In demo mode we return a local checkout path
-        checkout_url = f"/pay/demo?provider={self.key}&order_id={order_id}&amount={amount}"
         return {
-            "order_id": order_id,
-            "provider": self.key,
-            "checkout_url": checkout_url,
-            "amount": amount,
-            "currency": currency,
-            "demo": True,
+            "order_id": order_id, "provider": self.key,
+            "checkout_url": f"/pay/demo?provider={self.key}&order_id={order_id}&amount={amount}",
+            "amount": amount, "currency": currency,
+            "demo": True, "key_id": None,
         }
 
-    async def verify_webhook(self, payload: dict, signature: str) -> bool:
-        # In production: HMAC verify with provider secret
+    def verify_payment_signature(self, params: dict) -> bool:
+        return params.get("razorpay_signature") == "DEMO_SIGNATURE_OK"
+
+    async def verify_webhook(self, payload, signature: str) -> bool:
         return signature == "DEMO_SIGNATURE_OK"
-
-
-class RazorpayProvider(_BaseStub):
-    key = "razorpay"
-    label = "Razorpay"
 
 
 class PhonePeProvider(_BaseStub):

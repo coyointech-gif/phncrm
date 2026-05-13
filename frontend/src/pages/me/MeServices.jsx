@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { custApi } from "../../lib/customerApi";
+import { openRazorpay } from "../../lib/razorpay";
 import { toast } from "sonner";
 import {
   Leaf, Pill, Wheelchair, FirstAid, Stethoscope, TestTube, Truck, Warning,
@@ -396,6 +397,7 @@ function CheckoutModal({ product, partner, onClose }) {
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
+  const [payment, setPayment] = useState("online");  // online | cod
   const [busy, setBusy] = useState(false);
   const isRental = product.type === "rental";
 
@@ -414,6 +416,8 @@ function CheckoutModal({ product, partner, onClose }) {
     if (!address.trim()) { toast.error("Delivery address is required"); return; }
     setBusy(true);
     try {
+      // Step 1: always create the order in our DB first (allows retry/cancel
+      // if Razorpay flow falls through, and keeps inventory commit atomic)
       const r = await custApi.post("/me/orders", {
         partner_id: partner.id,
         items: [{ product_id: product.id, qty,
@@ -421,12 +425,46 @@ function CheckoutModal({ product, partner, onClose }) {
         delivery_address: address.trim(),
         delivery_phone: phone.trim() || null,
         customer_notes: notes.trim() || null,
-        payment_method: "cod",
+        payment_method: payment,
       });
-      toast.success(`Order placed · ${r.data.order_no}`);
+      const placed = r.data;
+
+      if (payment === "cod") {
+        toast.success(`Order placed · ${placed.order_no}`);
+        onClose();
+        window.location.href = "/me/orders";
+        return;
+      }
+
+      // Step 2: online — fetch a Razorpay checkout config + open SDK
+      const chk = await custApi.post(`/me/orders/${placed.id}/checkout`);
+      const cfg = chk.data;
+      if (!cfg.key_id) {
+        toast.error("Online payment not configured — order saved as COD. Switch from your order history if you change your mind.");
+        onClose();
+        window.location.href = "/me/orders";
+        return;
+      }
+      let result;
+      try {
+        result = await openRazorpay(cfg);
+      } catch (e) {
+        toast(e.message || "Payment cancelled — your order is still saved as 'placed'. Pay later from your order history.",
+              { icon: "ℹ️", duration: 6000 });
+        onClose();
+        window.location.href = "/me/orders";
+        return;
+      }
+      // Step 3: signature verify on the server
+      await custApi.post(`/me/orders/${placed.id}/verify-payment`, {
+        razorpay_order_id: result.razorpay_order_id,
+        razorpay_payment_id: result.razorpay_payment_id,
+        razorpay_signature: result.razorpay_signature,
+      });
+      toast.success(`Payment successful · ${placed.order_no}`);
       onClose();
       window.location.href = "/me/orders";
-    } catch (e) { toast.error(e?.response?.data?.detail || "Could not place order"); }
+    } catch (e) { toast.error(e?.response?.data?.detail || e.message || "Could not place order"); }
     setBusy(false);
   };
 
@@ -438,7 +476,7 @@ function CheckoutModal({ product, partner, onClose }) {
         <div className="flex items-start justify-between">
           <div>
             <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">
-              {isRental ? "Rent · cash on delivery" : "Order · cash on delivery"}
+              {isRental ? "Rent equipment" : "Place order"}
             </div>
             <div className="font-heading text-xl">{product.name}</div>
             <div className="text-[11px] text-[#5C5A55]">from {partner.name}</div>
@@ -485,6 +523,19 @@ function CheckoutModal({ product, partner, onClose }) {
           </label>
         </div>
 
+        {/* Payment method picker */}
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1.5">Payment method</div>
+          <div className="grid grid-cols-2 gap-2" data-testid="ckt-payment-toggle">
+            <PaymentOption on={payment === "online"} onClick={() => setPayment("online")}
+                            title="UPI · Card · Netbanking" badge="Recommended"
+                            sub="Pay now via Razorpay" testid="pay-online"/>
+            <PaymentOption on={payment === "cod"} onClick={() => setPayment("cod")}
+                            title="Cash on delivery"
+                            sub={`Pay ${partner.name} on receipt`} testid="pay-cod"/>
+          </div>
+        </div>
+
         <div className="bg-[#F7F6F2] rounded p-3 text-xs space-y-1">
           <div className="flex justify-between">
             <span>{qty} × {product.name}{isRental ? ` · ${rentalDays} day(s)` : ""}</span>
@@ -497,20 +548,42 @@ function CheckoutModal({ product, partner, onClose }) {
             </div>
           )}
           <div className="flex justify-between pt-1 border-t border-[#E5E2D9] font-medium">
-            <span>Pay on delivery</span>
+            <span>{payment === "online" ? "Pay now" : "Pay on delivery"}</span>
             <span className="font-mono text-base text-[#1A1A1A]">₹{grand.toFixed(2)}</span>
           </div>
         </div>
 
         <button onClick={submit} disabled={busy} data-testid="ckt-submit"
                  className="w-full h-11 rounded bg-[#2D5A27] hover:bg-[#3A7033] text-white text-sm font-medium disabled:opacity-60">
-          {busy ? "Placing order…" : "Place order"}
+          {busy
+            ? (payment === "online" ? "Launching checkout…" : "Placing order…")
+            : (payment === "online" ? `Pay ₹${grand.toFixed(2)} securely` : "Place order")}
         </button>
         <div className="text-[10px] text-[#8A8780] text-center">
-          You'll pay {partner.name} directly on delivery. Card &amp; UPI launch in Phase 3.1.
+          {payment === "online"
+            ? "Secured by Razorpay · UPI, cards, netbanking, wallets."
+            : `You'll pay ${partner.name} directly on delivery.`}
         </div>
       </div>
     </div>
+  );
+}
+
+function PaymentOption({ on, onClick, title, sub, badge, testid }) {
+  return (
+    <button type="button" onClick={onClick} data-testid={testid}
+             className={`text-left p-3 rounded border transition relative ${
+               on ? "border-[#2D5A27] bg-[#F0F7EE]"
+                  : "border-[#E5E2D9] bg-white hover:border-[#2D5A27]"
+             }`}>
+      {badge && (
+        <span className="absolute -top-2 right-2 px-1.5 py-0.5 text-[8px] uppercase tracking-[0.15em] rounded bg-[#2D5A27] text-white">
+          {badge}
+        </span>
+      )}
+      <div className="text-xs font-medium text-[#1A1A1A] leading-tight">{title}</div>
+      <div className="text-[10px] text-[#5C5A55] mt-0.5">{sub}</div>
+    </button>
   );
 }
 
