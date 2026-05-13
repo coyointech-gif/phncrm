@@ -7,6 +7,67 @@
 
 ## Implemented
 
+### Iter 84 (2026-05-13) — Phase 5: Health Service Booking (Doctor / Lab / Ambulance)
+
+Built the full P0 Phase 5 health-booking module on top of the Service Partners foundation. **Three sub-flows** unified under a single `health_bookings` collection so customer "My Bookings" stays O(1):
+
+**Doctor** — Profile (specialty, qualifications, fees per teleconsult / clinic / home mode, slot length) + weekly schedule (windows per weekday with allowed modes). Customer browses doctors filtered by mode, sees a live 7-day slot grid (auto-suppresses past slots, already-booked slots strikethrough), and books with patient details + chief complaint. Address required for home visits.
+
+**Lab** — Catalog of tests per lab partner (sample type, price, home-collection fee, prep notes, TAT). Customer multi-selects tests + visit_type (home / walk_in), books a slot. Amount = sum(test prices) + max(home_collection_fee) when home. Partner can upload PDF/image report (base64, 8 MB cap) which auto-marks the booking completed; customer downloads the report from My Bookings.
+
+**Ambulance** — Vehicle fleet (registration_no, vehicle_class BLS/ALS/ICU/private, driver info, equipped list, base_fare, per_km_rate). Customer picks emergency (auto-confirms) or scheduled (datetime required), vehicle class. System snapshots a matching active vehicle into the booking.
+
+**Backend** (`backend/health_booking_routes.py` — new, ~1,025 lines):
+- 5 new collections: `doctor_profiles`, `doctor_schedules`, `lab_tests`, `ambulance_vehicles`, `health_bookings`.
+- Partner-side routes (require partner JWT, subcategory-gated):
+  - `GET/PUT /api/service-partners/me/doctor/profile`
+  - `PUT     /api/service-partners/me/doctor/schedule`
+  - `GET/POST/PUT/DELETE /api/service-partners/me/lab/tests[/{tid}]`
+  - `GET/POST/PUT/DELETE /api/service-partners/me/ambulance/vehicles[/{vid}]`
+  - `GET /api/service-partners/me/health-bookings` (with `type` + `status` filters and counts)
+  - `PUT /api/service-partners/me/health-bookings/{bid}/status`
+  - `POST /api/service-partners/me/health-bookings/{bid}/lab-report` (base64 upload, validates ≤8 MB)
+- Customer-side routes (require customer JWT):
+  - `GET /api/me/health/doctors` (filter by `specialty`, `mode`, search `q`)
+  - `GET /api/me/health/doctors/{pid}/slots?days=7&mode=clinic` (computed on the fly)
+  - `POST /api/me/health/doctors/book` (409 on slot clash)
+  - `GET /api/me/health/lab-partners` + `/{pid}/tests`
+  - `POST /api/me/health/lab/book`
+  - `GET /api/me/health/ambulance-partners`
+  - `POST /api/me/health/ambulance/book`
+  - `GET /api/me/health/bookings` + `/{bid}` + `POST /{bid}/cancel`
+  - `GET /api/me/health/bookings/{bid}/reports/{rep_id}/file` (returns base64 — list/detail strips payloads)
+- Booking numbers: `RSG-DOC-YYYY-NNNNN`, `RSG-LAB-YYYY-NNNNN`, `RSG-AMB-YYYY-NNNNN`.
+
+**Frontend** (new files):
+- `frontend/src/pages/me/MeHealth.jsx` — `MeHealthHub` (3 tiles) + `DoctorList` + `DoctorDetail` (mode picker + slot grid + patient form) + `LabList` + `LabDetail` (multi-test cart + visit-type toggle + summary panel) + `AmbulanceList` (class chip filter + SOS banner) + `AmbulanceBook` (emergency/scheduled + vehicle class) + `MyHealthBookings` (expandable rows, lab-report download).
+- `frontend/src/pages/partner_portal/PartnerHealth.jsx` — `DoctorModule` (profile editor + weekly schedule editor) + `LabModule` (test catalog CRUD) + `AmbulanceModule` (vehicle fleet CRUD) + shared `BookingsTable` + `BookingDetail` with status timeline updates + lab report upload.
+- `frontend/src/App.js` — routes `/me/health`, `/me/health/{doctors,labs,ambulance}[/:pid]`, `/me/health/bookings`, `/service-partner/health`.
+- `frontend/src/pages/me/MeServices.jsx` — added `HEALTH_OVERRIDE` map so the existing services hub tiles for doctor/lab/ambulance route into the new health flows instead of the generic partner browser.
+- Health Module link added to the Partner Dashboard for `category === "health"` partners.
+
+**Tested**:
+- 25/25 backend pytest pass (`/app/backend/tests/test_iter27_health_booking.py`): doctor slot 409 conflict, invalid mode 400, home without address 400, lab amount math (sum + max(home_fee)), no-tests 400, ambulance emergency auto-confirm + vehicle snapshot, scheduled requires `scheduled_at`, invalid `vehicle_class` 400, my-bookings with no base64 leak, type filter, cancel non-terminal, partner endpoints 401/403 without auth.
+- Frontend smoke + testing agent regression: all flows render, /me/services tiles redirect correctly, my-bookings shows 8 mixed bookings with correct statuses.
+- E2E curl (this iter): RSG-DOC-2026-00001 / RSG-LAB-2026-00001 (₹450 = ₹350 test + ₹100 home) / RSG-AMB-2026-00001 (BLS emergency, auto-confirmed).
+
+**Known follow-ups** (LOW priority, per testing agent):
+- Native `<input type=date|time>` in lab/ambulance forms could be upgraded to shadcn Calendar for visual consistency with the doctor slot-grid UX.
+- Slot conflict guarded by find+insert pattern — consider a unique compound index for hard race-free guarantee.
+- Lab reports stored as base64 inside the booking doc — grows unboundedly; move to GridFS / `/api/media` before going production-heavy.
+
+**Files changed/created**:
+- `backend/health_booking_routes.py` (new)
+- `backend/server.py` (registered routers)
+- `backend/tests/test_iter27_health_booking.py` (new, by testing agent)
+- `frontend/src/pages/me/MeHealth.jsx` (new)
+- `frontend/src/pages/partner_portal/PartnerHealth.jsx` (new)
+- `frontend/src/App.js` (routes)
+- `frontend/src/pages/me/MeServices.jsx` (HEALTH_OVERRIDE)
+- `frontend/src/pages/partner_portal/PartnerDashboard.jsx` (Health module link)
+
+---
+
 ### Iter 83 (2026-05-02) — Manual invoice · package-inclusion qty pickers + segments included in live total
 
 **Two refinements to the Consolidate Multiple Bills experience**:
