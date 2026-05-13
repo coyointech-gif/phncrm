@@ -6,7 +6,7 @@ import { custApi } from "../../lib/customerApi";
 import { openRazorpay } from "../../lib/razorpay";
 import {
   ShoppingBag, Clock, CheckCircle, Truck, Package, XCircle,
-  ArrowRight, ArrowLeft, MapPin, Receipt, X, CreditCard,
+  ArrowRight, ArrowLeft, MapPin, Receipt, X, CreditCard, ShieldCheck, Phone, User,
 } from "@phosphor-icons/react";
 
 const STATUS_META = {
@@ -128,6 +128,16 @@ function OrderDetailDrawer({ o, onClose, onCancel, onPayNow }) {
   const canPay = o.payment_status !== "paid"
                   && o.status !== "cancelled"
                   && o.status !== "delivered";
+  const [delivery, setDelivery] = useState(null);
+
+  useEffect(() => {
+    // Fetch the delivery task lazily once the drawer mounts so the OTP box
+    // appears for any order that's already left the storefront.
+    custApi.get(`/me/orders/${o.id}/delivery`)
+      .then(r => setDelivery(r.data.task))
+      .catch(() => setDelivery(null));
+    // eslint-disable-next-line
+  }, [o.id]);
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-3"
           onClick={onClose} data-testid="order-detail">
@@ -188,6 +198,43 @@ function OrderDetailDrawer({ o, onClose, onCancel, onPayNow }) {
             </div>
           )}
         </div>
+
+        {delivery && delivery.status !== "pending" && delivery.status !== "delivered" && (
+          <div className="bg-[#F0F7EE] border border-[#2D5A27]/20 rounded-md p-3.5 space-y-2.5"
+                data-testid="delivery-box">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.22em] text-[#2D5A27] font-semibold">
+                  Delivery in progress
+                </div>
+                <div className="text-xs text-[#1A3317] mt-0.5 capitalize">
+                  {delivery.status.replace(/_/g, " ")}
+                </div>
+              </div>
+              <Truck size={20} weight="duotone" className="text-[#2D5A27]"/>
+            </div>
+            <div className="bg-white rounded p-3 text-center">
+              <div className="text-[9px] uppercase tracking-[0.22em] text-[#5C5A55] mb-1">
+                Share this OTP at the door
+              </div>
+              <div className="font-mono text-3xl tracking-[0.3em] text-[#2D5A27]"
+                    data-testid="delivery-otp">{delivery.otp}</div>
+            </div>
+            {delivery.staff_name && (
+              <div className="text-xs text-[#1A3317] space-y-1">
+                <div className="flex items-center gap-1.5"><User size={11}/> {delivery.staff_name}</div>
+                {delivery.staff_phone && (
+                  <a href={`tel:${delivery.staff_phone}`} className="inline-flex items-center gap-1.5 underline">
+                    <Phone size={11}/> {delivery.staff_phone}
+                  </a>
+                )}
+              </div>
+            )}
+            <div className="text-[10px] text-[#5C5A55] italic flex items-center gap-1">
+              <ShieldCheck size={10}/> Only share the OTP once the goods are in your hands.
+            </div>
+          </div>
+        )}
 
         {canPay && (
           <button onClick={onPayNow} data-testid="pay-now"

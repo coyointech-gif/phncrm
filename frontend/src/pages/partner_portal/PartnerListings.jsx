@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import {
   Storefront, Plus, Pencil, Trash, X, SignOut, Bell,
   Package, Wheelchair, CurrencyInr, Tag, ToggleLeft, ToggleRight,
-  ArrowLeft, ShoppingBag,
+  ArrowLeft, ShoppingBag, Truck,
 } from "@phosphor-icons/react";
 import {
   partnerApi, fmtPartnerErr, clearPartnerToken, isPartnerAuthed,
@@ -75,6 +75,10 @@ export default function PartnerListings() {
             <Link to="/service-partner/orders" data-testid="link-orders"
                    className="h-9 px-3 inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:bg-[#F7F6F2] rounded">
               <ShoppingBag size={12}/> Orders
+            </Link>
+            <Link to="/service-partner/deliveries"
+                   className="h-9 px-3 inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:bg-[#F7F6F2] rounded">
+              <Truck size={12}/> Deliveries
             </Link>
             <button onClick={() => { clearPartnerToken(); nav("/service-partner/login"); }}
                      className="h-9 px-3 inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:bg-[#F7F6F2] rounded">

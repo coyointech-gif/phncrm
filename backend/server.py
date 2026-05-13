@@ -66,6 +66,10 @@ from commerce_routes import (  # noqa: E402
     partner_router as commerce_partner_router,
     customer_router as commerce_customer_router,
 )
+from delivery_routes import (  # noqa: E402
+    partner_router as delivery_partner_router,
+    customer_router as delivery_customer_router,
+)
 from seed import seed, create_indexes  # noqa: E402
 
 app = FastAPI(title="Rescigo Health Admin API", version="1.0.0")
@@ -132,6 +136,8 @@ api_router.include_router(service_partners_admin_router)
 api_router.include_router(service_partners_partner_router)
 api_router.include_router(commerce_partner_router)
 api_router.include_router(commerce_customer_router)
+api_router.include_router(delivery_partner_router)
+api_router.include_router(delivery_customer_router)
 
 app.include_router(api_router)
 

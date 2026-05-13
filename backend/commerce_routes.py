@@ -283,6 +283,12 @@ async def partner_update_order_status(oid: str, body: StatusIn,
         {"$set": {"status": body.status, "updated_at": now_iso()},
           "$push": {"events": event}},
     )
+    # On confirm — auto-create a delivery_task so the partner can assign
+    # a courier from the deliveries page immediately.
+    if body.status == "confirmed":
+        from delivery_routes import _ensure_task_for_order
+        fresh = await db.partner_orders.find_one({"id": oid}, {"_id": 0})
+        await _ensure_task_for_order(fresh)
     await audit(ctx["partner"]["tenant_id"], ctx["user"]["id"],
                 "partner_order.status", oid,
                 meta={"status": body.status, "note": body.note})
@@ -538,4 +544,9 @@ async def cust_verify_payment(oid: str, body: PayVerifyIn, request: Request,
                 "partner_order.paid", oid,
                 meta={"rzp_payment_id": body.razorpay_payment_id,
                        "total": o["total"]})
-    return await db.partner_orders.find_one({"id": oid}, {"_id": 0})
+    fresh_order = await db.partner_orders.find_one({"id": oid}, {"_id": 0})
+    # Online-paid orders auto-confirmed → also auto-create delivery task
+    if fresh_order["status"] == "confirmed":
+        from delivery_routes import _ensure_task_for_order
+        await _ensure_task_for_order(fresh_order)
+    return fresh_order

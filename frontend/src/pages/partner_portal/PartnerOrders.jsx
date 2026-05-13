@@ -71,6 +71,9 @@ export default function PartnerOrders() {
             <Link to="/service-partner/listings" className="h-9 px-3 inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:bg-[#F7F6F2] rounded">
               <Package size={12}/> Listings
             </Link>
+            <Link to="/service-partner/deliveries" className="h-9 px-3 inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:bg-[#F7F6F2] rounded">
+              <Truck size={12}/> Deliveries
+            </Link>
             <button onClick={() => { clearPartnerToken(); nav("/service-partner/login"); }}
                      className="h-9 px-3 inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:bg-[#F7F6F2] rounded">
               <SignOut size={12}/> Sign out

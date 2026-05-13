@@ -65,6 +65,7 @@ import PartnerPortalLogin from "./pages/partner_portal/PartnerLogin";
 import PartnerPortalDashboard from "./pages/partner_portal/PartnerDashboard";
 import PartnerListings from "./pages/partner_portal/PartnerListings";
 import PartnerOrders from "./pages/partner_portal/PartnerOrders";
+import PartnerDeliveries from "./pages/partner_portal/PartnerDeliveries";
 import MeOrders from "./pages/me/MeOrders";
 import { SitePagesProvider, useIsPageEnabled } from "./lib/sitePages";
 import {
@@ -311,6 +312,7 @@ function App() {
             <Route path="/service-partner/dashboard" element={<PartnerPortalDashboard/>}/>
             <Route path="/service-partner/listings" element={<PartnerListings/>}/>
             <Route path="/service-partner/orders" element={<PartnerOrders/>}/>
+            <Route path="/service-partner/deliveries" element={<PartnerDeliveries/>}/>
             <Route path="/partner/login" element={<PartnerLogin/>}/>
             <Route path="/training/hospital/:slug/login" element={<PartnerBrandedLogin/>}/>
             <Route path="/partner" element={<PartnerLayout/>}>
