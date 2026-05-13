@@ -138,6 +138,12 @@ export default function PartnerDashboard() {
                     className="inline-flex items-center gap-1.5 h-9 px-3 rounded text-xs font-medium border border-[#E5E2D9] text-[#5C5A55] hover:border-[#2D5A27]">
                 <Truck size={11}/> Deliveries
               </Link>
+              {p.category === "health" && (
+                <Link to="/service-partner/health" data-testid="link-health"
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded text-xs font-medium border border-[#E5E2D9] text-[#5C5A55] hover:border-[#2D5A27]">
+                  <FirstAid size={11}/> Health module
+                </Link>
+              )}
             </div>
           </div>
           <div className="bg-white rounded-xl border border-[#E5E2D9] p-5">

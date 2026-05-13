@@ -68,9 +68,14 @@ function ServiceTile({ tile }) {
   const Icon = ICONS[tile.icon] || Storefront;
   const count = tile.available_count;
   const isWaste = tile.key === "waste";
+  const HEALTH_OVERRIDE = {
+    doctor: "/me/health/doctors",
+    lab: "/me/health/labs",
+    ambulance: "/me/health/ambulance",
+  };
   const to = isWaste
     ? "/me/bookings"
-    : `/me/services/${tile.subcategory}`;
+    : (HEALTH_OVERRIDE[tile.subcategory] || `/me/services/${tile.subcategory}`);
   const unavailable = !isWaste && count === 0;
   return (
     <Link to={unavailable ? "#" : to}

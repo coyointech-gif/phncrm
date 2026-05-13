@@ -1,0 +1,1025 @@
+"""Phase 5 — Health Service Booking module.
+
+Adds doctor consultation, lab test, and ambulance booking on top of the
+`service_partners` foundation (Phase 1). Reuses the customer-app JWT
+(`get_current_customer`) and the partner JWT (`get_current_partner`).
+
+Collections:
+  • doctor_profiles      — extends a `service_partners` doc with medical
+                            specialty + per-mode fees + weekly slot template
+  • lab_tests            — catalog of tests offered by a single lab partner
+  • ambulance_vehicles   — fleet of a single ambulance partner
+  • health_bookings      — unified bookings: type ∈ {doctor, lab, ambulance}
+
+Design choices:
+  • One bookings collection (vs. three) keeps customer "My Bookings" lookups
+    O(1). Each row carries `type` + a `details` blob with type-specific
+    fields (chief_complaint, sample_type, pickup_address, vehicle_class…).
+  • Slots are computed on the fly from the doctor's weekly template +
+    existing booking dates — no pre-materialisation.
+  • Lab reports are stored as base64 inside the booking doc (small PDFs are
+    fine; large files should live behind the existing `/api/media` mount,
+    but we keep the v1 simple).
+"""
+import base64
+import logging
+from datetime import datetime, timezone, timedelta, date as date_cls
+from typing import Optional, List
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from core import db, new_id, now_iso, audit, get_current_customer
+from service_partners_routes import get_current_partner
+
+logger = logging.getLogger("health_booking")
+
+partner_router = APIRouter(prefix="/service-partners/me",
+                            tags=["health-partner"])
+customer_router = APIRouter(prefix="/me", tags=["health-customer"])
+
+
+BOOKING_TYPES = {"doctor", "lab", "ambulance"}
+
+# Doctor consultation modes
+CONSULT_MODES = {"teleconsult", "clinic", "home"}
+
+# Booking lifecycle (kept generic across the three sub-types)
+BOOKING_STATUSES = [
+    "requested",      # customer just booked
+    "confirmed",      # partner accepted (or auto-accepted)
+    "in_progress",    # doctor visiting, sample collected, ambulance dispatched
+    "completed",      # consult done / report uploaded / drop done
+    "cancelled",      # by customer or partner
+    "no_show",        # patient missed appointment
+]
+
+# Ambulance categories
+AMB_CLASSES = {"BLS", "ALS", "ICU", "private"}
+AMB_REQUEST_TYPES = {"emergency", "scheduled"}
+
+# Lab sample types
+LAB_SAMPLES = {"blood", "urine", "stool", "swab", "imaging", "other"}
+
+# Weekdays (Mon=0 … Sun=6 to match Python's datetime.weekday())
+WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+# ============================================================
+# Models — Doctor side
+# ============================================================
+class DoctorProfileIn(BaseModel):
+    specialty: str = Field(..., min_length=2, max_length=80)
+    qualifications: Optional[str] = None    # "MBBS, MD (Cardiology)"
+    registration_no: Optional[str] = None   # MCI / state medical council reg
+    bio: Optional[str] = None
+    photo_url: Optional[str] = None
+    languages: List[str] = Field(default_factory=list)
+    years_experience: Optional[int] = None
+    # Fees per mode (None means mode disabled)
+    fee_teleconsult: Optional[float] = None
+    fee_clinic: Optional[float] = None
+    fee_home: Optional[float] = None
+    # Default consult duration (minutes). Used to derive slot grid.
+    consult_duration_min: int = Field(default=15, ge=5, le=120)
+
+
+class SlotWindowIn(BaseModel):
+    """A single recurring weekly availability window."""
+    weekday: str                    # "mon" … "sun"
+    start_time: str                 # "09:00"
+    end_time: str                   # "13:00"
+    modes: List[str] = Field(default_factory=lambda: ["clinic"])
+
+
+class DoctorScheduleIn(BaseModel):
+    windows: List[SlotWindowIn]
+
+
+# ============================================================
+# Models — Lab side
+# ============================================================
+class LabTestIn(BaseModel):
+    name: str = Field(..., min_length=2, max_length=160)
+    code: Optional[str] = None              # NABL code, internal short code
+    description: Optional[str] = None
+    sample_type: str = "blood"
+    price: float = Field(..., ge=0)
+    home_collection_fee: float = Field(default=0, ge=0)
+    prep_notes: Optional[str] = None        # "Fasting 8h", "First-pass urine"
+    report_tat_hours: int = Field(default=24, ge=1, le=720)
+    is_active: bool = True
+
+
+class LabTestUpdate(BaseModel):
+    name: Optional[str] = None
+    code: Optional[str] = None
+    description: Optional[str] = None
+    sample_type: Optional[str] = None
+    price: Optional[float] = None
+    home_collection_fee: Optional[float] = None
+    prep_notes: Optional[str] = None
+    report_tat_hours: Optional[int] = None
+    is_active: Optional[bool] = None
+
+
+# ============================================================
+# Models — Ambulance side
+# ============================================================
+class AmbulanceVehicleIn(BaseModel):
+    registration_no: str = Field(..., min_length=4, max_length=20)
+    vehicle_class: str = "BLS"      # BLS / ALS / ICU / private
+    driver_name: Optional[str] = None
+    driver_phone: Optional[str] = None
+    equipped: List[str] = Field(default_factory=list)   # ["oxygen","ventilator"]
+    base_fare: float = Field(default=0, ge=0)
+    per_km_rate: float = Field(default=0, ge=0)
+    is_active: bool = True
+
+
+class AmbulanceVehicleUpdate(BaseModel):
+    vehicle_class: Optional[str] = None
+    driver_name: Optional[str] = None
+    driver_phone: Optional[str] = None
+    equipped: Optional[List[str]] = None
+    base_fare: Optional[float] = None
+    per_km_rate: Optional[float] = None
+    is_active: Optional[bool] = None
+
+
+# ============================================================
+# Models — Customer booking
+# ============================================================
+class DoctorBookingIn(BaseModel):
+    partner_id: str
+    mode: str                                # teleconsult / clinic / home
+    slot_date: str                           # "2026-05-04"
+    slot_time: str                           # "11:30"
+    chief_complaint: Optional[str] = None
+    patient_name: Optional[str] = None
+    patient_age: Optional[int] = None
+    patient_gender: Optional[str] = None
+    address: Optional[str] = None            # required for home visits
+    phone: Optional[str] = None
+
+
+class LabBookingIn(BaseModel):
+    partner_id: str
+    test_ids: List[str]                      # multiple tests in one booking
+    visit_type: str = "home"                 # home / walk_in
+    slot_date: str
+    slot_time: str
+    address: Optional[str] = None            # required for home
+    phone: Optional[str] = None
+    patient_name: Optional[str] = None
+    patient_age: Optional[int] = None
+    patient_gender: Optional[str] = None
+    prescription_url: Optional[str] = None
+
+
+class AmbulanceBookingIn(BaseModel):
+    partner_id: str
+    request_type: str = "emergency"          # emergency / scheduled
+    vehicle_class: str = "BLS"
+    pickup_address: str
+    pickup_lat: Optional[float] = None
+    pickup_lng: Optional[float] = None
+    drop_address: Optional[str] = None
+    drop_lat: Optional[float] = None
+    drop_lng: Optional[float] = None
+    scheduled_at: Optional[str] = None       # ISO; null for emergency
+    patient_name: Optional[str] = None
+    patient_age: Optional[int] = None
+    contact_phone: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class BookingStatusIn(BaseModel):
+    status: str
+    note: Optional[str] = None
+
+
+class LabReportUploadIn(BaseModel):
+    file_name: str
+    content_base64: str                      # data:application/pdf;base64,...
+    notes: Optional[str] = None
+
+
+# ============================================================
+# Helpers
+# ============================================================
+async def _next_booking_no(tenant_id: str, prefix: str) -> str:
+    yr = datetime.now(timezone.utc).year
+    key = f"{prefix}_no_{tenant_id}_{yr}"
+    doc = await db.counters.find_one_and_update(
+        {"_id": key},
+        {"$inc": {"n": 1}},
+        upsert=True, return_document=True,
+    )
+    n = (doc or {}).get("n", 1)
+    return f"RSG-{prefix.upper()}-{yr}-{n:05d}"
+
+
+async def _require_partner_subcategory(ctx: dict, allowed: set[str]):
+    sub = ctx["partner"].get("subcategory")
+    if sub not in allowed:
+        raise HTTPException(403,
+            f"This action is only available for partners of type {sorted(allowed)}; "
+            f"your account is '{sub}'.")
+
+
+async def _get_partner_or_404(partner_id: str, tenant_id: str,
+                                allowed_subs: Optional[set[str]] = None) -> dict:
+    p = await db.service_partners.find_one(
+        {"id": partner_id, "tenant_id": tenant_id, "is_active": True},
+        {"_id": 0},
+    )
+    if not p:
+        raise HTTPException(404, "Partner not found or unavailable")
+    if allowed_subs and p.get("subcategory") not in allowed_subs:
+        raise HTTPException(400,
+            f"Partner is type '{p.get('subcategory')}', not in {sorted(allowed_subs)}")
+    return p
+
+
+def _parse_hhmm(s: str) -> tuple[int, int]:
+    h, m = s.split(":", 1)
+    return int(h), int(m)
+
+
+def _add_min(hhmm: str, mins: int) -> str:
+    h, m = _parse_hhmm(hhmm)
+    total = h * 60 + m + mins
+    total = max(0, min(total, 23 * 60 + 59))
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+# ============================================================
+# PARTNER — DOCTOR
+# ============================================================
+@partner_router.get("/doctor/profile")
+async def doctor_get_profile(ctx: dict = Depends(get_current_partner)):
+    await _require_partner_subcategory(ctx, {"doctor"})
+    prof = await db.doctor_profiles.find_one(
+        {"partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    )
+    sched = await db.doctor_schedules.find_one(
+        {"partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    )
+    return {"profile": prof, "schedule": sched}
+
+
+@partner_router.put("/doctor/profile")
+async def doctor_update_profile(body: DoctorProfileIn,
+                                  ctx: dict = Depends(get_current_partner)):
+    await _require_partner_subcategory(ctx, {"doctor"})
+    # Validate that at least one fee/mode is enabled
+    if all(v is None for v in (body.fee_teleconsult, body.fee_clinic, body.fee_home)):
+        raise HTTPException(400, "Enable at least one consultation mode (teleconsult / clinic / home)")
+    patch = {**body.model_dump(),
+              "partner_id": ctx["partner"]["id"],
+              "tenant_id": ctx["partner"]["tenant_id"],
+              "updated_at": now_iso()}
+    existing = await db.doctor_profiles.find_one(
+        {"partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    )
+    if existing:
+        await db.doctor_profiles.update_one(
+            {"partner_id": ctx["partner"]["id"]}, {"$set": patch},
+        )
+    else:
+        patch["id"] = new_id()
+        patch["created_at"] = now_iso()
+        await db.doctor_profiles.insert_one(patch)
+    await audit(ctx["partner"]["tenant_id"], ctx["user"]["id"],
+                "doctor.profile.update", ctx["partner"]["id"])
+    return await db.doctor_profiles.find_one(
+        {"partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    )
+
+
+@partner_router.put("/doctor/schedule")
+async def doctor_update_schedule(body: DoctorScheduleIn,
+                                    ctx: dict = Depends(get_current_partner)):
+    await _require_partner_subcategory(ctx, {"doctor"})
+    for w in body.windows:
+        if w.weekday not in WEEKDAYS:
+            raise HTTPException(400, f"weekday must be one of {WEEKDAYS}")
+        if not all(m in CONSULT_MODES for m in w.modes):
+            raise HTTPException(400, f"modes must be a subset of {sorted(CONSULT_MODES)}")
+        try:
+            _parse_hhmm(w.start_time)
+            _parse_hhmm(w.end_time)
+        except Exception:
+            raise HTTPException(400, "time must be HH:MM")
+    doc = {
+        "partner_id": ctx["partner"]["id"],
+        "tenant_id": ctx["partner"]["tenant_id"],
+        "windows": [w.model_dump() for w in body.windows],
+        "updated_at": now_iso(),
+    }
+    existing = await db.doctor_schedules.find_one(
+        {"partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    )
+    if existing:
+        await db.doctor_schedules.update_one(
+            {"partner_id": ctx["partner"]["id"]}, {"$set": doc},
+        )
+    else:
+        doc["id"] = new_id()
+        doc["created_at"] = now_iso()
+        await db.doctor_schedules.insert_one(doc)
+    return await db.doctor_schedules.find_one(
+        {"partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    )
+
+
+# ============================================================
+# PARTNER — LAB
+# ============================================================
+@partner_router.get("/lab/tests")
+async def lab_list_tests(ctx: dict = Depends(get_current_partner)):
+    await _require_partner_subcategory(ctx, {"lab"})
+    rows = await db.lab_tests.find(
+        {"partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    ).sort("created_at", -1).to_list(2000)
+    return {"tests": rows}
+
+
+@partner_router.post("/lab/tests")
+async def lab_create_test(body: LabTestIn,
+                            ctx: dict = Depends(get_current_partner)):
+    await _require_partner_subcategory(ctx, {"lab"})
+    if body.sample_type not in LAB_SAMPLES:
+        raise HTTPException(400, f"sample_type must be one of {sorted(LAB_SAMPLES)}")
+    tid = new_id()
+    doc = {
+        "id": tid,
+        "partner_id": ctx["partner"]["id"],
+        "tenant_id": ctx["partner"]["tenant_id"],
+        **body.model_dump(),
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    await db.lab_tests.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@partner_router.put("/lab/tests/{tid}")
+async def lab_update_test(tid: str, body: LabTestUpdate,
+                            ctx: dict = Depends(get_current_partner)):
+    await _require_partner_subcategory(ctx, {"lab"})
+    patch = {k: v for k, v in body.model_dump(exclude_unset=True).items()
+              if v is not None}
+    if not patch:
+        t = await db.lab_tests.find_one(
+            {"id": tid, "partner_id": ctx["partner"]["id"]}, {"_id": 0},
+        )
+        if not t:
+            raise HTTPException(404, "Test not found")
+        return t
+    patch["updated_at"] = now_iso()
+    res = await db.lab_tests.update_one(
+        {"id": tid, "partner_id": ctx["partner"]["id"]}, {"$set": patch},
+    )
+    if not res.matched_count:
+        raise HTTPException(404, "Test not found")
+    return await db.lab_tests.find_one({"id": tid}, {"_id": 0})
+
+
+@partner_router.delete("/lab/tests/{tid}")
+async def lab_delete_test(tid: str, ctx: dict = Depends(get_current_partner)):
+    await _require_partner_subcategory(ctx, {"lab"})
+    res = await db.lab_tests.delete_one(
+        {"id": tid, "partner_id": ctx["partner"]["id"]},
+    )
+    if not res.deleted_count:
+        raise HTTPException(404, "Test not found")
+    return {"ok": True}
+
+
+# ============================================================
+# PARTNER — AMBULANCE
+# ============================================================
+@partner_router.get("/ambulance/vehicles")
+async def amb_list_vehicles(ctx: dict = Depends(get_current_partner)):
+    await _require_partner_subcategory(ctx, {"ambulance"})
+    rows = await db.ambulance_vehicles.find(
+        {"partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    ).sort("created_at", -1).to_list(500)
+    return {"vehicles": rows}
+
+
+@partner_router.post("/ambulance/vehicles")
+async def amb_create_vehicle(body: AmbulanceVehicleIn,
+                                ctx: dict = Depends(get_current_partner)):
+    await _require_partner_subcategory(ctx, {"ambulance"})
+    if body.vehicle_class not in AMB_CLASSES:
+        raise HTTPException(400, f"vehicle_class must be one of {sorted(AMB_CLASSES)}")
+    vid = new_id()
+    doc = {
+        "id": vid,
+        "partner_id": ctx["partner"]["id"],
+        "tenant_id": ctx["partner"]["tenant_id"],
+        **body.model_dump(),
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    await db.ambulance_vehicles.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@partner_router.put("/ambulance/vehicles/{vid}")
+async def amb_update_vehicle(vid: str, body: AmbulanceVehicleUpdate,
+                                ctx: dict = Depends(get_current_partner)):
+    await _require_partner_subcategory(ctx, {"ambulance"})
+    patch = {k: v for k, v in body.model_dump(exclude_unset=True).items()
+              if v is not None}
+    if patch.get("vehicle_class") and patch["vehicle_class"] not in AMB_CLASSES:
+        raise HTTPException(400, f"vehicle_class must be one of {sorted(AMB_CLASSES)}")
+    if not patch:
+        v = await db.ambulance_vehicles.find_one(
+            {"id": vid, "partner_id": ctx["partner"]["id"]}, {"_id": 0},
+        )
+        if not v:
+            raise HTTPException(404, "Vehicle not found")
+        return v
+    patch["updated_at"] = now_iso()
+    res = await db.ambulance_vehicles.update_one(
+        {"id": vid, "partner_id": ctx["partner"]["id"]}, {"$set": patch},
+    )
+    if not res.matched_count:
+        raise HTTPException(404, "Vehicle not found")
+    return await db.ambulance_vehicles.find_one({"id": vid}, {"_id": 0})
+
+
+@partner_router.delete("/ambulance/vehicles/{vid}")
+async def amb_delete_vehicle(vid: str, ctx: dict = Depends(get_current_partner)):
+    await _require_partner_subcategory(ctx, {"ambulance"})
+    res = await db.ambulance_vehicles.delete_one(
+        {"id": vid, "partner_id": ctx["partner"]["id"]},
+    )
+    if not res.deleted_count:
+        raise HTTPException(404, "Vehicle not found")
+    return {"ok": True}
+
+
+# ============================================================
+# PARTNER — BOOKINGS (shared across doctor/lab/ambulance)
+# ============================================================
+@partner_router.get("/health-bookings")
+async def partner_list_bookings(status: Optional[str] = None,
+                                  type: Optional[str] = None,
+                                  limit: int = 200,
+                                  ctx: dict = Depends(get_current_partner)):
+    q: dict = {"partner_id": ctx["partner"]["id"]}
+    if status:
+        q["status"] = status
+    if type:
+        q["type"] = type
+    rows = await db.health_bookings.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(limit)
+    counts = {s: 0 for s in BOOKING_STATUSES}
+    for r in rows:
+        counts[r.get("status", "requested")] = counts.get(r.get("status"), 0) + 1
+    return {"bookings": rows, "counts": counts}
+
+
+@partner_router.put("/health-bookings/{bid}/status")
+async def partner_update_booking_status(bid: str, body: BookingStatusIn,
+                                            ctx: dict = Depends(get_current_partner)):
+    if body.status not in BOOKING_STATUSES:
+        raise HTTPException(400, f"status must be one of {BOOKING_STATUSES}")
+    b = await db.health_bookings.find_one(
+        {"id": bid, "partner_id": ctx["partner"]["id"]}, {"_id": 0},
+    )
+    if not b:
+        raise HTTPException(404, "Booking not found")
+    timeline = b.get("timeline", [])
+    timeline.append({
+        "at": now_iso(), "status": body.status,
+        "by": "partner", "note": body.note or "",
+    })
+    await db.health_bookings.update_one(
+        {"id": bid},
+        {"$set": {"status": body.status, "timeline": timeline,
+                  "updated_at": now_iso()}},
+    )
+    await audit(ctx["partner"]["tenant_id"], ctx["user"]["id"],
+                "health_booking.status", bid,
+                meta={"status": body.status})
+    return await db.health_bookings.find_one({"id": bid}, {"_id": 0})
+
+
+@partner_router.post("/health-bookings/{bid}/lab-report")
+async def partner_upload_lab_report(bid: str, body: LabReportUploadIn,
+                                        ctx: dict = Depends(get_current_partner)):
+    """Lab partners upload a report (base64) against a booking. Marks completed."""
+    await _require_partner_subcategory(ctx, {"lab"})
+    b = await db.health_bookings.find_one(
+        {"id": bid, "partner_id": ctx["partner"]["id"], "type": "lab"},
+        {"_id": 0},
+    )
+    if not b:
+        raise HTTPException(404, "Lab booking not found")
+    # Validate base64 content
+    raw = body.content_base64
+    if "," in raw:                          # strip data URL prefix
+        raw = raw.split(",", 1)[1]
+    try:
+        decoded = base64.b64decode(raw, validate=True)
+    except Exception:
+        raise HTTPException(400, "Invalid base64 content")
+    if len(decoded) > 8 * 1024 * 1024:
+        raise HTTPException(400, "Report file too large (max 8 MB)")
+    rep_id = new_id()
+    report = {
+        "id": rep_id,
+        "file_name": body.file_name,
+        "content_base64": raw,
+        "notes": body.notes or "",
+        "uploaded_at": now_iso(),
+        "uploaded_by": ctx["user"]["id"],
+    }
+    reports = b.get("reports", [])
+    reports.append(report)
+    timeline = b.get("timeline", [])
+    timeline.append({"at": now_iso(), "status": "completed",
+                      "by": "partner", "note": f"Report uploaded: {body.file_name}"})
+    await db.health_bookings.update_one(
+        {"id": bid},
+        {"$set": {"reports": reports, "status": "completed",
+                  "timeline": timeline, "updated_at": now_iso()}},
+    )
+    return {"ok": True, "report_id": rep_id}
+
+
+# ============================================================
+# CUSTOMER — DOCTOR DISCOVERY + BOOKING
+# ============================================================
+@customer_router.get("/health/doctors")
+async def cust_list_doctors(specialty: Optional[str] = None,
+                              mode: Optional[str] = None,
+                              q: Optional[str] = None,
+                              cust: dict = Depends(get_current_customer)):
+    """List doctor partners (subcategory='doctor') with embedded profile."""
+    qdoc = {"tenant_id": cust["tenant_id"], "is_active": True,
+             "subcategory": "doctor"}
+    if q:
+        qdoc["$or"] = [
+            {"name": {"$regex": q, "$options": "i"}},
+            {"business_name": {"$regex": q, "$options": "i"}},
+        ]
+    partners = await db.service_partners.find(qdoc, {"_id": 0}).to_list(500)
+    out = []
+    for p in partners:
+        prof = await db.doctor_profiles.find_one(
+            {"partner_id": p["id"]}, {"_id": 0},
+        )
+        if not prof:
+            continue
+        if specialty and prof.get("specialty", "").lower() != specialty.lower():
+            continue
+        if mode:
+            fee_key = f"fee_{mode}"
+            if not prof.get(fee_key):
+                continue
+        # Strip internal fields
+        out.append({
+            "id": p["id"],
+            "name": p["name"],
+            "address": p.get("address"),
+            "phone": p.get("phone"),
+            "lat": p.get("lat"), "lng": p.get("lng"),
+            "service_mode": p.get("service_mode"),
+            "profile": {
+                "specialty": prof.get("specialty"),
+                "qualifications": prof.get("qualifications"),
+                "bio": prof.get("bio"),
+                "photo_url": prof.get("photo_url"),
+                "languages": prof.get("languages", []),
+                "years_experience": prof.get("years_experience"),
+                "fee_teleconsult": prof.get("fee_teleconsult"),
+                "fee_clinic": prof.get("fee_clinic"),
+                "fee_home": prof.get("fee_home"),
+                "consult_duration_min": prof.get("consult_duration_min", 15),
+            },
+        })
+    return {"doctors": out, "total": len(out)}
+
+
+@customer_router.get("/health/doctors/{pid}/slots")
+async def cust_doctor_slots(pid: str,
+                              from_date: Optional[str] = None,
+                              days: int = 7,
+                              mode: Optional[str] = None,
+                              cust: dict = Depends(get_current_customer)):
+    """Compute upcoming slots for the next `days` days from the doctor's
+    weekly template. Skips already-booked slots."""
+    if days < 1 or days > 30:
+        raise HTTPException(400, "days must be between 1 and 30")
+    await _get_partner_or_404(pid, cust["tenant_id"], {"doctor"})
+    prof = await db.doctor_profiles.find_one({"partner_id": pid}, {"_id": 0})
+    sched = await db.doctor_schedules.find_one({"partner_id": pid}, {"_id": 0})
+    if not prof or not sched:
+        return {"days": []}
+    dur = int(prof.get("consult_duration_min", 15))
+    start = date_cls.fromisoformat(from_date) if from_date else date_cls.today()
+    # Pull existing bookings in window
+    end = start + timedelta(days=days)
+    bookings = await db.health_bookings.find(
+        {"partner_id": pid, "type": "doctor",
+         "status": {"$nin": ["cancelled", "no_show"]},
+         "details.slot_date": {"$gte": start.isoformat(),
+                                "$lt": end.isoformat()}},
+        {"_id": 0, "details": 1, "status": 1},
+    ).to_list(2000)
+    booked = set()
+    for b in bookings:
+        d = b.get("details") or {}
+        booked.add((d.get("slot_date"), d.get("slot_time")))
+
+    out_days = []
+    for d_off in range(days):
+        d = start + timedelta(days=d_off)
+        wd = WEEKDAYS[d.weekday()]
+        slots = []
+        for w in sched.get("windows", []):
+            if w.get("weekday") != wd:
+                continue
+            if mode and mode not in (w.get("modes") or []):
+                continue
+            t = w["start_time"]
+            while t < w["end_time"]:
+                # Avoid past slots for today
+                now = datetime.now(timezone.utc)
+                slot_dt = datetime.fromisoformat(f"{d.isoformat()}T{t}:00+00:00")
+                if slot_dt < now - timedelta(minutes=5):
+                    t = _add_min(t, dur)
+                    continue
+                key = (d.isoformat(), t)
+                slots.append({
+                    "time": t,
+                    "modes": w.get("modes", []),
+                    "available": key not in booked,
+                })
+                t = _add_min(t, dur)
+        if slots:
+            out_days.append({
+                "date": d.isoformat(), "weekday": wd, "slots": slots,
+            })
+    return {"days": out_days}
+
+
+@customer_router.post("/health/doctors/book")
+async def cust_book_doctor(body: DoctorBookingIn,
+                              cust: dict = Depends(get_current_customer)):
+    if body.mode not in CONSULT_MODES:
+        raise HTTPException(400, f"mode must be one of {sorted(CONSULT_MODES)}")
+    p = await _get_partner_or_404(body.partner_id, cust["tenant_id"], {"doctor"})
+    prof = await db.doctor_profiles.find_one(
+        {"partner_id": p["id"]}, {"_id": 0},
+    )
+    if not prof:
+        raise HTTPException(400, "This doctor has not completed their profile")
+    fee = prof.get(f"fee_{body.mode}")
+    if fee is None:
+        raise HTTPException(400, f"This doctor doesn't offer '{body.mode}' mode")
+    if body.mode == "home" and not body.address:
+        raise HTTPException(400, "Address is required for home consultations")
+    # Validate slot uniqueness (best-effort)
+    clash = await db.health_bookings.find_one({
+        "partner_id": p["id"], "type": "doctor",
+        "status": {"$nin": ["cancelled", "no_show"]},
+        "details.slot_date": body.slot_date,
+        "details.slot_time": body.slot_time,
+    }, {"_id": 0, "id": 1})
+    if clash:
+        raise HTTPException(409, "That slot was just taken — pick another time")
+
+    bid = new_id()
+    no = await _next_booking_no(cust["tenant_id"], "DOC")
+    doc = {
+        "id": bid,
+        "no": no,
+        "tenant_id": cust["tenant_id"],
+        "partner_id": p["id"],
+        "partner_name": p["name"],
+        "customer_id": cust["id"],
+        "customer_phone": cust.get("phone"),
+        "type": "doctor",
+        "status": "requested",
+        "amount": float(fee),
+        "currency": "INR",
+        "details": {
+            "mode": body.mode,
+            "specialty": prof.get("specialty"),
+            "slot_date": body.slot_date,
+            "slot_time": body.slot_time,
+            "chief_complaint": body.chief_complaint,
+            "patient_name": body.patient_name or cust.get("name"),
+            "patient_age": body.patient_age,
+            "patient_gender": body.patient_gender,
+            "address": body.address,
+            "phone": body.phone or cust.get("phone"),
+            "duration_min": prof.get("consult_duration_min", 15),
+        },
+        "timeline": [{"at": now_iso(), "status": "requested",
+                      "by": "customer", "note": ""}],
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    await db.health_bookings.insert_one(doc)
+    doc.pop("_id", None)
+    await audit(cust["tenant_id"], cust["id"], "doctor.book", bid,
+                meta={"partner_id": p["id"], "mode": body.mode})
+    return doc
+
+
+# ============================================================
+# CUSTOMER — LAB DISCOVERY + BOOKING
+# ============================================================
+@customer_router.get("/health/lab-partners")
+async def cust_list_lab_partners(q: Optional[str] = None,
+                                    cust: dict = Depends(get_current_customer)):
+    qdoc = {"tenant_id": cust["tenant_id"], "is_active": True,
+             "subcategory": "lab"}
+    if q:
+        qdoc["$or"] = [
+            {"name": {"$regex": q, "$options": "i"}},
+            {"business_name": {"$regex": q, "$options": "i"}},
+        ]
+    partners = await db.service_partners.find(qdoc, {"_id": 0}).to_list(500)
+    out = []
+    for p in partners:
+        cnt = await db.lab_tests.count_documents(
+            {"partner_id": p["id"], "is_active": True},
+        )
+        out.append({
+            "id": p["id"], "name": p["name"],
+            "business_name": p.get("business_name"),
+            "address": p.get("address"), "phone": p.get("phone"),
+            "lat": p.get("lat"), "lng": p.get("lng"),
+            "service_mode": p.get("service_mode"),
+            "tests_count": cnt,
+        })
+    return {"partners": out}
+
+
+@customer_router.get("/health/lab-partners/{pid}/tests")
+async def cust_list_lab_tests(pid: str,
+                                 q: Optional[str] = None,
+                                 cust: dict = Depends(get_current_customer)):
+    await _get_partner_or_404(pid, cust["tenant_id"], {"lab"})
+    qdoc = {"partner_id": pid, "is_active": True}
+    if q:
+        qdoc["name"] = {"$regex": q, "$options": "i"}
+    tests = await db.lab_tests.find(qdoc, {"_id": 0}).sort("name", 1).to_list(2000)
+    return {"tests": tests}
+
+
+@customer_router.post("/health/lab/book")
+async def cust_book_lab(body: LabBookingIn,
+                            cust: dict = Depends(get_current_customer)):
+    p = await _get_partner_or_404(body.partner_id, cust["tenant_id"], {"lab"})
+    if body.visit_type not in {"home", "walk_in"}:
+        raise HTTPException(400, "visit_type must be 'home' or 'walk_in'")
+    if body.visit_type == "home" and not body.address:
+        raise HTTPException(400, "Address is required for home collection")
+    if not body.test_ids:
+        raise HTTPException(400, "Select at least one test")
+    tests = await db.lab_tests.find(
+        {"partner_id": p["id"], "id": {"$in": body.test_ids}, "is_active": True},
+        {"_id": 0},
+    ).to_list(200)
+    if len(tests) != len(set(body.test_ids)):
+        raise HTTPException(400, "Some tests are no longer available")
+    test_total = sum(float(t.get("price") or 0) for t in tests)
+    home_fee = 0.0
+    if body.visit_type == "home":
+        home_fee = max((float(t.get("home_collection_fee") or 0) for t in tests), default=0.0)
+    amount = test_total + home_fee
+    bid = new_id()
+    no = await _next_booking_no(cust["tenant_id"], "LAB")
+    doc = {
+        "id": bid,
+        "no": no,
+        "tenant_id": cust["tenant_id"],
+        "partner_id": p["id"],
+        "partner_name": p["name"],
+        "customer_id": cust["id"],
+        "customer_phone": cust.get("phone"),
+        "type": "lab",
+        "status": "requested",
+        "amount": amount,
+        "currency": "INR",
+        "details": {
+            "visit_type": body.visit_type,
+            "slot_date": body.slot_date,
+            "slot_time": body.slot_time,
+            "tests": [{
+                "id": t["id"], "name": t["name"], "code": t.get("code"),
+                "sample_type": t.get("sample_type"),
+                "price": float(t.get("price") or 0),
+                "prep_notes": t.get("prep_notes"),
+                "report_tat_hours": t.get("report_tat_hours"),
+            } for t in tests],
+            "home_collection_fee": home_fee,
+            "address": body.address,
+            "phone": body.phone or cust.get("phone"),
+            "patient_name": body.patient_name or cust.get("name"),
+            "patient_age": body.patient_age,
+            "patient_gender": body.patient_gender,
+            "prescription_url": body.prescription_url,
+        },
+        "timeline": [{"at": now_iso(), "status": "requested",
+                       "by": "customer", "note": ""}],
+        "reports": [],
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    await db.health_bookings.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+# ============================================================
+# CUSTOMER — AMBULANCE DISCOVERY + BOOKING
+# ============================================================
+@customer_router.get("/health/ambulance-partners")
+async def cust_list_amb_partners(vehicle_class: Optional[str] = None,
+                                    cust: dict = Depends(get_current_customer)):
+    qdoc = {"tenant_id": cust["tenant_id"], "is_active": True,
+             "subcategory": "ambulance"}
+    partners = await db.service_partners.find(qdoc, {"_id": 0}).to_list(500)
+    out = []
+    for p in partners:
+        vq = {"partner_id": p["id"], "is_active": True}
+        if vehicle_class:
+            vq["vehicle_class"] = vehicle_class
+        vehicles = await db.ambulance_vehicles.find(
+            vq, {"_id": 0},
+        ).to_list(50)
+        if not vehicles:
+            continue
+        classes = sorted({v.get("vehicle_class") for v in vehicles if v.get("vehicle_class")})
+        out.append({
+            "id": p["id"], "name": p["name"],
+            "business_name": p.get("business_name"),
+            "address": p.get("address"), "phone": p.get("phone"),
+            "lat": p.get("lat"), "lng": p.get("lng"),
+            "vehicle_classes": classes,
+            "vehicles_count": len(vehicles),
+            "base_fare": min((float(v.get("base_fare") or 0) for v in vehicles), default=None),
+            "per_km_rate": min((float(v.get("per_km_rate") or 0) for v in vehicles), default=None),
+        })
+    return {"partners": out}
+
+
+@customer_router.post("/health/ambulance/book")
+async def cust_book_amb(body: AmbulanceBookingIn,
+                           cust: dict = Depends(get_current_customer)):
+    p = await _get_partner_or_404(body.partner_id, cust["tenant_id"], {"ambulance"})
+    if body.request_type not in AMB_REQUEST_TYPES:
+        raise HTTPException(400, f"request_type must be one of {sorted(AMB_REQUEST_TYPES)}")
+    if body.vehicle_class not in AMB_CLASSES:
+        raise HTTPException(400, f"vehicle_class must be one of {sorted(AMB_CLASSES)}")
+    if body.request_type == "scheduled" and not body.scheduled_at:
+        raise HTTPException(400, "scheduled_at required for scheduled bookings")
+    # Snapshot an available vehicle of matching class
+    veh = await db.ambulance_vehicles.find_one(
+        {"partner_id": p["id"], "vehicle_class": body.vehicle_class,
+         "is_active": True}, {"_id": 0},
+    )
+    if not veh:
+        raise HTTPException(400, f"No active '{body.vehicle_class}' vehicle available")
+    base = float(veh.get("base_fare") or 0)
+    bid = new_id()
+    no = await _next_booking_no(cust["tenant_id"], "AMB")
+    doc = {
+        "id": bid,
+        "no": no,
+        "tenant_id": cust["tenant_id"],
+        "partner_id": p["id"],
+        "partner_name": p["name"],
+        "customer_id": cust["id"],
+        "customer_phone": cust.get("phone"),
+        "type": "ambulance",
+        # Emergency requests auto-confirm; scheduled enter the "requested" funnel
+        "status": "confirmed" if body.request_type == "emergency" else "requested",
+        "amount": base,
+        "currency": "INR",
+        "details": {
+            "request_type": body.request_type,
+            "vehicle_class": body.vehicle_class,
+            "vehicle": {
+                "registration_no": veh.get("registration_no"),
+                "driver_name": veh.get("driver_name"),
+                "driver_phone": veh.get("driver_phone"),
+                "equipped": veh.get("equipped", []),
+            },
+            "pickup_address": body.pickup_address,
+            "pickup_lat": body.pickup_lat,
+            "pickup_lng": body.pickup_lng,
+            "drop_address": body.drop_address,
+            "drop_lat": body.drop_lat,
+            "drop_lng": body.drop_lng,
+            "scheduled_at": body.scheduled_at,
+            "patient_name": body.patient_name or cust.get("name"),
+            "patient_age": body.patient_age,
+            "contact_phone": body.contact_phone or cust.get("phone"),
+            "notes": body.notes,
+            "base_fare": base,
+            "per_km_rate": float(veh.get("per_km_rate") or 0),
+        },
+        "timeline": [{"at": now_iso(),
+                       "status": "confirmed" if body.request_type == "emergency"
+                                 else "requested",
+                       "by": "customer", "note": body.request_type}],
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    await db.health_bookings.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+# ============================================================
+# CUSTOMER — MY BOOKINGS + CANCEL + REPORT VIEW
+# ============================================================
+@customer_router.get("/health/bookings")
+async def cust_list_my_bookings(type: Optional[str] = None,
+                                   status: Optional[str] = None,
+                                   limit: int = 200,
+                                   cust: dict = Depends(get_current_customer)):
+    q = {"customer_id": cust["id"]}
+    if type:
+        q["type"] = type
+    if status:
+        q["status"] = status
+    rows = await db.health_bookings.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(limit)
+    # Don't leak full base64 in list view
+    for r in rows:
+        for rep in r.get("reports", []) or []:
+            rep.pop("content_base64", None)
+    return {"bookings": rows}
+
+
+@customer_router.get("/health/bookings/{bid}")
+async def cust_get_my_booking(bid: str,
+                                 cust: dict = Depends(get_current_customer)):
+    b = await db.health_bookings.find_one(
+        {"id": bid, "customer_id": cust["id"]}, {"_id": 0},
+    )
+    if not b:
+        raise HTTPException(404, "Booking not found")
+    # Strip report payloads in detail view too — fetch via dedicated route
+    for rep in b.get("reports", []) or []:
+        rep.pop("content_base64", None)
+    return b
+
+
+@customer_router.post("/health/bookings/{bid}/cancel")
+async def cust_cancel_booking(bid: str,
+                                 cust: dict = Depends(get_current_customer)):
+    b = await db.health_bookings.find_one(
+        {"id": bid, "customer_id": cust["id"]}, {"_id": 0},
+    )
+    if not b:
+        raise HTTPException(404, "Booking not found")
+    if b["status"] in {"completed", "cancelled", "no_show"}:
+        raise HTTPException(400, f"Cannot cancel a {b['status']} booking")
+    timeline = b.get("timeline", [])
+    timeline.append({"at": now_iso(), "status": "cancelled",
+                      "by": "customer", "note": ""})
+    await db.health_bookings.update_one(
+        {"id": bid},
+        {"$set": {"status": "cancelled", "timeline": timeline,
+                  "updated_at": now_iso()}},
+    )
+    return {"ok": True}
+
+
+@customer_router.get("/health/bookings/{bid}/reports/{rep_id}/file")
+async def cust_get_report_file(bid: str, rep_id: str,
+                                  cust: dict = Depends(get_current_customer)):
+    """Returns base64 file content of a single lab report so the frontend can
+    render or download it."""
+    b = await db.health_bookings.find_one(
+        {"id": bid, "customer_id": cust["id"], "type": "lab"}, {"_id": 0},
+    )
+    if not b:
+        raise HTTPException(404, "Booking not found")
+    for rep in b.get("reports", []) or []:
+        if rep.get("id") == rep_id:
+            return {
+                "id": rep["id"],
+                "file_name": rep["file_name"],
+                "content_base64": rep["content_base64"],
+                "notes": rep.get("notes"),
+                "uploaded_at": rep.get("uploaded_at"),
+            }
+    raise HTTPException(404, "Report not found")

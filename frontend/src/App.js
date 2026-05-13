@@ -66,6 +66,7 @@ import PartnerPortalDashboard from "./pages/partner_portal/PartnerDashboard";
 import PartnerListings from "./pages/partner_portal/PartnerListings";
 import PartnerOrders from "./pages/partner_portal/PartnerOrders";
 import PartnerDeliveries from "./pages/partner_portal/PartnerDeliveries";
+import PartnerHealth from "./pages/partner_portal/PartnerHealth";
 import MeOrders from "./pages/me/MeOrders";
 import { CourierAuthExchange, CourierLogin, CourierHome, CourierTaskDetail } from "./pages/courier/CourierApp";
 import { SitePagesProvider, useIsPageEnabled } from "./lib/sitePages";
@@ -126,6 +127,10 @@ import MeCertificates from "./pages/me/MeCertificates";
 import MeRequests from "./pages/me/MeRequests";
 import MeAffiliate from "./pages/me/MeAffiliate";
 import { MeServicesHub, MeServicePartners, MePartnerDetail } from "./pages/me/MeServices";
+import {
+  MeHealthHub, DoctorList, DoctorDetail, LabList, LabDetail,
+  AmbulanceList, AmbulanceBook, MyHealthBookings,
+} from "./pages/me/MeHealth";
 import MeProfile from "./pages/me/MeProfile";
 import PublicPartner from "./pages/public/PublicPartner";
 import { CustomerAuthProvider } from "./lib/customerAuth";
@@ -207,6 +212,14 @@ function App() {
                 <Route path="services" element={<MeServicesHub />} />
                 <Route path="services/partner/:id" element={<MePartnerDetail />} />
                 <Route path="services/:subcategory" element={<MeServicePartners />} />
+                <Route path="health" element={<MeHealthHub />} />
+                <Route path="health/doctors" element={<DoctorList />} />
+                <Route path="health/doctors/:pid" element={<DoctorDetail />} />
+                <Route path="health/labs" element={<LabList />} />
+                <Route path="health/labs/:pid" element={<LabDetail />} />
+                <Route path="health/ambulance" element={<AmbulanceList />} />
+                <Route path="health/ambulance/:pid" element={<AmbulanceBook />} />
+                <Route path="health/bookings" element={<MyHealthBookings />} />
                 <Route path="orders" element={<MeOrders />} />
               </Route>
 
@@ -314,6 +327,7 @@ function App() {
             <Route path="/service-partner/listings" element={<PartnerListings/>}/>
             <Route path="/service-partner/orders" element={<PartnerOrders/>}/>
             <Route path="/service-partner/deliveries" element={<PartnerDeliveries/>}/>
+            <Route path="/service-partner/health" element={<PartnerHealth/>}/>
 
             {/* Courier mobile portal — separate auth (magic-link → JWT) */}
             <Route path="/delivery-app/auth" element={<CourierAuthExchange/>}/>

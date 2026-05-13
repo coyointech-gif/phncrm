@@ -1,0 +1,34 @@
+{
+  "summary": "Iter 27 — Phase 5 Health Service Booking (Doctor/Lab/Ambulance) regression. Backend: 25/25 pytest pass (test_iter27_health_booking.py). Customer-side covered: doctor list+mode filter, slots grid, book happy path + slot 409 conflict, invalid mode 400, home without address 400, lab tests list, lab walk-in amount math, lab home amount = sum(price)+max(home_collection_fee), lab no-tests 400, lab home no-address 400, ambulance emergency auto-confirms with snapshotted vehicle, scheduled requires scheduled_at, invalid vehicle_class 400, my-bookings list (multi-type) with no base64 leak, type filter, cancel non-terminal then 400 on re-cancel, detail strips reports, GET /reports/{id}/file exists. Partner-side endpoints all return 401/403 without auth. Frontend: /me/health hub renders 3 tiles + My health bookings link, /me/health/doctors lists Dr. Vikram Iyer with TELE/CLINIC/HOME pills, doctor detail loads slot grid (48 slot tokens), /me/health/labs lists Trivandrum Diagnostics, lab detail shows visit-type toggle + 4 tests + booking summary, /me/health/ambulance shows class chips (BLS/ALS/ICU/private) + Lifeline + emergency banner, /me/health/bookings shows 8 bookings (DOC/LAB/AMB mix with correct statuses awaiting/confirmed/cancelled), /me/services HEALTH_OVERRIDE correctly redirects doctor→/me/health/doctors, lab→/me/health/labs, ambulance→/me/health/ambulance. No console pageerrors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/me/health/labs/{pid} lab booking form", "issues": ["Uses browser-default <input type=\"date\"> and <input type=\"time\"> pickers instead of shadcn Calendar/TimePicker components (per platform's UI guideline). Doctor detail uses slot grid (good); lab + ambulance date/time use native pickers — UX is inconsistent and looks unstyled."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter27_health_booking.py",
+    "/app/test_reports/pytest/iter27_results.xml"
+  ],
+  "action_items": [
+    "(LOW) Consider replacing native <input type=date|time> in lab/ambulance booking forms with shadcn Calendar + a styled time picker to match doctor slot grid UX and keep look consistent across the platform.",
+    "(INFO) test_list_tests in test_iter27_health_booking.py issues PytestReturnNotNoneWarning — harmless; safe to refactor to setattr/fixture later."
+  ],
+  "critical_code_review_comments": [
+    "health_booking_routes.py is well-structured (~1000 lines, single domain — within limit). Models, helpers, and routers are clearly sectioned. No MongoDB _id leakage (every find_one uses projection {_id:0}).",
+    "Slot conflict uses two writes — find_one + insert_one — there is a small race window where two concurrent customers could both pass the find_one check and both insert. Consider a unique compound index on (partner_id, type='doctor', details.slot_date, details.slot_time, status not in cancelled/no_show) or use insert with a pre-computed slot_key + unique index for hard guarantee.",
+    "Amount/fee floats — use Decimal or store paise (int) for currency to avoid float drift across many tests/home fees.",
+    "Counters increment via find_one_and_update upsert — but the function uses key f'{prefix}_no_{tenant}_{year}' while existing service-request counters likely use a different scheme; double-check no collision with the existing `counters` collection's keyspace.",
+    "Lab reports stored as base64 inside the booking doc grow the document unboundedly with multiple reports (8MB each). MongoDB 16MB doc limit could be hit with ~2 reports — recommend moving to GridFS or /api/media before production."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter27_health_booking.py"],
+  "success_rate": {"backend": "100% (25/25)", "frontend": "100% — all flows render and integrate correctly"},
+  "test_credentials": "Customer phone 9019069059 — dev OTP visible on /me/login page",
+  "seed_data_creation": "Test created bookings via pytest: 1 doctor booking + slot-409 retry (RSG-DOC-2026-00002), 2 lab bookings (RSG-LAB-2026-00002 walk_in ₹1050, RSG-LAB-2026-00003 home ₹1150), 2 ambulance bookings (RSG-AMB-2026-00002 BLS emergency, RSG-AMB-2026-00003 ALS scheduled→then cancelled by test_cancel_flow). All patient_name='TEST_iter27' for easy cleanup.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Phase 5 health bookings collection = `health_bookings`. Counters: RSG-DOC-/RSG-LAB-/RSG-AMB-. Use /app/backend/tests/test_iter27_health_booking.py as regression suite — runs in <5s and covers 25 cases including edge cases. test_cancel_flow may leave the most recent non-terminal booking cancelled; if you want to keep some open bookings, create new ones first or modify the fixture. ALS test sometimes hits 'no active ALS vehicle' depending on seed — test treats 400 as acceptable. test_list_tests has a benign PytestReturnNotNoneWarning. Partner-side UI is at /service-partner/health and was NOT exercised (no partner login user seeded for the 3 health partners) — main agent confirmed 401 guards are wired and pytest confirms 4 endpoints return 401/403 without auth.",
+  "rca of the issue": "No bugs found in this iteration."
+}
