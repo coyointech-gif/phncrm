@@ -30,6 +30,7 @@ export const MarketingNav = ({ scrolled = true }) => {
     "/investors": useIsMenuEnabled("/investors"),
     "/contact": useIsMenuEnabled("/contact"),
     "/sdg2030": useIsMenuEnabled("/sdg2030"),
+    "/about": useIsMenuEnabled("/about"),
   };
   // Page-visibility flag for the "Book a demo" CTA fallback (only send users
   // to /contact if the page itself is actually live).
@@ -78,6 +79,7 @@ export const MarketingNav = ({ scrolled = true }) => {
             </div>
           )}
           {isOn["/training"] && <Link to="/training" className="hover:text-slate-900">Training</Link>}
+          {isOn["/about"] && <Link to="/about" data-testid="nav-about" className="hover:text-slate-900">About</Link>}
           {isOn["/contact"] && <Link to="/contact" className="hover:text-slate-900">Contact</Link>}
         </nav>
         <div className="ml-auto flex items-center gap-2">
@@ -131,6 +133,7 @@ export const MarketingFooter = () => (
       ]}/>
       <FooterCol h="Company" items={[
         ["Home", "/"],
+        ["About Us", "/about"],
         ["Contact", "/#contact"],
         ["Privacy", "/privacy"],
         ["Terms", "/terms"],

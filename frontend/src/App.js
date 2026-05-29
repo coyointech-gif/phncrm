@@ -46,6 +46,7 @@ import {
 import GovUserManagement from "./pages/admin/GovUserManagement";
 import TrainingPartners from "./pages/admin/TrainingPartners";
 import ContentManagement from "./pages/admin/ContentManagement";
+import AdminAboutEditor from "./pages/admin/AdminAboutEditor";
 import MediaLibrary from "./pages/admin/MediaLibrary";
 import ForGovernment from "./pages/marketing/ForGovernment";
 import ForCompanies from "./pages/marketing/ForCompanies";
@@ -54,6 +55,7 @@ import Investors from "./pages/marketing/Investors";
 import CSRSustainability from "./pages/marketing/CSRSustainability";
 import SecurityCompliance from "./pages/marketing/SecurityCompliance";
 import Contact from "./pages/marketing/Contact";
+import AboutUs from "./pages/marketing/AboutUs";
 import { PublicationsListing, PublicationDetail } from "./pages/marketing/Publications";
 import ComingSoon from "./pages/marketing/ComingSoon";
 import NotFound from "./pages/marketing/NotFound";
@@ -177,6 +179,7 @@ function App() {
               <Route path="/csr-sustainability" element={<G path="/csr-sustainability" label="CSR & Sustainability"><CSRSustainability /></G>} />
               <Route path="/security-compliance" element={<G path="/security-compliance" label="Security & Compliance"><SecurityCompliance /></G>} />
               <Route path="/contact" element={<G path="/contact" label="Contact"><Contact /></G>} />
+              <Route path="/about" element={<G path="/about" label="About Us"><AboutUs /></G>} />
               <Route path="/newsroom" element={<G path="/newsroom" label="Newsroom"><PublicationsListing variant="newsroom" /></G>} />
               <Route path="/newsroom/:slug" element={<G path="/newsroom" label="Newsroom"><PublicationDetail variant="newsroom" /></G>} />
               <Route path="/white-papers" element={<G path="/white-papers" label="White Papers"><PublicationsListing variant="white_papers" /></G>} />
@@ -320,6 +323,7 @@ function App() {
             <Route path="/admin/content" element={<P roles={["superadmin","admin"]}><ContentManagement/></P>}/>
             <Route path="/admin/media" element={<P roles={["superadmin","admin"]}><MediaLibrary/></P>}/>
             <Route path="/admin/site-pages" element={<P roles={["superadmin","admin"]}><SitePages/></P>}/>
+            <Route path="/admin/about" element={<P roles={["superadmin","admin"]}><AdminAboutEditor/></P>}/>
             <Route path="/admin/service-partners" element={<P roles={["superadmin","admin"]}><ServicePartnersAdmin/></P>}/>
 
             {/* Service Partner portal (Retail / Health / Delivery) — separate auth */}

@@ -7,6 +7,45 @@
 
 ## Implemented
 
+### Iter 86 (2026-05-29) — About Us page · CMS-editable
+
+Public marketing page at `/about` + Superadmin editor at `/admin/about`. Content stored in `db.about_content` keyed by tenant.
+
+**Backend** (`backend/about_routes.py` — new):
+- `GET  /api/public/about` — returns merged document (defaults filled where doc fields are empty); always 200 even on a brand-new tenant
+- `GET  /api/admin/about` (superadmin/admin) — same shape but tenant-scoped on `user.tenant_id`
+- `PUT  /api/admin/about` — partial-update with `exclude_unset=True`, audit-logged
+- Defaults seeded inline so the page renders meaningful copy on day 1 (CEO Lekshmi Manjunath quote + 4 impact tiles + 3 pillars + CTA)
+- `/about` added to `SITE_PAGES` catalog so the existing visibility/menu-toggle system controls both the public route and the nav link
+
+**Frontend public** (`pages/marketing/AboutUs.jsx` — new):
+- Hero with eyebrow + 7xl headline + radial-gradient ambient blobs
+- CEO spotlight: tilted gradient frame around the photo, soft grayscale, floating credential badge, green-bordered Quote block with `Quotes` icon
+- Impact stats: 4 gradient-card tiles
+- "Growing Legacy in Kerala" — dark navy section with credential pills
+- Vision + 3 pillar cards (icons cycle through ShieldCheck / Buildings / Lightning)
+- CTA banner with primary + secondary buttons
+- Wired into `MarketingNav` (between Training and Contact) and `MarketingFooter` (Company column)
+
+**Frontend admin** (`pages/admin/AdminAboutEditor.jsx` — new):
+- 7-tab editor (Hero · Founder/CEO · Legacy · Vision · Impact stats · Pillars · CTA)
+- Live photo preview, generic `<ListEditor>` for stats + pillars with Add/Remove
+- Save + Reload + last-saved timestamp in toolbar; sidebar entry under "11. Content Management"
+
+**Files added/changed**:
+- `backend/about_routes.py` (new)
+- `backend/server.py` (router registration)
+- `backend/site_pages_routes.py` (added `/about` to SITE_PAGES)
+- `frontend/src/pages/marketing/AboutUs.jsx` (new)
+- `frontend/src/pages/admin/AdminAboutEditor.jsx` (new)
+- `frontend/src/pages/marketing/_shared.jsx` (nav + footer links)
+- `frontend/src/App.js` (`/about` + `/admin/about` routes)
+- `frontend/src/components/layout/Sidebar.jsx` (Sidebar entry)
+
+**Verified**: `GET /api/public/about` returns full payload with all defaults. Screenshots confirm public page renders all 6 sections beautifully (hero, CEO, impact, legacy, vision, CTA) and admin editor's 7 tabs work with the impact-stats ListEditor populated. No linter errors.
+
+---
+
 ### Iter 85 (2026-05-13) — Phase 6: Unified billing & CRM rollup
 
 Single admin page that aggregates revenue across the **entire Rescigo ecosystem** so finance can see one P&L view spanning:

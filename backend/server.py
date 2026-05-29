@@ -79,6 +79,10 @@ from health_booking_routes import (  # noqa: E402
     customer_router as health_booking_customer_router,
 )
 from billing_rollup_routes import router as billing_rollup_router  # noqa: E402
+from about_routes import (  # noqa: E402
+    public_router as about_public_router,
+    admin_router as about_admin_router,
+)
 from seed import seed, create_indexes  # noqa: E402
 
 app = FastAPI(title="Rescigo Health Admin API", version="1.0.0")
@@ -152,6 +156,8 @@ api_router.include_router(staff_portal_staff_router)
 api_router.include_router(health_booking_partner_router)
 api_router.include_router(health_booking_customer_router)
 api_router.include_router(billing_rollup_router)
+api_router.include_router(about_public_router)
+api_router.include_router(about_admin_router)
 
 app.include_router(api_router)
 

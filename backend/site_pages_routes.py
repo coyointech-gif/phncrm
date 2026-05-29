@@ -33,6 +33,7 @@ DEFAULT_TENANT = os.environ.get("DEFAULT_TENANT_ID", "tenant_rescigo_default")
 SITE_PAGES = [
     # Main
     {"path": "/",                    "label": "Home",                "group": "Main"},
+    {"path": "/about",               "label": "About Us",            "group": "Main"},
     {"path": "/contact",             "label": "Contact",             "group": "Main"},
 
     # Solutions
