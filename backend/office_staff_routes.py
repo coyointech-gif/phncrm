@@ -130,17 +130,8 @@ async def create_office_staff(body: OfficeStaffIn,
     # Best-effort welcome email with credentials. Never blocks staff creation.
     try:
         from email_service import send_email, render_login_credentials_html
-        proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
-        host = (request.headers.get("x-forwarded-host")
-                or request.headers.get("host")
-                or request.url.netloc)
-        login_url = f"{proto}://{host}/adentry"
-        b = await db.branding.find_one(
-            {"tenant_id": user["tenant_id"]},
-            {"_id": 0, "public_app_url": 1},
-        )
-        if b and (b.get("public_app_url") or "").strip():
-            login_url = f"{b['public_app_url'].rstrip('/')}/adentry"
+        from public_urls import login_url_for_role
+        login_url = await login_url_for_role(body.role, user["tenant_id"])
         html = render_login_credentials_html(
             name=body.name, email=email, password=body.password,
             login_url=login_url, role=body.role,

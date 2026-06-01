@@ -178,9 +178,11 @@ async def create_gov_user(body: GovUserIn, user: dict = Depends(ADMIN_DEP)):
     # Best-effort welcome email
     try:
         from email_service import send_email, render_login_credentials_html
+        from public_urls import login_url_for_role
+        login_url = await login_url_for_role("govt", user["tenant_id"])
         html = render_login_credentials_html(
             name=body.name, email=email, password=body.password,
-            role="govt", login_url=f"{os.environ.get('PUBLIC_APP_URL', 'https://rescigo.in')}/gov/login",
+            role="govt", login_url=login_url,
             brand_name="Rescigo Government Portal",
         )
         await send_email(

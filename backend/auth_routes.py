@@ -316,19 +316,8 @@ async def register(body: RegisterIn, request: Request, response: Response,
     # Never fail user creation if email infra is down.
     try:
         from email_service import send_email, render_login_credentials_html
-        proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
-        host = (request.headers.get("x-forwarded-host")
-                or request.headers.get("host")
-                or request.url.netloc)
-        login_path = "/gov/login" if body.role == "govt" else "/adentry"
-        login_url = f"{proto}://{host}{login_path}"
-        # Tenant-aware override
-        b = await db.branding.find_one(
-            {"tenant_id": actor["tenant_id"]},
-            {"_id": 0, "public_app_url": 1},
-        )
-        if b and (b.get("public_app_url") or "").strip():
-            login_url = f"{b['public_app_url'].rstrip('/')}{login_path}"
+        from public_urls import login_url_for_role
+        login_url = await login_url_for_role(body.role, actor["tenant_id"])
         html = render_login_credentials_html(
             name=body.name, email=email, password=body.password,
             login_url=login_url, role=body.role,

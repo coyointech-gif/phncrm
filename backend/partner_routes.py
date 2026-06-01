@@ -355,8 +355,11 @@ async def invite_partner_trainee(pid: str, body: InviteTraineeIn,
         "created_at": now_iso(), "created_by": user["id"],
     })
 
-    # Course-catalogue magic link (NOT partner dashboard)
-    base = os.environ.get("PUBLIC_APP_URL", "https://rescigo.in")
+    # Course-catalogue magic link (NOT partner dashboard).
+    # We use the production base URL so welcome emails never leak the
+    # preview/internal hostname.
+    from public_urls import production_base_url
+    base = await production_base_url(user.get("tenant_id"))
     next_url = f"{base}/training/home"
     activate_url = (f"{base}/training/hospital/{partner['slug']}/login"
                      f"?magic={magic}&email={email}&next=/training/home")

@@ -7,6 +7,45 @@
 
 ## Implemented
 
+### Iter 87 (2026-06-01) — Production-domain enforcement in account-creation emails
+
+User reported that some welcome/credential emails carried the preview `*.emergentagent.com` URL instead of the production domain. Built a single source-of-truth resolver and switched every account-creation email site to it.
+
+**New helper** (`backend/public_urls.py`):
+- `production_base_url(tenant_id)` — resolves with strict priority: tenant `branding.public_app_url` → env `PUBLIC_APP_URL` → hard-coded `https://www.rescigo.in`.
+- A defensive `_is_safe()` filter **rejects** any URL containing `preview.emergentagent.com`, `emergentagent.com`, `localhost`, or `127.0.0.1` at every tier — so even a mis-set branding/env value can no longer leak.
+- `login_url_for_role(role, tenant_id)` — appends the role-appropriate path:
+  - `superadmin / admin / manager / office_staff / office / hr / service_coordinator` → `/adentry`
+  - `govt` → `/gov/login`
+  - `customer` → `/me/login`
+  - `partner` (training partner) → `/partner/login`
+  - `service_partner` → `/service-partner/login`
+  - `staff` (field staff) → `/staff-app/login`
+  - `courier` → `/delivery-app/login`
+
+**Touchpoints migrated** (all dropped `x-forwarded-host` and `os.environ.get("PUBLIC_APP_URL")` fallbacks in favor of the helper):
+- `auth_routes.py` — admin/staff user creation welcome email
+- `office_staff_routes.py` — office-staff creation welcome email
+- `gov_routes.py` — government portal user creation
+- `partner_routes.py` — training partner activation magic link
+
+**Verified** (manual test against MongoDB):
+- Tenant branding `https://rescigo.in` → resolves to `https://rescigo.in` ✓
+- Tenant branding poisoned with preview URL → resolver rejects it and falls back to `https://www.rescigo.in` ✓
+- All 9 role-paths return the correct URL with zero `emergentagent` substring ✓
+- Backend reloads clean, lints clean.
+
+**Files changed**:
+- `backend/public_urls.py` (new)
+- `backend/auth_routes.py`
+- `backend/office_staff_routes.py`
+- `backend/gov_routes.py`
+- `backend/partner_routes.py`
+
+⚠️ **Production note**: This change is in the preview environment only. The fix needs to be redeployed to `wastecertify.com` / `rescigo.in` to take effect on production. Customer/staff records already created before this fix won't be re-emailed automatically — they keep the URL they originally received.
+
+---
+
 ### Iter 86 (2026-05-29) — About Us page · CMS-editable
 
 Public marketing page at `/about` + Superadmin editor at `/admin/about`. Content stored in `db.about_content` keyed by tenant.
