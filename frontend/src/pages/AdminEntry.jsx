@@ -11,6 +11,29 @@ import { api, formatApiError } from "../lib/api";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
+// Roles allowed to log in via /adentry. Per access-control rules,
+// /adentry is exclusively for the admin console — gov users must use
+// /gov/login, customers /me/login, etc.
+const ADMIN_ENTRY_ROLES = new Set([
+  "superadmin", "admin", "manager",
+  "office_staff", "office", "hr", "service_coordinator",
+]);
+
+function rejectIfNotAdminEntry(user, setErr) {
+  if (!user) return false;
+  if (ADMIN_ENTRY_ROLES.has(user.role)) return false;
+  // Clear any session that got stored before we could reject.
+  localStorage.removeItem("rescigo_token");
+  localStorage.removeItem("rescigo_user");
+  const portal = user.role === "govt" ? "/gov/login"
+              : user.role === "customer" ? "/me/login"
+              : user.role === "staff" ? "/staff-app/login"
+              : user.role === "service_partner" ? "/service-partner/login"
+              : "/adentry";
+  setErr(`This portal is restricted to administrators. Please use ${portal} for your account.`);
+  return true;
+}
+
 export default function AdminEntry() {
   const { setUserAfterLogin } = useAuth();
   const nav = useNavigate();
@@ -55,11 +78,13 @@ export default function AdminEntry() {
         setStep("otp");
       } else {
         // Direct login (no 2FA required)
-        localStorage.setItem("rescigo_token", r.data.access_token);
-        localStorage.setItem("rescigo_user", JSON.stringify(r.data.user));
-        setUserAfterLogin?.(r.data.user);
         const u = r.data.user;
-        const target = u?.role === "govt" ? "/gov" : u?.role === "service_coordinator" ? "/coordinator" : "/dashboard";
+        // Enforce role gate: /adentry is admin-only.
+        if (rejectIfNotAdminEntry(u, setErr)) { setBusy(false); return; }
+        localStorage.setItem("rescigo_token", r.data.access_token);
+        localStorage.setItem("rescigo_user", JSON.stringify(u));
+        setUserAfterLogin?.(u);
+        const target = u?.role === "service_coordinator" ? "/coordinator" : "/dashboard";
         nav(target);
       }
     } catch (ex) {
@@ -75,11 +100,17 @@ export default function AdminEntry() {
       const r = await api.post("/auth/login/verify-otp", {
         challenge_id: challengeId, otp: otp.trim(),
       });
-      localStorage.setItem("rescigo_token", r.data.access_token);
-      localStorage.setItem("rescigo_user", JSON.stringify(r.data.user));
-      setUserAfterLogin?.(r.data.user);
       const u = r.data.user;
-      const target = u?.role === "govt" ? "/gov" : u?.role === "service_coordinator" ? "/coordinator" : "/dashboard";
+      // Enforce role gate after OTP success too.
+      if (rejectIfNotAdminEntry(u, setErr)) {
+        setStep("creds");
+        setBusy(false);
+        return;
+      }
+      localStorage.setItem("rescigo_token", r.data.access_token);
+      localStorage.setItem("rescigo_user", JSON.stringify(u));
+      setUserAfterLogin?.(u);
+      const target = u?.role === "service_coordinator" ? "/coordinator" : "/dashboard";
       nav(target);
     } catch (ex) {
       setErr(formatApiError(ex));

@@ -20,11 +20,22 @@ const NAV = [
 ];
 
 export default function GovLayout() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const nav = useNavigate();
   useEffect(() => {
     if (!user) nav("/gov/login", { replace: true });
   }, [user, nav]);
+
+  // Gov logout: clean up the admin-auth tokens (same storage) but route
+  // back to /gov/login — never /adentry.
+  const govSignOut = async () => {
+    try { const { api } = await import("../../lib/api"); await api.post("/auth/logout"); }
+    catch { /* ignore */ }
+    localStorage.removeItem("rescigo_token");
+    localStorage.removeItem("rescigo_user");
+    window.location.href = "/gov/login";
+  };
+
   if (!user) return null;
   if (user.role !== "govt") {
     return (
@@ -65,7 +76,7 @@ export default function GovLayout() {
         <div className="p-3 border-t border-[#E5E2D9] text-xs text-[#5C5A55]">
           <div className="font-medium">{user.name}</div>
           <div className="text-[10px] text-[#8A8780]">{user.email}</div>
-          <button onClick={logout} data-testid="gov-logout"
+          <button onClick={govSignOut} data-testid="gov-logout"
                   className="mt-2 w-full inline-flex items-center justify-center gap-1 h-9 border border-[#E5E2D9] rounded-md text-xs hover:bg-[#F7F6F2]">
             <SignOut size={12}/>Sign out
           </button>

@@ -7,6 +7,47 @@
 
 ## Implemented
 
+### Iter 88 (2026-06-05) — Portal-aware login redirection & access control
+
+User requested a strict audit of all 6+ login pages so `/adentry` is **exclusively** for Admin/SuperAdmin access. Multiple violations found and fixed.
+
+**Bugs discovered**:
+1. **Gov pages bounce to `/adentry` on token expiry.** Gov pages (`GovDashboard.jsx`, `GovCustomers.jsx`, …) import the admin `lib/api.js`. Its old 401 interceptor only skipped `/gov/login` but not `/gov/dashboard`, so an expired gov-user token would yeet them to `/adentry` mid-session.
+2. **Gov "Sign out" → `/adentry`.** `GovLayout.jsx` used `useAuth().logout()` from `auth.jsx`, which hard-coded a redirect to `/adentry`. A government officer signing out from the gov portal landed on the admin login screen.
+3. **Gov users could log in via `/adentry`** and got auto-redirected to `/gov` — defeating the rule that `/adentry` is admin-only.
+
+**Fixes**:
+- **`lib/api.js` 401 interceptor** rewritten with a portal-aware resolver. Now:
+  - `/me/*` → `/me/login`
+  - `/staff-app/*` → `/staff-app/login`
+  - `/gov/*` → `/gov/login`
+  - `/service-partner/*` → `/service-partner/login`
+  - `/delivery-app/*` → `/delivery-app/login`
+  - login pages themselves → no redirect (page handles its own error)
+  - marketing public routes → no redirect
+  - admin console → `/adentry`
+- **`GovLayout.jsx`** — added a portal-specific `govSignOut()` that clears the admin-auth tokens and routes to `/gov/login`, never `/adentry`.
+- **`AdminEntry.jsx`** — added `rejectIfNotAdminEntry()` guard that runs after both creds-step and OTP-step success. If the authenticated user's role is not one of `{superadmin, admin, manager, office_staff, office, hr, service_coordinator}`, the session is rolled back, tokens cleared, and the user shown a friendly error telling them which portal to use (e.g. `/gov/login`).
+
+**Verified** (live browser test, 7 scenarios, all pass):
+- Bad token on `/gov/dashboard` → `/gov/login` ✓
+- Bad token on `/finance/rollup` (admin) → `/adentry` ✓
+- Direct visits to `/me/login`, `/staff-app/login`, `/service-partner/login`, `/gov/login`, `/adentry` all stay on their respective pages ✓
+
+**Confirmed correct already** (audited, no change needed):
+- `customerApi.js` 401 → `/me/login` (only when inside `/me/*`)
+- `staffApi.js` 401 → `/staff-app/login` (only when inside `/staff-app/*`)
+- `MeLogin`, `StaffLogin`, `GovLogin`, `PartnerLogin` failure handlers all show an inline error and stay on the page
+
+**Files changed**:
+- `frontend/src/lib/api.js`
+- `frontend/src/pages/gov/GovLayout.jsx`
+- `frontend/src/pages/AdminEntry.jsx`
+
+⚠️ **Production deploy note**: Fixed in preview. Redeploy needed to push to `rescigo.in`.
+
+---
+
 ### Iter 87 (2026-06-01) — Production-domain enforcement in account-creation emails
 
 User reported that some welcome/credential emails carried the preview `*.emergentagent.com` URL instead of the production domain. Built a single source-of-truth resolver and switched every account-creation email site to it.
