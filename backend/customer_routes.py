@@ -15,7 +15,10 @@ from pydantic import BaseModel, Field, EmailStr
 from typing import Optional, List, Literal
 import csv
 import io
+import logging
 import random
+
+logger = logging.getLogger("customer")
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_COORDINATOR,
@@ -73,6 +76,7 @@ class VerifyIn(BaseModel):
 
 class OTPRequestIn(BaseModel):
     phone: str
+    email: Optional[str] = None    # required when email or dual OTP is enabled
 
 
 class OTPVerifyIn(BaseModel):
@@ -1123,15 +1127,86 @@ async def otp_request(body: OTPRequestIn, request: Request):
         # fallback default tenant
         import os
         tenant_id = os.environ.get("DEFAULT_TENANT_ID", "tenant_rescigo_default")
+
+    # ── Duplicate-account check ──────────────────────────────────────
+    # Per the registration spec: BEFORE sending OTP, reject if an active
+    # account already exists for this phone. Returns 409 with a structured
+    # body the frontend uses to render the "already exists" modal.
+    phone_n = normalize_phone(body.phone)
+    if phone_n:
+        existing = await db.customers.find_one(
+            {"tenant_id": tenant_id, "phone_normalized": phone_n,
+             "approval_status": {"$ne": "rejected"}},
+            {"_id": 0, "id": 1, "name": 1, "approval_status": 1},
+        )
+        if existing:
+            raise HTTPException(409, {
+                "code": "phone_already_registered",
+                "message": "An account already exists with this mobile number. "
+                            "Please login to continue or register using a "
+                            "different mobile number.",
+                "login_url": "/me/login",
+            })
+
+    # ── OTP settings: decide which channels to dispatch on ──────────
+    from otp_settings_routes import get_settings as _get_otp_settings
+    settings = await _get_otp_settings(tenant_id)
+    send_mobile = bool(settings.get("mobile_enabled") or settings.get("dual_enabled"))
+    send_email = bool(settings.get("email_enabled") or settings.get("dual_enabled"))
+    if settings.get("dual_enabled") and not body.email:
+        raise HTTPException(400,
+            "Email is required when dual OTP verification is enabled. "
+            "Please provide an email address.")
+
     otp = "".join(str(random.randint(0, 9)) for _ in range(6))
-    # DEV: otp is returned in response for simplicity (no SMS gateway wired)
     await db.otps.update_one(
         {"tenant_id": tenant_id, "phone": body.phone},
-        {"$set": {"tenant_id": tenant_id, "phone": body.phone, "otp": otp,
-                  "created_at": now_iso()}},
+        {"$set": {"tenant_id": tenant_id, "phone": body.phone,
+                  "email": (body.email or "").strip().lower() or None,
+                  "otp": otp,
+                  "channels": {"mobile": send_mobile, "email": send_email},
+                  "created_at": now_iso(), "verified": False}},
         upsert=True,
     )
-    return {"sent": True, "dev_otp": otp}
+
+    # Best-effort email dispatch when email channel is on.
+    if send_email and body.email:
+        try:
+            from email_service import send_email as _send_email
+            html = f"""
+                <div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px">
+                  <div style="font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:#5C5A55">Rescigo · Sign up</div>
+                  <h2 style="font-family:Georgia,serif;font-size:22px;margin:8px 0 16px;color:#1A1A1A">
+                    Your verification code
+                  </h2>
+                  <div style="font-size:32px;letter-spacing:8px;font-weight:700;color:#2D5A27;
+                              background:#F4F8F2;border:1px solid #E5E2D9;border-radius:8px;
+                              padding:18px;text-align:center;font-family:monospace">{otp}</div>
+                  <p style="color:#5C5A55;font-size:13px;line-height:1.55;margin-top:18px">
+                    Enter this 6-digit code on the registration page to confirm your account.
+                    The code expires in 10 minutes.
+                  </p>
+                  <p style="color:#8A8780;font-size:11px;margin-top:24px">
+                    If you didn't request this, you can safely ignore this email.
+                  </p>
+                </div>
+            """
+            await _send_email(
+                to=body.email,
+                subject=f"Rescigo · {otp} verification code",
+                html=html, template_kind="customer_signup_otp",
+                tenant_id=tenant_id, tags=[{"name": "kind", "value": "signup_otp"}],
+            )
+        except Exception:
+            logger.exception("signup OTP email failed")
+
+    # Mobile gateway is still mocked; return dev_otp only when the mobile
+    # channel was enabled so QA can paste it.
+    resp: dict = {"sent": True,
+                   "channels": {"mobile": send_mobile, "email": send_email}}
+    if send_mobile:
+        resp["dev_otp"] = otp     # dev convenience; remove once SMS is live
+    return resp
 
 
 @router.post("/public/otp/verify")

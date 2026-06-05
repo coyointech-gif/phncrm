@@ -181,6 +181,7 @@ const MODULES = [
       { to: "/admin/gov-users", label: "Government Users", icon: Buildings },
       { to: "/franchise", label: "Franchise Management", icon: Handshake },
       { to: "/settings", label: "System Settings", icon: Gear },
+      { to: "/admin/otp-settings", label: "OTP Settings", icon: ShieldCheck },
     ],
   },
   {

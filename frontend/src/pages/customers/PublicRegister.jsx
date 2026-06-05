@@ -25,6 +25,11 @@ export default function PublicRegister() {
   const [otpSent, setOtpSent] = useState(false);
   const [devOtp, setDevOtp] = useState("");
   const [otpVerified, setOtpVerified] = useState(false);
+  const [otpChannels, setOtpChannels] = useState({ mobile_enabled: true, email_enabled: false, dual_enabled: false });
+  const [emailForOtp, setEmailForOtp] = useState("");
+  useEffect(() => {
+    api.get("/public/otp-settings").then(r => setOtpChannels(r.data)).catch(() => {});
+  }, []);
   const [loc, setLoc] = useState({ latitude: 10.0, longitude: 76.3 });
   const [details, setDetails] = useState({
     name: "", alternate_phone: "", email: "",
@@ -76,14 +81,37 @@ export default function PublicRegister() {
       .catch(e => setZoneInfo({ status: "missing", name: null, error: e?.response?.data?.detail || "Not mapped" }));
   }, [details.ward_id]);
 
+  const [dupModal, setDupModal] = useState(null);   // { message, login_url }
+
   const sendOtp = async () => {
     if (!phone) return toast.error("Phone required");
     try {
-      const r = await api.post("/public/otp/request", { phone });
+      const payload = { phone };
+      // If email field is shown (because email or dual OTP is enabled), send it
+      if (otpChannels?.email_enabled || otpChannels?.dual_enabled) {
+        if (!emailForOtp) return toast.error("Email required");
+        payload.email = emailForOtp;
+      }
+      const r = await api.post("/public/otp/request", payload);
       setOtpSent(true);
-      setDevOtp(r.data.dev_otp);
-      toast.success(`OTP sent · DEV: ${r.data.dev_otp}`);
-    } catch (e) { toast.error(formatApiError(e)); }
+      setDevOtp(r.data.dev_otp || "");
+      const ch = r.data.channels || {};
+      const msg = r.data.dev_otp
+        ? `OTP sent · DEV: ${r.data.dev_otp}`
+        : (ch.email && ch.mobile)
+          ? "OTP sent to your phone and email"
+          : ch.email ? "OTP sent to your email"
+          : "OTP sent";
+      toast.success(msg);
+    } catch (e) {
+      const d = e?.response?.data?.detail;
+      // Backend returns structured duplicate-phone payload
+      if (d && typeof d === "object" && d.code === "phone_already_registered") {
+        setDupModal({ message: d.message, login_url: d.login_url || "/me/login" });
+        return;
+      }
+      toast.error(formatApiError(e));
+    }
   };
   const verifyOtp = async () => {
     try {
@@ -217,6 +245,17 @@ export default function PublicRegister() {
                        placeholder="e.g. 9876543210"
                        className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md font-mono" />
               </div>
+              {(otpChannels.email_enabled || otpChannels.dual_enabled) && (
+                <div>
+                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+                    Email {otpChannels.dual_enabled ? "(OTP also sent here)" : ""}
+                  </label>
+                  <input data-testid="reg-email" type="email" value={emailForOtp}
+                          onChange={(e) => setEmailForOtp(e.target.value)}
+                          placeholder="you@example.com"
+                          className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md" />
+                </div>
+              )}
               {!otpSent ? (
                 <button data-testid="reg-send-otp" onClick={sendOtp}
                         className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
@@ -228,7 +267,11 @@ export default function PublicRegister() {
                     <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">OTP</label>
                     <input data-testid="reg-otp" value={otp} onChange={(e) => setOtp(e.target.value)}
                            className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md font-mono tracking-[0.3em] text-center" />
-                    <div className="text-xs text-[#8A8780] mt-1">Dev OTP: <span className="font-mono text-[#1A1A1A]">{devOtp}</span></div>
+                    {devOtp ? (
+                      <div className="text-xs text-[#8A8780] mt-1">Dev OTP: <span className="font-mono text-[#1A1A1A]">{devOtp}</span></div>
+                    ) : (
+                      <div className="text-xs text-[#8A8780] mt-1">Check the OTP sent to your email.</div>
+                    )}
                   </div>
                   <button data-testid="reg-verify-otp" onClick={verifyOtp}
                           className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
@@ -371,6 +414,34 @@ export default function PublicRegister() {
           )}
         </div>
       </div>
+
+      {/* Duplicate-phone modal */}
+      {dupModal && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" data-testid="dup-phone-modal">
+          <div className="bg-white rounded-md max-w-md w-full p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#FDECE6] flex items-center justify-center flex-none">
+                <span className="text-[#C25D38] font-heading text-xl">!</span>
+              </div>
+              <h3 className="font-heading text-xl">Account already exists</h3>
+            </div>
+            <p className="text-sm text-[#5C5A55] mt-3 leading-relaxed">
+              {dupModal.message}
+            </p>
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <Link to={dupModal.login_url || "/me/login"} data-testid="dup-go-login"
+                    className="inline-flex items-center justify-center h-11 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+                Go to login
+              </Link>
+              <button data-testid="dup-different-number"
+                       onClick={() => { setPhone(""); setOtp(""); setOtpSent(false); setDupModal(null); }}
+                       className="inline-flex items-center justify-center h-11 px-4 border border-[#E5E2D9] hover:border-[#2D5A27] rounded-md text-sm font-medium text-[#1A1A1A]">
+                Register with a different number
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

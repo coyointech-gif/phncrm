@@ -7,6 +7,48 @@
 
 ## Implemented
 
+### Iter 89 (2026-06-05) — Customer-signup duplicate guard + OTP Settings admin module
+
+User shipped two related specs in one go: (1) reject sign-up OTP for phones that already have an account, and (2) a fresh admin page to control whether OTPs go via mobile, email, or both.
+
+**A. Duplicate-phone guard on customer signup**
+- `POST /api/public/otp/request` now pre-checks `db.customers` for an active record matching the normalised phone. If one exists, it returns **HTTP 409** with a structured detail body:
+  ```json
+  {"code": "phone_already_registered",
+   "message": "An account already exists with this mobile number...",
+   "login_url": "/me/login"}
+  ```
+- Frontend (`PublicRegister.jsx`) catches the 409 and renders a modal with two CTAs: **"Go to login"** (→ `/me/login`) and **"Register with a different number"** (clears phone + resets state).
+
+**B. OTP Settings module**
+- Backend `otp_settings_routes.py` (new) — admin GET/PUT at `/api/admin/otp-settings` (role-gated to superadmin/admin) + public read at `/api/public/otp-settings`. Stored per-tenant in `db.otp_settings`.
+- Invariants enforced server-side: turning `dual_enabled` ON force-enables `mobile_enabled` and `email_enabled`. Safety net — if all three end up false, `get_settings()` re-enables mobile so signups never silently break.
+- Customer signup OTP endpoint reads these settings and dispatches accordingly: when `dual_enabled`, generates ONE OTP and sends it to both the phone and the email (email branch wired through existing `email_service.send_email`). When `email_enabled`, customer must supply email at the OTP request step.
+- Admin UI (`AdminOTPSettings.jsx`) — three toggle cards (Mobile · Email · Dual) with role-gated mutual-exclusion, live status banner ("Active channels: Mobile + Email (dual)"), last-updated timestamp, plus a "Future integration settings" hint for the upcoming SMS gateway picker (MSG91 / Twilio / SNS / Gupshup).
+- Sidebar entry **"OTP Settings"** added under `12. Administration · System Settings`.
+- Register page conditionally renders the **Email** input whenever email or dual is enabled.
+
+**Verified** (live browser, 5 scenarios all pass):
+- Duplicate phone modal shows with exact spec message + both CTAs ✓
+- "Register with different number" clears state ✓
+- Fresh phone goes through OTP step normally ✓
+- `/admin/otp-settings` renders with 3 toggles + status banner ✓
+- Enabling Dual forces both channels on; public OTP-settings endpoint reflects state; register page shows email field; reset back to mobile-only works ✓
+- All backend lints clean. Linter caught one `logger` undefined ref in `customer_routes.py` (fixed).
+
+**Files added/changed**:
+- `backend/otp_settings_routes.py` (new)
+- `backend/customer_routes.py` (duplicate check + channel routing + logger)
+- `backend/server.py` (routers)
+- `frontend/src/pages/customers/PublicRegister.jsx` (modal + email field + 409 handler)
+- `frontend/src/pages/admin/AdminOTPSettings.jsx` (new)
+- `frontend/src/App.js` (route `/admin/otp-settings`)
+- `frontend/src/components/layout/Sidebar.jsx` (new sidebar entry)
+
+⚠️ **Production deploy needed**: All fixed in preview. Redeploy to push to `rescigo.in`.
+
+---
+
 ### Iter 88 (2026-06-05) — Portal-aware login redirection & access control
 
 User requested a strict audit of all 6+ login pages so `/adentry` is **exclusively** for Admin/SuperAdmin access. Multiple violations found and fixed.
