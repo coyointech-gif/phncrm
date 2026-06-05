@@ -151,7 +151,7 @@ export default function PublicRegister() {
             Your request is now pending admin approval. You will be notified on
             <span className="font-mono ml-1 text-[#1A1A1A]">{phone}</span> once verified.
           </p>
-          <Link to="/login" className="inline-block mt-8 px-5 h-11 leading-[2.75rem] bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium transition-colors">
+          <Link to="/me/login" className="inline-block mt-8 px-5 h-11 leading-[2.75rem] bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium transition-colors">
             Go to login
           </Link>
         </div>
@@ -168,7 +168,7 @@ export default function PublicRegister() {
           </div>
           <div className="font-heading font-semibold">Rescigo Health</div>
         </Link>
-        <Link to="/login" className="text-sm text-[#5C5A55]">Existing staff login</Link>
+        <Link to="/me/login" data-testid="link-existing-customer-login" className="text-sm text-[#5C5A55]">Existing customer login</Link>
       </header>
 
       <div className="flex-1 max-w-2xl mx-auto w-full p-6 sm:p-10">

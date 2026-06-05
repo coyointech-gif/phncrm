@@ -126,10 +126,6 @@ export default function MeLogin() {
             Don't have an account yet?{" "}
             <Link to="/register" className="text-[#2D5A27] font-medium underline">Sign up</Link>
           </div>
-          <div className="mt-2 text-center text-xs text-[#8A8780]">
-            Staff?{" "}
-            <Link to="/login" className="underline">Admin login</Link>
-          </div>
         </div>
       </div>
     </div>
