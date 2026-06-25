@@ -40,8 +40,10 @@ function resolveLoginUrlForCurrentPath(path) {
                              "/news", "/privacy", "/terms", "/refund", "/sdg2030"];
   if (PUBLIC_PREFIXES.some(p => path === p || path.startsWith(p + "/"))) return null;
 
-  // Default: it's an admin-console route.
-  return "/adentry";
+  // Default: it's an admin-console route. Per access-control rule, never
+  // auto-redirect to /adentry — that page is direct-entry only. Send the
+  // user back to the marketing home instead.
+  return "/";
 }
 
 api.interceptors.response.use(

@@ -7,6 +7,54 @@
 
 ## Implemented
 
+### Iter 90 (2026-06-25) — Menu Navigation editor + hardening of /adentry + home tidy-up
+
+User shipped three small-but-related fixes in one batch.
+
+**A. Menu Navigation editor (CMS)** — new admin module at `Administration → Content Management → Menu Navigation` (`/admin/nav-menus`).
+- Backend `nav_menu_routes.py` — per-tenant collection `nav_menus`, four menu keys (`main`, `signin`, `footer`, `legal`), public read endpoint + admin CRUD + reset-to-defaults. Defaults are hard-coded inline so a fresh tenant always has a working nav.
+- `frontend/src/lib/navMenus.js` — small client-side cache + `useNavMenu(key)` hook to avoid waterfall fetches.
+- Admin UI (`pages/admin/AdminNavMenus.jsx`) — 4 tabs (Top/Main · Sign-in · Footer · Privacy/Terms). Per-item: editable label + path, eye-toggle for on/off, up/down arrows for reorder, trash to remove. Add-item button, save with unsaved-changes pill, reset to defaults.
+- Marketing site rewired to consume the menus:
+  - `pages/marketing/HomePage.jsx` `TopNav` — flat top links now come from `main` menu; sign-in dropdown items now come from `signin` menu (removed the hard-coded LoginRow set).
+  - `pages/marketing/_shared.jsx` `MarketingNav` — same treatment for non-home marketing pages.
+  - `MarketingFooter` — `Explore` column reads from `footer` menu, `Legal` column reads from `legal` menu (the old hand-rolled Solutions/Resources/Company columns are replaced by these admin-editable ones).
+
+**B. /adentry hardening** — per spec, "/adentry is direct-URL-entry only; no page should redirect there".
+- `lib/auth.jsx` — logout now redirects to `/` instead of `/adentry`.
+- `lib/ProtectedRoute.jsx` — unauthenticated visitors to admin routes now see a friendly 404 with a "Go to home" button instead of being bounced to `/adentry`.
+- `lib/api.js` — 401 interceptor's admin-fallback target changed from `/adentry` to `/`.
+- Default `signin` menu ships **without** `/adentry`. (Admin can still type the URL directly.)
+
+**C. Home-page tidy-up**
+- Removed the "Earn while you waste less." section (`SectionF`) per user request.
+- Removed Training Academy link from the default top-nav (per user request — admin can re-add via the editor at any time).
+
+**Verified live** (browser screenshot + DOM probing):
+- /adentry is NOT linked from anywhere on the home page (0 anchors) ✓
+- Sign-in dropdown shows 6 portal links, /adentry NOT present ✓
+- Main nav: For Government · For Companies · For Healthcare · About · Contact (Training is GONE) ✓
+- "Earn while you waste less" string is no longer in the page DOM ✓
+- Admin menu editor at `/admin/nav-menus` renders 4 tabs, all default items, reorder & toggle working ✓
+- Backend public endpoint `GET /api/public/nav-menus` returns all 4 menus with correct defaults ✓
+
+**Files added/changed**:
+- `backend/nav_menu_routes.py` (new)
+- `backend/server.py` (router registration)
+- `frontend/src/lib/navMenus.js` (new)
+- `frontend/src/pages/admin/AdminNavMenus.jsx` (new)
+- `frontend/src/pages/marketing/HomePage.jsx` (TopNav refactored, SectionF removed)
+- `frontend/src/pages/marketing/_shared.jsx` (MarketingNav + Footer refactored)
+- `frontend/src/lib/auth.jsx` (logout target)
+- `frontend/src/lib/ProtectedRoute.jsx` (no longer redirects to /adentry)
+- `frontend/src/lib/api.js` (admin 401 fallback target)
+- `frontend/src/App.js` (route `/admin/nav-menus`)
+- `frontend/src/components/layout/Sidebar.jsx` (new sidebar entry)
+
+⚠️ **Production deploy needed** to push to `rescigo.in`.
+
+---
+
 ### Iter 89 (2026-06-05) — Customer-signup duplicate guard + OTP Settings admin module
 
 User shipped two related specs in one go: (1) reject sign-up OTP for phones that already have an account, and (2) a fresh admin page to control whether OTPs go via mobile, email, or both.

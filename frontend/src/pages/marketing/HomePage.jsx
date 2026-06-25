@@ -5,6 +5,7 @@ import { motion, useScroll, useTransform, useInView } from "framer-motion";
 import { toast } from "sonner";
 import { useJsonLd, ORG_SCHEMA } from "../../lib/seo";
 import { useIsMenuEnabled } from "../../lib/sitePages";
+import { useNavMenu } from "../../lib/navMenus";
 import {
   ArrowRight, ShieldCheck, Truck, Recycle, Trophy, Sparkle, Globe,
   ChartLineUp, Storefront, Users, MapTrifold, QrCode, CheckCircle,
@@ -74,13 +75,13 @@ const TopNav = ({ scrolled, branding }) => {
   const [open, setOpen] = useState(false);
   const [solOpen, setSolOpen] = useState(false);
   const [resOpen, setResOpen] = useState(false);
+  const mainItems = useNavMenu("main");
+  const signinItems = useNavMenu("signin");
   // Each nav entry respects the superadmin "Show in menu" toggle.
   const menuOn = {
     "/for-government": useIsMenuEnabled("/for-government"),
     "/for-companies": useIsMenuEnabled("/for-companies"),
     "/for-healthcare": useIsMenuEnabled("/for-healthcare"),
-    "/training": useIsMenuEnabled("/training"),
-    "/contact": useIsMenuEnabled("/contact"),
     "/newsroom": useIsMenuEnabled("/newsroom"),
     "/white-papers": useIsMenuEnabled("/white-papers"),
     "/csr-sustainability": useIsMenuEnabled("/csr-sustainability"),
@@ -137,27 +138,35 @@ const TopNav = ({ scrolled, branding }) => {
               )}
             </div>
           )}
-          {menuOn["/training"] && <Link to="/training" data-testid="nav-training" className="hover:text-slate-900 transition-colors">Training</Link>}
-          {menuOn["/contact"] && <a href="#contact" className="hover:text-slate-900 transition-colors">Contact</a>}
+          {mainItems.map(it => (
+            <Link key={it.path} to={it.path}
+                  data-testid={`nav-main-${it.path.replace(/[/]/g,'-')}`}
+                  className="hover:text-slate-900 transition-colors">{it.label}</Link>
+          ))}
         </nav>
         <div className="ml-auto flex items-center gap-2">
-          <div className="relative hidden sm:block">
-            <button
-              onClick={() => setOpen((v) => !v)}
-              data-testid="nav-login-trigger"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-slate-900 px-3 py-2 rounded-full hover:bg-slate-100 transition"
-            >
-              Sign in <CaretDown size={12} weight="bold" />
-            </button>
-            {open && (
-              <div onMouseLeave={() => setOpen(false)} className={`absolute right-0 mt-2 w-56 rounded-xl ${GLASS} p-2 z-10`}>
-                <LoginRow to="/me/login" testid="nav-login-customer" label="Customer" Icon={Users} />
-                <LoginRow to="/work" testid="nav-login-staff" label="Staff workspace" Icon={Briefcase} />
-                <LoginRow to="/training" testid="nav-login-training" label="Training Academy" Icon={GraduationCap} />
-                <LoginRow to="/gov/login" testid="nav-login-gov" label="Government" Icon={BuildingOffice} />
-              </div>
-            )}
-          </div>
+          {signinItems.length > 0 && (
+            <div className="relative hidden sm:block">
+              <button
+                onClick={() => setOpen((v) => !v)}
+                data-testid="nav-login-trigger"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-700 hover:text-slate-900 px-3 py-2 rounded-full hover:bg-slate-100 transition"
+              >
+                Sign in <CaretDown size={12} weight="bold" />
+              </button>
+              {open && (
+                <div onMouseLeave={() => setOpen(false)} className={`absolute right-0 mt-2 w-56 rounded-xl ${GLASS} p-2 z-10`}>
+                  {signinItems.map(it => (
+                    <Link key={it.path} to={it.path}
+                           data-testid={`signin-link-${it.path.replace(/[/]/g,'-')}`}
+                           className="block px-3 py-2 rounded-lg hover:bg-slate-50 text-sm text-slate-700">
+                      {it.label}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <Link to="/register" data-testid="nav-cta-book" className={`${BTN_GREEN} h-10 text-sm`}>
             Book service <ArrowRight size={14} weight="bold" />
           </Link>

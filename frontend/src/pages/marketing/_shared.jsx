@@ -3,9 +3,10 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
-  CaretDown, ArrowRight, CheckCircle, ShieldCheck,
+  CaretDown, ArrowRight, CheckCircle, ShieldCheck, SignIn,
 } from "@phosphor-icons/react";
 import { useIsPageEnabled, useIsMenuEnabled } from "../../lib/sitePages";
+import { useNavMenu } from "../../lib/navMenus";
 
 export const BTN_DARK = "inline-flex items-center justify-center gap-2 rounded-full px-5 bg-[#0A2540] text-white hover:bg-[#0E3358] transition h-12 text-sm font-medium";
 export const BTN_GREEN = "inline-flex items-center justify-center gap-2 rounded-full px-5 bg-[#2D5A27] text-white hover:bg-[#234920] transition h-12 text-sm font-medium";
@@ -17,23 +18,23 @@ export const BTN_OUTLINE = "inline-flex items-center justify-center gap-2 rounde
 export const MarketingNav = ({ scrolled = true }) => {
   const [solutions, setSolutions] = React.useState(false);
   const [resources, setResources] = React.useState(false);
-  // Menu-visibility flag decides what's rendered in the nav dropdowns.
+  const [signinOpen, setSigninOpen] = React.useState(false);
+  // CMS-driven menus
+  const mainItems = useNavMenu("main");
+  const signinItems = useNavMenu("signin");
+  // Menu-visibility flag decides what's rendered in the Solutions/Resources dropdowns.
   const isOn = {
     "/for-government": useIsMenuEnabled("/for-government"),
     "/for-companies": useIsMenuEnabled("/for-companies"),
     "/for-healthcare": useIsMenuEnabled("/for-healthcare"),
-    "/training": useIsMenuEnabled("/training"),
     "/newsroom": useIsMenuEnabled("/newsroom"),
     "/white-papers": useIsMenuEnabled("/white-papers"),
     "/csr-sustainability": useIsMenuEnabled("/csr-sustainability"),
     "/security-compliance": useIsMenuEnabled("/security-compliance"),
     "/investors": useIsMenuEnabled("/investors"),
-    "/contact": useIsMenuEnabled("/contact"),
     "/sdg2030": useIsMenuEnabled("/sdg2030"),
-    "/about": useIsMenuEnabled("/about"),
   };
-  // Page-visibility flag for the "Book a demo" CTA fallback (only send users
-  // to /contact if the page itself is actually live).
+  // Page-visibility flag for the "Book a demo" CTA fallback
   const contactPageLive = useIsPageEnabled("/contact");
   const solutionsOn = isOn["/for-government"] || isOn["/for-companies"] || isOn["/for-healthcare"];
   const resourcesOn = isOn["/newsroom"] || isOn["/white-papers"] || isOn["/csr-sustainability"] || isOn["/security-compliance"] || isOn["/investors"] || isOn["/sdg2030"];
@@ -78,14 +79,33 @@ export const MarketingNav = ({ scrolled = true }) => {
               )}
             </div>
           )}
-          {isOn["/training"] && <Link to="/training" className="hover:text-slate-900">Training</Link>}
-          {isOn["/about"] && <Link to="/about" data-testid="nav-about" className="hover:text-slate-900">About</Link>}
-          {isOn["/contact"] && <Link to="/contact" className="hover:text-slate-900">Contact</Link>}
+          {mainItems.map((it) => (
+            <Link key={it.path} to={it.path} data-testid={`nav-main-${it.path.replace(/[/]/g,'-')}`}
+                  className="hover:text-slate-900">{it.label}</Link>
+          ))}
         </nav>
         <div className="ml-auto flex items-center gap-2">
-          <Link to="/adentry" className="hidden sm:inline-flex text-sm text-slate-600 hover:text-slate-900 px-3 py-2 rounded-full hover:bg-slate-100">
-            Sign in
-          </Link>
+          {signinItems.length > 0 && (
+            <div className="relative hidden sm:block"
+                  onMouseEnter={() => setSigninOpen(true)}
+                  onMouseLeave={() => setSigninOpen(false)}>
+              <button data-testid="nav-signin"
+                       className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 px-3 py-2 rounded-full hover:bg-slate-100">
+                <SignIn size={12} weight="bold"/> Sign in <CaretDown size={10} weight="bold"/>
+              </button>
+              {signinOpen && (
+                <div className="absolute top-10 right-0 w-60 bg-white rounded-xl shadow-xl ring-1 ring-slate-200/60 p-2 z-50">
+                  {signinItems.map((it) => (
+                    <Link key={it.path} to={it.path}
+                           data-testid={`signin-link-${it.path.replace(/[/]/g,'-')}`}
+                           className="block px-3 py-2 rounded-lg hover:bg-slate-50 text-sm text-slate-700 hover:text-slate-900">
+                      {it.label}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <Link to={contactPageLive ? "/contact" : "/#contact"} data-testid="nav-cta-demo"
                 className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-[#0A2540] text-white text-sm font-medium hover:bg-[#0E3358]">
             Book a demo <ArrowRight size={12} weight="bold"/>
@@ -107,52 +127,45 @@ const NavItem = ({ to, title, desc, testid }) => (
 // ============================================================================
 // MARKETING FOOTER
 // ============================================================================
-export const MarketingFooter = () => (
-  <footer className="bg-[#0A2540] text-white pt-16 pb-10">
-    <div className="max-w-7xl mx-auto px-6 lg:px-12 grid md:grid-cols-5 gap-10">
-      <div className="md:col-span-2">
-        <img src="/brand/rescigo-logo-white.png" alt="Rescigo" className="h-9 mb-5"/>
-        <p className="text-sm text-slate-300 max-w-xs leading-relaxed">
-          Enterprise-grade waste intelligence, compliance and public-health infrastructure for India.
-        </p>
-        <div className="mt-5 text-[11px] uppercase tracking-[0.2em] text-slate-400">ISO 27001 · BMW Rules 2016 · CPCB</div>
+export const MarketingFooter = () => {
+  const footerItems = useNavMenu("footer");
+  const legalItems = useNavMenu("legal");
+  return (
+    <footer className="bg-[#0A2540] text-white pt-16 pb-10">
+      <div className="max-w-7xl mx-auto px-6 lg:px-12 grid md:grid-cols-5 gap-10">
+        <div className="md:col-span-2">
+          <img src="/brand/rescigo-logo-white.png" alt="Rescigo" className="h-9 mb-5"/>
+          <p className="text-sm text-slate-300 max-w-xs leading-relaxed">
+            Enterprise-grade waste intelligence, compliance and public-health infrastructure for India.
+          </p>
+          <div className="mt-5 text-[11px] uppercase tracking-[0.2em] text-slate-400">ISO 27001 · BMW Rules 2016 · CPCB</div>
+        </div>
+        <FooterCol h="Explore" testid="footer-explore"
+                    items={footerItems.map(it => [it.label, it.path])}/>
+        <FooterCol h="Legal" testid="footer-legal"
+                    items={legalItems.map(it => [it.label, it.path])}/>
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.25em] text-slate-400 mb-4">Stay updated</div>
+          <p className="text-sm text-slate-300 mb-3">Subscribe to product &amp; policy updates.</p>
+          <Link to="/contact" className="inline-flex items-center gap-2 text-xs px-3 py-2 rounded-full border border-white/20 hover:bg-white/10 transition">
+            Get in touch <ArrowRight size={11}/>
+          </Link>
+        </div>
       </div>
-      <FooterCol h="Solutions" items={[
-        ["For Government", "/for-government"],
-        ["For Companies", "/for-companies"],
-        ["For Healthcare", "/for-healthcare"],
-        ["Training & Certification", "/training"],
-      ]}/>
-      <FooterCol h="Resources" items={[
-        ["Newsroom", "/newsroom"],
-        ["White Papers", "/white-papers"],
-        ["CSR & Sustainability", "/csr-sustainability"],
-        ["SDG 2030 Impact", "/sdg2030"],
-        ["Security & Compliance", "/security-compliance"],
-        ["Investor Relations", "/investors"],
-      ]}/>
-      <FooterCol h="Company" items={[
-        ["Home", "/"],
-        ["About Us", "/about"],
-        ["Contact", "/#contact"],
-        ["Privacy", "/privacy"],
-        ["Terms", "/terms"],
-        ["Refund Policy", "/refund"],
-      ]}/>
-    </div>
-    <div className="max-w-7xl mx-auto px-6 lg:px-12 mt-12 pt-6 border-t border-white/10 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-3">
-      <div>© {new Date().getFullYear()} Rescigo Health. All rights reserved.</div>
-      <div className="flex items-center gap-2"><ShieldCheck size={12}/> Enterprise-grade security</div>
-    </div>
-  </footer>
-);
+      <div className="max-w-7xl mx-auto px-6 lg:px-12 mt-12 pt-6 border-t border-white/10 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-3">
+        <div>© {new Date().getFullYear()} Rescigo Health. All rights reserved.</div>
+        <div className="flex items-center gap-2"><ShieldCheck size={12}/> Enterprise-grade security</div>
+      </div>
+    </footer>
+  );
+};
 
-const FooterCol = ({ h, items }) => (
-  <div>
+const FooterCol = ({ h, items, testid }) => (
+  <div data-testid={testid}>
     <div className="text-[10px] uppercase tracking-[0.25em] text-slate-400 mb-4">{h}</div>
     <ul className="space-y-2.5 text-sm text-slate-300">
       {items.map(([l, to]) => (
-        <li key={l}><Link to={to} className="hover:text-white transition">{l}</Link></li>
+        <li key={to}><Link to={to} className="hover:text-white transition">{l}</Link></li>
       ))}
     </ul>
   </div>

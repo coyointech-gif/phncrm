@@ -48,6 +48,7 @@ import TrainingPartners from "./pages/admin/TrainingPartners";
 import ContentManagement from "./pages/admin/ContentManagement";
 import AdminAboutEditor from "./pages/admin/AdminAboutEditor";
 import AdminOTPSettings from "./pages/admin/AdminOTPSettings";
+import AdminNavMenus from "./pages/admin/AdminNavMenus";
 import MediaLibrary from "./pages/admin/MediaLibrary";
 import ForGovernment from "./pages/marketing/ForGovernment";
 import ForCompanies from "./pages/marketing/ForCompanies";
@@ -326,6 +327,7 @@ function App() {
             <Route path="/admin/site-pages" element={<P roles={["superadmin","admin"]}><SitePages/></P>}/>
             <Route path="/admin/about" element={<P roles={["superadmin","admin"]}><AdminAboutEditor/></P>}/>
             <Route path="/admin/otp-settings" element={<P roles={["superadmin","admin"]}><AdminOTPSettings/></P>}/>
+            <Route path="/admin/nav-menus" element={<P roles={["superadmin","admin"]}><AdminNavMenus/></P>}/>
             <Route path="/admin/service-partners" element={<P roles={["superadmin","admin"]}><ServicePartnersAdmin/></P>}/>
 
             {/* Service Partner portal (Retail / Health / Delivery) — separate auth */}

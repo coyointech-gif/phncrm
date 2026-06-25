@@ -40,7 +40,9 @@ export function AuthProvider({ children }) {
     localStorage.removeItem("rescigo_token");
     localStorage.removeItem("rescigo_user");
     setUser(false);
-    window.location.href = "/adentry";
+    // Per access-control rule: /adentry is only reachable by direct URL entry.
+    // After logout, drop the user back on the marketing home.
+    window.location.href = "/";
   };
 
   const can = (roles) => {
