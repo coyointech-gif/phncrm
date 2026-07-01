@@ -93,6 +93,11 @@ from nav_menu_routes import (  # noqa: E402
 )
 from seo_routes import router as seo_router  # noqa: E402
 from institutional_certs_routes import router as institutional_certs_router  # noqa: E402
+from sync_routes import (  # noqa: E402
+    router as sync_router,
+    start_background as sync_start,
+    stop_background as sync_stop,
+)
 from seed import seed, create_indexes  # noqa: E402
 
 app = FastAPI(title="Rescigo Health Admin API", version="1.0.0")
@@ -174,6 +179,7 @@ api_router.include_router(nav_menu_admin_router)
 api_router.include_router(nav_menu_public_router)
 api_router.include_router(seo_router)
 api_router.include_router(institutional_certs_router)
+api_router.include_router(sync_router)
 
 app.include_router(api_router)
 
@@ -239,9 +245,10 @@ async def startup_event():
     await create_indexes()
     fraud_start()
     site_pages_start_health_loop()
+    sync_start()
     logger.info("Startup complete. Fraud detection loop running.")
 
 
 @app.on_event("shutdown")
 async def shutdown():
-    pass
+    sync_stop()

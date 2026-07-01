@@ -2306,3 +2306,35 @@ Backend `/app/backend/institutional_certs_routes.py`:
 Frontend `/admin/institutional-certs` — template picker, dynamic placeholder form,
 PDF download, delete. Linked in Sidebar under "9. Insights & Impact".
 
+
+## Session 2026-07-01 (post-admin-ops) — Auto-sync bridge (prod ⇄ builder)
+
+### ✅ Cross-cluster staff sync
+Pull-based delta sync — target cluster fetches `field_staff` deltas from a
+configured source cluster on a schedule (or on-demand). Shared secret in
+`X-Sync-Token` header. `sync_marker` (SHA256 fingerprint of synced
+fields) prevents re-import loops if both clusters point at each other.
+
+**Backend `/app/backend/sync_routes.py`:**
+- `GET /api/sync/staff/pull-source` — SOURCE endpoint. Returns records
+  modified since `since=<iso>`. Auth via `X-Sync-Token`.
+- `POST /api/sync/staff/pull-now` — TARGET manual trigger (super-admin).
+- `GET /api/sync/status` — config + last-sync summary per entity.
+- Background loop: pulls every `SYNC_INTERVAL_MINUTES` if
+  `SYNC_AUTO_ENABLED=true`.
+
+**New env vars (backend/.env):**
+- `SYNC_TOKEN` — shared secret (must match across both clusters)
+- `SYNC_SOURCE_URL` — set on TARGET cluster only
+- `SYNC_AUTO_ENABLED` — "true"|"false"
+- `SYNC_INTERVAL_MINUTES` — default 15
+
+**Frontend:** `/admin/data-sync` (super-admin only) — 3 config cards,
+"Pull now" button, sync history table. Sidebar → 12. Administration.
+
+**Setup:**
+- Prod cluster: set `SYNC_TOKEN=<random-64char>`, leave `SYNC_SOURCE_URL=""`
+- Builder cluster: set same `SYNC_TOKEN`, `SYNC_SOURCE_URL=https://www.rescigo.in`,
+  `SYNC_AUTO_ENABLED=true`
+- Restart both backends. Data flows prod → builder every 15 min.
+

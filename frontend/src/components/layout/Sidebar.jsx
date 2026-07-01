@@ -184,6 +184,7 @@ const MODULES = [
       { to: "/franchise", label: "Franchise Management", icon: Handshake },
       { to: "/settings", label: "System Settings", icon: Gear },
       { to: "/admin/otp-settings", label: "OTP Settings", icon: ShieldCheck },
+      { to: "/admin/data-sync", label: "Data Sync (Prod ⇄ Builder)", icon: ShieldCheck },
     ],
   },
   {

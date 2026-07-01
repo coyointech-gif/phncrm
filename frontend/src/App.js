@@ -52,6 +52,7 @@ import AdminAboutEditor from "./pages/admin/AdminAboutEditor";
 import AdminOTPSettings from "./pages/admin/AdminOTPSettings";
 import AdminNavMenus from "./pages/admin/AdminNavMenus";
 import InstitutionalCerts from "./pages/admin/InstitutionalCerts";
+import DataSync from "./pages/admin/DataSync";
 import MediaLibrary from "./pages/admin/MediaLibrary";
 import ForGovernment from "./pages/marketing/ForGovernment";
 import ForCompanies from "./pages/marketing/ForCompanies";
@@ -342,6 +343,7 @@ function App() {
             <Route path="/admin/otp-settings" element={<P roles={["superadmin","admin"]}><AdminOTPSettings/></P>}/>
             <Route path="/admin/nav-menus" element={<P roles={["superadmin","admin"]}><AdminNavMenus/></P>}/>
             <Route path="/admin/institutional-certs" element={<P roles={["superadmin","admin"]}><InstitutionalCerts/></P>}/>
+            <Route path="/admin/data-sync" element={<P roles={["superadmin"]}><DataSync/></P>}/>
             <Route path="/admin/service-partners" element={<P roles={["superadmin","admin"]}><ServicePartnersAdmin/></P>}/>
 
             {/* Service Partner portal (Retail / Health / Delivery) — separate auth */}
