@@ -250,8 +250,9 @@ def _render_pdf(cert: dict, tenant: dict, verify_url: str) -> bytes:
 
     # Metrics row
     y_metrics = H - 15.5 * cm
-    box_w = (W - 5 * cm) / len(tpl["metrics"])
-    for i, (label, value_tpl) in enumerate(tpl["metrics"]):
+    metrics = tpl["metrics"] or [("Issued", "{issued_at}")]
+    box_w = (W - 5 * cm) / max(len(metrics), 1)
+    for i, (label, value_tpl) in enumerate(metrics):
         val = _render_body(value_tpl, cert.get("fields", {}))
         x = 2.5 * cm + i * box_w
         c.setStrokeColor(BORDER)

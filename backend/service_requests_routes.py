@@ -530,7 +530,8 @@ async def delete_request(rid: str, hard: bool = False,
         await audit(user["tenant_id"], user["id"], "sr.hard_delete", rid)
         return {"success": True, "hard_deleted": True}
 
-    # Soft-delete
+    # Soft-delete + detach linked tasks so downstream dashboards don't
+    # display a dangling reference to a DELETED SR.
     await db.service_requests.update_one(
         {"id": rid, "tenant_id": user["tenant_id"]},
         {"$set": {
@@ -541,6 +542,11 @@ async def delete_request(rid: str, hard: bool = False,
             "ts": _utcnow().isoformat(), "type": "deleted",
             "actor": user["id"], "actor_name": user.get("name"),
         }}},
+    )
+    await db.tasks.update_many(
+        {"tenant_id": user["tenant_id"], "service_request_id": rid,
+          "status": {"$in": ["pending", "scheduled"]}},
+        {"$set": {"sr_detached_at": now_iso(), "sr_deleted": True}},
     )
     await audit(user["tenant_id"], user["id"], "sr.soft_delete", rid)
     return {"success": True, "soft_deleted": True}

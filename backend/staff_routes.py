@@ -207,7 +207,12 @@ async def import_staff_csv(file: UploadFile = File(...),
         # normalise numeric fields
         for f in ("hourly_rate", "base_salary", "daily_hours"):
             v = (row.get(f) or "").strip()
-            row[f] = float(v) if v else 0.0 if f != "daily_hours" else None
+            if v:
+                row[f] = float(v)
+            elif f == "daily_hours":
+                row[f] = None
+            else:
+                row[f] = 0.0
         row.setdefault("role", "field_staff")
         row.setdefault("status", "active")
 
