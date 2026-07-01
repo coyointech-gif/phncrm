@@ -116,7 +116,7 @@ async def _pull_from_source(tenant_id: str, since: Optional[str] = None) -> Pull
         params["since"] = since
     url = f"{SYNC_SOURCE_URL}/api/sync/staff/pull-source"
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
         try:
             r = await client.get(url, params=params,
                                   headers={"X-Sync-Token": SYNC_TOKEN})
