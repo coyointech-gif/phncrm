@@ -2,10 +2,12 @@ import React from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
+import { HelmetProvider } from "react-helmet-async";
 import { AuthProvider } from "./lib/auth";
 import ProtectedRoute from "./lib/ProtectedRoute";
 
 import HomePage from "./pages/marketing/HomePage";
+import ServiceLandingPage, { ServicesHub } from "./pages/marketing/ServiceLandingPage";
 import GovernmentPortal from "./pages/marketing/GovernmentPortal";
 import Terms from "./pages/marketing/Terms";
 import Refund from "./pages/marketing/Refund";
@@ -165,6 +167,7 @@ const G = ({ path, label, children }) => {
 function App() {
   return (
     <div className="App">
+      <HelmetProvider>
       <BrowserRouter>
         <SitePagesProvider>
         <AuthProvider>
@@ -182,6 +185,9 @@ function App() {
               <Route path="/security-compliance" element={<G path="/security-compliance" label="Security & Compliance"><SecurityCompliance /></G>} />
               <Route path="/contact" element={<G path="/contact" label="Contact"><Contact /></G>} />
               <Route path="/about" element={<G path="/about" label="About Us"><AboutUs /></G>} />
+              <Route path="/services" element={<ServicesHub />} />
+              <Route path="/services/:serviceSlug" element={<ServiceLandingPage />} />
+              <Route path="/services/:serviceSlug/:citySlug" element={<ServiceLandingPage />} />
               <Route path="/newsroom" element={<G path="/newsroom" label="Newsroom"><PublicationsListing variant="newsroom" /></G>} />
               <Route path="/newsroom/:slug" element={<G path="/newsroom" label="Newsroom"><PublicationDetail variant="newsroom" /></G>} />
               <Route path="/white-papers" element={<G path="/white-papers" label="White Papers"><PublicationsListing variant="white_papers" /></G>} />
@@ -412,6 +418,7 @@ function App() {
         </AuthProvider>
         </SitePagesProvider>
       </BrowserRouter>
+      </HelmetProvider>
     </div>
   );
 }
