@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import axios from "axios";
 import { motion, useScroll, useTransform, useInView } from "framer-motion";
 import { toast } from "sonner";
-import { useJsonLd, ORG_SCHEMA } from "../../lib/seo";
+import SEO, { organizationSchema, CITY_BRANCHES, localBusinessSchema } from "../../lib/seo";
 import { useIsMenuEnabled } from "../../lib/sitePages";
 import { useNavMenu } from "../../lib/navMenus";
 import {
@@ -44,7 +44,6 @@ const LEAD = "text-base sm:text-lg leading-relaxed text-slate-600";
 export default function HomePage() {
   const [branding, setBranding] = useState(null);
   const [scrolled, setScrolled] = useState(false);
-  useJsonLd(ORG_SCHEMA, "organization");
   useEffect(() => {
     axios.get(`${API}/public/branding`).then((r) => setBranding(r.data)).catch(() => {});
   }, []);
@@ -56,6 +55,11 @@ export default function HomePage() {
 
   return (
     <div className="bg-white text-slate-900 antialiased overflow-x-hidden" data-testid="homepage">
+      <SEO title="Biomedical waste collection Kerala · Homes, clinics, LSGDs"
+            description="Rescigo — Kerala's CPCB-compliant doorstep biomedical, diaper, sanitary & expired-medicine waste collection service. Trivandrum, Kochi, Kottayam and 12+ cities."
+            path="/"
+            keywords="biomedical waste collection Kerala, biomedical waste collection Trivandrum, biomedical waste collection Kochi, diaper waste disposal Kerala, sanitary napkin disposal Kerala, expired medicine disposal, home biomedical waste, CPCB authorised waste collector Kerala"
+            jsonLd={[organizationSchema(), ...CITY_BRANCHES.map(localBusinessSchema)]}/>
       <TopNav scrolled={scrolled} branding={branding} />
       <Hero branding={branding} />
       <ScrollStory branding={branding} />

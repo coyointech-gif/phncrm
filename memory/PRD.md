@@ -2234,3 +2234,36 @@ See `/app/memory/test_credentials.md`
 - `GET /api/zones/template` · `POST /api/zones/import` (multipart file)
 - `GET /api/public/locations` (no auth, for registration cascades)
 - `ZoneIn` + `CustomerIn` accept new hierarchy + meta fields
+
+---
+
+## SEO Optimization Framework — DONE (2026-07-01)
+
+### What was shipped
+- **`react-helmet-async`** installed; `<HelmetProvider>` mounted at App root with a default `<Helmet>` (title fallback, robots policy).
+- **`/app/frontend/src/lib/seo.js`** — consolidated helper: `<SEO/>` component (title, description, canonical, OG, Twitter, JSON-LD), plus schemas: `organizationSchema()`, `localBusinessSchema()`, `serviceSchema()`, `faqSchema()`, and `CITY_BRANCHES` directory (Trivandrum, Kochi, Kottayam).
+- **`/app/frontend/src/pages/marketing/ServiceLandingPage.jsx`** — dynamic pages at `/services/:serviceSlug[/:citySlug]`. 5 services × 5 cities = 25 city-service landing pages + 5 service pillar pages. Each renders: unique title/description/keywords, canonical, breadcrumb, LocalBusiness (per city), Service schema, FAQ schema (4 questions per service).
+- **`/app/frontend/src/pages/marketing/ServiceLandingPage.jsx#ServicesHub`** — `/services` index page.
+- **HomePage** wrapped with `<SEO/>` targeting "biomedical waste collection Kerala" + LocalBusiness for 3 Kerala branches.
+- **`/app/backend/seo_routes.py`** — `GET /api/sitemap.xml`, `GET /api/robots.txt` (dynamic, canonical to `PUBLIC_APP_URL`).
+- **`/app/frontend/public/sitemap.xml`** — 43 URLs, canonical `https://www.rescigo.in`, served at root domain.
+- **`/app/frontend/public/robots.txt`** — allows all, disallows portal/admin prefixes, links to sitemap.
+- **`PUBLIC_APP_URL`** in backend/.env now canonical `https://www.rescigo.in` (was `rescigo.in`).
+
+### Off-app checklist for user (search-engine setup)
+1. Google Search Console → add `www.rescigo.in` property → verify (DNS TXT or HTML file).
+2. Submit `https://www.rescigo.in/sitemap.xml` in Search Console → Sitemaps.
+3. Bing Webmaster Tools → repeat.
+4. Google Business Profile — create/claim TVM + Kochi + Kottayam branches with the same NAP (Name/Address/Phone) used in `CITY_BRANCHES`.
+5. 301-redirect `rescigo.in` → `www.rescigo.in` at DNS/CDN (Cloudflare rule).
+6. Upload `og-cover.jpg` (1200×630) → `/app/frontend/public/brand/og-cover.jpg`.
+7. Backlinks: Kerala LSGD directories, Justdial, Sulekha, IndiaMART, healthcare blogs.
+8. Content velocity: newsroom articles targeting "how to dispose diapers in Kerala", etc.
+9. Monitor Search Console → Coverage + Core Web Vitals every 2 weeks.
+
+### API endpoints (SEO)
+- `GET /api/sitemap.xml` (dynamic, for CMS re-gen)
+- `GET /api/robots.txt` (dynamic)
+- `GET /sitemap.xml` (static, served by frontend — this is what Google crawls)
+- `GET /robots.txt` (static)
+

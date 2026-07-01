@@ -1,0 +1,23 @@
+# Rescigo Health — crawler rules
+User-agent: *
+Allow: /
+Disallow: /adentry
+Disallow: /dashboard
+Disallow: /finance
+Disallow: /operations
+Disallow: /master
+Disallow: /hr
+Disallow: /admin
+Disallow: /settings
+Disallow: /pricing
+Disallow: /gov
+Disallow: /me
+Disallow: /staff-app
+Disallow: /service-partner
+Disallow: /delivery-app
+Disallow: /partner
+Disallow: /coordinator
+Disallow: /training-admin
+Disallow: /register-partner
+
+Sitemap: https://www.rescigo.in/sitemap.xml

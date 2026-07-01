@@ -2,7 +2,7 @@ import React from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
-import { HelmetProvider } from "react-helmet-async";
+import { HelmetProvider, Helmet } from "react-helmet-async";
 import { AuthProvider } from "./lib/auth";
 import ProtectedRoute from "./lib/ProtectedRoute";
 
@@ -168,6 +168,12 @@ function App() {
   return (
     <div className="App">
       <HelmetProvider>
+      {/* Global default SEO — per-page <SEO/> overrides these */}
+      <Helmet defaultTitle="Rescigo Health — Biomedical waste collection Kerala · CPCB compliant"
+              titleTemplate="%s">
+        <html lang="en" />
+        <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+      </Helmet>
       <BrowserRouter>
         <SitePagesProvider>
         <AuthProvider>
