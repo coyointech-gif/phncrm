@@ -1,26 +1,29 @@
-"""Cross-cluster data sync — pulls entities (currently `field_staff`)
-from a configured source cluster into the local cluster.
+"""Cross-cluster data sync (prod ⇄ builder).
 
-Design:  pull-based sync with a `since=<iso timestamp>` cursor.
-- SOURCE side exposes `GET  /api/sync/staff/pull-source` (auth via
-  shared secret in `X-Sync-Token` header).
-- TARGET side exposes `POST /api/sync/staff/pull-now` (super-admin
-  only) and, if `SYNC_AUTO_ENABLED=true`, runs the pull every
-  `SYNC_INTERVAL_MINUTES` minutes in the background.
+Supported entities (multi-entity):
+    - field_staff     (matched by phone)
+    - customers       (matched by phone)
+    - zones           (matched by id)
+    - service_requests (matched by id)
 
-.env variables (added to backend/.env)
-  SYNC_TOKEN               shared secret between clusters
-  SYNC_SOURCE_URL          set on TARGET only, points at source cluster
-  SYNC_AUTO_ENABLED        "true" | "false"
-  SYNC_INTERVAL_MINUTES    default 15
+Design principles
+─────────────────
+1. **Pull-based, delta-driven** — target hits the source with `since=<iso>`
+   and gets only records modified since the last successful pull.
+2. **Test-data quarantine** — the source endpoint auto-filters out any
+   record that looks like seed/test/demo data via `_is_test_record()`.
+   That means production **never** exports test users, even if the
+   target's `SYNC_SOURCE_URL` ever gets flipped.
+3. **Loop-safe** — `sync_marker` (SHA256 of synced fields) is stored on
+   every imported record; a re-sync of the same content is a no-op.
 
-Bidirectional is possible by pointing both clusters at each other, but
-we defend against re-import loops via `sync_marker` fingerprinting.
+Auth: shared `SYNC_TOKEN` env var, same value on both clusters, sent as
+`X-Sync-Token` header on every pull request.
 """
 import asyncio
 import hashlib
 import os
-from datetime import datetime, timezone
+import re
 from typing import Optional
 
 import httpx
@@ -40,38 +43,120 @@ SYNC_SOURCE_URL = os.environ.get("SYNC_SOURCE_URL", "").rstrip("/")
 SYNC_AUTO_ENABLED = os.environ.get("SYNC_AUTO_ENABLED", "false").lower() == "true"
 SYNC_INTERVAL_MINUTES = int(os.environ.get("SYNC_INTERVAL_MINUTES", "15"))
 
-# Fields we sync — everything else (id, tenant_id, timestamps) is
-# generated locally to avoid cross-cluster PK conflicts.
-_SYNCED_FIELDS = [
-    "name", "phone", "email", "role", "staff_code",
-    "zone_id", "device_id", "status", "hourly_rate", "base_salary",
-    "daily_hours", "address", "emergency_contact", "date_of_joining",
-    "deleted_at", "deleted_by",
+# --------------------------------------------------------------------
+# Entity configuration
+# --------------------------------------------------------------------
+# `match_on`  : field used to detect existing local record
+# `synced`    : whitelist of fields copied across (id/timestamps generated
+#               locally when creating new records)
+ENTITY_CONFIG: dict = {
+    "field_staff": {
+        "collection": "field_staff",
+        "match_on": "phone",
+        "synced": [
+            "name", "phone", "email", "role", "staff_code",
+            "zone_id", "device_id", "status", "hourly_rate", "base_salary",
+            "daily_hours", "address", "emergency_contact", "date_of_joining",
+            "deleted_at", "deleted_by",
+        ],
+    },
+    "customers": {
+        "collection": "customers",
+        "match_on": "phone",
+        "synced": [
+            "name", "phone", "email", "address", "location_id",
+            "type", "category", "gstin", "status",
+            "meta", "hierarchy", "billing_cycle",
+        ],
+    },
+    "zones": {
+        "collection": "zones",
+        "match_on": "id",
+        "synced": [
+            "name", "location_id", "assigned_supervisor",
+            "polygon", "color", "notes", "status",
+        ],
+    },
+    "service_requests": {
+        "collection": "service_requests",
+        "match_on": "id",
+        "synced": [
+            "request_no", "customer_id", "customer_snapshot",
+            "service_type", "status", "priority", "scheduled_date",
+            "notes", "assigned_staff_id", "waste_types",
+            "amount", "invoice_id",
+        ],
+    },
+}
+
+
+# --------------------------------------------------------------------
+# Test-data heuristics — records that match ANY of these NEVER leave
+# the source cluster. Belt-and-braces protection so demo seed data
+# can't accidentally leak into production.
+# --------------------------------------------------------------------
+_TEST_PHONE_PATTERNS = [
+    r"^9000000\d\d\d$",     # seed staff (9000000001..)
+    r"^9999999\d\d\d$",
+    r"^0000000\d\d\d$",
+    r"^1234567\d\d\d$",
 ]
+_TEST_EMAIL_PATTERNS = [
+    r".*@(example|test|demo)\.com$",
+    r".*@.*\.local$",
+    r"^(test|demo|seed|dummy)[+_.-].*@.*",
+]
+_TEST_NAME_PREFIXES = (
+    "test ", "test_", "test-",
+    "demo ", "demo_", "demo-",
+    "seed ", "seed_", "seed-",
+    "dummy ", "sample ",
+)
 
 
-def _fingerprint(doc: dict) -> str:
-    """Stable hash of the synced fields so we can detect if a record
-    genuinely changed vs. was just echoed back from the other cluster."""
-    canonical = "|".join(str(doc.get(k) or "") for k in _SYNCED_FIELDS)
+def _is_test_record(doc: dict) -> bool:
+    """Return True if this record looks like seed/demo/test data."""
+    if doc.get("is_test") or doc.get("is_demo") or doc.get("is_seed"):
+        return True
+    phone = (doc.get("phone") or "").strip()
+    for pat in _TEST_PHONE_PATTERNS:
+        if re.match(pat, phone):
+            return True
+    email = (doc.get("email") or "").strip().lower()
+    for pat in _TEST_EMAIL_PATTERNS:
+        if re.match(pat, email):
+            return True
+    name = (doc.get("name") or "").strip().lower()
+    if any(name.startswith(p) for p in _TEST_NAME_PREFIXES):
+        return True
+    # rescigo-owned test emails
+    if email in {"hello.reactdm@gmail.com", "manager@rescigo.health"}:
+        return True
+    return False
+
+
+def _fingerprint(doc: dict, synced_fields: list) -> str:
+    canonical = "|".join(str(doc.get(k) or "") for k in synced_fields)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
 
 # ------------------------------------------------------------------
-# SOURCE-side endpoint — the OTHER cluster hits this to pull our data.
+# SOURCE-side endpoint — the OTHER cluster hits this to pull data.
 # ------------------------------------------------------------------
-@router.get("/sync/staff/pull-source")
-async def sync_staff_source(
+@router.get("/sync/{entity}/pull-source")
+async def sync_pull_source(
+    entity: str,
     since: Optional[str] = None,
     tenant_id: Optional[str] = None,
     x_sync_token: Optional[str] = Header(None, alias="X-Sync-Token"),
 ):
-    """Return all staff modified since `since` (ISO 8601).  Auth: shared
-    secret in `X-Sync-Token`. Callable across clusters."""
     if not SYNC_TOKEN:
         raise HTTPException(503, "Sync disabled on this cluster (SYNC_TOKEN unset)")
     if x_sync_token != SYNC_TOKEN:
         raise HTTPException(401, "Invalid sync token")
+    cfg = ENTITY_CONFIG.get(entity)
+    if not cfg:
+        raise HTTPException(400, f"Unknown entity '{entity}'")
 
     q: dict = {}
     if tenant_id:
@@ -83,38 +168,47 @@ async def sync_staff_source(
             {"created_at": {"$gte": since}},
         ]
 
-    rows = await db.field_staff.find(q, {"_id": 0}).to_list(5000)
+    coll = db[cfg["collection"]]
+    raw = await coll.find(q, {"_id": 0}).to_list(5000)
+    clean = [r for r in raw if not _is_test_record(r)]
     return {
+        "entity": entity,
         "cluster": os.environ.get("PUBLIC_APP_URL", "unknown"),
         "generated_at": now_iso(),
-        "count": len(rows),
-        "records": rows,
+        "count": len(clean),
+        "excluded_test": len(raw) - len(clean),
+        "records": clean,
     }
 
 
 # ------------------------------------------------------------------
-# TARGET-side — admin-triggered pull. Also called by the background
-# loop when SYNC_AUTO_ENABLED=true.
+# TARGET-side pull — one entity.
 # ------------------------------------------------------------------
 class PullResult(BaseModel):
+    entity: str
     source_url: str
     fetched: int
     created: int
     updated: int
     skipped: int
+    excluded_test: int
     errors: list
 
 
-async def _pull_from_source(tenant_id: str, since: Optional[str] = None) -> PullResult:
+async def _pull_entity(entity: str, tenant_id: str,
+                        since: Optional[str] = None) -> PullResult:
     if not SYNC_SOURCE_URL:
         raise HTTPException(400, "SYNC_SOURCE_URL not configured on this cluster")
     if not SYNC_TOKEN:
         raise HTTPException(400, "SYNC_TOKEN not configured on this cluster")
+    cfg = ENTITY_CONFIG.get(entity)
+    if not cfg:
+        raise HTTPException(400, f"Unknown entity '{entity}'")
 
-    params: dict = {"tenant_id": tenant_id}
+    url = f"{SYNC_SOURCE_URL}/api/sync/{entity}/pull-source"
+    params = {"tenant_id": tenant_id}
     if since:
         params["since"] = since
-    url = f"{SYNC_SOURCE_URL}/api/sync/staff/pull-source"
 
     async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
         try:
@@ -126,55 +220,65 @@ async def _pull_from_source(tenant_id: str, since: Optional[str] = None) -> Pull
             raise HTTPException(r.status_code, f"Source error: {r.text[:200]}")
         payload = r.json()
 
+    coll = db[cfg["collection"]]
+    match_field = cfg["match_on"]
+    synced_fields = cfg["synced"]
+
     created = updated = skipped = 0
     errors: list = []
     for rec in payload.get("records", []):
-        phone = (rec.get("phone") or "").strip()
-        name = (rec.get("name") or "").strip()
-        if not phone or not name:
+        # Defence-in-depth — even if the source somehow shipped a test
+        # record, we drop it here too.
+        if _is_test_record(rec):
             skipped += 1
-            errors.append("missing name/phone in record")
             continue
-        fp = _fingerprint(rec)
-        existing = await db.field_staff.find_one(
-            {"tenant_id": tenant_id, "phone": phone}, {"_id": 0},
+
+        match_value = rec.get(match_field)
+        if not match_value:
+            skipped += 1
+            errors.append(f"missing {match_field}")
+            continue
+
+        fp = _fingerprint(rec, synced_fields)
+        existing = await coll.find_one(
+            {"tenant_id": tenant_id, match_field: match_value}, {"_id": 0},
         )
-        payload_synced = {k: rec.get(k) for k in _SYNCED_FIELDS}
+        synced_payload = {k: rec.get(k) for k in synced_fields}
 
         if existing:
             if existing.get("sync_marker") == fp:
-                skipped += 1                     # already in sync
+                skipped += 1
                 continue
-            await db.field_staff.update_one(
+            await coll.update_one(
                 {"id": existing["id"], "tenant_id": tenant_id},
-                {"$set": {**payload_synced,
+                {"$set": {**synced_payload,
                           "sync_marker": fp,
                           "updated_at": now_iso()}},
             )
             updated += 1
         else:
             new_doc = {
-                "id": rec.get("id") or f"sync_{fp}",
+                "id": rec.get("id") or f"sync_{entity}_{fp}",
                 "tenant_id": tenant_id,
-                **payload_synced,
+                **synced_payload,
                 "sync_marker": fp,
                 "created_at": now_iso(),
                 "sync_imported_at": now_iso(),
             }
-            if not new_doc.get("staff_code"):
+            # Entity-specific finishing touches
+            if entity == "field_staff" and not new_doc.get("staff_code"):
                 new_doc["staff_code"] = await generate_staff_code(
                     tenant_id, new_doc.get("role") or "field_staff",
                 )
             try:
-                await db.field_staff.insert_one(new_doc)
+                await coll.insert_one(new_doc)
                 created += 1
             except Exception as e:
                 skipped += 1
-                errors.append(f"insert failed for {phone}: {e}")
+                errors.append(f"insert {match_value}: {e}")
 
-    # Update sync status
     await db.data_sync_status.update_one(
-        {"tenant_id": tenant_id, "entity": "field_staff"},
+        {"tenant_id": tenant_id, "entity": entity},
         {"$set": {
             "last_sync_at": now_iso(),
             "source_url": SYNC_SOURCE_URL,
@@ -182,36 +286,57 @@ async def _pull_from_source(tenant_id: str, since: Optional[str] = None) -> Pull
             "last_created": created,
             "last_updated": updated,
             "last_skipped": skipped,
+            "last_excluded_test": payload.get("excluded_test", 0),
         }},
         upsert=True,
     )
     return PullResult(
-        source_url=SYNC_SOURCE_URL,
+        entity=entity, source_url=SYNC_SOURCE_URL,
         fetched=payload.get("count", 0),
         created=created, updated=updated, skipped=skipped,
+        excluded_test=payload.get("excluded_test", 0),
         errors=errors[:20],
     )
 
 
-@router.post("/sync/staff/pull-now")
-async def pull_now(user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
-    """Manually trigger a staff pull from the configured source cluster."""
-    # Read last-sync cursor so we only fetch deltas
+@router.post("/sync/{entity}/pull-now")
+async def pull_now(entity: str,
+                    user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
+    if entity not in ENTITY_CONFIG:
+        raise HTTPException(400, f"Unknown entity '{entity}'")
     status = await db.data_sync_status.find_one(
-        {"tenant_id": user["tenant_id"], "entity": "field_staff"},
-        {"_id": 0},
+        {"tenant_id": user["tenant_id"], "entity": entity}, {"_id": 0},
     )
     since = status.get("last_sync_at") if status else None
-    result = await _pull_from_source(user["tenant_id"], since=since)
-    await audit(user["tenant_id"], user["id"], "sync.staff.pull", "",
+    result = await _pull_entity(entity, user["tenant_id"], since=since)
+    await audit(user["tenant_id"], user["id"], f"sync.{entity}.pull", "",
                 meta={"created": result.created, "updated": result.updated,
-                      "skipped": result.skipped})
+                       "skipped": result.skipped})
     return result.model_dump()
+
+
+@router.post("/sync/pull-all")
+async def pull_all(user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
+    """Trigger a manual pull for every configured entity in one shot."""
+    out = {}
+    for entity in ENTITY_CONFIG.keys():
+        try:
+            status = await db.data_sync_status.find_one(
+                {"tenant_id": user["tenant_id"], "entity": entity}, {"_id": 0},
+            )
+            since = status.get("last_sync_at") if status else None
+            result = await _pull_entity(entity, user["tenant_id"], since=since)
+            out[entity] = result.model_dump()
+        except HTTPException as e:
+            out[entity] = {"error": e.detail, "status": e.status_code}
+        except Exception as e:
+            out[entity] = {"error": str(e)}
+    await audit(user["tenant_id"], user["id"], "sync.pull_all", "", meta=out)
+    return out
 
 
 @router.get("/sync/status")
 async def sync_status(user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
-    """Return sync configuration + last-sync summary for the current tenant."""
     entities = await db.data_sync_status.find(
         {"tenant_id": user["tenant_id"]}, {"_id": 0},
     ).to_list(20)
@@ -220,13 +345,13 @@ async def sync_status(user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
         "auto_enabled": SYNC_AUTO_ENABLED,
         "interval_minutes": SYNC_INTERVAL_MINUTES,
         "token_configured": bool(SYNC_TOKEN),
+        "supported_entities": list(ENTITY_CONFIG.keys()),
         "entities": entities,
     }
 
 
 # ------------------------------------------------------------------
-# Background loop — pulls every SYNC_INTERVAL_MINUTES minutes for each
-# tenant on the TARGET cluster.
+# Background loop — pulls all entities every SYNC_INTERVAL_MINUTES.
 # ------------------------------------------------------------------
 _loop_task = None
 
@@ -237,17 +362,19 @@ async def _sync_loop():
             if SYNC_AUTO_ENABLED and SYNC_SOURCE_URL and SYNC_TOKEN:
                 tenants = await db.tenants.find({}, {"_id": 0, "id": 1}).to_list(500)
                 for t in tenants:
-                    try:
-                        status = await db.data_sync_status.find_one(
-                            {"tenant_id": t["id"], "entity": "field_staff"},
-                            {"_id": 0},
-                        )
-                        since = status.get("last_sync_at") if status else None
-                        result = await _pull_from_source(t["id"], since=since)
-                        print(f"[sync] tenant={t['id']} "
-                              f"created={result.created} updated={result.updated}")
-                    except Exception as e:
-                        print(f"[sync] tenant={t['id']} error: {e}")
+                    for entity in ENTITY_CONFIG.keys():
+                        try:
+                            status = await db.data_sync_status.find_one(
+                                {"tenant_id": t["id"], "entity": entity},
+                                {"_id": 0},
+                            )
+                            since = status.get("last_sync_at") if status else None
+                            result = await _pull_entity(entity, t["id"], since=since)
+                            print(f"[sync] tenant={t['id']} entity={entity} "
+                                  f"created={result.created} updated={result.updated} "
+                                  f"excluded_test={result.excluded_test}")
+                        except Exception as e:
+                            print(f"[sync] tenant={t['id']} entity={entity} error: {e}")
         except Exception as e:
             print(f"[sync] loop error: {e}")
         await asyncio.sleep(SYNC_INTERVAL_MINUTES * 60)
@@ -256,8 +383,6 @@ async def _sync_loop():
 def start_background():
     global _loop_task
     if not (SYNC_AUTO_ENABLED and SYNC_SOURCE_URL and SYNC_TOKEN):
-        # Nothing to do on this cluster — either sync disabled or this
-        # is the source-only side.
         return
     if _loop_task is None or _loop_task.done():
         _loop_task = asyncio.create_task(_sync_loop())

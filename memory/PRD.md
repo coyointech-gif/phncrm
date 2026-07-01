@@ -2338,3 +2338,40 @@ fields) prevents re-import loops if both clusters point at each other.
   `SYNC_AUTO_ENABLED=true`
 - Restart both backends. Data flows prod → builder every 15 min.
 
+
+## Session 2026-07-01 (post-sync) — Multi-entity sync + test-data quarantine
+
+### ✅ Sync expanded to 4 entities
+`sync_routes.py` now exports/imports 4 entity types with entity-namespaced
+endpoints. New endpoint pattern:
+- `GET  /api/sync/{entity}/pull-source` (source-side, X-Sync-Token auth)
+- `POST /api/sync/{entity}/pull-now`   (target-side, super-admin)
+- `POST /api/sync/pull-all`             (target-side, iterates all 4 entities)
+
+Entities & match keys:
+1. `field_staff`      → matched by phone
+2. `customers`        → matched by phone
+3. `zones`            → matched by id
+4. `service_requests` → matched by id
+
+### ✅ Test-data quarantine
+Test/demo/seed records **never leave the source cluster**, even if
+`SYNC_SOURCE_URL` is ever pointed at prod. Detection heuristics
+(`_is_test_record`):
+- Explicit flags: `is_test`, `is_demo`, `is_seed` = truthy
+- Phone patterns: `900000000X`, `999999999X`, `000000000X`, `123456789X`
+- Email patterns: `@example.com`, `@test.com`, `@demo.com`, `*.local`, prefixes `test_`, `demo_`, `seed_`, `dummy_`
+- Name prefixes (case-insensitive): `test_`, `test-`, `test `, `demo_`, `demo `, `seed_`, `dummy `, `sample `
+- Hard-coded internal test emails: `hello.reactdm@gmail.com`, `manager@rescigo.health`
+
+Applied at BOTH source (skip during export) AND target (skip during
+import) — defence-in-depth.
+
+Verified: With a seeded test staff `phone=9000000099 email=demo@example.com name="Test User Zeta"`,
+source endpoint returned `count=1 excluded_test=2` (excluded my staff + the pre-existing TEST_Iter29 seed rows).
+
+### Frontend
+`/admin/data-sync` "Pull now" now runs `/sync/pull-all` and displays
+per-entity results incl. "test excluded" count on both the latest-pull
+card and the history table.
+

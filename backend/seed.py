@@ -401,6 +401,7 @@ async def seed():
                 "status": status, "staff_code": code,
                 "hourly_rate": hr, "base_salary": 18000.0 if role == "supervisor" else 0.0,
                 "daily_hours": dh,
+                "is_test": True,        # <-- seeded demo record; never syncs to prod
                 "created_at": now_iso(),
             })
 

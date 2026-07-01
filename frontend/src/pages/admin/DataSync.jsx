@@ -27,9 +27,21 @@ export default function DataSync() {
   const pullNow = async () => {
     setBusy(true);
     try {
-      const r = await api.post("/sync/staff/pull-now");
+      const r = await api.post("/sync/pull-all");
       setLastPull(r.data);
-      toast.success(`Synced: ${r.data.created} created · ${r.data.updated} updated · ${r.data.skipped} skipped`);
+      // aggregate for toast
+      const totals = Object.values(r.data).reduce((acc, v) => {
+        if (v && typeof v === "object" && !v.error) {
+          acc.created += v.created || 0;
+          acc.updated += v.updated || 0;
+          acc.skipped += v.skipped || 0;
+          acc.excluded_test += v.excluded_test || 0;
+        }
+        return acc;
+      }, { created: 0, updated: 0, skipped: 0, excluded_test: 0 });
+      toast.success(
+        `Synced across all entities · ${totals.created} created · ${totals.updated} updated · ${totals.excluded_test} test records excluded`,
+      );
       load();
     } catch (e) { toast.error(formatApiError(e)); }
     setBusy(false);
@@ -63,9 +75,9 @@ export default function DataSync() {
         <div className="flex items-center justify-between mb-4">
           <div>
             <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Manual pull</div>
-            <div className="font-heading text-lg mt-1">Field staff</div>
+            <div className="font-heading text-lg mt-1">All entities · staff, customers, zones, service requests</div>
             <div className="text-xs text-[#8A8780] mt-1">
-              Fetches only records that changed since the last sync (delta pull, idempotent).
+              Delta pull (idempotent). Test / seed / demo records are auto-excluded — they never leave the source cluster.
             </div>
           </div>
           <button onClick={pullNow} disabled={busy || !configured}
@@ -73,7 +85,7 @@ export default function DataSync() {
                   className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-medium">
             {busy
               ? <><ArrowsClockwise size={14} weight="bold" className="animate-spin"/>Pulling…</>
-              : <><CloudArrowDown size={14} weight="bold"/>Pull now</>}
+              : <><CloudArrowDown size={14} weight="bold"/>Pull all now</>}
           </button>
         </div>
 
@@ -84,20 +96,28 @@ export default function DataSync() {
               Sync is not configured on this cluster. Set <code>SYNC_TOKEN</code>{" "}
               (identical across clusters) and <code>SYNC_SOURCE_URL</code>{" "}
               (points at the source cluster) in <code>backend/.env</code>, then restart the backend.
-              <div className="mt-1">Once configured, pull runs against{" "}
-                <code>&lt;source&gt;/api/sync/staff/pull-source</code>{" "}
-                with the shared token in the <code>X-Sync-Token</code> header.
-              </div>
             </div>
           </div>
         )}
 
         {lastPull && (
-          <div className="mt-4 grid grid-cols-4 gap-3 text-center">
-            <Stat label="Fetched" value={lastPull.fetched} tone="#5C5A55"/>
-            <Stat label="Created" value={lastPull.created} tone="#2D5A27"/>
-            <Stat label="Updated" value={lastPull.updated} tone="#0B2B66"/>
-            <Stat label="Skipped" value={lastPull.skipped} tone="#7A2E18"/>
+          <div className="mt-4 space-y-2">
+            {Object.entries(lastPull).map(([entity, r]) => (
+              <div key={entity} className="flex items-center justify-between border border-[#E5E2D9] rounded p-3 text-sm" data-testid={`pull-result-${entity}`}>
+                <div className="font-medium capitalize">{entity.replace(/_/g, " ")}</div>
+                {r.error
+                  ? <div className="text-[#C25D38] text-xs">{r.error}</div>
+                  : (
+                    <div className="flex gap-4 text-xs">
+                      <span>fetched <b>{r.fetched}</b></span>
+                      <span className="text-[#2D5A27]">created <b>{r.created}</b></span>
+                      <span className="text-[#0B2B66]">updated <b>{r.updated}</b></span>
+                      <span className="text-[#7A2E18]">skipped <b>{r.skipped}</b></span>
+                      <span className="text-[#5C5A55]">test excluded <b>{r.excluded_test || 0}</b></span>
+                    </div>
+                  )}
+              </div>
+            ))}
           </div>
         )}
       </section>
@@ -114,23 +134,25 @@ export default function DataSync() {
                 <th className="px-6 py-3">Created</th>
                 <th className="px-6 py-3">Updated</th>
                 <th className="px-6 py-3">Skipped</th>
+                <th className="px-6 py-3">Test excluded</th>
                 <th className="px-6 py-3">Source</th>
               </tr>
             </thead>
             <tbody>
               {(status.entities || []).length === 0 && (
-                <tr><td colSpan={7} className="px-6 py-12 text-center text-[#8A8780]">
+                <tr><td colSpan={8} className="px-6 py-12 text-center text-[#8A8780]">
                   No syncs performed yet.
                 </td></tr>
               )}
               {(status.entities || []).map((e, i) => (
                 <tr key={e.entity} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
-                  <td className="px-6 py-3 font-medium">{e.entity}</td>
+                  <td className="px-6 py-3 font-medium capitalize">{e.entity?.replace(/_/g, " ")}</td>
                   <td className="px-6 py-3 text-xs">{e.last_sync_at || "—"}</td>
                   <td className="px-6 py-3 font-mono">{e.last_fetched || 0}</td>
                   <td className="px-6 py-3 font-mono text-[#2D5A27]">{e.last_created || 0}</td>
                   <td className="px-6 py-3 font-mono text-[#0B2B66]">{e.last_updated || 0}</td>
                   <td className="px-6 py-3 font-mono text-[#7A2E18]">{e.last_skipped || 0}</td>
+                  <td className="px-6 py-3 font-mono text-[#5C5A55]">{e.last_excluded_test || 0}</td>
                   <td className="px-6 py-3 text-xs text-[#8A8780]">{e.source_url || "—"}</td>
                 </tr>
               ))}
@@ -153,15 +175,6 @@ function ConfigCard({ label, value, ok, hint }) {
         <div className="text-sm font-medium">{value}</div>
       </div>
       {hint && <div className="text-[10px] text-[#8A8780] mt-2">{hint}</div>}
-    </div>
-  );
-}
-
-function Stat({ label, value, tone }) {
-  return (
-    <div className="border border-[#E5E2D9] rounded p-3">
-      <div className="text-[9px] uppercase tracking-[0.2em] text-[#5C5A55]">{label}</div>
-      <div className="text-2xl font-bold mt-1" style={{ color: tone }}>{value ?? 0}</div>
     </div>
   );
 }
