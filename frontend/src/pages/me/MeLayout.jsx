@@ -1,28 +1,63 @@
-import React from "react";
-import { NavLink, Outlet, Navigate, Link } from "react-router-dom";
-import { House, Calendar, Truck, Receipt, Certificate, Leaf, PaperPlaneTilt, Coins, User, ShoppingBag, Package } from "@phosphor-icons/react";
+import React, { useEffect, useRef, useState } from "react";
+import { NavLink, Outlet, Navigate, Link, useNavigate } from "react-router-dom";
+import {
+  House, Calendar, Truck, Receipt, Certificate, PaperPlaneTilt, Coins,
+  User, ShoppingBag, Package, SignOut, CaretRight,
+} from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
 
-const TABS = [
+// Bottom nav — keep it lean, only the 4 most-used destinations
+const BOTTOM_TABS = [
   { to: "/me", label: "Home", icon: House, end: true },
   { to: "/me/services", label: "Services", icon: ShoppingBag },
-  { to: "/me/orders", label: "Orders", icon: Package },
-  { to: "/me/bookings", label: "Bookings", icon: Calendar },
   { to: "/me/requests", label: "Requests", icon: PaperPlaneTilt },
-  { to: "/me/tracking", label: "Tracking", icon: Truck },
   { to: "/me/dues", label: "Dues", icon: Receipt },
-  { to: "/me/affiliate", label: "Rewards", icon: Coins },
-  { to: "/me/certificates", label: "Certs", icon: Certificate },
+];
+
+// Profile-icon dropdown — everything else lives here
+const PROFILE_MENU = [
+  { to: "/me/profile", label: "Profile", icon: User, note: "Your account & address" },
+  { to: "/me/dues", label: "Dues", icon: Receipt, note: "Invoices & payments" },
+  { to: "/me/orders", label: "Orders", icon: Package, note: "Product purchases" },
+  { to: "/me/bookings", label: "Bookings", icon: Calendar, note: "Health & service bookings" },
+  { to: "/me/tracking", label: "Tracking", icon: Truck, note: "Live pickup tracking" },
+  { to: "/me/affiliate", label: "Rewards", icon: Coins, note: "Referrals & earnings" },
+  { to: "/me/certificates", label: "Certificates", icon: Certificate, note: "Your CO₂-savings certs" },
 ];
 
 export default function MeLayout() {
-  const { customer, ready } = useCustAuth();
+  const { customer, ready, logout } = useCustAuth();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+  const nav = useNavigate();
+
+  // Close dropdown on outside click or Escape
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false);
+    };
+    const onKey = (e) => { if (e.key === "Escape") setMenuOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
   if (!ready) return null;
   if (!customer) return <Navigate to="/me/login" replace />;
 
+  const handleLogout = () => {
+    setMenuOpen(false);
+    logout?.();
+    nav("/me/login", { replace: true });
+  };
+
   return (
     <div className="min-h-screen bg-[#F7F6F2]" data-testid="me-shell">
-      <header className="sticky top-0 z-20 bg-white border-b border-[#E5E2D9]">
+      <header className="sticky top-0 z-30 bg-white border-b border-[#E5E2D9]">
         <div className="max-w-lg mx-auto flex items-center gap-3 px-4 h-14">
           <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
                 className="w-8 h-8 rounded-md object-contain bg-white ring-1 ring-[#E5E2D9] p-0.5"/>
@@ -30,11 +65,68 @@ export default function MeLayout() {
             <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] leading-none">Welcome</div>
             <div className="font-heading text-[15px] leading-tight truncate" data-testid="me-name">{customer.name}</div>
           </div>
-          <Link to="/me/profile" data-testid="me-profile-btn"
-                className="w-9 h-9 rounded-full bg-[#EFF3EE] hover:bg-[#D4E0D1] flex items-center justify-center text-[#2D5A27] transition"
-                title="My profile">
-            <User size={18} weight="fill"/>
-          </Link>
+
+          <div className="relative" ref={menuRef}>
+            <button
+              onClick={() => setMenuOpen(v => !v)}
+              data-testid="me-profile-btn"
+              aria-label="Open profile menu"
+              aria-expanded={menuOpen}
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition ring-1 ${
+                menuOpen
+                  ? "bg-[#2D5A27] text-white ring-[#2D5A27]"
+                  : "bg-[#EFF3EE] hover:bg-[#D4E0D1] text-[#2D5A27] ring-transparent"
+              }`}>
+              <User size={18} weight="fill"/>
+            </button>
+
+            {menuOpen && (
+              <div
+                data-testid="me-profile-menu"
+                className="absolute right-0 top-11 w-72 bg-white rounded-xl shadow-lg ring-1 ring-[#E5E2D9] py-2 z-40"
+              >
+                <div className="px-4 py-2 border-b border-[#E5E2D9]">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Signed in as</div>
+                  <div className="text-sm font-medium truncate">{customer.name}</div>
+                  {customer.phone && (
+                    <div className="text-[11px] text-[#5C5A55] font-mono">{customer.phone}</div>
+                  )}
+                </div>
+                <div className="py-1">
+                  {PROFILE_MENU.map(item => (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      onClick={() => setMenuOpen(false)}
+                      data-testid={`me-menu-${item.label.toLowerCase()}`}
+                      className="flex items-center gap-3 px-4 py-2.5 hover:bg-[#F7F6F2] transition"
+                    >
+                      <div className="w-8 h-8 rounded-md bg-[#EFF3EE] flex items-center justify-center text-[#2D5A27] shrink-0">
+                        <item.icon size={16} weight="duotone"/>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-medium text-[#1A1A1A]">{item.label}</div>
+                        <div className="text-[11px] text-[#8A8780] truncate">{item.note}</div>
+                      </div>
+                      <CaretRight size={12} className="text-[#8A8780]"/>
+                    </Link>
+                  ))}
+                </div>
+                <div className="border-t border-[#E5E2D9] pt-1">
+                  <button
+                    onClick={handleLogout}
+                    data-testid="me-menu-logout"
+                    className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-[#FBE7DD] transition text-[#C25D38]"
+                  >
+                    <div className="w-8 h-8 rounded-md bg-[#FBE7DD] flex items-center justify-center shrink-0">
+                      <SignOut size={16} weight="duotone"/>
+                    </div>
+                    <div className="text-sm font-medium">Sign out</div>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -42,23 +134,26 @@ export default function MeLayout() {
         <Outlet />
       </main>
 
-      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#E5E2D9] z-20" data-testid="me-nav">
-        <div className="max-w-lg mx-auto grid grid-cols-7">
-          {TABS.map((t) => (
+      <nav
+        className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#E5E2D9] z-20"
+        data-testid="me-nav"
+      >
+        <div className="max-w-lg mx-auto grid grid-cols-4">
+          {BOTTOM_TABS.map((t) => (
             <NavLink
               key={t.to}
               to={t.to}
               end={t.end}
               data-testid={`me-tab-${t.label.toLowerCase()}`}
               className={({ isActive }) =>
-                `flex flex-col items-center gap-0.5 py-2.5 text-[9px] uppercase tracking-[0.12em] ${
+                `flex flex-col items-center gap-1 py-3 text-[10px] uppercase tracking-[0.14em] ${
                   isActive ? "text-[#2D5A27]" : "text-[#8A8780]"
                 }`
               }
             >
               {({ isActive }) => (
                 <>
-                  <t.icon size={18} weight={isActive ? "fill" : "regular"} />
+                  <t.icon size={22} weight={isActive ? "fill" : "regular"} />
                   <span>{t.label}</span>
                 </>
               )}

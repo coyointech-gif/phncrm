@@ -2442,3 +2442,19 @@ When user taps "Pay ₹X":
 - `MERCHANT_UPI_ID` — your merchant VPA (set placeholder `rescigo@axl`)
 - `MERCHANT_UPI_NAME` — payee name shown in UPI apps
 
+
+## Session 2026-07-01 (post-dues-flow) — MeLayout nav restructure
+
+### ✅ Customer dashboard nav slimmed down
+Bottom-nav (mobile) reduced from 7 → **4** primary destinations:
+- Home · Services · Requests · Dues
+
+Everything else moved into a **profile-icon dropdown** (top-right):
+- Profile · Dues · Orders · Bookings · Tracking · Rewards · Certificates
+- Also includes signed-in identity header + Sign out
+
+Dropdown behaviour: opens on profile icon tap; closes on outside click,
+Escape key, or after selecting an item.
+
+Location: `/app/frontend/src/pages/me/MeLayout.jsx`
+
