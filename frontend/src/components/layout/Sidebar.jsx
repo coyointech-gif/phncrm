@@ -174,6 +174,8 @@ const MODULES = [
       { to: "/admin/about", label: "About Us · Editor", icon: Newspaper },
       { to: "/admin/nav-menus", label: "Menu Navigation", icon: Eye },
       { to: "/admin/careers", label: "Job Postings", icon: Briefcase },
+      { to: "/admin/agencies", label: "Agency Directory", icon: Buildings },
+      { to: "/admin/registration-certs", label: "Registration Certs", icon: Certificate },
       { to: "/admin/media", label: "Media Library", icon: Image },
       { to: "/admin/site-pages", label: "Public Pages Visibility", icon: Eye },
     ],

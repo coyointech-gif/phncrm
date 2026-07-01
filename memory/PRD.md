@@ -2458,3 +2458,65 @@ Escape key, or after selecting an item.
 
 Location: `/app/frontend/src/pages/me/MeLayout.jsx`
 
+
+## Session 2026-07-01 (post-me-nav) — Registration Certificate Generator (Phase 1)
+
+### ✅ Agency Directory (`/admin/agencies`)
+- Two tabs: **Collection Agencies** (Rescigo, franchises, LSGDs, NGOs) + **Disposal Agencies (CBWTF)**
+- Full CRUD (super-admin / admin) with State + District + LSGD name/type
+- Each agency: name, contact, phone, email, logo URL, address, notes, active toggle
+- Disposal agencies additionally store CPCB/SPCB licence no. + expiry
+- Seeded 3 CBWTFs (KEIL, IMAGE CBWTF, Maridi Eco) + 4 collection agencies on startup
+
+Backend: `/app/backend/agencies_routes.py`
+- `GET /api/agencies?kind=collection|disposal[&state=&district=&active_only=true]`
+- `POST/PUT/DELETE /api/agencies[/{id}?kind=…]`
+
+### ✅ Registration Certificate Generator (`/admin/registration-certs`) — Phase 1
+**Wizard workflow:**
+1. Customer search (name / phone / ID / registration no.)
+2. Waste-type multi-select — all 32 CPCB categories as chips
+3. Collection + Disposal agencies (sorted by proximity to customer's district)
+4. Template picker — 4 built-ins:
+   - Standard (blue) — SW & BMW Rules 2016
+   - Municipality (rust) — LSGD Edition · Government of Kerala
+   - CBWTF (green) — BMW Disposal Registration
+   - Corporate ESG (deep-blue) — ESG / CSR audit
+5. Registration date + Issue date + Valid Until (auto-1-year, editable)
+6. Notes (internal)
+
+**Certificate output:**
+- Auto-numbered `RH-WRC-YYYY-NNNNNN` sequential per year, per tenant
+- Print-ready A4 PDF via reportlab: brand header, awarded-to line, registration statement with all dynamic vars, key-metric row (reg date, valid until, waste-category count), waste-stream list, agency block (collection + disposal + licence), QR code linking to `/verify/registration-cert/{cert_no}`, UUID + authorised signatory + footer
+- QR-verifiable **public endpoint** `GET /api/reg-cert-verify/{cert_no}` returns cert metadata (no auth)
+
+**Actions per certificate:**
+- Download PDF (increments `download_count` + audit)
+- Print (opens in new tab)
+- Share on WhatsApp — `wa.me/91<phone>?text=<pre-filled message with verify link>` and logs the send (`whatsapp_sent_count`)
+- Mark as emailed (audit-only for now; real Resend send = Phase 2)
+- Delete (super-admin only)
+
+Backend: `/app/backend/registration_cert_routes.py`
+- `GET /api/reg-certs/master-data` — waste types + templates
+- `GET /api/reg-certs` — list
+- `POST /api/reg-certs` — generate cert
+- `GET /api/reg-certs/{id}/pdf` — PDF (audits download)
+- `POST /api/reg-certs/{id}/log-whatsapp` — WhatsApp audit
+- `POST /api/reg-certs/{id}/mark-emailed` — email audit
+- `DELETE /api/reg-certs/{id}` — super-admin only
+- `GET /api/reg-cert-verify/{cert_no}` — **public** verify
+
+**Collections:** `collection_agencies`, `disposal_agencies`, `registration_certificates`, `reg_cert_sequence`
+
+**Sidebar entry:** 11. Content Management → Agency Directory · Registration Certs
+
+### 🟡 Phase 2 backlog (deferred)
+- Rich text editor for certificate body with variable insertion
+- Multi-partner logo upload + drag-and-drop position editor
+- Watermark opacity slider (0/5/10/15/20/25 %)
+- Multiple official seals + signatures with free positioning
+- Template version control + duplicate/archive/activate
+- Custom template creator (upload background, position elements)
+- Real Resend email send
+
