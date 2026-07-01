@@ -177,7 +177,7 @@ const DEFAULTS = {
   defaultTitle: "Rescigo Health · Biomedical waste collection & Smart civic services",
   defaultDescription:
     "Rescigo delivers CPCB-compliant biomedical waste collection, sanitary-napkin & diaper disposal, expired-medicine pickup and health services across Kerala — Trivandrum, Kochi, Kottayam and 12+ cities.",
-  defaultImage: `${PROD_ORIGIN}/brand/og-cover.jpg`,
+  defaultImage: `${PROD_ORIGIN}/brand/og-cover.png`,
   twitter: "@rescigo",
 };
 
@@ -326,7 +326,7 @@ export function localBusinessSchema(branch) {
     "@type": "LocalBusiness",
     "@id": `${PROD_ORIGIN}/branches/${branch.slug}#business`,
     "name": branch.name,
-    "image": `${PROD_ORIGIN}/brand/og-cover.jpg`,
+    "image": `${PROD_ORIGIN}/brand/og-cover.png`,
     "url": `${PROD_ORIGIN}/services/biomedical-waste-collection/${branch.slug}`,
     "telephone": branch.phone,
     "email": branch.email,
