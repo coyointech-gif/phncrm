@@ -136,6 +136,17 @@ const NavItem = ({ to, title, desc, testid }) => (
 export const MarketingFooter = () => {
   const footerItems = useNavMenu("footer");
   const legalItems = useNavMenu("legal");
+  // Ensure /careers always appears in the footer, even if a legacy DB
+  // override omitted it. Dedupe by path.
+  const explore = React.useMemo(() => {
+    const seen = new Set();
+    const items = [];
+    for (const it of footerItems) {
+      if (!seen.has(it.path)) { seen.add(it.path); items.push([it.label, it.path]); }
+    }
+    if (!seen.has("/careers")) items.push(["Careers", "/careers"]);
+    return items;
+  }, [footerItems]);
   return (
     <footer className="bg-[#0A2540] text-white pt-16 pb-10">
       <div className="max-w-7xl mx-auto px-6 lg:px-12 grid md:grid-cols-5 gap-10">
@@ -146,8 +157,7 @@ export const MarketingFooter = () => {
           </p>
           <div className="mt-5 text-[11px] uppercase tracking-[0.2em] text-slate-400">ISO 27001 · BMW Rules 2016 · CPCB</div>
         </div>
-        <FooterCol h="Explore" testid="footer-explore"
-                    items={footerItems.map(it => [it.label, it.path])}/>
+        <FooterCol h="Explore" testid="footer-explore" items={explore}/>
         <FooterCol h="Legal" testid="footer-legal"
                     items={legalItems.map(it => [it.label, it.path])}/>
         <div>

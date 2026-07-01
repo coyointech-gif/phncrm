@@ -2375,3 +2375,27 @@ source endpoint returned `count=1 excluded_test=2` (excluded my staff + the pre-
 per-entity results incl. "test excluded" count on both the latest-pull
 card and the history table.
 
+
+## Session 2026-07-01 (post-sync) — Careers page + Admin CMS + Contact refresh + /adentry hardening
+
+### ✅ Public Careers page (`/careers`)
+- Hero + department-grouped active job listings, pulls from `GET /api/public/careers`
+- Job detail modal: description, responsibilities, requirements, compensation, location, type
+- **Apply on WhatsApp** flow: name / place / email / phone form → composes structured message → opens `https://wa.me/919995656232?text=<encoded>` in a new tab
+- WhatsApp target: **+91 99956 56232** (HR intake number)
+
+### ✅ Admin CMS — Job Postings (`/admin/careers`)
+- Full CRUD (create, edit, toggle active/hide, delete)
+- Sidebar under "11. Content Management" → *Job Postings*
+- Endpoints:
+  - `GET/POST/PUT/DELETE /api/admin/careers[/{id}]`
+  - `POST /api/admin/careers/{id}/toggle`
+
+### ✅ Seeded 3 sample roles (Field Collection Executive, Government Liaison Officer, Full-Stack Engineer)
+
+### ✅ Footer link
+`Careers` appears in the marketing footer under "Explore" — hard-coded fallback ensures it renders even if legacy DB overrides omit it.
+
+### Backend collection
+`careers` — `{id, tenant_id, title, department, location, employment_type, experience_level, summary, description, responsibilities[], requirements[], compensation_range, active, created_at, ...}`
+

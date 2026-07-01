@@ -93,6 +93,11 @@ from nav_menu_routes import (  # noqa: E402
 )
 from seo_routes import router as seo_router  # noqa: E402
 from institutional_certs_routes import router as institutional_certs_router  # noqa: E402
+from careers_routes import (  # noqa: E402
+    public_router as careers_public_router,
+    admin_router as careers_admin_router,
+    seed_defaults as careers_seed,
+)
 from sync_routes import (  # noqa: E402
     router as sync_router,
     start_background as sync_start,
@@ -179,6 +184,8 @@ api_router.include_router(nav_menu_admin_router)
 api_router.include_router(nav_menu_public_router)
 api_router.include_router(seo_router)
 api_router.include_router(institutional_certs_router)
+api_router.include_router(careers_public_router)
+api_router.include_router(careers_admin_router)
 api_router.include_router(sync_router)
 
 app.include_router(api_router)
@@ -243,6 +250,7 @@ async def startup_event():
     except Exception as e:
         logger.warning(f"Customer backfill skipped: {e}")
     await create_indexes()
+    await careers_seed()
     fraud_start()
     site_pages_start_health_loop()
     sync_start()

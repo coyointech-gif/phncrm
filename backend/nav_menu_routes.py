@@ -60,6 +60,7 @@ DEFAULTS = {
         {"path": "/csr-sustainability",    "label": "CSR & Sustainability"},
         {"path": "/sdg2030",               "label": "SDG 2030 Impact"},
         {"path": "/about",                 "label": "About Us"},
+        {"path": "/careers",               "label": "Careers"},
         {"path": "/contact",               "label": "Contact"},
     ],
     "legal": [
