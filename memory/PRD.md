@@ -2399,3 +2399,46 @@ card and the history table.
 ### Backend collection
 `careers` — `{id, tenant_id, title, department, location, employment_type, experience_level, summary, description, responsibilities[], requirements[], compensation_range, active, created_at, ...}`
 
+
+## Session 2026-07-01 (post-careers) — Dues: Pay Full + UPI + Manual verification
+
+### ✅ "Pay full amount" bundle
+- New endpoint `POST /api/payments/razorpay/pay-all-order` — creates a
+  single Razorpay order that settles ALL unpaid invoices for the
+  signed-in customer. Amount = sum of unpaid totals.
+- On successful verify, ALL linked `invoice_ids` are flipped to paid in
+  one transaction (the existing single-invoice flow was extended to
+  read `invoice_ids` from the payment record).
+- Customer sees a prominent "Pay full ₹XXX" button on the Dues banner.
+
+### ✅ UPI deep-link + manual verification
+- **Deep link** — `upi://pay?pa=<vpa>&pn=<name>&am=<amt>&cu=INR&tn=<note>&tr=<ref>`
+  works on all UPI apps (GPay, PhonePe, Paytm, BHIM).
+- **Manual submit flow**:
+  - `POST /api/payments/razorpay/manual-upi` — customer submits UPI txn ID
+  - Invoice(s) get status `pending_verification` (soft-locked so customer
+    can't double-pay)
+  - Admin approves via `POST /api/admin/manual-payments/{mid}/approve`
+    → invoices flip to `paid`, ledger transactions written
+  - Admin can reject via `POST /api/admin/manual-payments/{mid}/reject`
+    → invoices unlock back to `unpaid`
+- New collection `manual_payments`.
+- Idempotency: same `upi_txn_id` can't be submitted twice.
+
+### ✅ Payment method chooser UI (`/me/dues`)
+When user taps "Pay ₹X":
+1. **Razorpay** — instant, auto-verified via signature check
+2. **Open UPI app** — deep link to GPay/PhonePe/Paytm/BHIM; then a form
+   asks for the transaction ID
+3. Merchant VPA displayed with copy button for manual paste
+
+### ✅ Admin console — Manual UPI Verifications
+- New page at `/admin/manual-payments` (Sidebar → 8. Risk & Finance)
+- Tabs: Pending / Verified / Rejected / All
+- Approve / Reject with admin note; verified payments flip invoices +
+  write to transactions ledger.
+
+### New .env vars (backend/.env)
+- `MERCHANT_UPI_ID` — your merchant VPA (set placeholder `rescigo@axl`)
+- `MERCHANT_UPI_NAME` — payee name shown in UPI apps
+

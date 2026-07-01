@@ -20,11 +20,12 @@ import hashlib
 import hmac
 import json
 import os
-from typing import Optional
+from datetime import datetime, timezone
+from typing import List, Optional
 
 import razorpay
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from core import (
     db, audit, new_id, now_iso,
@@ -192,12 +193,297 @@ async def verify_payment(body: VerifyIn, customer: dict = Depends(get_current_cu
             "updated_at": now_iso(),
         }, "$push": {"events": {"event": "verify.success", "at": now_iso()}}},
     )
-    await _mark_invoice_paid(pay["tenant_id"], pay["invoice_id"], pay)
+    # A single Razorpay order can settle multiple invoices (bundle "Pay
+    # full amount" flow). We stored the bundle list under `invoice_ids`.
+    invoice_ids = pay.get("invoice_ids") or [pay["invoice_id"]]
+    for iid in invoice_ids:
+        await _mark_invoice_paid(pay["tenant_id"], iid, pay)
     await audit(customer["tenant_id"], customer["id"],
                 "razorpay.payment.captured", pay["invoice_id"],
                 meta={"order_id": body.razorpay_order_id,
-                      "payment_id": body.razorpay_payment_id})
-    return {"success": True, "invoice_id": pay["invoice_id"], "amount": pay["amount"]}
+                      "payment_id": body.razorpay_payment_id,
+                      "invoice_ids": invoice_ids})
+    return {"success": True, "invoice_ids": invoice_ids, "amount": pay["amount"]}
+
+
+# --------------------------- Bundle "Pay full amount" ---------------------------
+class PayAllIn(BaseModel):
+    pass  # no body — server sums all unpaid invoices for the customer
+
+
+@router.post("/pay-all-order")
+async def create_pay_all_order(customer: dict = Depends(get_current_customer)):
+    """Create a single Razorpay order that settles ALL of the customer's
+    unpaid invoices in one payment. On verify, every listed invoice is
+    marked paid."""
+    tid = customer["tenant_id"]
+    invs = await db.invoices.find(
+        {"tenant_id": tid, "customer_id": customer["id"], "payment_status": "unpaid"},
+        {"_id": 0},
+    ).to_list(500)
+    if not invs:
+        raise HTTPException(400, "No unpaid invoices")
+    total = sum(float(i.get("total") or 0) for i in invs)
+    amount_paise = int(round(total * 100))
+    if amount_paise <= 0:
+        raise HTTPException(400, "No payable amount")
+
+    receipt = f"BUNDLE-{customer['id'][:8]}-{int(datetime.now(timezone.utc).timestamp())}"[:40]
+    notes = {
+        "tenant_id": tid,
+        "customer_id": customer["id"],
+        "customer_name": (customer.get("name") or "")[:80],
+        "bundle": "true",
+        "invoice_count": str(len(invs)),
+    }
+    try:
+        order = _client().order.create({
+            "amount": amount_paise, "currency": "INR",
+            "receipt": receipt, "payment_capture": 1, "notes": notes,
+        })
+    except razorpay.errors.BadRequestError as e:
+        raise HTTPException(400, f"Razorpay rejected the order: {e}")
+    except Exception as e:
+        raise HTTPException(502, f"Razorpay unavailable: {e}")
+
+    invoice_ids = [i["id"] for i in invs]
+    # Store the bundle payment. `invoice_id` = first for backwards compat,
+    # `invoice_ids` = full list.
+    await db.payments.insert_one({
+        "id": new_id(), "tenant_id": tid,
+        "invoice_id": invoice_ids[0],
+        "invoice_ids": invoice_ids,
+        "invoice_no": "BUNDLE",
+        "customer_id": customer["id"],
+        "customer_name": customer.get("name"),
+        "customer_phone": customer.get("phone"),
+        "razorpay_order_id": order["id"],
+        "razorpay_payment_id": None, "razorpay_signature": None,
+        "amount": total, "amount_paise": amount_paise, "currency": "INR",
+        "status": "created", "kind": "bundle",
+        "mode": os.environ.get("RAZORPAY_MODE", "test"),
+        "events": [{"event": "bundle.order.created", "at": now_iso(),
+                     "count": len(invs)}],
+        "created_at": now_iso(), "updated_at": now_iso(),
+    })
+    await audit(tid, customer["id"], "razorpay.bundle.create", "",
+                meta={"order_id": order["id"], "invoice_count": len(invs),
+                       "amount": total})
+    return {
+        "order_id": order["id"], "amount": amount_paise, "currency": "INR",
+        "key_id": os.environ.get("RAZORPAY_KEY_ID", ""),
+        "invoice_no": f"{len(invs)} invoices",
+        "invoice_ids": invoice_ids,
+        "prefill": {
+            "name": customer.get("name", ""),
+            "email": customer.get("email", ""),
+            "contact": customer.get("phone", ""),
+        },
+        "notes": notes,
+    }
+
+
+# --------------------------- Manual UPI / off-line payment ---------------------------
+class ManualPayIn(BaseModel):
+    invoice_ids: List[str] = Field(default_factory=list,
+                                    description="Invoices this UPI txn settles. Empty = all unpaid.")
+    amount: float
+    upi_txn_id: str = Field(..., min_length=6, max_length=40,
+                             description="UPI reference / transaction ID printed on payment app")
+    upi_app: Optional[str] = Field(None, description="gpay | phonepe | paytm | bhim | other")
+    payer_upi_id: Optional[str] = None
+    note: Optional[str] = None
+
+
+@router.post("/manual-upi")
+async def submit_manual_upi(body: ManualPayIn,
+                             customer: dict = Depends(get_current_customer)):
+    """Customer submits a UPI transaction ID for offline payment. We record
+    it as `pending_verification` — an admin must approve before the invoice
+    is marked paid. Prevents double-payments by locking those invoices."""
+    tid = customer["tenant_id"]
+
+    # Resolve invoice list — either the one(s) chosen or every unpaid invoice
+    q: dict = {"tenant_id": tid, "customer_id": customer["id"],
+                "payment_status": "unpaid"}
+    if body.invoice_ids:
+        q["id"] = {"$in": body.invoice_ids}
+    invs = await db.invoices.find(q, {"_id": 0}).to_list(500)
+    if not invs:
+        raise HTTPException(400, "No matching unpaid invoices")
+    total = sum(float(i.get("total") or 0) for i in invs)
+    if abs(total - body.amount) > 1.0:
+        raise HTTPException(
+            400,
+            f"Amount ₹{body.amount:.2f} does not match invoice total ₹{total:.2f} "
+            "(± ₹1 tolerance)."
+        )
+
+    # Idempotency — one active pending submission per txn ID
+    dup = await db.manual_payments.find_one(
+        {"tenant_id": tid, "upi_txn_id": body.upi_txn_id.strip(),
+          "status": {"$ne": "rejected"}}, {"_id": 0},
+    )
+    if dup:
+        raise HTTPException(
+            409, "That transaction ID has already been submitted — an admin will review shortly.",
+        )
+
+    doc = {
+        "id": new_id(), "tenant_id": tid,
+        "customer_id": customer["id"],
+        "customer_name": customer.get("name"),
+        "customer_phone": customer.get("phone"),
+        "invoice_ids": [i["id"] for i in invs],
+        "invoice_nos": [i.get("invoice_no") for i in invs],
+        "amount": total,
+        "upi_txn_id": body.upi_txn_id.strip(),
+        "upi_app": body.upi_app,
+        "payer_upi_id": body.payer_upi_id,
+        "note": body.note,
+        "status": "pending_verification",
+        "submitted_at": now_iso(),
+        "created_at": now_iso(),
+    }
+    await db.manual_payments.insert_one(doc)
+    # Mark invoices as awaiting verification (soft lock) so the customer
+    # doesn't see the Pay button and try to double-pay.
+    await db.invoices.update_many(
+        {"id": {"$in": doc["invoice_ids"]}, "tenant_id": tid},
+        {"$set": {"payment_status": "pending_verification",
+                   "manual_payment_id": doc["id"],
+                   "updated_at": now_iso()}},
+    )
+    await audit(tid, customer["id"], "manual_upi.submit", doc["id"],
+                meta={"amount": total, "txn": doc["upi_txn_id"]})
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/manual-upi/mine")
+async def my_manual_payments(customer: dict = Depends(get_current_customer)):
+    """Customer sees status of their pending / verified UPI submissions."""
+    return await db.manual_payments.find(
+        {"tenant_id": customer["tenant_id"], "customer_id": customer["id"]},
+        {"_id": 0},
+    ).sort("submitted_at", -1).to_list(100)
+
+
+@router.get("/upi-details")
+async def get_upi_details(customer: dict = Depends(get_current_customer)):
+    """Public — customer needs the VPA + name to construct a UPI deep link
+    or paste into any UPI app."""
+    return {
+        "vpa": os.environ.get("MERCHANT_UPI_ID", ""),
+        "payee_name": os.environ.get("MERCHANT_UPI_NAME", "Rescigo Health"),
+    }
+
+
+# --------------------------- Admin: verify / reject manual payment ---------------------------
+@router_admin.get("/manual-payments")
+async def list_manual_payments(status: Optional[str] = None,
+                                user: dict = Depends(require_roles(
+                                    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+                                    ROLE_OFFICE, ROLE_OFFICE_NEW))):
+    q = {"tenant_id": user["tenant_id"]}
+    if status:
+        q["status"] = status
+    return await db.manual_payments.find(q, {"_id": 0}).sort(
+        "submitted_at", -1,
+    ).to_list(500)
+
+
+class ManualVerifyIn(BaseModel):
+    admin_note: Optional[str] = None
+
+
+@router_admin.post("/manual-payments/{mid}/approve")
+async def approve_manual_payment(mid: str, body: ManualVerifyIn,
+                                   user: dict = Depends(require_roles(
+                                       ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    doc = await db.manual_payments.find_one(
+        {"id": mid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not doc:
+        raise HTTPException(404, "Not found")
+    if doc["status"] == "verified":
+        return {"success": True, "already_verified": True}
+    await db.manual_payments.update_one(
+        {"id": mid, "tenant_id": user["tenant_id"]},
+        {"$set": {"status": "verified",
+                   "verified_by": user["id"],
+                   "verified_at": now_iso(),
+                   "admin_note": body.admin_note}},
+    )
+    # Mark each linked invoice as paid via manual UPI
+    for iid in doc["invoice_ids"]:
+        inv = await db.invoices.find_one(
+            {"id": iid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+        )
+        if not inv:
+            continue
+        await db.invoices.update_one(
+            {"id": iid, "tenant_id": user["tenant_id"]},
+            {"$set": {"payment_status": "paid",
+                       "payment_method": "manual_upi",
+                       "paid_at": now_iso(),
+                       "manual_payment_id": mid,
+                       "upi_txn_id": doc["upi_txn_id"],
+                       "updated_at": now_iso()}},
+        )
+        await db.transactions.insert_one({
+            "id": new_id(),
+            "tenant_id": user["tenant_id"],
+            "type": "payment",
+            "invoice_id": iid,
+            "invoice_no": inv.get("invoice_no"),
+            "customer_id": doc["customer_id"],
+            "amount": float(inv.get("total") or 0),
+            "method": "manual_upi",
+            "upi_txn_id": doc["upi_txn_id"],
+            "status": "captured",
+            "created_at": now_iso(),
+        })
+        if inv.get("service_request_id"):
+            await db.service_requests.update_one(
+                {"id": inv["service_request_id"], "tenant_id": user["tenant_id"]},
+                {"$set": {"payment_status": "paid", "paid_at": now_iso()}},
+            )
+    await audit(user["tenant_id"], user["id"], "manual_upi.approve", mid,
+                meta={"amount": doc.get("amount"),
+                       "invoice_count": len(doc["invoice_ids"])})
+    return {"success": True, "invoice_ids": doc["invoice_ids"]}
+
+
+@router_admin.post("/manual-payments/{mid}/reject")
+async def reject_manual_payment(mid: str, body: ManualVerifyIn,
+                                  user: dict = Depends(require_roles(
+                                      ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    doc = await db.manual_payments.find_one(
+        {"id": mid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not doc:
+        raise HTTPException(404, "Not found")
+    if doc["status"] == "verified":
+        raise HTTPException(400, "Already verified — cannot reject")
+    await db.manual_payments.update_one(
+        {"id": mid, "tenant_id": user["tenant_id"]},
+        {"$set": {"status": "rejected",
+                   "verified_by": user["id"],
+                   "verified_at": now_iso(),
+                   "admin_note": body.admin_note}},
+    )
+    # Unlock the invoices so the customer can retry
+    await db.invoices.update_many(
+        {"id": {"$in": doc["invoice_ids"]}, "tenant_id": user["tenant_id"],
+          "payment_status": "pending_verification"},
+        {"$set": {"payment_status": "unpaid",
+                   "manual_payment_id": None,
+                   "updated_at": now_iso()}},
+    )
+    await audit(user["tenant_id"], user["id"], "manual_upi.reject", mid,
+                meta={"note": body.admin_note})
+    return {"success": True}
 
 
 # --------------------------- Public e-bill payment (no auth) ---------------------------

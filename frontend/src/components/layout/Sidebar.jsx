@@ -139,6 +139,8 @@ const MODULES = [
       { to: "/finance/invoices-pending", label: "Invoice Pending", icon: CurrencyInr },
       { to: "/finance/transactions", label: "Transactions", icon: CurrencyInr },
       { to: "/finance/payments", label: "Razorpay Payments", icon: CurrencyInr },
+      { to: "/admin/manual-payments", label: "Manual UPI Verifications", icon: ShieldCheck,
+        roles: ["superadmin", "admin", "manager"] },
       { to: "/finance/emails", label: "Email Log", icon: Envelope },
       { to: "/finance/revenue", label: "Revenue", icon: ChartLine },
       { to: "/finance/rollup", label: "Rollup & CRM", icon: ChartLine },

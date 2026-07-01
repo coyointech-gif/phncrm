@@ -55,6 +55,7 @@ import InstitutionalCerts from "./pages/admin/InstitutionalCerts";
 import DataSync from "./pages/admin/DataSync";
 import Careers from "./pages/marketing/Careers";
 import AdminCareers from "./pages/admin/AdminCareers";
+import AdminManualPayments from "./pages/admin/AdminManualPayments";
 import MediaLibrary from "./pages/admin/MediaLibrary";
 import ForGovernment from "./pages/marketing/ForGovernment";
 import ForCompanies from "./pages/marketing/ForCompanies";
@@ -348,6 +349,7 @@ function App() {
             <Route path="/admin/institutional-certs" element={<P roles={["superadmin","admin"]}><InstitutionalCerts/></P>}/>
             <Route path="/admin/data-sync" element={<P roles={["superadmin"]}><DataSync/></P>}/>
             <Route path="/admin/careers" element={<P roles={["superadmin","admin"]}><AdminCareers/></P>}/>
+            <Route path="/admin/manual-payments" element={<P roles={["superadmin","admin","manager"]}><AdminManualPayments/></P>}/>
             <Route path="/admin/service-partners" element={<P roles={["superadmin","admin"]}><ServicePartnersAdmin/></P>}/>
 
             {/* Service Partner portal (Retail / Health / Delivery) — separate auth */}
