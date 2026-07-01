@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import axios from "axios";
 import { motion, useScroll, useTransform, useInView } from "framer-motion";
@@ -80,7 +80,13 @@ const TopNav = ({ scrolled, branding }) => {
   const [solOpen, setSolOpen] = useState(false);
   const [resOpen, setResOpen] = useState(false);
   const mainItems = useNavMenu("main");
-  const signinItems = useNavMenu("signin");
+  const rawSigninItems = useNavMenu("signin");
+  // Never expose `/adentry` in any sign-in menu — admin console is
+  // direct-entry only.
+  const signinItems = useMemo(
+    () => rawSigninItems.filter(it => it.path !== "/adentry"),
+    [rawSigninItems],
+  );
   // Each nav entry respects the superadmin "Show in menu" toggle.
   const menuOn = {
     "/for-government": useIsMenuEnabled("/for-government"),

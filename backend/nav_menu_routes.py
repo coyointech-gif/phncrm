@@ -128,6 +128,10 @@ async def public_menu(menu_key: str, request: Request):
     data = await _read(_default_tenant(request), menu_key)
     # Public consumers only see enabled items in display order.
     data["items"] = [it for it in data["items"] if it["enabled"]]
+    # Hard rule: /adentry must NEVER appear in any public menu, even if
+    # an admin accidentally added it via the nav editor. That URL is
+    # direct-entry only, not a discoverable link.
+    data["items"] = [it for it in data["items"] if it["path"] != "/adentry"]
     data.pop("updated_at", None)
     return data
 
@@ -140,7 +144,10 @@ async def public_all_menus(request: Request):
     out = {}
     for k in MENU_KEYS:
         data = await _read(tenant_id, k)
-        out[k] = [it for it in data["items"] if it["enabled"]]
+        # Hide disabled items AND hard-filter `/adentry` — it must never
+        # appear in any public-facing menu regardless of admin edits.
+        out[k] = [it for it in data["items"]
+                   if it["enabled"] and it["path"] != "/adentry"]
     return out
 
 
@@ -162,6 +169,12 @@ async def admin_update_menu(menu_key: str,
     seen: set = set()
     items = []
     for it in body.items:
+        if it.path == "/adentry":
+            raise HTTPException(
+                400,
+                "/adentry cannot be added to a public menu. "
+                "It is direct-entry only for the admin console.",
+            )
         if it.path in seen:
             raise HTTPException(400, f"Duplicate path '{it.path}' in menu")
         seen.add(it.path)

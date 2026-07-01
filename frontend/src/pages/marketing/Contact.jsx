@@ -35,7 +35,7 @@ export default function Contact() {
       toast.success("Thank you — we'll get back within 1 business day.");
       setSent(true);
     } catch {
-      toast.error("Something went wrong. Please try again or email hello@rescigo.health");
+      toast.error("Something went wrong. Please try again or email care@rescigo.in");
     }
     setBusy(false);
   };
@@ -61,15 +61,15 @@ export default function Contact() {
         <div className="max-w-7xl mx-auto px-6 lg:px-12 grid md:grid-cols-5 gap-10">
           {/* Left — direct contact */}
           <div className="md:col-span-2 space-y-5">
-            <ContactCard Icon={Buildings} title="Enterprise & Government" body="hello@rescigo.health"
+            <ContactCard Icon={Buildings} title="Enterprise & Government" body="care@rescigo.in"
                          sub="Sales, demos, partnership proposals"/>
-            <ContactCard Icon={ShieldCheck} title="Security & Compliance" body="security@rescigo.health"
+            <ContactCard Icon={ShieldCheck} title="Security & Compliance" body="care@rescigo.in"
                          sub="Responsible disclosure, audit requests"/>
-            <ContactCard Icon={Users} title="Investor Relations" body="investors@rescigo.health"
+            <ContactCard Icon={Users} title="Investor Relations" body="ceo@rescigo.in"
                          sub="Fundraising, data-room, quarterly updates"/>
-            <ContactCard Icon={Phone} title="Phone · Kerala" body="+91 484 297 1900"
-                         sub="Mon–Sat · 09:30–18:30 IST"/>
-            <ContactCard Icon={MapPin} title="HQ" body="Kochi · Kerala · India"
+            <ContactCard Icon={Phone} title="Phone · Kerala" body="+91 73 0608 7704"
+                         sub="Mon–Sat · 09:30–17:00 IST"/>
+            <ContactCard Icon={MapPin} title="HQ" body="Trivandrum · Kerala · India"
                          sub="Operations centre + field staff nucleus"/>
           </div>
 

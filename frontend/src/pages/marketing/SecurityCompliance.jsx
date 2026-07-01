@@ -40,9 +40,9 @@ export default function SecurityCompliance() {
               <Link to="/#contact" data-testid="sec-cta-request" className={BTN_GREEN}>
                 View security framework <ArrowRight size={14} weight="bold"/>
               </Link>
-              <a href="mailto:security@rescigo.health"
+              <a href="mailto:care@rescigo.in"
                  className="inline-flex items-center gap-2 h-12 px-5 rounded-full border border-white/30 text-white hover:bg-white/10 text-sm font-medium">
-                security@rescigo.health
+                care@rescigo.in
               </a>
             </div>
             <div className="mt-10 grid grid-cols-3 gap-3 max-w-md">
@@ -141,7 +141,7 @@ export default function SecurityCompliance() {
               </p>
               <div className="mt-6 p-4 bg-white/5 rounded-lg border border-white/10">
                 <div className="text-[10px] uppercase tracking-[0.2em] text-white/60">Coordinated disclosure</div>
-                <div className="font-mono text-sm mt-2 text-white">security@rescigo.health</div>
+                <div className="font-mono text-sm mt-2 text-white">care@rescigo.in</div>
                 <div className="text-[11px] text-white/60 mt-1">PGP key · keys.rescigo.health/security.asc</div>
               </div>
             </div>
@@ -154,7 +154,7 @@ export default function SecurityCompliance() {
         title="Due-diligence ready, from day one."
         body="Enterprise prospects and government procurement teams can request our full security package under mutual NDA."
         primary={{ label: "Request security pack", to: "/#contact", testid: "sec-cta-bottom" }}
-        secondary={{ label: "security@rescigo.health", to: "mailto:security@rescigo.health" }}
+        secondary={{ label: "care@rescigo.in", to: "mailto:care@rescigo.in" }}
       />
       <MarketingFooter/>
     </div>

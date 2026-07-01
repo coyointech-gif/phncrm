@@ -80,18 +80,19 @@ export const ORG_SCHEMA = {
     {
       "@type": "ContactPoint",
       contactType: "customer service",
-      email: "hello@rescigo.health",
+      email: "care@rescigo.in",
+      telephone: "+91-73-0608-7704",
       availableLanguage: ["English", "Malayalam", "Hindi"],
     },
     {
       "@type": "ContactPoint",
       contactType: "investor relations",
-      email: "investors@rescigo.health",
+      email: "ceo@rescigo.in",
     },
     {
       "@type": "ContactPoint",
       contactType: "security",
-      email: "security@rescigo.health",
+      email: "care@rescigo.in",
     },
   ],
   address: {

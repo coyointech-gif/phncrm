@@ -39,7 +39,7 @@ export default function Investors() {
               <Link to="/#contact" data-testid="inv-cta-ir" className={BTN_GREEN}>
                 Contact Investor Relations <ArrowRight size={14} weight="bold"/>
               </Link>
-              <a href="mailto:investors@rescigo.health" data-testid="inv-cta-deck"
+              <a href="mailto:ceo@rescigo.in" data-testid="inv-cta-deck"
                  className="inline-flex items-center gap-2 h-12 px-5 rounded-full border border-white/30 text-white hover:bg-white/10 text-sm font-medium">
                 <DownloadSimple size={13}/> Request investor deck
               </a>
@@ -131,7 +131,7 @@ export default function Investors() {
         title="Talk to our founding team."
         body="Our investor relations team shares quarterly performance updates, growth plans, and strategic roadmap under NDA."
         primary={{ label: "Contact IR", to: "/#contact", testid: "inv-cta-bottom" }}
-        secondary={{ label: "investors@rescigo.health", to: "mailto:investors@rescigo.health" }}
+        secondary={{ label: "ceo@rescigo.in", to: "mailto:ceo@rescigo.in" }}
       />
       <MarketingFooter/>
     </div>

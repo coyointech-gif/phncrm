@@ -21,7 +21,13 @@ export const MarketingNav = ({ scrolled = true }) => {
   const [signinOpen, setSigninOpen] = React.useState(false);
   // CMS-driven menus
   const mainItems = useNavMenu("main");
-  const signinItems = useNavMenu("signin");
+  const rawSigninItems = useNavMenu("signin");
+  // Defence-in-depth: never render an `/adentry` sign-in link even if
+  // it slipped into the CMS. Admin console is direct-entry only.
+  const signinItems = React.useMemo(
+    () => rawSigninItems.filter(it => it.path !== "/adentry"),
+    [rawSigninItems],
+  );
   // Menu-visibility flag decides what's rendered in the Solutions/Resources dropdowns.
   const isOn = {
     "/for-government": useIsMenuEnabled("/for-government"),
