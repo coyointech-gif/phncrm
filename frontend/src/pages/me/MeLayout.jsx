@@ -24,9 +24,8 @@ export default function MeLayout() {
     <div className="min-h-screen bg-[#F7F6F2]" data-testid="me-shell">
       <header className="sticky top-0 z-20 bg-white border-b border-[#E5E2D9]">
         <div className="max-w-lg mx-auto flex items-center gap-3 px-4 h-14">
-          <div className="w-8 h-8 rounded-md bg-[#2D5A27] flex items-center justify-center">
-            <Leaf size={16} color="#FFFFFF" weight="fill" />
-          </div>
+          <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
+                className="w-8 h-8 rounded-md object-contain bg-white ring-1 ring-[#E5E2D9] p-0.5"/>
           <div className="flex-1 min-w-0">
             <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] leading-none">Welcome</div>
             <div className="font-heading text-[15px] leading-tight truncate" data-testid="me-name">{customer.name}</div>

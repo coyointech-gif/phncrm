@@ -191,9 +191,8 @@ export default function PublicRegister() {
     <div className="min-h-screen bg-[#F7F6F2] flex flex-col">
       <header className="px-6 py-4 bg-white border-b border-[#E5E2D9] flex items-center justify-between">
         <Link to="/" className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-md bg-[#2D5A27] flex items-center justify-center">
-            <Leaf size={18} color="#fff" weight="fill" />
-          </div>
+          <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
+                className="w-9 h-9 rounded-md object-contain bg-white ring-1 ring-[#E5E2D9] p-1"/>
           <div className="font-heading font-semibold">Rescigo Health</div>
         </Link>
         <Link to="/me/login" data-testid="link-existing-customer-login" className="text-sm text-[#5C5A55]">Existing customer login</Link>

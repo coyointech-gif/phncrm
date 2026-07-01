@@ -39,9 +39,8 @@ export default function StaffLayout() {
               <ArrowLeft size={18} />
             </button>
           ) : (
-            <div className="w-8 h-8 rounded-md bg-white/10 flex items-center justify-center">
-              <Truck size={16} color="#D4E0D1" weight="fill" />
-            </div>
+            <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
+                  className="w-8 h-8 rounded-md object-contain bg-white p-1 ring-1 ring-white/20"/>
           )}
           <div className="flex-1 min-w-0">
             <div className="text-[10px] uppercase tracking-[0.2em] text-white/50 leading-none">Field staff</div>

@@ -3,10 +3,24 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="theme-color" content="#0A0F0D" />
+        <meta name="theme-color" content="#D91F1F" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <meta name="apple-mobile-web-app-title" content="Rescigo" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="application-name" content="Rescigo" />
         <meta name="author" content="Rescigo Health" />
-        <link rel="icon" type="image/png" href="/brand/favicon.png" />
-        <link rel="apple-touch-icon" href="/brand/favicon.png" />
+
+        <!-- Favicon (multi-size for crisp rendering) -->
+        <link rel="icon" href="/brand/favicon.ico" sizes="any" />
+        <link rel="icon" type="image/png" sizes="16x16" href="/brand/favicon-16.png" />
+        <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png" />
+        <link rel="icon" type="image/png" sizes="64x64" href="/brand/favicon.png" />
+        <link rel="apple-touch-icon" sizes="180x180" href="/brand/apple-touch-icon.png" />
+        <link rel="mask-icon" href="/brand/favicon.png" color="#D91F1F" />
+
+        <!-- PWA manifest (Add to Home Screen on Android/iOS) -->
+        <link rel="manifest" href="/manifest.json" />
 
         <!-- Preconnects for perf -->
         <link rel="preconnect" href="https://checkout.razorpay.com" />

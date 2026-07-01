@@ -46,9 +46,8 @@ export default function StaffLogin() {
       <div className="flex-1 flex items-center justify-center px-5 py-10">
         <div className="w-full max-w-sm">
           <div className="flex items-center gap-3 mb-8">
-            <div className="w-12 h-12 rounded-md bg-[#2D5A27] flex items-center justify-center">
-              <Truck size={22} color="#FFFFFF" weight="fill" />
-            </div>
+            <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
+                  className="w-12 h-12 rounded-md object-contain bg-white p-1.5 ring-1 ring-white/20"/>
             <div>
               <div className="text-[10px] uppercase tracking-[0.24em] text-white/60">Rescigo · Field app</div>
               <div className="font-heading text-xl leading-tight">Staff sign-in</div>

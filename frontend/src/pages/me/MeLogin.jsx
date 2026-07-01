@@ -46,9 +46,8 @@ export default function MeLogin() {
       <div className="flex-1 flex items-center justify-center px-5 py-10">
         <div className="w-full max-w-sm">
           <div className="flex items-center gap-3 mb-8">
-            <div className="w-11 h-11 rounded-md bg-[#2D5A27] flex items-center justify-center">
-              <Leaf size={22} color="#FFFFFF" weight="fill" />
-            </div>
+            <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
+                  className="w-11 h-11 rounded-md object-contain bg-white ring-1 ring-[#E5E2D9] p-1"/>
             <div>
               <div className="text-[10px] uppercase tracking-[0.24em] text-[#8A8780]">Rescigo Health</div>
               <div className="font-heading text-xl leading-tight text-[#1A1A1A]">My account</div>
