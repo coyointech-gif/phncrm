@@ -2267,3 +2267,42 @@ See `/app/memory/test_credentials.md`
 - `GET /sitemap.xml` (static, served by frontend — this is what Google crawls)
 - `GET /robots.txt` (static)
 
+
+---
+
+## Session 2026-07-01 (post-SEO) — Admin ops hardening
+
+### ✅ Super Admin: Soft-delete + Restore + CSV sync (staff)
+- `DELETE /api/staff/{sid}` now **soft-deletes** (sets `deleted_at`, `deleted_by`, `status=inactive`); historical tasks/attendance/payroll refs preserved.
+- `?hard=true` available for super-admin only, blocked if pending tasks exist.
+- `POST /api/staff/{sid}/restore` — un-soft-delete.
+- `GET /api/staff?include_deleted=true` — surface deleted staff for review.
+- `GET /api/staff/export.csv` — download CSV of active staff (super-admin/admin).
+- `POST /api/staff/import` — CSV upsert by phone (super-admin/admin).
+- Frontend `StaffList.jsx`: "Show deleted" toggle, Restore + Purge buttons, Export/Import CSV buttons (super-admin only).
+
+### ✅ Super Admin: Delete service requests (cascade-safe)
+- `DELETE /api/service-requests/{rid}` — soft-delete by default (status=DELETED, hidden from list).
+- `?hard=true` (super-admin only) — blocks non-terminal states, detaches linked tasks (sets `service_request_id=null`).
+- Frontend `ServiceRequestList.jsx`: Delete button visible only for superadmin/admin.
+
+### ✅ Institutional Certificate Generator (6 preset types)
+Backend `/app/backend/institutional_certs_routes.py`:
+- `GET  /api/institutional-cert-types` — list template metadata + placeholder fields
+- `POST /api/institutional-certs` — issue a certificate
+- `GET  /api/institutional-certs` — list all issued
+- `GET  /api/institutional-certs/{cid}` / `/pdf` — fetch or download PDF
+- `GET  /api/institutional-cert-verify/{cert_no}` — **public** QR verify endpoint
+- `DELETE /api/institutional-certs/{cid}` — remove (super-admin/admin)
+
+6 templates:
+1. **BMW Annual Compliance** (`RSG-BMW`) — Hospitals, clinics, labs
+2. **Sanitation & Waste Audit** (`RSG-SAN`) — Healthcare facilities
+3. **LSGD Ward Clearance** (`RSG-LSGD`) — Kerala LSGDs, panchayats
+4. **Doorstep Contract** (`RSG-DSC`) — Households, apartments
+5. **Staff Safety Training** (`RSG-TRN`) — Waste handlers, HCWs
+6. **CSR Contribution** (`RSG-CSR`) — Corporate donors
+
+Frontend `/admin/institutional-certs` — template picker, dynamic placeholder form,
+PDF download, delete. Linked in Sidebar under "9. Insights & Impact".
+

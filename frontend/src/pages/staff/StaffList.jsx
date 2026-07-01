@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import { toast } from "sonner";
-import { Plus, PencilSimple, Trash, X, UserCircle } from "@phosphor-icons/react";
+import { Plus, PencilSimple, Trash, X, UserCircle, ArrowCounterClockwise, DownloadSimple, UploadSimple } from "@phosphor-icons/react";
 
 const ROLE_STYLE = {
   field_staff: "bg-[#D4E0D1] text-[#1A3317]",
@@ -18,10 +19,14 @@ const STATUS_STYLE = {
 };
 
 export default function StaffList() {
+  const { user } = useAuth();
+  const isSuper = user?.role === "superadmin";
   const [items, setItems] = useState([]);
   const [zones, setZones] = useState([]);
+  const [showDeleted, setShowDeleted] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const fileRef = useRef(null);
   const [form, setForm] = useState({
     name: "", phone: "", email: "", role: "field_staff",
     zone_id: "", device_id: "", status: "active",
@@ -31,11 +36,14 @@ export default function StaffList() {
 
   const load = async () => {
     try {
-      const [s, z] = await Promise.all([api.get("/staff"), api.get("/zones")]);
+      const [s, z] = await Promise.all([
+        api.get(`/staff?include_deleted=${showDeleted ? "true" : "false"}`),
+        api.get("/zones"),
+      ]);
       setItems(s.data); setZones(z.data);
     } catch (e) { toast.error(formatApiError(e)); }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [showDeleted]);
 
   const openNew = () => {
     setEditing(null);
@@ -78,18 +86,69 @@ export default function StaffList() {
     } catch (e) { toast.error(formatApiError(e)); }
   };
   const del = async (id) => {
-    if (!window.confirm("Delete staff?")) return;
+    if (!window.confirm("Soft-delete this staff record? History is retained; can be restored later.")) return;
     try { await api.delete(`/staff/${id}`); toast.success("Deleted"); load(); }
     catch (e) { toast.error(formatApiError(e)); }
+  };
+  const hardDel = async (id) => {
+    if (!window.confirm("PERMANENTLY delete this staff record?\nThis cannot be undone. Only allowed when no pending tasks are assigned.")) return;
+    try { await api.delete(`/staff/${id}?hard=true`); toast.success("Permanently deleted"); load(); }
+    catch (e) { toast.error(formatApiError(e)); }
+  };
+  const restore = async (id) => {
+    try { await api.post(`/staff/${id}/restore`); toast.success("Restored"); load(); }
+    catch (e) { toast.error(formatApiError(e)); }
+  };
+  const exportCsv = async () => {
+    try {
+      const res = await api.get("/staff/export.csv", { responseType: "blob" });
+      const url = URL.createObjectURL(new Blob([res.data], { type: "text/csv" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = "staff-export.csv"; a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Export downloaded");
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const importCsv = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const fd = new FormData();
+    fd.append("file", f);
+    try {
+      const res = await api.post("/staff/import", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      const { created, updated, skipped } = res.data;
+      toast.success(`Import: ${created} created, ${updated} updated, ${skipped} skipped`);
+      if (fileRef.current) fileRef.current.value = "";
+      load();
+    } catch (err) { toast.error(formatApiError(err)); }
   };
 
   return (
     <AppShell title="Field Staff" subtitle="Staff Management"
       actions={
-        <button data-testid="btn-new-staff" onClick={openNew}
-                className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
-          <Plus size={14} weight="bold"/>Add staff
-        </button>
+        <div className="flex items-center gap-2">
+          <label className="text-xs text-[#5C5A55] inline-flex items-center gap-1.5 cursor-pointer" data-testid="toggle-show-deleted">
+            <input type="checkbox" checked={showDeleted} onChange={e => setShowDeleted(e.target.checked)}/>
+            Show deleted
+          </label>
+          {isSuper && (
+            <>
+              <button data-testid="btn-staff-export" onClick={exportCsv}
+                      className="inline-flex items-center gap-1.5 h-10 px-3 bg-white border border-[#E5E2D9] hover:bg-[#F7F6F2] text-[#2D5A27] rounded-md text-sm font-medium">
+                <DownloadSimple size={14} weight="bold"/>Export CSV
+              </button>
+              <button data-testid="btn-staff-import" onClick={() => fileRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 h-10 px-3 bg-white border border-[#E5E2D9] hover:bg-[#F7F6F2] text-[#2D5A27] rounded-md text-sm font-medium">
+                <UploadSimple size={14} weight="bold"/>Import CSV
+              </button>
+              <input ref={fileRef} type="file" accept=".csv" hidden onChange={importCsv} data-testid="staff-import-input"/>
+            </>
+          )}
+          <button data-testid="btn-new-staff" onClick={openNew}
+                  className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+            <Plus size={14} weight="bold"/>Add staff
+          </button>
+        </div>
       }
     >
       <div className="bg-white border border-[#E5E2D9] rounded-md">
@@ -112,8 +171,9 @@ export default function StaffList() {
             {items.map((s, i) => (
               <tr key={s.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
                 <td className="px-6 py-3 flex items-center gap-2">
-                  <UserCircle size={20} color="#2D5A27" weight="duotone" />
-                  <span className="font-medium">{s.name}</span>
+                  <UserCircle size={20} color={s.deleted_at ? "#8A8780" : "#2D5A27"} weight="duotone" />
+                  <span className={`font-medium ${s.deleted_at ? "line-through text-[#8A8780]" : ""}`}>{s.name}</span>
+                  {s.deleted_at && <span className="text-[9px] uppercase tracking-widest bg-[#F4C7B9] text-[#7A2E18] px-1.5 py-0.5 rounded">Deleted</span>}
                 </td>
                 <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{s.staff_code || "—"}</td>
                 <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{s.phone}</td>
@@ -127,10 +187,21 @@ export default function StaffList() {
                 <td className="px-6 py-3 font-mono">{s.tasks_completed || 0}</td>
                 <td className="px-6 py-3 font-mono">{s.tasks_pending || 0}</td>
                 <td className="px-6 py-3 text-right">
-                  <a data-testid={`staff-profile-${s.id}`} href={`/workforce/staff/${s.id}`}
-                     className="text-[#2D5A27] text-xs mr-3 inline-flex items-center gap-1">Profile</a>
-                  <button data-testid={`staff-edit-${s.id}`} onClick={() => openEdit(s)} className="text-[#2D5A27] text-xs mr-3 inline-flex items-center gap-1"><PencilSimple size={12}/>Edit</button>
-                  <button data-testid={`staff-del-${s.id}`} onClick={() => del(s.id)} className="text-[#C25D38] text-xs inline-flex items-center gap-1"><Trash size={12}/>Delete</button>
+                  {s.deleted_at ? (
+                    <>
+                      <button data-testid={`staff-restore-${s.id}`} onClick={() => restore(s.id)} className="text-[#2D5A27] text-xs mr-3 inline-flex items-center gap-1"><ArrowCounterClockwise size={12}/>Restore</button>
+                      {isSuper && (
+                        <button data-testid={`staff-harddel-${s.id}`} onClick={() => hardDel(s.id)} className="text-[#C25D38] text-xs inline-flex items-center gap-1"><Trash size={12}/>Purge</button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <a data-testid={`staff-profile-${s.id}`} href={`/workforce/staff/${s.id}`}
+                          className="text-[#2D5A27] text-xs mr-3 inline-flex items-center gap-1">Profile</a>
+                      <button data-testid={`staff-edit-${s.id}`} onClick={() => openEdit(s)} className="text-[#2D5A27] text-xs mr-3 inline-flex items-center gap-1"><PencilSimple size={12}/>Edit</button>
+                      <button data-testid={`staff-del-${s.id}`} onClick={() => del(s.id)} className="text-[#C25D38] text-xs inline-flex items-center gap-1"><Trash size={12}/>Delete</button>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}

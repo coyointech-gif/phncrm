@@ -1,5 +1,8 @@
 """Module 7: Staff (field staff) Management."""
-from fastapi import APIRouter, Depends, HTTPException
+import csv
+import io
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from typing import Optional
 from core import (
@@ -52,12 +55,17 @@ async def create_staff(body: StaffIn,
 
 @router.get("/staff")
 async def list_staff(status: Optional[str] = None, zone_id: Optional[str] = None,
+                     include_deleted: bool = False,
                      user: dict = Depends(get_current_user)):
     q = {"tenant_id": user["tenant_id"]}
     if status:
         q["status"] = status
     if zone_id:
         q["zone_id"] = zone_id
+    # Soft-delete filter — deleted staff are hidden by default. Super-admins
+    # can opt in via `?include_deleted=true` to review/restore.
+    if not include_deleted:
+        q["deleted_at"] = {"$in": [None, ""]}
     staff = await db.field_staff.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
     # attach performance stats
     for s in staff:
@@ -98,11 +106,133 @@ async def update_staff(sid: str, body: StaffIn,
 
 
 @router.delete("/staff/{sid}")
-async def delete_staff(sid: str,
+async def delete_staff(sid: str, hard: bool = False,
                        user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
-    await db.field_staff.delete_one({"id": sid, "tenant_id": user["tenant_id"]})
-    await audit(user["tenant_id"], user["id"], "staff.delete", sid)
+    """Soft-delete a staff record by default (keeps audit / historical
+    attendance & task references intact). Super-admins can pass `?hard=true`
+    to purge — only allowed when no pending tasks exist."""
+    existing = await db.field_staff.find_one({"id": sid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not existing:
+        raise HTTPException(404, "Not found")
+
+    pending_tasks = await db.tasks.count_documents({
+        "tenant_id": user["tenant_id"], "assigned_staff_id": sid, "status": "pending",
+    })
+    if pending_tasks > 0 and hard:
+        raise HTTPException(
+            400, f"Cannot hard-delete: {pending_tasks} pending task(s) still assigned. Reassign first.",
+        )
+
+    if hard:
+        if user["role"] != ROLE_SUPERADMIN:
+            raise HTTPException(403, "Only super-admin can hard-delete")
+        await db.field_staff.delete_one({"id": sid, "tenant_id": user["tenant_id"]})
+        await audit(user["tenant_id"], user["id"], "staff.hard_delete", sid)
+        return {"success": True, "hard_deleted": True}
+
+    # Soft-delete: mark deleted_at + status inactive
+    await db.field_staff.update_one(
+        {"id": sid, "tenant_id": user["tenant_id"]},
+        {"$set": {
+            "deleted_at": now_iso(), "deleted_by": user["id"],
+            "status": "inactive",
+        }},
+    )
+    await audit(user["tenant_id"], user["id"], "staff.soft_delete", sid)
+    return {"success": True, "soft_deleted": True, "pending_tasks": pending_tasks}
+
+
+@router.post("/staff/{sid}/restore")
+async def restore_staff(sid: str,
+                        user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    """Restore a soft-deleted staff record."""
+    res = await db.field_staff.update_one(
+        {"id": sid, "tenant_id": user["tenant_id"]},
+        {"$set": {"deleted_at": None, "deleted_by": None, "status": "active"}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Not found")
+    await audit(user["tenant_id"], user["id"], "staff.restore", sid)
     return {"success": True}
+
+
+# ------------------------------------------------------------------
+# Staff CSV export / import — for cross-environment sync
+# (deployed prod ↔ preview builder). Super-admin only.
+# ------------------------------------------------------------------
+_CSV_COLUMNS = [
+    "name", "phone", "email", "role", "staff_code",
+    "zone_id", "device_id", "status", "hourly_rate", "base_salary",
+    "daily_hours", "address", "emergency_contact", "date_of_joining",
+]
+
+
+@router.get("/staff/export.csv", response_class=PlainTextResponse)
+async def export_staff_csv(user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    """Download all active staff as CSV. Use to sync between environments."""
+    rows = await db.field_staff.find(
+        {"tenant_id": user["tenant_id"], "deleted_at": {"$in": [None, ""]}},
+        {"_id": 0},
+    ).to_list(5000)
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=_CSV_COLUMNS, extrasaction="ignore")
+    w.writeheader()
+    for r in rows:
+        w.writerow(r)
+    return PlainTextResponse(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="staff-export.csv"'},
+    )
+
+
+@router.post("/staff/import")
+async def import_staff_csv(file: UploadFile = File(...),
+                           user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    """Upsert staff records from a CSV. Matches on `phone`. Existing rows
+    are updated; new phones create new staff."""
+    if not file.filename.lower().endswith(".csv"):
+        raise HTTPException(400, "Only .csv files supported")
+    raw = (await file.read()).decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(raw))
+    created = updated = skipped = 0
+    errors: list = []
+    for i, row in enumerate(reader, start=2):
+        phone = (row.get("phone") or "").strip()
+        name = (row.get("name") or "").strip()
+        if not phone or not name:
+            skipped += 1
+            errors.append(f"row {i}: missing name/phone")
+            continue
+        # normalise numeric fields
+        for f in ("hourly_rate", "base_salary", "daily_hours"):
+            v = (row.get(f) or "").strip()
+            row[f] = float(v) if v else 0.0 if f != "daily_hours" else None
+        row.setdefault("role", "field_staff")
+        row.setdefault("status", "active")
+
+        existing = await db.field_staff.find_one(
+            {"tenant_id": user["tenant_id"], "phone": phone}, {"_id": 0},
+        )
+        if existing:
+            # update in-place, preserve id/tenant_id/created_at
+            update_doc = {k: row.get(k) for k in _CSV_COLUMNS if row.get(k) not in (None, "")}
+            await db.field_staff.update_one(
+                {"id": existing["id"], "tenant_id": user["tenant_id"]},
+                {"$set": update_doc},
+            )
+            updated += 1
+        else:
+            payload = {k: row.get(k) for k in _CSV_COLUMNS}
+            if not payload.get("staff_code"):
+                payload["staff_code"] = await generate_staff_code(user["tenant_id"], payload["role"])
+            doc = {"id": new_id(), "tenant_id": user["tenant_id"],
+                   **payload, "created_at": now_iso()}
+            await db.field_staff.insert_one(doc)
+            created += 1
+    await audit(user["tenant_id"], user["id"], "staff.csv_import",
+                target="", meta={"created": created, "updated": updated, "skipped": skipped})
+    return {"created": created, "updated": updated, "skipped": skipped, "errors": errors[:20]}
 
 
 @router.get("/attendance")

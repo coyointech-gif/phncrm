@@ -446,10 +446,14 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
                          customer_id: Optional[str] = None,
                          from_date: Optional[str] = None, to_date: Optional[str] = None,
                          overdue: Optional[bool] = None,
+                         include_deleted: bool = False,
                          user: dict = Depends(get_current_user)):
     q = {"tenant_id": user["tenant_id"]}
     if status:
         q["status"] = status
+    elif not include_deleted:
+        # Hide soft-deleted SRs from the default list view
+        q["status"] = {"$ne": "DELETED"}
     if priority:
         q["priority"] = priority
     if customer_id:
@@ -492,6 +496,54 @@ async def get_request(rid: str, user: dict = Depends(get_current_user)):
     if not sr:
         raise HTTPException(404, "Not found")
     return await _enrich(sr)
+
+
+@router.delete("/service-requests/{rid}")
+async def delete_request(rid: str, hard: bool = False,
+                          user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    """Delete a service request. Soft-delete by default (status → DELETED,
+    hidden from lists). Super-admin can hard-delete with `?hard=true`
+    but only when the SR is in a terminal state (COMPLETED / CANCELLED /
+    REJECTED) — active SRs must be cancelled first to preserve
+    downstream billing / task references."""
+    sr = await db.service_requests.find_one(
+        {"id": rid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not sr:
+        raise HTTPException(404, "Not found")
+
+    if hard:
+        if user["role"] != ROLE_SUPERADMIN:
+            raise HTTPException(403, "Only super-admin can hard-delete")
+        if sr.get("status") not in ("COMPLETED", "CANCELLED", "REJECTED", "DELETED"):
+            raise HTTPException(
+                400,
+                f"Cannot hard-delete an active request (state={sr.get('status')}). "
+                "Cancel it first.",
+            )
+        # cascade-safe cleanup — detach linked tasks (don't purge them)
+        await db.tasks.update_many(
+            {"tenant_id": user["tenant_id"], "service_request_id": rid},
+            {"$set": {"service_request_id": None, "sr_detached_at": now_iso()}},
+        )
+        await db.service_requests.delete_one({"id": rid, "tenant_id": user["tenant_id"]})
+        await audit(user["tenant_id"], user["id"], "sr.hard_delete", rid)
+        return {"success": True, "hard_deleted": True}
+
+    # Soft-delete
+    await db.service_requests.update_one(
+        {"id": rid, "tenant_id": user["tenant_id"]},
+        {"$set": {
+            "status": "DELETED",
+            "deleted_at": now_iso(),
+            "deleted_by": user["id"],
+        }, "$push": {"events": {
+            "ts": _utcnow().isoformat(), "type": "deleted",
+            "actor": user["id"], "actor_name": user.get("name"),
+        }}},
+    )
+    await audit(user["tenant_id"], user["id"], "sr.soft_delete", rid)
+    return {"success": True, "soft_deleted": True}
 
 
 async def _push_event(rid: str, event_type: str, *, actor: dict, extra: dict = None):

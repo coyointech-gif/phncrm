@@ -152,6 +152,7 @@ const MODULES = [
     items: [
       { to: "/analytics", label: "Analytics & Reports", icon: ChartLine },
       { to: "/certificates", label: "Certificates", icon: Certificate },
+      { to: "/admin/institutional-certs", label: "Institutional Certs", icon: Certificate },
     ],
   },
   {

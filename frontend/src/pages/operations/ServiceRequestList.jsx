@@ -4,9 +4,10 @@ import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
-  Plus, Warning, Clock, CheckCircle, XCircle, Eye,
+  Plus, Warning, Clock, CheckCircle, XCircle, Eye, Trash,
   CaretLeft, CaretRight, CalendarBlank,
 } from "@phosphor-icons/react";
+import { useAuth } from "../../lib/auth";
 
 const STATE_STYLE = {
   NEW: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -71,6 +72,8 @@ function rangeLabel(start, end) {
 }
 
 export default function ServiceRequestList() {
+  const { user } = useAuth();
+  const canDelete = user?.role === "superadmin" || user?.role === "admin";
   const [items, setItems] = useState([]);
   const [stats, setStats] = useState(null);
   const [status, setStatus] = useState("");
@@ -115,6 +118,19 @@ export default function ServiceRequestList() {
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [status, priority, overdue]);
+
+  const delRequest = async (r) => {
+    if (!window.confirm(
+      `Soft-delete service request ${r.request_no || r.id}?\n\n` +
+      "The request will be hidden from lists but history + linked tasks are preserved. " +
+      "Only super-admin can purge permanently."
+    )) return;
+    try {
+      await api.delete(`/service-requests/${r.id}`);
+      toast.success("Service request deleted");
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
 
   const loadWeek = async () => {
     setWeekLoading(true);
@@ -338,6 +354,12 @@ export default function ServiceRequestList() {
                 <td className="px-4 py-3 text-right">
                   <Link to={`/operations/service-requests/${r.id}`} data-testid={`view-${r.id}`}
                         className="text-[#2D5A27] text-xs inline-flex items-center gap-1"><Eye size={12}/>Open</Link>
+                  {canDelete && (
+                    <button data-testid={`sr-del-${r.id}`} onClick={() => delRequest(r)}
+                            className="text-[#C25D38] text-xs inline-flex items-center gap-1 ml-3">
+                      <Trash size={12}/>Delete
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

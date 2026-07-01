@@ -92,6 +92,7 @@ from nav_menu_routes import (  # noqa: E402
     public_router as nav_menu_public_router,
 )
 from seo_routes import router as seo_router  # noqa: E402
+from institutional_certs_routes import router as institutional_certs_router  # noqa: E402
 from seed import seed, create_indexes  # noqa: E402
 
 app = FastAPI(title="Rescigo Health Admin API", version="1.0.0")
@@ -172,6 +173,7 @@ api_router.include_router(otp_settings_public_router)
 api_router.include_router(nav_menu_admin_router)
 api_router.include_router(nav_menu_public_router)
 api_router.include_router(seo_router)
+api_router.include_router(institutional_certs_router)
 
 app.include_router(api_router)
 
