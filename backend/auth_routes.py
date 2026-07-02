@@ -252,6 +252,15 @@ async def resend_login_otp(body: VerifyOtpIn, request: Request):
 
 @router.post("/logout")
 async def logout(response: Response, user: dict = Depends(get_current_user), request: Request = None):
+    # Auto-stop any active duty session so the user isn't marked on-duty
+    # while offline.
+    try:
+        from office_staff_routes import _end_active_session
+        from core import DUTY_TRACKED_ROLES
+        if user.get("role") in DUTY_TRACKED_ROLES:
+            await _end_active_session(user["tenant_id"], user["id"], reason="logout")
+    except Exception:  # noqa: BLE001 — never block logout
+        logger.exception("failed to auto-stop duty on logout")
     clear_auth_cookies(response)
     ip = _client_ip(request) if request else "?"
     await audit(user["tenant_id"], user["id"], "auth.logout", user["email"], ip=ip)

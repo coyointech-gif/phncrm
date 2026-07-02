@@ -32,6 +32,10 @@ from staff_id_service import generate_staff_code
 router = APIRouter(tags=["office-staff"])
 
 IDLE_THRESHOLD_SEC = 5 * 60
+# After this many seconds of inactivity, the duty session is automatically
+# ended (marked OFF_DUTY with reason='auto-idle'). Same as IDLE_THRESHOLD
+# per product requirement — inactive for 5 min ⇒ stop duty.
+AUTO_END_IDLE_SEC = 5 * 60
 ALLOWED_OFFICE_ROLES = ["office", "office_staff", "manager", "hr"]
 WRITE_OFFICE_ROLES = ["office", "manager", "hr"]  # canonical on create/update
 _MANAGE_ROLES = (ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_HR)
@@ -403,10 +407,35 @@ class GpsIn(BaseModel):
 
 
 async def _active_session(tenant_id: str, user_id: str) -> Optional[dict]:
-    return await db.user_duty_sessions.find_one(
+    s = await db.user_duty_sessions.find_one(
         {"tenant_id": tenant_id, "user_id": user_id, "end_time": None},
         {"_id": 0},
     )
+    if not s:
+        return None
+    # Auto-end if the session has been idle beyond AUTO_END_IDLE_SEC. This
+    # protects against browser crashes, sleeping laptops or missed logouts —
+    # the session is closed with reason='auto-idle' and treated as ended.
+    last_act = _parse_iso(s.get("last_activity_ts")) or _parse_iso(s.get("start_time"))
+    if last_act and s.get("status") != "ON_BREAK":
+        gap = (_utcnow() - last_act).total_seconds()
+        if gap > AUTO_END_IDLE_SEC:
+            now = last_act.isoformat()   # end AT the last activity ts, not now
+            s.setdefault("events", []).append(
+                {"ts": now, "type": "end_duty", "reason": "auto-idle"},
+            )
+            s["end_time"] = now
+            s = await _recalc(s)
+            await db.user_duty_sessions.update_one(
+                {"id": s["id"]},
+                {"$set": {"end_time": now, "status": "OFF_DUTY",
+                           "events": s["events"], "break_ms": s["break_ms"],
+                           "inactive_ms": s["inactive_ms"],
+                           "active_ms": s["active_ms"],
+                           "total_ms": s["total_ms"]}},
+            )
+            return None
+    return s
 
 
 async def _recalc(session: dict) -> dict:

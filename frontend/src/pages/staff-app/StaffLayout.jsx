@@ -48,7 +48,7 @@ export default function StaffLayout() {
           </div>
           <button
             data-testid="staff-logout"
-            onClick={() => { logout(); nav("/staff-app/login"); }}
+            onClick={async () => { await logout(); nav("/staff-app/login"); }}
             className="p-2 rounded hover:bg-white/10 text-white/80"
             title="Sign out"
           ><SignOut size={18} /></button>

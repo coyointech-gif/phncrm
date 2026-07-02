@@ -25,7 +25,14 @@ export function StaffAuthProvider({ children }) {
     return r.data.staff;
   };
 
-  const logout = () => {
+  const logout = async () => {
+    // Best-effort: ask the server to stop any active duty session before we
+    // discard the token on-device.
+    try {
+      if (localStorage.getItem(STAFF_TOKEN_KEY)) {
+        await staffApi.post("/staff-app/logout");
+      }
+    } catch { /* ignore — always clear local state */ }
     localStorage.removeItem(STAFF_TOKEN_KEY);
     localStorage.removeItem(STAFF_USER_KEY);
     setStaff(null);

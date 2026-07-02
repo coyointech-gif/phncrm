@@ -34,14 +34,16 @@ _DISALLOWED_HOST_FRAGMENTS = (
 
 # role → login path on the public app
 LOGIN_PATH_BY_ROLE = {
-    # Admin-console roles
-    "superadmin":          "/adentry",
-    "admin":               "/adentry",
-    "manager":             "/adentry",
-    "office_staff":        "/adentry",
-    "office":              "/adentry",
-    "hr":                  "/adentry",
-    "service_coordinator": "/adentry",
+    # Admin console — we route via the /work login and never leak the
+    # internal /adentry path in any outbound email.
+    "superadmin":          "/work",
+    "admin":               "/work",
+    "manager":             "/work",
+    "office_staff":        "/work",
+    "office":              "/work",
+    "office_new":          "/work",
+    "hr":                  "/work",
+    "service_coordinator": "/work",
 
     # Public portals
     "govt":           "/gov/login",
@@ -85,8 +87,9 @@ async def production_base_url(tenant_id: Optional[str] = None) -> str:
 
 async def login_url_for_role(role: str, tenant_id: Optional[str] = None) -> str:
     """Returns the absolute login URL on the production domain for the
-    given role. Unknown roles fall through to `/adentry` since most internal
-    users land on the admin console anyway."""
+    given role. Unknown roles fall through to `/work` (public admin
+    console login) — we never expose the internal `/adentry` path in
+    outbound emails."""
     base = await production_base_url(tenant_id)
-    path = LOGIN_PATH_BY_ROLE.get(role, "/adentry")
+    path = LOGIN_PATH_BY_ROLE.get(role, "/work")
     return f"{base}{path}"

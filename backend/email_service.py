@@ -66,15 +66,28 @@ _PREVIEW_URL_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Matches production URLs that still expose /adentry (which we never want
+# to appear in outbound emails). We rewrite them to /work. Only match when
+# /adentry is a leaf path (end of URL or followed by ? # or whitespace),
+# never when a deeper path segment continues after it.
+_ADENTRY_URL_RE = re.compile(
+    r"(https?://[a-zA-Z0-9.-]+(?::\d+)?)/adentry(?=$|[?#\s\"'<])",
+    re.IGNORECASE,
+)
+
 
 def _scrub_preview_urls(content: str, tenant_id: Optional[str] = None) -> str:
     """Replace any preview/internal URLs in outgoing email content with the
-    production domain. Defence-in-depth — templates should already use the
-    production URL, but this catches any regression."""
+    production domain, and also rewrite any /adentry link to /work so we
+    never expose the internal admin path in emails. Defence-in-depth —
+    templates should already use the correct URL, but this catches any
+    regression."""
     if not content:
         return content
     prod = os.environ.get("PUBLIC_APP_URL", "https://www.rescigo.in").rstrip("/")
-    return _PREVIEW_URL_RE.sub(prod, content)
+    content = _PREVIEW_URL_RE.sub(prod, content)
+    content = _ADENTRY_URL_RE.sub(r"\1/work", content)
+    return content
 
 
 async def send_email(
@@ -216,10 +229,23 @@ _BORDER = "#E5E2D9"
 _MUTED = "#5C5A55"
 
 
-def _wrap(body_html: str, *, brand_name: str, footer_lines: Optional[list[str]] = None) -> str:
+def _wrap(body_html: str, *, brand_name: str, footer_lines: Optional[list[str]] = None,
+           logo_url: Optional[str] = None) -> str:
     footer = "".join(
         f'<p style="margin:0 0 4px 0;color:#8A8780;font-size:11px;line-height:1.5;">{ln}</p>'
         for ln in (footer_lines or [])
+    )
+    # Resolve logo — fallback to EMAIL_LOGO_URL env, else the app-served logo
+    # on the production domain.
+    if not logo_url:
+        logo_url = os.environ.get("EMAIL_LOGO_URL") or (
+            os.environ.get("PUBLIC_APP_URL", "https://www.rescigo.in").rstrip("/")
+            + "/brand/rescigo-mark-256.png"
+        )
+    logo_block = (
+        f'<img src="{logo_url}" alt="{brand_name}" height="36" '
+        f'style="display:block;height:36px;width:auto;border:0;outline:none;'
+        f'text-decoration:none;margin-bottom:12px;" />'
     )
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>{brand_name}</title></head>
@@ -231,6 +257,7 @@ def _wrap(body_html: str, *, brand_name: str, footer_lines: Optional[list[str]] 
            style="max-width:600px;background:{_BG_CARD};border:1px solid {_BORDER};border-radius:8px;overflow:hidden;">
       <tr>
         <td style="padding:24px 32px;border-bottom:1px solid {_BORDER};background:{_BG_CARD};">
+          {logo_block}
           <div style="font-size:11px;letter-spacing:0.22em;text-transform:uppercase;color:{_MUTED};margin-bottom:4px;">Rescigo Health</div>
           <div style="font-size:18px;font-weight:600;color:{_BRAND_GREEN};">{brand_name}</div>
         </td>

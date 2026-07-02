@@ -56,11 +56,62 @@ async def _get_staff_from_user(user: dict) -> Optional[dict]:
     return None
 
 
+async def _auto_end_field_staff_duty(tenant_id: str, staff_id: str, session: dict,
+                                       reason: str) -> None:
+    """Close a field-staff workforce session AND its attendance row + reset
+    the live-tracking indicator. Called from _active_session when a session
+    has been idle for more than IDLE_THRESHOLD_SEC, and from the logout /
+    manual end-duty flows."""
+    now_dt = _parse_iso(session.get("last_activity_ts")) or _utcnow()
+    now = now_dt.isoformat()
+    session.setdefault("events", []).append(
+        {"ts": now, "type": "end_duty", "reason": reason},
+    )
+    session["end_time"] = now
+    session = await _recalc(session)
+    await db.staff_duty_sessions.update_one(
+        {"id": session["id"]},
+        {"$set": {"end_time": now, "status": "OFF_DUTY",
+                   "events": session["events"], "break_ms": session["break_ms"],
+                   "inactive_ms": session["inactive_ms"],
+                   "active_ms": session["active_ms"],
+                   "total_ms": session["total_ms"]}},
+    )
+    # Close today's attendance row (main visible state on /staff-app/me)
+    today = now_dt.strftime("%Y-%m-%d")
+    await db.attendance.update_one(
+        {"tenant_id": tenant_id, "staff_id": staff_id, "date": today,
+         "end_at": None},
+        {"$set": {"end_at": now,
+                    "auto_ended": True, "auto_reason": reason}},
+    )
+    # Reset live-tracking + field_staff.status flags
+    await db.field_staff.update_one(
+        {"id": staff_id, "tenant_id": tenant_id},
+        {"$set": {"status": "active"}},
+    )
+    await db.staff_tracking.update_one(
+        {"tenant_id": tenant_id, "staff_id": staff_id},
+        {"$set": {"activity": "offline", "updated_at": now}},
+    )
+
+
 async def _active_session(tenant_id: str, staff_id: str) -> Optional[dict]:
-    return await db.staff_duty_sessions.find_one(
+    s = await db.staff_duty_sessions.find_one(
         {"tenant_id": tenant_id, "staff_id": staff_id, "end_time": None},
         {"_id": 0},
     )
+    if not s:
+        return None
+    # Auto-end when idle for more than IDLE_THRESHOLD_SEC (5 min).
+    last_act = _parse_iso(s.get("last_activity_ts")) or _parse_iso(s.get("start_time"))
+    if last_act and s.get("status") != "ON_BREAK":
+        gap = (_utcnow() - last_act).total_seconds()
+        if gap > IDLE_THRESHOLD_SEC:
+            await _auto_end_field_staff_duty(tenant_id, staff_id, s,
+                                              reason="auto-idle")
+            return None
+    return s
 
 
 async def _recalc(session: dict) -> dict:

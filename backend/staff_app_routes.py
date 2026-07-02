@@ -145,6 +145,21 @@ async def me(staff: dict = Depends(get_current_staff)):
     }
 
 
+@router.post("/staff-app/logout")
+async def staff_logout(staff: dict = Depends(get_current_staff)):
+    """Stop any active duty session before the token is discarded on-device.
+    This enforces the 'logout ⇒ duty stops' contract."""
+    ws = await _workforce_active_session(staff["tenant_id"], staff["id"])
+    if ws:
+        # workforce_routes helper handles session-close + attendance-close +
+        # field_staff.status + staff_tracking.activity in one atomic block
+        from workforce_routes import _auto_end_field_staff_duty
+        await _auto_end_field_staff_duty(staff["tenant_id"], staff["id"],
+                                          ws, reason="logout")
+    await audit(staff["tenant_id"], staff["id"], "staff.logout", staff["phone"])
+    return {"success": True}
+
+
 @router.get("/staff-app/summary")
 async def summary(staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
