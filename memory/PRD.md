@@ -7,6 +7,28 @@
 
 ## Implemented
 
+### Iter 31 fork (2026-07-02) — Staff Management overhaul
+
+**Backend**
+- **NEW `/app/backend/custom_roles_routes.py`** — full CRUD for per-tenant custom roles + a `MODULES_CATALOG` (12 modules, 40+ granular permissions covering customers, operations, fleet, workforce, finance, crm, commerce, master, settings, reports, certificates, gov). Endpoints: `GET /modules-catalog`, `GET/POST /custom-roles`, `PUT/DELETE /custom-roles/{id}`. Reserved keys (built-in role names) are blocked. Deletion blocked while users still hold the role.
+- **`office_staff_routes.py`** — new endpoints:
+  - `POST /office-staff/bulk-delete` — soft-delete with admin **password re-entry** (verify_password against caller's hash). Blocks deleting your own account.
+  - `POST /office-staff/{sid}/change-email` — with uniqueness check.
+  - `POST /office-staff/{sid}/resend-password` — generates a fresh temp password, hashes + saves, sets `must_change_password=true`, emails credentials via Resend with the **production URL** from `login_url_for_role()`. Returns `email_status: 'sent'|'failed'` gracefully.
+- **`staff_routes.py`** — `POST /staff/bulk-delete` (field staff): same password-gate contract; hard-delete only for superadmin AND only when no pending tasks reference the selected staff.
+- **`email_service._scrub_preview_urls()`** — defence-in-depth: replaces any leaked `*.emergentagent.com` / localhost URLs in outgoing HTML+text with the production URL from `PUBLIC_APP_URL` before the Resend send.
+
+**Frontend**
+- **`OfficeStaffList.jsx`** rewritten — checkbox column, "Delete selected (N)" button, `PasswordConfirmModal` (exported for reuse), per-row `EmailEditModal` + `PasswordResendModal` with clear success/failure UI states.
+- **`StaffList.jsx`** — checkbox column + bulk-delete for field staff. Reuses `PasswordConfirmModal` imported from OfficeStaffList (DRY).
+- **`RolesPermissions.jsx`** rewritten — built-in roles matrix (read-only) + editable custom roles list with user counts + `RoleEditor` modal with collapsible module groups, per-child checkboxes, and a module-header "select all" toggle. Delete-disabled tooltip when users still hold the role.
+
+**Tested (iter 31 — 18/18 backend + full frontend E2E)**: All flows pass. Bulk-delete password gate confirmed. Email edit uniqueness enforced. Resend-password rotates credentials and invalidates the old password. URL scrubber unit-tested. Custom-roles CRUD end-to-end. UX polish added post-review: RoleEditor now has a separate expand chevron distinct from the "select-all" checkbox.
+
+Status: **Staff Management enhancements → DONE**.
+
+
+
 ### Iter 30 fork (2026-07-02) — Registration Cert Generator Phase 2 shipped
 
 **A. Backend** — `/app/backend/registration_cert_routes.py`

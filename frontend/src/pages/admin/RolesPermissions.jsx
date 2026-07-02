@@ -286,22 +286,26 @@ function RoleEditor({ catalog, initial, onClose, onSaved }) {
                   <div key={m.key} className="border border-[#E5E2D9] rounded-md overflow-hidden">
                     <div className="flex items-center gap-3 p-3 bg-[#FAFAF7]">
                       <button type="button" onClick={() => toggleExpand(m.key)}
-                              className="text-[#5C5A55]">
+                              aria-label={isOpen ? "Collapse module" : "Expand module"}
+                              data-testid={`module-expand-${m.key}`}
+                              className="text-[#5C5A55] hover:bg-white p-1 rounded">
                         {isOpen ? <CaretDown size={12}/> : <CaretRight size={12}/>}
                       </button>
                       <button type="button" onClick={() => toggleModule(m)}
                               data-testid={`module-toggle-${m.key}`}
-                              className="text-[#2D5A27]">
+                              aria-label={allOn ? "Deselect all in module" : "Select all in module"}
+                              className="text-[#2D5A27] hover:opacity-80">
                         {allOn ? <CheckSquare size={16} weight="fill"/> :
                           partial ? <CheckSquare size={16} weight="regular" opacity={0.5}/> :
                           <Square size={16}/>}
                       </button>
-                      <div className="flex-1">
+                      <button type="button" onClick={() => toggleExpand(m.key)}
+                              className="flex-1 text-left">
                         <div className="text-sm font-medium">{m.label}</div>
                         <div className="text-[10px] text-[#8A8780]">
-                          {chosen} / {childKeys.length} permission{childKeys.length === 1 ? "" : "s"}
+                          {chosen} / {childKeys.length} permission{childKeys.length === 1 ? "" : "s"} · click to {isOpen ? "collapse" : "expand"}
                         </div>
-                      </div>
+                      </button>
                     </div>
                     {isOpen && (
                       <div className="p-3 grid md:grid-cols-2 gap-2">
