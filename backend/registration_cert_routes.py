@@ -147,7 +147,9 @@ def _wrap(c, text: str, x: float, y: float, width: float,
 
 
 def _render_pdf(cert: dict, customer: dict, ca: dict, da: dict,
-                 tpl: dict, tenant: dict, verify_url: str) -> bytes:
+                 tpl: dict, tenant: dict, verify_url: str,
+                 primary_sig: Optional[dict] = None,
+                 primary_sig_bytes: Optional[bytes] = None) -> bytes:
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     W, H = A4
@@ -162,32 +164,55 @@ def _render_pdf(cert: dict, customer: dict, ca: dict, da: dict,
     c.setLineWidth(0.5)
     c.rect(1.2 * cm, 1.2 * cm, W - 2.4 * cm, H - 2.4 * cm, fill=0, stroke=1)
 
-    # Header band
+    # Top logo band — reserved 3.6cm at the top for main + partner logos
+    # (drawn by the overlay pass in `_apply_overrides`). Header sits below.
+    header_top = H - 4.8 * cm
+
+    # Header band (title + subtitle + cert number)
     c.setFillColor(accent)
-    c.rect(1.2 * cm, H - 5.2 * cm, W - 2.4 * cm, 4.0 * cm, fill=1, stroke=0)
+    c.rect(1.2 * cm, header_top - 4.0 * cm, W - 2.4 * cm, 4.0 * cm, fill=1, stroke=0)
     c.setFillColor(white)
-    c.setFont("Helvetica-Bold", 18)
-    c.drawCentredString(W / 2, H - 2.6 * cm, tpl["title"].upper())
+    c.setFont("Helvetica-Bold", 17)
+    c.drawCentredString(W / 2, header_top - 1.3 * cm, tpl["title"].upper())
     c.setFont("Helvetica", 10)
-    c.drawCentredString(W / 2, H - 3.35 * cm, tpl["subtitle"])
+    c.drawCentredString(W / 2, header_top - 2.1 * cm, tpl["subtitle"])
     c.setFont("Helvetica-Oblique", 9)
-    c.drawCentredString(W / 2, H - 4.2 * cm,
+    c.drawCentredString(W / 2, header_top - 3.1 * cm,
                         f"Certificate No. {cert['cert_no']}  ·  Issued: {cert['issue_date']}")
 
     # Awarded-to
     c.setFillColor(black)
     c.setFont("Helvetica", 10)
-    c.drawCentredString(W / 2, H - 6.4 * cm, "This certificate is issued to")
+    c.drawCentredString(W / 2, header_top - 4.7 * cm, "This certificate is issued to")
     c.setFillColor(accent)
-    c.setFont("Helvetica-Bold", 22)
-    c.drawCentredString(W / 2, H - 7.5 * cm, (customer.get("name") or "—")[:60])
+    c.setFont("Helvetica-Bold", 20)
+    c.drawCentredString(W / 2, header_top - 5.7 * cm, (customer.get("name") or "—")[:60])
+
+    # Address block: street · ward + LSGD · district + state · lat/long
     c.setFillColor(MUTED)
     c.setFont("Helvetica", 9)
-    addr_bits = [customer.get("address"), customer.get("ward"),
-                  customer.get("lsgd_name") or customer.get("municipality"),
-                  customer.get("district"), customer.get("state")]
-    addr = " · ".join([str(b) for b in addr_bits if b])
-    c.drawCentredString(W / 2, H - 8.1 * cm, addr[:110])
+    addr_y = header_top - 6.4 * cm
+    addr_lines: List[str] = []
+    if customer.get("address"):
+        addr_lines.append(str(customer["address"]))
+    ward_lsgd_bits = []
+    if customer.get("ward"):
+        ward_lsgd_bits.append(f"Ward {customer['ward']}")
+    lsgd = customer.get("lsgd_name") or customer.get("municipality")
+    if lsgd:
+        ward_lsgd_bits.append(str(lsgd))
+    if ward_lsgd_bits:
+        addr_lines.append(" · ".join(ward_lsgd_bits))
+    dist_state = ", ".join(filter(None, [customer.get("district"), customer.get("state")]))
+    if dist_state:
+        addr_lines.append(dist_state)
+    lat = customer.get("latitude") or customer.get("lat")
+    lng = customer.get("longitude") or customer.get("lng") or customer.get("long")
+    if lat is not None and lng is not None and str(lat).strip() and str(lng).strip():
+        addr_lines.append(f"Lat {lat}, Long {lng}")
+    for ln in addr_lines[:4]:
+        c.drawCentredString(W / 2, addr_y, str(ln)[:110])
+        addr_y -= 0.42 * cm
 
     # Registration statement
     c.setFillColor(black)
@@ -201,16 +226,17 @@ def _render_pdf(cert: dict, customer: dict, ca: dict, da: dict,
         f"authorised facility {da.get('name', '—')} in accordance with "
         f"the applicable Solid Waste / Bio-Medical Waste rules."
     )
-    _wrap(c, statement, 2.5 * cm, H - 9.3 * cm, W - 5 * cm, 0.5 * cm,
-          max_lines=8)
+    _wrap(c, statement, 2.5 * cm, header_top - 9.0 * cm, W - 5 * cm, 0.5 * cm,
+          max_lines=6)
 
-    # Key metrics block
-    y = H - 15.5 * cm
+    # Key metrics block — 3rd tile shows the primary waste stream by name
+    y = H - 18.5 * cm
     box_w = (W - 5 * cm) / 3
+    primary_stream = cert["waste_types"][0] if cert.get("waste_types") else "—"
     metrics = [
         ("Registration date", cert["registration_date"]),
         ("Valid until", cert["valid_until"]),
-        ("Waste categories", str(len(cert["waste_types"]))),
+        ("Primary waste stream", primary_stream),
     ]
     for i, (label, value) in enumerate(metrics):
         x = 2.5 * cm + i * box_w
@@ -221,8 +247,11 @@ def _render_pdf(cert: dict, customer: dict, ca: dict, da: dict,
         c.setFont("Helvetica", 7)
         c.drawCentredString(x + box_w / 2, y + 1.4 * cm, label.upper())
         c.setFillColor(accent)
-        c.setFont("Helvetica-Bold", 14)
-        c.drawCentredString(x + box_w / 2, y + 0.6 * cm, str(value)[:22])
+        val_str = str(value)
+        # Auto-shrink font if value is long (e.g. long waste-stream names)
+        val_font = 13 if len(val_str) <= 22 else (10 if len(val_str) <= 34 else 8)
+        c.setFont("Helvetica-Bold", val_font)
+        c.drawCentredString(x + box_w / 2, y + 0.6 * cm, val_str[:44])
 
     # Waste types list
     yc = y - 1.3 * cm
@@ -269,15 +298,36 @@ def _render_pdf(cert: dict, customer: dict, ca: dict, da: dict,
     c.setFont("Helvetica-Oblique", 7)
     c.drawString(5 * cm, 2.9 * cm, f"UUID: {cert['id']}")
 
-    # Signatory box
+    # Signatory box (primary signatory image + name + designation)
     c.setFillColor(MUTED)
     c.setFont("Helvetica", 8)
-    c.drawRightString(W - 2.5 * cm, 3.6 * cm,
+    c.drawRightString(W - 2.5 * cm, 3.9 * cm,
                       f"Issued by {tenant.get('name', 'Rescigo Health')}")
+    if primary_sig_bytes:
+        try:
+            c.drawImage(ImageReader(io.BytesIO(primary_sig_bytes)),
+                        W - 6.5 * cm, 2.4 * cm, width=4 * cm, height=1.4 * cm,
+                        mask="auto", preserveAspectRatio=True)
+        except Exception:
+            pass
     c.setStrokeColor(black)
     c.line(W - 7 * cm, 2.3 * cm, W - 2.5 * cm, 2.3 * cm)
-    c.setFont("Helvetica", 8)
-    c.drawCentredString(W - 4.75 * cm, 2.0 * cm, "Authorised Signatory")
+    c.setFillColor(black)
+    c.setFont("Helvetica-Bold", 8)
+    if primary_sig and primary_sig.get("name"):
+        c.drawCentredString(W - 4.75 * cm, 2.0 * cm,
+                             primary_sig["name"][:40])
+        desig_bits = ", ".join(filter(None, [
+            primary_sig.get("designation"), primary_sig.get("department"),
+        ]))
+        if desig_bits:
+            c.setFillColor(MUTED)
+            c.setFont("Helvetica", 7)
+            c.drawCentredString(W - 4.75 * cm, 1.7 * cm, desig_bits[:60])
+    else:
+        c.setFillColor(MUTED)
+        c.setFont("Helvetica", 8)
+        c.drawCentredString(W - 4.75 * cm, 2.0 * cm, "Authorised Signatory")
 
     # Bottom footer band
     c.setFillColor(HexColor("#EDEBE5"))
@@ -378,6 +428,8 @@ async def create_cert(body: RegCertIn, user: dict = Depends(ADMIN_DEP)):
             "lsgd_name": customer.get("lsgd_name") or customer.get("municipality"),
             "district": customer.get("district"),
             "state": customer.get("state"),
+            "latitude": customer.get("latitude") or customer.get("lat"),
+            "longitude": customer.get("longitude") or customer.get("lng") or customer.get("long"),
         },
         "waste_types": body.waste_types,
         "collection_agency_id": body.collection_agency_id,
@@ -561,7 +613,7 @@ class Signatory(BaseModel):
 
 class Watermark(BaseModel):
     url: str = ""
-    opacity: float = 0.08          # 0.00 – 0.25
+    opacity: float = Field(0.08, ge=0.0, le=0.25)
     position: str = "middle-center"  # or "tile"
 
 
@@ -701,7 +753,7 @@ async def _apply_overrides(c, cert: dict, cfg: dict, page_w: float, page_h: floa
                 dim = _size_dims(cfg.get("main_logo_size", "medium"))
                 x, y = _pos_coords(cfg.get("main_logo_position", "top-left"),
                                      dim, dim, page_w, page_h)
-                c.drawImage(ImageReader(io.BytesIO(img)), x, y - dim + dim,
+                c.drawImage(ImageReader(io.BytesIO(img)), x, y,
                              width=dim, height=dim, mask="auto",
                              preserveAspectRatio=True)
             except Exception:
@@ -726,12 +778,14 @@ async def _apply_overrides(c, cert: dict, cfg: dict, page_w: float, page_h: floa
             except Exception:
                 pass
 
-    # Extra signatories (in addition to the built-in one)
+    # Extra signatories (in addition to the built-in one — the FIRST enabled
+    # signatory is rendered inside the base PDF's Authorised Signatory box,
+    # so we skip it here to avoid duplication).
     y_cursor = 3.2 * cm
-    for sig in sorted((cfg.get("signatories") or []),
-                       key=lambda x: x.get("order", 0)):
-        if not sig.get("enabled", True):
-            continue
+    enabled_sigs = [s for s in (cfg.get("signatories") or [])
+                     if s.get("enabled", True)]
+    enabled_sigs_sorted = sorted(enabled_sigs, key=lambda x: x.get("order", 0))
+    for sig in enabled_sigs_sorted[1:]:  # skip primary (drawn in base)
         # For simplicity we lay them out left-to-right along the bottom
         img = await _fetch_bytes(sig.get("signature_url", ""))
         if img:
@@ -760,9 +814,15 @@ async def get_template_config(template_id: str,
         {"tenant_id": user["tenant_id"], "template_id": template_id},
         {"_id": 0},
     )
-    return doc or {"template_id": template_id, "partner_logos": [],
-                     "signatories": [], "seals": [],
-                     "watermark": {"url": "", "opacity": 0.08, "position": "middle-center"}}
+    if doc:
+        return doc
+    return {
+        "template_id": template_id,
+        "main_logo_url": "", "main_logo_position": "top-left", "main_logo_size": "medium",
+        "partner_logos": [], "signatories": [], "seals": [],
+        "watermark": {"url": "", "opacity": 0.08, "position": "middle-center"},
+        "custom_title": "", "custom_subtitle": "", "body_text": "", "footer_text": "",
+    }
 
 
 @router.put("/reg-certs/template-config")
@@ -830,6 +890,8 @@ async def send_cert_email(cid: str, body: EmailIn,
                        "content_bytes": pdf_bytes}],
     )
     if ok.get("status") != "sent":
+        await audit(tid, user["id"], "reg_cert.email_failed", cert["cert_no"],
+                    meta={"to": to, "error": (ok.get("error") or "")[:200]})
         raise HTTPException(502, f"Email delivery failed: {ok.get('error') or 'unknown error'}")
     await db.registration_certificates.update_one(
         {"id": cid, "tenant_id": tid},
@@ -846,7 +908,8 @@ async def send_cert_email(cid: str, body: EmailIn,
 async def _render_pdf_with_overrides(cert, tenant, tpl, verify_url, cfg):
     """Render base PDF, then overlay partner logos / seals / watermark /
     extra signatories from the per-tenant template config. Also substitutes
-    the custom body text if the admin set one."""
+    the custom body text if the admin set one. The FIRST enabled signatory
+    is baked into the base PDF (Authorised Signatory box)."""
     # Extend cert with substituted body if config has custom body_text
     if cfg and cfg.get("body_text"):
         cert = {**cert, "_custom_body": _substitute(cfg["body_text"], cert)}
@@ -856,11 +919,27 @@ async def _render_pdf_with_overrides(cert, tenant, tpl, verify_url, cfg):
         tpl = {**tpl, "subtitle": cfg["custom_subtitle"]}
     if cfg and cfg.get("footer_text"):
         tpl = {**tpl, "footer": cfg["footer_text"]}
+
+    # Prefetch the primary signatory (first enabled) so `_render_pdf` — which
+    # is sync — can embed its signature image inside the base signatory box.
+    primary_sig = None
+    primary_sig_bytes: Optional[bytes] = None
+    if cfg:
+        enabled_sigs = [s for s in (cfg.get("signatories") or [])
+                         if s.get("enabled", True)]
+        enabled_sigs_sorted = sorted(enabled_sigs, key=lambda x: x.get("order", 0))
+        if enabled_sigs_sorted:
+            primary_sig = enabled_sigs_sorted[0]
+            if primary_sig.get("signature_url"):
+                primary_sig_bytes = await _fetch_bytes(primary_sig["signature_url"])
+
     base_pdf = _render_pdf(
         cert, cert["customer_snapshot"],
         cert["collection_agency_snapshot"],
         cert["disposal_agency_snapshot"],
         tpl, tenant, verify_url,
+        primary_sig=primary_sig,
+        primary_sig_bytes=primary_sig_bytes,
     )
     if not cfg:
         return base_pdf

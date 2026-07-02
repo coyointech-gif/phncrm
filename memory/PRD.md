@@ -7,6 +7,45 @@
 
 ## Implemented
 
+### Iter 30 fork (2026-07-02) — Registration Cert Generator Phase 2 shipped
+
+**A. Backend** — `/app/backend/registration_cert_routes.py`
+- Repaired multiple indentation / broken-string errors left by the previous agent (backend was failing to reload).
+- New per-tenant/per-template config collection `cert_template_configs`:
+  - `GET /api/reg-certs/template-config/{template_id}` — returns full default shape when nothing saved (all fields present).
+  - `PUT /api/reg-certs/template-config` — upsert body: `main_logo_url/position/size`, `partner_logos[]`, `seals[]`, `signatories[]`, `watermark {url, opacity (0.0–0.25, Pydantic-validated), position}`, `custom_title/subtitle/footer_text/body_text`.
+- `_render_pdf_with_overrides` — base PDF is drawn first, then an overlay canvas (partner logos, seals, watermark w/ alpha, extra signatories) is merged via `pypdf.PdfWriter`. Falls back to base PDF if pypdf import fails.
+- `POST /api/reg-certs/{id}/send-email` — real Resend delivery via `email_service.send_email(..., template_kind="registration_certificate")` with the PDF attached. Writes success + failure audit rows.
+- Placeholder engine `_substitute()` covers 15 tokens (`{{customer_name}}`, `{{waste_types}}`, `{{valid_until}}`, etc.).
+
+**A.2 PDF Layout redesign (user feedback)**
+- **Top logo band reserved** (3.6cm) above the header — main/partner logos rendered by the overlay pass no longer collide with the title.
+- **Header** (title + subtitle + cert-no) shifted down to sit BELOW the logo band.
+- **Address block** expanded to 4 lines: street → `Ward N · LSGD` → `District, State` → `Lat X, Long Y` (lat/long stored in `customer_snapshot` on cert creation; falls back gracefully for legacy certs).
+- **Metric box #3** now shows the **primary waste-stream name** (was: category count). Font auto-shrinks for long names.
+- **Signatory box** now renders the **first configured signatory's signature image** above the line and their name + designation + department below. Falls back to generic "Authorised Signatory" if no signatory configured.
+- `_render_pdf(..., primary_sig, primary_sig_bytes)` — signature bytes pre-fetched by the (async) wrapper so the sync renderer can embed them.
+- `_apply_overrides` — skips the primary signatory to avoid duplication (it's already in the base PDF).
+- Visual verification via `pypdfium2` render + Gemini image analysis: **6/6 layout checks PASS**.
+
+**B. Frontend** — `/app/frontend/src/pages/admin/AdminRegCerts.jsx`
+- New "Template branding" action button in the page header opens `TemplateBrandingModal` (`data-testid=template-branding-modal`).
+- Modal has 4 template tabs; each loads its own config. Sections: custom title/subtitle/footer, body-text with placeholder hints, main logo (URL + position + size), partner logos list (add/remove), seals list, signatories list, watermark (URL + position + opacity slider 0–25%).
+- Certificates table `Email` action now opens a real `SendEmailModal` (`data-testid=reg-cert-email-modal`) with To/Subject/Body prefilled; submits to `/reg-certs/{id}/send-email`.
+- Existing Phase-1 wizard preserved and working.
+
+**Verified** (Iter 30 test agent — 14/14 backend + full frontend flow):
+- Template config CRUD across all 4 templates ✓
+- PDF generation with overrides (>2KB valid PDF) ✓
+- Real Resend send (`delivered@resend.dev`) → 200 success ✓
+- Public verify endpoint still 200 without auth ✓
+- Frontend: modal open/switch/save/toast/persist ✓
+- Layout redesign: main logo above header, no overlap, address block with lat/long, primary-stream metric, embedded signatory ✓
+
+Status: **Registration Cert Generator Phase 1 + 2 → DONE**.
+
+
+
 ### Iter 90 (2026-06-25) — Menu Navigation editor + hardening of /adentry + home tidy-up
 
 User shipped three small-but-related fixes in one batch.
