@@ -7,6 +7,25 @@
 
 ## Implemented
 
+### Iter 34 fork (2026-07-02) — LSGD-scoped packages + Service Priority
+
+**Backend**
+- `PackageIn.lsgd_ids: List[str] = []` — optional per-package LSGD scope. Empty = available everywhere (legacy behaviour preserved).
+- `GET /api/me/packages` — filters after the Mongo fetch: a package is returned only if `lsgd_ids` is empty OR contains the customer's `lsgd_id`. Legacy customers without an `lsgd_id` still see legacy packages. Composable with existing `waste_category` / `service_category_type` filters.
+- `GET /api/service-request-helpers/packages` — accepts optional `customer_id`; when supplied, applies the same LSGD scope so admins creating a service request see the same list the customer would see. Without `customer_id`, no filtering (backward-compat with the admin form's initial load).
+
+**Frontend**
+- **`Packages.jsx`** — new `LsgdScopePicker` component (state dropdown → district dropdown → LSGD checkbox list with chips). Selected LSGDs are shown as removable chips; "Clear all" and "Select all" helpers. `lsgd_ids` round-trips through create + edit.
+- **`CrudPages.ChargesPage`** — renamed to **"Service Priority"** with priority (NORMAL / HIGH / URGENT) as the first, prominent, required field. Priority chip rendering in the list column with tone-coded backgrounds. Same underlying `/api/charges` endpoint — extra_charges collection unchanged, so priority values already sync with the SR form.
+- **Sidebar** — "Extra Charges" → "Service Priority".
+- **`MeRequests.jsx`** (customer wizard) — default `waste_category: 'D-BMW'`. The "Add extras (optional)" section is removed (priority surcharges still auto-applied in the bill summary). Other defaults unchanged: `service_category_type='home_service'`, `priority='NORMAL'`.
+
+**Verified (Iter 34 — 8/8 new backend + 27/27 regression + full frontend E2E)**: LSGD-scoped package visibility for both customer and admin flows, D-BMW default rendering with active state, Service Priority page + form live, Extra Charges section removed from customer wizard.
+
+Status: **LSGD-scoped packages + Service Priority → DONE**.
+
+
+
 ### Iter 33 fork (2026-07-02) — Editable built-in roles + 3-column capability matrix
 
 **Backend**
