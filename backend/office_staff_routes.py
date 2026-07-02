@@ -926,9 +926,65 @@ PERMISSION_MATRIX = {
 }
 
 
+class BuiltInPermsIn(BaseModel):
+    permissions: List[str] = Field(default_factory=list)
+
+
 @router.get("/roles/matrix")
 async def roles_matrix(user: dict = Depends(require_roles(*_MANAGE_ROLES))):
-    return {"roles": PERMISSION_MATRIX,
+    # Merge tenant-scoped overrides on top of the static defaults so admins
+    # see (and can edit) their current effective permission set.
+    overrides = await db.builtin_role_overrides.find(
+        {"tenant_id": user["tenant_id"]}, {"_id": 0, "role": 1, "permissions": 1},
+    ).to_list(50)
+    merged = {**PERMISSION_MATRIX}
+    override_map = {o["role"]: o.get("permissions", []) for o in overrides}
+    for role, perms in override_map.items():
+        merged[role] = perms
+    return {"roles": merged,
+             "defaults": PERMISSION_MATRIX,   # so UI can show "reset to default"
+             "overrides": override_map,
              "tracked_roles": DUTY_TRACKED_ROLES,
              "manage_roles": list(_MANAGE_ROLES),
              "office_roles": ALLOWED_OFFICE_ROLES}
+
+
+@router.put("/roles/matrix/{role_key}")
+async def update_builtin_role(role_key: str, body: BuiltInPermsIn,
+                                user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    """Edit an existing BUILT-IN role's permission list. The static defaults
+    stay intact — we persist a tenant-scoped override document that GET
+    /roles/matrix merges on top."""
+    if role_key not in PERMISSION_MATRIX:
+        raise HTTPException(404, f"Built-in role '{role_key}' not found")
+    if role_key == "superadmin" and user["role"] != ROLE_SUPERADMIN:
+        raise HTTPException(403, "Only super-admin can edit the superadmin role")
+    # Dedupe + strip empties. Wildcard patterns (customers.*, *) allowed.
+    cleaned = list(dict.fromkeys(p.strip() for p in body.permissions if p and p.strip()))
+    now = now_iso()
+    await db.builtin_role_overrides.update_one(
+        {"tenant_id": user["tenant_id"], "role": role_key},
+        {"$set": {"permissions": cleaned, "updated_at": now,
+                    "updated_by": user["id"]},
+         "$setOnInsert": {"tenant_id": user["tenant_id"], "role": role_key,
+                            "created_at": now}},
+        upsert=True,
+    )
+    await audit(user["tenant_id"], user["id"], "builtin_role.update", role_key,
+                meta={"count": len(cleaned)})
+    return {"success": True, "role": role_key, "permissions": cleaned}
+
+
+@router.delete("/roles/matrix/{role_key}")
+async def reset_builtin_role(role_key: str,
+                               user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    """Remove any tenant override for this built-in role — reverting it to
+    the shipped default set."""
+    if role_key not in PERMISSION_MATRIX:
+        raise HTTPException(404, f"Built-in role '{role_key}' not found")
+    await db.builtin_role_overrides.delete_one(
+        {"tenant_id": user["tenant_id"], "role": role_key},
+    )
+    await audit(user["tenant_id"], user["id"], "builtin_role.reset", role_key)
+    return {"success": True, "role": role_key,
+             "reverted_to": PERMISSION_MATRIX[role_key]}

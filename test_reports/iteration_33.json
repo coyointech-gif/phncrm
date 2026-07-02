@@ -1,0 +1,30 @@
+{
+  "summary": "Iter 33 — Editable built-in roles + canonical 3-column module matrix (view/edit/add + advanced + module wildcard). Backend: 10/10 new pytest tests pass (modules-catalog shape=12 modules with canonical caps; roles/matrix structure + defaults==roles when no overrides; PUT manager override reflected; 404 unknown; 403 admin→superadmin; superadmin→superadmin OK; DELETE resets override; custom-role with .add keys OK, unknown key 400). Regression: iter31 (18/18) + iter32 (7/7) all still pass. Frontend UI at /admin/staff-mgmt/roles: 8 built-in cards, RoleEditor opens in built-in mode with key/label hidden and header 'Edit built-in role: manager', cap-star visible only in built-in mode, implicit hierarchy (add→edit+view, edit→view, untick view clears edit+add), module wildcard disables 3 caps and highlights row (bg-[#EFF3EE]), Advanced drawer hidden by default and reveals customers.delete/customers.export on click, Save produces manager override with 'customised' badge + 'Reset to default' button visible after reload, Reset removes override. New-custom flow shows key/label inputs and hides cap-star. All required data-testids present.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter33_roles_matrix.py",
+    "/app/test_reports/pytest/iter33_roles.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "MODULES_CATALOG is now built via _mod() helper — 12 modules × {view,edit,add} + optional advanced entries. ALL_PERMISSION_KEYS derived automatically so any future _mod() addition is auto-whitelisted for custom_role validation. Clean.",
+    "RolesPermissions.jsx setCap() correctly encodes implicit hierarchy: add ON adds edit+view, edit ON adds view; untick view removes edit+add, untick edit removes add. Also clears the per-module wildcard on any explicit cap change (line 250) — prevents stale customers.* alongside customers.view mixed state.",
+    "toggleWildcard() adds module.* AND scrubs any explicit children of the module (lines 262-264) — keeps the persisted permission set clean.",
+    "office_staff_routes.roles_matrix() merges db.builtin_role_overrides on top of static PERMISSION_MATRIX and returns both defaults + overrides in one call — enables the UI to render 'Reset to default' button conditionally without extra round-trips.",
+    "PUT /roles/matrix/{role_key} guards superadmin edit to ROLE_SUPERADMIN only (line 960-961) — verified via admin→403 test.",
+    "DELETE /roles/matrix/{role_key} returns {reverted_to: [default perms]} — nice UX hint for confirmation UI.",
+    "Minor: BuiltInPermsIn does not validate perm keys against ALL_PERMISSION_KEYS (unlike CustomRoleIn) — an admin could persist 'bogus.key' on a built-in role. Because built-ins use wildcard patterns (customers.*, *), strict validation is intentionally lax. Consider a soft-warn or allowed-shape regex ^([a-z0-9_]+(\\.\\*|\\.[a-z_]+))|\\*$ if you want to catch typos.",
+    "Frontend cap-star toggle is hidden in new-custom / edit-custom modes (only rendered when isBuiltIn) — verified. This aligns with spec: '*' shouldn't be exposed to tenant-specific roles."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter33_roles_matrix.py (new)"
+  ],
+  "success_rate": {"backend": "100% (10/10 new + 25/25 regression)", "frontend": "100% (12 UI assertions passed)"},
+  "test_credentials": "Superadmin hello.reactdm@gmail.com / Devalokam@1 + Admin reactdms@gmail.com / Kingsman@1. 2FA bypass via patching db.login_otps.otp_hash to bcrypt('12345678'). For frontend UI test, obtained access_token via API + injected into localStorage as 'rescigo_token'.",
+  "seed_data_creation": "One transient TEST_ custom role created + deleted per test. Manager built-in override written and reset back to default at end of both backend and frontend tests — no residue.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All Iter 33 backend & frontend flows verified. Next testing agent should reuse /app/backend/tests/test_iter33_roles_matrix.py for regression. When testing built-in role editors in UI, remember many defaults contain wildcard patterns (e.g. manager has customers.*, operations.*) so individual view/edit/add checkboxes will appear pre-checked+disabled; untick the module 'All (*)' checkbox first to test the 3-cap hierarchy directly.",
+  "rca of the issue": "N/A — no bugs found."
+}

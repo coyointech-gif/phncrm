@@ -38,71 +38,63 @@ _MANAGE = (ROLE_SUPERADMIN, ROLE_ADMIN)
 
 # ─────────────────────────────────────────────────────────────
 # Modules catalog — declarative list of what a role can be granted
-# access to. Kept in one place so the frontend can render nested
-# checkbox groups.
+# access to. Every module exposes three CANONICAL capabilities
+# (view / edit / add) plus any module-specific advanced ones so the
+# admin UI can render a clean 3-column matrix by default, with an
+# "Advanced permissions" drawer for the rest.
 # ─────────────────────────────────────────────────────────────
+def _mod(key: str, label: str, extra: Optional[List[dict]] = None) -> dict:
+    core = [
+        {"key": f"{key}.view", "label": "View only", "capability": "view"},
+        {"key": f"{key}.edit", "label": "Can edit",  "capability": "edit"},
+        {"key": f"{key}.add",  "label": "Can add",   "capability": "add"},
+    ]
+    if extra:
+        core.extend(extra)
+    return {"key": key, "label": label, "children": core}
+
+
 MODULES_CATALOG = [
-    {"key": "customers", "label": "Customers", "children": [
-        {"key": "customers.view", "label": "View list & profiles"},
-        {"key": "customers.edit", "label": "Add / edit customers"},
-        {"key": "customers.delete", "label": "Delete customers"},
-        {"key": "customers.export", "label": "Export CSV"},
-    ]},
-    {"key": "operations", "label": "Operations", "children": [
-        {"key": "operations.view", "label": "View service requests"},
-        {"key": "operations.edit", "label": "Assign / update tasks"},
-        {"key": "operations.close", "label": "Close service requests"},
-    ]},
-    {"key": "fleet", "label": "Fleet & Zones", "children": [
-        {"key": "fleet.view", "label": "View fleet & zones"},
-        {"key": "fleet.edit", "label": "Add / edit vehicles"},
-        {"key": "fleet.route", "label": "Route planning"},
-    ]},
-    {"key": "workforce", "label": "Workforce", "children": [
-        {"key": "workforce.view", "label": "View staff, shifts, payroll"},
-        {"key": "workforce.staff_edit", "label": "Manage field staff"},
-        {"key": "workforce.office_edit", "label": "Manage office staff"},
-        {"key": "workforce.payroll_run", "label": "Run payroll"},
-    ]},
-    {"key": "finance", "label": "Finance", "children": [
-        {"key": "finance.view", "label": "View invoices & payments"},
-        {"key": "finance.edit", "label": "Edit invoices"},
-        {"key": "finance.refund", "label": "Issue refunds"},
-        {"key": "finance.settings", "label": "Finance settings"},
-    ]},
-    {"key": "crm", "label": "CRM & Tickets", "children": [
-        {"key": "crm.view", "label": "View tickets"},
-        {"key": "crm.edit", "label": "Reply & resolve tickets"},
-        {"key": "crm.assign", "label": "Assign to agents"},
-    ]},
-    {"key": "commerce", "label": "Commerce", "children": [
-        {"key": "commerce.view", "label": "View orders & products"},
-        {"key": "commerce.edit", "label": "Add / edit products"},
-        {"key": "commerce.fulfill", "label": "Fulfil & ship orders"},
-    ]},
-    {"key": "master", "label": "Master Control", "children": [
-        {"key": "master.view", "label": "View master data"},
-        {"key": "master.edit", "label": "Edit waste types / templates"},
-    ]},
-    {"key": "settings", "label": "System Settings", "children": [
-        {"key": "settings.view", "label": "View settings"},
-        {"key": "settings.edit", "label": "Edit settings"},
-        {"key": "settings.branding", "label": "Branding & domains"},
-        {"key": "settings.integrations", "label": "3rd-party integrations"},
-    ]},
-    {"key": "reports", "label": "Reports & Insights", "children": [
-        {"key": "reports.view", "label": "View analytics dashboards"},
-        {"key": "reports.export", "label": "Export reports"},
-    ]},
-    {"key": "certificates", "label": "Certificates", "children": [
-        {"key": "certificates.view", "label": "View / verify"},
-        {"key": "certificates.edit", "label": "Issue / template config"},
-        {"key": "certificates.send", "label": "Email dispatch"},
-    ]},
-    {"key": "gov", "label": "Government Portal", "children": [
-        {"key": "gov.view", "label": "View gov dashboard"},
-        {"key": "gov.approve", "label": "Approve applications"},
-    ]},
+    _mod("customers", "Customers", [
+        {"key": "customers.delete", "label": "Delete customers", "capability": "advanced"},
+        {"key": "customers.export", "label": "Export CSV", "capability": "advanced"},
+    ]),
+    _mod("operations", "Operations", [
+        {"key": "operations.close", "label": "Close service requests", "capability": "advanced"},
+        {"key": "operations.assign", "label": "Assign to staff", "capability": "advanced"},
+    ]),
+    _mod("fleet", "Fleet & Zones", [
+        {"key": "fleet.route", "label": "Route planning", "capability": "advanced"},
+    ]),
+    _mod("workforce", "Workforce", [
+        {"key": "workforce.staff_edit", "label": "Manage field staff", "capability": "advanced"},
+        {"key": "workforce.office_edit", "label": "Manage office staff", "capability": "advanced"},
+        {"key": "workforce.payroll_run", "label": "Run payroll", "capability": "advanced"},
+    ]),
+    _mod("finance", "Finance", [
+        {"key": "finance.refund", "label": "Issue refunds", "capability": "advanced"},
+        {"key": "finance.settings", "label": "Finance settings", "capability": "advanced"},
+    ]),
+    _mod("crm", "CRM & Tickets", [
+        {"key": "crm.assign", "label": "Assign to agents", "capability": "advanced"},
+    ]),
+    _mod("commerce", "Commerce", [
+        {"key": "commerce.fulfill", "label": "Fulfil & ship orders", "capability": "advanced"},
+    ]),
+    _mod("master", "Master Control"),
+    _mod("settings", "System Settings", [
+        {"key": "settings.branding", "label": "Branding & domains", "capability": "advanced"},
+        {"key": "settings.integrations", "label": "3rd-party integrations", "capability": "advanced"},
+    ]),
+    _mod("reports", "Reports & Insights", [
+        {"key": "reports.export", "label": "Export reports", "capability": "advanced"},
+    ]),
+    _mod("certificates", "Certificates", [
+        {"key": "certificates.send", "label": "Email dispatch", "capability": "advanced"},
+    ]),
+    _mod("gov", "Government Portal", [
+        {"key": "gov.approve", "label": "Approve applications", "capability": "advanced"},
+    ]),
 ]
 
 ALL_PERMISSION_KEYS = {
