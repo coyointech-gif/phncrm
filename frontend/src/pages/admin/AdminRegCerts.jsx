@@ -544,6 +544,7 @@ function TemplateBrandingModal({ templates, onClose }) {
         signatories: r.data.signatories || [],
         seals: r.data.seals || [],
         watermark: r.data.watermark || { ...EMPTY_WATERMARK },
+        border_image: r.data.border_image || { url: "", opacity: 0.6 },
         custom_title: r.data.custom_title || "",
         custom_subtitle: r.data.custom_subtitle || "",
         body_text: r.data.body_text || "",
@@ -697,6 +698,36 @@ function TemplateBrandingModal({ templates, onClose }) {
                            className="w-full accent-[#2D5A27]"/>
                   </div>
                 </div>
+              </BSection>
+
+              {/* Border image */}
+              <BSection title="Certificate border image"
+                        desc="Full-A4 decorative frame. Rendered behind all text and images. Opacity 0–100%. When set, the default coloured border is hidden.">
+                <div className="grid md:grid-cols-3 gap-3">
+                  <div className="md:col-span-2">
+                    <TextInput label="Border image URL (A4 portrait, transparent PNG recommended)"
+                               value={cfg.border_image?.url || ""}
+                               onChange={v => patch("border_image", { ...cfg.border_image, url: v })}
+                               testid="branding-border-url"/>
+                  </div>
+                  <div>
+                    <span className="block text-xs text-[#5C5A55] mb-1">
+                      Opacity: {Math.round((cfg.border_image?.opacity ?? 0.6) * 100)}%
+                    </span>
+                    <input type="range" min="0" max="1" step="0.01"
+                           value={cfg.border_image?.opacity ?? 0.6}
+                           onChange={e => patch("border_image", { ...cfg.border_image, opacity: parseFloat(e.target.value) })}
+                           data-testid="branding-border-opacity"
+                           className="w-full accent-[#2D5A27]"/>
+                  </div>
+                </div>
+                {cfg.border_image?.url && (
+                  <div className="mt-2">
+                    <img src={cfg.border_image.url} alt="border preview"
+                          className="max-h-40 object-contain border border-[#E5E2D9] rounded bg-white p-1"
+                          onError={e => { e.target.style.display = "none"; }}/>
+                  </div>
+                )}
               </BSection>
             </div>
           )}

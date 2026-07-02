@@ -149,20 +149,37 @@ def _wrap(c, text: str, x: float, y: float, width: float,
 def _render_pdf(cert: dict, customer: dict, ca: dict, da: dict,
                  tpl: dict, tenant: dict, verify_url: str,
                  primary_sig: Optional[dict] = None,
-                 primary_sig_bytes: Optional[bytes] = None) -> bytes:
+                 primary_sig_bytes: Optional[bytes] = None,
+                 border_bytes: Optional[bytes] = None,
+                 border_opacity: float = 0.6) -> bytes:
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     W, H = A4
     accent = HexColor(tpl.get("accent", "#0B2B66"))
 
-    # Outer border
-    c.setStrokeColor(accent)
-    c.setLineWidth(2.5)
-    c.rect(0.9 * cm, 0.9 * cm, W - 1.8 * cm, H - 1.8 * cm, fill=0, stroke=1)
-    # Inner micro border
-    c.setStrokeColor(HexColor("#E5E2D9"))
-    c.setLineWidth(0.5)
-    c.rect(1.2 * cm, 1.2 * cm, W - 2.4 * cm, H - 2.4 * cm, fill=0, stroke=1)
+    # Full-page decorative border image (draws first so everything else
+    # sits on top). Suppresses the plain accent rectangles when present.
+    has_border_img = False
+    if border_bytes:
+        try:
+            c.saveState()
+            c.setFillAlpha(max(0.0, min(1.0, float(border_opacity))))
+            c.drawImage(ImageReader(io.BytesIO(border_bytes)),
+                         0, 0, width=W, height=H,
+                         mask="auto", preserveAspectRatio=False)
+            c.restoreState()
+            has_border_img = True
+        except Exception:
+            has_border_img = False
+
+    if not has_border_img:
+        # Default outer + inner borders (only when no custom frame image)
+        c.setStrokeColor(accent)
+        c.setLineWidth(2.5)
+        c.rect(0.9 * cm, 0.9 * cm, W - 1.8 * cm, H - 1.8 * cm, fill=0, stroke=1)
+        c.setStrokeColor(HexColor("#E5E2D9"))
+        c.setLineWidth(0.5)
+        c.rect(1.2 * cm, 1.2 * cm, W - 2.4 * cm, H - 2.4 * cm, fill=0, stroke=1)
 
     # Top logo band — reserved 3.6cm at the top for main + partner logos
     # (drawn by the overlay pass in `_apply_overrides`). Header sits below.
@@ -617,6 +634,14 @@ class Watermark(BaseModel):
     position: str = "middle-center"  # or "tile"
 
 
+class BorderImage(BaseModel):
+    """Full-A4 decorative border/frame image. Drawn behind all text and
+    other images (i.e. as page background). Also suppresses the default
+    accent rectangles when set."""
+    url: str = ""
+    opacity: float = Field(0.6, ge=0.0, le=1.0)
+
+
 class TemplateConfigIn(BaseModel):
     template_id: str
     main_logo_url: str = ""
@@ -626,6 +651,7 @@ class TemplateConfigIn(BaseModel):
     signatories: List[Signatory] = Field(default_factory=list)
     seals: List[PartnerLogo] = Field(default_factory=list)   # reuse shape
     watermark: Watermark = Field(default_factory=Watermark)
+    border_image: BorderImage = Field(default_factory=BorderImage)
     custom_title: str = ""
     custom_subtitle: str = ""
     body_text: str = ""       # supports {{customer_name}} etc.
@@ -821,6 +847,7 @@ async def get_template_config(template_id: str,
         "main_logo_url": "", "main_logo_position": "top-left", "main_logo_size": "medium",
         "partner_logos": [], "signatories": [], "seals": [],
         "watermark": {"url": "", "opacity": 0.08, "position": "middle-center"},
+        "border_image": {"url": "", "opacity": 0.6},
         "custom_title": "", "custom_subtitle": "", "body_text": "", "footer_text": "",
     }
 
@@ -924,6 +951,8 @@ async def _render_pdf_with_overrides(cert, tenant, tpl, verify_url, cfg):
     # is sync — can embed its signature image inside the base signatory box.
     primary_sig = None
     primary_sig_bytes: Optional[bytes] = None
+    border_bytes: Optional[bytes] = None
+    border_opacity = 0.6
     if cfg:
         enabled_sigs = [s for s in (cfg.get("signatories") or [])
                          if s.get("enabled", True)]
@@ -932,6 +961,14 @@ async def _render_pdf_with_overrides(cert, tenant, tpl, verify_url, cfg):
             primary_sig = enabled_sigs_sorted[0]
             if primary_sig.get("signature_url"):
                 primary_sig_bytes = await _fetch_bytes(primary_sig["signature_url"])
+        # Full-page border image (drawn behind everything in the base PDF)
+        bi = cfg.get("border_image") or {}
+        if bi.get("url"):
+            border_bytes = await _fetch_bytes(bi["url"])
+            try:
+                border_opacity = float(bi.get("opacity", 0.6))
+            except (TypeError, ValueError):
+                border_opacity = 0.6
 
     base_pdf = _render_pdf(
         cert, cert["customer_snapshot"],
@@ -940,6 +977,8 @@ async def _render_pdf_with_overrides(cert, tenant, tpl, verify_url, cfg):
         tpl, tenant, verify_url,
         primary_sig=primary_sig,
         primary_sig_bytes=primary_sig_bytes,
+        border_bytes=border_bytes,
+        border_opacity=border_opacity,
     )
     if not cfg:
         return base_pdf

@@ -24,9 +24,10 @@
 - **Address block** expanded to 4 lines: street → `Ward N · LSGD` → `District, State` → `Lat X, Long Y` (lat/long stored in `customer_snapshot` on cert creation; falls back gracefully for legacy certs).
 - **Metric box #3** now shows the **primary waste-stream name** (was: category count). Font auto-shrinks for long names.
 - **Signatory box** now renders the **first configured signatory's signature image** above the line and their name + designation + department below. Falls back to generic "Authorised Signatory" if no signatory configured.
-- `_render_pdf(..., primary_sig, primary_sig_bytes)` — signature bytes pre-fetched by the (async) wrapper so the sync renderer can embed them.
+- **Full-A4 decorative border image** support added (`border_image {url, opacity 0–100%}` in template config). Drawn behind ALL text and images. Automatically suppresses the default coloured rectangles when set. Prefetched by the async wrapper and passed as bytes into the sync renderer.
+- `_render_pdf(..., primary_sig, primary_sig_bytes, border_bytes, border_opacity)` — image bytes pre-fetched by the (async) wrapper so the sync renderer can embed them.
 - `_apply_overrides` — skips the primary signatory to avoid duplication (it's already in the base PDF).
-- Visual verification via `pypdfium2` render + Gemini image analysis: **6/6 layout checks PASS**.
+- Visual verification via `pypdfium2` render + Gemini image analysis: **6/6 layout checks PASS**, border-image render **4/4 checks PASS**.
 
 **B. Frontend** — `/app/frontend/src/pages/admin/AdminRegCerts.jsx`
 - New "Template branding" action button in the page header opens `TemplateBrandingModal` (`data-testid=template-branding-modal`).
