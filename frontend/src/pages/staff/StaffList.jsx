@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { toast } from "sonner";
-import { Plus, PencilSimple, Trash, X, UserCircle, ArrowCounterClockwise, DownloadSimple, UploadSimple } from "@phosphor-icons/react";
+import { Plus, PencilSimple, Trash, X, UserCircle, ArrowCounterClockwise, DownloadSimple, UploadSimple, CheckSquare, Square } from "@phosphor-icons/react";
+import { PasswordConfirmModal } from "../admin/OfficeStaffList";
 
 const ROLE_STYLE = {
   field_staff: "bg-[#D4E0D1] text-[#1A3317]",
@@ -26,6 +27,8 @@ export default function StaffList() {
   const [showDeleted, setShowDeleted] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [selected, setSelected] = useState(() => new Set());
+  const [confirmBulk, setConfirmBulk] = useState(false);
   const fileRef = useRef(null);
   const [form, setForm] = useState({
     name: "", phone: "", email: "", role: "field_staff",
@@ -41,6 +44,7 @@ export default function StaffList() {
         api.get("/zones"),
       ]);
       setItems(s.data); setZones(z.data);
+      setSelected(new Set());
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [showDeleted]);
@@ -123,6 +127,18 @@ export default function StaffList() {
     } catch (err) { toast.error(formatApiError(err)); }
   };
 
+  const activeItems = useMemo(() => items.filter(i => !i.deleted_at), [items]);
+  const allSelected = activeItems.length > 0 && activeItems.every(r => selected.has(r.id));
+  const toggleAll = () => {
+    if (allSelected) setSelected(new Set());
+    else setSelected(new Set(activeItems.map(r => r.id)));
+  };
+  const toggleOne = (id) => {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setSelected(next);
+  };
+
   return (
     <AppShell title="Field Staff" subtitle="Staff Management"
       actions={
@@ -131,6 +147,13 @@ export default function StaffList() {
             <input type="checkbox" checked={showDeleted} onChange={e => setShowDeleted(e.target.checked)}/>
             Show deleted
           </label>
+          {isSuper && selected.size > 0 && (
+            <button data-testid="btn-bulk-delete-field"
+                    onClick={() => setConfirmBulk(true)}
+                    className="inline-flex items-center gap-1.5 h-10 px-3 bg-[#C25D38] hover:bg-[#A94C2C] text-white rounded-md text-sm font-medium">
+              <Trash size={14} weight="bold"/>Delete selected ({selected.size})
+            </button>
+          )}
           {isSuper && (
             <>
               <button data-testid="btn-staff-export" onClick={exportCsv}
@@ -155,6 +178,14 @@ export default function StaffList() {
         <table className="w-full text-sm" data-testid="staff-table">
           <thead>
             <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
+              {isSuper && (
+                <th className="px-4 py-3 w-8">
+                  <button onClick={toggleAll} data-testid="field-select-all"
+                          className="text-[#2D5A27] hover:opacity-80">
+                    {allSelected ? <CheckSquare size={16} weight="fill"/> : <Square size={16}/>}
+                  </button>
+                </th>
+              )}
               <th className="px-6 py-3">Name</th>
               <th className="px-6 py-3">Code</th>
               <th className="px-6 py-3">Phone</th>
@@ -167,9 +198,20 @@ export default function StaffList() {
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 && <tr><td colSpan={9} className="px-6 py-12 text-center text-[#8A8780]">No staff yet.</td></tr>}
+            {items.length === 0 && <tr><td colSpan={isSuper ? 10 : 9} className="px-6 py-12 text-center text-[#8A8780]">No staff yet.</td></tr>}
             {items.map((s, i) => (
               <tr key={s.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
+                {isSuper && (
+                  <td className="px-4 py-3">
+                    {!s.deleted_at && (
+                      <button onClick={() => toggleOne(s.id)}
+                              data-testid={`field-select-${s.id}`}
+                              className="text-[#2D5A27] hover:opacity-80">
+                        {selected.has(s.id) ? <CheckSquare size={16} weight="fill"/> : <Square size={16}/>}
+                      </button>
+                    )}
+                  </td>
+                )}
                 <td className="px-6 py-3 flex items-center gap-2">
                   <UserCircle size={20} color={s.deleted_at ? "#8A8780" : "#2D5A27"} weight="duotone" />
                   <span className={`font-medium ${s.deleted_at ? "line-through text-[#8A8780]" : ""}`}>{s.name}</span>
@@ -245,6 +287,23 @@ export default function StaffList() {
             </form>
           </div>
         </div>
+      )}
+      {confirmBulk && (
+        <PasswordConfirmModal
+          count={selected.size}
+          label="field staff"
+          onClose={() => setConfirmBulk(false)}
+          onConfirm={async (password) => {
+            try {
+              const r = await api.post("/staff/bulk-delete", {
+                ids: Array.from(selected), password,
+              });
+              toast.success(`Deleted ${r.data.soft_deleted ?? r.data.hard_deleted ?? 0} staff`);
+              setConfirmBulk(false);
+              load();
+            } catch (e) { toast.error(formatApiError(e)); }
+          }}
+        />
       )}
     </AppShell>
   );

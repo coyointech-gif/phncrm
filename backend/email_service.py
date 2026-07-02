@@ -21,6 +21,7 @@ import asyncio
 import base64
 import logging
 import os
+import re
 from typing import Any, Optional
 
 import resend
@@ -60,6 +61,22 @@ async def _resolve_sender(tenant_id: Optional[str]) -> tuple[str, str, Optional[
 
 
 # --------------------------- Send ---------------------------
+_PREVIEW_URL_RE = re.compile(
+    r"https?://[a-zA-Z0-9.-]*(?:preview\.emergentagent\.com|emergentagent\.com|localhost|127\.0\.0\.1)(?::\d+)?",
+    re.IGNORECASE,
+)
+
+
+def _scrub_preview_urls(content: str, tenant_id: Optional[str] = None) -> str:
+    """Replace any preview/internal URLs in outgoing email content with the
+    production domain. Defence-in-depth — templates should already use the
+    production URL, but this catches any regression."""
+    if not content:
+        return content
+    prod = os.environ.get("PUBLIC_APP_URL", "https://www.rescigo.in").rstrip("/")
+    return _PREVIEW_URL_RE.sub(prod, content)
+
+
 async def send_email(
     *,
     to: str | list[str],
@@ -95,6 +112,12 @@ async def send_email(
     from_email, from_name, default_reply = await _resolve_sender(tenant_id)
     reply_to = reply_to or default_reply
     sender = f"{from_name} <{from_email}>" if from_name else from_email
+
+    # Defence-in-depth: strip any accidentally leaked preview/internal URLs
+    # from the outgoing HTML/text and replace them with the production base.
+    html = _scrub_preview_urls(html, tenant_id)
+    if text:
+        text = _scrub_preview_urls(text, tenant_id)
 
     record_id = new_id()
     record: dict[str, Any] = {

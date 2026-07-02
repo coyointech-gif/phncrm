@@ -14,6 +14,8 @@ Rules enforced server-side (no manual edits, auto idle mandatory, one session pe
 from __future__ import annotations
 
 from datetime import datetime, timezone, timedelta
+import secrets
+import string
 from typing import Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -21,6 +23,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles, hash_password,
+    verify_password,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_HR, ROLE_MANAGER, ROLE_OFFICE,
     ROLE_OFFICE_NEW, DUTY_TRACKED_ROLES,
 )
@@ -242,6 +245,151 @@ async def activate(sid: str,
         raise HTTPException(404, "Staff not found")
     await audit(user["tenant_id"], user["id"], "office_staff.activate", sid)
     return {"success": True}
+
+
+# ============================================================
+# Bulk delete (superadmin password gate) + email change + password resend
+# ============================================================
+
+
+class BulkDeleteIn(BaseModel):
+    ids: List[str]
+    password: str
+    hard: bool = False
+
+
+async def _verify_superadmin_password(user: dict, password: str) -> None:
+    """Requires superadmin (or admin, if superadmin isn't available) to
+    re-enter their password. Raises 401 on mismatch, 403 on wrong role."""
+    if user["role"] not in (ROLE_SUPERADMIN, ROLE_ADMIN):
+        raise HTTPException(403, "Bulk delete requires superadmin/admin.")
+    fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1})
+    if not fresh or not verify_password(password, fresh.get("password_hash", "")):
+        raise HTTPException(401, "Incorrect password — please try again.")
+
+
+@router.post("/office-staff/bulk-delete")
+async def bulk_delete_office_staff(body: BulkDeleteIn,
+                                     user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    await _verify_superadmin_password(user, body.password)
+    if not body.ids:
+        raise HTTPException(400, "No staff selected")
+    if user["id"] in body.ids:
+        raise HTTPException(400, "You cannot delete your own account in a bulk operation.")
+
+    q = {"id": {"$in": body.ids}, "tenant_id": user["tenant_id"],
+         "role": {"$in": ALLOWED_OFFICE_ROLES}}
+    if body.hard:
+        if user["role"] != ROLE_SUPERADMIN:
+            raise HTTPException(403, "Only super-admin can hard-delete")
+        res = await db.users.delete_many(q)
+        await audit(user["tenant_id"], user["id"], "office_staff.bulk_hard_delete",
+                    ",".join(body.ids), meta={"count": res.deleted_count})
+        for sid in body.ids:
+            await _end_active_session(user["tenant_id"], sid, reason="bulk-hard-deleted")
+        return {"success": True, "hard_deleted": res.deleted_count}
+    # Soft-delete: deactivate + set deleted_at
+    res = await db.users.update_many(
+        q, {"$set": {"status": "inactive", "deleted_at": now_iso(),
+                       "deleted_by": user["id"], "updated_at": now_iso()}},
+    )
+    for sid in body.ids:
+        await _end_active_session(user["tenant_id"], sid, reason="bulk-deleted")
+    await audit(user["tenant_id"], user["id"], "office_staff.bulk_soft_delete",
+                ",".join(body.ids), meta={"count": res.modified_count})
+    return {"success": True, "soft_deleted": res.modified_count}
+
+
+class ChangeEmailIn(BaseModel):
+    email: EmailStr
+
+
+@router.post("/office-staff/{sid}/change-email")
+async def change_office_staff_email(sid: str, body: ChangeEmailIn,
+                                      user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    new_email = body.email.lower().strip()
+    existing = await db.users.find_one(
+        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"_id": 0},
+    )
+    if not existing:
+        raise HTTPException(404, "Staff not found")
+    if new_email == existing.get("email"):
+        return {"success": True, "email": new_email, "unchanged": True}
+    clash = await db.users.find_one({"email": new_email, "id": {"$ne": sid}}, {"_id": 0, "id": 1})
+    if clash:
+        raise HTTPException(400, "Email already registered to another user")
+    await db.users.update_one(
+        {"id": sid, "tenant_id": user["tenant_id"]},
+        {"$set": {"email": new_email, "updated_at": now_iso()}},
+    )
+    await audit(user["tenant_id"], user["id"], "office_staff.email_change", sid,
+                meta={"old": existing.get("email"), "new": new_email})
+    return {"success": True, "email": new_email}
+
+
+def _gen_temp_password(n: int = 12) -> str:
+    alphabet = string.ascii_letters + string.digits
+    # Guaranteed to include at least one upper, lower, digit
+    while True:
+        pw = "".join(secrets.choice(alphabet) for _ in range(n))
+        if any(c.isupper() for c in pw) and any(c.islower() for c in pw) and any(c.isdigit() for c in pw):
+            return pw
+
+
+@router.post("/office-staff/{sid}/resend-password")
+async def resend_password(sid: str, request: Request,
+                            user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    """Generate a new temporary password, save its hash, and email it to
+    the staff member's registered address. Login URL always resolves to
+    the production domain."""
+    existing = await db.users.find_one(
+        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"_id": 0},
+    )
+    if not existing:
+        raise HTTPException(404, "Staff not found")
+    if not existing.get("email"):
+        raise HTTPException(400, "Staff has no email on file")
+
+    new_pw = _gen_temp_password()
+    await db.users.update_one(
+        {"id": sid, "tenant_id": user["tenant_id"]},
+        {"$set": {
+            "password_hash": hash_password(new_pw),
+            "must_change_password": True,
+            "password_reset_at": now_iso(),
+            "updated_at": now_iso(),
+        }},
+    )
+    await audit(user["tenant_id"], user["id"], "office_staff.password_resend", sid,
+                meta={"to": existing["email"]})
+
+    # Email new credentials — production URL only.
+    try:
+        from email_service import send_email, render_login_credentials_html
+        from public_urls import login_url_for_role
+        login_url = await login_url_for_role(existing["role"], user["tenant_id"])
+        html = render_login_credentials_html(
+            name=existing.get("name") or existing["email"],
+            email=existing["email"], password=new_pw,
+            login_url=login_url, role=existing["role"],
+        )
+        r = await send_email(
+            to=existing["email"],
+            subject=f"Your Rescigo Health {existing['role']} password has been reset",
+            html=html, template_kind="password_resend",
+            tenant_id=user["tenant_id"], related_id=sid, related_kind="user",
+            actor=user["id"], actor_name=user.get("name") or user["email"],
+            tags=[{"name": "kind", "value": "password-resend"},
+                  {"name": "role", "value": existing["role"]}],
+        )
+        return {"success": True, "email_status": r.get("status", "unknown"),
+                 "sent_to": existing["email"]}
+    except Exception as e:  # noqa: BLE001
+        return {"success": True, "email_status": "failed",
+                 "error": str(e)[:200],
+                 "sent_to": existing["email"]}
 
 
 # ============================================================

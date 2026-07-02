@@ -1,0 +1,32 @@
+{
+  "summary": "Iter 31 — Superadmin Staff Management enhancements (custom roles, bulk-delete with password gate, office email edit, resend password, URL scrubber). Backend: 18/18 pytest tests passed. Frontend: all key flows verified — Roles & Permissions modal creates custom role successfully, Office Staff bulk-select + PasswordConfirmModal + EmailEditModal + PasswordResendModal all open with correct data-testids, Field Staff bulk-delete gate confirmed. URL scrubber unit test confirms preview URLs are rewritten to https://www.rescigo.in.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter31_staff_mgmt.py",
+    "/app/test_reports/pytest/iter31_staff_mgmt.xml"
+  ],
+  "action_items": [
+    "Minor doc/route mismatch: review request mentions Field Staff at /workforce/staff, but the actual mounted route in App.js is /staff. Component works correctly at /staff — either fix the route to add /workforce/staff alias or update the docs.",
+    "In Roles Editor, clicking module-toggle-<key> acts as a 'select all children of this module' checkbox (not just an expand toggle). When the user then ticks/unticks an individual child perm, the behaviour is a toggle that can un-check the master checkbox and vice-versa. This matches the review's 'header checkbox selects all children' expectation, but the review also says 'expand the Customers module and tick customers.view' — in reality module-toggle-customers ticked all Customers children first, then perm-customers.view toggled it off. If the intent is a separate expand-collapse control, add a chevron icon rather than reusing the checkbox as both expander + select-all. Not a bug per se, just UX nuance worth confirming with product."
+  ],
+  "critical_code_review_comments": [
+    "email_service._scrub_preview_urls handles rescigo-master-panel.preview.emergentagent.com, generic emergentagent.com, localhost and 127.0.0.1 — good defence-in-depth. Verified via unit test that path segments are preserved and 'https://www.rescigo.in' is substituted from PUBLIC_APP_URL env with sensible default.",
+    "office_staff_routes.bulk_delete_office_staff correctly rejects wrong password (401) BEFORE checking self-id (400) — ordering means an attacker probing password is not told they'd also fail on self-id — acceptable.",
+    "custom_roles_routes.RESERVED set is broader than the review's list (also blocks hr, service_coordinator, govt, customer, staff, supervisor, partner etc.) — this is safer than the spec, no issue.",
+    "staff_routes.bulk_delete_staff does NOT gate on user role (only require_roles superadmin/admin dependency) — password gate is only against the caller's own hash. Consistent with office-staff bulk delete."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter31_staff_mgmt.py (new)"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "Superadmin hello.reactdm@gmail.com / Devalokam@1 — OTP bypassed by patching db.login_otps.otp_hash with bcrypt('12345678') then verifying.",
+  "seed_data_creation": "Fixtures create + hard-delete their own test office staff and field staff (TEST_ prefix). 1 leftover custom role 'QA Reviewer' from the frontend UI test is on the tenant — safely deletable via UI or DELETE /api/custom-roles/{id}.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Auth: use OTP bypass helper (patch db.login_otps.otp_hash to bcrypt('12345678')) — same pattern as test_iter30. Field staff list is at /staff NOT /workforce/staff. Office staff at /admin/staff-mgmt. Roles at /admin/staff-mgmt/roles. PasswordConfirmModal is shared and imported from OfficeStaffList; StaffList imports it (do not duplicate). Resend-password endpoint returns email_status='sent' or 'failed' gracefully — never 500."
+}

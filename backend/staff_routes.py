@@ -1,12 +1,13 @@
 """Module 7: Staff (field staff) Management."""
 import csv
 import io
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from typing import Optional
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
+    verify_password,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
 )
 from staff_id_service import generate_staff_code
@@ -154,6 +155,50 @@ async def restore_staff(sid: str,
         raise HTTPException(404, "Not found")
     await audit(user["tenant_id"], user["id"], "staff.restore", sid)
     return {"success": True}
+
+
+class BulkDeleteStaffIn(BaseModel):
+    ids: List[str]
+    password: str
+    hard: bool = False
+
+
+@router.post("/staff/bulk-delete")
+async def bulk_delete_staff(body: BulkDeleteStaffIn,
+                              user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    """Bulk delete field staff. Requires the caller to re-enter their
+    password. Soft-delete by default; hard-delete only for superadmin AND
+    only when no pending tasks exist on any of the selected staff."""
+    if not body.ids:
+        raise HTTPException(400, "No staff selected")
+    fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 1})
+    if not fresh or not verify_password(body.password, fresh.get("password_hash", "")):
+        raise HTTPException(401, "Incorrect password — please try again.")
+
+    q = {"id": {"$in": body.ids}, "tenant_id": user["tenant_id"]}
+    if body.hard:
+        if user["role"] != ROLE_SUPERADMIN:
+            raise HTTPException(403, "Only super-admin can hard-delete")
+        pending = await db.tasks.count_documents({
+            "tenant_id": user["tenant_id"],
+            "assigned_staff_id": {"$in": body.ids},
+            "status": "pending",
+        })
+        if pending > 0:
+            raise HTTPException(400,
+                f"Cannot hard-delete: {pending} pending task(s) still assigned across selected staff. Reassign first.")
+        res = await db.field_staff.delete_many(q)
+        await audit(user["tenant_id"], user["id"], "staff.bulk_hard_delete",
+                    ",".join(body.ids), meta={"count": res.deleted_count})
+        return {"success": True, "hard_deleted": res.deleted_count}
+
+    res = await db.field_staff.update_many(
+        q, {"$set": {"deleted_at": now_iso(), "deleted_by": user["id"],
+                       "status": "inactive"}},
+    )
+    await audit(user["tenant_id"], user["id"], "staff.bulk_soft_delete",
+                ",".join(body.ids), meta={"count": res.modified_count})
+    return {"success": True, "soft_deleted": res.modified_count}
 
 
 # ------------------------------------------------------------------

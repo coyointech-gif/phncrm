@@ -37,6 +37,7 @@ from partner_routes import (  # noqa: E402
     public_router as partner_public_router,
 )
 from office_staff_routes import router as office_staff_router  # noqa: E402
+from custom_roles_routes import router as custom_roles_router  # noqa: E402
 from service_requests_routes import router as service_requests_router  # noqa: E402
 from sr_scheduler_routes import router as sr_scheduler_router  # noqa: E402
 from me_service_requests_routes import router as me_service_requests_router  # noqa: E402
@@ -156,6 +157,7 @@ api_router.include_router(partner_admin_router)
 api_router.include_router(partner_router)
 api_router.include_router(partner_public_router)
 api_router.include_router(office_staff_router)
+api_router.include_router(custom_roles_router)
 api_router.include_router(service_requests_router)
 api_router.include_router(sr_scheduler_router)
 api_router.include_router(me_service_requests_router)
