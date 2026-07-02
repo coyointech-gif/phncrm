@@ -130,6 +130,9 @@ async def staff_verify(body: OTPVerifyIn, request: Request):
 @router.get("/staff-app/me")
 async def me(staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
+    # Trigger the workforce-side auto-idle check so a 5-min-stale session
+    # is closed even if the mobile app only polls /me.
+    await _workforce_active_session(tid, staff["id"])
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     att = await db.attendance.find_one(
         {"tenant_id": tid, "staff_id": staff["id"], "date": today},

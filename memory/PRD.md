@@ -7,6 +7,29 @@
 
 ## Implemented
 
+### Iter 32 fork (2026-07-02) — Email URL discipline + duty auto-stop
+
+**Email discipline**
+- `public_urls.LOGIN_PATH_BY_ROLE` — every admin-panel role (superadmin/admin/manager/office/office_staff/office_new/hr/service_coordinator) now maps to `/work`. `/adentry` is NEVER exposed in emails. Unknown roles fall through to `/work` (not `/adentry`).
+- Role-based URLs: field staff → `/staff-app/login`, customer → `/me/login`, gov → `/gov/login`, partner → `/partner/login`, courier → `/delivery-app/login`.
+- `email_service._scrub_preview_urls` extended with `_ADENTRY_URL_RE` — leaf-anchored regex rewrites any leaked `/adentry` link (in either preview or production URL form) to `/work`, without touching `/adentry/subpath` false positives.
+- `_wrap()` now injects an `<img>` logo (default: `PUBLIC_APP_URL/brand/rescigo-mark-256.png`, override via `EMAIL_LOGO_URL` env) at the top of every email template — login OTP, credential welcome, password resend, and any future template that uses the shared wrapper.
+
+**Duty auto-stop**
+- **Office / manager / HR** (`office_staff_routes._active_session`): any read of the active session lazily closes it when `last_activity_ts > 5 min` ago. End-time is set to the last activity, events list gets `{type: end_duty, reason: auto-idle}`, status `OFF_DUTY`.
+- **Field staff** (`workforce_routes._active_session` + new `_auto_end_field_staff_duty`): same 5-min lazy close, plus the helper atomically closes 4 sources of truth: `staff_duty_sessions`, `attendance` (with `auto_ended=true`, `auto_reason`), `field_staff.status='active'`, `staff_tracking.activity='offline'`.
+- **Logout hooks**:
+  - `auth_routes.POST /logout` — closes any active duty session for tracked office roles **before** clearing cookies (reason=`logout`). Wrapped so logout never fails.
+  - `staff_app_routes.POST /staff-app/logout` — new endpoint that calls `_auto_end_field_staff_duty(..., reason='logout')`.
+  - Frontend `staffAuth.jsx.logout()` awaits the new logout endpoint; `StaffLayout` sign-out awaits it before navigation.
+- `staff-app/me` handler triggers `_workforce_active_session` at the top so polling `/me` alone is enough to fire the auto-close.
+
+**Verified (Iter 32 — 7/7 new tests + 18/18 Iter 31 regression PASS)**: role-URL mapping, /adentry scrubber cases, logo in HTML, 4-way duty close on both idle and logout for both office and field staff.
+
+Status: **Email URL discipline + Duty auto-stop → DONE**.
+
+
+
 ### Iter 31 fork (2026-07-02) — Staff Management overhaul
 
 **Backend**
