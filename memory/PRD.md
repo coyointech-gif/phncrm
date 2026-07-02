@@ -7,6 +7,27 @@
 
 ## Implemented
 
+### Iter 33 fork (2026-07-02) — Editable built-in roles + 3-column capability matrix
+
+**Backend**
+- `custom_roles_routes.MODULES_CATALOG` rebuilt via `_mod()` helper: every module now exposes 3 canonical capabilities — `.view` / `.edit` / `.add` — plus optional advanced entries tagged `capability:'advanced'` (delete, export, close, assign, route, staff_edit, office_edit, payroll_run, refund, settings, branding, integrations, send, approve). `ALL_PERMISSION_KEYS` is derived so any future `_mod()` addition is auto-whitelisted.
+- `office_staff_routes.GET /api/roles/matrix` now merges `db.builtin_role_overrides` on top of static `PERMISSION_MATRIX`. Returns `{roles, defaults, overrides, tracked_roles, manage_roles, office_roles}` so the UI can conditionally show a "Reset to default" button without another round-trip.
+- `PUT /api/roles/matrix/{role_key}` — persists a tenant-scoped override for any built-in role. Only super-admin may edit `superadmin`; all other manage-roles are open to admin/hr.
+- `DELETE /api/roles/matrix/{role_key}` — clears the override, returning `{reverted_to: [default perms]}`.
+
+**Frontend** (`RolesPermissions.jsx` rewritten)
+- Built-in roles cards are now editable — click "Edit" opens the RoleEditor in `edit-builtin` mode (label/key hidden; full-super-admin `*` toggle visible). Customised roles show a red `customised` badge + `Reset to default` button.
+- Custom roles CRUD unchanged (still uses the same editor in `new-custom` / `edit-custom` mode).
+- **Canonical 3-column capability matrix**: every module shows `[Module | View only | Can edit | Can add | All (*)]`. Implicit hierarchy encoded in `setCap()` — enabling *Add* auto-enables Edit + View; enabling *Edit* enables View; unticking *View* clears Edit + Add; unticking *Edit* clears Add. Any explicit-cap change clears the module wildcard so no stale mixed state persists.
+- **Module wildcard** (`.*`) checkbox on the same row disables the three canonical checkboxes and tint-highlights the row.
+- **Advanced permissions** drawer per module (collapsible chevron) — hidden by default, reveals per-key checkboxes for delete/export/etc.
+
+**Verified (Iter 33 — 10/10 new backend tests + 25/25 regression + 12/12 frontend UI = 100% PASS)**: matrix shape, override merge, PUT/DELETE endpoints, 403 admin→superadmin guard, implicit hierarchy, wildcard row highlight, Advanced drawer, Reset flow. No residual DB rows after tests.
+
+Status: **Editable built-in roles + 3-column capability matrix → DONE**.
+
+
+
 ### Iter 32 fork (2026-07-02) — Email URL discipline + duty auto-stop
 
 **Email discipline**
