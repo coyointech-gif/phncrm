@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import {
   Certificate, DownloadSimple, WhatsappLogo, EnvelopeSimple, Printer,
   Trash, X, MagnifyingGlass, CheckSquare, Square, ArrowRight,
+  Palette, Plus,
 } from "@phosphor-icons/react";
 
 const TEMPLATE_ACCENTS = {
@@ -40,6 +41,8 @@ export default function AdminRegCerts() {
   const [disposalAgencies, setDisposalAgencies] = useState([]);
   const [certs, setCerts] = useState([]);
   const [showWizard, setShowWizard] = useState(false);
+  const [showBranding, setShowBranding] = useState(false);
+  const [emailingCert, setEmailingCert] = useState(null);
 
   const load = () => Promise.all([
     api.get("/reg-certs").then(r => setCerts(r.data)),
@@ -99,11 +102,7 @@ export default function AdminRegCerts() {
   const markEmailed = async (cert) => {
     const email = cert.customer_snapshot?.email;
     if (!email) { toast.error("Customer has no email on file"); return; }
-    if (!window.confirm(`Mark cert ${cert.cert_no} as emailed to ${email}?\n(Actual send is Phase 2 — record it here for audit.)`)) return;
-    try {
-      await api.post(`/reg-certs/${cert.id}/mark-emailed`, {});
-      toast.success("Marked as emailed"); load();
-    } catch (e) { toast.error(formatApiError(e)); }
+    setEmailingCert(cert);
   };
 
   const remove = async (cert) => {
@@ -118,11 +117,18 @@ export default function AdminRegCerts() {
     <AppShell title="Registration Certificates"
               subtitle="Waste Disposal Registration Certificate Generator"
               actions={
-                <button onClick={() => setShowWizard(true)}
-                        data-testid="btn-new-reg-cert"
-                        className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
-                  <Certificate size={14} weight="fill"/>New certificate
-                </button>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => setShowBranding(true)}
+                          data-testid="btn-reg-cert-branding"
+                          className="inline-flex items-center gap-2 h-10 px-3 border border-[#E5E2D9] hover:bg-[#F7F6F2] text-[#0B2B66] rounded-md text-sm font-medium">
+                    <Palette size={14} weight="duotone"/>Template branding
+                  </button>
+                  <button onClick={() => setShowWizard(true)}
+                          data-testid="btn-new-reg-cert"
+                          className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+                    <Certificate size={14} weight="fill"/>New certificate
+                  </button>
+                </div>
               }>
       <div className="bg-white border border-[#E5E2D9] rounded-md overflow-x-auto">
         <table className="w-full text-sm" data-testid="reg-cert-table">
@@ -200,6 +206,21 @@ export default function AdminRegCerts() {
             // Auto-download
             downloadPdf(c);
           }}
+        />
+      )}
+
+      {showBranding && (
+        <TemplateBrandingModal
+          templates={master.templates}
+          onClose={() => setShowBranding(false)}
+        />
+      )}
+
+      {emailingCert && (
+        <SendEmailModal
+          cert={emailingCert}
+          onClose={() => setEmailingCert(null)}
+          onSent={() => { setEmailingCert(null); load(); }}
         />
       )}
     </AppShell>
@@ -481,5 +502,406 @@ function Field({ label, value, onChange, type = "text", testid }) {
               data-testid={testid}
               className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm outline-none focus:border-[#2D5A27]"/>
     </label>
+  );
+}
+
+
+// ─────────────────────────────────────────────────────────────
+// Phase 2 — Template Branding (multi-logo, seals, watermark, signatures)
+// ─────────────────────────────────────────────────────────────
+const POSITIONS = [
+  "top-left", "top-center", "top-right",
+  "middle-left", "middle-center", "middle-right",
+  "bottom-left", "bottom-center", "bottom-right",
+];
+const SIZES = ["small", "medium", "large"];
+const EMPTY_WATERMARK = { url: "", opacity: 0.08, position: "middle-center" };
+const emptyLogo = () => ({ name: "", logo_url: "", position: "top-center", size: "medium", order: 0, enabled: true });
+const emptySig = () => ({ name: "", designation: "", department: "", signature_url: "", position: "bottom-right", size: "medium", order: 0, enabled: true });
+
+const PLACEHOLDERS = [
+  "customer_name", "certificate_no", "registration_date", "issue_date",
+  "valid_until", "waste_types", "collection_agency", "disposal_agency",
+  "municipality", "ward", "district", "state", "phone",
+];
+
+function TemplateBrandingModal({ templates, onClose }) {
+  const [templateId, setTemplateId] = useState(templates?.[0]?.id || "standard");
+  const [cfg, setCfg] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!templateId) return;
+    setLoading(true);
+    api.get(`/reg-certs/template-config/${templateId}`)
+      .then(r => setCfg({
+        template_id: templateId,
+        main_logo_url: r.data.main_logo_url || "",
+        main_logo_position: r.data.main_logo_position || "top-left",
+        main_logo_size: r.data.main_logo_size || "medium",
+        partner_logos: r.data.partner_logos || [],
+        signatories: r.data.signatories || [],
+        seals: r.data.seals || [],
+        watermark: r.data.watermark || { ...EMPTY_WATERMARK },
+        custom_title: r.data.custom_title || "",
+        custom_subtitle: r.data.custom_subtitle || "",
+        body_text: r.data.body_text || "",
+        footer_text: r.data.footer_text || "",
+      }))
+      .catch(e => toast.error(formatApiError(e)))
+      .finally(() => setLoading(false));
+  }, [templateId]);
+
+  const patch = (k, v) => setCfg(c => ({ ...c, [k]: v }));
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.put("/reg-certs/template-config", cfg);
+      toast.success("Template branding saved");
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center p-4 overflow-y-auto"
+         onClick={onClose}>
+      <div onClick={e => e.stopPropagation()}
+           data-testid="template-branding-modal"
+           className="bg-white rounded-md w-full max-w-4xl my-8 max-h-[95vh] overflow-y-auto">
+        <div className="p-6 border-b border-[#E5E2D9] flex justify-between sticky top-0 bg-white z-10">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Phase 2 · Template branding</div>
+            <div className="font-heading text-lg mt-1">Customise certificate template</div>
+          </div>
+          <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
+        </div>
+
+        <div className="p-6 space-y-6">
+          <div className="flex flex-wrap gap-2" data-testid="branding-template-tabs">
+            {templates.map(t => (
+              <button key={t.id} onClick={() => setTemplateId(t.id)}
+                      data-testid={`branding-tab-${t.id}`}
+                      className={`px-3 h-9 rounded-md text-xs border ${
+                        templateId === t.id
+                          ? "border-[#2D5A27] bg-[#EFF3EE] text-[#1A3317] font-medium"
+                          : "border-[#E5E2D9] bg-white text-[#5C5A55] hover:bg-[#F7F6F2]"
+                      }`}>
+                {t.title || t.id}
+              </button>
+            ))}
+          </div>
+
+          {loading && <div className="p-8 text-center text-sm text-[#8A8780]">Loading…</div>}
+
+          {!loading && cfg && (
+            <div className="space-y-8">
+              {/* Custom text */}
+              <BSection title="Header text" desc="Override the printed title, subtitle and footer. Leave blank to keep the template default.">
+                <div className="grid md:grid-cols-2 gap-3">
+                  <TextInput label="Custom title" value={cfg.custom_title}
+                             onChange={v => patch("custom_title", v)} testid="branding-custom-title"/>
+                  <TextInput label="Custom subtitle" value={cfg.custom_subtitle}
+                             onChange={v => patch("custom_subtitle", v)} testid="branding-custom-subtitle"/>
+                </div>
+                <TextInput label="Footer text" value={cfg.footer_text}
+                           onChange={v => patch("footer_text", v)} testid="branding-footer"/>
+              </BSection>
+
+              {/* Body text */}
+              <BSection title="Certificate body (with placeholders)"
+                        desc={`Use tokens like {{customer_name}} — they'll be replaced when the PDF renders. Supported: ${PLACEHOLDERS.map(p => "{{" + p + "}}").join(", ")}`}>
+                <textarea rows={5} value={cfg.body_text}
+                          onChange={e => patch("body_text", e.target.value)}
+                          data-testid="branding-body-text"
+                          placeholder="Leave blank to use the built-in registration statement."
+                          className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md bg-white text-sm outline-none focus:border-[#2D5A27] font-mono"/>
+              </BSection>
+
+              {/* Main logo */}
+              <BSection title="Main logo" desc="Displayed prominently on the certificate. Paste any HTTPS URL — the Media Library is a good source.">
+                <div className="grid md:grid-cols-3 gap-3">
+                  <TextInput label="Logo URL" value={cfg.main_logo_url}
+                             onChange={v => patch("main_logo_url", v)} testid="branding-main-logo-url"/>
+                  <SelectInput label="Position" value={cfg.main_logo_position}
+                               onChange={v => patch("main_logo_position", v)}
+                               options={POSITIONS} testid="branding-main-logo-pos"/>
+                  <SelectInput label="Size" value={cfg.main_logo_size}
+                               onChange={v => patch("main_logo_size", v)}
+                               options={SIZES} testid="branding-main-logo-size"/>
+                </div>
+                {cfg.main_logo_url && (
+                  <div className="mt-2"><img src={cfg.main_logo_url} alt="logo"
+                        className="h-16 object-contain border border-[#E5E2D9] rounded bg-white p-1"
+                        onError={e => { e.target.style.display = "none"; }}/></div>
+                )}
+              </BSection>
+
+              {/* Partner logos */}
+              <RepeatingList
+                title="Partner logos"
+                items={cfg.partner_logos}
+                onChange={arr => patch("partner_logos", arr)}
+                empty={emptyLogo}
+                render={(it, upd, i) => (
+                  <LogoRow it={it} upd={upd} idx={i} testid="branding-partner"/>
+                )}
+                addLabel="Add partner logo"
+                testid="branding-partner-logos"
+              />
+
+              {/* Seals */}
+              <RepeatingList
+                title="Seals & stamps"
+                items={cfg.seals}
+                onChange={arr => patch("seals", arr)}
+                empty={emptyLogo}
+                render={(it, upd, i) => (
+                  <LogoRow it={it} upd={upd} idx={i} testid="branding-seal"/>
+                )}
+                addLabel="Add seal"
+                testid="branding-seals"
+              />
+
+              {/* Signatories */}
+              <RepeatingList
+                title="Signatories"
+                items={cfg.signatories}
+                onChange={arr => patch("signatories", arr)}
+                empty={emptySig}
+                render={(it, upd, i) => (
+                  <SignatoryRow it={it} upd={upd} idx={i}/>
+                )}
+                addLabel="Add signatory"
+                testid="branding-signatories"
+              />
+
+              {/* Watermark */}
+              <BSection title="Watermark" desc="A subtle background logo. Opacity range 0–25%.">
+                <div className="grid md:grid-cols-3 gap-3">
+                  <TextInput label="Watermark URL" value={cfg.watermark?.url || ""}
+                             onChange={v => patch("watermark", { ...cfg.watermark, url: v })}
+                             testid="branding-wm-url"/>
+                  <SelectInput label="Position" value={cfg.watermark?.position || "middle-center"}
+                               onChange={v => patch("watermark", { ...cfg.watermark, position: v })}
+                               options={["middle-center", "tile"]} testid="branding-wm-pos"/>
+                  <div>
+                    <span className="block text-xs text-[#5C5A55] mb-1">
+                      Opacity: {Math.round((cfg.watermark?.opacity || 0) * 100)}%
+                    </span>
+                    <input type="range" min="0" max="0.25" step="0.01"
+                           value={cfg.watermark?.opacity || 0.08}
+                           onChange={e => patch("watermark", { ...cfg.watermark, opacity: parseFloat(e.target.value) })}
+                           data-testid="branding-wm-opacity"
+                           className="w-full accent-[#2D5A27]"/>
+                  </div>
+                </div>
+              </BSection>
+            </div>
+          )}
+        </div>
+
+        <div className="p-6 border-t border-[#E5E2D9] flex justify-between items-center sticky bottom-0 bg-white">
+          <div className="text-[11px] text-[#8A8780]">
+            Tip: Upload assets to <a href="/admin/media" target="_blank" rel="noreferrer" className="underline text-[#2D5A27]">Media Library</a> and copy the URLs here.
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose}
+                    className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+            <button type="button" onClick={save} disabled={busy || !cfg}
+                    data-testid="branding-save"
+                    className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+              {busy ? "Saving…" : "Save branding"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BSection({ title, desc, children }) {
+  return (
+    <div>
+      <div className="mb-2">
+        <div className="text-sm font-medium text-slate-900">{title}</div>
+        {desc && <div className="text-[11px] text-[#8A8780] mt-0.5">{desc}</div>}
+      </div>
+      <div className="space-y-2">{children}</div>
+    </div>
+  );
+}
+
+function RepeatingList({ title, items, onChange, empty, render, addLabel, testid }) {
+  const add = () => onChange([...items, { ...empty(), order: items.length }]);
+  const remove = (i) => onChange(items.filter((_, idx) => idx !== i));
+  const update = (i, upd) => onChange(items.map((it, idx) => idx === i ? { ...it, ...upd } : it));
+  return (
+    <BSection title={title}>
+      <div className="space-y-2" data-testid={testid}>
+        {items.length === 0 && (
+          <div className="p-4 text-center text-xs text-[#8A8780] border border-dashed border-[#E5E2D9] rounded-md">
+            None configured
+          </div>
+        )}
+        {items.map((it, i) => (
+          <div key={i} className="p-3 border border-[#E5E2D9] rounded-md bg-[#FAFAF7]">
+            <div className="flex justify-between items-center mb-2">
+              <div className="text-[11px] text-[#5C5A55]">#{i + 1}</div>
+              <button onClick={() => remove(i)} data-testid={`${testid}-remove-${i}`}
+                      className="text-[#C25D38] hover:bg-[#FDE9E4] p-1 rounded">
+                <Trash size={12}/>
+              </button>
+            </div>
+            {render(it, (upd) => update(i, upd), i)}
+          </div>
+        ))}
+      </div>
+      <button onClick={add} data-testid={`${testid}-add`}
+              className="inline-flex items-center gap-1 h-9 px-3 border border-dashed border-[#2D5A27] text-[#2D5A27] hover:bg-[#EFF3EE] rounded-md text-xs">
+        <Plus size={12}/>{addLabel}
+      </button>
+    </BSection>
+  );
+}
+
+function LogoRow({ it, upd, idx, testid }) {
+  return (
+    <div className="grid md:grid-cols-5 gap-2 items-start">
+      <TextInput label="Name" value={it.name} onChange={v => upd({ name: v })} testid={`${testid}-name-${idx}`}/>
+      <div className="md:col-span-2">
+        <TextInput label="Image URL" value={it.logo_url} onChange={v => upd({ logo_url: v })} testid={`${testid}-url-${idx}`}/>
+      </div>
+      <SelectInput label="Position" value={it.position} onChange={v => upd({ position: v })} options={POSITIONS} testid={`${testid}-pos-${idx}`}/>
+      <SelectInput label="Size" value={it.size} onChange={v => upd({ size: v })} options={SIZES} testid={`${testid}-size-${idx}`}/>
+      {it.logo_url && (
+        <div className="md:col-span-5">
+          <img src={it.logo_url} alt="" className="h-12 object-contain border border-[#E5E2D9] rounded bg-white p-1"
+               onError={e => { e.target.style.display = "none"; }}/>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SignatoryRow({ it, upd, idx }) {
+  return (
+    <div className="space-y-2">
+      <div className="grid md:grid-cols-3 gap-2">
+        <TextInput label="Name" value={it.name} onChange={v => upd({ name: v })} testid={`sig-name-${idx}`}/>
+        <TextInput label="Designation" value={it.designation} onChange={v => upd({ designation: v })} testid={`sig-desig-${idx}`}/>
+        <TextInput label="Department" value={it.department} onChange={v => upd({ department: v })} testid={`sig-dept-${idx}`}/>
+      </div>
+      <div className="grid md:grid-cols-3 gap-2">
+        <div className="md:col-span-2">
+          <TextInput label="Signature image URL" value={it.signature_url} onChange={v => upd({ signature_url: v })} testid={`sig-url-${idx}`}/>
+        </div>
+        <SelectInput label="Position" value={it.position} onChange={v => upd({ position: v })} options={POSITIONS} testid={`sig-pos-${idx}`}/>
+      </div>
+    </div>
+  );
+}
+
+function TextInput({ label, value, onChange, testid, placeholder }) {
+  return (
+    <label className="block">
+      <span className="block text-[11px] text-[#5C5A55] mb-1">{label}</span>
+      <input value={value || ""} onChange={e => onChange(e.target.value)}
+             placeholder={placeholder}
+             data-testid={testid}
+             className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-xs outline-none focus:border-[#2D5A27]"/>
+    </label>
+  );
+}
+
+function SelectInput({ label, value, onChange, options, testid }) {
+  return (
+    <label className="block">
+      <span className="block text-[11px] text-[#5C5A55] mb-1">{label}</span>
+      <select value={value} onChange={e => onChange(e.target.value)}
+              data-testid={testid}
+              className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-xs outline-none focus:border-[#2D5A27]">
+        {options.map(o => <option key={o} value={o}>{o}</option>)}
+      </select>
+    </label>
+  );
+}
+
+
+// ─────────────────────────────────────────────────────────────
+// Phase 2 — Real Resend email dispatch
+// ─────────────────────────────────────────────────────────────
+function SendEmailModal({ cert, onClose, onSent }) {
+  const [toEmail, setToEmail] = useState(cert.customer_snapshot?.email || "");
+  const [subject, setSubject] = useState(
+    `Your Waste Registration Certificate ${cert.cert_no}`,
+  );
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const send = async () => {
+    if (!toEmail.trim()) { toast.error("Enter recipient email"); return; }
+    setBusy(true);
+    try {
+      const r = await api.post(`/reg-certs/${cert.id}/send-email`, {
+        to_email: toEmail.trim(),
+        subject: subject.trim() || undefined,
+        body: body.trim() || undefined,
+      });
+      toast.success(`Certificate emailed to ${r.data.to}`);
+      onSent();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+         onClick={onClose}>
+      <div onClick={e => e.stopPropagation()}
+           data-testid="reg-cert-email-modal"
+           className="bg-white rounded-md w-full max-w-lg">
+        <div className="p-6 border-b border-[#E5E2D9] flex justify-between items-center">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Email certificate</div>
+            <div className="font-heading text-lg mt-1">{cert.cert_no}</div>
+          </div>
+          <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
+        </div>
+        <div className="p-6 space-y-4">
+          <div>
+            <label className="block text-xs text-[#5C5A55] mb-1">Recipient</label>
+            <input value={toEmail} onChange={e => setToEmail(e.target.value)}
+                   data-testid="reg-cert-email-to"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          </div>
+          <div>
+            <label className="block text-xs text-[#5C5A55] mb-1">Subject</label>
+            <input value={subject} onChange={e => setSubject(e.target.value)}
+                   data-testid="reg-cert-email-subject"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          </div>
+          <div>
+            <label className="block text-xs text-[#5C5A55] mb-1">Message (HTML — leave blank for default)</label>
+            <textarea rows={5} value={body} onChange={e => setBody(e.target.value)}
+                      data-testid="reg-cert-email-body"
+                      placeholder="Leave blank to use the default certificate email."
+                      className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
+          </div>
+          <div className="text-[11px] text-[#8A8780]">
+            The generated PDF will be attached automatically.
+          </div>
+        </div>
+        <div className="p-6 border-t border-[#E5E2D9] flex justify-end gap-2">
+          <button onClick={onClose}
+                  className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+          <button onClick={send} disabled={busy}
+                  data-testid="reg-cert-email-send"
+                  className="inline-flex items-center gap-2 h-10 px-5 bg-[#0B2B66] hover:bg-[#0f3579] text-white rounded-md text-sm font-medium disabled:opacity-50">
+            <EnvelopeSimple size={13}/>{busy ? "Sending…" : "Send now"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
