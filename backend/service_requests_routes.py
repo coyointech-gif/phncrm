@@ -1125,11 +1125,14 @@ async def admin_waste_categories(user: dict = Depends(get_current_user)):
 async def admin_packages_by_category(
     waste_category: Optional[str] = None,
     service_category_type: Optional[Literal["home_service", "drop"]] = None,
+    customer_id: Optional[str] = None,
     user: dict = Depends(get_current_user),
 ):
     """Active packages, optionally filtered by waste category and/or
     service type (home_service vs drop). Filtering happens server-side so
-    the SR form can never see mixed package visibility."""
+    the SR form can never see mixed package visibility. When `customer_id`
+    is provided, packages with a non-empty `lsgd_ids` scope are restricted
+    to the customer's LSGD; legacy packages (no scope) always shown."""
     tid = user["tenant_id"]
     q: dict = {"tenant_id": tid, "status": {"$ne": "inactive"}}
     if service_category_type:
@@ -1144,6 +1147,16 @@ async def admin_packages_by_category(
         else:
             q["service_category_type"] = service_category_type
     rows = await db.packages.find(q, {"_id": 0}).sort("price", 1).to_list(500)
+    # LSGD scoping — only applied when a customer_id is given
+    if customer_id:
+        cust = await db.customers.find_one(
+            {"id": customer_id, "tenant_id": tid}, {"_id": 0, "lsgd_id": 1},
+        )
+        cust_lsgd = (cust or {}).get("lsgd_id")
+        rows = [
+            p for p in rows
+            if not p.get("lsgd_ids") or (cust_lsgd and cust_lsgd in p["lsgd_ids"])
+        ]
     if not waste_category:
         return rows
     needle = waste_category.strip().lower()

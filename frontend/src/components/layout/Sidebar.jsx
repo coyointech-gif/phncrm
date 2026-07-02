@@ -67,7 +67,7 @@ const MODULES = [
       { to: "/pricing/waste-types", label: "Waste Types", icon: Leaf },
       { to: "/pricing/waste-report", label: "Waste Reports", icon: ChartLine },
       { to: "/pricing/distance", label: "Distance Pricing", icon: CurrencyInr },
-      { to: "/pricing/charges", label: "Extra Charges", icon: CurrencyInr },
+      { to: "/pricing/charges", label: "Service Priority", icon: CurrencyInr },
       { to: "/pricing/products", label: "Products", icon: CurrencyInr },
       { to: "/pricing/packages", label: "Packages", icon: CurrencyInr },
       { to: "/pricing/calculator", label: "Price Calculator", icon: CurrencyInr },

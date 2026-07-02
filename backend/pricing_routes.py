@@ -128,6 +128,10 @@ class PackageIn(BaseModel):
     items: List[PackageItem] = []
     description: str = ""
     status: str = "active"
+    # LSGD scoping — empty list means the package is available in all LSGDs
+    # (default, backward-compat). When populated, the package is only visible
+    # to customers whose customers.lsgd_id ∈ lsgd_ids.
+    lsgd_ids: List[str] = Field(default_factory=list)
 
 
 class WasteLine(BaseModel):

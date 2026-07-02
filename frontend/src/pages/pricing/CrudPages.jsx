@@ -134,16 +134,36 @@ export const WasteTypesPage = () => (
 
 export const ChargesPage = () => (
   <CrudPage schema={{
-    title: "Extra Charges", subtitle: "Service & Pricing", path: "/charges",
+    title: "Service Priority",
+    subtitle: "Service & Pricing · syncs with service request priority",
+    path: "/charges",
     columns: [
-      { key: "type", label: "Type" },
-      { key: "amount", label: "Amount ₹", render: (r) => <span className="font-mono">₹{Number(r.amount).toFixed(2)}</span> },
+      { key: "priority", label: "Priority", render: (r) => {
+        const p = r.priority || "—";
+        const cls = p === "URGENT" ? "bg-[#F4C7B9] text-[#7A2E18]"
+          : p === "HIGH" ? "bg-[#F9E4B7] text-[#7A5A11]"
+          : p === "NORMAL" ? "bg-[#D4E0D1] text-[#1A3317]"
+          : "bg-[#E5E2D9] text-[#5C5A55]";
+        return <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${cls}`}>{p}</span>;
+      }},
+      { key: "type", label: "Label" },
+      { key: "amount", label: "Surcharge ₹", render: (r) => <span className="font-mono">₹{Number(r.amount).toFixed(2)}</span> },
       { key: "description", label: "Description" },
     ],
     fields: [
-      { key: "type", label: "Type", type: "text", required: true },
-      { key: "amount", label: "Amount ₹", type: "number", required: true },
-      { key: "description", label: "Description", type: "text" },
+      { key: "priority", label: "Priority level *", type: "select", required: true,
+        default: "NORMAL",
+        options: [
+          { value: "NORMAL",  label: "Normal — routine collection, no surcharge" },
+          { value: "HIGH",    label: "High — priority queue, moderate surcharge" },
+          { value: "URGENT",  label: "Urgent — same/next day, max surcharge" },
+        ],
+        helper: "This value drives which surcharge is auto-applied on a Service Request with the matching priority." },
+      { key: "type", label: "Internal label / code *", type: "text", required: true,
+        helper: "Short identifier — e.g. 'emergency_visit', 'instant_pickup'. Shown to admins only." },
+      { key: "amount", label: "Surcharge ₹ *", type: "number", required: true },
+      { key: "description", label: "Customer-facing description", type: "text",
+        helper: "Displayed to the customer on the priority chip in the SR form." },
     ],
   }}/>
 );

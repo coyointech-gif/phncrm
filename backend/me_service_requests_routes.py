@@ -214,7 +214,9 @@ async def me_packages(c: dict = Depends(get_current_customer),
                        service_category_type: Optional[Literal["home_service", "drop"]] = None):
     """Return active packages, optionally filtered by waste_category and/or
     service_category_type. Service-type filtering happens server-side so the
-    customer SR form can never see mixed package visibility."""
+    customer SR form can never see mixed package visibility. Packages that
+    declare `lsgd_ids` are further restricted to the customer's own LSGD —
+    a package without lsgd_ids is treated as "available everywhere"."""
     tid = c["tenant_id"]
     q: dict = {"tenant_id": tid, "status": {"$ne": "inactive"}}
     if service_category_type:
@@ -227,6 +229,14 @@ async def me_packages(c: dict = Depends(get_current_customer),
         else:
             q["service_category_type"] = service_category_type
     rows = await db.packages.find(q, {"_id": 0}).sort("price", 1).to_list(500)
+    # LSGD scoping — a package with a non-empty `lsgd_ids` is only visible
+    # when the customer's lsgd_id matches. Legacy packages (no list) are
+    # visible to everyone.
+    cust_lsgd = c.get("lsgd_id")
+    rows = [
+        p for p in rows
+        if not p.get("lsgd_ids") or (cust_lsgd and cust_lsgd in p["lsgd_ids"])
+    ]
     if not waste_category:
         return rows
     needle = waste_category.strip().lower()

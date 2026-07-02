@@ -101,7 +101,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
   const [f, setF] = useState({
     service_category_type: "home_service",
     priority: "NORMAL",
-    waste_category: null,
+    waste_category: "D-BMW",  // Default to D-BMW per product requirement
     package_id: "",
     preferred_date: "",
     address: "",
@@ -452,33 +452,9 @@ function CreateRequestWizard({ onClose, onCreated }) {
                 </div>
               )}
 
-              {/* Extra charges — optional add-ons */}
-              {extraCharges.length > 0 && (
-                <div>
-                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Add extras (optional)</div>
-                  <div className="space-y-1.5">
-                    {extraCharges.map(ec => {
-                      const checked = f.extra_charge_ids.includes(ec.id);
-                      return (
-                        <label key={ec.id}
-                               className={`flex items-center gap-2 px-3 py-2 border rounded-md text-xs cursor-pointer transition-colors ${checked ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}
-                               data-testid={`mr-charge-${ec.type}`}>
-                          <input type="checkbox" checked={checked}
-                                 onChange={() => setF(s => ({
-                                   ...s,
-                                   extra_charge_ids: checked
-                                     ? s.extra_charge_ids.filter(x => x !== ec.id)
-                                     : [...s.extra_charge_ids, ec.id],
-                                 }))}
-                                 className="accent-[#2D5A27]"/>
-                          <span className="flex-1">{ec.description || ec.type}</span>
-                          <span className="font-mono font-semibold text-[#2D5A27]">₹{ec.amount}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+              {/* Extra Charges section intentionally hidden for customer flow
+                  — priority-linked surcharges are shown auto-applied in the
+                  Bill Summary below. */}
 
               <div>
                 <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Notes (optional)</div>

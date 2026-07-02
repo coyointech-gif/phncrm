@@ -29,26 +29,30 @@ const emptyPkg = {
   name: "", price: 0, gst_percent: 0, gst_inclusive: true,
   service_category_id: "", service_category_type: "home_service",
   items: [], description: "", status: "active",
+  lsgd_ids: [],
 };
 
 export default function Packages() {
   const [items, setItems] = useState([]);
   const [catalog, setCatalog] = useState({ product: [], waste: [], service: [] });
   const [serviceCats, setServiceCats] = useState([]);
+  const [locations, setLocations] = useState([]);
   const [form, setForm] = useState(emptyPkg);
   const [editingId, setEditingId] = useState(null);
   const [open, setOpen] = useState(false);
 
   const load = async () => {
     try {
-      const [pkgs, prd, wt, svc, cats] = await Promise.all([
+      const [pkgs, prd, wt, svc, cats, locs] = await Promise.all([
         api.get("/packages"), api.get("/products"),
         api.get("/waste-types"), api.get("/services"),
         api.get("/service-categories"),
+        api.get("/locations"),
       ]);
       setItems(pkgs.data);
       setCatalog({ product: prd.data, waste: wt.data, service: svc.data });
       setServiceCats(cats.data || []);
+      setLocations(locs.data || []);
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); }, []);
@@ -74,6 +78,7 @@ export default function Packages() {
       service_category_id: p.service_category_id || "",
       service_category_type: p.service_category_type || "home_service",
       description: p.description || "", status: p.status || "active",
+      lsgd_ids: p.lsgd_ids || [],
     });
     setOpen(true);
   };
@@ -125,6 +130,7 @@ export default function Packages() {
         })),
         description: form.description || "",
         status: form.status || "active",
+        lsgd_ids: form.lsgd_ids || [],
       };
       if (editingId) {
         await api.put(`/packages/${editingId}`, payload);
@@ -302,6 +308,13 @@ export default function Packages() {
                 </div>
               </div>
 
+              {/* LSGD scoping — select which LSGDs this package is available in */}
+              <LsgdScopePicker
+                locations={locations}
+                selected={form.lsgd_ids}
+                onChange={(next) => setForm(f => ({ ...f, lsgd_ids: next }))}
+              />
+
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">GST %</label>
@@ -435,5 +448,140 @@ export default function Packages() {
         </div>
       )}
     </AppShell>
+  );
+}
+
+
+// ─────────────────────────────────────────────────────────────
+// LSGD-scope picker (state → district → LSGD) for package availability
+// ─────────────────────────────────────────────────────────────
+function LsgdScopePicker({ locations, selected, onChange }) {
+  const [stateId, setStateId] = useState("");
+  const [districtId, setDistrictId] = useState("");
+  const states = useMemo(() => locations.filter(l => l.type === "state"), [locations]);
+  const districts = useMemo(
+    () => locations.filter(l => l.type === "district" && (!stateId || l.parent_id === stateId)),
+    [locations, stateId],
+  );
+  const lsgds = useMemo(
+    () => locations.filter(l => l.type === "lsgd" && (!districtId || l.parent_id === districtId)),
+    [locations, districtId],
+  );
+  const lsgdById = useMemo(() => {
+    const m = {};
+    for (const l of locations) if (l.type === "lsgd") m[l.id] = l;
+    return m;
+  }, [locations]);
+
+  const toggle = (id) => {
+    if (selected.includes(id)) onChange(selected.filter(x => x !== id));
+    else onChange([...selected, id]);
+  };
+  const selectAll = () => {
+    const ids = lsgds.map(l => l.id);
+    const next = new Set(selected);
+    ids.forEach(id => next.add(id));
+    onChange(Array.from(next));
+  };
+  const clearAll = () => onChange([]);
+
+  return (
+    <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded-md p-3 space-y-3"
+         data-testid="pkg-lsgd-scope">
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">LSGD scope · optional</div>
+          <div className="text-[10px] text-[#8A8780] mt-0.5">
+            {selected.length === 0
+              ? "Leave empty to make this package available everywhere."
+              : `Restricted to ${selected.length} LSGD${selected.length === 1 ? "" : "s"} — only visible to customers in those LSGDs.`}
+          </div>
+        </div>
+        {selected.length > 0 && (
+          <button type="button" onClick={clearAll}
+                  data-testid="pkg-lsgd-clear"
+                  className="text-[10px] uppercase tracking-[0.18em] text-[#C25D38] hover:underline">
+            Clear all
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] block mb-1">State</label>
+          <select value={stateId} onChange={e => { setStateId(e.target.value); setDistrictId(""); }}
+                  data-testid="pkg-lsgd-state"
+                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-xs">
+            <option value="">— select state —</option>
+            {states.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] block mb-1">District</label>
+          <select value={districtId} onChange={e => setDistrictId(e.target.value)}
+                  disabled={!stateId}
+                  data-testid="pkg-lsgd-district"
+                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-xs disabled:opacity-60">
+            <option value="">— select district —</option>
+            {districts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {stateId && districtId && (
+        <div>
+          <div className="flex justify-between items-center mb-1">
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">
+              LSGDs ({lsgds.length})
+            </label>
+            {lsgds.length > 0 && (
+              <button type="button" onClick={selectAll}
+                      data-testid="pkg-lsgd-all"
+                      className="text-[10px] uppercase tracking-[0.18em] text-[#2D5A27] hover:underline">
+                Select all
+              </button>
+            )}
+          </div>
+          <div className="max-h-40 overflow-y-auto border border-[#E5E2D9] rounded-md bg-white p-2"
+               data-testid="pkg-lsgd-list">
+            {lsgds.length === 0 && (
+              <div className="text-[11px] text-[#8A8780] text-center py-2">No LSGDs in this district.</div>
+            )}
+            {lsgds.map(l => (
+              <label key={l.id}
+                     className="flex items-center gap-2 py-1 px-1 rounded hover:bg-[#F7F6F2] cursor-pointer">
+                <input type="checkbox"
+                       checked={selected.includes(l.id)}
+                       onChange={() => toggle(l.id)}
+                       data-testid={`pkg-lsgd-check-${l.id}`}
+                       className="accent-[#2D5A27]"/>
+                <span className="text-xs flex-1">{l.name}</span>
+                {l.lsgd_type && (
+                  <span className="text-[9px] uppercase tracking-[0.15em] text-[#8A8780]">
+                    {l.lsgd_type.replace(/_/g, " ")}
+                  </span>
+                )}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {selected.length > 0 && (
+        <div className="border-t border-[#E5E2D9] pt-2">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] mb-1">Selected LSGDs</div>
+          <div className="flex flex-wrap gap-1">
+            {selected.map(id => (
+              <span key={id}
+                    className="inline-flex items-center gap-1 text-[10px] font-mono bg-[#EFF3EE] text-[#1A3317] px-2 py-0.5 rounded">
+                {lsgdById[id]?.name || id}
+                <button type="button" onClick={() => onChange(selected.filter(x => x !== id))}
+                        className="hover:text-[#C25D38]">×</button>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
