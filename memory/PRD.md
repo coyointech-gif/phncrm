@@ -7,6 +7,20 @@
 
 ## Implemented
 
+### Iter 35 patch (2026-07-02) — Also block `.emergent.host` from emails
+
+**Issue**: Earlier scrubbers only blocked `preview.emergentagent.com` / `emergentagent.com`. The deployed production preview also serves on `*.emergent.host`, which leaked into "Access Credentials" and password-reset emails as `https://rescigo-master-panel.emergent.host/gov/login`, `.../work`, etc.
+
+**Fix (2 lines, 2 files)**
+- `public_urls._DISALLOWED_HOST_FRAGMENTS` — added `"emergent.host"` so any tenant `branding.public_app_url` on this domain is rejected by `_is_safe()`, and resolution falls through to `PUBLIC_APP_URL` env (`https://www.rescigo.in`).
+- `email_service._PREVIEW_URL_RE` — added `emergent\.host` alternative so the final scrubber pass rewrites any leaked link (`https://…emergent.host/…` → `https://www.rescigo.in/…`) at send-time.
+
+**Also**: One-time sweep on `db.branding` looked for `emergent.host|emergentagent|preview.|localhost` in stored `public_app_url` values → 0 rows needed cleaning. Preventive guardrails now in place.
+
+**Verified**: `_scrub_preview_urls` unit test suite: 6/6 PASS across gov/login, /work, /staff-app/login, /adentry, HTML `href="…"`. Full email-render sweep of 10 roles (`superadmin`, `admin`, `manager`, `office`, `hr`, `govt`, `customer`, `staff`, `partner`, `courier`) → each resolves to the correct `https://www.rescigo.in/<portal-path>` and the rendered HTML contains **zero** leaks of `emergent.host`, `emergentagent`, `/adentry`, `localhost`, or `preview.` fragments.
+
+
+
 ### Iter 34 fork (2026-07-02) — LSGD-scoped packages + Service Priority
 
 **Backend**

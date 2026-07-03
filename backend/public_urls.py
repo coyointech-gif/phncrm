@@ -28,6 +28,7 @@ PRODUCTION_BASE_URL = "https://www.rescigo.in"
 _DISALLOWED_HOST_FRAGMENTS = (
     "preview.emergentagent.com",
     "emergentagent.com",
+    "emergent.host",             # emergent hosted preview / staging domain
     "localhost",
     "127.0.0.1",
 )

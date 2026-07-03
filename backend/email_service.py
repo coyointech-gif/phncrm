@@ -62,7 +62,7 @@ async def _resolve_sender(tenant_id: Optional[str]) -> tuple[str, str, Optional[
 
 # --------------------------- Send ---------------------------
 _PREVIEW_URL_RE = re.compile(
-    r"https?://[a-zA-Z0-9.-]*(?:preview\.emergentagent\.com|emergentagent\.com|localhost|127\.0\.0\.1)(?::\d+)?",
+    r"https?://[a-zA-Z0-9.-]*(?:preview\.emergentagent\.com|emergentagent\.com|emergent\.host|localhost|127\.0\.0\.1)(?::\d+)?",
     re.IGNORECASE,
 )
 
