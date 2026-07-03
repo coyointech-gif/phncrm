@@ -25,8 +25,10 @@ BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/") or \
     "https://rescigo-master-panel.preview.emergentagent.com"
 API = f"{BASE_URL}/api"
 
-SUPERADMIN_EMAIL = "hello.reactdm@gmail.com"
-SUPERADMIN_PASSWORD = "Devalokam@1"
+from conftest import (
+    TEST_SUPERADMIN_EMAIL as SUPERADMIN_EMAIL,
+    TEST_SUPERADMIN_PASSWORD as SUPERADMIN_PASSWORD,
+)
 OTP_TEST_CODE = "12345678"
 
 # --------------- shared fixtures ---------------

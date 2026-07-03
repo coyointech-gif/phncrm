@@ -26,8 +26,10 @@ export default function Calculator() {
     });
   }, []);
 
-  const addWasteLine = () => setWasteLines(w => [...w, { waste_type_id: wasteTypes[0]?.id || "", quantity_kg: 1 }]);
-  const addProductLine = () => setProductLines(p => [...p, { product_id: products[0]?.id || "", quantity: 1 }]);
+  const _newKey = () => (typeof crypto !== "undefined" && crypto.randomUUID)
+    ? crypto.randomUUID() : `k_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const addWasteLine = () => setWasteLines(w => [...w, { _key: _newKey(), waste_type_id: wasteTypes[0]?.id || "", quantity_kg: 1 }]);
+  const addProductLine = () => setProductLines(p => [...p, { _key: _newKey(), product_id: products[0]?.id || "", quantity: 1 }]);
   const toggleExtra = (id) => setExtraIds(l => l.includes(id) ? l.filter(x => x !== id) : [...l, id]);
 
   const calc = async () => {
@@ -73,7 +75,7 @@ export default function Calculator() {
             {wasteLines.length === 0 && <div className="text-sm text-[#8A8780]">No waste added.</div>}
             <div className="space-y-2">
               {wasteLines.map((l, idx) => (
-                <div key={idx} className="flex gap-2">
+                <div key={l._key || idx} className="flex gap-2">
                   <select value={l.waste_type_id}
                           onChange={(e) => setWasteLines(w => w.map((x, i) => i === idx ? { ...x, waste_type_id: e.target.value } : x))}
                           className="flex-1 h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
@@ -131,7 +133,7 @@ export default function Calculator() {
             {productLines.length === 0 && <div className="text-sm text-[#8A8780]">No products added.</div>}
             <div className="space-y-2">
               {productLines.map((l, idx) => (
-                <div key={idx} className="flex gap-2">
+                <div key={l._key || idx} className="flex gap-2">
                   <select value={l.product_id}
                           onChange={(e) => setProductLines(p => p.map((x, i) => i === idx ? { ...x, product_id: e.target.value } : x))}
                           className="flex-1 h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">

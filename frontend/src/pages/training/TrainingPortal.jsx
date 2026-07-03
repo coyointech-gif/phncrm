@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useMemo } from "react";
+import React, { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import axios from "axios";
@@ -104,10 +104,10 @@ export function TrainingLogin() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (step !== "otp" || ttl <= 0) return;
+    if (step !== "otp") return;
     const t = setInterval(() => setTtl((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(t);
-  }, [step, ttl]);
+  }, [step]);
 
   const submitEmail = async (e) => {
     e.preventDefault(); setErr(""); setBusy(true);
@@ -223,7 +223,7 @@ export function TrainingHome() {
   const [certs, setCerts] = useState([]);
   const nav = useNavigate();
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const [r1, r2] = await Promise.all([
         tapi.get("/training/me/courses"),
@@ -235,8 +235,8 @@ export function TrainingHome() {
       toast.error(fmtErr(e));
     }
     setLoading(false);
-  };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+  }, [nav]);
+  useEffect(() => { load(); }, [load]);
 
   const enroll = async (course) => {
     try {
@@ -362,7 +362,7 @@ export function TrainingCoursePlayer() {
   const [activeVideo, setActiveVideo] = useState(null);
   const watchedRef = useRef({});
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const r = await tapi.get(`/training/me/course/${courseId}`);
       setData(r.data);
@@ -373,8 +373,8 @@ export function TrainingCoursePlayer() {
       if (e.response?.status === 401) { trainee.clear(); nav("/training/login"); return; }
       toast.error(fmtErr(e));
     }
-  };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [courseId]);
+  }, [courseId, nav]);
+  useEffect(() => { load(); }, [load]);
 
   const markComplete = async (video) => {
     try {
@@ -490,7 +490,7 @@ export function TrainingExam() {
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  const loadExam = async () => {
+  const loadExam = useCallback(async () => {
     try {
       const r = await tapi.get(`/training/me/exam/${courseId}`);
       setExam(r.data); setAnswers({}); setResult(null);
@@ -498,8 +498,8 @@ export function TrainingExam() {
       toast.error(fmtErr(e));
       if (e.response?.status === 400) nav(`/training/course/${courseId}`);
     }
-  };
-  useEffect(() => { loadExam(); /* eslint-disable-next-line */ }, [courseId]);
+  }, [courseId, nav]);
+  useEffect(() => { loadExam(); }, [loadExam]);
 
   const submit = async () => {
     if (Object.keys(answers).length < (exam?.questions.length || 0)) {
@@ -582,7 +582,7 @@ export function TrainingExam() {
               <div className="font-heading text-lg">{q.question}</div>
               <div className="mt-4 space-y-2">
                 {q.options.map((opt, oi) => (
-                  <label key={oi} data-testid={`q-${q.qid}-opt-${oi}`}
+                  <label key={`${q.qid}-opt-${oi}`} data-testid={`q-${q.qid}-opt-${oi}`}
                          className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition ${answers[q.qid] === oi ? "border-[#0B2B66] bg-[#0B2B66]/5" : "border-[#0B2B66]/10 hover:border-[#0B2B66]/30"}`}>
                     <input type="radio" name={q.qid} checked={answers[q.qid] === oi}
                            onChange={() => setAnswers({ ...answers, [q.qid]: oi })}
@@ -610,13 +610,13 @@ export function TrainingVerify() {
   const [result, setResult] = useState(null);
   const [query, setQuery] = useState(certNo || "");
 
-  const check = async (no) => {
+  const check = useCallback(async (no) => {
     try {
       const r = await axios.get(`${API}/training/public/verify/${no}`);
       setResult(r.data);
     } catch { setResult({ valid: false, reason: "Verification failed" }); }
-  };
-  useEffect(() => { if (certNo) check(certNo); }, [certNo]);
+  }, []);
+  useEffect(() => { if (certNo) check(certNo); }, [certNo, check]);
 
   return (
     <div className="min-h-screen bg-[#FAFBFF] p-6" data-testid="training-verify">

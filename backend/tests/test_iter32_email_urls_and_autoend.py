@@ -159,7 +159,7 @@ def _office_user_ctx():
     tok = _login_super()[0]
     sh_hdr = {"Authorization": f"Bearer {tok}"}
     email = f"TEST_office_{uuid.uuid4().hex[:8]}@example.com"
-    password = "TestPw@123"
+    password = os.environ.get("TEST_OFFICE_STAFF_PASSWORD", "TestPw@123")
     body = {"name": "TEST Office", "email": email, "phone": None,
             "role": "office", "password": password}
     r = requests.post(f"{API}/office-staff", json=body, headers=sh_hdr, timeout=20)

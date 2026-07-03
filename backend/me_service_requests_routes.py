@@ -538,7 +538,7 @@ class MeBagRequestIn(BaseModel):
 async def me_create_bag_request(body: MeBagRequestIn,
                                   c: dict = Depends(get_current_customer)):
     """Customer-facing: 'Request New Bags' CTA on the dashboard."""
-    rid = str(__import__("uuid").uuid4())
+    rid = new_id()
     doc = {
         "id": rid, "tenant_id": c["tenant_id"], "customer_id": c["id"],
         "waste_category": body.waste_category,

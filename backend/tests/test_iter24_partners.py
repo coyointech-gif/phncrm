@@ -22,12 +22,10 @@ import jwt
 import pytest
 import requests
 
-BASE_URL = os.environ.get(
-    "REACT_APP_BACKEND_URL",
-    "https://rescigo-master-panel.preview.emergentagent.com",
-).rstrip("/")
-JWT_SECRET = "a7f3c9e1d4b58f62739e0a4c6b8d5fe2c1a9e7b4d6f3058271e4c9b7d5a3f812"
-TENANT_ID = "tenant_rescigo_default"
+from conftest import TEST_JWT_SECRET as JWT_SECRET, TEST_TENANT_ID as TENANT_ID
+
+BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/")
+assert BASE_URL, "REACT_APP_BACKEND_URL must be set"
 API = f"{BASE_URL}/api"
 
 

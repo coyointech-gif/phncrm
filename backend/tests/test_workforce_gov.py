@@ -34,11 +34,13 @@ BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/")
 assert BASE_URL, "REACT_APP_BACKEND_URL must be set"
 API = f"{BASE_URL}/api"
 
-ADMIN_EMAIL = "admin@rescigo.health"
-ADMIN_PASSWORD = "Admin@123"
-STAFF_PHONE = "9000000004"   # Priya V
-GOV_EMAIL = "gov@kerala.gov.in"
-GOV_PASSWORD = "Gov@123"
+from conftest import (
+    TEST_ADMIN_EMAIL as ADMIN_EMAIL,
+    TEST_ADMIN_PASSWORD as ADMIN_PASSWORD,
+    TEST_GOV_EMAIL as GOV_EMAIL,
+    TEST_GOV_PASSWORD as GOV_PASSWORD,
+)
+STAFF_PHONE = os.environ.get("TEST_STAFF_PHONE", "9000000004")   # Priya V
 
 
 # ---------- fixtures ----------

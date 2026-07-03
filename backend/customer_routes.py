@@ -16,7 +16,7 @@ from typing import Optional, List, Literal
 import csv
 import io
 import logging
-import random
+import secrets
 
 logger = logging.getLogger("customer")
 from core import (
@@ -1158,7 +1158,7 @@ async def otp_request(body: OTPRequestIn, request: Request):
             "Email is required when dual OTP verification is enabled. "
             "Please provide an email address.")
 
-    otp = "".join(str(random.randint(0, 9)) for _ in range(6))
+    otp = "".join(str(secrets.randbelow(10)) for _ in range(6))
     await db.otps.update_one(
         {"tenant_id": tenant_id, "phone": body.phone},
         {"$set": {"tenant_id": tenant_id, "phone": body.phone,

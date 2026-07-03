@@ -69,12 +69,16 @@ export default function Packages() {
 
   const reset = () => { setForm(emptyPkg); setEditingId(null); };
 
+  const _newKey = () => (typeof crypto !== "undefined" && crypto.randomUUID)
+    ? crypto.randomUUID() : `k_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
   const openNew = () => { reset(); setOpen(true); };
   const openEdit = (p) => {
     setEditingId(p.id);
     setForm({
       name: p.name, price: p.price, gst_percent: p.gst_percent,
-      gst_inclusive: p.gst_inclusive, items: p.items || [],
+      gst_inclusive: p.gst_inclusive,
+      items: (p.items || []).map((it) => ({ ...it, _key: _newKey() })),
       service_category_id: p.service_category_id || "",
       service_category_type: p.service_category_type || "home_service",
       description: p.description || "", status: p.status || "active",
@@ -83,7 +87,7 @@ export default function Packages() {
     setOpen(true);
   };
 
-  const addItem = () => setForm((f) => ({ ...f, items: [...f.items, { ...emptyItem }] }));
+  const addItem = () => setForm((f) => ({ ...f, items: [...f.items, { ...emptyItem, _key: _newKey() }] }));
   const updateItem = (i, patch) => setForm((f) => {
     const items = [...f.items];
     items[i] = { ...items[i], ...patch };
@@ -372,7 +376,7 @@ export default function Packages() {
                 )}
                 <div className="space-y-2" data-testid="pkg-items">
                   {form.items.map((it, i) => (
-                    <div key={i} className="grid grid-cols-12 gap-2 items-end" data-testid={`pkg-item-${i}`}>
+                    <div key={it._key || i} className="grid grid-cols-12 gap-2 items-end" data-testid={`pkg-item-${i}`}>
                       <div className="col-span-3">
                         <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">Kind</label>
                         <select value={it.kind} onChange={(e) => updateItem(i, { kind: e.target.value })}

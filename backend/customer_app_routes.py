@@ -1,7 +1,7 @@
 """Customer-side Mobile Dashboard APIs: OTP login, profile, bookings, tracking, dues, certificates."""
 import io
 import os
-import random
+import secrets
 from datetime import datetime, timezone
 from math import atan2, cos, radians, sin, sqrt
 from typing import Optional
@@ -89,7 +89,7 @@ async def login_otp(body: OTPRequestIn, request: Request):
         raise HTTPException(404, "No account found for this phone")
     if customer.get("status") not in _LOGIN_OK_STATUSES:
         raise HTTPException(403, f"Account is {customer.get('status', 'pending')} — please contact support")
-    otp = "".join(str(random.randint(0, 9)) for _ in range(6))
+    otp = "".join(str(secrets.randbelow(10)) for _ in range(6))
     # Store OTP keyed against the *canonical* stored phone so verify can match.
     canonical_phone = customer["phone"]
     await db.otps.update_one(

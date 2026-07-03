@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
@@ -18,13 +18,13 @@ export default function WorkforceStaffProfile() {
   const { id } = useParams();
   const [p, setP] = useState(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const r = await api.get(`/workforce/staff/${id}/profile`);
       setP(r.data);
     } catch (e) { toast.error(formatApiError(e)); }
-  };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
+  }, [id]);
+  useEffect(() => { load(); }, [load]);
 
   const resetDevice = async () => {
     if (!window.confirm("Unbind current device? Staff will need to re-login on a new phone.")) return;

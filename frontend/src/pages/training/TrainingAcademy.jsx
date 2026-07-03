@@ -104,7 +104,7 @@ export default function TrainingAcademy() {
               { k: "Certificates Issued", v: "8,420", i: Certificate },
               { k: "Partner Hospitals", v: "260+", i: Handshake },
             ].map((s, i) => (
-              <motion.div key={i} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }}
+              <motion.div key={s.k} initial={{ opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }}
                           viewport={{ once: true }} transition={{ delay: i * 0.08 }}
                           className="bg-white border border-[#0B2B66]/10 rounded-lg p-4">
                 <s.i size={16} weight="bold" color={BLUE} />
@@ -134,7 +134,7 @@ export default function TrainingAcademy() {
                 b: "BMW Rules 2016 · Audit methodology · Enforcement · CPCB reporting · State board integration.",
                 i: BuildingOffice, tag: "govt" },
             ].map((p, i) => (
-              <motion.div key={i} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }}
+              <motion.div key={p.t} initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }}
                           viewport={{ once: true }} transition={{ delay: i * 0.1 }}
                           className="bg-[#FAFBFF] border border-[#0B2B66]/10 rounded-xl p-6 hover:border-[#0B2B66]/30 transition group">
                 <div className="w-12 h-12 rounded-lg grid place-items-center mb-4 text-white"
@@ -171,8 +171,8 @@ export default function TrainingAcademy() {
             </p>
             <ul className="mt-6 space-y-2">
               {["BMW Rules 2016 — full curriculum", "CPCB audit-ready reporting", "State-board digital verification registry",
-                "Legal-grade PDF certificates with QR", "Multi-district jurisdictional scoping"].map((t, i) => (
-                  <li key={i} className="flex items-start gap-2 text-sm text-white/90">
+                "Legal-grade PDF certificates with QR", "Multi-district jurisdictional scoping"].map((t) => (
+                  <li key={t} className="flex items-start gap-2 text-sm text-white/90">
                     <CheckCircle size={14} weight="fill" color={GOLD} className="mt-0.5 flex-shrink-0"/>
                     {t}
                   </li>
@@ -191,8 +191,8 @@ export default function TrainingAcademy() {
               { k: "ISO 14001", v: "Environmental" },
               { k: "BMW 2016", v: "Rules aligned" },
               { k: "Court", v: "Defensible" },
-            ].map((b, i) => (
-              <div key={i} className="aspect-square rounded-xl backdrop-blur-md p-5 border border-white/15 flex flex-col justify-between"
+            ].map((b) => (
+              <div key={b.k} className="aspect-square rounded-xl backdrop-blur-md p-5 border border-white/15 flex flex-col justify-between"
                    style={{ background: "rgba(255,255,255,0.05)" }}>
                 <ShieldCheck size={24} weight="fill" color={GOLD}/>
                 <div>
@@ -225,8 +225,8 @@ export default function TrainingAcademy() {
                 { t: "White-label training platform", i: Leaf },
                 { t: "Jurisdiction-exclusive territories", i: BuildingOffice },
                 { t: "Revenue share on paid certificates", i: Handshake },
-              ].map((it, i) => (
-                <div key={i} className="flex items-start gap-3">
+              ].map((it) => (
+                <div key={it.t} className="flex items-start gap-3">
                   <div className="w-8 h-8 rounded-md grid place-items-center flex-shrink-0"
                        style={{ background: `${BLUE}10`, color: BLUE }}>
                     <it.i size={14} weight="fill"/>

@@ -11,8 +11,7 @@ import pytest
 import requests
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/")
-ADMIN_EMAIL = "admin@rescigo.health"
-ADMIN_PASSWORD = "Admin@123"
+from conftest import TEST_ADMIN_EMAIL as ADMIN_EMAIL, TEST_ADMIN_PASSWORD as ADMIN_PASSWORD
 
 # Subset of new section-override keys expected in DEFAULT_BRANDING per spec
 EXPECTED_NEW_KEYS = [

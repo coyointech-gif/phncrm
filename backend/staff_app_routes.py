@@ -1,6 +1,6 @@
 """Field Staff Mobile App: OTP login, start-duty → collect (QR scan) → end-duty."""
 import os
-import random
+import secrets
 import urllib.parse
 from datetime import datetime, timezone
 from typing import List, Literal, Optional
@@ -79,7 +79,7 @@ async def staff_otp(body: OTPReqIn, request: Request):
         raise HTTPException(404, "Phone not registered as staff")
     if staff.get("status") == "inactive":
         raise HTTPException(403, "Staff account inactive")
-    otp = "".join(str(random.randint(0, 9)) for _ in range(6))
+    otp = "".join(str(secrets.randbelow(10)) for _ in range(6))
     await db.otps.update_one(
         {"tenant_id": tenant_id, "phone": body.phone},
         {"$set": {"tenant_id": tenant_id, "phone": body.phone, "otp": otp,

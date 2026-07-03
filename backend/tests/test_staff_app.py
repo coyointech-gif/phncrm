@@ -4,11 +4,11 @@ import uuid
 import pytest
 import requests
 
-BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://rescigo-master-panel.preview.emergentagent.com").rstrip("/")
-API = f"{BASE_URL}/api"
+from conftest import TEST_ADMIN_EMAIL as ADMIN_EMAIL, TEST_ADMIN_PASSWORD as ADMIN_PASSWORD
 
-ADMIN_EMAIL = "admin@rescigo.health"
-ADMIN_PASSWORD = "Admin@123"
+BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/")
+assert BASE_URL, "REACT_APP_BACKEND_URL must be set"
+API = f"{BASE_URL}/api"
 
 # Test phones (do NOT use 9000000003 — already bound)
 PHONE_ARUN = "9000000001"    # Arun Kumar — the primary test phone (no device bound at start)

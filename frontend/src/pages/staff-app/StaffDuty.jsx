@@ -29,7 +29,12 @@ export default function StaffDuty() {
       ]);
       setS(r1.data);
       setWs(r2.data);
-    } catch (e) { /* swallow */ }
+    } catch (err) {
+      // Silent — polled every 30s, a transient network blip must not spam UI.
+      if (process.env.NODE_ENV !== "production") {
+        console.debug("[staff] duty summary load failed:", err?.message || err);
+      }
+    }
   };
   useEffect(() => {
     load();
@@ -41,7 +46,11 @@ export default function StaffDuty() {
         await staffApi.post("/staff-app/ping", {
           latitude: gps.latitude, longitude: gps.longitude, activity: "active",
         });
-      } catch {}
+      } catch (err) {
+        if (process.env.NODE_ENV !== "production") {
+          console.debug("[staff] heartbeat ping failed:", err?.message || err);
+        }
+      }
     }, 30000);
     return () => { clearInterval(t); clearInterval(hb); };
   }, []);

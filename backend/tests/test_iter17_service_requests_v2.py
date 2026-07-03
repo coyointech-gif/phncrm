@@ -21,11 +21,13 @@ BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/")
 MONGO_URL = (os.environ.get("MONGO_URL") or "").strip('"')
 DB_NAME = (os.environ.get("DB_NAME") or "").strip('"')
 
-ADMIN_EMAIL = "admin@rescigo.health"
-ADMIN_PASSWORD = "Admin@123"
-COORD_EMAIL = "coordinator@rescigo.health"
-COORD_PASSWORD = "Coord@123"
-TENANT_ID = "tenant_rescigo_default"
+from conftest import (
+    TEST_ADMIN_EMAIL as ADMIN_EMAIL,
+    TEST_ADMIN_PASSWORD as ADMIN_PASSWORD,
+    TEST_COORD_EMAIL as COORD_EMAIL,
+    TEST_COORD_PASSWORD as COORD_PASSWORD,
+    TEST_TENANT_ID as TENANT_ID,
+)
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 

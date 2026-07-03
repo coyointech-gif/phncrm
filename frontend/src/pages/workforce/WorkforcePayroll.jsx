@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -15,15 +15,15 @@ export default function WorkforcePayroll() {
   const [rows, setRows] = useState([]);
   const [busy, setBusy] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const r = await api.get("/staff");
       setStaffList(r.data);
     } catch (e) { toast.error(formatApiError(e)); }
-  };
-  useEffect(() => { load(); }, []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
 
-  const compute = async () => {
+  const compute = useCallback(async () => {
     if (staffList.length === 0) return;
     setBusy(true);
     try {
@@ -33,9 +33,9 @@ export default function WorkforcePayroll() {
       setRows(out);
     } catch (e) { toast.error(formatApiError(e)); }
     setBusy(false);
-  };
+  }, [staffList, month]);
 
-  useEffect(() => { if (staffList.length) compute(); /* eslint-disable-next-line */ }, [staffList, month]);
+  useEffect(() => { if (staffList.length) compute(); }, [staffList, month, compute]);
 
   const totals = rows.reduce((a, r) => ({
     days_worked: a.days_worked + (r.days_worked || 0),

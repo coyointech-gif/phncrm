@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -12,14 +12,14 @@ export default function WorkforceShifts() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ staff_id: "", day_of_week: 0, start_time: "09:00", end_time: "17:00" });
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const [s, sh] = await Promise.all([api.get("/staff"), api.get("/workforce/shifts")]);
       setStaffList(s.data);
       setShifts(sh.data);
     } catch (e) { toast.error(formatApiError(e)); }
-  };
-  useEffect(() => { load(); }, []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
 
   const save = async (e) => {
     e.preventDefault();
@@ -61,17 +61,17 @@ export default function WorkforceShifts() {
           <thead>
             <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
               <th className="px-4 py-3">Staff</th>
-              {DAYS.map((d, i) => <th key={i} className="px-3 py-3 text-center">{d}</th>)}
+              {DAYS.map((d) => <th key={d} className="px-3 py-3 text-center">{d}</th>)}
             </tr>
           </thead>
           <tbody>
             {staffList.map((s, i) => (
               <tr key={s.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
                 <td className="px-4 py-3 font-medium">{s.name}<div className="text-[10px] text-[#8A8780] font-mono">{s.staff_code || ""}</div></td>
-                {DAYS.map((_, d) => {
+                {DAYS.map((day, d) => {
                   const shift = grid[s.id]?.[d];
                   return (
-                    <td key={d} className="px-3 py-3 text-center">
+                    <td key={day} className="px-3 py-3 text-center">
                       {shift ? (
                         <div className="inline-flex items-center gap-1">
                           <span className="text-xs font-mono bg-[#D4E0D1] text-[#1A3317] px-2 py-1 rounded">{shift.start_time}–{shift.end_time}</span>

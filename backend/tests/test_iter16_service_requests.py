@@ -20,14 +20,16 @@ BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/")
 MONGO_URL = (os.environ.get("MONGO_URL") or "").strip('"')
 DB_NAME = (os.environ.get("DB_NAME") or "").strip('"')
 
-# ---- Credentials (from /app/memory/test_credentials.md) ----
-ADMIN_EMAIL = "admin@rescigo.health"
-ADMIN_PASSWORD = "Admin@123"
-COORD_EMAIL = "coordinator@rescigo.health"
-COORD_PASSWORD = "Coord@123"
-HR_EMAIL = "hr@rescigo.health"
-HR_PASSWORD = "Hr@123"
-APPROVED_CUST_PHONE = "9019099999"  # status=approved seeded customer
+# ---- Credentials (from conftest.py — env-driven with dev defaults) ----
+from conftest import (
+    TEST_ADMIN_EMAIL as ADMIN_EMAIL,
+    TEST_ADMIN_PASSWORD as ADMIN_PASSWORD,
+    TEST_COORD_EMAIL as COORD_EMAIL,
+    TEST_COORD_PASSWORD as COORD_PASSWORD,
+    TEST_HR_EMAIL as HR_EMAIL,
+    TEST_HR_PASSWORD as HR_PASSWORD,
+)
+APPROVED_CUST_PHONE = os.environ.get("TEST_APPROVED_CUST_PHONE", "9019099999")
 
 
 # ============================================================

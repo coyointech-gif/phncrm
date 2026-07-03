@@ -48,20 +48,19 @@ export default function StaffTaskDetail() {
       ]);
       setData(r.data);
       setLookups(l.data);
-      // Initialize primary block from the task's SR package
+      // Initialize primary block from the task's SR package (functional setState
+      // so we don't need `primary` in deps and avoid re-fetch loops).
       const sr = r.data.task || {};
-      if (!primary) {
-        setPrimary({
-          package_id: sr.sr_package_id || "",
-          waste_category: sr.sr_waste_category || "",
-          waste_lines: [],
-        });
-        setExtras(sr.sr_extra_charge_ids || []);
-      }
+      setPrimary((prev) => prev ?? {
+        package_id: sr.sr_package_id || "",
+        waste_category: sr.sr_waste_category || "",
+        waste_lines: [],
+      });
+      setExtras((prev) => (prev && prev.length ? prev : (sr.sr_extra_charge_ids || [])));
     } catch (e) {
       setErr(e?.response?.data?.detail || "Unable to load");
     }
-  }, [id, primary]);
+  }, [id]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -206,6 +205,8 @@ export default function StaffTaskDetail() {
       }
     }
     const newLine = {
+      _key: (typeof crypto !== "undefined" && crypto.randomUUID)
+        ? crypto.randomUUID() : `l_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       waste_type_id,
       waste_name,
       waste_category,
@@ -239,7 +240,11 @@ export default function StaffTaskDetail() {
     }
     setCrossSells((cs) => [
       ...cs,
-      { package_id: csPackage, waste_category: csCategory, waste_lines: [] },
+      {
+        _key: (typeof crypto !== "undefined" && crypto.randomUUID)
+          ? crypto.randomUUID() : `cs_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        package_id: csPackage, waste_category: csCategory, waste_lines: [],
+      },
     ]);
     setCsModalOpen(false);
     setCsCategory("");
@@ -460,7 +465,7 @@ export default function StaffTaskDetail() {
             if (!cspkg) return null;
             return (
               <Section
-                key={idx}
+                key={blk._key || `${blk.package_id}-${blk.waste_category}-${idx}`}
                 num={`2.${idx + 1}`}
                 title={`Add-on: ${blk.waste_category || cspkg.name}`}
                 desc={cspkg.name}
@@ -705,7 +710,7 @@ const PackageBlock = ({ pkg, block, blockIdx, onAdd, onRemove, bagType }) => {
       {(block.waste_lines || []).length > 0 && (
         <div className="space-y-1.5 mb-3">
           {(block.waste_lines || []).map((l, li) => (
-            <div key={li} className="bg-white border border-[#E5E2D9] rounded p-2 flex items-center gap-2">
+            <div key={l._key || l.qr_code || `${l.waste_type_id}-${li}`} className="bg-white border border-[#E5E2D9] rounded p-2 flex items-center gap-2">
               <Package size={12} className="text-[#2D5A27]" weight="fill" />
               <div className="flex-1 min-w-0">
                 <div className="text-[12px] truncate">
@@ -947,16 +952,16 @@ const PreviewModal = ({ pkg, primary, crossSells, extras, lookups, pkgById, tota
       <div className="space-y-2 text-sm">
         <Row label={`Package: ${pkg.name}`} amount={pkg.price} />
         {(primary?.waste_lines || []).map((l, i) => (
-          <Row key={i} label={`  ↳ ${l.waste_name || "?"} · ${l.quantity_kg}kg`} amount={0} muted />
+          <Row key={l._key || l.qr_code || `pw-${i}`} label={`  ↳ ${l.waste_name || "?"} · ${l.quantity_kg}kg`} amount={0} muted />
         ))}
         {crossSells.map((blk, idx) => {
           const cspkg = pkgById[blk.package_id];
           if (!cspkg) return null;
           return (
-            <React.Fragment key={idx}>
+            <React.Fragment key={blk._key || `${blk.package_id}-${blk.waste_category}-${idx}`}>
               <Row label={`Add-on: ${cspkg.name}`} amount={cspkg.price} />
               {(blk.waste_lines || []).map((l, i) => (
-                <Row key={i} label={`  ↳ ${l.waste_name || "?"} · ${l.quantity_kg}kg`} amount={0} muted />
+                <Row key={l._key || l.qr_code || `cs-${idx}-${i}`} label={`  ↳ ${l.waste_name || "?"} · ${l.quantity_kg}kg`} amount={0} muted />
               ))}
             </React.Fragment>
           );

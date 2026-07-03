@@ -19,7 +19,13 @@ export default function StaffLayout() {
         await staffApi.post("/staff-app/ping", {
           latitude: gps.latitude, longitude: gps.longitude, activity: "active",
         });
-      } catch { /* permission denied or offline — silent */ }
+      } catch (err) {
+        // Background GPS ping — silent by design (permission denied / offline).
+        // Log at debug so devs can trace without user-visible spam.
+        if (process.env.NODE_ENV !== "production") {
+          console.debug("[staff] gps ping skipped:", err?.message || err);
+        }
+      }
     };
     timer = setInterval(doPing, 60000);
     return () => clearInterval(timer);
