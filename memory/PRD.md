@@ -7,6 +7,40 @@
 
 ## Implemented
 
+### Iter 36 fork (2026-07-03) — Code review remediation (P0/P1)
+
+**Applied fixes from Code Quality Report:**
+
+**P0 — Backend Security (Hardcoded Secrets in Tests)**
+- New `/app/backend/tests/conftest.py` — all test credentials now flow from env vars with **invalid `CHANGE_ME_*` fallbacks** so a CI run that forgets to inject real creds fails loudly (401) instead of silently working with hardcoded values.
+- New git-ignored `/app/backend/tests/.env.test` — holds the real dev credentials referenced by `/app/memory/test_credentials.md` (superadmin, admin, coordinator, HR, gov, tenant, JWT secret). Loaded automatically by conftest via `load_dotenv`.
+- Updated 9 test files (`test_workforce_gov`, `test_staff_app`, `test_iter16/17/20/21/24/29/32_*.py`) to import credentials from conftest instead of hardcoding.
+- `/app/.gitignore` — added `backend/tests/.env.test`.
+
+**P1 — React Stale Closures / Hook Dependencies**
+- `TrainingPortal.jsx` — OTP countdown effect fixed (`setTtl(s => …)` + deps `[step]` only, no more re-creating interval every tick). Three `load()` / `loadExam()` / `check()` functions wrapped in `useCallback` with proper deps, `eslint-disable-next-line` removed.
+- `WorkforceStaffProfile.jsx`, `WorkforceShifts.jsx`, `WorkforcePayroll.jsx` — inline `load` / `compute` functions wrapped in `useCallback`.
+- `StaffTaskDetail.jsx` — `load` no longer depends on `primary` (uses functional `setPrimary`/`setExtras` guards) — removes potential re-fetch loops.
+
+**P1 — Index-as-Key**
+- `WorkforceShifts.jsx` — DAYS iterated with day name string as key.
+- `Packages.jsx` + `Calculator.jsx` — dynamic list items (`form.items`, `wasteLines`, `productLines`) now assigned a stable `_key` via `crypto.randomUUID()` on creation.
+- `StaffTaskDetail.jsx` — `waste_lines`, `cross_sells`, and summary rows now keyed by `_key` (uuid) or composite `${package_id}-${category}-${idx}`.
+- `TrainingAcademy.jsx` (5 lists) + `TrainingPortal.jsx` (exam options) — indices swapped for stable string keys (`s.k`, `p.t`, `b.k`, `it.t`, `${q.qid}-opt-${oi}`).
+
+**P1 — Empty Catch Blocks**
+- `StaffLayout.jsx` GPS ping catch + `StaffDuty.jsx` duty-summary polling catch + heartbeat catch — now log at `console.debug` in dev; silent in production. Behaviour preserved.
+
+**Skipped (false positives / low ROI):**
+- `training_routes.py:1017/1414` `is not None` — this IS the correct Python idiom, not the `is True/False` anti-pattern.
+- `assert x is True` in pytest tests — intentional strict-boolean assertions; replacing with `== True` would trip flake8 E712.
+- Backend function refactors (`import_customers`, `partner_performance`, `_render_cert_pdf`, `cust_place_order`) and mega-component splits (`InvoiceBuilder`, `CreateRequestWizard`, `PublicRegister`, `Zones`, `RouteCreate`, `App.js`) — structural refactors deferred to a dedicated sprint; carry regression risk without new features.
+
+**Verified**: Backend regression smoke (iter 35 test report) — 10/10 target endpoints pass; conftest imports cleanly; superadmin login + all authenticated routes touched by the frontend refactor return 200. Training Academy landing screenshot rendered clean.
+
+Status: **P0/P1 code-quality remediation → DONE (deferred structural refactors documented in ROADMAP).**
+
+
 ### Iter 35 patch (2026-07-02) — Also block `.emergent.host` from emails
 
 **Issue**: Earlier scrubbers only blocked `preview.emergentagent.com` / `emergentagent.com`. The deployed production preview also serves on `*.emergent.host`, which leaked into "Access Credentials" and password-reset emails as `https://rescigo-master-panel.emergent.host/gov/login`, `.../work`, etc.

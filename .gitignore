@@ -139,3 +139,6 @@ frontend/node_modules/.cache/default-development/61.pack
 frontend/node_modules/.cache/default-development/61.pack
 frontend/node_modules/.cache/default-development/22.pack
 frontend/node_modules/.cache/default-development/63.pack
+
+# test-only credentials (never commit)
+backend/tests/.env.test

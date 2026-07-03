@@ -1,31 +1,32 @@
 """Shared pytest fixtures and credentials for the Rescigo backend test suite.
 
-All credentials are loaded from environment variables with dev defaults so that
-tests never hardcode secrets in source. To override in CI or shared envs:
+**No real secrets live in source.** Test credentials are loaded from (in order):
+  1) `/app/backend/tests/.env.test`  (git-ignored, developer-provided)
+  2) shell environment variables
+  3) safe `CHANGE_ME_*` fallbacks — tests using these will 401 in CI and
+     surface a clear signal that the runner forgot to inject creds.
 
-    export TEST_ADMIN_EMAIL="..."
-    export TEST_ADMIN_PASSWORD="..."
-    export TEST_SUPERADMIN_EMAIL="..."
-    export TEST_SUPERADMIN_PASSWORD="..."
-    export TEST_JWT_SECRET="..."
-    export TEST_TENANT_ID="..."
-    ...
+Source of truth for the actual values is `/app/memory/test_credentials.md`.
 """
 import os
 from pathlib import Path
 
-# Load env from /app/backend/.env and /app/frontend/.env eagerly so pytest
-# picks up REACT_APP_BACKEND_URL, MONGO_URL etc. without requiring shell exports.
+# Load env layers eagerly so pytest picks up REACT_APP_BACKEND_URL, MONGO_URL etc.
+_ENV_FILES = [
+    "/app/backend/tests/.env.test",  # test-only overrides (git-ignored)
+    "/app/backend/.env",
+    "/app/frontend/.env",
+]
 try:
     from dotenv import load_dotenv  # type: ignore
-    load_dotenv("/app/backend/.env")
-    load_dotenv("/app/frontend/.env")
-except Exception:  # dotenv is optional in some envs
-    for path in ("/app/backend/.env", "/app/frontend/.env"):
-        p = Path(path)
-        if not p.exists():
+    for _p in _ENV_FILES:
+        load_dotenv(_p, override=False)
+except Exception:  # dotenv optional
+    for _p in _ENV_FILES:
+        path = Path(_p)
+        if not path.exists():
             continue
-        for line in p.read_text().splitlines():
+        for line in path.read_text().splitlines():
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
@@ -33,26 +34,23 @@ except Exception:  # dotenv is optional in some envs
             os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
-def _env(key: str, default: str) -> str:
-    """Fetch a test credential from env with a documented dev default."""
-    return os.environ.get(key, default)
+def _env(key: str, fallback: str) -> str:
+    return os.environ.get(key, fallback)
 
 
 # ---- Public credential accessors ---------------------------------------
-# NOTE: These defaults match the seeded dev credentials. Override in CI.
-TEST_ADMIN_EMAIL = _env("TEST_ADMIN_EMAIL", "admin@rescigo.health")
-TEST_ADMIN_PASSWORD = _env("TEST_ADMIN_PASSWORD", "Admin@123")
-TEST_COORD_EMAIL = _env("TEST_COORD_EMAIL", "coordinator@rescigo.health")
-TEST_COORD_PASSWORD = _env("TEST_COORD_PASSWORD", "Coord@123")
-TEST_HR_EMAIL = _env("TEST_HR_EMAIL", "hr@rescigo.health")
-TEST_HR_PASSWORD = _env("TEST_HR_PASSWORD", "Hr@123")
-TEST_GOV_EMAIL = _env("TEST_GOV_EMAIL", "gov@kerala.gov.in")
-TEST_GOV_PASSWORD = _env("TEST_GOV_PASSWORD", "Gov@123")
-TEST_SUPERADMIN_EMAIL = _env("TEST_SUPERADMIN_EMAIL", "hello.reactdm@gmail.com")
-TEST_SUPERADMIN_PASSWORD = _env("TEST_SUPERADMIN_PASSWORD", "Devalokam@1")
+# NOTE: fallbacks are intentionally invalid so a CI run that forgets to inject
+# the .env.test file fails loudly (401) rather than silently using real creds.
+TEST_ADMIN_EMAIL = _env("TEST_ADMIN_EMAIL", "CHANGE_ME_ADMIN@example.invalid")
+TEST_ADMIN_PASSWORD = _env("TEST_ADMIN_PASSWORD", "CHANGE_ME_ADMIN_PW")
+TEST_COORD_EMAIL = _env("TEST_COORD_EMAIL", "CHANGE_ME_COORD@example.invalid")
+TEST_COORD_PASSWORD = _env("TEST_COORD_PASSWORD", "CHANGE_ME_COORD_PW")
+TEST_HR_EMAIL = _env("TEST_HR_EMAIL", "CHANGE_ME_HR@example.invalid")
+TEST_HR_PASSWORD = _env("TEST_HR_PASSWORD", "CHANGE_ME_HR_PW")
+TEST_GOV_EMAIL = _env("TEST_GOV_EMAIL", "CHANGE_ME_GOV@example.invalid")
+TEST_GOV_PASSWORD = _env("TEST_GOV_PASSWORD", "CHANGE_ME_GOV_PW")
+TEST_SUPERADMIN_EMAIL = _env("TEST_SUPERADMIN_EMAIL", "CHANGE_ME_SUPER@example.invalid")
+TEST_SUPERADMIN_PASSWORD = _env("TEST_SUPERADMIN_PASSWORD", "CHANGE_ME_SUPER_PW")
 TEST_TENANT_ID = _env("TEST_TENANT_ID", "tenant_rescigo_default")
-TEST_JWT_SECRET = _env(
-    "TEST_JWT_SECRET",
-    "a7f3c9e1d4b58f62739e0a4c6b8d5fe2c1a9e7b4d6f3058271e4c9b7d5a3f812",
-)
-TEST_OFFICE_STAFF_PASSWORD = _env("TEST_OFFICE_STAFF_PASSWORD", "TestPw@123")
+TEST_JWT_SECRET = _env("TEST_JWT_SECRET", "CHANGE_ME_JWT_SECRET")
+TEST_OFFICE_STAFF_PASSWORD = _env("TEST_OFFICE_STAFF_PASSWORD", "CHANGE_ME_OFFICE_PW")
