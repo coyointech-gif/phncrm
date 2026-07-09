@@ -120,13 +120,21 @@ export default function ServiceRequestList() {
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [status, priority, overdue]);
 
   const delRequest = async (r) => {
-    if (!window.confirm(
+    const reason = window.prompt(
       `Soft-delete service request ${r.request_no || r.id}?\n\n` +
-      "The request will be hidden from lists but history + linked tasks are preserved. " +
-      "Only super-admin can purge permanently."
-    )) return;
+      "The request will be hidden from lists but history + linked tasks are preserved.\n\n" +
+      "Please enter a reason (minimum 3 chars):",
+      "",
+    );
+    if (!reason) return;
+    if (reason.trim().length < 3) {
+      toast.error("Reason must be at least 3 characters");
+      return;
+    }
     try {
-      await api.delete(`/service-requests/${r.id}`);
+      await api.delete(`/service-requests/${r.id}`, {
+        data: { reason: reason.trim() },
+      });
       toast.success("Service request deleted");
       load();
     } catch (e) { toast.error(formatApiError(e)); }

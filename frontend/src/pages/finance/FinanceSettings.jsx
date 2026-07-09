@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -35,6 +36,7 @@ export default function FinanceSettings() {
         upi_qr_image: form.upi_qr_image || null,
         upi_id: form.upi_id || null,
         business_name_for_upi: form.business_name_for_upi || null,
+        invoice_verification_required: !!form.invoice_verification_required,
       });
       toast.success("Settings saved");
       load();
@@ -72,6 +74,26 @@ export default function FinanceSettings() {
                    onChange={e => setForm(f => ({ ...f, invoice_prefix: e.target.value }))}
                    className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono"/>
             <div className="text-[11px] text-[#8A8780] mt-1">Format: <code>{form.invoice_prefix}-YYYY-NNNNNN</code></div>
+          </div>
+
+          <div className="pt-3 border-t border-[#E5E2D9]">
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Field-staff invoice verification</label>
+            <div className="flex gap-2">
+              {[
+                { v: true,  l: "ON — Office reviews every field draft" },
+                { v: false, l: "OFF — Field invoices issued immediately" },
+              ].map((x) => (
+                <button type="button" key={String(x.v)}
+                        onClick={() => setForm(f => ({ ...f, invoice_verification_required: x.v }))}
+                        data-testid={`inv-verify-${x.v ? "on" : "off"}`}
+                        className={`flex-1 h-10 px-3 rounded-md text-xs border transition-colors ${form.invoice_verification_required === x.v ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>
+                  {x.l}
+                </button>
+              ))}
+            </div>
+            <div className="text-[11px] text-[#8A8780] mt-1.5">
+              When ON, field-generated invoices land in <Link to="/finance/invoices-pending" className="text-[#2D5A27] hover:underline">Pending → Drafts</Link> and require office approval before the customer sees them.
+            </div>
           </div>
 
           <div>

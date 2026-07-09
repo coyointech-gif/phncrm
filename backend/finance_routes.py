@@ -32,6 +32,20 @@ class SettingsIn(BaseModel):
     upi_qr_image: Optional[str] = None    # data URL or absolute URL — printed on bills
     upi_id: Optional[str] = None           # e.g., "rescigo@okhdfcbank"
     business_name_for_upi: Optional[str] = None  # PayTo name
+    # Iter 39 — tenant-wide toggle: ON → field-staff invoices land as
+    # `draft` and require office verification; OFF → field-staff invoices
+    # are approved immediately, no manual step. Admin-created invoices
+    # always finalize immediately regardless of this flag.
+    invoice_verification_required: bool = True
+
+
+class InvoiceVerifyIn(BaseModel):
+    remarks: Optional[str] = Field(default=None, max_length=1000)
+
+
+class InvoiceRejectIn(BaseModel):
+    remarks: str = Field(min_length=3, max_length=1000)
+    edit_hint: Optional[str] = None   # optional suggestion to field staff
 
 
 class ManualPaymentIn(BaseModel):
@@ -661,6 +675,23 @@ async def bulk_delete_invoices(
     return {"deleted": r.deleted_count}
 
 
+@router.get("/finance/invoices/drafts")
+async def list_draft_invoices_iter39(user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW))):
+    """Draft invoices awaiting office verification. Ordered oldest-first
+    so front-of-queue drafts are surfaced to office staff.
+
+    NOTE: Must be declared BEFORE `/finance/invoices/{iid}` — FastAPI matches
+    routes in registration order and the parameterised route would otherwise
+    treat 'drafts' as an invoice-id and return 404.
+    """
+    rows = await db.invoices.find(
+        {"tenant_id": user["tenant_id"], "status": "draft"},
+        {"_id": 0},
+    ).sort("created_at", 1).to_list(500)
+    return rows
+
+
 @router.get("/finance/invoices/{iid}")
 async def get_invoice(iid: str, request: Request,
                        user: dict = Depends(get_current_user)):
@@ -703,6 +734,85 @@ async def verify_invoice(invoice_no: str):
         "payment_status": inv["payment_status"],
         "verified": True,
     }
+
+
+# ---------------- Draft invoice verification workflow (iter 39) ----------------
+
+
+@router.post("/finance/invoices/{iid}/approve")
+async def approve_invoice(iid: str, body: InvoiceVerifyIn, request: Request,
+                           user: dict = Depends(require_roles(
+                               ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+                               ROLE_OFFICE, ROLE_OFFICE_NEW))):
+    """Approve a draft invoice → finalize invoice_no + ebill_url, flip
+    payment_status to `unpaid`. Sends the customer WhatsApp/email in a
+    downstream step (existing pipeline)."""
+    tid = user["tenant_id"]
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    if inv.get("status") != "draft":
+        raise HTTPException(400, f"Invoice is already {inv.get('status')}")
+    now = now_iso()
+    # Finalise the e-bill URL now that the invoice is going live.
+    base = await _public_base_url_for_tenant(request, tid)
+    ebill_url = _build_ebill_url(base, inv["invoice_no"])
+    upd = {
+        "status": "issued",
+        "payment_status": "unpaid",
+        "verified_at": now,
+        "verified_by_id": user["id"],
+        "verified_by_name": user.get("name") or user.get("email"),
+        "verified_by_role": user["role"],
+        "verify_remarks": body.remarks,
+        "ebill_url": ebill_url,
+    }
+    await db.invoices.update_one({"id": iid, "tenant_id": tid}, {"$set": upd})
+    await audit(tid, user["id"], "invoice.approve", iid,
+                meta={"invoice_no": inv["invoice_no"], "remarks": body.remarks})
+    return {"success": True, "invoice_no": inv["invoice_no"], "ebill_url": ebill_url}
+
+
+@router.post("/finance/invoices/{iid}/reject")
+async def reject_invoice(iid: str, body: InvoiceRejectIn,
+                          user: dict = Depends(require_roles(
+                              ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+                              ROLE_OFFICE, ROLE_OFFICE_NEW))):
+    """Reject a draft invoice → status `rejected`, notification is pushed
+    to the field staff so they can revise the collection weight or
+    re-attempt via the field app."""
+    tid = user["tenant_id"]
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    if inv.get("status") != "draft":
+        raise HTTPException(400, f"Invoice is already {inv.get('status')}")
+    now = now_iso()
+    await db.invoices.update_one(
+        {"id": iid, "tenant_id": tid},
+        {"$set": {
+            "status": "rejected",
+            "rejected_at": now,
+            "rejected_by_id": user["id"],
+            "rejected_by_name": user.get("name") or user.get("email"),
+            "reject_remarks": body.remarks,
+            "reject_edit_hint": body.edit_hint,
+        }},
+    )
+    # Notify field staff
+    if inv.get("field_staff_id"):
+        await db.notifications.insert_one({
+            "id": new_id(), "tenant_id": tid,
+            "invoice_id": iid, "invoice_no": inv["invoice_no"],
+            "recipient_type": "staff", "recipient_id": inv["field_staff_id"],
+            "subject": f"Draft invoice {inv['invoice_no']} rejected",
+            "body": f"Office review returned this draft. Remarks: {body.remarks}",
+            "kind": "invoice_rejected",
+            "created_at": now, "read_at": None, "dismissed_at": None,
+        })
+    await audit(tid, user["id"], "invoice.reject", iid,
+                meta={"invoice_no": inv["invoice_no"], "remarks": body.remarks})
+    return {"success": True}
 
 
 @router.get("/ebill/{invoice_no}/pdf")

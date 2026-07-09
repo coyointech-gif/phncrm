@@ -53,11 +53,29 @@ export default function InvoicesPending() {
   };
 
   const finalize = async (iid) => {
-    if (!window.confirm("Approve & finalize this field draft? It will be sent to the customer for payment.")) return;
+    const remarks = window.prompt("Approve & finalize this draft — optional remarks?", "") || "";
     setBusy(b => ({ ...b, [iid]: true }));
     try {
-      const res = await api.post(`/finance/draft-invoices/${iid}/finalize`, {});
+      const res = await api.post(`/finance/draft-invoices/${iid}/finalize`, { notes: remarks || null });
       toast.success(`Invoice ${res.data.invoice_no} finalized · ₹${Number(res.data.total).toFixed(2)}`);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(b => ({ ...b, [iid]: false }));
+  };
+
+  const reject = async (iid) => {
+    const remarks = window.prompt(
+      "Reject this draft — the field staff will be notified.\n\nWhat should they fix?",
+      "",
+    );
+    if (!remarks || remarks.trim().length < 3) {
+      if (remarks !== null) toast.error("Please enter at least 3 characters of feedback");
+      return;
+    }
+    setBusy(b => ({ ...b, [iid]: true }));
+    try {
+      await api.post(`/finance/invoices/${iid}/reject`, { remarks: remarks.trim() });
+      toast.success("Draft rejected — field staff notified");
       load();
     } catch (e) { toast.error(formatApiError(e)); }
     setBusy(b => ({ ...b, [iid]: false }));
@@ -93,7 +111,7 @@ export default function InvoicesPending() {
       </div>
 
       {tab === "drafts" && (
-        <DraftsTable drafts={drafts} busy={busy} onFinalize={finalize} />
+        <DraftsTable drafts={drafts} busy={busy} onFinalize={finalize} onReject={reject} />
       )}
 
       {tab === "pending" && (
@@ -206,7 +224,7 @@ const TabBtn = ({ active, onClick, count, children, testid, Icon }) => (
   </button>
 );
 
-const DraftsTable = ({ drafts, busy, onFinalize }) => {
+const DraftsTable = ({ drafts, busy, onFinalize, onReject }) => {
   if (drafts.length === 0) {
     return (
       <div className="bg-white border border-[#E5E2D9] rounded-md p-12 text-center" data-testid="ip-no-drafts">
@@ -278,6 +296,11 @@ const DraftsTable = ({ drafts, busy, onFinalize }) => {
                         className="h-8 px-2 inline-flex items-center gap-1 border border-[#E5E2D9] rounded text-[10px] mr-1 hover:bg-[#F7F6F2]">
                     <ArrowSquareOut size={10}/>View
                   </Link>
+                  <button onClick={() => onReject(d.id)} disabled={busy[d.id]}
+                          data-testid={`ip-reject-${d.id}`}
+                          className="h-8 px-3 inline-flex items-center gap-1.5 border border-[#C25D38] text-[#C25D38] hover:bg-[#C25D38]/10 disabled:opacity-50 rounded text-[11px] font-medium mr-1">
+                    Reject
+                  </button>
                   <button onClick={() => onFinalize(d.id)} disabled={busy[d.id]}
                           data-testid={`ip-finalize-${d.id}`}
                           className="h-8 px-3 inline-flex items-center gap-1.5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-[11px] font-medium">

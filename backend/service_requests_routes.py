@@ -126,6 +126,23 @@ class ScheduleIn(BaseModel):
 class ReassignIn(BaseModel):
     assigned_staff_id: Optional[str] = None
     assigned_vehicle_id: Optional[str] = None
+    collection_team_id: Optional[str] = None
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class RescheduleIn(BaseModel):
+    """New date + time + reason. Notifies customer (in-app + email) and
+    both the previous and any newly-assigned staff."""
+    new_date: str = Field(min_length=1)      # YYYY-MM-DD
+    new_slot: Optional[str] = None            # e.g. "09:00-11:00"
+    reason: str = Field(min_length=3, max_length=500)
+    notify_customer: bool = True
+    notify_staff: bool = True
+
+
+class DeleteIn(BaseModel):
+    """Reason is now mandatory (user request iter 39). Recorded on the doc
+    AND in a durable audit row so a deleted SR always tells its own story."""
     reason: str = Field(min_length=3, max_length=500)
 
 
@@ -499,13 +516,18 @@ async def get_request(rid: str, user: dict = Depends(get_current_user)):
 
 
 @router.delete("/service-requests/{rid}")
-async def delete_request(rid: str, hard: bool = False,
+async def delete_request(rid: str, body: DeleteIn, hard: bool = False,
                           user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
     """Delete a service request. Soft-delete by default (status → DELETED,
     hidden from lists). Super-admin can hard-delete with `?hard=true`
     but only when the SR is in a terminal state (COMPLETED / CANCELLED /
     REJECTED) — active SRs must be cancelled first to preserve
-    downstream billing / task references."""
+    downstream billing / task references.
+
+    `reason` is now REQUIRED (iter 39 spec) and recorded on the doc, the
+    events stream, and the audit collection so the SR always tells its
+    own story.
+    """
     sr = await db.service_requests.find_one(
         {"id": rid, "tenant_id": user["tenant_id"]}, {"_id": 0},
     )
@@ -527,28 +549,46 @@ async def delete_request(rid: str, hard: bool = False,
             {"$set": {"service_request_id": None, "sr_detached_at": now_iso()}},
         )
         await db.service_requests.delete_one({"id": rid, "tenant_id": user["tenant_id"]})
-        await audit(user["tenant_id"], user["id"], "sr.hard_delete", rid)
+        # Purge dangling references so customer dashboard + notifications
+        # never surface a hard-deleted SR.
+        await db.notifications.delete_many(
+            {"tenant_id": user["tenant_id"], "service_request_id": rid},
+        )
+        await audit(user["tenant_id"], user["id"], "sr.hard_delete", rid,
+                    meta={"reason": body.reason})
         return {"success": True, "hard_deleted": True}
 
     # Soft-delete + detach linked tasks so downstream dashboards don't
     # display a dangling reference to a DELETED SR.
+    now = now_iso()
     await db.service_requests.update_one(
         {"id": rid, "tenant_id": user["tenant_id"]},
         {"$set": {
             "status": "DELETED",
-            "deleted_at": now_iso(),
+            "deleted_at": now,
             "deleted_by": user["id"],
+            "deleted_by_name": user.get("name") or user.get("email"),
+            "delete_reason": body.reason,
         }, "$push": {"events": {
             "ts": _utcnow().isoformat(), "type": "deleted",
             "actor": user["id"], "actor_name": user.get("name"),
+            "reason": body.reason,
         }}},
     )
     await db.tasks.update_many(
         {"tenant_id": user["tenant_id"], "service_request_id": rid,
           "status": {"$in": ["pending", "scheduled"]}},
-        {"$set": {"sr_detached_at": now_iso(), "sr_deleted": True}},
+        {"$set": {"sr_detached_at": now, "sr_deleted": True}},
     )
-    await audit(user["tenant_id"], user["id"], "sr.soft_delete", rid)
+    # Mark related notifications as dismissed so they drop off the customer
+    # dashboard / bell menu — cheaper than deleting and preserves history.
+    await db.notifications.update_many(
+        {"tenant_id": user["tenant_id"], "service_request_id": rid,
+          "dismissed_at": None},
+        {"$set": {"dismissed_at": now, "dismissed_reason": "sr_deleted"}},
+    )
+    await audit(user["tenant_id"], user["id"], "sr.soft_delete", rid,
+                meta={"reason": body.reason})
     return {"success": True, "soft_deleted": True}
 
 
@@ -850,16 +890,147 @@ async def schedule_request(rid: str, body: ScheduleIn,
     return {"success": True, "task_id": task_id, "whatsapp": wa_result}
 
 
+@router.post("/service-requests/{rid}/reschedule")
+async def reschedule_request(rid: str, body: RescheduleIn,
+                              user: dict = Depends(require_roles(*_MANAGE))):
+    """Move a SCHEDULED request to a new date/time with a mandatory reason.
+    Writes a durable history row (`sr_reschedule_history`) capturing prev
+    → new date/slot, actor, and reason, and can notify customer + assigned
+    staff (in-app notification + email — no WhatsApp per user preference).
+    """
+    tid = user["tenant_id"]
+    sr = await db.service_requests.find_one({"id": rid, "tenant_id": tid}, {"_id": 0})
+    if not sr:
+        raise HTTPException(404, "Not found")
+    _assert_state(sr, ["SCHEDULED", "APPROVED", "IN_PROGRESS"])
+
+    prev_date = sr.get("scheduled_date")
+    prev_slot = sr.get("scheduled_slot")
+    now = now_iso()
+
+    # Update SR
+    upd = {
+        "scheduled_date": body.new_date,
+        "scheduled_slot": body.new_slot,
+        "rescheduled_at": now,
+        "last_reschedule_reason": body.reason,
+        # Keep status SCHEDULED — a reschedule doesn't revert workflow.
+        "status": "SCHEDULED",
+    }
+    await db.service_requests.update_one({"id": rid}, {"$set": upd})
+
+    # Cascade to linked task if present
+    if sr.get("task_id"):
+        await db.tasks.update_one(
+            {"id": sr["task_id"]},
+            {"$set": {"scheduled_date": body.new_date,
+                       "scheduled_slot": body.new_slot,
+                       "updated_at": now}},
+        )
+
+    # Durable history row (separate collection so it survives SR deletion)
+    await db.sr_reschedule_history.insert_one({
+        "id": new_id(),
+        "tenant_id": tid,
+        "service_request_id": rid,
+        "prev_date": prev_date,
+        "prev_slot": prev_slot,
+        "new_date": body.new_date,
+        "new_slot": body.new_slot,
+        "reason": body.reason,
+        "actor_id": user["id"],
+        "actor_name": user.get("name") or user.get("email"),
+        "created_at": now,
+    })
+
+    await _push_event(rid, "rescheduled", actor=user,
+                      extra={"prev_date": prev_date, "new_date": body.new_date,
+                              "prev_slot": prev_slot, "new_slot": body.new_slot,
+                              "reason": body.reason})
+    await audit(tid, user["id"], "service_request.reschedule", rid,
+                meta={"prev_date": prev_date, "new_date": body.new_date,
+                       "reason": body.reason})
+
+    # ---- Notifications (in-app + email; NO WhatsApp per user preference) ----
+    notify_summary = {"customer_notified": False, "staff_notified": False,
+                       "prev_staff_notified": False}
+    prev_staff_id = sr.get("assigned_staff_id")
+
+    async def _push_notif(recipient_type: str, recipient_id: str, subject: str, body_txt: str):
+        await db.notifications.insert_one({
+            "id": new_id(),
+            "tenant_id": tid,
+            "service_request_id": rid,
+            "recipient_type": recipient_type,   # "customer" | "staff"
+            "recipient_id": recipient_id,
+            "subject": subject,
+            "body": body_txt,
+            "kind": "sr_rescheduled",
+            "created_at": now,
+            "read_at": None,
+            "dismissed_at": None,
+        })
+
+    def _fmt_slot(d, s):
+        return f"{d}" + (f" · {s}" if s else "")
+
+    if body.notify_customer and sr.get("customer_id"):
+        subject = "Your service pickup has been rescheduled"
+        body_txt = (
+            f"Hi {sr.get('customer_name', '')}, your Rescigo pickup has been "
+            f"rescheduled from {_fmt_slot(prev_date, prev_slot)} to "
+            f"{_fmt_slot(body.new_date, body.new_slot)}. Reason: {body.reason}."
+        )
+        await _push_notif("customer", sr["customer_id"], subject, body_txt)
+        notify_summary["customer_notified"] = True
+        # Fire-and-log email — never raises
+        try:
+            from email_service import send_email
+            cust = await db.customers.find_one(
+                {"id": sr["customer_id"], "tenant_id": tid},
+                {"_id": 0, "email": 1, "name": 1},
+            )
+            if cust and cust.get("email"):
+                await send_email(
+                    tid, to=cust["email"],
+                    subject=subject,
+                    text_body=body_txt,
+                    tags=["sr", "reschedule"],
+                )
+        except Exception:
+            pass
+
+    if body.notify_staff and prev_staff_id:
+        subject = f"Job #{rid[-6:]} rescheduled — please confirm"
+        body_txt = (
+            f"Service Request rescheduled from {_fmt_slot(prev_date, prev_slot)} "
+            f"to {_fmt_slot(body.new_date, body.new_slot)}. Reason: {body.reason}."
+        )
+        await _push_notif("staff", prev_staff_id, subject, body_txt)
+        notify_summary["staff_notified"] = True
+
+    return {"success": True, "notifications": notify_summary}
+
+
 @router.post("/service-requests/{rid}/reassign")
 async def reassign_request(rid: str, body: ReassignIn,
                             user: dict = Depends(require_roles(*_MANAGE))):
-    """Change staff/vehicle after SCHEDULED; reason is mandatory and logged."""
+    """Change staff/vehicle/collection-team after SCHEDULED; reason is
+    mandatory. Writes to a durable `sr_reassign_history` collection AND
+    notifies both the previous and any newly-assigned staff (in-app +
+    email, no WhatsApp per user preference)."""
     tid = user["tenant_id"]
     sr = await db.service_requests.find_one({"id": rid, "tenant_id": tid}, {"_id": 0})
     if not sr:
         raise HTTPException(404, "Not found")
     _assert_state(sr, ["SCHEDULED", "IN_PROGRESS", "APPROVED"])
-    upd: dict = {"reassigned_at": _utcnow().isoformat(),
+    now = now_iso()
+    prev_staff_id = sr.get("assigned_staff_id")
+    prev_staff_name = sr.get("assigned_staff_name")
+    prev_vehicle_id = sr.get("assigned_vehicle_id")
+    prev_vehicle_no = sr.get("assigned_vehicle_no")
+    prev_team_id = sr.get("collection_team_id")
+    upd: dict = {"reassigned_at": now,
                   "last_reassign_reason": body.reason}
     if body.assigned_staff_id is not None:
         if body.assigned_staff_id:
@@ -887,7 +1058,30 @@ async def reassign_request(rid: str, body: ReassignIn,
         else:
             upd["assigned_vehicle_id"] = None
             upd["assigned_vehicle_no"] = None
+    if body.collection_team_id is not None:
+        upd["collection_team_id"] = body.collection_team_id or None
     await db.service_requests.update_one({"id": rid}, {"$set": upd})
+
+    # Durable history row (separate collection so it survives SR deletion)
+    await db.sr_reassign_history.insert_one({
+        "id": new_id(),
+        "tenant_id": tid,
+        "service_request_id": rid,
+        "prev_staff_id": prev_staff_id,
+        "prev_staff_name": prev_staff_name,
+        "prev_vehicle_id": prev_vehicle_id,
+        "prev_vehicle_no": prev_vehicle_no,
+        "prev_team_id": prev_team_id,
+        "new_staff_id": upd.get("assigned_staff_id", prev_staff_id),
+        "new_staff_name": upd.get("assigned_staff_name", prev_staff_name),
+        "new_vehicle_id": upd.get("assigned_vehicle_id", prev_vehicle_id),
+        "new_vehicle_no": upd.get("assigned_vehicle_no", prev_vehicle_no),
+        "new_team_id": upd.get("collection_team_id", prev_team_id),
+        "reason": body.reason,
+        "actor_id": user["id"],
+        "actor_name": user.get("name") or user.get("email"),
+        "created_at": now,
+    })
     # Cascade to linked task
     if sr.get("task_id"):
         task_upd = {k: upd[k] for k in
@@ -906,10 +1100,28 @@ async def reassign_request(rid: str, body: ReassignIn,
     # Auto-WhatsApp when a (new) staff is assigned on reassign
     wa_result = {"sent": False}
     new_staff_id = upd.get("assigned_staff_id")
-    if new_staff_id and new_staff_id != sr.get("assigned_staff_id"):
+    if new_staff_id and new_staff_id != prev_staff_id:
         merged = {**sr, **upd, "id": rid}
         wa_result = await _send_whatsapp(tid, merged, actor=user,
                                            trigger="auto_reassign")
+
+    # In-app notifications for previous + new staff (iter 39)
+    async def _notif(recipient_id: str, subject: str, body_txt: str):
+        await db.notifications.insert_one({
+            "id": new_id(), "tenant_id": tid, "service_request_id": rid,
+            "recipient_type": "staff", "recipient_id": recipient_id,
+            "subject": subject, "body": body_txt, "kind": "sr_reassigned",
+            "created_at": now, "read_at": None, "dismissed_at": None,
+        })
+    if prev_staff_id and prev_staff_id != new_staff_id:
+        await _notif(prev_staff_id,
+                      f"Job #{rid[-6:]} reassigned away",
+                      f"You are no longer assigned to this job. Reason: {body.reason}.")
+    if new_staff_id and new_staff_id != prev_staff_id:
+        await _notif(new_staff_id,
+                      f"New job assigned — #{rid[-6:]}",
+                      f"Please review the job details. Reason for reassignment: {body.reason}.")
+
     return {"success": True, "whatsapp": wa_result}
 
 
@@ -1147,16 +1359,26 @@ async def admin_packages_by_category(
         else:
             q["service_category_type"] = service_category_type
     rows = await db.packages.find(q, {"_id": 0}).sort("price", 1).to_list(500)
-    # LSGD scoping — only applied when a customer_id is given
+    # Customer-scoped visibility (iter 39): when a customer is provided we
+    # ONLY show the package(s) the customer is actually subscribed to.
+    # LSGD scoping still applies as a fallback (legacy customers without a
+    # package_id can still see LSGD-scoped packages).
     if customer_id:
         cust = await db.customers.find_one(
-            {"id": customer_id, "tenant_id": tid}, {"_id": 0, "lsgd_id": 1},
+            {"id": customer_id, "tenant_id": tid},
+            {"_id": 0, "lsgd_id": 1, "package_id": 1},
         )
         cust_lsgd = (cust or {}).get("lsgd_id")
-        rows = [
-            p for p in rows
-            if not p.get("lsgd_ids") or (cust_lsgd and cust_lsgd in p["lsgd_ids"])
-        ]
+        cust_pkg = (cust or {}).get("package_id")
+        if cust_pkg:
+            # Strict — subscribed customers can only request THEIR package.
+            rows = [p for p in rows if p.get("id") == cust_pkg]
+        else:
+            # Fallback — no active subscription; fall back to LSGD scope.
+            rows = [
+                p for p in rows
+                if not p.get("lsgd_ids") or (cust_lsgd and cust_lsgd in p["lsgd_ids"])
+            ]
     if not waste_category:
         return rows
     needle = waste_category.strip().lower()

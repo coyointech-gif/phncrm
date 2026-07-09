@@ -676,6 +676,8 @@ class StaffDraftInvoiceIn(BaseModel):
     distance_km: float = 0
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+    gps_accuracy: Optional[float] = None
+    gps_address: Optional[str] = None
 
 
 @router.post("/staff-app/tasks/{tid_}/draft-invoice")
@@ -846,6 +848,12 @@ async def staff_draft_invoice(
     gst_amount = round(taxable * gst_rate / 100, 2)
     total = round(subtotal + gst_amount, 2)
 
+    # Tenant-wide toggle (iter 39): if verification is OFF the staff-created
+    # invoice is issued immediately (skips the office review queue).
+    verify_required = bool(settings.get("invoice_verification_required", True))
+    initial_status = "draft" if verify_required else "issued"
+    initial_payment = "draft" if verify_required else "unpaid"
+
     invoice_no = await _next_invoice_no(tid, settings["invoice_prefix"])
     invoice = {
         "id": new_id(),
@@ -875,7 +883,10 @@ async def staff_draft_invoice(
         "field_staff_name": staff.get("name"),
         "field_started_at": t.get("started_at") or started_at,
         "field_completed_at": started_at,
-        "field_gps": ({"latitude": body.latitude, "longitude": body.longitude}
+        "field_gps": ({"latitude": body.latitude, "longitude": body.longitude,
+                        "accuracy": body.gps_accuracy,
+                        "address": body.gps_address,
+                        "captured_at": started_at}
                        if body.latitude is not None else None),
         "field_bag_codes": bag_codes_used,
         "field_bag_type": body.bag_type,
@@ -886,6 +897,14 @@ async def staff_draft_invoice(
     }
     base_url = ""  # noqa: F841 — admin will finalize ebill on approve
     invoice["ebill_url"] = ""  # admin will finalize ebill on approve
+    # When verification is OFF, finalize the ebill URL right now.
+    if not verify_required:
+        try:
+            from public_urls import production_base_url
+            base = await production_base_url(tid)
+            invoice["ebill_url"] = _build_ebill_url(base, invoice_no)
+        except Exception:
+            pass
     await db.invoices.insert_one(invoice)
 
     # Mark task completed & link invoice

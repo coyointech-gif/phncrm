@@ -1,0 +1,42 @@
+{
+  "summary": "Iter 39 backend test — Phase 1 SR + Invoice module overhaul. Wrote /app/backend/tests/test_iter39_sr_invoice.py — 24/25 pass. Verified SR delete-with-reason (soft + hard), reschedule (history + notifications), reassign (history + notifies BOTH prev+new staff), customer-scoped package visibility on both /service-request-helpers/packages and /me/packages, finance settings invoice_verification_required flag, /finance/invoices/drafts + approve + reject endpoints (incl. notification to field staff on reject, 400 on double-approve, 422 on short reject remarks). Fixed one FastAPI route-ordering shadowing bug in finance_routes.py: /finance/invoices/drafts was declared AFTER /finance/invoices/{iid} so 'drafts' was being treated as an invoice-id → 404. Moved the /drafts route ABOVE the parameterised route. One outstanding backend bug remains in staff_app_routes.staff_draft_invoice — verification-required flag is COMPUTED but IGNORED. Regression suites clean: /health /customers /packages /staff /leads /tickets + legacy /finance/draft-invoices all 200.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/staff-app/tasks/{tid}/draft-invoice",
+        "issue": "staff_app_routes.py lines 851-855 compute `initial_status` and `initial_payment` from settings.invoice_verification_required, but the invoice document at lines 858-897 HARD-CODES `status: 'draft'` (line 871) and `payment_status: 'draft'` (line 870). Result: even when tenant sets invoice_verification_required=false, field-staff invoices STILL land as draft — the whole toggle is a no-op on the staff side. Fix: replace hard-coded strings with initial_status / initial_payment.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter39_sr_invoice.py",
+    "/app/test_reports/pytest/iter39.xml"
+  ],
+  "action_items": [
+    "Fix staff_app_routes.py:870-871 — use initial_status / initial_payment vars instead of hard-coded 'draft' strings, so invoice_verification_required=false actually issues invoices immediately (as per iter39 spec).",
+    "Verify with a live seeded field-staff duty session + task flow after the fix, since the current test suite can only assert this bug via source inspection (fixture setup for a real field-staff draft-invoice call is too heavy).",
+    "Optional refactor: /app/backend/finance_routes.py is ~1500 lines — consider splitting settings + draft-workflow (iter39 code) into its own module."
+  ],
+  "critical_code_review_comments": [
+    "BUG (fixed by tester): /finance/invoices/drafts was route-shadowed by /finance/invoices/{iid} — FastAPI resolves in registration order so the specific route MUST come before the parameterised one. Moved during this iteration.",
+    "BUG (reported, not fixed — needs main agent): staff_draft_invoice ignores invoice_verification_required flag; see backend_issues.critical.",
+    "RescheduleIn model correctly enforces `min_length=3` on reason via pydantic. HARD delete route reuses DeleteIn so reason is enforced there too — good.",
+    "sr_reassign_history and sr_reschedule_history are new collections without an index — under load the /reassign and /reschedule endpoints will scan sequentially. Add tenant_id + service_request_id index at seed time.",
+    "reassign_request re-runs a WhatsApp send (line 1105) but reschedule_request explicitly omits WhatsApp per user preference — good, consistent with 1c option.",
+    "finance_routes.approve_invoice does NOT verify the invoice's field_staff_id is still an active staff member before finalising. Not blocking but nice-to-have.",
+    "SR schedule endpoint does not itself notify assigned staff (only reassign + reschedule do). Consider a follow-up to notify on initial schedule too."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter39_sr_invoice.py (new)",
+    "/app/backend/finance_routes.py (route-order fix: /finance/invoices/drafts moved above /finance/invoices/{iid})"
+  ],
+  "success_rate": {"backend": "96% (24/25 pass — one failure is the hard-coded status bug documented above)", "frontend": "N/A (backend-only per request)"},
+  "test_credentials": "Superadmin `hello.reactdm@gmail.com` via .env.test with OTP-bypass DB patch (same technique as iter35/36/38).",
+  "seed_data_creation": "Created ~6 TEST_iter39 SRs + 3 TEST_iter39 draft invoices in DB. All auto-cleaned by tests. sr_reschedule_history + sr_reassign_history rows are LEFT behind on purpose (they're the audit trail being validated). notifications with kind sr_rescheduled / sr_reassigned / invoice_rejected are cleaned up per-test.",
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "iter39 test file at /app/backend/tests/test_iter39_sr_invoice.py — reuses same OTP-bypass technique. staff_draft_invoice bug is asserted via source-code inspection (test_staff_draft_invoice_honours_verification_flag_source_check) because seeding a full duty-session + task + QR bag pipeline is disproportionately heavy for a backend-only test. Once main agent fixes lines 870-871 in staff_app_routes.py, the test will flip green. Route-ordering fix in finance_routes.py is already applied by tester — re-run of legacy /finance/invoices/{iid} GET is covered by test_finance_legacy_draft_invoices_still_works + the approve/reject flows which do DB writes then read back."
+}

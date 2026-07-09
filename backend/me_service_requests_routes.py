@@ -229,14 +229,18 @@ async def me_packages(c: dict = Depends(get_current_customer),
         else:
             q["service_category_type"] = service_category_type
     rows = await db.packages.find(q, {"_id": 0}).sort("price", 1).to_list(500)
-    # LSGD scoping — a package with a non-empty `lsgd_ids` is only visible
-    # when the customer's lsgd_id matches. Legacy packages (no list) are
-    # visible to everyone.
+    # Customer-scoped visibility (iter 39): a subscribed customer must only
+    # see THEIR package on the SR form. Falls back to LSGD scope for the
+    # legacy set of customers who don't yet have a package_id.
     cust_lsgd = c.get("lsgd_id")
-    rows = [
-        p for p in rows
-        if not p.get("lsgd_ids") or (cust_lsgd and cust_lsgd in p["lsgd_ids"])
-    ]
+    cust_pkg = c.get("package_id")
+    if cust_pkg:
+        rows = [p for p in rows if p.get("id") == cust_pkg]
+    else:
+        rows = [
+            p for p in rows
+            if not p.get("lsgd_ids") or (cust_lsgd and cust_lsgd in p["lsgd_ids"])
+        ]
     if not waste_category:
         return rows
     needle = waste_category.strip().lower()

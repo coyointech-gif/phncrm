@@ -152,6 +152,18 @@ export default function ServiceRequestDetail() {
                 <ArrowsClockwise size={14}/>Reassign
               </button>
             )}
+            {(r.status === "SCHEDULED" || r.status === "APPROVED" || r.status === "IN_PROGRESS") && (
+              <button onClick={() => { setModal("reschedule");
+                      setForm({new_date: r.scheduled_date || "",
+                                new_slot: r.scheduled_slot || "",
+                                reason: "",
+                                notify_customer: true,
+                                notify_staff: true}); }}
+                      data-testid="act-reschedule"
+                      className="w-full h-10 border border-[#E5E2D9] hover:bg-[#F7F6F2] rounded text-sm inline-flex items-center justify-center gap-2">
+                <ArrowsClockwise size={14}/>Reschedule
+              </button>
+            )}
             {r.customer_phone && !["CANCELLED","REJECTED"].includes(r.status) && (
               <div className="grid grid-cols-2 gap-2" data-testid="act-whatsapp-group">
                 <button onClick={async () => {
@@ -346,6 +358,52 @@ export default function ServiceRequestDetail() {
                       data-testid="reassign-save"
                       className="mt-4 w-full h-10 bg-[#2D5A27] disabled:opacity-60 text-white rounded text-sm">
                 Save reassignment
+              </button>
+            </>
+          )}
+          {modal === "reschedule" && (
+            <>
+              <L>New date *</L>
+              <input type="date" value={form.new_date}
+                     onChange={e => setForm(f => ({...f, new_date: e.target.value}))}
+                     data-testid="reschedule-date"
+                     className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white"/>
+              <L>New slot (optional)</L>
+              <input value={form.new_slot}
+                     onChange={e => setForm(f => ({...f, new_slot: e.target.value}))}
+                     data-testid="reschedule-slot"
+                     placeholder="e.g. 09:00-11:00"
+                     className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white"/>
+              <L>Reason * (minimum 3 chars)</L>
+              <textarea rows={3} value={form.reason}
+                        onChange={e => setForm(f => ({...f, reason: e.target.value}))}
+                        data-testid="reschedule-reason"
+                        placeholder="e.g., customer requested a later date"
+                        className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
+              <div className="mt-3 space-y-1.5">
+                <label className="flex items-center gap-2 text-xs text-[#5C5A55]">
+                  <input type="checkbox" checked={!!form.notify_customer}
+                         data-testid="reschedule-notify-customer"
+                         onChange={e => setForm(f => ({...f, notify_customer: e.target.checked}))}/>
+                  Notify customer (in-app + email)
+                </label>
+                <label className="flex items-center gap-2 text-xs text-[#5C5A55]">
+                  <input type="checkbox" checked={!!form.notify_staff}
+                         data-testid="reschedule-notify-staff"
+                         onChange={e => setForm(f => ({...f, notify_staff: e.target.checked}))}/>
+                  Notify assigned staff
+                </label>
+              </div>
+              <button onClick={() => act("reschedule", {
+                new_date: form.new_date,
+                new_slot: form.new_slot || null,
+                reason: form.reason,
+                notify_customer: !!form.notify_customer,
+                notify_staff: !!form.notify_staff,
+              }, "Rescheduled")} disabled={busy || !form.new_date || (form.reason || "").trim().length < 3}
+                      data-testid="reschedule-save"
+                      className="mt-4 w-full h-10 bg-[#2D5A27] disabled:opacity-60 text-white rounded text-sm">
+                Save reschedule
               </button>
             </>
           )}
