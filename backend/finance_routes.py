@@ -315,34 +315,47 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
 # ---------------- Invoices ----------------
 def _public_base_url(request: Request) -> str:
     """Derive the public-facing base URL from the request — sync fallback for
-    contexts that can't await. Honours env first, then headers.
+    contexts that can't await. Honours env first, then headers, filtering
+    out any preview/emergent/localhost host so an e-bill or invoice URL
+    can never leak an internal domain.
     For tenant-scoped customisation use `_public_base_url_for_tenant` instead.
     """
+    from public_urls import _is_safe, PRODUCTION_BASE_URL
     env = os.environ.get("PUBLIC_APP_URL", "").rstrip("/")
-    if env:
+    if _is_safe(env):
         return env
     proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
     host = (request.headers.get("x-forwarded-host")
             or request.headers.get("host")
             or request.url.netloc)
-    return f"{proto}://{host}"
+    candidate = f"{proto}://{host}"
+    if _is_safe(candidate):
+        return candidate
+    # Preview / staging / localhost — never publish these. Fall back to
+    # the hard-coded production domain so invoices, e-bills and WhatsApp
+    # links always resolve to www.rescigo.in.
+    return PRODUCTION_BASE_URL
 
 
 async def _public_base_url_for_tenant(request: Request, tenant_id: str) -> str:
-    """Tenant-aware public base URL.
+    """Tenant-aware public base URL — always safe (never leaks preview URLs).
     Resolution order:
-      1. `branding.public_app_url` for the tenant (set in System Settings → Branding)
-      2. env `PUBLIC_APP_URL`
-      3. live request `x-forwarded-proto` + `x-forwarded-host`
+      1. `branding.public_app_url` for the tenant (if it's a real prod URL)
+      2. env `PUBLIC_APP_URL`         (if it's a real prod URL)
+      3. request `x-forwarded-host`   (if it's a real prod URL)
+      4. Hard-coded `https://www.rescigo.in`
     """
+    from public_urls import _is_safe, PRODUCTION_BASE_URL
     if tenant_id:
         b = await db.branding.find_one(
             {"tenant_id": tenant_id},
             {"_id": 0, "public_app_url": 1},
         )
-        if b and (b.get("public_app_url") or "").strip():
-            return b["public_app_url"].rstrip("/")
-    return _public_base_url(request)
+        cand = (b or {}).get("public_app_url", "").strip()
+        if _is_safe(cand):
+            return cand.rstrip("/")
+    fallback = _public_base_url(request)
+    return fallback if _is_safe(fallback) else PRODUCTION_BASE_URL
 
 
 def _build_ebill_url(base: str, invoice_no: str) -> str:

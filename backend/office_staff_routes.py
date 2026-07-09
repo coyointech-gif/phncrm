@@ -920,8 +920,14 @@ PERMISSION_MATRIX = {
     "service_coordinator": ["operations.edit", "customers.edit", "crm.edit",
                               "tickets.edit"],
     "hr": ["office_staff.*", "attendance.*", "payroll.*", "workforce.view"],
-    "office_staff": ["customers.view", "operations.view", "crm.view"],
-    "office": ["customers.view", "operations.view", "crm.view"],
+    "office_staff": ["customers.view", "customers.edit",
+                       "operations.view",
+                       "crm.view", "crm.edit",
+                       "tickets.view", "tickets.edit"],
+    "office": ["customers.view", "customers.edit",
+                "operations.view",
+                "crm.view", "crm.edit",
+                "tickets.view", "tickets.edit"],
     "govt": ["gov.*"],
 }
 

@@ -5,9 +5,18 @@ from typing import Optional, List
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
+    ROLE_OFFICE, ROLE_OFFICE_NEW,
 )
 
 router = APIRouter(tags=["crm"])
+
+# Roles allowed to create / edit CRM entities. Office-staff can now open leads
+# and tickets end-to-end (previously they were view-only which blocked the
+# daily desk workflow). Delete is still admin-only (see delete_lead).
+_CRM_EDIT_ROLES = (
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
+    ROLE_OFFICE, ROLE_OFFICE_NEW,
+)
 
 LEAD_STATUSES = ["new", "contacted", "interested", "converted", "lost"]
 TICKET_STATUSES = ["open", "in_progress", "resolved", "closed"]
@@ -54,7 +63,7 @@ class TicketUpdateIn(BaseModel):
 # ============= LEADS =============
 @router.post("/leads")
 async def create_lead(body: LeadIn,
-                      user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
+                      user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
     if body.status not in LEAD_STATUSES:
         raise HTTPException(400, "Invalid status")
     # Prevent duplicate by phone within tenant
@@ -108,7 +117,7 @@ async def update_lead(lid: str, body: LeadIn,
 
 @router.post("/leads/{lid}/status")
 async def update_lead_status(lid: str, body: LeadStatusIn,
-                              user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
+                              user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
     if body.status not in LEAD_STATUSES:
         raise HTTPException(400, "Invalid status")
     res = await db.leads.update_one(
@@ -132,7 +141,7 @@ async def delete_lead(lid: str,
 # ============= FOLLOWUPS =============
 @router.post("/followups")
 async def create_followup(body: FollowupIn,
-                           user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
+                           user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
     lead = await db.leads.find_one({"id": body.lead_id, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not lead:
         raise HTTPException(404, "Lead not found")
@@ -158,7 +167,7 @@ async def list_followups(lead_id: Optional[str] = None, pending_only: bool = Fal
 
 @router.post("/followups/{fid}/done")
 async def mark_followup_done(fid: str,
-                              user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
+                              user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
     res = await db.followups.update_one(
         {"id": fid, "tenant_id": user["tenant_id"]},
         {"$set": {"done": True, "done_at": now_iso()}},
@@ -172,7 +181,7 @@ async def mark_followup_done(fid: str,
 # ============= TICKETS =============
 @router.post("/tickets")
 async def create_ticket(body: TicketIn,
-                         user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
+                         user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
     if body.status not in TICKET_STATUSES:
         raise HTTPException(400, "Invalid status")
     if not body.customer_id and not body.customer_name:
@@ -209,7 +218,7 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
 
 @router.put("/tickets/{tid}")
 async def update_ticket(tid: str, body: TicketUpdateIn,
-                         user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
+                         user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
     update = {k: v for k, v in body.model_dump().items() if v is not None}
     if "status" in update and update["status"] not in TICKET_STATUSES:
         raise HTTPException(400, "Invalid status")

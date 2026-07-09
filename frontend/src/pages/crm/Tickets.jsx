@@ -11,7 +11,7 @@ const ST_COLOR = { open: "bg-[#F4C7B9] text-[#7A2E18]", in_progress: "bg-[#F9E4B
 
 export default function Tickets() {
   const { can } = useAuth();
-  const canEdit = can(["superadmin", "admin", "manager"]);
+  const canEdit = can(["superadmin", "admin", "manager", "service_coordinator", "office_staff", "office"]);
   const [items, setItems] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [open, setOpen] = useState(false);

@@ -1,0 +1,25 @@
+{
+  "summary": "Iter 36 — validated the 4-fix batch (RBAC unlock, submodule catalog, e-bill URL sanitisation, regressions). Wrote /app/backend/tests/test_iter36_rbac_ebill.py — 15/15 tests pass. Office_staff can now POST leads/tickets/followups (was 403), superadmin regression intact, govt still 403. /api/modules-catalog exposes crm.leads/tickets/followups/contacts + finance/operations/workforce/commerce/master submodules each with view/edit/add children. /api/roles/matrix now includes crm.edit + customers.edit + tickets.edit for office_staff & office. Custom role creation with submodule keys (crm.leads.view, crm.leads.edit, finance.invoices.view) returns 200. Invoice ebill_url + GET /finance/invoices/{id} + public /api/ebill/{no} + customer /me/invoices/{iid}/pdf all resolve to https://www.rescigo.in — preview host never leaks. /health, /customers, /packages, /staff still 200.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter36_rbac_ebill.py",
+    "/app/test_reports/pytest/iter36.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "office_staff account (office@rescigo.health) exists in DB but has 2FA on. The test uses the same OTP-bypass DB patch as iter35 — fine for dev/preview but reinforces that CI needs a proper 2FA bypass hook or a dedicated test tenant.",
+    "custom_roles_routes.MODULES_CATALOG hardcodes 12 modules with growing extras/submodules — file already >280 lines. When module 13+ arrives, extract catalog into modules_catalog.py to keep <200 lines.",
+    "public_urls._DISALLOWED_HOST_FRAGMENTS is good defensive coding; consider also blocking any host that resolves to a private RFC1918 range for belt-and-suspenders.",
+    "customer /me/invoices/{iid}/pdf uses production_base_url(tenant_id) directly — cleaner than finance_routes' request-derived fallback and immune to reverse-proxy header spoofing. Recommend finance_routes create_manual_invoice adopt the same async production_base_url helper for consistency."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter36_rbac_ebill.py (new)"
+  ],
+  "success_rate": {"backend": "100% (15/15)", "frontend": "N/A (backend-only per request)"},
+  "test_credentials": "Superadmin/admin/gov via .env.test. office_staff = office@rescigo.health / TestPw@123 (fixture auto-resets bcrypt hash in Mongo if login fails, or creates fresh via POST /api/office-staff).",
+  "seed_data_creation": "Test creates leads/tickets/followups + one manual invoice (amount 100 for iter36 line). All prefixed 'Iter36' for easy audit-log cleanup.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter36 test file at /app/backend/tests/test_iter36_rbac_ebill.py covers RBAC unlock + submodule catalog + e-bill URL sanitisation. Uses OTP-bypass DB patch (login_otps.otp_hash) technique documented in iter35 test. office_staff fixture is self-healing — resets bcrypt hash or creates account via admin API. Customer PDF test picks first approved customer, requests dev_otp, verifies, downloads PDF."
+}

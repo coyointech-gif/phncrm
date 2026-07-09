@@ -43,7 +43,8 @@ _MANAGE = (ROLE_SUPERADMIN, ROLE_ADMIN)
 # admin UI can render a clean 3-column matrix by default, with an
 # "Advanced permissions" drawer for the rest.
 # ─────────────────────────────────────────────────────────────
-def _mod(key: str, label: str, extra: Optional[List[dict]] = None) -> dict:
+def _mod(key: str, label: str, extra: Optional[List[dict]] = None,
+         submodules: Optional[List[dict]] = None) -> dict:
     core = [
         {"key": f"{key}.view", "label": "View only", "capability": "view"},
         {"key": f"{key}.edit", "label": "Can edit",  "capability": "edit"},
@@ -51,7 +52,23 @@ def _mod(key: str, label: str, extra: Optional[List[dict]] = None) -> dict:
     ]
     if extra:
         core.extend(extra)
-    return {"key": key, "label": label, "children": core}
+    # Each submodule is a {key, label} — this helper auto-attaches the
+    # same three canonical capabilities (view/edit/add) as `<key>.<sub>.view`
+    # etc., so the UI can render a nested per-submodule checkbox matrix
+    # under the parent module.
+    subs: List[dict] = []
+    for s in (submodules or []):
+        sk, sl = s["key"], s["label"]
+        subs.append({
+            "key": sk,
+            "label": sl,
+            "children": [
+                {"key": f"{sk}.view", "label": "View only", "capability": "view"},
+                {"key": f"{sk}.edit", "label": "Can edit",  "capability": "edit"},
+                {"key": f"{sk}.add",  "label": "Can add",   "capability": "add"},
+            ],
+        })
+    return {"key": key, "label": label, "children": core, "submodules": subs}
 
 
 MODULES_CATALOG = [
@@ -62,6 +79,11 @@ MODULES_CATALOG = [
     _mod("operations", "Operations", [
         {"key": "operations.close", "label": "Close service requests", "capability": "advanced"},
         {"key": "operations.assign", "label": "Assign to staff", "capability": "advanced"},
+    ], submodules=[
+        {"key": "operations.routes",    "label": "Routes"},
+        {"key": "operations.zones",     "label": "Zones"},
+        {"key": "operations.waste_types", "label": "Waste types"},
+        {"key": "operations.requests",  "label": "Service requests"},
     ]),
     _mod("fleet", "Fleet & Zones", [
         {"key": "fleet.route", "label": "Route planning", "capability": "advanced"},
@@ -70,18 +92,46 @@ MODULES_CATALOG = [
         {"key": "workforce.staff_edit", "label": "Manage field staff", "capability": "advanced"},
         {"key": "workforce.office_edit", "label": "Manage office staff", "capability": "advanced"},
         {"key": "workforce.payroll_run", "label": "Run payroll", "capability": "advanced"},
+    ], submodules=[
+        {"key": "workforce.field_staff",  "label": "Field staff"},
+        {"key": "workforce.office_staff", "label": "Office staff"},
+        {"key": "workforce.attendance",   "label": "Attendance"},
+        {"key": "workforce.payroll",      "label": "Payroll"},
+        {"key": "workforce.shifts",       "label": "Shifts & rosters"},
     ]),
     _mod("finance", "Finance", [
         {"key": "finance.refund", "label": "Issue refunds", "capability": "advanced"},
         {"key": "finance.settings", "label": "Finance settings", "capability": "advanced"},
+    ], submodules=[
+        {"key": "finance.invoices", "label": "Invoices"},
+        {"key": "finance.payments", "label": "Payments"},
+        {"key": "finance.ledger",   "label": "Ledger"},
+        {"key": "finance.rollup",   "label": "Partner billing"},
     ]),
     _mod("crm", "CRM & Tickets", [
         {"key": "crm.assign", "label": "Assign to agents", "capability": "advanced"},
+    ], submodules=[
+        {"key": "crm.leads",     "label": "Leads"},
+        {"key": "crm.tickets",   "label": "Tickets"},
+        {"key": "crm.followups", "label": "Followups"},
+        {"key": "crm.contacts",  "label": "Contact submissions"},
     ]),
     _mod("commerce", "Commerce", [
         {"key": "commerce.fulfill", "label": "Fulfil & ship orders", "capability": "advanced"},
+    ], submodules=[
+        {"key": "commerce.products", "label": "Products"},
+        {"key": "commerce.orders",   "label": "Orders"},
+        {"key": "commerce.delivery", "label": "Delivery"},
     ]),
-    _mod("master", "Master Control"),
+    _mod("master", "Master Control", submodules=[
+        {"key": "master.lsgd",           "label": "LSGDs"},
+        {"key": "master.wards",          "label": "Wards"},
+        {"key": "master.districts",      "label": "Districts"},
+        {"key": "master.states",         "label": "States"},
+        {"key": "master.service_types",  "label": "Service types"},
+        {"key": "master.holidays",       "label": "Holidays"},
+        {"key": "master.pricing",        "label": "Pricing & packages"},
+    ]),
     _mod("settings", "System Settings", [
         {"key": "settings.branding", "label": "Branding & domains", "capability": "advanced"},
         {"key": "settings.integrations", "label": "3rd-party integrations", "capability": "advanced"},
@@ -97,11 +147,20 @@ MODULES_CATALOG = [
     ]),
 ]
 
-ALL_PERMISSION_KEYS = {
-    child["key"]
-    for m in MODULES_CATALOG
-    for child in m["children"]
-}
+# Collect every permission key across modules AND submodules so the
+# `_validate_perms` gate accepts new submodule keys.
+def _collect_keys(catalog: List[dict]) -> set:
+    keys = set()
+    for m in catalog:
+        for c in m.get("children", []):
+            keys.add(c["key"])
+        for s in m.get("submodules", []) or []:
+            for c in s.get("children", []):
+                keys.add(c["key"])
+    return keys
+
+
+ALL_PERMISSION_KEYS = _collect_keys(MODULES_CATALOG)
 
 
 class CustomRoleIn(BaseModel):

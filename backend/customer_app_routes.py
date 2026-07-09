@@ -441,8 +441,12 @@ async def my_invoice_pdf(iid: str, cust: dict = Depends(get_current_customer)):
     if not inv:
         raise HTTPException(404, "Not found")
     tenant = await db.tenants.find_one({"id": cust["tenant_id"]}, {"_id": 0}) or {}
-    verify_url = f"/verify/invoice/{inv['invoice_no']}"
-    pdf = generate_invoice_pdf(inv, tenant, inv["customer"], verify_url)
+    # Always use the sanitised production base URL so the e-bill link on
+    # the PDF resolves to www.rescigo.in and never a preview host.
+    from public_urls import production_base_url
+    base = await production_base_url(cust["tenant_id"])
+    ebill_url = f"{base}/ebill/{inv['invoice_no']}"
+    pdf = generate_invoice_pdf(inv, tenant, inv["customer"], ebill_url)
     return StreamingResponse(
         io.BytesIO(pdf), media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{inv["invoice_no"]}.pdf"'},

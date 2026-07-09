@@ -215,12 +215,17 @@ function RoleEditor({ catalog, mode, builtInRoleKey, initialPerms,
   });
   const [busy, setBusy] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(() => new Set());
+  const [subOpen, setSubOpen] = useState(() => new Set());
 
   const has = (k) => {
     if (form.permissions.has(k)) return true;
-    // Wildcard match — e.g. "customers.*" grants "customers.view"
+    // Wildcard match — e.g. "customers.*" grants "customers.view".
+    // For a 3-part submodule key ("crm.leads.view"), match "crm.leads.*" AND "crm.*".
     const parts = k.split(".");
-    if (parts.length === 2 && form.permissions.has(`${parts[0]}.*`)) return true;
+    for (let i = parts.length - 1; i >= 1; i--) {
+      const prefix = parts.slice(0, i).join(".");
+      if (form.permissions.has(`${prefix}.*`)) return true;
+    }
     if (form.permissions.has("*")) return true;
     return false;
   };
@@ -233,11 +238,12 @@ function RoleEditor({ catalog, mode, builtInRoleKey, initialPerms,
   };
 
   const setCap = (moduleKey, capKey, on) => {
+    // moduleKey can be either a parent (e.g. "crm") or a submodule (e.g. "crm.leads").
     const key = `${moduleKey}.${capKey}`;
     const next = new Set(form.permissions);
     if (on) {
       next.add(key);
-      // Enabling ADD implies EDIT and VIEW; enabling EDIT implies VIEW
+      // Enabling ADD implies EDIT and VIEW; enabling EDIT implies VIEW.
       if (capKey === "add") { next.add(`${moduleKey}.edit`); next.add(`${moduleKey}.view`); }
       if (capKey === "edit") { next.add(`${moduleKey}.view`); }
     } else {
@@ -246,7 +252,7 @@ function RoleEditor({ catalog, mode, builtInRoleKey, initialPerms,
       if (capKey === "view") { next.delete(`${moduleKey}.edit`); next.delete(`${moduleKey}.add`); }
       if (capKey === "edit") { next.delete(`${moduleKey}.add`); }
     }
-    // Any explicit per-capability edit clears the module wildcard
+    // Any explicit per-capability edit clears that scope's wildcard
     next.delete(`${moduleKey}.*`);
     setForm(f => ({ ...f, permissions: next }));
   };
@@ -270,6 +276,12 @@ function RoleEditor({ catalog, mode, builtInRoleKey, initialPerms,
     const next = new Set(advancedOpen);
     if (next.has(mk)) next.delete(mk); else next.add(mk);
     setAdvancedOpen(next);
+  };
+
+  const toggleSub = (mk) => {
+    const next = new Set(subOpen);
+    if (next.has(mk)) next.delete(mk); else next.add(mk);
+    setSubOpen(next);
   };
 
   const submit = async (e) => {
@@ -431,6 +443,70 @@ function RoleEditor({ catalog, mode, builtInRoleKey, initialPerms,
                                 <code className="text-[10px] text-[#B0AEA5]">{a.key}</code>
                               </label>
                             ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {(m.submodules || []).length > 0 && (
+                      <div className="px-3 pb-2 border-t border-[#F2F0E9] mt-1 pt-2">
+                        <button type="button" onClick={() => toggleSub(m.key)}
+                                data-testid={`sub-toggle-${m.key}`}
+                                className="inline-flex items-center gap-1 text-[10px] uppercase tracking-[0.15em] text-[#5C5A55] hover:text-slate-900">
+                          {subOpen.has(m.key) ? <CaretDown size={10}/> : <CaretRight size={10}/>}
+                          Submodules ({m.submodules.length})
+                        </button>
+                        {subOpen.has(m.key) && (
+                          <div className="mt-2 rounded-md border border-[#F2F0E9] divide-y divide-[#F2F0E9] bg-[#FBFAF6]">
+                            {m.submodules.map(sm => {
+                              const smWildOn = form.permissions.has(`${sm.key}.*`) || wildcardOn;
+                              return (
+                                <div key={sm.key}
+                                     className="grid grid-cols-[1fr_repeat(4,minmax(80px,auto))] gap-2 items-center px-4 py-2"
+                                     data-testid={`submod-${sm.key}`}>
+                                  <div className="pl-4 flex items-center gap-2">
+                                    <span className="text-[#B0AEA5]">↳</span>
+                                    <div>
+                                      <div className="text-[13px] text-slate-800">{sm.label}</div>
+                                      <code className="text-[10px] text-[#8A8780]">{sm.key}</code>
+                                    </div>
+                                  </div>
+                                  {CAPS.map(cap => {
+                                    const on = smWildOn || has(`${sm.key}.${cap.key}`);
+                                    return (
+                                      <div key={cap.key} className="flex justify-center">
+                                        <input type="checkbox"
+                                               checked={on}
+                                               disabled={wildcardOn}
+                                               onChange={e => setCap(sm.key, cap.key, e.target.checked)}
+                                               data-testid={`sub-cap-${sm.key}-${cap.key}`}
+                                               className="accent-[#2D5A27] w-4 h-4 cursor-pointer disabled:opacity-60"/>
+                                      </div>
+                                    );
+                                  })}
+                                  <div className="flex justify-center">
+                                    <input type="checkbox"
+                                           checked={smWildOn}
+                                           disabled={wildcardOn}
+                                           onChange={() => {
+                                             const wk = `${sm.key}.*`;
+                                             const next = new Set(form.permissions);
+                                             if (next.has(wk)) { next.delete(wk); }
+                                             else {
+                                               next.add(wk);
+                                               // clean explicit children
+                                               for (const k of Array.from(next)) {
+                                                 if (k.startsWith(`${sm.key}.`) && k !== wk) next.delete(k);
+                                               }
+                                             }
+                                             setForm(f => ({ ...f, permissions: next }));
+                                           }}
+                                           data-testid={`sub-cap-${sm.key}-all`}
+                                           title="Grant full access to this submodule"
+                                           className="accent-[#0B2B66] w-4 h-4 cursor-pointer disabled:opacity-60"/>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </div>

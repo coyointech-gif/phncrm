@@ -13,7 +13,7 @@ const STATUS_COLOR = {
 
 export default function Leads() {
   const { can } = useAuth();
-  const canEdit = can(["superadmin", "admin", "manager"]);
+  const canEdit = can(["superadmin", "admin", "manager", "service_coordinator", "office_staff", "office"]);
   const [leads, setLeads] = useState([]);
   const [pipeline, setPipeline] = useState([]);
   const [open, setOpen] = useState(false);
