@@ -7,6 +7,46 @@
 
 ## Implemented
 
+### Iter 38 (2026-07-09) — Four-fix batch: RBAC + submodules + DD-MM-YYYY dates + e-bill URL hardening
+
+**1) Office-staff CRM unlock (P0)**
+- `crm_routes.py`: extracted `_CRM_EDIT_ROLES` tuple that now includes `ROLE_OFFICE` and `ROLE_OFFICE_NEW` alongside superadmin/admin/manager/coordinator. Applied to all 8 create/update endpoints (leads, lead-status, followups, followup-done, tickets, ticket-update).
+- `office_staff_routes.PERMISSION_MATRIX`: `office_staff` + `office` roles now default to `[customers.view/edit, operations.view, crm.view/edit, tickets.view/edit]`.
+- Frontend `Leads.jsx` + `Tickets.jsx`: `canEdit` role list now includes `office_staff`, `office`, `service_coordinator` — the "Add" buttons render for those roles.
+
+**2) RBAC submodule support (P1)**
+- `custom_roles_routes.py`: `_mod()` helper now accepts a `submodules=[{key,label}]` argument that auto-generates view/edit/add capabilities for each submodule. `MODULES_CATALOG` extended with 27 submodules across 6 parent modules:
+  - CRM → Leads / Tickets / Followups / Contacts
+  - Operations → Routes / Zones / Waste types / Service requests
+  - Workforce → Field staff / Office staff / Attendance / Payroll / Shifts
+  - Finance → Invoices / Payments / Ledger / Partner billing
+  - Commerce → Products / Orders / Delivery
+  - Master → LSGDs / Wards / Districts / States / Service types / Holidays / Pricing
+- `ALL_PERMISSION_KEYS` expanded from 60 → 134 keys via a `_collect_keys()` walker.
+- Frontend `RolesPermissions.jsx`:
+  - `has()` now walks the full dotted-path for wildcard resolution (a 3-part `crm.leads.view` matches `crm.leads.*` AND `crm.*` AND `*`).
+  - New "Submodules (N)" collapsible under each parent module renders a nested matrix with the same three checkboxes + a wildcard column.
+
+**3) DD-MM-YYYY date format (P1)**
+- New `/app/frontend/src/lib/dates.js` — exports `fmtDate`, `fmtDateTime`, `fmtTime` and monkey-patches `Date.prototype.toLocaleDateString`/`toLocaleString` at import time. When called without explicit options, they now return `DD-MM-YYYY` / `DD-MM-YYYY HH:mm`. Callers passing explicit options are respected unchanged.
+- `index.js` imports the module for its side effects → 30+ existing call-sites switch to the new format automatically with **zero touch to page code**.
+
+**4) E-bill URL hardening (P1)**
+- `finance_routes.py::_public_base_url` + `_public_base_url_for_tenant` — both now import `public_urls._is_safe` + `PRODUCTION_BASE_URL`. Preview / staging / localhost hosts are filtered at every resolution layer (env → tenant branding → forwarded headers). Any unsafe candidate falls through to `https://www.rescigo.in`.
+- `customer_app_routes.py::my_invoice_pdf` — swapped the broken relative `/verify/invoice/…` path for a fully-qualified `${production_base_url}/ebill/{invoice_no}`, so customer-side PDF downloads always render a valid e-bill link.
+- Sanitisation now covers all four surfaces the user listed: invoice PDF, WhatsApp share (`/api/finance/invoices/{id}/whatsapp`), payment-confirmation email, and the customer dashboard "View e-bill" link.
+
+**Verified** (test_iter36_rbac_ebill.py — 15/15 pass):
+- office_staff can POST /api/leads /tickets /followups (previously 403).
+- superadmin regression intact; govt/field-staff still 403.
+- GET /api/modules-catalog exposes all 27 submodules.
+- POST /api/custom-roles accepts submodule keys.
+- GET /api/finance/invoices/{id}.ebill_url + /api/ebill/{no} + /me/invoices/{iid}/pdf all resolve to `https://www.rescigo.in` — preview host never leaks.
+- /health, /customers (79 records), /packages, /staff still 200.
+
+Status: **All 4 tasks → DONE.**
+
+
 ### Iter 37 (2026-07-09) — Customer sync data-loss fix (P0 production bug)
 
 **Bug**: On the preview build, the Customers list + detail pages were rendering with mostly empty rows (address, LSGD, ward, house, phone-alt, package, customer_code, lat/lng all missing) while production showed full data.
