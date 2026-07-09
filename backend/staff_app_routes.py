@@ -867,8 +867,8 @@ async def staff_draft_invoice(
         "gst_rate": gst_rate,
         "gst_amount": gst_amount,
         "total": total,
-        "payment_status": "draft",  # NEW: stays draft until admin approves
-        "status": "draft",
+        "payment_status": initial_payment,  # iter 39: driven by tenant toggle
+        "status": initial_status,
         "manual_flag": False,
         "source": "staff_field",
         "created_by": staff["id"],

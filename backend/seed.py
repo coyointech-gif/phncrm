@@ -456,3 +456,9 @@ async def create_indexes():
     await db.qr_bags.create_index([("tenant_id", 1), ("qr_code", 1)], unique=True)
     await db.qr_bags.create_index([("tenant_id", 1), ("status", 1)])
     await db.alerts.create_index([("tenant_id", 1), ("status", 1), ("created_at", -1)])
+    # Iter 39 — SR reschedule/reassign history + notifications lookup indexes
+    await db.sr_reschedule_history.create_index([("tenant_id", 1), ("service_request_id", 1), ("created_at", -1)])
+    await db.sr_reassign_history.create_index([("tenant_id", 1), ("service_request_id", 1), ("created_at", -1)])
+    await db.notifications.create_index([("tenant_id", 1), ("recipient_type", 1), ("recipient_id", 1), ("read_at", 1)])
+    await db.notifications.create_index([("tenant_id", 1), ("service_request_id", 1)])
+    await db.notifications.create_index([("tenant_id", 1), ("invoice_id", 1)])
