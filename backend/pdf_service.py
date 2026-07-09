@@ -430,8 +430,10 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
     y -= 0.6 * cm
     c.setFillColor(black); c.setFont("Helvetica", 8)
     for it in items[:14]:
-        c.drawString(2.1 * cm, y, (it.get("description") or it.get("name") or "Item")[:60])
-        c.drawRightString(W - 6.5 * cm, y, str(it.get("quantity") or "—"))
+        label = it.get("label") or it.get("description") or it.get("name") or "Item"
+        qty = it.get("qty") if it.get("qty") is not None else it.get("quantity")
+        c.drawString(2.1 * cm, y, str(label)[:60])
+        c.drawRightString(W - 6.5 * cm, y, str(qty) if qty is not None else "—")
         c.drawRightString(W - 4.2 * cm, y, f"Rs.{float(it.get('rate') or 0):.2f}")
         c.drawRightString(W - 2.1 * cm, y, f"Rs.{float(it.get('amount') or 0):.2f}")
         y -= 0.35 * cm

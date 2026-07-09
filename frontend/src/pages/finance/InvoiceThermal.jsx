@@ -73,11 +73,16 @@ export default function InvoiceThermal() {
   if (!inv) return <div style={{ padding: 32 }}>Loading…</div>;
 
   const fmt = (n) => `Rs.${Number(n || 0).toFixed(2)}`;
+  // Real Rescigo invoices use `label` for the description and `qty` for the
+  // amount. Fall back to older synthetic shapes (description/name, quantity)
+  // so hand-crafted test invoices still render.
+  const nameOf = (it) => it.label || it.description || it.name || it.item_name || "Item";
+  const qtyOf = (it) => it.qty !== undefined ? it.qty : (it.quantity !== undefined ? it.quantity : "");
   const dt = inv.date || (inv.created_at || "").slice(0, 10);
   const items = inv.items || [];
   const totalWaste = items
-    .filter(i => (i.description || "").toLowerCase().includes("waste") || i.category)
-    .reduce((s, i) => s + Number(i.quantity || 0), 0);
+    .filter(i => (i.category || "").includes("BMW") || (i.category || "").includes("bio") || i.qty_kg)
+    .reduce((s, i) => s + Number(i.qty_kg || i.quantity || 0), 0);
 
   return (
     <>
@@ -114,10 +119,10 @@ export default function InvoiceThermal() {
         <hr/>
         {items.map((it, i) => (
           <div key={`item-${i}`}>
-            <div>{it.description || it.name || "Item"}</div>
+            <div>{nameOf(it)}</div>
             <div className="row">
               <span className="label">
-                {it.quantity ? `${it.quantity} × ${fmt(it.rate)}` : ""}
+                {qtyOf(it) !== "" ? `${qtyOf(it)} × ${fmt(it.rate)}` : ""}
               </span>
               <span className="value">{fmt(it.amount)}</span>
             </div>
