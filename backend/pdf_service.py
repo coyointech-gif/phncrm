@@ -316,9 +316,204 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
     c.drawString(2 * cm, 0.2 * cm,
                  f"{tenant.get('name', 'Rescigo Health')}  ·  Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
 
+    # ─── Iter 39 · Detailed page (opt-in via invoice['_detailed']) ─────────
+    if invoice.get("_detailed"):
+        c.showPage()
+        _draw_detailed_page(c, invoice, tenant, customer, verify_url)
+
     c.showPage()
     c.save()
     return buf.getvalue()
+
+
+def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
+                         verify_url: str) -> None:
+    """Second-page detailed invoice layout: SR context, assigned staff,
+    GPS/address, package breakdown, QR bags, chain of custody, and audit
+    trail. Attached to the base invoice PDF when the caller sets
+    `invoice['_detailed'] = True` and pre-populates `_sr` and `_qr_bags`.
+
+    All blocks fail gracefully — if the source data isn't present the
+    section is skipped rather than throwing.
+    """
+    W, H = A4
+
+    # ── Header ──
+    c.setFillColor(PRIMARY)
+    c.rect(0, H - 3 * cm, W, 3 * cm, fill=1, stroke=0)
+    c.setFillColor(white)
+    c.setFont("Helvetica-Bold", 18)
+    c.drawString(2 * cm, H - 1.7 * cm, "DETAILED INVOICE")
+    c.setFont("Helvetica", 9)
+    c.drawString(2 * cm, H - 2.35 * cm, "Service execution & chain-of-custody log")
+    c.setFont("Helvetica-Bold", 10)
+    c.drawRightString(W - 2 * cm, H - 1.7 * cm, invoice["invoice_no"])
+    c.setFont("Helvetica", 8)
+    c.drawRightString(W - 2 * cm, H - 2.35 * cm, f"Page 2 · {tenant.get('name', 'Rescigo Health')}")
+
+    y = H - 4 * cm
+
+    def _section(title: str, y_pos: float) -> float:
+        c.setFillColor(MUTED)
+        c.setFont("Helvetica-Bold", 8)
+        c.drawString(2 * cm, y_pos, title.upper())
+        c.setStrokeColor(BORDER)
+        c.setLineWidth(0.4)
+        c.line(2 * cm, y_pos - 0.15 * cm, W - 2 * cm, y_pos - 0.15 * cm)
+        return y_pos - 0.6 * cm
+
+    def _kv(label: str, value, y_pos: float, x_col: float = 2 * cm,
+             width: float = 8.5 * cm) -> float:
+        c.setFillColor(MUTED)
+        c.setFont("Helvetica", 7)
+        c.drawString(x_col, y_pos, label.upper())
+        c.setFillColor(black)
+        c.setFont("Helvetica", 9)
+        text = str(value) if value not in (None, "", []) else "—"
+        # Truncate to keep rows single-line — detailed columns are wide enough
+        max_chars = int(width / 0.14)
+        if len(text) > max_chars:
+            text = text[:max_chars - 1] + "…"
+        c.drawString(x_col, y_pos - 0.35 * cm, text)
+        return y_pos - 0.9 * cm
+
+    # ── Customer + SR block (two columns) ──
+    y = _section("Customer & service request", y)
+    left_y = right_y = y
+    left_y = _kv("Customer", customer.get("name", ""), left_y)
+    left_y = _kv("Phone", customer.get("phone", ""), left_y)
+    left_y = _kv("Address", customer.get("address", "") or invoice.get("customer", {}).get("address", ""), left_y, width=8 * cm)
+    left_y = _kv("LSGD / Ward", f"{customer.get('lsgd_name') or customer.get('lsgd_id') or '—'} / {customer.get('ward_name') or customer.get('ward_id') or '—'}", left_y)
+
+    sr = invoice.get("_sr") or {}
+    right_col = W / 2 + 0.5 * cm
+    right_y = _kv("Service request", sr.get("request_no") or invoice.get("service_request_id") or "—", right_y, x_col=right_col)
+    right_y = _kv("Package", sr.get("package_name") or invoice.get("service_request", {}).get("package_name") or "—", right_y, x_col=right_col)
+    right_y = _kv("Scheduled", f"{sr.get('scheduled_date') or '—'} {sr.get('scheduled_slot') or ''}", right_y, x_col=right_col)
+    right_y = _kv("Completed at", (sr.get("completed_at") or invoice.get("service_completed_at") or "—")[:19].replace("T", " "), right_y, x_col=right_col)
+
+    y = min(left_y, right_y) - 0.2 * cm
+
+    # ── Staff & vehicle ──
+    y = _section("Service execution", y)
+    lc_y = rc_y = y
+    lc_y = _kv("Assigned staff", sr.get("assigned_staff_name") or invoice.get("field_staff_name") or "—", lc_y)
+    lc_y = _kv("Assigned by (office)", invoice.get("assigned_by_name") or "—", lc_y)
+    lc_y = _kv("Completed by (field)", invoice.get("field_staff_name") or sr.get("assigned_staff_name") or "—", lc_y)
+    rc_y = _kv("Vehicle", sr.get("assigned_vehicle_no") or invoice.get("field_vehicle_no") or "—", rc_y, x_col=right_col)
+    rc_y = _kv("Collection team", sr.get("collection_team_id") or "—", rc_y, x_col=right_col)
+    rc_y = _kv("Source", invoice.get("source", "—"), rc_y, x_col=right_col)
+    y = min(lc_y, rc_y) - 0.2 * cm
+
+    # ── GPS ──
+    gps = invoice.get("field_gps") or {}
+    if gps.get("latitude") is not None:
+        y = _section("GPS location · point of collection", y)
+        lc_y = rc_y = y
+        lc_y = _kv("Latitude", gps.get("latitude"), lc_y)
+        lc_y = _kv("Longitude", gps.get("longitude"), lc_y)
+        rc_y = _kv("Accuracy", f"±{gps.get('accuracy')} m" if gps.get("accuracy") else "—", rc_y, x_col=right_col)
+        rc_y = _kv("Captured", (gps.get("captured_at") or "—")[:19].replace("T", " "), rc_y, x_col=right_col)
+        if gps.get("address"):
+            lc_y = _kv("Reverse-geocoded address", gps["address"], lc_y, width=17 * cm)
+        y = min(lc_y, rc_y) - 0.2 * cm
+
+    # ── Weight & charges ──
+    y = _section("Weight & charges", y)
+    items = invoice.get("items") or []
+    c.setFillColor(BG); c.rect(2 * cm, y - 0.35 * cm, W - 4 * cm, 0.4 * cm, fill=1, stroke=0)
+    c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 7)
+    c.drawString(2.1 * cm, y - 0.25 * cm, "DESCRIPTION")
+    c.drawRightString(W - 6.5 * cm, y - 0.25 * cm, "QTY")
+    c.drawRightString(W - 4.2 * cm, y - 0.25 * cm, "RATE")
+    c.drawRightString(W - 2.1 * cm, y - 0.25 * cm, "AMOUNT")
+    y -= 0.6 * cm
+    c.setFillColor(black); c.setFont("Helvetica", 8)
+    for it in items[:14]:
+        c.drawString(2.1 * cm, y, (it.get("description") or it.get("name") or "Item")[:60])
+        c.drawRightString(W - 6.5 * cm, y, str(it.get("quantity") or "—"))
+        c.drawRightString(W - 4.2 * cm, y, f"Rs.{float(it.get('rate') or 0):.2f}")
+        c.drawRightString(W - 2.1 * cm, y, f"Rs.{float(it.get('amount') or 0):.2f}")
+        y -= 0.35 * cm
+    y -= 0.3 * cm
+
+    # ── QR bag block ──
+    qr_bags = invoice.get("_qr_bags") or []
+    bag_codes = invoice.get("field_bag_codes") or []
+    y = _section("QR-coded bags · chain of custody", y)
+    if qr_bags:
+        c.setFillColor(black); c.setFont("Helvetica", 8)
+        c.drawString(2 * cm, y, f"Bags used: {len(qr_bags)}  ·  Type: {invoice.get('field_bag_type') or '—'}")
+        y -= 0.4 * cm
+        for i, bag in enumerate(qr_bags[:8]):
+            c.setFillColor(BORDER)
+            c.rect(2 * cm, y - 0.28 * cm, 0.28 * cm, 0.28 * cm, fill=1, stroke=0)
+            c.setFillColor(black); c.setFont("Helvetica", 7)
+            info = f"#{bag.get('qr_code','—')}  ·  {bag.get('waste_category') or '—'}  ·  {bag.get('status', '—')}  ·  {bag.get('color') or '—'}"
+            c.drawString(2.4 * cm, y - 0.2 * cm, info[:90])
+            y -= 0.35 * cm
+        if len(qr_bags) > 8:
+            c.setFillColor(MUTED); c.setFont("Helvetica-Oblique", 7)
+            c.drawString(2 * cm, y, f"+ {len(qr_bags) - 8} more bags (full list in web portal)")
+            y -= 0.35 * cm
+    elif bag_codes:
+        c.setFillColor(black); c.setFont("Helvetica", 8)
+        c.drawString(2 * cm, y, f"Bag codes: {', '.join(bag_codes[:8])}")
+        y -= 0.4 * cm
+    else:
+        c.setFillColor(MUTED); c.setFont("Helvetica-Oblique", 8)
+        c.drawString(2 * cm, y, "QR bags used: No")
+        y -= 0.4 * cm
+
+    # Chain-of-custody path
+    y = _section("Chain of custody", y)
+    coc = " → ".join([
+        "Customer",
+        sr.get("assigned_staff_name") or "Field staff",
+        f"Vehicle {sr.get('assigned_vehicle_no')}" if sr.get("assigned_vehicle_no") else "Vehicle",
+        "Godown",
+        "Disposal agency",
+    ])
+    c.setFillColor(black); c.setFont("Helvetica", 8)
+    c.drawString(2 * cm, y, coc[:110])
+    y -= 0.6 * cm
+
+    # ── Audit trail ──
+    y = _section("Audit trail", y)
+    entries = []
+    def _add(label, actor_name, when):
+        if actor_name or when:
+            entries.append((label, actor_name or "—", (when or "—")[:19].replace("T", " ")))
+    _add("Created by",       invoice.get("created_by_name"),       invoice.get("created_at"))
+    _add("Field submission", invoice.get("field_staff_name"),      invoice.get("field_submitted_at"))
+    _add("Verified by",      invoice.get("verified_by_name"),      invoice.get("verified_at"))
+    _add("Approved (finalised)", invoice.get("finalized_by_name"), invoice.get("finalized_at"))
+    _add("Rejected by",      invoice.get("rejected_by_name"),      invoice.get("rejected_at"))
+    _add("Payment received", invoice.get("payment_verified_by"),   invoice.get("paid_at"))
+    _add("Last edited by",   invoice.get("last_edited_by_name"),   invoice.get("last_edited_at"))
+    c.setFillColor(black); c.setFont("Helvetica", 8)
+    for label, actor, when in entries[:8]:
+        c.drawString(2 * cm, y, f"{label:22s} {actor:32s} {when}"[:110])
+        y -= 0.32 * cm
+    if not entries:
+        c.setFillColor(MUTED); c.setFont("Helvetica-Oblique", 8)
+        c.drawString(2 * cm, y, "No audit events recorded yet.")
+        y -= 0.32 * cm
+
+    # ── Signature block ──
+    y_sig = 3 * cm
+    c.setFillColor(MUTED); c.setFont("Helvetica", 7)
+    c.line(2 * cm, y_sig, 8 * cm, y_sig)
+    c.line(W - 8 * cm, y_sig, W - 2 * cm, y_sig)
+    c.drawString(2 * cm, y_sig - 0.35 * cm, "Customer signature")
+    c.drawRightString(W - 2 * cm, y_sig - 0.35 * cm, "Field staff signature")
+
+    # Footer bar
+    c.setFillColor(PRIMARY)
+    c.rect(0, 0, W, 0.6 * cm, fill=1, stroke=0)
+    c.setFillColor(white); c.setFont("Helvetica", 7)
+    c.drawString(2 * cm, 0.2 * cm,
+                 f"Detailed invoice · {tenant.get('name', 'Rescigo Health')} · verify at {verify_url}")
 
 
 def generate_waste_report_pdf(report: dict, tenant: dict, period: str) -> bytes:
