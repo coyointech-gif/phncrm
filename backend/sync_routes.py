@@ -63,9 +63,33 @@ ENTITY_CONFIG: dict = {
     "customers": {
         "collection": "customers",
         "match_on": "phone",
+        # Full canonical customer schema — kept in sync so preview mirrors
+        # production. Only local audit/system fields (_id, id, sync_marker,
+        # sync_imported_at, created_at, updated_at) are managed on target.
         "synced": [
-            "name", "phone", "email", "address", "location_id",
-            "type", "category", "gstin", "status",
+            # Identity & basics
+            "name", "phone", "email", "alternate_phone",
+            "customer_code", "source", "registration_source",
+            "referral_code", "referred_by_code",
+            "type", "category", "customer_type", "gstin",
+            # Address & geo hierarchy
+            "address", "landmark", "house_no", "house_name",
+            "latitude", "longitude",
+            "ward_id", "lsgd_id", "district_id", "state_id", "zone_id",
+            "location_id",
+            # Service preferences
+            "vehicle_access", "vehicle_type",
+            "waste_types", "service_frequency",
+            "preferred_service_category", "package_id",
+            "haritha_mithram_id",
+            # Status & lifecycle
+            "status", "service_status",
+            "registered_at", "registered_by_type",
+            "registered_by_id", "registered_by_name",
+            "approved_at", "approved_by_id", "approved_by_name",
+            "verified_at", "verified_by", "verify_note",
+            # Misc
+            "partner_id", "reward_wallet", "duplicate_flag",
             "meta", "hierarchy", "billing_cycle",
         ],
     },

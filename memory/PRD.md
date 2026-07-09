@@ -7,6 +7,28 @@
 
 ## Implemented
 
+### Iter 37 (2026-07-09) — Customer sync data-loss fix (P0 production bug)
+
+**Bug**: On the preview build, the Customers list + detail pages were rendering with mostly empty rows (address, LSGD, ward, house, phone-alt, package, customer_code, lat/lng all missing) while production showed full data.
+
+**Root cause**: `/app/backend/sync_routes.py` `ENTITY_CONFIG["customers"].synced` whitelist only included **12 fields** (`name, phone, email, address, location_id, type, category, gstin, status, meta, hierarchy, billing_cycle`). When production customers were pulled into preview:
+- On INSERT (new stub records): only those 12 fields were persisted; every geo / hierarchy / service / identity field was dropped on the floor.
+- 78 of 79 preview customers were stubs; only 1 legacy record (`manju nath`) had the full shape.
+
+**Fix**:
+1. Expanded `ENTITY_CONFIG["customers"].synced` to **44 fields** — full canonical customer schema minus local-only bookkeeping. Now covers geo (`ward_id, lsgd_id, district_id, state_id, zone_id, latitude, longitude`), address (`house_no, house_name, landmark, alternate_phone`), service (`vehicle_access, vehicle_type, waste_types, service_frequency, customer_type, preferred_service_category, package_id, haritha_mithram_id, service_status`), identity (`customer_code, source, registration_source, referral_code, referred_by_code, partner_id, reward_wallet, duplicate_flag`), and audit lifecycle (`registered_at/by_*, approved_at/by_*, verified_at/by, verify_note`).
+2. Backfilled: cleared `data_sync_status.last_sync_at` for the `customers` entity and invoked `_pull_entity` directly → **79/79 records refreshed in one shot** (source: `https://www.rescigo.in`, tenant `tenant_rescigo_default`).
+
+**Verified**:
+- `ward_id`: 0 → 79/79
+- `customer_code`: 1 → 79/79
+- `house_name`: 1 → 72/79 (remaining 7 also lack it on production — legitimate)
+- `package_id`: 1 → 3/79 (rest are legitimately unassigned upstream)
+- Fingerprint change from the expanded whitelist means the next auto-sync (every 15 min) will keep any newly-added canonical fields in sync automatically.
+
+Status: **Customer sync data-loss → RESOLVED.**
+
+
 ### Iter 36 fork (2026-07-03) — Code review remediation (P0/P1)
 
 **Applied fixes from Code Quality Report:**
