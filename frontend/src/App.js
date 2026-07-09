@@ -117,6 +117,7 @@ import QrInventory from "./pages/qr/QrInventory";
 import DisposalCenter from "./pages/disposal/DisposalCenter";
 import FraudDashboard from "./pages/fraud/FraudDashboard";
 import Invoices from "./pages/finance/Invoices";
+import InvoiceThermal from "./pages/finance/InvoiceThermal";
 import InvoicesPending from "./pages/finance/InvoicesPending";
 import Transactions from "./pages/finance/Transactions";
 import Revenue from "./pages/finance/Revenue";
@@ -400,6 +401,7 @@ function App() {
 
             {/* Module 12 Finance */}
             <Route path="/finance/invoices" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><Invoices /></P>} />
+            <Route path="/finance/thermal/:id" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><InvoiceThermal /></P>} />
             <Route path="/finance/invoices-pending" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><InvoicesPending /></P>} />
             <Route path="/finance/transactions" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><Transactions /></P>} />
             <Route path="/finance/payments" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><RazorpayPayments /></P>} />

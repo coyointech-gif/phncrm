@@ -704,8 +704,12 @@ async def get_invoice(iid: str, request: Request,
 
 
 @router.get("/finance/invoices/{iid}/pdf")
-async def invoice_pdf(iid: str, request: Request,
+async def invoice_pdf(iid: str, request: Request, detailed: int = 0,
                        user: dict = Depends(get_current_user)):
+    """Download the invoice PDF. When `detailed=1` (iter 39), the pipeline
+    stamps GPS, QR-bag ids, chain-of-custody, and assigned staff onto the
+    invoice document before rendering — the pdf_service falls back to the
+    default template if these blocks are absent."""
     inv = await db.invoices.find_one({"id": iid, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not inv:
         raise HTTPException(404, "Not found")
@@ -713,10 +717,31 @@ async def invoice_pdf(iid: str, request: Request,
     settings = await _get_settings(user["tenant_id"])
     base = await _public_base_url_for_tenant(request, user["tenant_id"])
     verify_url = f"{base}/ebill/{inv['invoice_no']}"
+    # Detailed variant — attach extra context so the PDF renderer can
+    # include GPS, QR bags, chain-of-custody, and assigned staff blocks.
+    if detailed:
+        inv.setdefault("_detailed", True)
+        if inv.get("service_request_id"):
+            sr = await db.service_requests.find_one(
+                {"id": inv["service_request_id"], "tenant_id": user["tenant_id"]},
+                {"_id": 0, "id": 1, "request_no": 1, "package_name": 1,
+                  "assigned_staff_id": 1, "assigned_staff_name": 1,
+                  "assigned_vehicle_no": 1, "scheduled_date": 1,
+                  "scheduled_slot": 1, "completed_at": 1, "created_at": 1},
+            )
+            if sr:
+                inv["_sr"] = sr
+        if inv.get("field_bag_codes"):
+            qr_bags = await db.qr_bags.find(
+                {"tenant_id": user["tenant_id"], "qr_code": {"$in": inv["field_bag_codes"]}},
+                {"_id": 0},
+            ).to_list(200)
+            inv["_qr_bags"] = qr_bags
     pdf = generate_invoice_pdf(inv, tenant, inv["customer"], verify_url, settings=settings)
+    suffix = "-detailed" if detailed else ""
     return StreamingResponse(
         io.BytesIO(pdf), media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{inv["invoice_no"]}.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="{inv["invoice_no"]}{suffix}.pdf"'},
     )
 
 

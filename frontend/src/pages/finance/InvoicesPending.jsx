@@ -5,7 +5,7 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Receipt, ArrowsClockwise, Lightning, Truck, House, FileText, CheckCircle,
-  Calendar, User, ArrowSquareOut, Clock, MapPin,
+  Calendar, User, ArrowSquareOut, Clock, MapPin, PencilSimple,
 } from "@phosphor-icons/react";
 
 const PRIORITY_STYLE = {
@@ -192,7 +192,19 @@ export default function InvoicesPending() {
                         <td className="px-3 py-3 text-right text-[11px] text-[#8A8780]">
                           <div className="inline-flex items-center gap-1"><Calendar size={10}/>{(r.completed_at || r.scheduled_date || r.preferred_date || "").slice(0, 10)}</div>
                         </td>
-                        <td className="px-5 py-3 text-right">
+                        <td className="px-5 py-3 text-right whitespace-nowrap">
+                          <Link to={`/operations/service-requests/${r.id}`}
+                                data-testid={`ip-sr-open-${r.id}`}
+                                title="Open service request"
+                                className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] mr-1">
+                            <ArrowSquareOut size={14}/>
+                          </Link>
+                          <Link to={`/finance/invoices?new=1&sr=${r.id}`}
+                                data-testid={`ip-sr-edit-${r.id}`}
+                                title="Compose invoice with pre-filled service data"
+                                className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] mr-1">
+                            <PencilSimple size={14}/>
+                          </Link>
                           <button onClick={() => generate(r.id)} disabled={busy[r.id]}
                                   data-testid={`ip-create-${r.id}`}
                                   className="h-8 px-3 inline-flex items-center gap-1.5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-[11px] font-medium">
@@ -291,10 +303,18 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject }) => {
                 <td className="px-3 py-3 text-right text-[11px] text-[#8A8780]">
                   <div className="inline-flex items-center gap-1"><Calendar size={10}/>{(d.created_at || "").slice(0, 16).replace("T", " ")}</div>
                 </td>
-                <td className="px-5 py-3 text-right">
+                <td className="px-5 py-3 text-right whitespace-nowrap">
                   <Link to={`/finance/invoices?id=${d.id}`}
-                        className="h-8 px-2 inline-flex items-center gap-1 border border-[#E5E2D9] rounded text-[10px] mr-1 hover:bg-[#F7F6F2]">
-                    <ArrowSquareOut size={10}/>View
+                        data-testid={`ip-open-${d.id}`}
+                        title="Open invoice details"
+                        className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] mr-1">
+                    <ArrowSquareOut size={14}/>
+                  </Link>
+                  <Link to={`/finance/invoices?edit=${d.id}`}
+                        data-testid={`ip-edit-${d.id}`}
+                        title="Edit weight / charges before approval"
+                        className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] mr-1">
+                    <PencilSimple size={14}/>
                   </Link>
                   <button onClick={() => onReject(d.id)} disabled={busy[d.id]}
                           data-testid={`ip-reject-${d.id}`}

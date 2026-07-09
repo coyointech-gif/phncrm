@@ -4,7 +4,7 @@ import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
-  Link as LinkIcon, Trash, Warning, WhatsappLogo, Envelope,
+  Link as LinkIcon, Trash, Warning, WhatsappLogo, Envelope, Database, Printer,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -29,20 +29,29 @@ export default function Invoices() {
   };
   useEffect(() => { load(); }, []);
 
-  const pdf = async (inv) => {
+  const pdf = async (inv, detailed = false) => {
     try {
       const token = localStorage.getItem("rescigo_token");
-      const res = await fetch(`${API_BASE}/finance/invoices/${inv.id}/pdf`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const url = `${API_BASE}/finance/invoices/${inv.id}/pdf${detailed ? "?detailed=1" : ""}`;
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) throw new Error("Failed");
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
+      const bUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url; a.download = `${inv.invoice_no}.pdf`; a.click();
-      URL.revokeObjectURL(url);
-      toast.success("Downloaded");
+      a.href = bUrl;
+      a.download = `${inv.invoice_no}${detailed ? "-detailed" : ""}.pdf`;
+      a.click();
+      URL.revokeObjectURL(bUrl);
+      toast.success(`Downloaded${detailed ? " detailed" : ""} PDF`);
     } catch (e) { toast.error("Download failed"); }
+  };
+
+  const thermal = (inv) => {
+    // Opens a print-styled page tailored for 58/80mm thermal Bluetooth printers.
+    // The route renders the invoice with @media print CSS constraints and
+    // auto-triggers window.print() on load.
+    const w = window.open(`/finance/thermal/${inv.id}`, "_blank");
+    if (!w) toast.error("Popup blocked — please allow popups for thermal print");
   };
 
   const sendWhatsApp = async (inv, mode) => {
@@ -157,6 +166,22 @@ export default function Invoices() {
                         color="#2D5A27"
                         bg="hover:bg-[#E8EFE6]"
                         Icon={Download}
+                      />
+                      <ActionIcon
+                        title="Detailed PDF invoice (GPS · QR bags · chain of custody)"
+                        testid={`inv-pdf-detailed-${inv.id}`}
+                        onClick={() => pdf(inv, true)}
+                        color="#0B2B66"
+                        bg="hover:bg-[#E4EAF5]"
+                        Icon={Database}
+                      />
+                      <ActionIcon
+                        title="Print thermal receipt (58/80mm)"
+                        testid={`inv-thermal-${inv.id}`}
+                        onClick={() => thermal(inv)}
+                        color="#7A2E18"
+                        bg="hover:bg-[#F4E6DE]"
+                        Icon={Printer}
                       />
                       <ActionIcon
                         title={inv.ebill_url ? "Copy e-bill share link" : "E-bill link not ready"}
