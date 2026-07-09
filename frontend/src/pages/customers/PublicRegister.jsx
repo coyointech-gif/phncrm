@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
 import { Leaf, CheckCircle, ArrowRight, MapPin, Target } from "@phosphor-icons/react";
-import { fetchGps } from "../../lib/gps";
+import { fetchGps, reverseGeocode } from "../../lib/gps";
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -36,6 +36,8 @@ export default function PublicRegister() {
     address: "", landmark: "", house_no: "", house_name: "",
     state_id: "", district_id: "", lsgd_id: "", ward_id: "",
     haritha_mithram_id: "",
+    property_ownership: "owner",
+    registration_cert_required: null,
     vehicle_access: true, vehicle_type: "",
     customer_type: "residential", service_frequency: "weekly",
   });
@@ -122,21 +124,47 @@ export default function PublicRegister() {
     } catch (e) { toast.error(formatApiError(e)); }
   };
   const [gpsBusy, setGpsBusy] = useState(false);
-  const useGps = async () => {
+  const grabGps = async () => {
     setGpsBusy(true);
     try {
       const pos = await fetchGps();
       setLoc({ latitude: pos.latitude, longitude: pos.longitude });
-      toast.success(`Location set${pos.accuracy ? ` · ±${Math.round(pos.accuracy)} m` : ""}`);
+      try {
+        const g = await reverseGeocode(pos.latitude, pos.longitude);
+        setDetails(d => ({
+          ...d,
+          address: d.address || [g.road, g.neighbourhood].filter(Boolean).join(", "),
+          landmark: d.landmark || g.neighbourhood || "",
+          house_no: d.house_no || g.house_number || "",
+        }));
+        toast.success(`Address auto-filled${g.display_name ? ` · ${g.display_name.slice(0, 40)}…` : ""}`);
+      } catch {
+        toast.success(`Location set${pos.accuracy ? ` · ±${Math.round(pos.accuracy)} m` : ""}`);
+      }
     } catch (e) {
       toast.error(e.message || "Could not fetch GPS");
     } finally {
       setGpsBusy(false);
     }
   };
+
+  // Auto-fetch GPS + reverse-geocode the moment the user reaches Step 1 (Location).
+  const [gpsAutoRan, setGpsAutoRan] = useState(false);
+  useEffect(() => {
+    if (step !== 1 || gpsAutoRan) return;
+    setGpsAutoRan(true);
+    grabGps();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
   const submit = async () => {
     if (!details.lsgd_id) return toast.error("LSGD is required");
     if (!details.ward_id) return toast.error("Ward is required");
+    if (!(details.haritha_mithram_id || "").trim()) {
+      return toast.error("Haritha Mithram ID is mandatory");
+    }
+    if (details.registration_cert_required === null) {
+      return toast.error("Please indicate whether you need a registration certificate for licence");
+    }
     if (zoneInfo.status === "missing") {
       return toast.error("Selected ward is not mapped to any Health Zone — please contact support");
     }
@@ -153,7 +181,9 @@ export default function PublicRegister() {
         district_id: details.district_id || null,
         lsgd_id: details.lsgd_id || null,
         ward_id: details.ward_id || null,
-        haritha_mithram_id: details.haritha_mithram_id || null,
+        haritha_mithram_id: details.haritha_mithram_id.trim(),
+        property_ownership: details.property_ownership || "owner",
+        registration_cert_required: details.registration_cert_required,
         vehicle_access: !!details.vehicle_access,
         vehicle_type: details.vehicle_type || null,
         waste_types: [],
@@ -294,7 +324,7 @@ export default function PublicRegister() {
                   <Marker position={[loc.latitude, loc.longitude]} />
                 </MapContainer>
               </div>
-              <button type="button" onClick={useGps} disabled={gpsBusy}
+              <button type="button" onClick={grabGps} disabled={gpsBusy}
                       data-testid="pr-gps-btn"
                       className="h-9 px-4 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-2 disabled:opacity-60 hover:bg-[#F7F6F2]">
                 <Target size={12} /> {gpsBusy ? "Locating…" : "Use my current location"}
@@ -351,9 +381,46 @@ export default function PublicRegister() {
                 </div>
               </div>
 
-              <TxtField label="Haritha Mithram ID (optional)" testid="reg-haritha"
+              <TxtField label="Haritha Mithram ID *" testid="reg-haritha"
                         value={details.haritha_mithram_id}
-                        onChange={(v) => setDetails(d => ({ ...d, haritha_mithram_id: v }))} />
+                        onChange={(v) => setDetails(d => ({ ...d, haritha_mithram_id: v }))}
+                        required />
+
+              <div className="col-span-2 pt-2 border-t border-[#E5E2D9]">
+                <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Property ownership *</div>
+                <div className="flex gap-2">
+                  {[
+                    { v: "owner",  l: "Owner" },
+                    { v: "rented", l: "Rented" },
+                  ].map((x) => (
+                    <button type="button" key={x.v}
+                            onClick={() => setDetails(d => ({ ...d, property_ownership: x.v }))}
+                            data-testid={`reg-prop-${x.v}`}
+                            className={`flex-1 h-10 rounded-md text-sm border ${details.property_ownership === x.v ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>
+                      {x.l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="col-span-2">
+                <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">
+                  Do you need a Rescigo registration certificate for your licence? *
+                </div>
+                <div className="flex gap-2">
+                  {[
+                    { v: true,  l: "Yes" },
+                    { v: false, l: "No" },
+                  ].map((x) => (
+                    <button type="button" key={String(x.v)}
+                            onClick={() => setDetails(d => ({ ...d, registration_cert_required: x.v }))}
+                            data-testid={`reg-regcert-${x.v ? "yes" : "no"}`}
+                            className={`flex-1 h-10 rounded-md text-sm border ${details.registration_cert_required === x.v ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>
+                      {x.l}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <SelField label="Customer type" testid="reg-ctype" value={details.customer_type} onChange={(v) => setDetails(d => ({ ...d, customer_type: v }))}
                         options={[{ value: "residential", label: "Residential" }, { value: "commercial", label: "Commercial" }]} />

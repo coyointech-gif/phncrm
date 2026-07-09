@@ -1,0 +1,25 @@
+{
+  "summary": "Iter 38 — validated CustomerIn model change (haritha_mithram_id now MANDATORY + property_ownership Literal + registration_cert_required Optional[bool]). Wrote /app/backend/tests/test_iter38_customer_fields.py — 15/15 pass. POST /api/customers without haritha_mithram_id returns 422 (mentions field); empty string also 422 (min_length=1). property_ownership='rental' returns 422 (only 'owner'|'rented' allowed); 'rented' + registration_cert_required=false accepted. New fields persist on the customer doc and are returned by GET /api/customers, GET /api/customers/{id} and GET /api/customers/{id}/profile. /api/public/register (PublicRegisterIn inherits from CustomerIn) correctly enforces haritha_mithram_id → 422 even after valid OTP verification. Sync whitelist ENTITY_CONFIG['customers'].synced contains property_ownership + registration_cert_required + haritha_mithram_id. Regression: /health, /packages, /staff, /leads, /tickets, /customers list all 200; existing legacy customers without the new fields still read without crashing. Iter36 regression suite also re-run — 15/15 pass.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter38_customer_fields.py",
+    "/app/test_reports/pytest/iter38.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "CustomerIn.haritha_mithram_id has Field(min_length=1, max_length=64) — good, but no format check. If Haritha Mithram IDs follow a specific pattern (e.g. HM-XXXXX), consider a regex validator so admins can't paste arbitrary strings. Currently anything 1-64 chars passes.",
+    "CustomerIn.property_ownership defaults to 'owner' — matches PRD. However the CSV import path (customer_routes.py:555 import_customers) does NOT set property_ownership or registration_cert_required on the doc, so CSV-imported customers get None for these fields. If the intent is 'CSV imports also default to owner', add those fields to the import loop; else the current 'NEED TO FILL' UI badge is expected.",
+    "customer_routes.py has grown to ~1300 lines. Consider splitting bulk-import (CSV) and public OTP/register into separate router modules — they are logically independent from admin CRUD.",
+    "public_register (line 1235) does not clamp registration_cert_required to bool via Pydantic guard; because inherited from CustomerIn it's fine, but any additional endpoint accepting these fields should re-use CustomerIn / a shared mixin rather than re-declaring fields."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter38_customer_fields.py (new)"
+  ],
+  "success_rate": {"backend": "100% (15/15 iter38 + 15/15 iter36 regression)", "frontend": "N/A (backend-only per request)"},
+  "test_credentials": "Superadmin via .env.test (OTP-bypass DB patch same as iter35/36).",
+  "seed_data_creation": "Created ~4 TEST_iter38 customers + 1 TEST_iter38 lead + 1 TEST_iter38 ticket via the API — all use fresh random phone numbers and 'TEST_iter38' name prefix for easy audit-log cleanup. Public/register test creates 1 OTP row per run (auto-deleted on successful register, but this test intentionally fails at 422 so the otps row remains until TTL).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter38 test file at /app/backend/tests/test_iter38_customer_fields.py exercises Pydantic ValidationError on haritha_mithram_id (missing + empty), property_ownership Literal, registration_cert_required Optional[bool], persistence via GET/profile, PublicRegisterIn inheritance, and sync whitelist. Uses same OTP-bypass DB patch technique as iter35/36. _pick_ward_and_lsgd() piggybacks on existing seeded customers to find a mapped ward — if the tenant has zero seeded customers this returns None and the tests skip cleanly. Frontend changes (auto-GPS, reverse-geocode, UI badges, LSGD/ward reordering) NOT tested per review request."
+}

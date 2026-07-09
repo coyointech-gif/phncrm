@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
 import { X, Target, MapPin } from "@phosphor-icons/react";
-import { fetchGps } from "../../lib/gps";
+import { fetchGps, reverseGeocode } from "../../lib/gps";
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -39,6 +39,8 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     address: "", landmark: "", house_no: "", house_name: "",
     state_id: "", district_id: "", lsgd_id: "", ward_id: "",
     haritha_mithram_id: "",
+    property_ownership: "owner",
+    registration_cert_required: null,
     vehicle_access: true, vehicle_type: "",
     customer_type: "residential", service_frequency: "weekly",
     preferred_service_category: "", package_id: "", service_status: "active",
@@ -48,6 +50,31 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     api.get("/locations").then((r) => setLocations(r.data)).catch(() => {});
     api.get("/packages").then((r) => setPackages(r.data)).catch(() => {});
   }, []);
+
+  // Auto-fetch GPS + reverse-geocode on mount (only for NEW customers; do not
+  // clobber existing lat/lng when editing).
+  useEffect(() => {
+    if (initial?.id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const pos = await fetchGps({ timeoutMs: 8000 });
+        if (cancelled) return;
+        setForm(f => ({ ...f, latitude: pos.latitude, longitude: pos.longitude }));
+        try {
+          const g = await reverseGeocode(pos.latitude, pos.longitude);
+          if (cancelled) return;
+          setForm(f => ({
+            ...f,
+            address: f.address || [g.road, g.neighbourhood].filter(Boolean).join(", "),
+            landmark: f.landmark || g.neighbourhood || "",
+            house_no: f.house_no || g.house_number || "",
+          }));
+        } catch { /* nominatim optional */ }
+      } catch { /* user may deny — non-blocking */ }
+    })();
+    return () => { cancelled = true; };
+  }, [initial?.id]);
 
   const states = useMemo(() => locations.filter((x) => x.type === "state"), [locations]);
   const districts = useMemo(
@@ -79,7 +106,18 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     try {
       const pos = await fetchGps();
       setForm(f => ({ ...f, latitude: pos.latitude, longitude: pos.longitude }));
-      toast.success(`Location set${pos.accuracy ? ` · ±${Math.round(pos.accuracy)} m` : ""}`);
+      try {
+        const g = await reverseGeocode(pos.latitude, pos.longitude);
+        setForm(f => ({
+          ...f,
+          address: [g.road, g.neighbourhood].filter(Boolean).join(", ") || f.address,
+          landmark: g.neighbourhood || f.landmark,
+          house_no: g.house_number || f.house_no,
+        }));
+        toast.success(`Location set · ${g.display_name?.slice(0, 60) || "address filled"}`);
+      } catch {
+        toast.success(`Location set${pos.accuracy ? ` · ±${Math.round(pos.accuracy)} m` : ""}`);
+      }
     } catch (e) {
       toast.error(e.message || "Could not fetch GPS");
     } finally {
@@ -91,6 +129,10 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     e.preventDefault();
     if (!form.lsgd_id) { toast.error("LSGD is required"); return; }
     if (!form.ward_id) { toast.error("Ward is required"); return; }
+    if (!(form.haritha_mithram_id || "").trim()) {
+      toast.error("Haritha Mithram ID is now mandatory for every customer");
+      return;
+    }
     if (zoneInfo.status === "missing") {
       toast.error("Selected ward is not mapped to any Health Zone — please map it first via Master Control → Operational Zones");
       return;
@@ -107,7 +149,13 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
         district_id: form.district_id || null,
         lsgd_id: form.lsgd_id || null,
         ward_id: form.ward_id || null,
-        haritha_mithram_id: form.haritha_mithram_id || null,
+        haritha_mithram_id: form.haritha_mithram_id.trim(),
+        property_ownership: form.property_ownership || "owner",
+        registration_cert_required: (
+          form.registration_cert_required === true ? true
+          : form.registration_cert_required === false ? false
+          : null
+        ),
         vehicle_access: !!form.vehicle_access,
         vehicle_type: form.vehicle_type || null,
         customer_type: form.customer_type,
@@ -196,11 +244,51 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
             </div>
           </div>
 
-          {/* Haritha Mithram */}
-          <div className="pt-3 border-t border-[#E5E2D9]">
-            <Field label="Haritha Mithram ID (optional)" testid="cf-haritha"
+          {/* Haritha Mithram + Property + Reg cert */}
+          <div className="pt-3 border-t border-[#E5E2D9] space-y-4">
+            <Field label="Haritha Mithram ID *" testid="cf-haritha"
                    value={form.haritha_mithram_id}
-                   onChange={(v) => setForm(f => ({ ...f, haritha_mithram_id: v }))} />
+                   onChange={(v) => setForm(f => ({ ...f, haritha_mithram_id: v }))}
+                   required />
+
+            <div>
+              <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Property ownership *</label>
+              <div className="flex gap-2">
+                {[
+                  { v: "owner",  l: "Owner" },
+                  { v: "rented", l: "Rented" },
+                ].map((x) => (
+                  <button type="button" key={x.v}
+                          onClick={() => setForm(f => ({ ...f, property_ownership: x.v }))}
+                          data-testid={`cf-prop-${x.v}`}
+                          className={`flex-1 h-10 rounded-md text-sm border transition-colors ${form.property_ownership === x.v ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>
+                    {x.l}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+                Registration certificate required for licence? *
+              </label>
+              <div className="flex gap-2">
+                {[
+                  { v: true,  l: "Yes" },
+                  { v: false, l: "No" },
+                ].map((x) => (
+                  <button type="button" key={String(x.v)}
+                          onClick={() => setForm(f => ({ ...f, registration_cert_required: x.v }))}
+                          data-testid={`cf-regcert-${x.v ? "yes" : "no"}`}
+                          className={`flex-1 h-10 rounded-md text-sm border transition-colors ${form.registration_cert_required === x.v ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]" : "border-[#E5E2D9]"}`}>
+                    {x.l}
+                  </button>
+                ))}
+              </div>
+              {form.registration_cert_required === null && (
+                <div className="text-[10px] mt-1.5 text-[#7A5A11]">Please answer — this drives the customer&apos;s licence compliance flow.</div>
+              )}
+            </div>
           </div>
 
           {/* Vehicle access */}

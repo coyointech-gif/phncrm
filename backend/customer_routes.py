@@ -54,7 +54,16 @@ class CustomerIn(BaseModel):
     district_id: Optional[str] = None
     state_id: Optional[str] = None
     zone_id: Optional[str] = None
-    haritha_mithram_id: Optional[str] = None
+    # Haritha Mithram is now MANDATORY (iter 38 — user request). Existing
+    # customers without one are flagged "NEED TO FILL" in the UI; the admin
+    # updates them via the edit form.
+    haritha_mithram_id: str = Field(min_length=1, max_length=64)
+    # Property ownership disclosure (iter 38). Determines certain licence
+    # and consent flows downstream.
+    property_ownership: Literal["owner", "rented"] = "owner"
+    # Does this customer require a Rescigo registration certificate for
+    # their own trade / municipal licence? None = admin must ask & fill.
+    registration_cert_required: Optional[bool] = None
     vehicle_access: bool = True
     vehicle_type: Optional[str] = None
     waste_types: List[str] = []

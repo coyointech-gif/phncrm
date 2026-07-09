@@ -137,12 +137,13 @@ export default function CustomerList({ filterStatus }) {
                 <th className="px-6 py-3">Phone</th>
                 <th className="px-6 py-3">GPS</th>
                 <th className="px-6 py-3">Type</th>
+                <th className="px-6 py-3">Cert / Compliance</th>
                 <th className="px-6 py-3">Status</th>
                 <th className="px-6 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 && <tr><td colSpan={isSuper ? 7 : 6} className="px-6 py-16 text-center text-[#8A8780]">
+              {items.length === 0 && <tr><td colSpan={isSuper ? 8 : 7} className="px-6 py-16 text-center text-[#8A8780]">
                 <Users size={28} className="inline-block mb-3 opacity-50" /><br/>No customers yet.
               </td></tr>}
               {items.map((c, i) => {
@@ -175,6 +176,32 @@ export default function CustomerList({ filterStatus }) {
                       {c.latitude?.toFixed(4)}, {c.longitude?.toFixed(4)}
                     </td>
                     <td className="px-6 py-3 text-xs">{c.customer_type}</td>
+                    <td className="px-6 py-3 text-xs">
+                      {(() => {
+                        const missing = !(c.haritha_mithram_id || "").trim()
+                          || !c.property_ownership
+                          || c.registration_cert_required === undefined
+                          || c.registration_cert_required === null;
+                        if (missing) {
+                          return (
+                            <span data-testid={`cust-cert-${c.id}`}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#F4C7B9] text-[#7A2E18]"
+                                  title="Existing customer — please open & fill Haritha Mithram ID, property ownership, and registration certificate status">
+                              Need to fill
+                            </span>
+                          );
+                        }
+                        if (c.registration_cert_required === true) {
+                          return (
+                            <span data-testid={`cust-cert-${c.id}`}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#D4E0D1] text-[#1A3317]">
+                              Cert required
+                            </span>
+                          );
+                        }
+                        return <span className="text-[10px] text-[#8A8780]">—</span>;
+                      })()}
+                    </td>
                     <td className="px-6 py-3">
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] ${STATUS_STYLE[c.status] || "bg-[#E5E2D9] text-[#5C5A55]"}`}>
                         <Icon size={10} weight="fill" /> {c.status}

@@ -50,3 +50,33 @@ export function fetchGps({ timeoutMs = 12000, highAccuracy = true } = {}) {
     );
   });
 }
+
+/**
+ * Reverse-geocode lat/lng to a human-readable address via OpenStreetMap
+ * Nominatim (free, no key). Returns { display_name, house_number, road,
+ * neighbourhood, suburb, village, town, city, county, state, postcode, country }
+ * or throws on network / rate-limit failure.
+ *
+ * Nominatim's usage policy limits to 1 request/sec — this helper is only
+ * ever invoked in response to a user action (form load or explicit button),
+ * never in a hot loop.
+ */
+export async function reverseGeocode(latitude, longitude) {
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`;
+  const res = await fetch(url, {
+    headers: { "Accept": "application/json", "Accept-Language": "en" },
+  });
+  if (!res.ok) throw new Error(`Reverse-geocode failed (${res.status})`);
+  const data = await res.json();
+  const a = data.address || {};
+  return {
+    display_name: data.display_name || "",
+    house_number: a.house_number || "",
+    road: a.road || a.pedestrian || "",
+    neighbourhood: a.neighbourhood || a.suburb || a.village || a.hamlet || "",
+    city: a.city || a.town || a.village || a.county || "",
+    state: a.state || "",
+    postcode: a.postcode || "",
+    country: a.country || "",
+  };
+}

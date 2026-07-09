@@ -81,7 +81,23 @@ export default function CustomerDetail() {
                   {c.customer_code}
                 </div>
               )}
-              <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">{c.customer_type}</div>
+              {/* User request: show LSGD ward + LSGD name immediately after
+                  customer id so identity + jurisdiction are visible at a glance. */}
+              {(c.ward_name || c.ward_id) && (
+                <div className="text-[11px] text-[#5C5A55] mt-1" data-testid="cd-ward-line">
+                  Ward: <span className="text-[#1A1A1A] font-medium">
+                    {c.ward_name || <span className="font-mono text-[10px]">{c.ward_id}</span>}
+                  </span>
+                </div>
+              )}
+              {(c.lsgd_name || c.lsgd_id) && (
+                <div className="text-[11px] text-[#5C5A55]" data-testid="cd-lsgd-line">
+                  LSGD: <span className="text-[#1A1A1A] font-medium">
+                    {c.lsgd_name || <span className="font-mono text-[10px]">{c.lsgd_id}</span>}
+                  </span>
+                </div>
+              )}
+              <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mt-1">{c.customer_type}</div>
             </div>
           </div>
           <div className={`mt-4 inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] uppercase tracking-[0.2em] ${
@@ -312,7 +328,23 @@ const OverviewTab = ({ c, data }) => {
           <Cell label="Customer type">{c.customer_type}</Cell>
           <Cell label="Vehicle access">{c.vehicle_access ? "Yes" : "No"}</Cell>
           <Cell label="Vehicle type">{labelVT(c.vehicle_type)}</Cell>
-          <Cell label="Haritha Mithram ID">{c.haritha_mithram_id || "—"}</Cell>
+          <Cell label="Haritha Mithram ID">
+            {c.haritha_mithram_id
+              ? c.haritha_mithram_id
+              : <span className="text-[10px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#F4C7B9] text-[#7A2E18]">Need to fill</span>}
+          </Cell>
+          <Cell label="Property ownership">
+            {c.property_ownership
+              ? <span className="capitalize">{c.property_ownership}</span>
+              : <span className="text-[10px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#F4C7B9] text-[#7A2E18]">Need to fill</span>}
+          </Cell>
+          <Cell label="Registration certificate required">
+            {c.registration_cert_required === true
+              ? <span className="text-[10px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#D4E0D1] text-[#1A3317]">Yes</span>
+              : c.registration_cert_required === false
+                ? <span className="text-[10px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#E5E2D9] text-[#5C5A55]">No</span>
+                : <span className="text-[10px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#F4C7B9] text-[#7A2E18]">Need to fill</span>}
+          </Cell>
           <Cell label="Total bags">{data.waste.total_bags}</Cell>
           <Cell label="Total waste (kg)">{data.waste.total_kg}</Cell>
           <Cell label="Open tickets">{data.complaints.filter(t => ["open","in_progress"].includes(t.status)).length}</Cell>

@@ -82,6 +82,8 @@ ENTITY_CONFIG: dict = {
             "waste_types", "service_frequency",
             "preferred_service_category", "package_id",
             "haritha_mithram_id",
+            # Ownership & licence compliance (iter 38)
+            "property_ownership", "registration_cert_required",
             # Status & lifecycle
             "status", "service_status",
             "registered_at", "registered_by_type",
