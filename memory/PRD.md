@@ -7,6 +7,41 @@
 
 ## Implemented
 
+### Iter 39 (2026-07-09) — Customer registration UX overhaul
+
+**Requested by user, all validated (15/15 iter38 tests pass + iter36 regression clean):**
+
+**1) Auto-fetch GPS + reverse-geocode on registration**
+- New `reverseGeocode(lat,lng)` helper in `/app/frontend/src/lib/gps.js` — uses OpenStreetMap Nominatim (free, no key), 1 req/sec limit respected (only fires on user action).
+- `CustomerForm.jsx` — on mount (for a new customer only, not edit), auto-fetches GPS and reverse-geocodes into `address` / `landmark` / `house_no`. Manual "My location" button also now reverse-geocodes.
+- `PublicRegister.jsx` — the moment the user reaches Step 1 (Location), GPS + address auto-fill fires; a guard flag prevents re-firing. Method renamed to `grabGps()` to avoid a `react-hooks/rules-of-hooks` false positive.
+
+**2) Haritha Mithram ID → MANDATORY**
+- `CustomerIn.haritha_mithram_id` changed from `Optional[str]` to `str = Field(min_length=1, max_length=64)`. `PublicRegisterIn` inherits so both admin-create and public-register enforce it.
+- Frontend labels updated (asterisk) + `submit()` refuses empty strings client-side with a toast.
+
+**3) Property ownership**
+- New pydantic field `property_ownership: Literal["owner", "rented"] = "owner"`.
+- Radio button UI in both `CustomerForm.jsx` and `PublicRegister.jsx`.
+- Overview tab (`CustomerDetail.jsx`) shows the value; existing customers without it show "NEED TO FILL".
+
+**4) Registration certificate required for licence?**
+- New pydantic field `registration_cert_required: Optional[bool] = None`. `None` = "existing customer, admin must fill".
+- Radio UI (Yes/No) on both registration flows. `PublicRegister` blocks submit until answered.
+- `CustomerList.jsx` — new "Cert / Compliance" column:
+  - Orange badge "NEED TO FILL" when any of {haritha_mithram_id, property_ownership, registration_cert_required} is missing/null.
+  - Green badge "Cert required" when the customer answered Yes.
+  - Dash otherwise.
+
+**5) LSGD ward / LSGD name in customer detail identity block**
+- `CustomerDetail.jsx` left column now renders `Ward: <name>` and `LSGD: <name>` lines directly after the customer_code, so identity + jurisdiction are visible at first glance.
+
+**6) Sync alignment**
+- `sync_routes.ENTITY_CONFIG["customers"].synced` extended with `property_ownership` and `registration_cert_required` so preview stays in sync with production for the new fields.
+
+Status: **All 5 asks → DONE.** Existing 79 customers legitimately show "NEED TO FILL" until admin edits — per the user's own instruction.
+
+
 ### Iter 38 (2026-07-09) — Four-fix batch: RBAC + submodules + DD-MM-YYYY dates + e-bill URL hardening
 
 **1) Office-staff CRM unlock (P0)**
