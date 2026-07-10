@@ -7,6 +7,48 @@
 
 ## Implemented
 
+### Iter 42 (2026-07-10) — POS Phase C + tasks/POS bug fixes
+
+**Bug fixes**
+- **Tasks not listing** — `GET /staff-app/tasks` now returns today's tasks
+  AND any pending/in_progress from earlier days (backlog); each row is
+  tagged with `is_backlog`. Backlog cards are unlocked (independent of
+  today's route lock). The frontend renders a "Backlog · N pending from
+  earlier days" section on the My Tasks screen.
+- **Customer not identifying on QR scan** — 98% of QR bags in production
+  have no `customer_id`. Added `GET /staff-app/customers/search?q=` and
+  a **CustomerPicker** modal in StaffPOS that auto-opens when a scanned
+  bag has no assigned customer. Search matches name/phone/code/address/
+  landmark/haritha_mithram_id and hydrates the package.
+
+**Live camera QR scanner**
+- Added `html5-qrcode@2.3.8` and wired a green camera-button in the POS
+  scan modal (`pos-camera-open`). Decoded value populates `pos-scan-code`
+  and the camera stream is properly stopped on cancel / decode.
+
+**Office Verification of POS drafts + Audit Trail**
+- Backend `GET /finance/invoices/{iid}/audit-trail` returns
+  chronological entries from `audit_logs` plus the invoice's terminal
+  state markers (rejected_at / finalized_at / verified_at) — actor name
+  and role are resolved from `users` first, then `field_staff`.
+- Frontend `InvoicesPending`:
+  - Field-POS pill (`ip-source-pos-{id}`) makes POS drafts visually
+    distinct from SR-based drafts.
+  - New **Clock button** (`ip-trail-{id}`) opens the audit trail modal
+    with a timeline view of every state transition.
+
+**Tests** — `/app/backend/tests/test_iter42_pos_phase_c.py` (8/8 pass,
+1 skipped for lack of terminal-state fixture in DB).
+
+**Known follow-ups** (from iter42 code review)
+- Fragile `sr_detached_at: None` match in backlog query — refactor to
+  `$or [null, $exists: false]` for clarity.
+- Customer-search regex COLLSCAN — add per-field prefix or text index
+  keyed by tenant_id.
+- Add compound index `{tenant_id:1, action:1, target:1}` on `audit_logs`.
+- Split StaffPOS.jsx (460 lines) into `staff-app/pos/` folder.
+
+
 ### Iter 41 (2026-07-10) — Field Staff Duty (full) + POS Phase B
 
 **Backend (`staff_app_routes.py`)**
