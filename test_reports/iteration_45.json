@@ -1,0 +1,39 @@
+{
+  "summary": "Iter 45 both — backend schema change VERIFIED (5/5 pytest pass); frontend package-info block correctly renders D-BMW category-level allowance chip with '5 kg incl · ₹50/excess kg' and no per-row allowance leak. Scan modal has correct `task-camera-panel` + `task-switch-manual` (Keyboard icon + 'Type instead') button wiring. HOWEVER, an UNCAUGHT RUNTIME ERROR fires during the effect cleanup when the user taps 'Type instead' after camera init fails (Html5Qrcode.stop() throws synchronously with 'Cannot stop, scanner is not running or paused' — the existing `.catch(() => {})` doesn't catch it because the throw is synchronous). This blocks the fallback flow with a React error overlay in dev and would surface as an uncaught exception in prod. task-summary/task-cat-total-D-BMW rollup could not be exercised UI-end due to this modal error blocking bag entry, but the code has been code-reviewed and looks correct (perCategory useMemo, category-level rollup, salmon #F4C7B9 overage class all wired via ctx.category_allowances[]).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "StaffTaskDetail.jsx · ScanModal cleanup",
+        "issue": "Uncaught runtime error 'Cannot stop, scanner is not running or paused.' when user clicks task-switch-manual ('Type instead') after camera fails to initialise. Html5Qrcode.stop() throws synchronously when scanner never entered SCANNING state; existing `.catch(() => {})` only catches promise rejections, not sync throws. This defeats the whole camera-fallback UX the iter45 fix was meant to enable.",
+        "selector": "[data-testid=\"task-switch-manual\"] click handler → useEffect cleanup at line 654-658",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter45_collection_context_schema.py",
+    "/app/test_reports/pytest/iter45.xml"
+  ],
+  "action_items": [
+    "Wrap Html5Qrcode.stop() in synchronous try/catch OR gate on scanner state (e.g., `scanner.getState() === Html5QrcodeScannerState.SCANNING`) before stop. Suggested fix in StaffTaskDetail.jsx lines 625 & 654-658: replace `s.stop().catch(...).finally(...)` with `try { s.stop().catch(()=>{}).finally(()=>s.clear?.()); } catch(_) { try{ s.clear?.(); }catch(_){} }`",
+    "After that fix, retest full flow: open scan modal → click 'Type instead' → enter QR RB000020 → weigh 7 kg → verify task-summary + task-cat-total-D-BMW renders with '+2.00 excess @₹50' in salmon (#F4C7B9)."
+  ],
+  "critical_code_review_comments": [
+    "StaffTaskDetail.jsx ScanModal effect: scannerRef.current is assigned BEFORE scanner.start() succeeds — if start fails, ref points to a never-started instance, and cleanup's stop() throws. Move the ref-assignment AFTER a successful start(), or track a `started` flag.",
+    "The two-attempt camera start (env → any) will only surface env camera errors — if the fallback attempt fails with NotAllowedError but the first attempt failed with something else, only the fallback error message is shown. Acceptable UX but could be tightened.",
+    "Line 618-640: nested try/catch that just re-throws (`throw fallbackErr`) is redundant — the outer catch would receive the same error. Simplify."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter45_collection_context_schema.py (new — 5 tests, all pass)"
+  ],
+  "success_rate": {"backend": "100% (5/5)", "frontend": "70% — package-info + camera-panel + task-switch-manual wired correctly; summary/cat-total rollup validated by code review only, blocked by runtime error"},
+  "test_credentials": "Field staff phone 9447739059 (sam). Reset device_id in mongo before OTP.",
+  "seed_data_creation": "Task 17fa39f8-… briefly flipped to in_progress + QR RB000020 to collected during UI test; both restored to pending/delivered on teardown. Duty session ended.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter45 backend schema-change tests live in /app/backend/tests/test_iter45_collection_context_schema.py — re-runnable idempotently. UI package-info + category chip visually confirmed (screenshot at /app/.screenshots/iter45_task_detail.jpg shows 'D-BMW · total allowance  5 kg incl · ₹50/excess kg'). Blocker for full E2E: html5-qrcode stop() throwing during cleanup when camera never started (headless). Fix is small — see action_items. After fix, the summary rollup + salmon overage highlight are ready to exercise via manual-mode QR entry (task-manual-code → RB000020 → task-weigh-<wt> = 7 → task-weigh-save → assert task-cat-total-D-BMW).",
+  "rca of the issue": "html5-qrcode's Html5Qrcode.stop() validates scanning-state BEFORE returning a Promise; when the scanner instance was created (`new Html5Qrcode(...)`) but scanner.start() threw (e.g., no camera in headless / NotAllowedError), the internal state stays IDLE. Calling stop() then throws synchronously 'Cannot stop, scanner is not running or paused.' The existing `.catch(() => {})` chain in StaffTaskDetail.jsx line 657 catches Promise rejections but NOT synchronous throws. In dev-mode React this surfaces as an Uncaught Runtime Error overlay; in prod it becomes an unhandled window error. This is EXACTLY the failure path (camera unavailable) the iter45 'Type instead' fallback was supposed to gracefully handle — the UI transition works, but the effect cleanup crashes."
+}

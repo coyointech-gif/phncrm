@@ -581,10 +581,14 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
             {"id": package_id, "tenant_id": tid}, {"_id": 0},
         )
 
-    # Compute the waste-type roster for weight entry — every waste_type whose
-    # `category` matches one of the package's included waste items. Also flag
-    # each with the package's allowed_quantity + excess_rate for that category.
+    # Compute the waste-type roster + category-level allowances. The package
+    # `items[]` stores the allowance PER CATEGORY (not per waste_type_id).
+    # So if the package's D-BMW slot allows 5 kg total, that 5 kg is shared
+    # across every D-BMW waste_type (Baby Diapers, Adult Diapers, Sanitary
+    # Pads, etc). Returning it per-waste-type would triple-count the
+    # allowance in the UI.
     included_types: list[dict] = []
+    category_allowances: list[dict] = []
     if package and package.get("items"):
         cat_meta: dict[str, dict] = {}
         for it in package["items"]:
@@ -592,12 +596,14 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
                 continue
             cat = it.get("category")
             if cat and cat not in cat_meta:
-                cat_meta[cat] = {
+                meta = {
                     "category": cat,
                     "package_name_label": it.get("name"),
                     "allowed_quantity_kg": float(it.get("allowed_quantity") or 0),
                     "excess_rate_per_kg": float(it.get("excess_rate") or 0),
                 }
+                cat_meta[cat] = meta
+                category_allowances.append(meta)
         if cat_meta:
             async for w in db.waste_types.find(
                 {"tenant_id": tid, "category": {"$in": list(cat_meta.keys())}},
@@ -605,7 +611,6 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
                  "waste_name": 1, "customer_rate": 1, "rate_per_kg": 1,
                  "transaction_type": 1},
             ):
-                m = cat_meta.get(w["category"], {})
                 included_types.append({
                     "waste_type_id": w["id"],
                     "waste_name": w.get("waste_name"),
@@ -614,8 +619,6 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
                     "customer_rate": float(w.get("customer_rate") or 0),
                     "rate_per_kg": float(w.get("rate_per_kg") or 0),
                     "transaction_type": w.get("transaction_type") or "CHARGE",
-                    "allowed_quantity_kg": m.get("allowed_quantity_kg") or 0,
-                    "excess_rate_per_kg": m.get("excess_rate_per_kg") or 0,
                 })
 
     # Assigned & still-usable QR bags for this customer (or task)
@@ -676,6 +679,7 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
         } if sr else None,
         "package": package,
         "included_types": included_types,
+        "category_allowances": category_allowances,
         "assigned_bags": assigned_bags,
         "collected_bags": collected_bags,
         "extra_charges": extras,

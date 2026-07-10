@@ -158,17 +158,24 @@ export default function StaffTaskDetail() {
     const rows = ctx?.use_qr_bags
       ? bags.map((b) => ({ waste_type_id: b.waste_type_id, kg: Number(b.weight_kg) }))
       : Object.entries(nonQrWeights).map(([wt, kg]) => ({ waste_type_id: wt, kg: Number(kg || 0) }));
+    // Group by CATEGORY (per-category allowance is the package rule).
+    const wtCatMap = Object.fromEntries(
+      (ctx?.included_types || []).map((it) => [it.waste_type_id, it.category]),
+    );
+    const perCategory = {};
     const perType = {};
     let bagsN = 0;
     let totalKg = 0;
     for (const r of rows) {
       if (!r.kg || !r.waste_type_id) continue;
       perType[r.waste_type_id] = (perType[r.waste_type_id] || 0) + r.kg;
+      const cat = wtCatMap[r.waste_type_id];
+      if (cat) perCategory[cat] = (perCategory[cat] || 0) + r.kg;
       totalKg += r.kg;
     }
     bagsN = ctx?.use_qr_bags ? bags.length : Object.values(nonQrWeights).filter((v) => Number(v) > 0).length;
-    return { perType, totalKg, bagsN };
-  }, [bags, nonQrWeights, ctx?.use_qr_bags]);
+    return { perType, perCategory, totalKg, bagsN };
+  }, [bags, nonQrWeights, ctx?.use_qr_bags, ctx?.included_types]);
 
   const submit = async () => {
     if (!ctx?.package?.id) {
@@ -329,7 +336,7 @@ export default function StaffTaskDetail() {
           {ctx.included_types.length > 0 && (
             <div className="pt-2 border-t border-[#F0EDE4]">
               <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-1.5">
-                Included waste categories
+                Included waste types
               </div>
               <div className="space-y-1">
                 {ctx.included_types.map((it) => (
@@ -338,12 +345,22 @@ export default function StaffTaskDetail() {
                       <span className="font-medium text-[#1A1A1A]">{it.waste_name}</span>
                       <span className="text-[#8A8780] ml-1">· {it.category}</span>
                     </div>
-                    <span className="text-[10px] text-[#2D5A27] font-mono ml-2">
-                      {it.allowed_quantity_kg} kg incl · ₹{it.excess_rate_per_kg}/excess kg
-                    </span>
                   </div>
                 ))}
               </div>
+              {/* Category-level allowance (the package's `items[]` limit is
+                  a total across all included waste_types of the same
+                  category, not per waste_type). */}
+              {(ctx.category_allowances || []).map((ca) => (
+                <div key={ca.category} className="mt-2 flex items-center justify-between text-[11px] bg-[#D4E0D1]/40 rounded px-2 py-1.5">
+                  <span className="font-medium text-[#2D5A27]">
+                    {ca.category} · total allowance
+                  </span>
+                  <span className="text-[10px] text-[#2D5A27] font-mono">
+                    {ca.allowed_quantity_kg} kg incl · ₹{ca.excess_rate_per_kg}/excess kg
+                  </span>
+                </div>
+              ))}
             </div>
           )}
           {ctx.assigned_bags.length > 0 && (
@@ -380,18 +397,29 @@ export default function StaffTaskDetail() {
             </div>
             <Scales size={26} weight="duotone" className="opacity-70"/>
           </div>
+          {/* Per-waste-type row (info only, no allowance line — allowance is
+              at the CATEGORY level and shown below). */}
           {Object.entries(total.perType).map(([wt, kg]) => {
             const it = (ctx.included_types || []).find((x) => x.waste_type_id === wt);
-            const allowed = it?.allowed_quantity_kg || 0;
-            const over = allowed > 0 ? Math.max(0, kg - allowed) : 0;
             return (
               <div key={wt} className="text-[11px] flex items-center justify-between border-t border-white/10 pt-1.5" data-testid={`task-total-${wt}`}>
                 <span className="opacity-80">{it?.waste_name || wt}</span>
+                <span className="font-mono opacity-80">{kg.toFixed(2)} kg</span>
+              </div>
+            );
+          })}
+          {/* Per-category rollup vs allowance */}
+          {(ctx.category_allowances || []).map((ca) => {
+            const kg = total.perCategory[ca.category] || 0;
+            const over = ca.allowed_quantity_kg > 0 ? Math.max(0, kg - ca.allowed_quantity_kg) : 0;
+            return (
+              <div key={ca.category} className="text-[11px] flex items-center justify-between border-t border-white/20 pt-1.5 mt-1" data-testid={`task-cat-total-${ca.category}`}>
+                <span className="font-medium">{ca.category} · category total</span>
                 <span className="font-mono">
                   {kg.toFixed(2)} kg
-                  {allowed > 0 && (
+                  {ca.allowed_quantity_kg > 0 && (
                     <span className={`ml-1 text-[10px] ${over > 0 ? "text-[#F4C7B9]" : "opacity-60"}`}>
-                      / {allowed} incl{over > 0 ? ` · +${over.toFixed(2)} excess` : ""}
+                      / {ca.allowed_quantity_kg} incl{over > 0 ? ` · +${over.toFixed(2)} excess @₹${ca.excess_rate_per_kg}` : ""}
                     </span>
                   )}
                 </span>
@@ -463,9 +491,7 @@ export default function StaffTaskDetail() {
             <div key={it.waste_type_id} className="flex items-center gap-3" data-testid={`task-non-qr-line-${it.waste_type_id}`}>
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-medium truncate">{it.waste_name}</div>
-                <div className="text-[10px] text-[#8A8780]">
-                  {it.category} · {it.allowed_quantity_kg} kg incl · ₹{it.excess_rate_per_kg}/excess kg
-                </div>
+                <div className="text-[10px] text-[#8A8780]">{it.category}</div>
               </div>
               <div className="w-28">
                 <input inputMode="decimal" value={nonQrWeights[it.waste_type_id] || ""}
@@ -476,6 +502,16 @@ export default function StaffTaskDetail() {
               </div>
             </div>
           ))}
+          {/* Category allowance summary (once, not per waste type) */}
+          {(ctx.category_allowances || []).length > 0 && (
+            <div className="pt-2 border-t border-[#F0EDE4] text-[10px] text-[#5C5A55] space-y-0.5">
+              {ctx.category_allowances.map((ca) => (
+                <div key={ca.category}>
+                  <strong>{ca.category}</strong> total allowance: {ca.allowed_quantity_kg} kg · excess ₹{ca.excess_rate_per_kg}/kg
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -551,6 +587,7 @@ export default function StaffTaskDetail() {
           setEntryWeights={setEntryWeights}
           onSave={saveBagEntry}
           included={ctx.included_types || []}
+          onSwitchManual={() => setManualMode(true)}
         />
       )}
     </div>
@@ -562,7 +599,7 @@ export default function StaffTaskDetail() {
 // ═════════════════════════════════════════════════════════════════════
 function ScanModal({
   onCancel, onCode, manualMode, manualCode, setManualCode, busy,
-  entryFor, entryWeights, setEntryWeights, onSave, included,
+  entryFor, entryWeights, setEntryWeights, onSave, included, onSwitchManual,
 }) {
   const scannerRef = useRef(null);
   const [cameraErr, setCameraErr] = useState("");
@@ -578,22 +615,39 @@ function ScanModal({
         if (!el) return;
         const scanner = new Html5Qrcode(id, { verbose: false });
         scannerRef.current = scanner;
-        await scanner.start(
-          { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 220, height: 220 } },
-          (decoded) => {
-            if (!active) return;
-            const cleaned = String(decoded || "").trim().toUpperCase();
-            if (cleaned) {
-              active = false;
-              scanner.stop().catch(() => {}).finally(() => scanner.clear?.());
-              onCode(cleaned);
-            }
-          },
-          () => {},
-        );
+        // Try rear-camera first, fall back to any available camera if the
+        // device doesn't expose an environment-facing lens.
+        const onDecode = (decoded) => {
+          if (!active) return;
+          const cleaned = String(decoded || "").trim().toUpperCase();
+          if (cleaned) {
+            active = false;
+            scanner.stop().catch(() => {}).finally(() => scanner.clear?.());
+            onCode(cleaned);
+          }
+        };
+        const cfg = { fps: 10, qrbox: { width: 220, height: 220 } };
+        try {
+          await scanner.start({ facingMode: "environment" }, cfg, onDecode, () => {});
+        } catch (envErr) {
+          try {
+            const cams = await Html5Qrcode.getCameras();
+            if (!cams || cams.length === 0) throw envErr;
+            await scanner.start(cams[cams.length - 1].id, cfg, onDecode, () => {});
+          } catch (fallbackErr) {
+            throw fallbackErr;
+          }
+        }
       } catch (e) {
-        setCameraErr(String(e?.message || e));
+        const msg = String(e?.message || e);
+        // Human-friendly explanations
+        if (msg.includes("NotAllowedError") || msg.includes("Permission")) {
+          setCameraErr("Camera permission denied. Tap 'Type instead' to enter the QR code manually.");
+        } else if (msg.includes("NotFoundError") || msg.includes("no camera") || msg.includes("Requested device not found")) {
+          setCameraErr("No camera found on this device. Tap 'Type instead' to enter the QR code manually.");
+        } else {
+          setCameraErr(msg);
+        }
       }
     };
     start();
@@ -708,7 +762,13 @@ function ScanModal({
                 Camera error: {cameraErr}
               </div>
             )}
-            <button onClick={onCancel} className="w-full h-10 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+            <div className="flex gap-2">
+              <button onClick={onCancel} className="flex-1 h-10 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+              <button onClick={onSwitchManual} data-testid="task-switch-manual"
+                       className="flex-1 h-10 border border-[#E5E2D9] rounded-md text-sm inline-flex items-center justify-center gap-1.5">
+                <Keyboard size={14}/>Type instead
+              </button>
+            </div>
           </div>
         )}
       </div>
