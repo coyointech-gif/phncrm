@@ -1,0 +1,23 @@
+{
+  "summary": "Iter 44 retest — both iter43 backend findings verified as FIXED. New pytest suite /app/backend/tests/test_iter44_draft_invoice_coc.py (3/3 pass). (1) POST /staff-app/tasks/17fa39f8/draft-invoice with QR RB000020 now inserts exactly one qr_chain_of_custody document with the full expected schema: {tenant_id=tenant_rescigo_default, qr_code=RB000020, qr_id=163086d9-…, event=collected, actor_type=field_staff, actor_id=<sam.id>, actor_name='sam', customer_id=8769131f-…, task_id=17fa39f8-…, weight_kg=2.5, waste_type_id=b92d8b4f-… (auto-corrected from QR), manual=true, gps={latitude:10.5, longitude:76.2, address:'iter44 test'}, source='task_draft_invoice', timestamp=<iso>}. Task transitioned to completed, QR to collected/manual_flag=true. (2) GET /staff-app/qr/RB000020?task_id=17fa39f8-… correctly falls back to the task's service_request.package_id when customer.package_id is orphan — response now contains package:{id:'30072fe4-af87-4e6b-bd92-802d347bfdeb', name:'RED STAR', price:380.0}. Verified fallback is task-scoped: GET /staff-app/qr/RB000020 WITHOUT task_id still returns package:null (correct — no SR context to fall back to). No frontend re-execution per request.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter44_draft_invoice_coc.py",
+    "/app/test_reports/pytest/iter44.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "staff_app_routes.py line ~1020: consider adding a compound index qr_chain_of_custody{qr_code:1, source:1, timestamp:-1} — audit-trail queries are already used in POS billing and now field draft-invoice. Currently unindexed.",
+    "The /qr package fallback still doesn't hydrate the DECIMAL price consistently — POS route returns full package doc via db.packages.find_one() without projection while /qr projects {id,name,price} only. Not a bug but worth normalising.",
+    "iter43 code review comments about StaffTaskDetail.jsx size (>700 lines) and staff_app_routes.py size (>2000 lines) remain unresolved — flagging for main agent as tech-debt."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter44_draft_invoice_coc.py (new — 3 tests, all pass)"],
+  "success_rate": {"backend": "100% (3/3)", "frontend": "not exercised (per iter44 request)"},
+  "test_credentials": "Field staff phone 9447739059 (sam) — device_id reset via mongo before OTP; dev_otp read from response. ON_DUTY session seeded into staff_duty_sessions.",
+  "seed_data_creation": "TEST_iter44_* row in staff_duty_sessions (removed on teardown). Task 17fa39f8 flipped to in_progress→completed→pending (restored). QR RB000020 flipped delivered→collected→delivered (restored, all collected_* fields unset). All created invoices, COC rows, task_logs, alerts scoped by created_at>=fixture-start and removed on teardown. Post-run DB inspection confirms: task=pending, qr=delivered, coc(source=task_draft_invoice)=0, sessions=0, invoices=0.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "iter44 test suite /app/backend/tests/test_iter44_draft_invoice_coc.py can be re-run any time — it self-seeds ON_DUTY session, snapshots QR/task state, and restores everything on teardown. Both iter43 issues confirmed FIXED. Note: db.customers[8769131f-…].package_id is STILL orphan (361b7146-…) — the /qr endpoint fixes the symptom via task fallback, but a data-hygiene sweep to sync customer.package_id with the customer's active SR would be a good follow-up (see iter43 action_items[2]).",
+  "rca of the issue": "Both fixes verified in staff_app_routes.py. (1) COC insert: lines 1017-1036 now insert qr_chain_of_custody with source='task_draft_invoice' inside the QR-bag loop of /draft-invoice — mirrors the POS billing route. (2) Package fallback: lines 869-885 look up task.service_request_id → service_requests.package_id → packages when customer.package_id lookup returns None. Both fixes are guarded (customer.package_id first, fallback only when orphan; task_id parameter required for fallback)."
+}

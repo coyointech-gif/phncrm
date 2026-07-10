@@ -857,6 +857,8 @@ async def staff_qr_resolve(code: str, task_id: Optional[str] = None,
         if cu:
             assigned_customer = {"id": cu["id"], "name": cu.get("name"),
                                    "phone": cu.get("phone")}
+            # First try customer.package_id. If it's orphan (package deleted),
+            # fall back to the task's SR package_id when a task_id is present.
             if cu.get("package_id"):
                 pk = await db.packages.find_one(
                     {"id": cu["package_id"], "tenant_id": tid},
@@ -864,6 +866,23 @@ async def staff_qr_resolve(code: str, task_id: Optional[str] = None,
                 )
                 if pk:
                     assigned_package = pk
+            if not assigned_package and task_id:
+                t = await db.tasks.find_one(
+                    {"id": task_id, "tenant_id": tid},
+                    {"_id": 0, "service_request_id": 1},
+                )
+                if t and t.get("service_request_id"):
+                    sr = await db.service_requests.find_one(
+                        {"id": t["service_request_id"], "tenant_id": tid},
+                        {"_id": 0, "package_id": 1},
+                    )
+                    if sr and sr.get("package_id"):
+                        pk = await db.packages.find_one(
+                            {"id": sr["package_id"], "tenant_id": tid},
+                            {"_id": 0, "id": 1, "name": 1, "price": 1},
+                        )
+                        if pk:
+                            assigned_package = pk
     return {
         "qr_code": qr["qr_code"],
         "status": qr.get("status"),
@@ -995,6 +1014,26 @@ async def staff_draft_invoice(
                 await db.qr_bags.update_one(
                     {"qr_code": code, "tenant_id": tid}, {"$set": upd}
                 )
+                # Chain-of-custody write-through (iter43 fix — was missing;
+                # regression flagged by test agent iter43). Every collected
+                # bag now has a `collected` audit event with actor + GPS.
+                await db.qr_chain_of_custody.insert_one({
+                    "id": new_id(), "tenant_id": tid,
+                    "qr_code": code, "qr_id": qr["id"],
+                    "event": "collected",
+                    "actor_type": "field_staff",
+                    "actor_id": staff["id"], "actor_name": staff.get("name"),
+                    "customer_id": qr.get("customer_id") or t.get("customer_id"),
+                    "task_id": tid_,
+                    "weight_kg": qty,
+                    "waste_type_id": wl.waste_type_id,
+                    "manual": bool(wl.manual),
+                    "gps": ({"latitude": body.latitude, "longitude": body.longitude,
+                               "address": getattr(body, "gps_address", None)}
+                              if body.latitude is not None else None),
+                    "source": "task_draft_invoice",
+                    "timestamp": started_at,
+                })
                 bag_codes_used.append(code)
                 if wl.manual:
                     await db.alerts.insert_one({
