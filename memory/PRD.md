@@ -7,6 +7,68 @@
 
 ## Implemented
 
+### Iter 41 (2026-07-10) — Field Staff Duty (full) + POS Phase B
+
+**Backend (`staff_app_routes.py`)**
+- `GET /staff-app/duty/state` — unified state for the Duty page. Returns
+  `prompt` (`start` | `active` | `resume`), `on_break`, break metrics
+  (`used_ms`, `cap_ms=60m`, `remaining_ms`), and `pending_from_earlier`
+  count (last 4 days).
+- `POST /staff-app/break` now enforces the 60-min per-shift cap and
+  returns `400 {code: break_cap_reached, used_ms, cap_ms}` when reached.
+- `POST /staff-app/duty/break-end` — explicit break-end (distinct audit
+  action from "resume from stopped").
+- Fixed `POST /staff-app/duty/resume` — the previous query filtered on a
+  non-existent `date` field. Now matches today's window on `start_time`;
+  falls back to spawning a fresh workforce session when none can be
+  reopened, so heartbeats + route locking keep working post-resume.
+- `POST /staff-app/pos/create-invoice` — walk-up multi-bag POS invoice.
+  Auto-detects customer from first bag if omitted, rejects multi-customer
+  bag mix, requires waste_type on every bag, marks bags `collected`,
+  writes one `qr_chain_of_custody` entry per bag (actor_type
+  `field_staff`, event `collected`, GPS + manual flag), then creates an
+  invoice honouring `finance_settings.invoice_verification_required`
+  (draft vs issued). Refuses to run when duty is not started or on break.
+
+**Backend (`finance_routes.py`)**
+- `ManualInvoiceIn.attach_qr_bags: List[str]` — office staff can attach
+  existing (issued & unused) QR bags to a manual invoice from the
+  builder. Each bag gets `collected` + linked to the invoice
+  (`invoice_id`, `invoice_no`, `field_bag_codes`) and a
+  `qr_chain_of_custody` row (actor_type `office_staff`).
+- Detailed-PDF loader enriches `_qr_bags` with `waste_name` &
+  `waste_category` from `waste_types` so the tabular block prints
+  human-readable columns.
+
+**Backend (`pdf_service.py`)**
+- The invoice PDF's "QR-coded bags · chain of custody" section is now a
+  proper table: `#`, `QR code`, `Category`, `Waste`, `Weight`, `Status`.
+  Shows the first 20 rows + "+N more" hint; falls back to a codes-only
+  line or "QR bags used: No" when no rich data is available.
+
+**Frontend**
+- `pages/staff-app/StaffDuty.jsx` — full rewrite. Hero switches
+  Start / Resume / Active / Break states with matching colour, GPS-aware
+  buttons, a `break-quota` progress meter (60m cap), and a "From earlier
+  days" banner surfacing pending tasks from the last 4 days.
+- `pages/staff-app/StaffPOS.jsx` — new. Multi-bag scan-list session with
+  first-bag-locks-customer flow, manual-entry checkbox, GPS-tagged submit,
+  and a success screen showing invoice_no + total + bag count.
+- `pages/staff-app/StaffLayout.jsx` — new **POS** tab in the bottom nav
+  (grid-cols-3: Duty · My tasks · POS).
+- `App.js` — registers `/staff-app/pos` route.
+- `pages/finance/Invoices.jsx` — InvoiceBuilder now shows an "Attach QR
+  bags to this invoice" toggle (`inv-attach-qr-toggle`) that reveals a
+  comma/newline-separated code textarea (`inv-attach-qr-codes`), sent as
+  `attach_qr_bags` on submit.
+
+**Tests** — `/app/backend/tests/test_iter41_duty_pos.py` (13/13 pass):
+duty state, break-cap, break-end, resume same-attendance, logout auto-end,
+POS scan-bag error codes, POS create-invoice (bag→collected + custody +
+invoice + linkage), manual attach_qr_bags, detailed PDF with
+`field_bag_codes`.
+
+
 ### Iter 40 (2026-07-10) — Field Staff + POS Phase A
 
 **Backend (`staff_app_routes.py`)**
