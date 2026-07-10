@@ -23,16 +23,20 @@ export default function StaffTasks() {
       .finally(() => setLoading(false));
   }, []);
 
+  const backlog = tasks.filter(
+    (t) => t.is_backlog && (t.status === "pending" || t.status === "in_progress"),
+  );
   const current = tasks.find(
-    (t) => (t.status === "pending" || t.status === "in_progress") && t.is_current,
+    (t) => !t.is_backlog && (t.status === "pending" || t.status === "in_progress") && t.is_current,
   );
   const upcoming = tasks.filter(
     (t) =>
+      !t.is_backlog &&
       (t.status === "pending" || t.status === "in_progress") &&
       (!current || t.id !== current.id),
   );
   const done = tasks.filter(
-    (t) => t.status === "completed" || t.status === "missed",
+    (t) => !t.is_backlog && (t.status === "completed" || t.status === "missed"),
   );
 
   return (
@@ -53,6 +57,18 @@ export default function StaffTasks() {
             Your supervisor will assign your route shortly.
           </div>
         </div>
+      )}
+
+      {backlog.length > 0 && (
+        <section data-testid="staff-backlog-tasks">
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#7A2E18] font-semibold mb-2 inline-flex items-center gap-1.5">
+            <Clock size={12} weight="fill" />
+            Backlog · {backlog.length} pending from earlier days
+          </div>
+          <div className="space-y-2">
+            {backlog.map((t) => <Card key={t.id} t={t} backlog />)}
+          </div>
+        </section>
       )}
 
       {current && (
@@ -90,16 +106,18 @@ export default function StaffTasks() {
   );
 }
 
-const Card = ({ t, primary, locked, muted }) => {
+const Card = ({ t, primary, locked, muted, backlog }) => {
   const c = t.customer || {};
   const isLocked = locked && t.locked;
   const cardCls = primary
     ? "bg-white border-2 border-[#2D5A27] shadow-sm hover:shadow-md"
-    : isLocked
-      ? "bg-[#F7F6F2] border border-dashed border-[#E5E2D9] opacity-80"
-      : muted
-        ? "bg-white border border-[#E5E2D9] opacity-75"
-        : "bg-white border border-[#E5E2D9] hover:border-[#2D5A27]";
+    : backlog
+      ? "bg-[#F9EDE7] border border-[#F4C7B9] hover:border-[#C25D38]"
+      : isLocked
+        ? "bg-[#F7F6F2] border border-dashed border-[#E5E2D9] opacity-80"
+        : muted
+          ? "bg-white border border-[#E5E2D9] opacity-75"
+          : "bg-white border border-[#E5E2D9] hover:border-[#2D5A27]";
   const Inner = (
     <div className={`block rounded-lg p-4 transition-all ${cardCls}`}>
       <div className="flex items-start gap-3">
@@ -136,6 +154,11 @@ const Card = ({ t, primary, locked, muted }) => {
             {t.bags_count > 0 && (
               <span className="text-[10px] text-[#2D5A27] font-semibold">
                 · {t.bags_count} bag{t.bags_count > 1 ? "s" : ""}
+              </span>
+            )}
+            {backlog && t.date && (
+              <span className="text-[9px] uppercase tracking-[0.16em] text-[#7A2E18] font-semibold ml-1">
+                {t.date}
               </span>
             )}
             {isLocked && (

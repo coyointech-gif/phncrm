@@ -1,21 +1,21 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
-  QrCode, Storefront, Scales, Trash, Plus, CheckCircle, User,
-  Keyboard, Receipt, Warning, X, ArrowRight,
+  QrCode, Scales, Trash, Plus, CheckCircle, User,
+  Keyboard, Receipt, Warning, X, ArrowRight, Camera,
+  MagnifyingGlass,
 } from "@phosphor-icons/react";
 import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
+import { Html5Qrcode } from "html5-qrcode";
 
 /**
  * POS · Multi-bag walk-up session.
  * Flow:
  *   1. Staff scans / types a QR code → POST /staff-app/pos/scan-bag
- *      → server hydrates customer + package + waste type.
- *   2. Repeat until all bags queued. First bag locks the customer.
- *   3. Confirm → POST /staff-app/pos/create-invoice.
- *      Server validates every bag, writes chain-of-custody, and creates the
- *      invoice (draft or issued per tenant setting).
+ *   2. If bag returns no customer → open customer picker to attach.
+ *   3. Repeat until all bags queued. First bag locks the customer.
+ *   4. Confirm → POST /staff-app/pos/create-invoice.
  */
 export default function StaffPOS() {
   const nav = useNavigate();
@@ -23,17 +23,19 @@ export default function StaffPOS() {
   const [scanCode, setScanCode] = useState("");
   const [scanWeight, setScanWeight] = useState("");
   const [scanManual, setScanManual] = useState(false);
+  const [cameraMode, setCameraMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [customer, setCustomer] = useState(null);
   const [pkg, setPkg] = useState(null);
-  const [bags, setBags] = useState([]); // [{qr_code, weight_kg, waste_type_id, category, name, manual}]
+  const [bags, setBags] = useState([]);
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const resetScan = () => {
     setScanCode(""); setScanWeight(""); setScanManual(false);
-    setScanOpen(false);
+    setCameraMode(false); setScanOpen(false);
   };
 
   const doScan = async () => {
@@ -51,12 +53,13 @@ export default function StaffPOS() {
       const c = r.data.customer;
       const p = r.data.package;
       const wm = r.data.waste || {};
-      // First bag locks the customer & package
-      if (!customer && c) setCustomer(c);
-      if (!pkg && p) setPkg(p);
       if (customer && c && c.id !== customer.id) {
         toast.error("Bag belongs to another customer"); setBusy(false); return;
       }
+      // First bag locks the customer & package. If bag has none — keep any
+      // manually-picked customer.
+      if (!customer && c) setCustomer(c);
+      if (!pkg && p) setPkg(p);
       setBags(bs => [...bs, {
         qr_code: b.qr_code,
         weight_kg: w,
@@ -66,6 +69,10 @@ export default function StaffPOS() {
         manual: scanManual,
       }]);
       toast.success(`Bag ${b.qr_code} added`);
+      if (!c && !customer) {
+        toast.message("This bag has no assigned customer. Pick one below.");
+        setPickerOpen(true);
+      }
       resetScan();
     } catch (e) {
       const msg = e?.response?.data?.detail?.message || e?.response?.data?.detail || formatStaffErr(e);
@@ -75,12 +82,14 @@ export default function StaffPOS() {
   };
 
   const removeBag = (code) => {
-    setBags(bs => bs.filter(b => b.qr_code !== code));
-    if (bags.length <= 1) { setCustomer(null); setPkg(null); }
+    const next = bags.filter(b => b.qr_code !== code);
+    setBags(next);
+    if (next.length === 0) { setCustomer(null); setPkg(null); }
   };
 
   const submit = useCallback(async () => {
     if (bags.length === 0) { toast.error("Scan at least one bag"); return; }
+    if (!customer) { toast.error("Pick a customer first"); setPickerOpen(true); return; }
     setSubmitting(true);
     try {
       const gps = await getGps().catch(() => ({ latitude: 0, longitude: 0, accuracy: null, address: null }));
@@ -160,14 +169,25 @@ export default function StaffPOS() {
                   {pkg.price ? <span className="text-[#8A8780]"> · ₹{pkg.price}</span> : null}
                 </div>
               )}
+              {!pkg && (
+                <div className="text-[11px] text-[#C25D38] mt-1">
+                  <Warning size={10} className="inline -mt-0.5"/> No package assigned — billing will fail without one.
+                </div>
+              )}
             </div>
+            <button onClick={() => { setCustomer(null); setPkg(null); }}
+                    data-testid="pos-clear-customer"
+                    className="p-2 text-[#C25D38] hover:bg-[#F9EDE7] rounded-md">
+              <X size={14} />
+            </button>
           </div>
         </div>
       ) : (
-        <div className="bg-[#F9E4B7]/40 border border-[#F9E4B7] rounded-lg p-4 text-sm text-[#7A5A11] flex items-start gap-2">
-          <Warning size={16} className="mt-0.5 shrink-0" />
-          <div>Scan the first bag — the customer & package will be locked from that bag.</div>
-        </div>
+        <button onClick={() => setPickerOpen(true)} data-testid="pos-pick-customer"
+                className="w-full bg-[#F9E4B7]/40 border border-dashed border-[#F9E4B7] rounded-lg p-4 text-sm text-[#7A5A11] flex items-center gap-2 hover:bg-[#F9E4B7]/60">
+          <MagnifyingGlass size={16} />
+          <span>Pick a customer, or scan the first bag to auto-detect.</span>
+        </button>
       )}
 
       {/* Bag list */}
@@ -221,7 +241,7 @@ export default function StaffPOS() {
             <div className="text-[10px] uppercase tracking-[0.18em] opacity-70">Bags · total weight</div>
             <div className="font-heading text-xl"><Scales size={14} className="inline -mt-0.5"/> {bags.length} · {totalKg.toFixed(2)} kg</div>
           </div>
-          <button onClick={submit} disabled={submitting || bags.length === 0}
+          <button onClick={submit} disabled={submitting || bags.length === 0 || !customer}
                   data-testid="pos-submit"
                   className="w-full h-12 bg-[#C89E3E] hover:bg-[#B38A2F] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
             <Receipt size={16} weight="fill" />
@@ -233,49 +253,207 @@ export default function StaffPOS() {
 
       {/* Scan modal */}
       {scanOpen && (
-        <div className="fixed inset-0 z-40 bg-black/60 flex items-end sm:items-center justify-center" onClick={() => setScanOpen(false)} data-testid="pos-scan-modal">
-          <div className="bg-white w-full sm:max-w-md sm:rounded-lg rounded-t-2xl p-5" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-3">
-              <div className="font-heading text-lg inline-flex items-center gap-1.5">
-                <QrCode size={16} />Scan bag
+        <ScanModal
+          scanCode={scanCode} setScanCode={setScanCode}
+          scanWeight={scanWeight} setScanWeight={setScanWeight}
+          scanManual={scanManual} setScanManual={setScanManual}
+          cameraMode={cameraMode} setCameraMode={setCameraMode}
+          onCancel={() => { resetScan(); }}
+          onSubmit={doScan}
+          busy={busy}
+        />
+      )}
+      {pickerOpen && (
+        <CustomerPicker
+          onCancel={() => setPickerOpen(false)}
+          onPick={(c, p) => { setCustomer(c); setPkg(p); setPickerOpen(false); }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// Scan modal with camera + manual entry
+// ═════════════════════════════════════════════════════════════════════
+function ScanModal({
+  scanCode, setScanCode, scanWeight, setScanWeight, scanManual, setScanManual,
+  cameraMode, setCameraMode, onCancel, onSubmit, busy,
+}) {
+  const readerRef = useRef(null);
+  const scannerRef = useRef(null);
+  const [cameraErr, setCameraErr] = useState("");
+
+  useEffect(() => {
+    if (!cameraMode) return;
+    let active = true;
+    const id = "html5-qr-reader";
+    const start = async () => {
+      try {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const scanner = new Html5Qrcode(id, { verbose: false });
+        scannerRef.current = scanner;
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decoded) => {
+            if (!active) return;
+            const cleaned = String(decoded || "").trim().toUpperCase();
+            if (cleaned) {
+              setScanCode(cleaned);
+              setCameraMode(false);
+              toast.success(`Scanned ${cleaned}`);
+            }
+          },
+          () => {},
+        );
+      } catch (e) {
+        setCameraErr(String(e?.message || e));
+      }
+    };
+    start();
+    return () => {
+      active = false;
+      const s = scannerRef.current;
+      if (s) {
+        s.stop().catch(() => {}).finally(() => { s.clear?.(); });
+      }
+    };
+  }, [cameraMode, setScanCode, setCameraMode]);
+
+  return (
+    <div className="fixed inset-0 z-40 bg-black/60 flex items-end sm:items-center justify-center" onClick={onCancel} data-testid="pos-scan-modal">
+      <div className="bg-white w-full sm:max-w-md sm:rounded-lg rounded-t-2xl p-5 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-3">
+          <div className="font-heading text-lg inline-flex items-center gap-1.5">
+            <QrCode size={16} />Scan bag
+          </div>
+          <button onClick={onCancel} className="p-1.5 rounded hover:bg-[#F7F6F2]">
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* Camera scanner */}
+        {cameraMode ? (
+          <div className="space-y-2" data-testid="pos-camera-container">
+            <div id="html5-qr-reader" ref={readerRef} className="w-full aspect-square bg-black rounded-md overflow-hidden"/>
+            {cameraErr && (
+              <div className="text-xs text-[#C25D38] bg-[#F9EDE7] rounded p-2">
+                Camera error: {cameraErr}
               </div>
-              <button onClick={() => setScanOpen(false)} className="p-1.5 rounded hover:bg-[#F7F6F2]">
-                <X size={16} />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">QR code</label>
+            )}
+            <button onClick={() => setCameraMode(false)} data-testid="pos-camera-cancel"
+                    className="w-full h-10 border border-[#E5E2D9] rounded-md text-sm">
+              Type it instead
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div>
+              <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">QR code</label>
+              <div className="flex gap-2">
                 <input data-testid="pos-scan-code" value={scanCode}
                         onChange={e => setScanCode(e.target.value.toUpperCase())}
-                        placeholder="RSG-ABC-0001" autoFocus
-                        className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono uppercase"/>
+                        placeholder="RSG-Q1-000001" autoFocus
+                        className="flex-1 h-11 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono uppercase"/>
+                <button onClick={() => { setCameraErr(""); setCameraMode(true); }} data-testid="pos-camera-open"
+                        className="h-11 px-3 bg-[#2D5A27] text-white rounded-md text-sm font-medium inline-flex items-center gap-1.5">
+                  <Camera size={16} weight="fill" />
+                </button>
               </div>
-              <div>
-                <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">
-                  <Scales size={10} className="inline -mt-0.5 mr-0.5"/> Weight (kg)
-                </label>
-                <input data-testid="pos-scan-weight" value={scanWeight} onChange={e => setScanWeight(e.target.value)}
-                        placeholder="1.5" inputMode="decimal"
-                        className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
-              </div>
-              <label className="flex items-center gap-2 text-xs text-[#5C5A55]">
-                <input type="checkbox" checked={scanManual} onChange={e => setScanManual(e.target.checked)}
-                        data-testid="pos-scan-manual"
-                        className="accent-[#C25D38] w-4 h-4"/>
-                <Keyboard size={12} />Manual entry (typed, not scanned)
-              </label>
             </div>
-            <div className="flex gap-2 mt-4">
-              <button onClick={() => setScanOpen(false)} className="flex-1 h-11 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
-              <button onClick={doScan} disabled={busy} data-testid="pos-scan-add"
+            <div>
+              <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">
+                <Scales size={10} className="inline -mt-0.5 mr-0.5"/> Weight (kg)
+              </label>
+              <input data-testid="pos-scan-weight" value={scanWeight} onChange={e => setScanWeight(e.target.value)}
+                      placeholder="1.5" inputMode="decimal"
+                      className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-[#5C5A55]">
+              <input type="checkbox" checked={scanManual} onChange={e => setScanManual(e.target.checked)}
+                      data-testid="pos-scan-manual"
+                      className="accent-[#C25D38] w-4 h-4"/>
+              <Keyboard size={12} />Manual entry (typed, not scanned)
+            </label>
+            <div className="flex gap-2 pt-1">
+              <button onClick={onCancel} className="flex-1 h-11 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+              <button onClick={onSubmit} disabled={busy} data-testid="pos-scan-add"
                       className="flex-1 h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
                 <Plus size={14} weight="bold" />{busy ? "…" : "Add bag"}
               </button>
             </div>
           </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ═════════════════════════════════════════════════════════════════════
+// Customer picker (search)
+// ═════════════════════════════════════════════════════════════════════
+function CustomerPicker({ onCancel, onPick }) {
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (q.trim().length < 2) { setRows([]); return; }
+    setLoading(true);
+    const t = setTimeout(() => {
+      staffApi.get(`/staff-app/customers/search?q=${encodeURIComponent(q.trim())}`)
+        .then(r => setRows(r.data || []))
+        .catch(() => setRows([]))
+        .finally(() => setLoading(false));
+    }, 220);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  return (
+    <div className="fixed inset-0 z-40 bg-black/60 flex items-end sm:items-center justify-center" onClick={onCancel} data-testid="pos-picker-modal">
+      <div className="bg-white w-full sm:max-w-md sm:rounded-lg rounded-t-2xl p-5 max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-3">
+          <div className="font-heading text-lg inline-flex items-center gap-1.5">
+            <MagnifyingGlass size={16} />Pick a customer
+          </div>
+          <button onClick={onCancel} className="p-1.5 rounded hover:bg-[#F7F6F2]">
+            <X size={16} />
+          </button>
         </div>
-      )}
+        <input data-testid="pos-picker-q" value={q} onChange={e => setQ(e.target.value)}
+                placeholder="Name, phone, code, address…" autoFocus
+                className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm mb-3"/>
+        {loading && <div className="text-xs text-[#8A8780]">Searching…</div>}
+        {!loading && q.trim().length < 2 && (
+          <div className="text-xs text-[#8A8780]">Type at least 2 characters</div>
+        )}
+        {!loading && q.trim().length >= 2 && rows.length === 0 && (
+          <div className="text-xs text-[#C25D38]">No customer matched.</div>
+        )}
+        <div className="space-y-2">
+          {rows.map(c => (
+            <button key={c.id} onClick={() => onPick(c, c.package)}
+                    data-testid={`pos-picker-row-${c.id}`}
+                    className="w-full text-left bg-white border border-[#E5E2D9] rounded-md p-3 hover:border-[#2D5A27]">
+              <div className="font-heading text-sm truncate">{c.name}</div>
+              <div className="text-[11px] text-[#5C5A55] font-mono">
+                {c.customer_code || "—"} · {c.phone || "—"}
+              </div>
+              {c.address && (
+                <div className="text-[11px] text-[#5C5A55] truncate mt-0.5">{c.address}</div>
+              )}
+              {c.package && (
+                <div className="text-[10px] text-[#2D5A27] mt-1">
+                  Package: <strong>{c.package.name}</strong>
+                  {c.package.price ? ` · ₹${c.package.price}` : ""}
+                </div>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

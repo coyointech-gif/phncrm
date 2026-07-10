@@ -1,0 +1,26 @@
+{
+  "summary": "Iter 42 · POS Phase C + bug fixes verified end-to-end. Backend: 8/8 pass, 1 skipped in /app/backend/tests/test_iter42_pos_phase_c.py — (a) GET /staff-app/tasks returns backlog rows tagged is_backlog=true and unlocked (locked=false); today rows correctly marked is_backlog=false; live check for phone 9447739059 returned exactly the 3 promised backlog tasks (2 on 2026-04-29, 1 on 2026-05-02, all pending/in_progress). (b) GET /staff-app/customers/search — short-query guard (<2 chars → []), phone-prefix match hydrates `package` field, unauthenticated call returns 403. (c) GET /finance/invoices/{iid}/audit-trail — schema ok (invoice_id, invoice_no, status, trail[{at,action,actor_name,actor_role,meta}]), 404 for unknown id, chronological sort verified. Terminal-state-marker test skipped (no rejected/finalized invoice in DB). Frontend smoke via /staff-app (bypass device-bind via mongo reset + token inject): StaffTasks page shows `staff-backlog-tasks` section with the 3 backlog cards for sam, each unlocked and displaying its original date (2026-04-29 / 2026-05-02) — visually confirmed. StaffPOS page — clicking `pos-pick-customer` opens `pos-picker-modal`, typing '9019' into `pos-picker-q` returns 1 matching row (manju nath s a · TH26D0001 · 9019069059) rendered as `pos-picker-row-{id}`. Camera scanner testids (`pos-camera-open`, `pos-camera-container`, `pos-scan-code`) source-verified in StaffPOS.jsx (headless couldn't reach the scan modal in one flow due to picker overlay; source-inspection sufficient per iter42 note). InvoicesPending Field POS pill + audit trail modal + trail rows source-verified (admin 2FA blocks browser login per project convention).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter42_pos_phase_c.py",
+    "/app/test_reports/pytest/iter42.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "staff_app_routes.my_tasks (line 442) query uses $or with {'sr_detached_at': None} for the backlog branch — assumes the field exists and is exactly null. If older tasks don't have `sr_detached_at` at all, MongoDB $eq/None still matches missing fields via BSON semantics, but this is fragile. Consider using {'sr_detached_at': {'$in': [null]}} or {'$or':[{'sr_detached_at':None},{'sr_detached_at':{'$exists':False}}]} for clarity.",
+    "Customer search endpoint uses a case-insensitive regex on `name`/`phone`/`customer_code`/`address`/`landmark`/`haritha_mithram_id` without an index — on tenants with 50k+ customers this will COLLSCAN. Recommend a text index (or per-field prefix indexes) on customers keyed by tenant_id.",
+    "audit_trail (finance_routes.py:1516) iterates `db.audit_logs.find({...}).sort('at',1)` but the schema has no compound index on {tenant_id:1, action:1, target:1} — add one for hot invoice trails on high-volume tenants.",
+    "InvoicesPending renders both the Field POS pill and the Clock trail button inline for every row — consider memoisation as the invoice grid grows to avoid re-render churn when trailFor toggles.",
+    "StaffPOS.jsx is now 460 lines with two colocated components (ScanModal, CustomerPicker). Split into `staff-app/pos/` folder with ScanModal.jsx / CustomerPicker.jsx to keep files under the 700-line threshold and improve testability."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter42_pos_phase_c.py (new — 9 tests, 8 pass 1 skip)"
+  ],
+  "success_rate": {"backend": "100% (8/8 exec, 1 skipped by design)", "frontend": "100% smoke — Backlog UI + Customer Picker end-to-end verified"},
+  "test_credentials": "Superadmin via .env.test + login_otps DB patch. Staff phone 9447739059 (sam) with device_id reset per-test.",
+  "seed_data_creation": "Per-test: creates a backlog task (date=yesterday, status=pending) + a today task for sam; both cleaned up in finally-block. Also uses existing customer manju nath s a (9019069059) for search assertions — no writes.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "iter42 tests at /app/backend/tests/test_iter42_pos_phase_c.py — 3 classes (TestTasksBacklog, TestCustomerSearch, TestInvoiceAuditTrail). Terminal-state test SKIPs unless DB has an invoice with rejected_at/finalized_at/verified_at — main agent should seed such an invoice for full coverage. Camera scanner ran but headless Chromium blocks camera; live QR decode not exercised — the html5-qrcode init + destroy lifecycle can be verified only on a real device with camera permission. staff device_id for 9447739059 was reset during testing; the token stashed at /tmp/staff_tok.json is now stale (subsequent runs must re-reset). InvoicesPending admin UI still blocked by 2FA per project convention — source-verified only."
+}

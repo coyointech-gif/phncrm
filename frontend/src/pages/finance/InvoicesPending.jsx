@@ -5,7 +5,7 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Receipt, ArrowsClockwise, Lightning, Truck, House, FileText, CheckCircle,
-  Calendar, User, ArrowSquareOut, Clock, MapPin, PencilSimple,
+  Calendar, User, ArrowSquareOut, Clock, MapPin, PencilSimple, ClockCounterClockwise,
 } from "@phosphor-icons/react";
 
 const PRIORITY_STYLE = {
@@ -22,6 +22,8 @@ export default function InvoicesPending() {
   const [drafts, setDrafts] = useState([]);
   const [busy, setBusy] = useState({});
   const [filter, setFilter] = useState("all");
+  const [trailFor, setTrailFor] = useState(null); // invoice id
+  const [trail, setTrail] = useState(null);
 
   const load = async () => {
     try {
@@ -81,6 +83,14 @@ export default function InvoicesPending() {
     setBusy(b => ({ ...b, [iid]: false }));
   };
 
+  const openTrail = async (iid) => {
+    setTrailFor(iid); setTrail(null);
+    try {
+      const r = await api.get(`/finance/invoices/${iid}/audit-trail`);
+      setTrail(r.data);
+    } catch (e) { toast.error(formatApiError(e)); setTrailFor(null); }
+  };
+
   return (
     <AppShell
       title="Invoice Pending"
@@ -111,7 +121,7 @@ export default function InvoicesPending() {
       </div>
 
       {tab === "drafts" && (
-        <DraftsTable drafts={drafts} busy={busy} onFinalize={finalize} onReject={reject} />
+        <DraftsTable drafts={drafts} busy={busy} onFinalize={finalize} onReject={reject} onTrail={openTrail} />
       )}
 
       {tab === "pending" && (
@@ -220,6 +230,54 @@ export default function InvoicesPending() {
           </div>
         </>
       )}
+      {trailFor && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+              onClick={() => { setTrailFor(null); setTrail(null); }}
+              data-testid="ip-trail-modal">
+          <div className="bg-white w-full max-w-lg rounded-lg p-5 max-h-[85vh] overflow-y-auto"
+                onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Audit trail</div>
+                <div className="font-heading text-lg">{trail?.invoice_no || "…"}</div>
+                {trail?.status && (
+                  <span className="text-[10px] uppercase tracking-[0.16em] px-1.5 py-0.5 rounded bg-[#F7F6F2] text-[#5C5A55]">
+                    {trail.status}
+                  </span>
+                )}
+              </div>
+              <button onClick={() => { setTrailFor(null); setTrail(null); }}
+                       className="p-1.5 rounded hover:bg-[#F7F6F2]">×</button>
+            </div>
+            {!trail && <div className="text-sm text-[#8A8780]">Loading…</div>}
+            {trail && trail.trail.length === 0 && (
+              <div className="text-sm text-[#8A8780]">No audit entries yet.</div>
+            )}
+            {trail && trail.trail.map((row, i) => (
+              <div key={i} className="border-l-2 border-[#E5E2D9] pl-3 pb-4 relative" data-testid={`ip-trail-row-${i}`}>
+                <div className="absolute -left-[5px] top-0 w-2 h-2 rounded-full bg-[#2D5A27]"/>
+                <div className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780]">
+                  {(row.at || "").replace("T", " ").slice(0, 19)}
+                </div>
+                <div className="text-sm font-medium">
+                  {row.action.replace(/^(finance\.|staff\.|invoice\.)/, "").replace(/_/g, " ")}
+                </div>
+                <div className="text-xs text-[#5C5A55]">
+                  by <strong>{row.actor_name || "—"}</strong>
+                  {row.actor_role && <span className="text-[#8A8780]"> · {row.actor_role}</span>}
+                </div>
+                {row.meta && Object.keys(row.meta).length > 0 && (
+                  <div className="mt-1 text-[11px] text-[#5C5A55] font-mono bg-[#F7F6F2] px-2 py-1.5 rounded">
+                    {Object.entries(row.meta).filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => (
+                      <div key={k}><span className="text-[#8A8780]">{k}:</span> {String(v)}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }
@@ -236,7 +294,7 @@ const TabBtn = ({ active, onClick, count, children, testid, Icon }) => (
   </button>
 );
 
-const DraftsTable = ({ drafts, busy, onFinalize, onReject }) => {
+const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail }) => {
   if (drafts.length === 0) {
     return (
       <div className="bg-white border border-[#E5E2D9] rounded-md p-12 text-center" data-testid="ip-no-drafts">
@@ -284,6 +342,11 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject }) => {
                   {d.customer?.phone && (
                     <div className="text-[10px] font-mono text-[#8A8780]">{d.customer.phone}</div>
                   )}
+                  {(d.source === "pos_field" || d.source === "pos") && (
+                    <span className="inline-flex items-center gap-1 mt-1 text-[9px] uppercase tracking-[0.16em] px-1.5 py-0.5 rounded bg-[#F9E4B7]/60 text-[#7A5A11] font-semibold" data-testid={`ip-source-pos-${d.id}`}>
+                      Field POS
+                    </span>
+                  )}
                 </td>
                 <td className="px-3 py-3 text-[11px]">
                   <span className="inline-flex items-center gap-1"><User size={10}/>{d.field_staff_name || d.created_by_name || "—"}</span>
@@ -316,6 +379,12 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject }) => {
                         className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] mr-1">
                     <PencilSimple size={14}/>
                   </Link>
+                  <button onClick={() => onTrail(d.id)}
+                          data-testid={`ip-trail-${d.id}`}
+                          title="View audit trail"
+                          className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] mr-1">
+                    <ClockCounterClockwise size={14}/>
+                  </button>
                   <button onClick={() => onReject(d.id)} disabled={busy[d.id]}
                           data-testid={`ip-reject-${d.id}`}
                           className="h-8 px-3 inline-flex items-center gap-1.5 border border-[#C25D38] text-[#C25D38] hover:bg-[#C25D38]/10 disabled:opacity-50 rounded text-[11px] font-medium mr-1">

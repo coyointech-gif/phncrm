@@ -1513,6 +1513,106 @@ async def list_draft_invoices(
     return rows
 
 
+@router.get("/finance/invoices/{iid}/audit-trail")
+async def invoice_audit_trail(
+    iid: str,
+    user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
+):
+    """Returns the chronological audit trail for a single invoice.
+    Includes:
+      - creation actor (from invoice.created_by_*)
+      - reject / approve / finalize entries from audit_logs
+      - reject_remarks / verify_remarks stamped on the invoice itself
+    """
+    tid = user["tenant_id"]
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+
+    trail: list[dict] = []
+    # 1. Creation
+    trail.append({
+        "at": inv.get("created_at"),
+        "action": "invoice.create",
+        "actor_name": inv.get("created_by_name") or inv.get("field_staff_name") or "System",
+        "actor_role": inv.get("created_by_role") or ("field_staff" if inv.get("field_staff_id") else "office"),
+        "meta": {
+            "source": inv.get("source"),
+            "total": inv.get("total"),
+            "bags": len(inv.get("field_bag_codes") or []),
+        },
+    })
+    # 2. Audit_logs entries for this invoice_id / invoice_no
+    async for row in db.audit_logs.find(
+        {"tenant_id": tid,
+         "$or": [
+             {"target": iid},
+             {"target": inv.get("invoice_no", "")},
+         ],
+         "action": {"$in": [
+             "finance.invoice.finalize_draft", "invoice.approve",
+             "invoice.reject", "staff.pos.invoice_create",
+         ]}},
+        {"_id": 0},
+    ).sort("at", 1):
+        # Enrich with user name if possible
+        actor_name = None; actor_role = None
+        if row.get("user_id"):
+            u = await db.users.find_one(
+                {"id": row["user_id"]}, {"_id": 0, "name": 1, "email": 1, "role": 1},
+            )
+            actor_name = (u or {}).get("name") or (u or {}).get("email")
+            actor_role = (u or {}).get("role")
+            if not actor_name:
+                s = await db.field_staff.find_one(
+                    {"id": row["user_id"]}, {"_id": 0, "name": 1, "role": 1},
+                )
+                actor_name = (s or {}).get("name")
+                actor_role = (s or {}).get("role") or "field_staff"
+        trail.append({
+            "at": row.get("at"),
+            "action": row.get("action"),
+            "actor_name": actor_name or "—",
+            "actor_role": actor_role or "—",
+            "meta": row.get("meta") or {},
+        })
+    # 3. Terminal state markers from the invoice document
+    if inv.get("rejected_at"):
+        trail.append({
+            "at": inv["rejected_at"],
+            "action": "invoice.reject_state",
+            "actor_name": inv.get("rejected_by_name") or "—",
+            "actor_role": "office",
+            "meta": {"remarks": inv.get("reject_remarks"),
+                       "edit_hint": inv.get("reject_edit_hint")},
+        })
+    if inv.get("finalized_at"):
+        trail.append({
+            "at": inv["finalized_at"],
+            "action": "invoice.finalized_state",
+            "actor_name": inv.get("finalized_by_name") or "—",
+            "actor_role": "office",
+            "meta": {"notes": inv.get("finalize_notes")},
+        })
+    if inv.get("verified_at"):
+        trail.append({
+            "at": inv["verified_at"],
+            "action": "invoice.verified_state",
+            "actor_name": inv.get("verified_by_name") or "—",
+            "actor_role": inv.get("verified_by_role") or "office",
+            "meta": {"remarks": inv.get("verify_remarks")},
+        })
+    # Sort strictly by timestamp (falls back to insertion order)
+    trail.sort(key=lambda x: (x.get("at") or ""))
+    return {
+        "invoice_id": iid,
+        "invoice_no": inv.get("invoice_no"),
+        "status": inv.get("status"),
+        "trail": trail,
+    }
+
+
+
 class FinalizeDraftIn(BaseModel):
     items: Optional[List[dict]] = None  # full replacement of items if provided
     extra_charge_ids: Optional[List[str]] = None

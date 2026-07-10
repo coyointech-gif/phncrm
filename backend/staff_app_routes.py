@@ -442,10 +442,19 @@ async def end_duty(body: EndDutyIn, staff: dict = Depends(get_current_staff)):
 async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
     d = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    # Show today's tasks PLUS any still-pending / in-progress tasks from
+    # earlier dates (backlog). Otherwise a task assigned yesterday and never
+    # completed silently vanishes from the staff app when the calendar rolls.
     tasks = await db.tasks.find(
-        {"tenant_id": tid, "assigned_staff_id": staff["id"], "date": d},
+        {"tenant_id": tid, "assigned_staff_id": staff["id"],
+         "$or": [
+             {"date": d},
+             {"date": {"$lt": d},
+              "status": {"$in": ["pending", "in_progress"]},
+              "sr_deleted": {"$ne": True}, "sr_detached_at": None},
+         ]},
         {"_id": 0},
-    ).sort([("sequence", 1), ("created_at", 1)]).to_list(500)
+    ).sort([("date", 1), ("sequence", 1), ("created_at", 1)]).to_list(500)
     # Pre-fetch all referenced SRs in one round-trip for enrichment
     sr_ids = [t.get("service_request_id") for t in tasks if t.get("service_request_id")]
     srs = {}
@@ -458,9 +467,12 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
              "estimated_weight_kg": 1, "request_no": 1},
         ):
             srs[s["id"]] = s
-    # Determine the "current" task — first not in {completed, missed, cancelled}
+    # Determine the "current" task — the first pending/in_progress task
+    # WITHIN today (not backlog) so the route lock stays sane.
     next_active_id = None
     for t in tasks:
+        if t.get("date") and t["date"] < d:
+            continue  # skip backlog when picking the current active
         if t["status"] in ("pending", "in_progress"):
             next_active_id = t["id"]
             break
@@ -491,14 +503,20 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
                 f"https://www.google.com/maps/dir/?api=1"
                 f"&destination={c['latitude']},{c['longitude']}"
             )
-        # Route-locking: only the next active task is unlocked
+        # Route-locking: only the next active task is unlocked.
+        # Backlog tasks (from earlier days) are always unlocked so staff
+        # can clear them in any order.
         if t["status"] in ("completed", "missed", "cancelled"):
             t["locked"] = False  # historic
+        elif t.get("date") and t["date"] < d:
+            t["locked"] = False  # backlog — always accessible
         elif next_active_id is None:
             t["locked"] = False
         else:
             t["locked"] = (t["id"] != next_active_id)
         t["is_current"] = (t["id"] == next_active_id)
+        # Backlog flag — task's date is before today's requested date
+        t["is_backlog"] = bool(t.get("date") and t["date"] < d)
     return tasks
 
 
@@ -1367,6 +1385,46 @@ async def mark_all_read(staff: dict = Depends(get_current_staff)):
 # ---------------- POS · Scan bag (validate + hydrate) ----------------
 class PosScanIn(BaseModel):
     qr_code: str = Field(min_length=3, max_length=64)
+
+
+@router.get("/staff-app/customers/search")
+async def staff_customer_search(
+    q: str = "", limit: int = 20, staff: dict = Depends(get_current_staff),
+):
+    """Field-staff-safe customer lookup for POS walk-up flows where a
+    scanned bag isn't pre-assigned to a customer. Matches by name,
+    phone, customer_code, or address prefix. Returns lightweight rows."""
+    tid = staff["tenant_id"]
+    q = (q or "").strip()
+    if len(q) < 2:
+        return []
+    import re
+    rx = re.compile(re.escape(q), re.IGNORECASE)
+    query = {
+        "tenant_id": tid,
+        "status": {"$ne": "deleted"},
+        "$or": [
+            {"name": rx}, {"phone": rx}, {"customer_code": rx},
+            {"address": rx}, {"landmark": rx}, {"haritha_mithram_id": rx},
+        ],
+    }
+    docs = await db.customers.find(
+        query,
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "address": 1, "landmark": 1,
+         "customer_code": 1, "package_id": 1, "lsgd_id": 1, "ward_id": 1},
+    ).limit(max(1, min(limit, 50))).to_list(50)
+    # Enrich with package name for the picker
+    pkg_ids = list({d.get("package_id") for d in docs if d.get("package_id")})
+    pkg_map = {}
+    if pkg_ids:
+        async for p in db.packages.find(
+            {"tenant_id": tid, "id": {"$in": pkg_ids}},
+            {"_id": 0, "id": 1, "name": 1, "price": 1},
+        ):
+            pkg_map[p["id"]] = p
+    for d in docs:
+        d["package"] = pkg_map.get(d.get("package_id") or "")
+    return docs
 
 
 @router.post("/staff-app/pos/scan-bag")
