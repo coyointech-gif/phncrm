@@ -7,6 +7,60 @@
 
 ## Implemented
 
+### Iter 43-44 (2026-07-10) — Guided collection workflow (StaffTaskDetail rewrite)
+
+**New spec** — When staff opens a task, everything they need should
+appear without further taps. QR packages → Scan-first (camera) with
+Manual fallback; non-QR packages → direct weight entry per included
+waste category. Live summary computes overage vs package limits.
+
+**Backend (`staff_app_routes.py`)**
+- `GET /staff-app/tasks/{tid}/collection-context` — one-shot fetch:
+  task + customer (with LSGD/ward names) + service_request (frequency,
+  special_instructions) + package + included waste types with
+  allowed_quantity_kg + excess_rate_per_kg + assigned QR bags + already
+  collected bags (for idempotent re-open) + extras catalogue +
+  `use_qr_bags` (true if any unused assigned bags exist) +
+  `invoice_verification_required` flag.
+- `GET /staff-app/qr/{code}?task_id=…` — enriched: now returns
+  `customer:{id,name,phone}` and `package:{id,name,price}`. When
+  `customer.package_id` is orphan, falls back to the task's
+  `service_request.package_id`. Also returns `color` and `bag_type`.
+- `POST /staff-app/tasks/{tid}/draft-invoice` — **iter44 fix**: now
+  writes one `qr_chain_of_custody` row per collected QR bag
+  (`source='task_draft_invoice'`, actor_type='field_staff', GPS
+  captured). Previously this route skipped COC writes — a compliance
+  gap flagged by iter43 testing.
+
+**Frontend (`StaffTaskDetail.jsx`)** — full rewrite (718 lines):
+- Sections: `task-hero` (customer + navigate + WhatsApp),
+  `task-package-info` (name, price, frequency, special instructions,
+  included types with allowed_kg/excess_rate, assigned bag preview),
+  `task-start` button, `task-summary` (live per-type totals with
+  overage highlight), `task-bags-list`, `task-add-bag-choices`
+  (Scan-QR-recommended + Manual-fallback), `task-non-qr-entry`
+  (direct weight rows for non-QR), `task-confirm`.
+- **ScanModal** — three panels: `task-camera-panel` (continuous
+  html5-qrcode scan; auto-stops on decode), `task-manual-panel`
+  (typed lookup via GET /qr/{code}), `task-weigh-panel` (shows bag
+  colour/type/status + assigned customer + package chip; weight
+  inputs restricted to package-included waste types only). "Add
+  another bag" pattern reopens the camera on next tap.
+- On `task-confirm`: POST /draft-invoice with `bag_type=qr|non_qr` +
+  `primary.waste_lines[{waste_type_id, quantity_kg, qr_code?, manual}]`
+  + GPS; toasts Draft or Issued invoice_no; redirects to /staff-app/tasks.
+
+**Tests** — `test_iter43_collection_context.py` (7/7), `test_iter44_draft_invoice_coc.py` (3/3).
+
+**Known follow-ups** (from iter44 code review)
+- Add index `qr_chain_of_custody {qr_code:1, source:1, timestamp:-1}`.
+- Data hygiene sweep: orphan `customer.package_id` → sync with active SR.
+- `StaffTaskDetail.jsx` >700 lines → extract `TaskScanModal` component.
+- `staff_app_routes.py` >2000 lines → split into `collection/`, `pos/`, `tasks/`.
+- Non-QR bypass: even if customer has assigned QR bags, allow staff to
+  opt into non-QR by toggle (currently forced into QR flow).
+
+
 ### Iter 42 (2026-07-10) — POS Phase C + tasks/POS bug fixes
 
 **Bug fixes**
