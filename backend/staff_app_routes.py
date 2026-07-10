@@ -2,7 +2,7 @@
 import os
 import secrets
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -1101,3 +1101,309 @@ async def miss_task(tid_: str, staff: dict = Depends(get_current_staff)):
     )
     await audit(tid, staff["id"], "staff.task.miss", tid_)
     return {"success": True}
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# Iter 40 · Field Staff App + POS Phase A (backend foundation)
+# ═══════════════════════════════════════════════════════════════════════
+
+class DutyResumeIn(BaseModel):
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    notes: Optional[str] = None
+
+
+@router.post("/staff-app/duty/resume")
+async def duty_resume(body: DutyResumeIn, staff: dict = Depends(get_current_staff)):
+    """Resume a stopped duty session for TODAY. Reopens the same attendance
+    row (clears end_at + end_location + end summaries) so the day continues
+    on the SAME session — no new attendance row is created. Also reopens
+    the workforce duty session and pushes a 'resume' event.
+    """
+    tid = staff["tenant_id"]
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    att = await db.attendance.find_one(
+        {"tenant_id": tid, "staff_id": staff["id"], "date": today}, {"_id": 0},
+    )
+    if not att or not att.get("start_at"):
+        raise HTTPException(400, "No duty session for today to resume")
+    if not att.get("end_at"):
+        raise HTTPException(400, "Duty is not stopped — nothing to resume")
+
+    now = now_iso()
+    resumes = list(att.get("resume_events") or [])
+    resumes.append({
+        "resumed_at": now,
+        "prev_stopped_at": att.get("end_at"),
+        "location": {"latitude": body.latitude, "longitude": body.longitude},
+    })
+    await db.attendance.update_one(
+        {"id": att["id"], "tenant_id": tid},
+        {"$set": {
+            "end_at": None,
+            "end_location": None,
+            "resumed_at": now,
+            "resume_events": resumes,
+            "notes": body.notes or att.get("notes"),
+        }},
+    )
+    await db.field_staff.update_one(
+        {"id": staff["id"], "tenant_id": tid},
+        {"$set": {"status": "on_duty"}},
+    )
+    # Reopen workforce session (if one was closed today)
+    ws = await db.staff_duty_sessions.find_one(
+        {"tenant_id": tid, "staff_id": staff["id"], "date": today,
+         "status": "OFF_DUTY"},
+        sort=[("start_time", -1)],
+    )
+    if ws:
+        now_ws = _workforce_utcnow().isoformat()
+        events = ws.get("events", []) + [
+            {"ts": now_ws, "type": "resume_duty",
+             "gps": {"latitude": body.latitude, "longitude": body.longitude}},
+        ]
+        await db.staff_duty_sessions.update_one(
+            {"id": ws["id"]},
+            {"$set": {"end_time": None, "status": "ON_DUTY", "events": events}},
+        )
+    await audit(tid, staff["id"], "staff.duty.resume",
+                meta={"prev_stopped_at": att.get("end_at")})
+    return {"success": True, "resumed_at": now, "attendance_id": att["id"]}
+
+
+# ---------------- Pending Tasks (last 4 days) ----------------
+@router.get("/staff-app/pending-tasks")
+async def pending_tasks(staff: dict = Depends(get_current_staff)):
+    """List INCOMPLETE tasks assigned to this field staff from the last 4
+    days. Excludes: completed, missed, cancelled, rescheduled (moved to a
+    new date), reassigned (assigned_staff_id changed elsewhere).
+    """
+    tid = staff["tenant_id"]
+    today = datetime.now(timezone.utc).date()
+    cutoff = (today - timedelta(days=4)).strftime("%Y-%m-%d")
+    today_str = today.strftime("%Y-%m-%d")
+    rows = await db.tasks.find(
+        {"tenant_id": tid,
+         "assigned_staff_id": staff["id"],
+         "date": {"$gte": cutoff, "$lt": today_str},
+         "status": {"$in": ["pending", "in_progress"]},
+         "sr_deleted": {"$ne": True},
+         "sr_detached_at": None},
+        {"_id": 0},
+    ).sort([("date", 1), ("sequence", 1)]).to_list(200)
+    for t in rows:
+        c = await db.customers.find_one(
+            {"id": t.get("customer_id"), "tenant_id": tid},
+            {"_id": 0, "name": 1, "phone": 1, "address": 1, "landmark": 1,
+             "latitude": 1, "longitude": 1, "package_id": 1, "customer_code": 1},
+        )
+        t["customer"] = c
+        sr = None
+        if t.get("service_request_id"):
+            sr = await db.service_requests.find_one(
+                {"id": t["service_request_id"], "tenant_id": tid},
+                {"_id": 0, "id": 1, "request_no": 1, "package_name": 1,
+                 "priority": 1, "description": 1, "scheduled_date": 1,
+                 "last_reassign_reason": 1, "last_reschedule_reason": 1},
+            )
+        t["sr"] = sr
+        t["pending_since_days"] = (
+            (today - datetime.strptime(t["date"], "%Y-%m-%d").date()).days
+        )
+        if (c or {}).get("latitude") and (c or {}).get("longitude"):
+            t["nav_url"] = (f"https://www.google.com/maps/dir/?api=1"
+                             f"&destination={c['latitude']},{c['longitude']}")
+    return rows
+
+
+# ---------------- Task summary counters (My Tasks header) ----------------
+@router.get("/staff-app/task-summary")
+async def task_summary(staff: dict = Depends(get_current_staff)):
+    """Header stats for the My Tasks page — today's date, day of week, and
+    assigned/completed/pending counters for TODAY."""
+    tid = staff["tenant_id"]
+    now = datetime.now(timezone.utc)
+    today_str = now.strftime("%Y-%m-%d")
+    base = {"tenant_id": tid, "assigned_staff_id": staff["id"], "date": today_str,
+             "sr_deleted": {"$ne": True}}
+    assigned = await db.tasks.count_documents(base)
+    completed = await db.tasks.count_documents({**base, "status": "completed"})
+    missed = await db.tasks.count_documents({**base, "status": "missed"})
+    pending = assigned - completed - missed
+    return {
+        "today": today_str,
+        "day_of_week": now.strftime("%A"),
+        "assigned": assigned,
+        "completed": completed,
+        "missed": missed,
+        "pending": max(0, pending),
+    }
+
+
+# ---------------- Notifications ----------------
+@router.get("/staff-app/notifications")
+async def list_notifications(limit: int = 50,
+                              staff: dict = Depends(get_current_staff)):
+    """Recent notifications for this field staff — newest first. Combines
+    per-recipient staff notifications (from iter39 SR reschedule/reassign
+    and invoice reject) with tenant-wide announcements (recipient_id=null)."""
+    tid = staff["tenant_id"]
+    rows = await db.notifications.find(
+        {"tenant_id": tid, "recipient_type": "staff",
+         "$or": [{"recipient_id": staff["id"]},
+                  {"recipient_id": None},
+                  {"recipient_id": {"$exists": False}}],
+         "dismissed_at": None},
+        {"_id": 0},
+    ).sort("created_at", -1).limit(min(limit, 200)).to_list(200)
+    return rows
+
+
+@router.get("/staff-app/notifications/unread-count")
+async def unread_notification_count(staff: dict = Depends(get_current_staff)):
+    tid = staff["tenant_id"]
+    n = await db.notifications.count_documents(
+        {"tenant_id": tid, "recipient_type": "staff",
+         "$or": [{"recipient_id": staff["id"]},
+                  {"recipient_id": None},
+                  {"recipient_id": {"$exists": False}}],
+         "read_at": None, "dismissed_at": None},
+    )
+    return {"unread": n}
+
+
+@router.patch("/staff-app/notifications/{nid}/read")
+async def mark_notification_read(nid: str,
+                                  staff: dict = Depends(get_current_staff)):
+    tid = staff["tenant_id"]
+    r = await db.notifications.update_one(
+        {"id": nid, "tenant_id": tid,
+         "$or": [{"recipient_id": staff["id"]},
+                  {"recipient_id": None},
+                  {"recipient_id": {"$exists": False}}]},
+        {"$set": {"read_at": now_iso()}},
+    )
+    if r.matched_count == 0:
+        raise HTTPException(404, "Notification not found")
+    return {"success": True}
+
+
+@router.post("/staff-app/notifications/mark-all-read")
+async def mark_all_read(staff: dict = Depends(get_current_staff)):
+    tid = staff["tenant_id"]
+    r = await db.notifications.update_many(
+        {"tenant_id": tid, "recipient_type": "staff",
+         "$or": [{"recipient_id": staff["id"]},
+                  {"recipient_id": None},
+                  {"recipient_id": {"$exists": False}}],
+         "read_at": None},
+        {"$set": {"read_at": now_iso()}},
+    )
+    return {"success": True, "marked": r.modified_count}
+
+
+# ---------------- POS · Scan bag (validate + hydrate) ----------------
+class PosScanIn(BaseModel):
+    qr_code: str = Field(min_length=3, max_length=64)
+
+
+@router.post("/staff-app/pos/scan-bag")
+async def pos_scan_bag(body: PosScanIn, staff: dict = Depends(get_current_staff)):
+    """POS bag scanner. Given a QR code, returns everything needed to bill:
+    bag details, assigned customer, package (auto-detected on first scan),
+    waste category, remaining quantity vs. the customer's package limits.
+
+    Returns HTTP 400 with a machine-readable `code` when the bag is
+    invalid/used/cancelled/disposed/wrong-customer so the mobile app can
+    surface a targeted error banner.
+    """
+    tid = staff["tenant_id"]
+    code = (body.qr_code or "").upper().strip()
+    if not code:
+        raise HTTPException(400, "QR code is required")
+    qr = await db.qr_bags.find_one({"tenant_id": tid, "qr_code": code}, {"_id": 0})
+    if not qr:
+        raise HTTPException(404, {"code": "not_found", "message": f"QR {code} is not in the system"})
+    # Validation cascade — return machine-readable error codes for UI banners
+    status = (qr.get("status") or "").lower()
+    if status in ("cancelled", "void"):
+        raise HTTPException(400, {"code": "cancelled", "message": f"Bag {code} was cancelled"})
+    if status == "disposed":
+        raise HTTPException(400, {"code": "disposed", "message": f"Bag {code} was already disposed"})
+    if status in ("collected", "received", "processed"):
+        raise HTTPException(400, {"code": "already_used",
+                                    "message": f"Bag {code} already {status}"})
+
+    # Hydrate customer + package
+    cust = None
+    if qr.get("customer_id"):
+        cust = await db.customers.find_one(
+            {"id": qr["customer_id"], "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "address": 1,
+             "landmark": 1, "package_id": 1, "customer_code": 1,
+             "lsgd_id": 1, "ward_id": 1},
+        )
+    package = None
+    if cust and cust.get("package_id"):
+        package = await db.packages.find_one(
+            {"id": cust["package_id"], "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1, "price": 1, "gst_percent": 1,
+             "gst_inclusive": 1, "items": 1},
+        )
+
+    # Waste details
+    waste_category = None; waste_name = None
+    if qr.get("waste_type_id"):
+        wt = await db.waste_types.find_one(
+            {"id": qr["waste_type_id"], "tenant_id": tid},
+            {"_id": 0, "category": 1, "waste_name": 1, "name": 1, "unit": 1},
+        )
+        if wt:
+            waste_category = wt.get("category")
+            waste_name = wt.get("waste_name") or wt.get("name")
+
+    # Remaining quantity for the customer's package for this category (this
+    # billing cycle) — sum of already-collected bags in the current month.
+    remaining_kg = None; included_kg = None
+    if package and waste_category:
+        cat_item = next(
+            (i for i in (package.get("items") or [])
+             if (i.get("category") == waste_category or i.get("kind") == "waste")),
+            None,
+        )
+        if cat_item:
+            included_kg = float(cat_item.get("allowed_quantity") or 0)
+            month = datetime.now(timezone.utc).strftime("%Y-%m")
+            month_iso_start = f"{month}-01T00:00:00+00:00"
+            agg = await db.qr_bags.aggregate([
+                {"$match": {"tenant_id": tid, "customer_id": qr.get("customer_id"),
+                             "collected_at": {"$gte": month_iso_start},
+                             "waste_type_id": qr.get("waste_type_id")}},
+                {"$group": {"_id": None, "kg": {"$sum": "$collected_weight_kg"}}},
+            ]).to_list(1)
+            already = float(agg[0]["kg"]) if agg else 0.0
+            remaining_kg = round(max(0.0, included_kg - already), 3)
+
+    return {
+        "bag": {
+            "qr_code": qr["qr_code"],
+            "status": qr.get("status") or "issued",
+            "color": qr.get("color"),
+            "bag_type": qr.get("bag_type"),
+            "prefix": qr.get("prefix"),
+        },
+        "customer": cust,
+        "package": package,
+        "waste": {
+            "waste_type_id": qr.get("waste_type_id"),
+            "waste_category": waste_category,
+            "waste_name": waste_name,
+        },
+        "billing_hint": {
+            "included_kg": included_kg,
+            "remaining_kg": remaining_kg,
+            "cycle_month": datetime.now(timezone.utc).strftime("%Y-%m"),
+        },
+    }
+

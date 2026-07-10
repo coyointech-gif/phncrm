@@ -7,6 +7,34 @@
 
 ## Implemented
 
+### Iter 40 (2026-07-10) — Field Staff + POS Phase A
+
+**Backend (`staff_app_routes.py`)**
+- `POST /staff-app/duty/resume` — resume a stopped duty on the SAME attendance row; tracks `resume_events[]`, reopens the workforce session, guards against no-session/not-stopped cases.
+- `GET /staff-app/pending-tasks` — last 4 days, excludes completed/missed/rescheduled/reassigned/cancelled/deleted; enriches each row with customer, SR, `pending_since_days`, and a Google Maps nav URL.
+- `GET /staff-app/task-summary` — `{today, day_of_week, assigned, completed, missed, pending}` for the My Tasks header.
+- `GET /staff-app/notifications` + `unread-count` + `PATCH /{id}/read` + `POST /mark-all-read` — combines per-recipient + tenant-wide (iter39 seed collection reused).
+- `POST /staff-app/pos/scan-bag` — POS foundation. Validates QR code, returns 400 with machine-readable codes for `already_used / cancelled / disposed`, 404 for `not_found`; on success hydrates bag + customer + package + waste category + `included_kg` / `remaining_kg` from monthly aggregate.
+
+**Frontend (`StaffLayout.jsx`)**
+- New **notification bell** in the mobile header with unread-count badge (polls every 30s), opens a slide-in list, "Mark all read" action. Wires directly to the new endpoints.
+
+**Route-order note**: `/task-summary` and `/pending-tasks` (dashed) instead of `/tasks/summary` and `/tasks/pending` to avoid the `/tasks/{tid}` catch-all.
+
+**Verified end-to-end via a real staff JWT (`type=staff`)**:
+```
+/task-summary          200 {today:2026-07-10, day_of_week:Friday, assigned:0, completed:0, pending:0}
+/pending-tasks         200 (0 rows for the test staff)
+/notifications/unread  200 {unread: 0}
+/notifications         200 (0 rows)
+/duty/resume           400 ✓ blocked ("no duty session for today to resume")
+/pos/scan-bag (bogus)  404 ✓ blocked
+/pos/scan-bag (used)   400 ✓ blocked with error code `already_used`
+```
+
+Deferred to **Phase B**: multi-bag POS session UI + draft invoice creation, chain-of-custody write-through, manual invoice QR toggle, invoice PDF QR bag table format. **Phase C**: office verification full UI, per-bag audit viewer, Duty Resume + Pending Tasks + My Tasks screen implementations.
+
+
 ### Iter 39 (2026-07-09) — SR + Invoice module Phase 1 (backend + core UI)
 
 **User confirmed: 1c (in-app + email, no WhatsApp on reschedule/reassign) + 2a (tenant-wide invoice verification toggle).**

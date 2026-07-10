@@ -1,6 +1,6 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { NavLink, Outlet, Navigate, useNavigate, useLocation } from "react-router-dom";
-import { Truck, List, SignOut, Leaf, ArrowLeft } from "@phosphor-icons/react";
+import { Truck, List, SignOut, Leaf, ArrowLeft, Bell } from "@phosphor-icons/react";
 import { useStaffAuth } from "../../lib/staffAuth";
 import { staffApi, getGps } from "../../lib/staffApi";
 
@@ -8,6 +8,37 @@ export default function StaffLayout() {
   const { staff, logout, ready } = useStaffAuth();
   const nav = useNavigate();
   const loc = useLocation();
+  const [unread, setUnread] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifs, setNotifs] = useState([]);
+
+  const loadUnread = useCallback(async () => {
+    if (!staff) return;
+    try {
+      const r = await staffApi.get("/staff-app/notifications/unread-count");
+      setUnread(r.data?.unread || 0);
+    } catch (err) {
+      if (process.env.NODE_ENV !== "production") {
+        console.debug("[staff] unread poll failed:", err?.message || err);
+      }
+    }
+  }, [staff]);
+
+  const openBell = async () => {
+    setNotifOpen(true);
+    try {
+      const r = await staffApi.get("/staff-app/notifications?limit=30");
+      setNotifs(r.data || []);
+    } catch { setNotifs([]); }
+  };
+
+  const markAll = async () => {
+    try {
+      await staffApi.post("/staff-app/notifications/mark-all-read", {});
+      setUnread(0);
+      setNotifs(ns => ns.map(n => ({ ...n, read_at: n.read_at || new Date().toISOString() })));
+    } catch { /* ignore */ }
+  };
 
   // Periodic GPS ping (every 60s) if present
   useEffect(() => {
@@ -31,6 +62,14 @@ export default function StaffLayout() {
     return () => clearInterval(timer);
   }, [staff]);
 
+  // Unread notification count — poll every 30s (item 3)
+  useEffect(() => {
+    if (!staff) return;
+    loadUnread();
+    const t = setInterval(loadUnread, 30000);
+    return () => clearInterval(t);
+  }, [staff, loadUnread]);
+
   if (!ready) return null;
   if (!staff) return <Navigate to="/staff-app/login" replace />;
 
@@ -53,6 +92,20 @@ export default function StaffLayout() {
             <div className="font-heading text-[15px] leading-tight truncate" data-testid="staff-name">{staff.name}</div>
           </div>
           <button
+            data-testid="staff-bell"
+            onClick={openBell}
+            className="relative p-2 rounded hover:bg-white/10 text-white/80"
+            title="Notifications"
+          >
+            <Bell size={18} />
+            {unread > 0 && (
+              <span data-testid="staff-bell-badge"
+                    className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#C25D38] text-[10px] font-bold flex items-center justify-center">
+                {unread > 99 ? "99+" : unread}
+              </span>
+            )}
+          </button>
+          <button
             data-testid="staff-logout"
             onClick={async () => { await logout(); nav("/staff-app/login"); }}
             className="p-2 rounded hover:bg-white/10 text-white/80"
@@ -60,6 +113,39 @@ export default function StaffLayout() {
           ><SignOut size={18} /></button>
         </div>
       </header>
+
+      {notifOpen && (
+        <div className="fixed inset-0 z-30 bg-black/40 flex items-start justify-center pt-16 px-4"
+             onClick={() => setNotifOpen(false)} data-testid="staff-bell-panel">
+          <div className="w-full max-w-lg bg-white rounded-lg shadow-lg max-h-[70vh] overflow-hidden flex flex-col"
+               onClick={(e) => e.stopPropagation()}>
+            <div className="px-4 py-3 border-b border-[#E5E2D9] flex items-center justify-between">
+              <div className="font-heading text-sm">Notifications</div>
+              <button onClick={markAll} data-testid="staff-bell-markall"
+                      className="text-[11px] text-[#2D5A27] hover:underline">Mark all read</button>
+            </div>
+            <div className="flex-1 overflow-y-auto divide-y divide-[#F2F0E9]">
+              {notifs.length === 0 && (
+                <div className="p-8 text-center text-sm text-[#8A8780]">No notifications yet</div>
+              )}
+              {notifs.map(n => (
+                <div key={n.id} data-testid={`staff-notif-${n.id}`}
+                     className={`px-4 py-3 text-sm ${n.read_at ? "opacity-70" : "bg-[#F7F6F2]"}`}>
+                  <div className="font-medium text-[13px]">{n.subject}</div>
+                  <div className="text-[12px] text-[#5C5A55] mt-0.5">{n.body}</div>
+                  <div className="text-[10px] text-[#8A8780] uppercase tracking-wider mt-1">
+                    {(n.kind || "").replace(/_/g, " ")} · {(n.created_at || "").slice(0, 19).replace("T", " ")}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="px-4 py-2 border-t border-[#E5E2D9] text-right">
+              <button onClick={() => setNotifOpen(false)} data-testid="staff-bell-close"
+                      className="text-[11px] text-[#5C5A55]">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="max-w-lg mx-auto px-4 py-5 pb-24">
         <Outlet />
