@@ -541,6 +541,152 @@ async def task_detail(tid_: str, staff: dict = Depends(get_current_staff)):
     return {"task": t, "customer": c, "bags": bags}
 
 
+@router.get("/staff-app/tasks/{tid_}/collection-context")
+async def task_collection_context(tid_: str, staff: dict = Depends(get_current_staff)):
+    """One-shot fetch of everything the collection screen needs so the staff
+    can start work without any additional taps:
+      · Customer profile (name, phone, address, GPS, HM ID, LSGD/ward)
+      · Service request (frequency, special instructions, requested package)
+      · Package + its `items` (waste categories with allowed_quantity + excess_rate)
+      · Waste types belonging to those categories (for weight-entry rows)
+      · Assigned QR bags still unused for this customer (drives QR-vs-manual mode)
+      · Extra charges (tenant catalogue)
+      · Any bags already collected on this task (idempotency guard)
+    Server decides `use_qr_bags` = there is at least one un-used bag assigned
+    to this customer OR to this task.
+    """
+    tid = staff["tenant_id"]
+    t = await db.tasks.find_one(
+        {"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]},
+        {"_id": 0},
+    )
+    if not t:
+        raise HTTPException(404, "Task not found")
+
+    # Customer
+    customer = await db.customers.find_one(
+        {"id": t.get("customer_id"), "tenant_id": tid}, {"_id": 0},
+    )
+    # Service request
+    sr = None
+    if t.get("service_request_id"):
+        sr = await db.service_requests.find_one(
+            {"id": t["service_request_id"], "tenant_id": tid}, {"_id": 0},
+        )
+    # Package — prefer SR's package_id, fall back to customer's
+    package_id = (sr or {}).get("package_id") or (customer or {}).get("package_id")
+    package = None
+    if package_id:
+        package = await db.packages.find_one(
+            {"id": package_id, "tenant_id": tid}, {"_id": 0},
+        )
+
+    # Compute the waste-type roster for weight entry — every waste_type whose
+    # `category` matches one of the package's included waste items. Also flag
+    # each with the package's allowed_quantity + excess_rate for that category.
+    included_types: list[dict] = []
+    if package and package.get("items"):
+        cat_meta: dict[str, dict] = {}
+        for it in package["items"]:
+            if it.get("kind") != "waste":
+                continue
+            cat = it.get("category")
+            if cat and cat not in cat_meta:
+                cat_meta[cat] = {
+                    "category": cat,
+                    "package_name_label": it.get("name"),
+                    "allowed_quantity_kg": float(it.get("allowed_quantity") or 0),
+                    "excess_rate_per_kg": float(it.get("excess_rate") or 0),
+                }
+        if cat_meta:
+            async for w in db.waste_types.find(
+                {"tenant_id": tid, "category": {"$in": list(cat_meta.keys())}},
+                {"_id": 0, "id": 1, "category": 1, "subcategory": 1,
+                 "waste_name": 1, "customer_rate": 1, "rate_per_kg": 1,
+                 "transaction_type": 1},
+            ):
+                m = cat_meta.get(w["category"], {})
+                included_types.append({
+                    "waste_type_id": w["id"],
+                    "waste_name": w.get("waste_name"),
+                    "category": w.get("category"),
+                    "subcategory": w.get("subcategory"),
+                    "customer_rate": float(w.get("customer_rate") or 0),
+                    "rate_per_kg": float(w.get("rate_per_kg") or 0),
+                    "transaction_type": w.get("transaction_type") or "CHARGE",
+                    "allowed_quantity_kg": m.get("allowed_quantity_kg") or 0,
+                    "excess_rate_per_kg": m.get("excess_rate_per_kg") or 0,
+                })
+
+    # Assigned & still-usable QR bags for this customer (or task)
+    assigned_bags = await db.qr_bags.find(
+        {"tenant_id": tid,
+         "$or": [{"customer_id": t.get("customer_id")}, {"task_id": tid_}],
+         "status": {"$in": ["generated", "assigned", "delivered"]}},
+        {"_id": 0, "id": 1, "qr_code": 1, "status": 1, "color": 1,
+         "bag_type": 1, "waste_type_id": 1, "customer_id": 1, "prefix": 1},
+    ).sort("qr_code", 1).to_list(200)
+
+    # Already-collected bags on this task (for idempotency / summary hydration)
+    collected_bags = await db.qr_bags.find(
+        {"tenant_id": tid, "task_id": tid_,
+         "status": {"$in": ["collected", "received", "processed"]}},
+        {"_id": 0, "qr_code": 1, "status": 1, "collected_weight_kg": 1,
+         "waste_type_id": 1, "color": 1, "bag_type": 1, "manual_flag": 1,
+         "collected_at": 1},
+    ).sort("collected_at", -1).to_list(200)
+
+    # Extra charge catalogue
+    extras = await db.extra_charges.find(
+        {"tenant_id": tid, "status": {"$ne": "inactive"}}, {"_id": 0},
+    ).sort("amount", 1).to_list(200)
+
+    # Finance settings — draft-vs-issue toggle
+    fs = await db.finance_settings.find_one(
+        {"tenant_id": tid}, {"_id": 0, "invoice_verification_required": 1},
+    )
+
+    # Decide bag mode: QR if the customer has any unused assigned bags OR
+    # the task already has collected QR bags (idempotent re-open).
+    use_qr_bags = bool(assigned_bags) or bool(collected_bags)
+
+    # LSGD / ward names for the customer card
+    lsgd_name = None; ward_name = None
+    if customer and customer.get("lsgd_id"):
+        lsgd = await db.lsgds.find_one({"id": customer["lsgd_id"]}, {"_id": 0, "name": 1})
+        lsgd_name = (lsgd or {}).get("name")
+    if customer and customer.get("ward_id"):
+        w = await db.wards.find_one({"id": customer["ward_id"]}, {"_id": 0, "name": 1})
+        ward_name = (w or {}).get("name")
+
+    return {
+        "task": t,
+        "customer": (customer or {}) | {"lsgd_name": lsgd_name, "ward_name": ward_name}
+                     if customer else None,
+        "service_request": {
+            "id": (sr or {}).get("id"),
+            "request_no": (sr or {}).get("request_no"),
+            "package_id": (sr or {}).get("package_id"),
+            "package_name": (sr or {}).get("package_name"),
+            "frequency": (sr or {}).get("frequency"),
+            "special_instructions": (sr or {}).get("special_instructions")
+                                      or (sr or {}).get("notes"),
+            "scheduled_at": (sr or {}).get("scheduled_at"),
+            "waste_types": (sr or {}).get("waste_types") or [],
+        } if sr else None,
+        "package": package,
+        "included_types": included_types,
+        "assigned_bags": assigned_bags,
+        "collected_bags": collected_bags,
+        "extra_charges": extras,
+        "use_qr_bags": use_qr_bags,
+        "invoice_verification_required": bool(
+            (fs or {}).get("invoice_verification_required", True)
+        ),
+    }
+
+
+
 @router.post("/staff-app/tasks/{tid_}/start")
 async def start_task(tid_: str, staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
@@ -700,14 +846,36 @@ async def staff_qr_resolve(code: str, task_id: Optional[str] = None,
         if wt:
             waste_category = wt.get("category")
             waste_name = wt.get("waste_name") or wt.get("name")
+    # Hydrate assigned customer + package snapshot (for the scan-preview card)
+    assigned_customer = None
+    assigned_package = None
+    if qr.get("customer_id"):
+        cu = await db.customers.find_one(
+            {"id": qr["customer_id"], "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "package_id": 1},
+        )
+        if cu:
+            assigned_customer = {"id": cu["id"], "name": cu.get("name"),
+                                   "phone": cu.get("phone")}
+            if cu.get("package_id"):
+                pk = await db.packages.find_one(
+                    {"id": cu["package_id"], "tenant_id": tid},
+                    {"_id": 0, "id": 1, "name": 1, "price": 1},
+                )
+                if pk:
+                    assigned_package = pk
     return {
         "qr_code": qr["qr_code"],
         "status": qr.get("status"),
         "customer_id": qr.get("customer_id"),
+        "customer": assigned_customer,
+        "package": assigned_package,
         "waste_type_id": qr.get("waste_type_id"),
         "waste_category": waste_category,
         "waste_name": waste_name,
         "prefix": qr.get("prefix"),
+        "color": qr.get("color"),
+        "bag_type": qr.get("bag_type"),
     }
 
 

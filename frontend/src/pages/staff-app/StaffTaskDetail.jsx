@@ -1,11 +1,12 @@
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
   QrCode, Package, Scales, Play, CheckCircle, MapPin, Phone, User,
-  Keyboard, Plus, Warning, WhatsappLogo, ArrowRight, Lock, X,
-  Truck, House, Receipt, Tag, Lightning, Clock, ListChecks, Camera,
+  Keyboard, Plus, Warning, WhatsappLogo, ArrowRight, X, Camera,
+  Receipt, Lightning, Clock, ListChecks, ArrowLeft, Trash, Info,
 } from "@phosphor-icons/react";
+import { Html5Qrcode } from "html5-qrcode";
 import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
 
 const PRIORITY_STYLE = {
@@ -15,268 +16,201 @@ const PRIORITY_STYLE = {
   EMERGENCY: "bg-[#F4C7B9] text-[#7A2E18]",
 };
 
+/**
+ * Field Staff · Task Detail (Iter 43 rewrite).
+ * Guided workflow per new spec:
+ *   1. Auto-fetch full context (customer + package + rules + QR bags).
+ *   2. If package uses QR bags → Scan (recommended) or Manual entry.
+ *      · Continuous camera scan; on decode → validate + fetch bag colour/
+ *        type/waste category → weight entry restricted to package-included
+ *        waste types → Save → "Add another bag" → reopens scanner.
+ *   3. If package does NOT use QR bags → direct multi-category weight entry.
+ *   4. Live collection summary; final Confirm → GPS + Chain of Custody +
+ *      draft/final invoice per tenant setting.
+ */
 export default function StaffTaskDetail() {
   const { id } = useParams();
   const nav = useNavigate();
-  const [data, setData] = useState(null);
+  const [ctx, setCtx] = useState(null); // /collection-context response
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [lookups, setLookups] = useState(null);
 
-  // Wizard state
-  const [bagType, setBagType] = useState("qr"); // qr | non_qr
-  const [primary, setPrimary] = useState(null); // {package_id, waste_category, waste_lines:[]}
-  const [crossSells, setCrossSells] = useState([]); // additional package blocks
-  const [extras, setExtras] = useState([]); // selected extra_charge_ids
+  // Working state
+  const [scanOpen, setScanOpen] = useState(false); // camera live scan
+  const [entryFor, setEntryFor] = useState(null);  // {qr_code, color, bag_type, status, waste_category, waste_type_id}
+  const [entryWeights, setEntryWeights] = useState({}); // waste_type_id → kg (for entryFor)
+  const [manualMode, setManualMode] = useState(false); // typing QR instead of scanning
+  const [manualCode, setManualCode] = useState("");
+  const [bags, setBags] = useState([]); // scanned+weighed bags queued
+  const [nonQrWeights, setNonQrWeights] = useState({}); // waste_type_id → kg (non-QR mode)
+  const [extras, setExtras] = useState([]);
   const [notes, setNotes] = useState("");
-  const [scanOpen, setScanOpen] = useState(false);
-  const [scanCtx, setScanCtx] = useState({ blockIdx: 0, lineIdx: 0 });
-  const [scanCode, setScanCode] = useState("");
-  const [scanWeight, setScanWeight] = useState("");
-  const [scanWasteTypeId, setScanWasteTypeId] = useState("");
-  const [scanManual, setScanManual] = useState(false);
-  const [csModalOpen, setCsModalOpen] = useState(false);
-  const [csCategory, setCsCategory] = useState("");
-  const [csPackage, setCsPackage] = useState("");
-  const [previewOpen, setPreviewOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [r, l] = await Promise.all([
-        staffApi.get(`/staff-app/tasks/${id}`),
-        staffApi.get("/staff-app/lookups"),
-      ]);
-      setData(r.data);
-      setLookups(l.data);
-      // Initialize primary block from the task's SR package (functional setState
-      // so we don't need `primary` in deps and avoid re-fetch loops).
-      const sr = r.data.task || {};
-      setPrimary((prev) => prev ?? {
-        package_id: sr.sr_package_id || "",
-        waste_category: sr.sr_waste_category || "",
-        waste_lines: [],
-      });
-      setExtras((prev) => (prev && prev.length ? prev : (sr.sr_extra_charge_ids || [])));
+      const r = await staffApi.get(`/staff-app/tasks/${id}/collection-context`);
+      setCtx(r.data);
+      // Hydrate any previously collected bags so re-opening the task
+      // doesn't lose progress.
+      const prev = (r.data.collected_bags || []).map((b) => ({
+        qr_code: b.qr_code,
+        color: b.color,
+        bag_type: b.bag_type,
+        weights: b.waste_type_id
+          ? { [b.waste_type_id]: Number(b.collected_weight_kg || 0) }
+          : {},
+        manual: !!b.manual_flag,
+        already_saved: true, // read-only; server-side
+      }));
+      setBags(prev);
     } catch (e) {
-      setErr(e?.response?.data?.detail || "Unable to load");
+      setErr(formatStaffErr(e) || "Failed to load task");
     }
   }, [id]);
-
   useEffect(() => { load(); }, [load]);
 
-  const pkgById = useMemo(() => {
-    const m = {};
-    (lookups?.packages || []).forEach((p) => (m[p.id] = p));
-    return m;
-  }, [lookups]);
-  const pkg = primary && pkgById[primary.package_id];
-
-  // Live preview total (very simple: package price + lines × rate + extras)
-  const previewTotal = useMemo(() => {
-    if (!pkg) return 0;
-    let t = parseFloat(pkg.price || 0);
-    const allowMap = {};
-    (pkg.items || []).forEach((it) => {
-      if (it.kind === "waste" && it.category) {
-        allowMap[it.category] = {
-          allowed: parseFloat(it.allowed_quantity || 0),
-          excess: parseFloat(it.excess_rate || 0),
-        };
-      }
-    });
-    const collectedByCat = {};
-    (primary?.waste_lines || []).forEach((l) => {
-      if (l.waste_category && allowMap[l.waste_category]) {
-        collectedByCat[l.waste_category] =
-          (collectedByCat[l.waste_category] || 0) + parseFloat(l.quantity_kg || 0);
-      } else {
-        // Out-of-package — bill at customer rate
-        const rate = (lookups?.waste_categories || [])
-          .flatMap((g) => g.types)
-          .find((tt) => tt.id === l.waste_type_id)?.rate_per_kg || 0;
-        t += rate * parseFloat(l.quantity_kg || 0);
-      }
-    });
-    Object.entries(collectedByCat).forEach(([cat, kg]) => {
-      const a = allowMap[cat];
-      if (kg > a.allowed && a.excess > 0) {
-        t += (kg - a.allowed) * a.excess;
-      }
-    });
-    crossSells.forEach((blk) => {
-      const cspkg = pkgById[blk.package_id];
-      if (cspkg) t += parseFloat(cspkg.price || 0);
-    });
-    extras.forEach((eid) => {
-      const ec = (lookups?.extra_charges || []).find((x) => x.id === eid);
-      if (ec) t += parseFloat(ec.amount || 0);
-    });
-    return t;
-  }, [pkg, primary, crossSells, extras, lookups, pkgById]);
-
-  if (err) return <div className="text-sm text-[#C25D38]" data-testid="task-error">{err}</div>;
-  if (!data) return <div className="text-sm text-[#8A8780]">Loading…</div>;
-
-  const { task, customer } = data;
-  const isPending = task.status === "pending";
-  const isInProgress = task.status === "in_progress";
-  const isDone = task.status === "completed" || task.status === "missed";
-
-  // ---------- Actions ----------
   const startTask = async () => {
     setBusy(true);
     try {
       await staffApi.post(`/staff-app/tasks/${id}/start`);
-      toast.success("Job started · GPS captured");
+      toast.success("Task started");
       load();
-    } catch (e) {
-      toast.error(formatStaffErr(e));
-    }
+    } catch (e) { toast.error(formatStaffErr(e)); }
     setBusy(false);
   };
 
-  const sendWa = async () => {
-    try {
-      const r = await staffApi.post(`/staff-app/tasks/${id}/notify-whatsapp`);
-      window.open(r.data.url, "_blank", "noopener");
-      toast.success("Opening WhatsApp…");
-    } catch (e) {
-      toast.error(formatStaffErr(e));
-    }
+  // ── Scan flow ──
+  const openScanner = () => {
+    setEntryFor(null); setEntryWeights({});
+    setManualCode(""); setManualMode(false);
+    setScanOpen(true);
   };
-
-  const openScan = (blockIdx, lineIdx = -1) => {
-    setScanCtx({ blockIdx, lineIdx });
-    setScanCode("");
-    setScanWeight("");
-    setScanWasteTypeId("");
-    setScanManual(bagType === "non_qr");
+  const openManualEntry = () => {
+    setEntryFor(null); setEntryWeights({});
+    setManualCode(""); setManualMode(true);
     setScanOpen(true);
   };
 
-  const block = (blockIdx) => (blockIdx === 0 ? primary : crossSells[blockIdx - 1]);
-  const setBlock = (blockIdx, next) => {
-    if (blockIdx === 0) setPrimary(next);
-    else setCrossSells((cs) => cs.map((b, i) => (i === blockIdx - 1 ? next : b)));
-  };
-
-  const addLine = async () => {
-    const qty = parseFloat(scanWeight);
-    if (isNaN(qty) || qty <= 0) {
-      toast.error("Enter weight in kg");
+  const validateAndFetch = useCallback(async (code) => {
+    const cleaned = String(code || "").trim().toUpperCase();
+    if (!cleaned) return;
+    if (bags.some((b) => b.qr_code === cleaned)) {
+      toast.error(`Bag ${cleaned} already added to this session`);
       return;
-    }
-    let waste_type_id = scanWasteTypeId;
-    let waste_category = "";
-    let waste_name = "";
-    let qr_code = "";
-    if (bagType === "qr" || (bagType === "mixed" && scanCode.trim())) {
-      const code = scanCode.trim().toUpperCase();
-      if (!code) {
-        toast.error("Scan or type the QR code");
-        return;
-      }
-      try {
-        const r = await staffApi.get(`/staff-app/qr/${encodeURIComponent(code)}`, {
-          params: { task_id: id },
-        });
-        qr_code = r.data.qr_code;
-        if (r.data.waste_type_id) waste_type_id = r.data.waste_type_id;
-        waste_category = r.data.waste_category || "";
-        waste_name = r.data.waste_name || "";
-      } catch (e) {
-        toast.error(formatStaffErr(e));
-        return;
-      }
-    }
-    if (!waste_type_id) {
-      toast.error("Select a waste type for this bag");
-      return;
-    }
-    // Resolve waste name from lookups if missing
-    if (!waste_name && lookups) {
-      for (const grp of lookups.waste_categories) {
-        const m = grp.types.find((tt) => tt.id === waste_type_id);
-        if (m) {
-          waste_name = m.name;
-          waste_category = grp.category;
-          break;
-        }
-      }
-    }
-    const newLine = {
-      _key: (typeof crypto !== "undefined" && crypto.randomUUID)
-        ? crypto.randomUUID() : `l_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-      waste_type_id,
-      waste_name,
-      waste_category,
-      quantity_kg: qty,
-      qr_code,
-      manual: scanManual || !qr_code,
-    };
-    const cur = block(scanCtx.blockIdx);
-    const next = {
-      ...cur,
-      waste_lines: [...(cur.waste_lines || []), newLine],
-    };
-    setBlock(scanCtx.blockIdx, next);
-    setScanOpen(false);
-    toast.success(qr_code ? `Bag ${qr_code} recorded` : "Manual entry recorded");
-  };
-
-  const removeLine = (blockIdx, lineIdx) => {
-    const cur = block(blockIdx);
-    const next = {
-      ...cur,
-      waste_lines: cur.waste_lines.filter((_, i) => i !== lineIdx),
-    };
-    setBlock(blockIdx, next);
-  };
-
-  const addCrossSell = () => {
-    if (!csCategory || !csPackage) {
-      toast.error("Pick category + package");
-      return;
-    }
-    setCrossSells((cs) => [
-      ...cs,
-      {
-        _key: (typeof crypto !== "undefined" && crypto.randomUUID)
-          ? crypto.randomUUID() : `cs_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        package_id: csPackage, waste_category: csCategory, waste_lines: [],
-      },
-    ]);
-    setCsModalOpen(false);
-    setCsCategory("");
-    setCsPackage("");
-  };
-
-  const removeCrossSell = (idx) => {
-    setCrossSells((cs) => cs.filter((_, i) => i !== idx));
-  };
-
-  // ---------- Render ----------
-  const generateInvoice = async () => {
-    if (!primary?.package_id) {
-      toast.error("Pick the primary package first");
-      return;
-    }
-    if (!(primary.waste_lines || []).length) {
-      if (!window.confirm("No waste recorded yet. Generate invoice anyway?")) return;
     }
     setBusy(true);
     try {
-      const gps = await getGps().catch(() => null);
+      const r = await staffApi.get(
+        `/staff-app/qr/${encodeURIComponent(cleaned)}?task_id=${id}`,
+      );
+      const d = r.data;
+      // Server already rejects collected/other-customer, but double-check.
+      if (["collected", "received", "processed", "cancelled", "void", "disposed"]
+          .includes((d.status || "").toLowerCase())) {
+        toast.error(`Bag ${cleaned} is ${d.status}`);
+        setBusy(false); return;
+      }
+      // Pre-fill weight for the bag's waste type only (if bag has one)
+      const initWeights = {};
+      if (d.waste_type_id) initWeights[d.waste_type_id] = "";
+      setEntryFor(d);
+      setEntryWeights(initWeights);
+    } catch (e) {
+      const msg = e?.response?.data?.detail || formatStaffErr(e);
+      toast.error(String(msg));
+    }
+    setBusy(false);
+  }, [bags, id]);
+
+  const saveBagEntry = () => {
+    if (!entryFor) return;
+    // Validate at least one weight entered
+    const parsed = Object.entries(entryWeights)
+      .map(([k, v]) => [k, Number(v || 0)])
+      .filter(([, v]) => v > 0);
+    if (parsed.length === 0) {
+      toast.error("Enter weight for at least one waste type");
+      return;
+    }
+    // For QR bags we allow one waste_type per bag (spec). Take first > 0.
+    const [wt, kg] = parsed[0];
+    setBags((bs) => [
+      ...bs,
+      {
+        qr_code: entryFor.qr_code,
+        color: entryFor.color,
+        bag_type: entryFor.bag_type,
+        waste_type_id: wt,
+        waste_category: entryFor.waste_category,
+        waste_name: (ctx?.included_types || []).find((t) => t.waste_type_id === wt)?.waste_name,
+        weight_kg: kg,
+        manual: manualMode,
+      },
+    ]);
+    toast.success(`Bag ${entryFor.qr_code} · ${kg} kg saved`);
+    setEntryFor(null); setEntryWeights({});
+    setManualCode(""); setScanOpen(false);
+  };
+
+  const removeBag = (code) => setBags((bs) => bs.filter((b) => b.qr_code !== code));
+
+  const total = useMemo(() => {
+    const rows = ctx?.use_qr_bags
+      ? bags.map((b) => ({ waste_type_id: b.waste_type_id, kg: Number(b.weight_kg) }))
+      : Object.entries(nonQrWeights).map(([wt, kg]) => ({ waste_type_id: wt, kg: Number(kg || 0) }));
+    const perType = {};
+    let bagsN = 0;
+    let totalKg = 0;
+    for (const r of rows) {
+      if (!r.kg || !r.waste_type_id) continue;
+      perType[r.waste_type_id] = (perType[r.waste_type_id] || 0) + r.kg;
+      totalKg += r.kg;
+    }
+    bagsN = ctx?.use_qr_bags ? bags.length : Object.values(nonQrWeights).filter((v) => Number(v) > 0).length;
+    return { perType, totalKg, bagsN };
+  }, [bags, nonQrWeights, ctx?.use_qr_bags]);
+
+  const submit = async () => {
+    if (!ctx?.package?.id) {
+      toast.error("No package on this task"); return;
+    }
+    // Build waste_lines
+    const wasteLines = ctx.use_qr_bags
+      ? bags.filter((b) => !b.already_saved).map((b) => ({
+          waste_type_id: b.waste_type_id,
+          quantity_kg: Number(b.weight_kg),
+          qr_code: b.qr_code,
+          manual: b.manual,
+        }))
+      : Object.entries(nonQrWeights)
+          .filter(([, kg]) => Number(kg) > 0)
+          .map(([wt, kg]) => ({ waste_type_id: wt, quantity_kg: Number(kg), manual: false }));
+    if (wasteLines.length === 0 && (ctx.collected_bags || []).length === 0) {
+      toast.error("Add at least one bag / weight before confirming"); return;
+    }
+    setBusy(true);
+    try {
+      const gps = await getGps().catch(() => ({ latitude: 0, longitude: 0, accuracy: null, address: null }));
       const r = await staffApi.post(`/staff-app/tasks/${id}/draft-invoice`, {
-        bag_type: bagType,
-        primary,
-        cross_sells: crossSells,
+        bag_type: ctx.use_qr_bags ? "qr" : "non_qr",
+        primary: {
+          package_id: ctx.package.id,
+          waste_category: (ctx.included_types || [])[0]?.category,
+          waste_lines: wasteLines,
+        },
+        cross_sells: [],
         extra_charge_ids: extras,
-        notes,
-        latitude: gps?.latitude ?? null,
-        longitude: gps?.longitude ?? null,
+        notes: notes || null,
+        distance_km: 0,
+        latitude: gps.latitude, longitude: gps.longitude,
+        gps_accuracy: gps.accuracy || null, gps_address: gps.address || null,
       });
-      toast.success(`Draft ${r.data.invoice_no} pushed to admin · ₹${Number(r.data.total).toFixed(2)}`);
+      const isDraft = r.data.status === "draft";
+      toast.success(
+        isDraft
+          ? `Draft invoice ${r.data.invoice_no} created · pending office verification`
+          : `Invoice ${r.data.invoice_no} issued`,
+      );
       nav("/staff-app/tasks");
     } catch (e) {
       toast.error(formatStaffErr(e));
@@ -284,710 +218,500 @@ export default function StaffTaskDetail() {
     setBusy(false);
   };
 
-  // ---------- Render ----------
+  if (err) {
+    return (
+      <div className="p-4 bg-[#F9EDE7] text-[#7A2E18] rounded" data-testid="task-err">
+        {err}
+        <button onClick={() => nav("/staff-app/tasks")} className="ml-2 underline">Back</button>
+      </div>
+    );
+  }
+  if (!ctx) return <div className="text-sm text-[#8A8780]">Loading…</div>;
+
+  const t = ctx.task;
+  const c = ctx.customer || {};
+  const pkg = ctx.package;
+  const sr = ctx.service_request || {};
+  const status = t.status;
+  const started = status === "in_progress";
+  const finished = status === "completed" || status === "missed";
+  const canWork = started && !finished;
+
   return (
-    <div className="space-y-5 pb-20" data-testid="staff-task-detail">
-      {/* Header */}
-      <div className="bg-white border border-[#E5E2D9] rounded-lg p-5">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="font-mono text-[10px] text-[#8A8780]">#{task.sequence ?? "—"}</span>
-          {task.sr_priority && (
-            <span className={`px-2 py-0.5 text-[9px] uppercase tracking-[0.2em] rounded font-semibold ${PRIORITY_STYLE[task.sr_priority] || "bg-[#E5E2D9]"}`}>
-              <Lightning size={9} className="inline mr-0.5" weight="fill" />{task.sr_priority}
+    <div className="space-y-5 pb-24" data-testid="staff-task-detail">
+      {/* Back */}
+      <button onClick={() => nav("/staff-app/tasks")}
+              className="text-xs text-[#5C5A55] inline-flex items-center gap-1 hover:text-[#1A1A1A]"
+              data-testid="task-back">
+        <ArrowLeft size={12} /> Back to tasks
+      </button>
+
+      {/* Task hero */}
+      <div className="bg-white border border-[#E5E2D9] rounded-lg p-4 space-y-2" data-testid="task-hero">
+        <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em]">
+          {t.sr_priority && (
+            <span className={`px-1.5 py-0.5 rounded ${PRIORITY_STYLE[t.sr_priority] || "bg-[#F7F6F2]"}`}>
+              <Lightning size={9} className="inline mr-0.5" weight="fill" />{t.sr_priority}
             </span>
           )}
-          {task.sr_service_category_type === "drop" ? (
-            <span className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] inline-flex items-center gap-1">
-              <Truck size={11} />Drop
-            </span>
-          ) : (
-            <span className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] inline-flex items-center gap-1">
-              <House size={11} />Home
-            </span>
-          )}
-          {isInProgress && (
-            <span className="ml-auto text-[10px] uppercase tracking-[0.2em] text-[#2D5A27] font-semibold inline-flex items-center gap-1">
-              <Clock size={10} />In progress
-            </span>
-          )}
-          {isDone && (
-            <span className="ml-auto text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] font-semibold inline-flex items-center gap-1">
-              <CheckCircle size={10} weight="fill" />{task.status}
-            </span>
-          )}
+          {sr.request_no && <span className="text-[#8A8780] font-mono">{sr.request_no}</span>}
+          <span className="text-[#8A8780]">· {t.date}</span>
+          <span className="ml-auto text-[#2D5A27] uppercase inline-flex items-center gap-1">
+            <CheckCircle size={10} weight="fill" />{status}
+          </span>
         </div>
 
-        <div className="mt-3 flex items-start gap-3">
-          <div className="w-11 h-11 rounded-full bg-[#F7F6F2] border border-[#E5E2D9] flex items-center justify-center shrink-0">
-            <User size={18} color="#2D5A27" weight="duotone" />
+        {/* Customer info */}
+        <div className="flex items-start gap-3 pt-1">
+          <div className="w-11 h-11 rounded-md bg-[#D4E0D1] flex items-center justify-center">
+            <User size={20} color="#2D5A27" weight="duotone" />
           </div>
           <div className="flex-1 min-w-0">
-            <div className="font-heading text-xl leading-tight" data-testid="task-customer-name">
-              {customer?.name}
-            </div>
-            {customer?.phone && (
-              <a href={`tel:${customer.phone}`} className="mt-1 inline-flex items-center gap-1.5 text-sm text-[#2D5A27] font-mono">
-                <Phone size={12} weight="fill" />{customer.phone}
+            <div className="font-heading text-lg leading-tight truncate">{c.name || "—"}</div>
+            {c.phone && (
+              <a href={`tel:${c.phone}`} className="text-xs text-[#2D5A27] font-mono inline-flex items-center gap-1">
+                <Phone size={12} weight="fill" />{c.phone}
               </a>
+            )}
+            {c.address && (
+              <div className="text-[11px] text-[#5C5A55] mt-0.5">
+                {c.address} {c.landmark ? `· ${c.landmark}` : ""}
+              </div>
+            )}
+            {(c.lsgd_name || c.ward_name) && (
+              <div className="text-[10px] text-[#8A8780] mt-0.5">
+                {[c.lsgd_name, c.ward_name].filter(Boolean).join(" · ")}
+              </div>
+            )}
+            {c.haritha_mithram_id && (
+              <div className="text-[10px] text-[#7A5A11] mt-0.5 font-mono">HM: {c.haritha_mithram_id}</div>
             )}
           </div>
         </div>
-        {customer?.address && (
-          <div className="mt-3 flex items-start gap-2 text-sm text-[#5C5A55]">
-            <MapPin size={14} className="mt-0.5 shrink-0 text-[#8A8780]" />
-            <div>
-              {customer.landmark && <span className="text-[#1A1A1A]">{customer.landmark} · </span>}
-              {customer.address}
-            </div>
-          </div>
-        )}
 
-        {task.sr_package_name && (
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <div className="text-[11px]">
-              <div className="uppercase tracking-[0.18em] text-[#8A8780] mb-0.5">Requested package</div>
-              <div className="font-medium text-[#1A1A1A] inline-flex items-center gap-1"><Package size={11} />{task.sr_package_name}</div>
-            </div>
-            {task.sr_waste_category && (
-              <div className="text-[11px]">
-                <div className="uppercase tracking-[0.18em] text-[#8A8780] mb-0.5">Waste category</div>
-                <div className="font-medium text-[#1A1A1A] inline-flex items-center gap-1"><Tag size={11} />{task.sr_waste_category}</div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Action bar — Maps + WhatsApp */}
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          {customer?.latitude && customer?.longitude ? (
-            <a
-              href={`https://www.google.com/maps/dir/?api=1&destination=${customer.latitude},${customer.longitude}`}
-              target="_blank" rel="noreferrer"
-              data-testid="task-directions"
-              className="h-10 inline-flex items-center justify-center gap-1.5 border border-[#E5E2D9] rounded-md text-xs text-[#2D5A27] font-medium hover:bg-[#F7F6F2]"
-            >
+        {/* Nav / WhatsApp */}
+        <div className="flex gap-2 pt-1">
+          {c.latitude && c.longitude && (
+            <a href={`https://www.google.com/maps/dir/?api=1&destination=${c.latitude},${c.longitude}`}
+                target="_blank" rel="noreferrer" data-testid="task-navigate"
+                className="flex-1 h-10 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center justify-center gap-1.5 hover:bg-[#F7F6F2]">
               <MapPin size={13} weight="fill" />Navigate
             </a>
-          ) : (
-            <div className="h-10 inline-flex items-center justify-center border border-[#E5E2D9] rounded-md text-xs text-[#8A8780]">
-              No GPS
-            </div>
           )}
-          <button
-            onClick={sendWa}
-            disabled={!customer?.phone}
-            data-testid="task-whatsapp"
-            className="h-10 inline-flex items-center justify-center gap-1.5 bg-[#25D366] hover:bg-[#1ea854] disabled:opacity-40 text-white rounded-md text-xs font-medium"
-          >
-            <WhatsappLogo size={14} weight="fill" />WhatsApp customer
-          </button>
+          {c.phone && (
+            <a href={`https://wa.me/${(c.phone || "").replace(/\D/g, "")}`}
+                target="_blank" rel="noreferrer" data-testid="task-whatsapp"
+                className="flex-1 h-10 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center justify-center gap-1.5 hover:bg-[#F7F6F2]">
+              <WhatsappLogo size={13} weight="fill" />WhatsApp
+            </a>
+          )}
         </div>
       </div>
 
-      {/* PENDING → Start Job */}
-      {isPending && (
-        <button
-          onClick={startTask}
-          disabled={busy}
-          data-testid="btn-start-task"
-          className="w-full h-14 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-base font-medium inline-flex items-center justify-center gap-2 shadow-sm"
-        >
-          <Play size={18} weight="fill" />{busy ? "Starting…" : "Start job (GPS + time)"}
+      {/* Package + Included items info */}
+      {pkg && (
+        <div className="bg-white border border-[#E5E2D9] rounded-lg p-4 space-y-2" data-testid="task-package-info">
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Service package</div>
+          <div className="font-heading text-base inline-flex items-center gap-1.5">
+            <Package size={14} className="text-[#2D5A27]" />{pkg.name}
+            <span className="text-[#8A8780] text-xs">· ₹{pkg.price}</span>
+          </div>
+          {sr.frequency && (
+            <div className="text-[11px] text-[#5C5A55]">
+              <Clock size={10} className="inline -mt-0.5"/> Frequency: <strong>{sr.frequency}</strong>
+            </div>
+          )}
+          {sr.special_instructions && (
+            <div className="text-[11px] bg-[#F9E4B7]/30 border border-[#F9E4B7] rounded p-2 text-[#7A5A11] mt-1">
+              <Info size={10} className="inline -mt-0.5 mr-0.5"/> {sr.special_instructions}
+            </div>
+          )}
+          {ctx.included_types.length > 0 && (
+            <div className="pt-2 border-t border-[#F0EDE4]">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-1.5">
+                Included waste categories
+              </div>
+              <div className="space-y-1">
+                {ctx.included_types.map((it) => (
+                  <div key={it.waste_type_id} className="flex items-center justify-between text-[11px] bg-[#F7F6F2] rounded px-2 py-1">
+                    <div className="min-w-0 flex-1">
+                      <span className="font-medium text-[#1A1A1A]">{it.waste_name}</span>
+                      <span className="text-[#8A8780] ml-1">· {it.category}</span>
+                    </div>
+                    <span className="text-[10px] text-[#2D5A27] font-mono ml-2">
+                      {it.allowed_quantity_kg} kg incl · ₹{it.excess_rate_per_kg}/excess kg
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {ctx.assigned_bags.length > 0 && (
+            <div className="pt-2 border-t border-[#F0EDE4]">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-1">
+                Assigned QR bags · {ctx.assigned_bags.length}
+              </div>
+              <div className="text-[10px] font-mono text-[#5C5A55] max-h-12 overflow-y-auto">
+                {ctx.assigned_bags.slice(0, 12).map((b) => b.qr_code).join(", ")}
+                {ctx.assigned_bags.length > 12 && ` +${ctx.assigned_bags.length - 12} more`}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Start button */}
+      {status === "pending" && (
+        <button onClick={startTask} disabled={busy} data-testid="task-start"
+                className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+          <Play size={16} weight="fill" />{busy ? "Starting…" : "Start job (GPS + time)"}
         </button>
       )}
 
-      {/* IN PROGRESS → Wizard */}
-      {isInProgress && primary && (
-        <>
-          {/* Step: Bag type */}
-          <Section
-            num={1}
-            title="Bag type"
-            desc="Pick how you're collecting today"
-          >
-            <div className="grid grid-cols-2 gap-2">
-              <ChoiceCard
-                active={bagType === "qr"}
-                onClick={() => setBagType("qr")}
-                icon={QrCode}
-                label="QR Bag"
-                desc="Scan or type code"
-                testid="bag-type-qr"
-              />
-              <ChoiceCard
-                active={bagType === "non_qr"}
-                onClick={() => setBagType("non_qr")}
-                icon={Keyboard}
-                label="Non-QR Bag"
-                desc="Manual category"
-                testid="bag-type-non-qr"
-              />
-            </div>
-          </Section>
-
-          {/* Step: Primary package — waste lines */}
-          <Section
-            num={2}
-            title="Package details"
-            desc={pkg ? pkg.name : "Loading…"}
-          >
-            {pkg && (
-              <PackageBlock
-                pkg={pkg}
-                block={primary}
-                blockIdx={0}
-                onAdd={() => openScan(0)}
-                onRemove={(li) => removeLine(0, li)}
-                bagType={bagType}
-              />
-            )}
-            {!pkg && (
-              <div className="bg-[#F9E4B7]/40 border border-[#F9E4B7] rounded-lg p-3 text-xs text-[#7A5A11]">
-                No package selected on this request. Pick one below to enable billing.
-                <select
-                  value={primary.package_id}
-                  onChange={(e) => setPrimary({ ...primary, package_id: e.target.value })}
-                  className="mt-2 w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white"
-                  data-testid="primary-pkg-select"
-                >
-                  <option value="">— Select package —</option>
-                  {(lookups?.packages || []).map((p) => (
-                    <option key={p.id} value={p.id}>{p.name} · ₹{p.price}</option>
-                  ))}
-                </select>
+      {/* Live collection summary */}
+      {canWork && (bags.length > 0 || total.totalKg > 0) && (
+        <div className="bg-[#0F1F0C] text-white rounded-lg p-4 space-y-2" data-testid="task-summary">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-[10px] uppercase tracking-[0.18em] opacity-70">Live collection</div>
+              <div className="font-heading text-lg">
+                {total.bagsN} bag{total.bagsN !== 1 ? "s" : ""} · {total.totalKg.toFixed(2)} kg
               </div>
-            )}
-          </Section>
-
-          {/* Cross-sell blocks */}
-          {crossSells.map((blk, idx) => {
-            const cspkg = pkgById[blk.package_id];
-            if (!cspkg) return null;
+            </div>
+            <Scales size={26} weight="duotone" className="opacity-70"/>
+          </div>
+          {Object.entries(total.perType).map(([wt, kg]) => {
+            const it = (ctx.included_types || []).find((x) => x.waste_type_id === wt);
+            const allowed = it?.allowed_quantity_kg || 0;
+            const over = allowed > 0 ? Math.max(0, kg - allowed) : 0;
             return (
-              <Section
-                key={blk._key || `${blk.package_id}-${blk.waste_category}-${idx}`}
-                num={`2.${idx + 1}`}
-                title={`Add-on: ${blk.waste_category || cspkg.name}`}
-                desc={cspkg.name}
-                onRemove={() => removeCrossSell(idx)}
-              >
-                <PackageBlock
-                  pkg={cspkg}
-                  block={blk}
-                  blockIdx={idx + 1}
-                  onAdd={() => openScan(idx + 1)}
-                  onRemove={(li) => removeLine(idx + 1, li)}
-                  bagType={bagType}
-                />
-              </Section>
+              <div key={wt} className="text-[11px] flex items-center justify-between border-t border-white/10 pt-1.5" data-testid={`task-total-${wt}`}>
+                <span className="opacity-80">{it?.waste_name || wt}</span>
+                <span className="font-mono">
+                  {kg.toFixed(2)} kg
+                  {allowed > 0 && (
+                    <span className={`ml-1 text-[10px] ${over > 0 ? "text-[#F4C7B9]" : "opacity-60"}`}>
+                      / {allowed} incl{over > 0 ? ` · +${over.toFixed(2)} excess` : ""}
+                    </span>
+                  )}
+                </span>
+              </div>
             );
           })}
+        </div>
+      )}
 
-          <button
-            onClick={() => setCsModalOpen(true)}
-            data-testid="btn-add-crosssell"
-            className="w-full h-11 border border-dashed border-[#2D5A27] text-[#2D5A27] rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 hover:bg-[#EFF3EE]"
-          >
-            <Plus size={14} weight="bold" />Add more waste category
-          </button>
-
-          {/* Extra charges */}
-          <Section num={3} title="Extra charges" desc="Optional add-ons">
-            <div className="space-y-1.5">
-              {(lookups?.extra_charges || []).length === 0 && (
-                <div className="text-xs text-[#8A8780]">No extras configured.</div>
-              )}
-              {(lookups?.extra_charges || []).map((ec) => {
-                const checked = extras.includes(ec.id);
-                return (
-                  <label
-                    key={ec.id}
-                    data-testid={`extra-${ec.id}`}
-                    className={`flex items-center gap-2 px-3 py-2.5 rounded-md cursor-pointer border ${checked ? "bg-[#EFF3EE] border-[#2D5A27]" : "bg-white border-[#E5E2D9]"}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) => {
-                        if (e.target.checked) setExtras([...extras, ec.id]);
-                        else setExtras(extras.filter((x) => x !== ec.id));
-                      }}
-                      className="accent-[#2D5A27]"
-                    />
-                    <span className="text-sm flex-1">{ec.label || ec.type}</span>
-                    <span className="font-mono text-sm">₹{ec.amount}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </Section>
-
-          {/* Notes */}
-          <Section num={4} title="Notes" desc="Optional remarks for admin">
-            <textarea
-              data-testid="task-notes"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g., gate locked, came back later, customer requested call…"
-              rows={2}
-              className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm bg-white"
-            />
-          </Section>
-
-          {/* Sticky bottom — Preview + Generate */}
-          <div className="fixed bottom-16 left-0 right-0 z-30 bg-white border-t border-[#E5E2D9] px-4 py-3 shadow-lg" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
-            <div className="max-w-lg mx-auto flex items-center gap-3">
-              <div className="flex-1">
-                <div className="text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">Estimated total</div>
-                <div className="font-heading text-xl text-[#1A1A1A]" data-testid="preview-total">
-                  ₹{previewTotal.toFixed(2)}
+      {/* QR MODE — bag list */}
+      {canWork && ctx.use_qr_bags && (
+        <>
+          <div className="space-y-2" data-testid="task-bags-list">
+            {bags.map((b, i) => (
+              <div key={b.qr_code} className="bg-white border border-[#E5E2D9] rounded-lg p-3 flex items-center gap-3" data-testid={`task-bag-${b.qr_code}`}>
+                <div className="w-8 h-8 rounded-md bg-[#D4E0D1] text-[#2D5A27] flex items-center justify-center text-xs font-heading">
+                  {i + 1}
                 </div>
+                <div className="flex-1 min-w-0">
+                  <div className="font-mono text-sm truncate">{b.qr_code}</div>
+                  <div className="text-[11px] text-[#5C5A55]">
+                    {b.color || "—"} · {b.waste_name || b.waste_category || "—"} · <span className="font-mono">{Number(b.weight_kg).toFixed(2)} kg</span>
+                    {b.manual && <span className="ml-1 text-[#C25D38]">· manual</span>}
+                    {b.already_saved && <span className="ml-1 text-[#8A8780]">· saved</span>}
+                  </div>
+                </div>
+                {!b.already_saved && (
+                  <button onClick={() => removeBag(b.qr_code)} data-testid={`task-bag-remove-${b.qr_code}`}
+                          className="p-2 text-[#C25D38] hover:bg-[#F9EDE7] rounded-md">
+                    <Trash size={14} />
+                  </button>
+                )}
               </div>
-              <button
-                onClick={() => setPreviewOpen(true)}
-                data-testid="btn-preview"
-                className="h-11 px-3 border border-[#E5E2D9] rounded-md text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]"
-              >
-                <Receipt size={13} />Preview
-              </button>
-              <button
-                onClick={generateInvoice}
-                disabled={busy}
-                data-testid="btn-generate-invoice"
-                className="h-11 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-semibold inline-flex items-center gap-1.5"
-              >
-                <CheckCircle size={14} weight="bold" />{busy ? "Pushing…" : "Generate"}
-                <ArrowRight size={12} weight="bold" />
-              </button>
-            </div>
+            ))}
+          </div>
+
+          {/* Add bag chooser */}
+          <div className="grid grid-cols-2 gap-2" data-testid="task-add-bag-choices">
+            <button onClick={openScanner} disabled={busy} data-testid="task-scan-bag"
+                    className="h-14 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex flex-col items-center justify-center gap-0.5">
+              <span className="inline-flex items-center gap-1.5"><QrCode size={16} weight="bold" />Scan QR bag</span>
+              <span className="text-[10px] opacity-70">Recommended</span>
+            </button>
+            <button onClick={openManualEntry} disabled={busy} data-testid="task-manual-bag"
+                    className="h-14 border border-[#E5E2D9] hover:bg-[#F7F6F2] rounded-md text-sm font-medium inline-flex flex-col items-center justify-center gap-0.5">
+              <span className="inline-flex items-center gap-1.5"><Keyboard size={16} />Enter manually</span>
+              <span className="text-[10px] text-[#8A8780]">Fallback</span>
+            </button>
           </div>
         </>
       )}
 
-      {/* DONE */}
-      {isDone && (
-        <div className="bg-[#D4E0D1]/40 border border-[#D4E0D1] rounded-lg p-5 text-center">
-          <CheckCircle size={28} className="inline-block mb-2" color="#2D5A27" weight="fill" />
-          <div className="font-heading text-lg text-[#1A3317]">Task complete</div>
-          {task.draft_invoice_no && (
-            <div className="text-xs text-[#5C5A55] mt-1 font-mono">
-              Draft invoice {task.draft_invoice_no} sent to admin
+      {/* NON-QR MODE — direct manual weight entry */}
+      {canWork && !ctx.use_qr_bags && (
+        <div className="bg-white border border-[#E5E2D9] rounded-lg p-4 space-y-3" data-testid="task-non-qr-entry">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Non-QR collection</div>
+            <div className="text-sm text-[#5C5A55]">
+              Enter the weight collected for each included waste category.
+            </div>
+          </div>
+          {(ctx.included_types || []).length === 0 && (
+            <div className="text-xs text-[#C25D38] bg-[#F9EDE7] rounded p-2">
+              <Warning size={12} className="inline -mt-0.5 mr-1"/>
+              Package has no included waste categories configured.
             </div>
           )}
-          <button
-            onClick={() => nav("/staff-app/tasks")}
-            className="mt-4 h-10 px-4 bg-[#2D5A27] text-white rounded-md text-sm font-medium inline-flex items-center gap-1.5"
-          >
-            <ListChecks size={13} />Back to my route
-          </button>
+          {(ctx.included_types || []).map((it) => (
+            <div key={it.waste_type_id} className="flex items-center gap-3" data-testid={`task-non-qr-line-${it.waste_type_id}`}>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-medium truncate">{it.waste_name}</div>
+                <div className="text-[10px] text-[#8A8780]">
+                  {it.category} · {it.allowed_quantity_kg} kg incl · ₹{it.excess_rate_per_kg}/excess kg
+                </div>
+              </div>
+              <div className="w-28">
+                <input inputMode="decimal" value={nonQrWeights[it.waste_type_id] || ""}
+                        onChange={(e) => setNonQrWeights((w) => ({ ...w, [it.waste_type_id]: e.target.value }))}
+                        placeholder="0.0 kg"
+                        data-testid={`task-non-qr-weight-${it.waste_type_id}`}
+                        className="w-full h-10 px-2 border border-[#E5E2D9] rounded text-sm font-mono text-right"/>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
-      {/* Scan / Manual entry modal */}
+      {/* Notes + confirm */}
+      {canWork && (
+        <div className="space-y-3">
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1">
+              Notes (optional)
+            </label>
+            <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)}
+                       placeholder="Any remark for the office…"
+                       data-testid="task-notes"
+                       className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
+          </div>
+          {(ctx.extra_charges || []).length > 0 && (
+            <details className="bg-white border border-[#E5E2D9] rounded-md p-3" data-testid="task-extras">
+              <summary className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] cursor-pointer">
+                Extra charges
+              </summary>
+              <div className="pt-2 space-y-1.5">
+                {ctx.extra_charges.map((x) => (
+                  <label key={x.id} className="flex items-center gap-2 text-xs">
+                    <input type="checkbox" checked={extras.includes(x.id)}
+                            onChange={(e) => setExtras(
+                              e.target.checked
+                                ? [...extras, x.id]
+                                : extras.filter((y) => y !== x.id),
+                            )}
+                            data-testid={`task-extra-${x.id}`}
+                            className="w-4 h-4 accent-[#2D5A27]"/>
+                    {x.name} <span className="text-[#8A8780] font-mono ml-auto">₹{x.amount}</span>
+                  </label>
+                ))}
+              </div>
+            </details>
+          )}
+          <button onClick={submit} disabled={busy}
+                  data-testid="task-confirm"
+                  className="w-full h-12 bg-[#C89E3E] hover:bg-[#B38A2F] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+            <Receipt size={16} weight="fill" />
+            {busy ? "Generating…" : (ctx.invoice_verification_required
+              ? "Confirm — send draft to office"
+              : "Confirm — generate invoice")}
+            <ArrowRight size={12} weight="bold" />
+          </button>
+          {ctx.invoice_verification_required && (
+            <div className="text-[10px] text-[#8A8780] text-center">
+              Office will verify & finalise the invoice.
+            </div>
+          )}
+        </div>
+      )}
+
+      {finished && (
+        <div className="bg-[#D4E0D1] text-[#1A3317] rounded-lg p-4 text-sm text-center">
+          <CheckCircle size={24} weight="fill" className="inline-block mb-1"/>
+          <div>This task is <strong>{status}</strong>.</div>
+        </div>
+      )}
+
+      {/* Scan modal */}
       {scanOpen && (
         <ScanModal
-          bagType={bagType}
-          lookups={lookups}
-          code={scanCode}
-          setCode={setScanCode}
-          weight={scanWeight}
-          setWeight={setScanWeight}
-          wasteTypeId={scanWasteTypeId}
-          setWasteTypeId={setScanWasteTypeId}
-          manual={scanManual}
-          setManual={setScanManual}
-          onClose={() => setScanOpen(false)}
-          onSave={addLine}
-        />
-      )}
-
-      {/* Cross-sell modal */}
-      {csModalOpen && (
-        <CrossSellModal
-          lookups={lookups}
-          category={csCategory}
-          setCategory={setCsCategory}
-          pkgId={csPackage}
-          setPkgId={setCsPackage}
-          onClose={() => setCsModalOpen(false)}
-          onAdd={addCrossSell}
-        />
-      )}
-
-      {/* Preview modal */}
-      {previewOpen && pkg && (
-        <PreviewModal
-          pkg={pkg}
-          primary={primary}
-          crossSells={crossSells}
-          extras={extras}
-          lookups={lookups}
-          pkgById={pkgById}
-          total={previewTotal}
-          onClose={() => setPreviewOpen(false)}
+          onCancel={() => { setScanOpen(false); setEntryFor(null); setEntryWeights({}); }}
+          onCode={(code) => validateAndFetch(code)}
+          manualMode={manualMode}
+          manualCode={manualCode}
+          setManualCode={setManualCode}
+          busy={busy}
+          entryFor={entryFor}
+          entryWeights={entryWeights}
+          setEntryWeights={setEntryWeights}
+          onSave={saveBagEntry}
+          included={ctx.included_types || []}
         />
       )}
     </div>
   );
 }
 
-// =============== Components ===============
-const Section = ({ num, title, desc, children, onRemove }) => (
-  <section className="bg-white border border-[#E5E2D9] rounded-lg p-4">
-    <div className="flex items-center gap-2 mb-3">
-      <span className="w-6 h-6 rounded-full bg-[#D4E0D1] text-[#2D5A27] inline-flex items-center justify-center text-[11px] font-mono font-bold">
-        {num}
-      </span>
-      <div className="flex-1">
-        <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">{title}</div>
-        {desc && <div className="text-xs text-[#8A8780]">{desc}</div>}
-      </div>
-      {onRemove && (
-        <button onClick={onRemove} className="p-1 text-[#C25D38] hover:bg-[#F7F6F2] rounded">
-          <X size={14} weight="bold" />
-        </button>
-      )}
-    </div>
-    {children}
-  </section>
-);
+// ═════════════════════════════════════════════════════════════════════
+// Scan modal
+// ═════════════════════════════════════════════════════════════════════
+function ScanModal({
+  onCancel, onCode, manualMode, manualCode, setManualCode, busy,
+  entryFor, entryWeights, setEntryWeights, onSave, included,
+}) {
+  const scannerRef = useRef(null);
+  const [cameraErr, setCameraErr] = useState("");
+  const inWeighing = !!entryFor;
 
-const ChoiceCard = ({ active, onClick, icon: Icon, label, desc, testid }) => (
-  <button
-    onClick={onClick}
-    data-testid={testid}
-    className={`p-3 rounded-md border-2 text-left transition ${active ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] bg-white hover:border-[#2D5A27]"}`}
-  >
-    <Icon size={20} color={active ? "#2D5A27" : "#5C5A55"} weight={active ? "fill" : "duotone"} />
-    <div className="font-heading text-sm mt-1.5 leading-tight">{label}</div>
-    <div className="text-[10px] text-[#8A8780] mt-0.5">{desc}</div>
-  </button>
-);
+  useEffect(() => {
+    if (manualMode || inWeighing) return;
+    let active = true;
+    const id = "task-html5-qr";
+    const start = async () => {
+      try {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const scanner = new Html5Qrcode(id, { verbose: false });
+        scannerRef.current = scanner;
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decoded) => {
+            if (!active) return;
+            const cleaned = String(decoded || "").trim().toUpperCase();
+            if (cleaned) {
+              active = false;
+              scanner.stop().catch(() => {}).finally(() => scanner.clear?.());
+              onCode(cleaned);
+            }
+          },
+          () => {},
+        );
+      } catch (e) {
+        setCameraErr(String(e?.message || e));
+      }
+    };
+    start();
+    return () => {
+      active = false;
+      const s = scannerRef.current;
+      if (s) s.stop().catch(() => {}).finally(() => s.clear?.());
+    };
+  }, [manualMode, inWeighing, onCode]);
 
-const PackageBlock = ({ pkg, block, blockIdx, onAdd, onRemove, bagType }) => {
-  const wasteItems = (pkg.items || []).filter((it) => it.kind === "waste");
-  // group lines by category
-  const linesByCat = {};
-  (block.waste_lines || []).forEach((l, i) => {
-    const k = l.waste_category || "Other";
-    linesByCat[k] = linesByCat[k] || [];
-    linesByCat[k].push({ ...l, _idx: i });
-  });
-  const totalKg = (block.waste_lines || []).reduce(
-    (s, l) => s + parseFloat(l.quantity_kg || 0), 0,
-  );
   return (
-    <div data-testid={`pkg-block-${blockIdx}`}>
-      {/* Allowance preview rows */}
-      <div className="space-y-1.5 mb-3">
-        {wasteItems.map((it, i) => {
-          const cat = it.category || "Other";
-          const collected = (linesByCat[cat] || []).reduce(
-            (s, l) => s + parseFloat(l.quantity_kg || 0), 0,
-          );
-          const allow = parseFloat(it.allowed_quantity || 0);
-          const over = collected > allow;
-          return (
-            <div key={i} className="text-[11px] flex items-center gap-2 px-2.5 py-1.5 rounded bg-[#F7F6F2]">
-              <Tag size={10} className="text-[#5C5A55]" />
-              <span className="text-[#1A1A1A]">{cat}</span>
-              <span className="ml-auto font-mono">
-                <span className={over ? "text-[#C25D38] font-bold" : "text-[#2D5A27]"}>
-                  {collected.toFixed(2)}
-                </span>
-                <span className="text-[#8A8780]"> / {allow}kg</span>
-                {it.excess_rate ? <span className="text-[#8A8780] ml-1">· ₹{it.excess_rate}/kg over</span> : null}
-              </span>
-            </div>
-          );
-        })}
-        {wasteItems.length === 0 && (
-          <div className="text-[11px] text-[#8A8780]">Package has no waste allowances configured.</div>
-        )}
-      </div>
+    <div className="fixed inset-0 z-40 bg-black/60 flex items-end sm:items-center justify-center" onClick={onCancel} data-testid="task-scan-modal">
+      <div className="bg-white w-full sm:max-w-md sm:rounded-lg rounded-t-2xl p-5 max-h-[92vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-3">
+          <div className="font-heading text-lg inline-flex items-center gap-1.5">
+            {manualMode ? <Keyboard size={16}/> : <QrCode size={16}/>}
+            {inWeighing ? "Enter weight" : manualMode ? "Enter QR bag ID" : "Scan QR bag"}
+          </div>
+          <button onClick={onCancel} className="p-1.5 rounded hover:bg-[#F7F6F2]">
+            <X size={16} />
+          </button>
+        </div>
 
-      {/* Recorded lines */}
-      {(block.waste_lines || []).length > 0 && (
-        <div className="space-y-1.5 mb-3">
-          {(block.waste_lines || []).map((l, li) => (
-            <div key={l._key || l.qr_code || `${l.waste_type_id}-${li}`} className="bg-white border border-[#E5E2D9] rounded p-2 flex items-center gap-2">
-              <Package size={12} className="text-[#2D5A27]" weight="fill" />
-              <div className="flex-1 min-w-0">
-                <div className="text-[12px] truncate">
-                  {l.waste_name || "?"}
-                  {l.waste_category && (
-                    <span className="text-[10px] text-[#8A8780]"> · {l.waste_category}</span>
-                  )}
-                </div>
-                <div className="text-[10px] text-[#8A8780] font-mono">
-                  {l.qr_code ? l.qr_code : "Manual"} · {l.quantity_kg} kg
-                  {l.manual && (
-                    <span className="ml-1 text-[#7A5A11] bg-[#F9E4B7] px-1 rounded">MANUAL</span>
-                  )}
-                </div>
+        {/* Weighing step */}
+        {inWeighing ? (
+          <div className="space-y-3" data-testid="task-weigh-panel">
+            <div className="bg-[#F7F6F2] rounded-md p-3">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Bag details</div>
+              <div className="font-mono text-sm mt-0.5">{entryFor.qr_code}</div>
+              <div className="text-[11px] text-[#5C5A55]">
+                {entryFor.color ? <><strong>{entryFor.color}</strong> · </> : null}
+                {entryFor.bag_type || "—"} · {entryFor.waste_name || entryFor.waste_category || "—"}
               </div>
-              <button
-                onClick={() => onRemove(li)}
-                className="p-1 text-[#C25D38] hover:bg-[#F7F6F2] rounded"
-              >
-                <X size={11} weight="bold" />
+              {entryFor.customer && (
+                <div className="text-[11px] text-[#2D5A27] mt-1">
+                  <User size={10} className="inline -mt-0.5 mr-0.5"/>
+                  {entryFor.customer.name}
+                  {entryFor.package && <> · <Package size={10} className="inline -mt-0.5 mx-0.5"/>{entryFor.package.name}</>}
+                </div>
+              )}
+              <div className="text-[10px] uppercase tracking-[0.16em] text-[#2D5A27] mt-1">
+                Status · {entryFor.status || "—"}
+              </div>
+            </div>
+            {/* Weight inputs — restricted to included waste types (if the
+                bag already has a specific waste_type_id, only that row
+                shows; otherwise any included row can be filled). */}
+            {(() => {
+              const bagWt = entryFor.waste_type_id;
+              const rows = bagWt
+                ? included.filter((it) => it.waste_type_id === bagWt)
+                : included;
+              if (rows.length === 0) {
+                return (
+                  <div className="text-xs text-[#C25D38] bg-[#F9EDE7] rounded p-2">
+                    <Warning size={12} className="inline -mt-0.5 mr-1"/>
+                    This bag&apos;s waste type is not included in the customer&apos;s package.
+                  </div>
+                );
+              }
+              return rows.map((it) => (
+                <div key={it.waste_type_id} className="flex items-center gap-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium truncate">{it.waste_name}</div>
+                    <div className="text-[10px] text-[#8A8780]">{it.category}</div>
+                  </div>
+                  <input inputMode="decimal" autoFocus
+                          value={entryWeights[it.waste_type_id] ?? ""}
+                          onChange={(e) => setEntryWeights({ ...entryWeights, [it.waste_type_id]: e.target.value })}
+                          placeholder="0.0"
+                          data-testid={`task-weigh-${it.waste_type_id}`}
+                          className="w-24 h-11 px-2 border border-[#E5E2D9] rounded text-sm font-mono text-right"/>
+                  <div className="text-xs text-[#8A8780] w-6">kg</div>
+                </div>
+              ));
+            })()}
+            <div className="flex gap-2 pt-1">
+              <button onClick={onCancel} className="flex-1 h-11 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+              <button onClick={onSave} data-testid="task-weigh-save"
+                      className="flex-1 h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                <CheckCircle size={14} weight="bold" />Save bag
               </button>
             </div>
-          ))}
-          <div className="text-[10px] text-right font-mono text-[#5C5A55]">
-            Total: {totalKg.toFixed(2)} kg · {(block.waste_lines || []).length} entries
           </div>
-        </div>
-      )}
-
-      <button
-        onClick={onAdd}
-        data-testid={`pkg-add-line-${blockIdx}`}
-        className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2"
-      >
-        {bagType === "qr" ? <QrCode size={14} weight="fill" /> : <Keyboard size={14} />}
-        {bagType === "qr" ? "Scan / Add QR bag" : "Add waste entry"}
-      </button>
-    </div>
-  );
-};
-
-const ScanModal = ({
-  bagType, lookups, code, setCode, weight, setWeight,
-  wasteTypeId, setWasteTypeId, manual, setManual, onClose, onSave,
-}) => {
-  const allTypes = (lookups?.waste_categories || []).flatMap((g) =>
-    g.types.map((t) => ({ ...t, category: g.category })),
-  );
-  return (
-    <div className="fixed inset-0 z-40 bg-black/60 flex items-end sm:items-center justify-center" onClick={onClose}>
-      <div className="bg-white w-full sm:max-w-md sm:rounded-lg rounded-t-2xl p-5" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">Add bag</div>
-            <div className="font-heading text-lg">
-              {bagType === "qr" ? "Scan QR / Manual" : "Manual waste entry"}
-            </div>
-          </div>
-          <button onClick={onClose} className="p-1.5 hover:bg-[#F7F6F2] rounded">
-            <X size={18} weight="bold" />
-          </button>
-        </div>
-
-        {bagType === "qr" && (
-          <div className="bg-[#F7F6F2] border border-dashed border-[#E5E2D9] rounded-lg p-5 text-center mb-4" data-testid="scan-area">
-            <Camera size={32} color="#2D5A27" weight="duotone" className="inline-block mb-1" />
-            <div className="text-xs text-[#8A8780]">
-              Camera scan coming soon · type the code below
-            </div>
-          </div>
-        )}
-
-        {bagType === "non_qr" && (
-          <div className="bg-[#F9E4B7]/40 border border-[#F9E4B7] rounded-lg p-3 mb-4 flex items-start gap-2 text-xs text-[#7A5A11]">
-            <Warning size={14} className="mt-0.5 shrink-0" />
-            <div>Non-QR / damaged bags will be flagged in fraud dashboard.</div>
-          </div>
-        )}
-
-        <div className="space-y-3">
-          {bagType === "qr" && (
+        ) : manualMode ? (
+          <div className="space-y-3" data-testid="task-manual-panel">
             <div>
-              <label className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55] block mb-1.5">QR code</label>
-              <input
-                data-testid="scan-code"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="e.g. RB000001"
-                autoFocus
-                className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono uppercase"
-              />
+              <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">QR bag ID</label>
+              <input value={manualCode} onChange={(e) => setManualCode(e.target.value.toUpperCase())}
+                      placeholder="RB000020" autoFocus
+                      data-testid="task-manual-code"
+                      className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono uppercase"/>
             </div>
-          )}
-          {bagType === "non_qr" && (
-            <div>
-              <label className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55] block mb-1.5">Waste type</label>
-              <select
-                data-testid="scan-waste-type"
-                value={wasteTypeId}
-                onChange={(e) => setWasteTypeId(e.target.value)}
-                className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white"
-              >
-                <option value="">— Select —</option>
-                {(lookups?.waste_categories || []).map((g) => (
-                  <optgroup key={g.category} label={g.category}>
-                    {g.types.map((tt) => (
-                      <option key={tt.id} value={tt.id}>{tt.name}</option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              <div className="text-[10px] text-[#8A8780] mt-1">
-                {allTypes.length} types available
-              </div>
-            </div>
-          )}
-          <div>
-            <label className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55] block mb-1.5">Weight (kg)</label>
-            <div className="relative">
-              <Scales size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8780]" />
-              <input
-                data-testid="scan-weight"
-                type="number"
-                step="0.01"
-                min="0"
-                value={weight}
-                onChange={(e) => setWeight(e.target.value)}
-                placeholder="0.00"
-                inputMode="decimal"
-                className="w-full h-11 pl-9 pr-3 border border-[#E5E2D9] rounded-md text-sm font-mono"
-              />
+            <div className="flex gap-2">
+              <button onClick={onCancel} className="flex-1 h-11 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+              <button onClick={() => onCode(manualCode)} disabled={busy || !manualCode.trim()}
+                      data-testid="task-manual-lookup"
+                      className="flex-1 h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                <ArrowRight size={14} weight="bold" />{busy ? "…" : "Look up"}
+              </button>
             </div>
           </div>
-          {bagType === "qr" && (
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={manual}
-                onChange={(e) => setManual(e.target.checked)}
-                className="accent-[#2D5A27]"
-                data-testid="scan-manual"
-              />
-              <Keyboard size={14} weight="duotone" />
-              Damaged QR — flag manual entry
-            </label>
-          )}
-          <button
-            onClick={onSave}
-            data-testid="btn-save-line"
-            className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2"
-          >
-            <Plus size={14} weight="bold" />Add entry
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const CrossSellModal = ({
-  lookups, category, setCategory, pkgId, setPkgId, onClose, onAdd,
-}) => {
-  const cats = (lookups?.waste_categories || []).map((g) => g.category);
-  const matchingPkgs = (lookups?.packages || []).filter((p) => {
-    if (!category) return false;
-    return (p.items || []).some(
-      (it) => it.kind === "waste"
-        && (it.category || "").toLowerCase() === category.toLowerCase(),
-    );
-  });
-  return (
-    <div className="fixed inset-0 z-40 bg-black/60 flex items-end sm:items-center justify-center" onClick={onClose}>
-      <div className="bg-white w-full sm:max-w-md sm:rounded-lg rounded-t-2xl p-5" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-3">
-          <div className="font-heading text-lg">Add waste category</div>
-          <button onClick={onClose} className="p-1.5 hover:bg-[#F7F6F2] rounded">
-            <X size={18} weight="bold" />
-          </button>
-        </div>
-        <div className="text-xs text-[#8A8780] mb-4">
-          Charge customer for additional waste types beyond the requested package.
-        </div>
-        <div className="space-y-3">
-          <div>
-            <label className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55] block mb-1.5">Category</label>
-            <select
-              value={category}
-              onChange={(e) => { setCategory(e.target.value); setPkgId(""); }}
-              data-testid="cs-category"
-              className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white"
-            >
-              <option value="">— Select —</option>
-              {cats.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55] block mb-1.5">Package</label>
-            <select
-              value={pkgId}
-              onChange={(e) => setPkgId(e.target.value)}
-              data-testid="cs-package"
-              disabled={!category}
-              className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white disabled:opacity-50"
-            >
-              <option value="">— Select —</option>
-              {matchingPkgs.map((p) => (
-                <option key={p.id} value={p.id}>{p.name} · ₹{p.price}</option>
-              ))}
-            </select>
-            {category && matchingPkgs.length === 0 && (
-              <div className="text-[10px] text-[#C25D38] mt-1">
-                No packages configured for this category
+        ) : (
+          <div className="space-y-2" data-testid="task-camera-panel">
+            <div id="task-html5-qr" className="w-full aspect-square bg-black rounded-md overflow-hidden"/>
+            <div className="text-[11px] text-[#5C5A55] text-center">
+              <Camera size={12} className="inline -mt-0.5 mr-1"/>
+              Point the camera at the bag&apos;s QR sticker
+            </div>
+            {cameraErr && (
+              <div className="text-xs text-[#C25D38] bg-[#F9EDE7] rounded p-2">
+                Camera error: {cameraErr}
               </div>
             )}
+            <button onClick={onCancel} className="w-full h-10 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
           </div>
-          <button
-            onClick={onAdd}
-            data-testid="btn-add-crosssell-confirm"
-            disabled={!category || !pkgId}
-            className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2"
-          >
-            <Plus size={13} weight="bold" />Add to invoice
-          </button>
-        </div>
+        )}
       </div>
     </div>
   );
-};
-
-const PreviewModal = ({ pkg, primary, crossSells, extras, lookups, pkgById, total, onClose }) => (
-  <div className="fixed inset-0 z-40 bg-black/60 flex items-end sm:items-center justify-center" onClick={onClose}>
-    <div className="bg-white w-full sm:max-w-md sm:rounded-lg rounded-t-2xl p-5 max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-center justify-between mb-3">
-        <div className="font-heading text-lg">Bill preview</div>
-        <button onClick={onClose} className="p-1.5 hover:bg-[#F7F6F2] rounded">
-          <X size={18} weight="bold" />
-        </button>
-      </div>
-      <div className="space-y-2 text-sm">
-        <Row label={`Package: ${pkg.name}`} amount={pkg.price} />
-        {(primary?.waste_lines || []).map((l, i) => (
-          <Row key={l._key || l.qr_code || `pw-${i}`} label={`  ↳ ${l.waste_name || "?"} · ${l.quantity_kg}kg`} amount={0} muted />
-        ))}
-        {crossSells.map((blk, idx) => {
-          const cspkg = pkgById[blk.package_id];
-          if (!cspkg) return null;
-          return (
-            <React.Fragment key={blk._key || `${blk.package_id}-${blk.waste_category}-${idx}`}>
-              <Row label={`Add-on: ${cspkg.name}`} amount={cspkg.price} />
-              {(blk.waste_lines || []).map((l, i) => (
-                <Row key={l._key || l.qr_code || `cs-${idx}-${i}`} label={`  ↳ ${l.waste_name || "?"} · ${l.quantity_kg}kg`} amount={0} muted />
-              ))}
-            </React.Fragment>
-          );
-        })}
-        {extras.map((eid) => {
-          const ec = (lookups?.extra_charges || []).find((x) => x.id === eid);
-          if (!ec) return null;
-          return <Row key={eid} label={`Extra: ${ec.label || ec.type}`} amount={ec.amount} />;
-        })}
-        <div className="border-t border-[#E5E2D9] mt-3 pt-3 flex items-center">
-          <div className="font-heading text-base flex-1">Estimated total</div>
-          <div className="font-heading text-xl">₹{total.toFixed(2)}</div>
-        </div>
-        <div className="text-[10px] text-[#8A8780]">
-          GST + excess charges will be applied server-side. Admin will finalize before sending.
-        </div>
-      </div>
-    </div>
-  </div>
-);
-
-const Row = ({ label, amount, muted }) => (
-  <div className={`flex items-center text-${muted ? "[11px]" : "sm"}`}>
-    <div className={`flex-1 ${muted ? "text-[#8A8780]" : "text-[#1A1A1A]"}`}>{label}</div>
-    <div className={`font-mono ${muted ? "text-[#8A8780]" : "text-[#1A1A1A]"}`}>
-      {amount > 0 ? `₹${parseFloat(amount).toFixed(2)}` : "—"}
-    </div>
-  </div>
-);
+}
