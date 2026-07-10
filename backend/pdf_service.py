@@ -468,7 +468,7 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
         lc_y = _kv("e-Bill URL", invoice["ebill_url"], lc_y, width=17 * cm)
     y = min(lc_y, rc_y) - 0.2 * cm
 
-    # ── QR bag block ──
+    # ── QR bag block · tabular ──
     qr_bags = invoice.get("_qr_bags") or []
     bag_codes = invoice.get("field_bag_codes") or []
     y = _section("QR-coded bags · chain of custody", y)
@@ -476,20 +476,45 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
         c.setFillColor(black); c.setFont("Helvetica", 8)
         c.drawString(2 * cm, y, f"Bags used: {len(qr_bags)}  ·  Type: {invoice.get('field_bag_type') or '—'}")
         y -= 0.4 * cm
-        for i, bag in enumerate(qr_bags[:8]):
-            c.setFillColor(BORDER)
-            c.rect(2 * cm, y - 0.28 * cm, 0.28 * cm, 0.28 * cm, fill=1, stroke=0)
-            c.setFillColor(black); c.setFont("Helvetica", 7)
-            info = f"#{bag.get('qr_code','—')}  ·  {bag.get('waste_category') or '—'}  ·  {bag.get('status', '—')}  ·  {bag.get('color') or '—'}"
-            c.drawString(2.4 * cm, y - 0.2 * cm, info[:90])
+        # Column layout — matches the on-portal table shown to office staff
+        cols = [
+            ("#",         2.00 * cm, 0.6 * cm),
+            ("QR code",   2.60 * cm, 4.4 * cm),
+            ("Category",  7.00 * cm, 3.6 * cm),
+            ("Waste",    10.60 * cm, 3.4 * cm),
+            ("Weight",   14.00 * cm, 2.0 * cm),
+            ("Status",   16.00 * cm, 3.0 * cm),
+        ]
+        # Header row
+        c.setFillColor(BG); c.rect(2 * cm, y - 0.32 * cm, 17 * cm, 0.4 * cm, fill=1, stroke=0)
+        c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 7)
+        for label, cx, _cw in cols:
+            c.drawString(cx, y - 0.2 * cm, label.upper())
+        y -= 0.5 * cm
+        c.setFillColor(black); c.setFont("Helvetica", 7)
+        MAX_ROWS = 20
+        for i, bag in enumerate(qr_bags[:MAX_ROWS]):
+            wt = bag.get("collected_weight_kg") or bag.get("weight_kg") or 0
+            row = [
+                str(i + 1),
+                str(bag.get("qr_code", "—")),
+                (bag.get("waste_category") or bag.get("color") or "—")[:18],
+                (bag.get("waste_name") or bag.get("bag_type") or "—")[:18],
+                f"{float(wt):.2f} kg" if wt else "—",
+                (bag.get("status") or "—")[:14],
+            ]
+            for val, (_lbl, cx, _cw) in zip(row, cols):
+                c.drawString(cx, y - 0.2 * cm, val)
+            c.setStrokeColor(BORDER); c.setLineWidth(0.25)
+            c.line(2 * cm, y - 0.32 * cm, 19 * cm, y - 0.32 * cm)
             y -= 0.35 * cm
-        if len(qr_bags) > 8:
+        if len(qr_bags) > MAX_ROWS:
             c.setFillColor(MUTED); c.setFont("Helvetica-Oblique", 7)
-            c.drawString(2 * cm, y, f"+ {len(qr_bags) - 8} more bags (full list in web portal)")
+            c.drawString(2 * cm, y, f"+ {len(qr_bags) - MAX_ROWS} more bags (full list in the web portal)")
             y -= 0.35 * cm
     elif bag_codes:
         c.setFillColor(black); c.setFont("Helvetica", 8)
-        c.drawString(2 * cm, y, f"Bag codes: {', '.join(bag_codes[:8])}")
+        c.drawString(2 * cm, y, f"Bag codes ({len(bag_codes)}): {', '.join(bag_codes[:12])}")
         y -= 0.4 * cm
     else:
         c.setFillColor(MUTED); c.setFont("Helvetica-Oblique", 8)

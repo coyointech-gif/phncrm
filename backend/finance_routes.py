@@ -95,6 +95,10 @@ class ManualInvoiceIn(BaseModel):
     due_date: Optional[str] = None      # YYYY-MM-DD (payment due)
     field_staff_id: Optional[str] = None
     consolidated_segments: List[ConsolidatedSegmentIn] = []
+    # Iter 41 — Manual-invoice QR toggle: office staff can attach existing
+    # QR bags to a manual invoice so chain-of-custody is preserved even for
+    # office-created bills. Each entry gets `collected` on save.
+    attach_qr_bags: List[str] = Field(default_factory=list)
 
 
 class CreateOrderIn(BaseModel):
@@ -529,6 +533,56 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
     invoice["ebill_base_url"] = base
     await db.invoices.insert_one(invoice)
 
+    # Iter 41 · Attach QR bags requested from the office builder. Each bag
+    # must be issued & unused; auto-marks them collected, writes a chain-
+    # of-custody entry, and links them to this invoice.
+    if body.attach_qr_bags:
+        attached_now = now_iso()
+        bag_codes_used: list[str] = []
+        for raw in body.attach_qr_bags:
+            code = (raw or "").upper().strip()
+            if not code:
+                continue
+            qr = await db.qr_bags.find_one(
+                {"tenant_id": tid, "qr_code": code}, {"_id": 0},
+            )
+            if not qr:
+                continue
+            status = (qr.get("status") or "").lower()
+            if status in ("collected", "received", "processed", "cancelled",
+                             "void", "disposed"):
+                continue
+            await db.qr_bags.update_one(
+                {"qr_code": code, "tenant_id": tid},
+                {"$set": {"status": "collected", "collected_at": attached_now,
+                           "collected_by": user["id"],
+                           "customer_id": qr.get("customer_id") or body.customer_id,
+                           "invoice_id": invoice["id"],
+                           "invoice_no": invoice["invoice_no"],
+                           "source": "manual_invoice",
+                           "updated_at": attached_now}},
+            )
+            await db.qr_chain_of_custody.insert_one({
+                "id": new_id(), "tenant_id": tid,
+                "qr_code": code, "qr_id": qr["id"],
+                "event": "collected",
+                "actor_type": "office_staff",
+                "actor_id": user["id"], "actor_name": user.get("name") or user.get("email"),
+                "customer_id": qr.get("customer_id") or body.customer_id,
+                "invoice_id": invoice["id"], "invoice_no": invoice["invoice_no"],
+                "source": "manual_invoice",
+                "timestamp": attached_now,
+            })
+            bag_codes_used.append(code)
+        if bag_codes_used:
+            await db.invoices.update_one(
+                {"id": invoice["id"], "tenant_id": tid},
+                {"$set": {"field_bag_codes": bag_codes_used,
+                           "field_bag_type": "qr"}},
+            )
+            invoice["field_bag_codes"] = bag_codes_used
+            invoice["field_bag_type"] = "qr"
+
     # If this invoice has any PAY waste lines (customer sold to us), record a payout
     # tracking the gross credit so ops can reconcile customer payouts separately.
     pay_items = [it for it in invoice["items"] if it.get("transaction_type") == "PAY"]
@@ -779,6 +833,20 @@ async def invoice_pdf(iid: str, request: Request, detailed: int = 0,
                 {"tenant_id": user["tenant_id"], "qr_code": {"$in": inv["field_bag_codes"]}},
                 {"_id": 0},
             ).to_list(200)
+            # Enrich bags with waste name/category so the PDF table can
+            # print human-readable columns.
+            wt_ids = list({b.get("waste_type_id") for b in qr_bags if b.get("waste_type_id")})
+            wt_map: dict = {}
+            if wt_ids:
+                async for w in db.waste_types.find(
+                    {"tenant_id": user["tenant_id"], "id": {"$in": wt_ids}},
+                    {"_id": 0, "id": 1, "category": 1, "waste_name": 1, "name": 1},
+                ):
+                    wt_map[w["id"]] = w
+            for b in qr_bags:
+                wt = wt_map.get(b.get("waste_type_id") or "") or {}
+                b["waste_category"] = b.get("waste_category") or wt.get("category")
+                b["waste_name"] = b.get("waste_name") or wt.get("waste_name") or wt.get("name")
             inv["_qr_bags"] = qr_bags
     pdf = generate_invoice_pdf(inv, tenant, inv["customer"], verify_url, settings=settings)
     suffix = "-detailed" if detailed else ""

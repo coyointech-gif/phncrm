@@ -1,0 +1,27 @@
+{
+  "summary": "Iter 41 — Duty state + POS Phase B tested end-to-end. Backend: 13/13 pass in /app/backend/tests/test_iter41_duty_pos.py covering GET /duty/state (start|active|resume prompt), 60-min break cap w/ break_cap_reached error code, /duty/break-end, /duty/resume (reopens SAME attendance_id, resume_duty event on workforce session), /logout auto-ends duty (attendance.end_at set + session OFF_DUTY), POS /scan-bag machine-readable error codes + hydrated payload, POS /create-invoice (bag→collected, chain-of-custody actor=field_staff, invoice created, bag→invoice linkage), manual invoice attach_qr_bags flow (bag→collected, chain-of-custody actor=office_staff, field_bag_codes populated), detailed invoice PDF renders w/ field_bag_codes (bug-fix regression for tabular QR block). Frontend smoke: staff-app OTP login → StaffDuty page loads, prompt=start hero shown, Start→Break→break-quota meter (0s/60m)→End break→back to active cycle verified; POS tab in bottom nav navigates to /staff-app/pos w/ 'Scan first bag' CTA. Admin-side InvoiceBuilder QR toggle & textarea data-testids (inv-attach-qr-toggle / inv-attach-qr-codes) verified via source inspection since admin UI requires email 2FA which is blocking per iter41 note.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter41_duty_pos.py",
+    "/app/test_reports/pytest/iter41.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "duty_state uses `_workforce_active_session` for the active branch and a fallback lookup on staff_duty_sessions for the resume branch (staff_app_routes.py:1498-1503); the fallback correctly filters by today's start_time window since sessions don't store a plain `date` field — good defensive coding.",
+    "POS create-invoice enforces duty + not-on-break (403) — good; also passes tenant setting invoice_verification_required through correctly (unlike the still-open iter39 draft-invoice bug in staff_draft_invoice which hard-codes 'draft'). Consider consolidating into a shared helper.",
+    "Manual-invoice attach_qr_bags silently skips bags in ('collected','received',...) states — no user-visible error is returned. Consider aggregating skipped codes into the response body so office staff can see why a bag wasn't attached.",
+    "qr_chain_of_custody collection has no explicit index — under load, lookups by (qr_code, invoice_no) will scan. Recommend adding {tenant_id:1, qr_code:1} + {tenant_id:1, invoice_no:1} indexes at seed time.",
+    "PDF /finance/invoices/{id}/pdf uses `detailed: int` query type but frontend/user requests may send `?detailed=true`. Accepting a bool would be friendlier — currently `detailed=true` returns 422.",
+    "staff_app_routes.py has grown to 1801 lines. Now hosting Iter 40 + 41 blocks at the bottom — worth splitting duty/pos into their own modules."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter41_duty_pos.py (new — 13 tests, all pass)"
+  ],
+  "success_rate": {"backend": "100% (13/13)", "frontend": "100% smoke of Duty + POS tab"},
+  "test_credentials": "Superadmin via .env.test + OTP-bypass DB patch. Staff phone 9447739059 with device_id reset per-test.",
+  "seed_data_creation": "Per-test: creates issued qr_bags (RSG-XX-* and RSG-MI-*), one POS invoice + one manual invoice with attach_qr_bags. Chain-of-custody rows are intentionally left in place (audit trail). Field staff 9447739059 attendance for today gets reset by the fixture. All test data is prefixed and self-cleaning DB writes are limited to today's rows.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "iter41 test file at /app/backend/tests/test_iter41_duty_pos.py. Tests use CANDIDATE_PHONES = ['9000000001','9000000002','9000000004','9447739059'] — only 9447739059 exists in current DB. Break-cap enforcement is verified by DB-poisoning fake break_start/break_end events (61min gap) into the active session. PDF endpoint requires `?detailed=1` (int) not `?detailed=true`. Note: iter39's outstanding bug (staff_draft_invoice hard-codes status='draft') is UNRELATED to iter41 and remains open. Admin UI 2FA is blocking so the InvoiceBuilder QR toggle was source-verified only."
+}

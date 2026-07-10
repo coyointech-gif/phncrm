@@ -344,6 +344,10 @@ function InvoiceBuilder({ onClose, onSaved }) {
   const [dueDate, setDueDate] = useState(todayIso());
   const [fieldStaffId, setFieldStaffId] = useState("");
   const [extraSegments, setExtraSegments] = useState([]); // [{date, field_staff_id, label, amount}]
+  // Iter 41 · Manual-invoice QR toggle. When ON, the entered codes get
+  // "collected" + chain-of-custody-linked on save.
+  const [attachQr, setAttachQr] = useState(false);
+  const [qrCodesText, setQrCodesText] = useState("");
 
   useEffect(() => {
     Promise.all([
@@ -548,6 +552,9 @@ function InvoiceBuilder({ onClose, onSaved }) {
             extra_charge_ids: s.extra_charge_ids || [],
             distance_km: Number(s.distance_km || 0),
           })),
+        attach_qr_bags: attachQr
+          ? qrCodesText.split(/[\s,]+/).map(x => x.trim().toUpperCase()).filter(Boolean)
+          : [],
       });
       toast.success(`Invoice ${r.data.invoice_no} created`);
       onSaved?.(); onClose?.();
@@ -853,6 +860,29 @@ function InvoiceBuilder({ onClose, onSaved }) {
                       onRemove={() => setExtraSegments(s => s.filter((_, j) => j !== i))}
                       todayIso={todayIso}/>
                   ))}
+                </div>
+              )}
+            </div>
+
+            <div className="border border-[#E5E2D9] rounded-md p-3 bg-white" data-testid="inv-qr-block">
+              <label className="flex items-center gap-2 text-xs text-[#1A1A1A] cursor-pointer">
+                <input type="checkbox" checked={attachQr} onChange={e => setAttachQr(e.target.checked)}
+                        data-testid="inv-attach-qr-toggle" className="accent-[#2D5A27] w-4 h-4"/>
+                Attach QR bags to this invoice
+              </label>
+              {attachQr && (
+                <div className="mt-2.5">
+                  <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1">
+                    QR bag codes (comma / newline separated)
+                  </label>
+                  <textarea data-testid="inv-attach-qr-codes"
+                             value={qrCodesText} onChange={e => setQrCodesText(e.target.value)}
+                             placeholder="RSG-ABC-0001, RSG-ABC-0002"
+                             rows={3}
+                             className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-xs font-mono"/>
+                  <div className="text-[10px] text-[#8A8780] mt-1">
+                    Each unused bag will be marked <em>collected</em>, linked to this invoice, and added to the chain of custody.
+                  </div>
                 </div>
               )}
             </div>

@@ -295,6 +295,32 @@ async def ping(body: PingIn, staff: dict = Depends(get_current_staff)):
     return {"success": True}
 
 
+# Break duration cap (per shift). Configurable via env, default 60 min.
+BREAK_CAP_MS = int(os.environ.get("STAFF_BREAK_CAP_MINUTES", "60")) * 60 * 1000
+
+
+def _tally_break_ms(events: list, on_break_since: Optional[datetime] = None) -> int:
+    """Sum of completed break windows in `events`. If `on_break_since` is
+    provided, includes the currently-open break up to now."""
+    from datetime import datetime as _dt
+    total = 0
+    cur = None
+    for ev in events or []:
+        try:
+            ts = _dt.fromisoformat((ev.get("ts") or "").replace("Z", "+00:00"))
+        except Exception:
+            continue
+        t = ev.get("type")
+        if t == "break_start":
+            cur = ts
+        elif t == "break_end" and cur:
+            total += int((ts - cur).total_seconds() * 1000)
+            cur = None
+    if on_break_since and cur:
+        total += int((_workforce_utcnow() - cur).total_seconds() * 1000)
+    return max(0, total)
+
+
 @router.post("/staff-app/break")
 async def take_break(staff: dict = Depends(get_current_staff)):
     s = await _workforce_active_session(staff["tenant_id"], staff["id"])
@@ -302,13 +328,28 @@ async def take_break(staff: dict = Depends(get_current_staff)):
         raise HTTPException(400, "No active duty session")
     if s["status"] == "ON_BREAK":
         return {"success": True, "status": "ON_BREAK"}
-    now = _workforce_utcnow().isoformat()
+    # Enforce total-break cap for THIS shift.
+    used_ms = _tally_break_ms(s.get("events", []))
+    if used_ms >= BREAK_CAP_MS:
+        raise HTTPException(400, {
+            "code": "break_cap_reached",
+            "message": (
+                f"You have already used your {BREAK_CAP_MS // 60000}-min break "
+                "quota for this shift."
+            ),
+            "used_ms": used_ms, "cap_ms": BREAK_CAP_MS,
+        })
+    now_dt = _workforce_utcnow()
+    now = now_dt.isoformat()
     events = s.get("events", []) + [{"ts": now, "type": "break_start"}]
     await db.staff_duty_sessions.update_one(
         {"id": s["id"]}, {"$set": {"status": "ON_BREAK", "events": events}}
     )
     await audit(staff["tenant_id"], staff["id"], "staff.duty.break", s["id"])
-    return {"success": True, "status": "ON_BREAK"}
+    return {
+        "success": True, "status": "ON_BREAK",
+        "break_used_ms": used_ms, "break_cap_ms": BREAK_CAP_MS,
+    }
 
 
 @router.post("/staff-app/resume")
@@ -1151,9 +1192,14 @@ async def duty_resume(body: DutyResumeIn, staff: dict = Depends(get_current_staf
         {"id": staff["id"], "tenant_id": tid},
         {"$set": {"status": "on_duty"}},
     )
-    # Reopen workforce session (if one was closed today)
+    # Reopen workforce session (if one was closed today). The
+    # staff_duty_sessions collection doesn't store a plain `date` field —
+    # match today's window on `start_time` instead.
+    day_start = f"{today}T00:00:00+00:00"
+    day_end = f"{today}T23:59:59+00:00"
     ws = await db.staff_duty_sessions.find_one(
-        {"tenant_id": tid, "staff_id": staff["id"], "date": today,
+        {"tenant_id": tid, "staff_id": staff["id"],
+         "start_time": {"$gte": day_start, "$lte": day_end},
          "status": "OFF_DUTY"},
         sort=[("start_time", -1)],
     )
@@ -1165,8 +1211,23 @@ async def duty_resume(body: DutyResumeIn, staff: dict = Depends(get_current_staf
         ]
         await db.staff_duty_sessions.update_one(
             {"id": ws["id"]},
-            {"$set": {"end_time": None, "status": "ON_DUTY", "events": events}},
+            {"$set": {"end_time": None, "status": "ON_DUTY_ACTIVE",
+                       "events": events, "last_activity_ts": now_ws}},
         )
+    else:
+        # No prior session to reopen — start a fresh one so route locking
+        # and heartbeats work post-resume.
+        now_ws = _workforce_utcnow().isoformat()
+        await db.staff_duty_sessions.insert_one({
+            "id": new_id(), "tenant_id": tid, "staff_id": staff["id"],
+            "start_time": now_ws, "end_time": None,
+            "events": [{"ts": now_ws, "type": "resume_duty",
+                         "gps": {"latitude": body.latitude, "longitude": body.longitude}}],
+            "last_activity_ts": now_ws,
+            "status": "ON_DUTY_ACTIVE",
+            "break_ms": 0, "inactive_ms": 0, "active_ms": 0,
+            "inactive_ms_accum": 0,
+        })
     await audit(tid, staff["id"], "staff.duty.resume",
                 meta={"prev_stopped_at": att.get("end_at")})
     return {"success": True, "resumed_at": now, "attendance_id": att["id"]}
@@ -1407,3 +1468,333 @@ async def pos_scan_bag(body: PosScanIn, staff: dict = Depends(get_current_staff)
         },
     }
 
+
+# ═══════════════════════════════════════════════════════════════════════
+# Iter 41 · Duty state + POS Phase B
+# ═══════════════════════════════════════════════════════════════════════
+
+@router.get("/staff-app/duty/state")
+async def duty_state(staff: dict = Depends(get_current_staff)):
+    """Unified duty state for the field-staff mobile Duty page.
+    Returns today's attendance, active workforce session, break usage vs
+    the 60-min cap, pending-tasks summary, and a `prompt` field indicating
+    what the app should show on landing:
+      - `resume`  : today's duty is stopped → offer Resume
+      - `start`   : no duty for today → offer Start
+      - `active`  : duty is running (or on break)
+    """
+    tid = staff["tenant_id"]
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    att = await db.attendance.find_one(
+        {"tenant_id": tid, "staff_id": staff["id"], "date": today}, {"_id": 0},
+    )
+    ws = await _workforce_active_session(tid, staff["id"])
+    # Break metrics — pull events from the workforce session (or the most
+    # recent one for today if there's no active session).
+    events: list = []
+    if ws:
+        events = ws.get("events") or []
+    else:
+        last = await db.staff_duty_sessions.find_one(
+            {"tenant_id": tid, "staff_id": staff["id"],
+             "start_time": {"$gte": f"{today}T00:00:00+00:00"}},
+            {"_id": 0}, sort=[("start_time", -1)],
+        )
+        events = (last or {}).get("events") or []
+    on_break = bool(ws and ws.get("status") == "ON_BREAK")
+    break_used_ms = _tally_break_ms(events, on_break_since=on_break)
+    break_remaining_ms = max(0, BREAK_CAP_MS - break_used_ms)
+    # Pending tasks (last 4 days) — same query as /pending-tasks
+    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=4)).strftime("%Y-%m-%d")
+    pending_from_earlier = await db.tasks.count_documents({
+        "tenant_id": tid, "assigned_staff_id": staff["id"],
+        "date": {"$gte": cutoff, "$lt": today},
+        "status": {"$in": ["pending", "in_progress"]},
+        "sr_deleted": {"$ne": True}, "sr_detached_at": None,
+    })
+
+    # Determine prompt
+    started_today = bool(att and att.get("start_at"))
+    ended_today = bool(att and att.get("end_at"))
+    if started_today and not ended_today:
+        prompt = "active"
+    elif started_today and ended_today:
+        prompt = "resume"
+    else:
+        prompt = "start"
+
+    return {
+        "today": today,
+        "attendance": att,
+        "duty_status": (ws or {}).get("status") or ("OFF_DUTY" if not ws else "ON_DUTY_ACTIVE"),
+        "on_break": on_break,
+        "prompt": prompt,
+        "resume_available": (prompt == "resume"),
+        "break": {
+            "used_ms": break_used_ms,
+            "cap_ms": BREAK_CAP_MS,
+            "remaining_ms": break_remaining_ms,
+            "on_break": on_break,
+        },
+        "pending_from_earlier": pending_from_earlier,
+    }
+
+
+@router.post("/staff-app/duty/break-end")
+async def duty_break_end(staff: dict = Depends(get_current_staff)):
+    """Explicit break-end endpoint (alias for `/staff-app/resume` used from
+    the Duty page's Break-End button; kept separate so audit trails
+    distinguish 'break end' from 'resume from stopped')."""
+    s = await _workforce_active_session(staff["tenant_id"], staff["id"])
+    if not s:
+        raise HTTPException(400, "No active duty session")
+    if s.get("status") != "ON_BREAK":
+        return {"success": True, "status": s.get("status") or "ON_DUTY_ACTIVE"}
+    now = _workforce_utcnow().isoformat()
+    events = s.get("events", []) + [{"ts": now, "type": "break_end"}]
+    await db.staff_duty_sessions.update_one(
+        {"id": s["id"]},
+        {"$set": {"status": "ON_DUTY_ACTIVE", "events": events,
+                    "last_activity_ts": now}},
+    )
+    await audit(staff["tenant_id"], staff["id"], "staff.duty.break_end", s["id"])
+    used_ms = _tally_break_ms(events)
+    return {
+        "success": True, "status": "ON_DUTY_ACTIVE",
+        "break_used_ms": used_ms, "break_cap_ms": BREAK_CAP_MS,
+    }
+
+
+# ---------------- POS Phase B: Multi-bag session invoice ----------------
+class PosBagLine(BaseModel):
+    qr_code: str
+    weight_kg: float = Field(ge=0)
+    waste_type_id: Optional[str] = None  # falls back to bag's stamped type
+    manual: bool = False
+
+
+class PosCreateInvoiceIn(BaseModel):
+    customer_id: Optional[str] = None  # auto-detected from first bag if omitted
+    package_id: Optional[str] = None   # falls back to customer's package
+    bags: List[PosBagLine] = Field(default_factory=list, min_length=1)
+    extra_charge_ids: List[str] = Field(default_factory=list)
+    notes: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    gps_accuracy: Optional[float] = None
+    gps_address: Optional[str] = None
+    distance_km: float = 0
+
+
+@router.post("/staff-app/pos/create-invoice")
+async def pos_create_invoice(
+    body: PosCreateInvoiceIn,
+    staff: dict = Depends(get_current_staff),
+):
+    """POS multi-bag invoice creation (walk-up / non-task flow).
+
+    - Validates every QR bag (must be issued & unused)
+    - Auto-detects customer from first bag if `customer_id` omitted; every
+      subsequent bag must resolve to the SAME customer.
+    - Marks each bag `collected` and writes a Chain-of-Custody entry.
+    - Creates a DRAFT (or issued, per tenant setting) invoice.
+    """
+    from finance_routes import (
+        ManualInvoiceIn, WasteItem, _calc_items, _next_invoice_no,
+        _get_settings, _build_ebill_url,
+    )
+
+    tid = staff["tenant_id"]
+    # Enforce duty + not-on-break
+    ws = await _workforce_active_session(tid, staff["id"])
+    if not ws or ws.get("status") in ("OFF_DUTY", None):
+        raise HTTPException(403, "You must start duty before creating a POS invoice.")
+    if ws.get("status") == "ON_BREAK":
+        raise HTTPException(403, "You are on break. Tap Resume to continue.")
+
+    if not body.bags:
+        raise HTTPException(400, "At least one bag is required")
+
+    # Pass 1 — validate every bag and normalise
+    normalised: list[dict] = []
+    detected_customer_id = body.customer_id
+    for line in body.bags:
+        code = (line.qr_code or "").upper().strip()
+        if not code:
+            raise HTTPException(400, "Bag qr_code is required")
+        qr = await db.qr_bags.find_one({"tenant_id": tid, "qr_code": code}, {"_id": 0})
+        if not qr:
+            raise HTTPException(404, f"QR {code} not found")
+        status = (qr.get("status") or "").lower()
+        if status in ("collected", "received", "processed"):
+            raise HTTPException(400, f"QR {code} already {status}")
+        if status in ("cancelled", "void", "disposed"):
+            raise HTTPException(400, f"QR {code} is {status}")
+        if detected_customer_id is None and qr.get("customer_id"):
+            detected_customer_id = qr["customer_id"]
+        if qr.get("customer_id") and detected_customer_id and \
+           qr["customer_id"] != detected_customer_id:
+            raise HTTPException(400, f"QR {code} belongs to another customer")
+        wtype = line.waste_type_id or qr.get("waste_type_id")
+        if not wtype:
+            raise HTTPException(400, f"QR {code} has no waste type. Set it before scanning.")
+        qty = float(line.weight_kg or 0)
+        if qty <= 0:
+            raise HTTPException(400, f"QR {code}: weight must be > 0")
+        normalised.append({"qr": qr, "code": code, "waste_type_id": wtype,
+                            "qty": qty, "manual": bool(line.manual)})
+
+    if not detected_customer_id:
+        raise HTTPException(400, "Customer could not be determined from bags. "
+                                    "Assign these bags to a customer first.")
+    customer = await db.customers.find_one(
+        {"id": detected_customer_id, "tenant_id": tid}, {"_id": 0},
+    )
+    if not customer:
+        raise HTTPException(400, "Customer not found")
+    package_id = body.package_id or customer.get("package_id")
+    if not package_id:
+        raise HTTPException(400, "No package on this customer & none provided.")
+    pkg = await db.packages.find_one({"id": package_id, "tenant_id": tid}, {"_id": 0})
+    if not pkg:
+        raise HTTPException(400, f"Invalid package {package_id}")
+
+    # Pass 2 — mark bags collected + write chain-of-custody
+    started_at = now_iso()
+    bag_codes_used: list[str] = []
+    for n in normalised:
+        upd = {
+            "status": "collected",
+            "collected_at": started_at,
+            "collected_by": staff["id"],
+            "collected_weight_kg": n["qty"],
+            "weight_kg": n["qty"],
+            "customer_id": detected_customer_id,
+            "waste_type_id": n["waste_type_id"],
+            "manual_flag": n["manual"],
+            "updated_at": started_at,
+            "source": "pos",
+        }
+        if body.latitude is not None and body.longitude is not None:
+            upd["collected_latitude"] = body.latitude
+            upd["collected_longitude"] = body.longitude
+        await db.qr_bags.update_one(
+            {"qr_code": n["code"], "tenant_id": tid}, {"$set": upd}
+        )
+        # Chain-of-custody log entry (write-through on every scan)
+        await db.qr_chain_of_custody.insert_one({
+            "id": new_id(), "tenant_id": tid,
+            "qr_code": n["code"], "qr_id": n["qr"]["id"],
+            "event": "collected",
+            "actor_type": "field_staff",
+            "actor_id": staff["id"], "actor_name": staff.get("name"),
+            "customer_id": detected_customer_id,
+            "weight_kg": n["qty"],
+            "waste_type_id": n["waste_type_id"],
+            "manual": n["manual"],
+            "gps": ({"latitude": body.latitude, "longitude": body.longitude,
+                       "address": body.gps_address}
+                      if body.latitude is not None else None),
+            "source": "pos",
+            "timestamp": started_at,
+        })
+        bag_codes_used.append(n["code"])
+        if n["manual"]:
+            await db.alerts.insert_one({
+                "id": new_id(), "tenant_id": tid,
+                "type": "qr.manual_entry", "severity": "low",
+                "target_id": n["qr"]["id"],
+                "message": f"POS manual entry on QR {n['code']} by {staff['name']}",
+                "status": "open", "created_at": started_at,
+            })
+
+    # Build the calc input
+    waste_lines: list[WasteItem] = [
+        WasteItem(waste_type_id=n["waste_type_id"], quantity_kg=n["qty"])
+        for n in normalised
+    ]
+    calc_body = ManualInvoiceIn(
+        customer_id=detected_customer_id,
+        package_id=package_id,
+        waste_lines=waste_lines,
+        product_lines=[],
+        extra_charge_ids=body.extra_charge_ids,
+        distance_km=float(body.distance_km or 0),
+    )
+    calc = await _calc_items(tid, calc_body)
+    settings = await _get_settings(tid)
+    gst_rate = float(settings["gst_rate"])
+    subtotal = float(calc["subtotal"])
+    inclusive_total = float(calc.get("inclusive_total", 0.0))
+    taxable = max(0.0, subtotal - inclusive_total)
+    gst_amount = round(taxable * gst_rate / 100, 2)
+    total = round(subtotal + gst_amount, 2)
+
+    verify_required = bool(settings.get("invoice_verification_required", True))
+    initial_status = "draft" if verify_required else "issued"
+    initial_payment = "draft" if verify_required else "unpaid"
+    invoice_no = await _next_invoice_no(tid, settings["invoice_prefix"])
+    customer_snapshot = {
+        "id": customer["id"], "name": customer["name"],
+        "phone": customer.get("phone", ""), "address": customer.get("address", ""),
+    }
+    invoice = {
+        "id": new_id(), "tenant_id": tid,
+        "invoice_no": invoice_no,
+        "customer": customer_snapshot, "customer_id": detected_customer_id,
+        "package_id": package_id,
+        "items": calc["items"],
+        "subtotal": round(subtotal, 2),
+        "gst_rate": gst_rate, "gst_amount": gst_amount, "total": total,
+        "payment_status": initial_payment, "status": initial_status,
+        "manual_flag": False, "source": "pos_field",
+        "created_by": staff["id"], "created_by_id": staff["id"],
+        "created_by_name": staff.get("name"),
+        "created_by_role": "field_staff",
+        "created_by_phone": staff.get("phone"),
+        "field_staff_id": staff["id"], "field_staff_name": staff.get("name"),
+        "field_completed_at": started_at,
+        "field_gps": ({"latitude": body.latitude, "longitude": body.longitude,
+                        "accuracy": body.gps_accuracy,
+                        "address": body.gps_address,
+                        "captured_at": started_at}
+                       if body.latitude is not None else None),
+        "field_bag_codes": bag_codes_used,
+        "field_bag_type": "qr",
+        "field_notes": body.notes,
+        "extra_charge_ids": body.extra_charge_ids,
+        "created_at": now_iso(),
+        "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+    }
+    invoice["ebill_url"] = ""
+    if not verify_required:
+        try:
+            from public_urls import production_base_url
+            base = await production_base_url(tid)
+            invoice["ebill_url"] = _build_ebill_url(base, invoice_no)
+        except Exception:
+            pass
+    await db.invoices.insert_one(invoice)
+    # Link the bags back to the invoice for audit lookups
+    await db.qr_bags.update_many(
+        {"tenant_id": tid, "qr_code": {"$in": bag_codes_used}},
+        {"$set": {"invoice_id": invoice["id"], "invoice_no": invoice_no}},
+    )
+    await audit(
+        tid, staff["id"], "staff.pos.invoice_create", invoice_no,
+        meta={"total": total, "bags": len(bag_codes_used),
+                "customer_id": detected_customer_id},
+    )
+    invoice.pop("_id", None)
+    return {
+        "success": True,
+        "invoice_id": invoice["id"],
+        "invoice_no": invoice_no,
+        "status": initial_status,
+        "total": total,
+        "subtotal": invoice["subtotal"],
+        "gst_amount": gst_amount,
+        "items": calc["items"],
+        "bag_codes": bag_codes_used,
+        "customer": customer_snapshot,
+    }
