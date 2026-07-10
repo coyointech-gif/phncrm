@@ -721,13 +721,56 @@ async def invoice_pdf(iid: str, request: Request, detailed: int = 0,
     # include GPS, QR bags, chain-of-custody, and assigned staff blocks.
     if detailed:
         inv.setdefault("_detailed", True)
+        # Enrich customer block from the source record (invoice.customer often
+        # only holds name/phone; the detailed page wants address, LSGD, ward,
+        # haritha mithram etc).
+        try:
+            src = await db.customers.find_one(
+                {"id": inv["customer_id"], "tenant_id": user["tenant_id"]},
+                {"_id": 0, "address": 1, "landmark": 1, "house_no": 1, "house_name": 1,
+                  "haritha_mithram_id": 1, "lsgd_id": 1, "ward_id": 1,
+                  "district_id": 1, "state_id": 1, "customer_code": 1,
+                  "property_ownership": 1, "registration_cert_required": 1},
+            )
+            if src:
+                merged = {**src, **(inv.get("customer") or {})}
+                # Prefer real customer address if the invoice snapshot has none
+                if not (inv.get("customer") or {}).get("address") and src.get("address"):
+                    merged["address"] = src["address"]
+                inv["customer"] = merged
+                # Resolve LSGD + ward names for display
+                if src.get("lsgd_id"):
+                    ls = await db.locations.find_one(
+                        {"id": src["lsgd_id"]}, {"_id": 0, "name": 1},
+                    )
+                    if ls: inv["customer"]["lsgd_name"] = ls.get("name")
+                if src.get("ward_id"):
+                    wd = await db.locations.find_one(
+                        {"id": src["ward_id"]}, {"_id": 0, "name": 1},
+                    )
+                    if wd: inv["customer"]["ward_name"] = wd.get("name")
+        except Exception:
+            pass
+        # Resolve package name from db.packages when the invoice has package_id
+        # but no linked SR (typical for manual admin invoices).
+        if inv.get("package_id"):
+            try:
+                pkg = await db.packages.find_one(
+                    {"id": inv["package_id"], "tenant_id": user["tenant_id"]},
+                    {"_id": 0, "name": 1, "price": 1, "gst_percent": 1},
+                )
+                if pkg:
+                    inv["_package"] = pkg
+            except Exception:
+                pass
         if inv.get("service_request_id"):
             sr = await db.service_requests.find_one(
                 {"id": inv["service_request_id"], "tenant_id": user["tenant_id"]},
                 {"_id": 0, "id": 1, "request_no": 1, "package_name": 1,
                   "assigned_staff_id": 1, "assigned_staff_name": 1,
                   "assigned_vehicle_no": 1, "scheduled_date": 1,
-                  "scheduled_slot": 1, "completed_at": 1, "created_at": 1},
+                  "scheduled_slot": 1, "completed_at": 1, "created_at": 1,
+                  "collection_team_id": 1, "field_gps": 1},
             )
             if sr:
                 inv["_sr"] = sr

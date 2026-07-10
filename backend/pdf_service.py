@@ -383,14 +383,22 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
     left_y = _kv("Customer", customer.get("name", ""), left_y)
     left_y = _kv("Phone", customer.get("phone", ""), left_y)
     left_y = _kv("Address", customer.get("address", "") or invoice.get("customer", {}).get("address", ""), left_y, width=8 * cm)
-    left_y = _kv("LSGD / Ward", f"{customer.get('lsgd_name') or customer.get('lsgd_id') or '—'} / {customer.get('ward_name') or customer.get('ward_id') or '—'}", left_y)
+    left_y = _kv("House / Landmark", " / ".join([str(customer.get("house_no") or "—"), str(customer.get("house_name") or "—"), str(customer.get("landmark") or "—")]), left_y, width=8 * cm)
+    left_y = _kv("LSGD / Ward", f"{customer.get('lsgd_name') or customer.get('lsgd_id') or '—'} / {customer.get('ward_name') or customer.get('ward_id') or '—'}", left_y, width=8 * cm)
+    left_y = _kv("Haritha Mithram ID", customer.get("haritha_mithram_id"), left_y)
+    left_y = _kv("Customer code", customer.get("customer_code"), left_y)
 
     sr = invoice.get("_sr") or {}
+    pkg = invoice.get("_package") or {}
     right_col = W / 2 + 0.5 * cm
-    right_y = _kv("Service request", sr.get("request_no") or invoice.get("service_request_id") or "—", right_y, x_col=right_col)
-    right_y = _kv("Package", sr.get("package_name") or invoice.get("service_request", {}).get("package_name") or "—", right_y, x_col=right_col)
+    right_y = _kv("Invoice number", invoice.get("invoice_no"), right_y, x_col=right_col)
+    right_y = _kv("Invoice date", invoice.get("date"), right_y, x_col=right_col)
+    right_y = _kv("Due date", invoice.get("due_date"), right_y, x_col=right_col)
+    right_y = _kv("Service date", invoice.get("service_date"), right_y, x_col=right_col)
+    right_y = _kv("Service request", sr.get("request_no") or invoice.get("service_request_id") or "— (manual invoice)", right_y, x_col=right_col)
+    right_y = _kv("Package", sr.get("package_name") or pkg.get("name") or "—", right_y, x_col=right_col)
     right_y = _kv("Scheduled", f"{sr.get('scheduled_date') or '—'} {sr.get('scheduled_slot') or ''}", right_y, x_col=right_col)
-    right_y = _kv("Completed at", (sr.get("completed_at") or invoice.get("service_completed_at") or "—")[:19].replace("T", " "), right_y, x_col=right_col)
+    right_y = _kv("Completed at", (sr.get("completed_at") or invoice.get("service_completed_at") or "—")[:19].replace("T", " ") if isinstance((sr.get("completed_at") or invoice.get("service_completed_at") or ""), str) else "—", right_y, x_col=right_col)
 
     y = min(left_y, right_y) - 0.2 * cm
 
@@ -406,17 +414,21 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
     y = min(lc_y, rc_y) - 0.2 * cm
 
     # ── GPS ──
-    gps = invoice.get("field_gps") or {}
+    gps = invoice.get("field_gps") or (sr.get("field_gps") if sr else {}) or {}
+    y = _section("GPS location · point of collection", y)
     if gps.get("latitude") is not None:
-        y = _section("GPS location · point of collection", y)
         lc_y = rc_y = y
         lc_y = _kv("Latitude", gps.get("latitude"), lc_y)
         lc_y = _kv("Longitude", gps.get("longitude"), lc_y)
         rc_y = _kv("Accuracy", f"±{gps.get('accuracy')} m" if gps.get("accuracy") else "—", rc_y, x_col=right_col)
-        rc_y = _kv("Captured", (gps.get("captured_at") or "—")[:19].replace("T", " "), rc_y, x_col=right_col)
+        rc_y = _kv("Captured", (gps.get("captured_at") or "—")[:19].replace("T", " ") if isinstance(gps.get("captured_at"), str) else "—", rc_y, x_col=right_col)
         if gps.get("address"):
             lc_y = _kv("Reverse-geocoded address", gps["address"], lc_y, width=17 * cm)
         y = min(lc_y, rc_y) - 0.2 * cm
+    else:
+        c.setFillColor(MUTED); c.setFont("Helvetica-Oblique", 8)
+        c.drawString(2 * cm, y, "GPS not captured — this invoice was created without a field-staff pickup.")
+        y -= 0.6 * cm
 
     # ── Weight & charges ──
     y = _section("Weight & charges", y)
@@ -438,6 +450,23 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
         c.drawRightString(W - 2.1 * cm, y, f"Rs.{float(it.get('amount') or 0):.2f}")
         y -= 0.35 * cm
     y -= 0.3 * cm
+
+    # ── Financial summary — always render, always tallies ──
+    y = _section("Financial summary", y)
+    lc_y = rc_y = y
+    lc_y = _kv("Subtotal", f"Rs.{float(invoice.get('subtotal') or 0):.2f}", lc_y)
+    lc_y = _kv("GST rate", f"{invoice.get('gst_rate', 0)}%", lc_y)
+    lc_y = _kv("GST amount", f"Rs.{float(invoice.get('gst_amount') or 0):.2f}", lc_y)
+    rc_y = _kv("Total", f"Rs.{float(invoice.get('total') or 0):.2f}", rc_y, x_col=right_col)
+    rc_y = _kv("Payment status", (invoice.get("payment_status") or "—").upper(), rc_y, x_col=right_col)
+    rc_y = _kv("Payment method", (invoice.get("payment_method") or "—"), rc_y, x_col=right_col)
+    if invoice.get("payment_txn_no"):
+        rc_y = _kv("Transaction #", invoice["payment_txn_no"], rc_y, x_col=right_col)
+    if invoice.get("manual_flag") in (True, "True", "true"):
+        lc_y = _kv("Manual invoice", "Yes — created without a field pickup", lc_y, width=8 * cm)
+    if invoice.get("ebill_url"):
+        lc_y = _kv("e-Bill URL", invoice["ebill_url"], lc_y, width=17 * cm)
+    y = min(lc_y, rc_y) - 0.2 * cm
 
     # ── QR bag block ──
     qr_bags = invoice.get("_qr_bags") or []
