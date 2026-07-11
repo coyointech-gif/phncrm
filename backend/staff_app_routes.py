@@ -497,6 +497,18 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
         t["sr_extra_charge_ids"] = sr.get("extra_charge_ids") or []
         t["sr_description"] = sr.get("description")
         t["sr_request_no"] = sr.get("request_no")
+        # Iter 63 — hydrate attached bag deliveries (Iter 61 clubbing).
+        # Field-staff card shows a "+bags to hand over" badge.
+        att_ids = t.get("attached_delivery_challan_ids") or []
+        if att_ids:
+            att = await db.delivery_challans.find(
+                {"id": {"$in": att_ids}, "tenant_id": tid},
+                {"_id": 0, "id": 1, "challan_no": 1, "count": 1,
+                  "waste_category": 1, "colour_code": 1,
+                  "first_code": 1, "last_code": 1, "status": 1,
+                  "total_cost": 1, "invoice_no": 1, "payment_link_url": 1},
+            ).to_list(20)
+            t["attached_deliveries"] = att
         # Build Google Maps directions URL if we have GPS
         if (c or {}).get("latitude") and (c or {}).get("longitude") and not t.get("nav_url"):
             t["nav_url"] = (

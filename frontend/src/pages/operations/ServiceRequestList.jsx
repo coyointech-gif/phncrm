@@ -5,7 +5,7 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Plus, Warning, Clock, CheckCircle, XCircle, Eye, Trash,
-  CaretLeft, CaretRight, CalendarBlank,
+  CaretLeft, CaretRight, CalendarBlank, Package, X,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -79,6 +79,9 @@ export default function ServiceRequestList() {
   const [status, setStatus] = useState("");
   const [priority, setPriority] = useState("");
   const [overdue, setOverdue] = useState(false);
+  // Iter 63 — pending bag deliveries indexed by customer_id
+  const [pendingByCust, setPendingByCust] = useState({});
+  const [attachSr, setAttachSr] = useState(null);  // SR row to open attach modal for
   // Week strip state
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
   const [weekItems, setWeekItems] = useState([]);
@@ -115,6 +118,20 @@ export default function ServiceRequestList() {
       ]);
       setItems(r.data);
       setStats(s.data);
+      // Iter 63 — fetch pending-delivery counts per unique customer so we
+      // can render the "+bags to hand over" chip. Doing this in one shot
+      // vs. per-row prevents an O(N) API storm.
+      const uniqueCids = Array.from(new Set(
+        (r.data || []).map(x => x.customer_id).filter(Boolean),
+      ));
+      const map = {};
+      await Promise.all(uniqueCids.map(async (cid) => {
+        try {
+          const rr = await api.get(`/customers/${cid}/pending-deliveries`);
+          if ((rr.data || []).length > 0) map[cid] = rr.data;
+        } catch { /* silent — chip just won't render */ }
+      }));
+      setPendingByCust(map);
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [status, priority, overdue]);
@@ -329,6 +346,18 @@ export default function ServiceRequestList() {
                 <td className="px-4 py-3">
                   <div className="font-medium">{r.customer_name}</div>
                   <div className="text-[10px] text-[#8A8780] font-mono">{r.customer_code}</div>
+                  {/* Iter 63 — clubbing chip */}
+                  {pendingByCust[r.customer_id]?.length > 0
+                    && !["COMPLETED","CANCELLED","REJECTED","DELETED"].includes(r.status) && (
+                    <button type="button"
+                            onClick={() => setAttachSr(r)}
+                            data-testid={`sr-club-chip-${r.id}`}
+                            className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FFF7D6] border border-[#F5C518]/60 text-[#7A5A11] hover:bg-[#F5C518]/25 transition-colors">
+                      <Package size={10} weight="fill"/>
+                      +{pendingByCust[r.customer_id].length} bag delivery
+                      {pendingByCust[r.customer_id].length > 1 ? "s" : ""} pending
+                    </button>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-xs">{r.service_category}</td>
                 <td className="px-4 py-3">
@@ -374,6 +403,12 @@ export default function ServiceRequestList() {
           </tbody>
         </table>
       </div>
+      {attachSr && (
+        <AttachDeliveryModal sr={attachSr}
+                             deliveries={pendingByCust[attachSr.customer_id] || []}
+                             onClose={() => setAttachSr(null)}
+                             onDone={() => { setAttachSr(null); load(); }}/>
+      )}
     </AppShell>
   );
 }
@@ -384,3 +419,91 @@ const Stat = ({ label, value, color }) => (
     <div className="font-heading text-3xl mt-1" style={{ color: color || "#1A1A1A" }}>{value}</div>
   </div>
 );
+
+// Iter 63 — attach pending bag deliveries to an SR visit (clubbing).
+// Each row lists a challan (draft or already-assigned to another day).
+// Clicking "Attach" calls the backend which inherits the SR's date+staff.
+function AttachDeliveryModal({ sr, deliveries, onClose, onDone }) {
+  const [busy, setBusy] = useState(null);
+  const colourSwatch = (v) => ({
+    yellow: "#F5C518", blue: "#1E5FA0", red: "#C0392B", white: "#F4F4F4",
+    black: "#1A1A1A", grey: "#7A7A7A",
+  }[v] || "#7A7A7A");
+  const attach = async (cid) => {
+    setBusy(cid);
+    try {
+      const r = await api.post(`/service-requests/${sr.id}/attach-delivery/${cid}`);
+      const missing = !r.data?.delivery_date || !r.data?.assigned_staff_id;
+      toast.success(
+        missing
+          ? "Attached — SR needs a staff+date before it can be delivered."
+          : "Attached — bags will ride along with this visit."
+      );
+      onDone();
+    } catch (e) {
+      toast.error(formatApiError(e));
+    }
+    setBusy(null);
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+      <div className="bg-white rounded-md w-full max-w-lg" data-testid="sr-attach-modal">
+        <div className="flex items-center justify-between p-4 border-b border-[#E5E2D9]">
+          <div>
+            <div className="font-heading text-lg">Attach bag delivery</div>
+            <div className="text-[11px] text-[#5C5A55]">
+              {sr.customer_name} · SR <span className="font-mono">{sr.request_no}</span> · {sr.preferred_date || "no date yet"}
+            </div>
+          </div>
+          <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded" data-testid="sr-attach-close">
+            <X size={16}/>
+          </button>
+        </div>
+        <div className="p-4 space-y-2 max-h-[60vh] overflow-y-auto">
+          {deliveries.length === 0 && (
+            <div className="text-sm text-[#5C5A55] text-center py-6">No pending deliveries for this customer.</div>
+          )}
+          {deliveries.map(d => {
+            const already = d.clubbed_with_sr_id === sr.id;
+            return (
+              <div key={d.id}
+                   className={`border rounded p-3 flex items-center justify-between gap-3 ${
+                     already ? "bg-[#EFF3EE] border-[#D4E0D1]" : "border-[#E5E2D9]"
+                   }`}
+                   data-testid={`sr-attach-row-${d.id}`}>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold">
+                    {d.challan_no}
+                    <span className="ml-2 text-[10px] font-normal text-[#5C5A55]">{d.status}</span>
+                  </div>
+                  <div className="text-[11px] text-[#5C5A55] flex items-center gap-1.5">
+                    {d.colour_code && (
+                      <span className="w-3 h-3 rounded-full border border-[#00000020]"
+                            style={{ background: colourSwatch(d.colour_code) }}/>
+                    )}
+                    {d.waste_category}
+                    {d.colour_code ? ` · ${d.colour_code.toUpperCase()}` : ""}
+                    {" · "}{d.count} bags{" · "}₹{(d.total_cost || 0).toFixed(2)}
+                  </div>
+                  <div className="text-[10px] text-[#5C5A55] font-mono">{d.first_code} → {d.last_code}</div>
+                </div>
+                {already ? (
+                  <span className="text-[10px] font-semibold text-[#2D5A27] px-2 py-1 rounded-full bg-[#D4E0D1]">Attached</span>
+                ) : (
+                  <button onClick={() => attach(d.id)} disabled={busy === d.id}
+                          data-testid={`sr-attach-do-${d.id}`}
+                          className="h-9 px-3 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white text-xs rounded font-medium">
+                    {busy === d.id ? "Attaching…" : "Attach"}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="p-4 border-t border-[#E5E2D9] text-[11px] text-[#5C5A55]">
+          Attached deliveries inherit this SR's staff + date. Field staff sees a "+bags to hand over" chip on the pickup card.
+        </div>
+      </div>
+    </div>
+  );
+}

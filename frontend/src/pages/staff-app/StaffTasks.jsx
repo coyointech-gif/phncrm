@@ -212,6 +212,16 @@ const Card = ({ t, primary, locked, muted, backlog }) => {
                 · {t.bags_count} bag{t.bags_count > 1 ? "s" : ""}
               </span>
             )}
+            {/* Iter 63 — attached bag-delivery badge (clubbed from a
+                pending challan on the same visit). Shows total bags
+                pooled across all attached challans + primary colour. */}
+            {t.has_attached_delivery && (t.attached_deliveries || []).length > 0 && (
+              <span className="text-[9px] uppercase tracking-[0.16em] px-1.5 py-0.5 rounded font-semibold bg-[#DDE9F6] text-[#0D47A1] inline-flex items-center gap-1"
+                    data-testid={`task-delivery-badge-${t.id}`}>
+                <Package size={9} weight="fill"/>
+                +{(t.attached_deliveries || []).reduce((n, d) => n + (d.count || 0), 0)} to deliver
+              </span>
+            )}
             {backlog && t.date && (
               <span className="text-[9px] uppercase tracking-[0.16em] text-[#7A2E18] font-semibold ml-1">
                 {t.date}
