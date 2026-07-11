@@ -7,6 +7,30 @@
 
 ## Implemented
 
+### Iter 65 (2026-07-11) — Historical clubbing backfill
+
+**Bug**: Existing clubbed challans (`DC-000004 / 011 / 012 / 014 / 017 /
+018`) were sitting at `status=draft` with `assigned_staff_id=None` /
+`delivery_date=None` because they had been attached to an SR BEFORE
+the propagation logic (Iter 61) existed. As a result the field-staff
+dashboard's `/staff-app/deliveries` filter (`assigned_staff_id ==
+staff.id AND status='assigned'`) skipped them, and the `/staff-app/
+tasks` enrichment had no `attached_delivery_challan_ids` to hydrate.
+
+**Fix (one-off backfill)**: for every challan with `clubbed_with_sr_id`
+still in `draft`, copy `scheduled_date`+`assigned_staff_id` from the
+linked SR onto the challan (flip to `assigned` when both present), and
+add the challan id to the linked task's `attached_delivery_challan_ids`
+with `has_attached_delivery=True`.
+
+**Verified**: 5 challans + 5 task decorations backfilled. Staff app
+`/staff-app/deliveries` now returns **6 assigned deliveries** for the
+target staff; `/staff-app/tasks` shows the pickup card with all 6
+attached bag ranges hydrated (BMW/red, BMW/blue, etc.). Live attach
+end-to-end already worked — this iteration only patches historical
+data.
+
+
 ### Iter 63/64 (2026-07-11) — Clubbing chip · staff badge · GPS-verified delivery · SR detail · challan advanced
 
 **Ops SR list** (`ServiceRequestList.jsx`):
