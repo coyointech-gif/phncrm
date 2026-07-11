@@ -7,6 +7,30 @@
 
 ## Implemented
 
+### Iter 50 (2026-07-11) — Fix: Reschedule/Reassign not visible in Field Staff My Tasks
+
+**Bug**: When a service request was rescheduled or reassigned, the linked
+task didn't reflect the change in `/api/staff-app/tasks`, so field staff
+never saw the new/moved job in their My Tasks.
+
+**Root causes** (in `service_requests_routes.py`):
+1. `reschedule` wrote `scheduled_date` on the task, but `my_tasks`
+   filters on the `date` field. Task stayed on the original date.
+2. Both `reschedule` and `reassign` cascaded only via `sr.task_id`; if
+   the back-reference was missing/stale the cascade silently no-oped.
+
+**Fix**:
+- Reschedule now writes `date` (+ `scheduled_slot`) on the task.
+- Both endpoints now ALSO cascade to any pending/in_progress task
+  linked via `service_request_id` as a safety net, in addition to the
+  explicit `task_id` update.
+
+**Verification** (live SR on `tenant_rescigo_default`):
+- Reschedule 2026-07-18 → 2026-07-14: task.date correctly moved.
+- Reassign staff A → staff B: task.assigned_staff_id updated. Test data
+  restored to original state after run.
+
+
 ### Iter 49 (2026-07-11) — Fix: Chain-of-Custody / QR Batches 500 crash
 
 **Bug**: `GET /api/qr-batches` returned 500 → `KeyError: 'batch_id'` in

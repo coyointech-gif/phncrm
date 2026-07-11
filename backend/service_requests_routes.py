@@ -919,14 +919,21 @@ async def reschedule_request(rid: str, body: RescheduleIn,
     }
     await db.service_requests.update_one({"id": rid}, {"$set": upd})
 
-    # Cascade to linked task if present
+    # Cascade to linked task(s). Task's date column is `date` (NOT
+    # `scheduled_date`) — that's what /staff-app/tasks filters on. If the
+    # SR's `task_id` back-reference is missing we fall back to matching
+    # every task linked via `service_request_id` so rescheduled jobs
+    # always appear on the new date in the staff app.
+    task_upd = {"date": body.new_date, "updated_at": now}
+    if body.new_slot is not None:
+        task_upd["scheduled_slot"] = body.new_slot
+    match: dict = {"tenant_id": tid, "service_request_id": rid,
+                    "status": {"$in": ["pending", "in_progress"]}}
     if sr.get("task_id"):
-        await db.tasks.update_one(
-            {"id": sr["task_id"]},
-            {"$set": {"scheduled_date": body.new_date,
-                       "scheduled_slot": body.new_slot,
-                       "updated_at": now}},
-        )
+        # Prefer the explicit link but keep the safety net below.
+        await db.tasks.update_one({"id": sr["task_id"]},
+                                    {"$set": task_upd})
+    await db.tasks.update_many(match, {"$set": task_upd})
 
     # Durable history row (separate collection so it survives SR deletion)
     await db.sr_reschedule_history.insert_one({
@@ -1082,15 +1089,23 @@ async def reassign_request(rid: str, body: ReassignIn,
         "actor_name": user.get("name") or user.get("email"),
         "created_at": now,
     })
-    # Cascade to linked task
-    if sr.get("task_id"):
-        task_upd = {k: upd[k] for k in
-                     ("assigned_staff_id", "assigned_vehicle_id", "assigned_vehicle_no")
-                     if k in upd}
-        if task_upd:
-            task_upd["vehicle_no"] = upd.get("assigned_vehicle_no")
-            task_upd["updated_at"] = now_iso()
+    # Cascade to linked task(s). Use the explicit `task_id` link when
+    # present, but ALWAYS also cascade to any pending/in-progress task
+    # linked via `service_request_id` — otherwise a job reassigned to a
+    # new field staff never shows up in their My Tasks list.
+    task_upd = {k: upd[k] for k in
+                 ("assigned_staff_id", "assigned_vehicle_id", "assigned_vehicle_no")
+                 if k in upd}
+    if task_upd:
+        task_upd["vehicle_no"] = upd.get("assigned_vehicle_no")
+        task_upd["updated_at"] = now_iso()
+        if sr.get("task_id"):
             await db.tasks.update_one({"id": sr["task_id"]}, {"$set": task_upd})
+        await db.tasks.update_many(
+            {"tenant_id": tid, "service_request_id": rid,
+             "status": {"$in": ["pending", "in_progress"]}},
+            {"$set": task_upd},
+        )
     await _push_event(rid, "reassigned", actor=user,
                       extra={"staff_id": body.assigned_staff_id,
                               "vehicle_id": body.assigned_vehicle_id,
