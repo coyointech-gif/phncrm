@@ -7,6 +7,22 @@
 
 ## Implemented
 
+### Iter 54 (2026-07-11) — Code review fixes (HIGH + 2×MEDIUM)
+
+1. **HIGH — Reschedule customer emails silently failed**
+   `service_requests_routes.py:1001` called `send_email(tid, to=..., text_body=..., tags=[str])` — positional tenant arg + invalid params → `TypeError` swallowed by bare-except while API returned `customer_notified=True`. Rewrote the call with proper kwargs (`to=`, `subject=`, `html=`, `text=`, `template_kind="sr_rescheduled"`, `tenant_id=`, `related_id=`, `related_kind="service_request"`, `tags=[{name,value}]`) and now surface real `customer_email_status` in the response.
+   **Verified**: response returned `customer_email_status: "sent"`; a row was persisted in `db.emails` with `status=sent`, correct subject and recipient.
+
+2. **MEDIUM — Non-atomic task-completion stranded bags**
+   `staff_app_routes.py:984-1060` mutated bags to `collected` + wrote chain-of-custody rows BEFORE customer lookup and `_calc_items`. Any downstream validation failure left bags unrescannable. Split into two passes: Pass 1 gathers validated writes into `planned_bag_updates / planned_custody_rows / planned_alerts`, Pass 2 commits them only after `db.invoices.insert_one` succeeds (mirrors the working `/pos/scan-bag` pattern).
+
+3. **MEDIUM — Revenue dashboard inflated by drafts + rejected**
+   `finance_routes.py:1409-1416` aggregated `total_invoiced` / `outstanding` without a status filter. Now excludes `status/payment_status in {draft, rejected}`.
+   **Verified**: inserted a ₹9999 draft + ₹9999 rejected invoice; `total_invoiced` and `invoice_count` unchanged from baseline.
+
+Findings deferred (LOW): approved-state vocabulary drift (`issued` vs `active`), invoice-creation triplication, monolithic file sizes, `qr-inventory` LIFECYCLE-only status seed.
+
+
 ### Iter 53 (2026-07-11) — Directions URL between customer pin & collection point
 
 **Enhancement**: Below the drift indicator on the detailed PDF's GPS
