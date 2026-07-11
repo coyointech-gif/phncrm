@@ -7,6 +7,23 @@
 
 ## Implemented
 
+### Iter 70 (2026-07-11) — Swipe-to-refresh · Copy PIN · Book-next-pickup routing
+
+- **Pull-to-refresh** on `/me/requests`: touch-only gesture attached to
+  the page scroll container. Rubber-band drag with a 70 px threshold, a
+  spinner indicator that rotates with pull progress, refires
+  `/me/service-requests` + `/me/bag-requests` in parallel, shows a
+  "Refreshed" toast on success. Test IDs `mr-ptr-indicator`.
+- **Copy PIN icon** next to each bag-row PIN chip. Uses
+  `navigator.clipboard.writeText` with a hidden-textarea + `execCommand`
+  fallback for older WebViews. Icon flips to a green check for 1.6 s
+  after copy. Test IDs `mr-bag-pin-copy-{id}`.
+- **Book next pickup** tile on `/me` now links to
+  `/me/requests?new=1`, which auto-opens the CreateRequestWizard modal
+  (skips the intermediate `/me/bookings` legacy screen). The
+  "Request pickup" empty-state link on the "Next pickup" card was
+  redirected the same way. Test ID `me-action-book`.
+
 ### Iter 69 (2026-07-11) — Customer app UX reshuffle: unified Requests page + Dashboard reorder
 
 **MeRequests page (`/me/requests`)**:

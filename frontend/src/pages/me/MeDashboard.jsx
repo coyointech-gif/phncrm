@@ -158,7 +158,7 @@ export default function MeDashboard() {
             ) : (
               <>
                 <div className="font-heading text-lg text-[#1A1A1A]">No scheduled task</div>
-                <Link to="/me/bookings"
+                <Link to="/me/requests?new=1"
                       className="inline-flex items-center gap-1.5 mt-2 text-xs text-[#2D5A27] font-medium">
                   Request pickup <ArrowRight size={10} weight="bold" />
                 </Link>
@@ -170,10 +170,10 @@ export default function MeDashboard() {
 
       {/* 4. Book next pickup + My pickups */}
       <div className="grid grid-cols-2 gap-3">
-        <Link to="/me/bookings" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#2D5A27] transition-colors" data-testid="me-action-book">
+        <Link to="/me/requests?new=1" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#2D5A27] transition-colors" data-testid="me-action-book">
           <Calendar size={20} color="#2D5A27" weight="duotone" />
           <div className="font-heading text-sm mt-2">Book next pickup</div>
-          <div className="text-[11px] text-[#8A8780]">On-demand or schedule</div>
+          <div className="text-[11px] text-[#8A8780]">Create a service request</div>
         </Link>
         <Link to="/me/tracking" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#2D5A27] transition-colors" data-testid="me-action-pickups">
           <Package size={20} color="#2D5A27" weight="duotone" />

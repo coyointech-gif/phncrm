@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { custApi, formatErr } from "../../lib/customerApi";
 import { toast } from "sonner";
@@ -6,6 +6,7 @@ import {
   Plus, PaperPlaneTilt, CheckCircle, XCircle, Clock, CurrencyInr,
   House, Truck, Package as PackageI, Recycle, ArrowRight, ArrowLeft,
   WarningCircle, Calendar, CaretDown, CaretUp, ShoppingBag,
+  Copy, Check, ArrowsClockwise,
 } from "@phosphor-icons/react";
 
 const STATE_STYLE = {
@@ -54,8 +55,17 @@ export default function MeRequests() {
   const [open, setOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
+  // Iter 70 — pull-to-refresh state. `pull` is the current drag delta
+  // in px (0 = idle); `refreshing` gates concurrent reloads. Mobile
+  // touch handlers below drive both.
+  const [pull, setPull] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const startY = useRef(null);
+  const scrollerRef = useRef(null);
+  const PTR_THRESHOLD = 70;   // px pull required to trigger reload
+  const PTR_MAX = 110;         // clamp so the indicator never overshoots
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const [a, b] = await Promise.all([
         custApi.get("/me/service-requests"),
@@ -64,8 +74,8 @@ export default function MeRequests() {
       setSrs(a.data || []);
       setBags(b.data || []);
     } catch (e) { toast.error(formatErr(e)); }
-  };
-  useEffect(() => { load(); }, []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
     if (searchParams.get("new") === "1") {
@@ -75,8 +85,39 @@ export default function MeRequests() {
     }
   }, [searchParams, setSearchParams]);
 
-  // Split into active + history sections so the mobile customer's eye
-  // lands on the pickups they still need to prepare for.
+  // Pull-to-refresh handlers — attached to the scroll container. Only
+  // engage when the container is at scrollTop=0 so we don't hijack a
+  // mid-scroll gesture. Uses passive listeners for the initial touch
+  // to keep scroll snappy.
+  const onTouchStart = (e) => {
+    if (refreshing) return;
+    const scr = scrollerRef.current;
+    if (scr && scr.scrollTop > 0) return;
+    startY.current = e.touches[0].clientY;
+  };
+  const onTouchMove = (e) => {
+    if (startY.current == null || refreshing) return;
+    const delta = e.touches[0].clientY - startY.current;
+    if (delta <= 0) { setPull(0); return; }
+    // Rubber-band: divide by 1.6 for physical feel
+    const clamped = Math.min(delta / 1.6, PTR_MAX);
+    setPull(clamped);
+    if (delta > 4) e.preventDefault();  // stop rubber-band bounce
+  };
+  const onTouchEnd = async () => {
+    if (refreshing) return;
+    const p = pull;
+    startY.current = null;
+    if (p >= PTR_THRESHOLD) {
+      setRefreshing(true);
+      setPull(PTR_THRESHOLD);
+      try { await load(); toast.success("Refreshed"); }
+      finally { setRefreshing(false); setPull(0); }
+    } else {
+      setPull(0);
+    }
+  };
+
   const { activeSrs, historySrs, activeBags, historyBags } = useMemo(() => {
     return {
       activeSrs: srs.filter(r => !SR_HISTORY_STATES.has(r.status)),
@@ -88,9 +129,37 @@ export default function MeRequests() {
 
   const activeCount = activeSrs.length + activeBags.length;
   const historyCount = historySrs.length + historyBags.length;
+  const showPtrIndicator = pull > 0 || refreshing;
+  const ptrProgress = Math.min(pull / PTR_THRESHOLD, 1);
 
   return (
-    <div className="space-y-4" data-testid="me-requests">
+    <div
+      ref={scrollerRef}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchEnd}
+      className="space-y-4 relative touch-pan-y"
+      style={{ transform: pull ? `translateY(${pull}px)` : undefined,
+                transition: refreshing || pull === 0 ? "transform 240ms ease" : "none" }}
+      data-testid="me-requests">
+      {/* Pull-to-refresh indicator — hovers above the header while
+          the finger is down. Refreshing state shows a spinner. */}
+      {showPtrIndicator && (
+        <div className="absolute left-0 right-0 -top-10 flex items-center justify-center"
+              style={{ opacity: refreshing ? 1 : ptrProgress }}
+              data-testid="mr-ptr-indicator">
+          <div className="h-9 w-9 rounded-full bg-white border border-[#E5E2D9] flex items-center justify-center shadow-sm">
+            <ArrowsClockwise
+              size={14}
+              weight={refreshing ? "bold" : "regular"}
+              className={refreshing ? "animate-spin text-[#2D5A27]" : "text-[#5C5A55]"}
+              style={{ transform: refreshing ? undefined : `rotate(${ptrProgress * 320}deg)` }}
+            />
+          </div>
+        </div>
+      )}
+
       <div className="flex items-center justify-between">
         <div>
           <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Requests</div>
@@ -199,6 +268,30 @@ const BagRow = ({ r }) => {
   const paid = r.payment_status === "paid";
   const needsPay = r.payment_mode === "online" && !paid && r.payment_link_url && r.status !== "cancelled" && r.status !== "rejected";
   const showPin = r.delivery_pin && r.status !== "fulfilled" && r.status !== "rejected" && r.status !== "cancelled";
+  // Iter 70 — Copy PIN affordance. Falls back gracefully when the
+  // Clipboard API is unavailable (older WebViews) via a hidden
+  // textarea + execCommand trick.
+  const [copied, setCopied] = useState(false);
+  const copyPin = async () => {
+    if (!r.delivery_pin) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(r.delivery_pin);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = r.delivery_pin;
+        ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select(); document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setCopied(true);
+      toast.success("PIN copied");
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      toast.error("Couldn't copy — long-press to copy manually.");
+    }
+  };
   return (
     <div className="bg-white border border-[#E5E2D9] rounded-md p-4"
           data-testid={`mr-bag-${r.id}`}>
@@ -237,6 +330,15 @@ const BagRow = ({ r }) => {
                     data-testid={`mr-bag-pin-${r.id}`}>
                 <span className="text-[9px] uppercase tracking-[0.16em] text-[#7A5A11] font-semibold">PIN</span>
                 <span className="font-mono text-sm text-[#1A1A1A] tracking-[0.25em]">{r.delivery_pin}</span>
+                <button type="button"
+                        onClick={copyPin}
+                        data-testid={`mr-bag-pin-copy-${r.id}`}
+                        aria-label={copied ? "PIN copied" : "Copy PIN"}
+                        className="ml-0.5 h-6 w-6 grid place-items-center rounded hover:bg-[#F5C518]/25 text-[#7A5A11] transition-colors">
+                  {copied
+                    ? <Check size={12} weight="bold" className="text-[#1B5E20]" />
+                    : <Copy size={12} weight="regular" />}
+                </button>
               </div>
             )}
             {needsPay && (
