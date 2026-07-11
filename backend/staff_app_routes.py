@@ -497,18 +497,6 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
         t["sr_extra_charge_ids"] = sr.get("extra_charge_ids") or []
         t["sr_description"] = sr.get("description")
         t["sr_request_no"] = sr.get("request_no")
-        # Iter 63 — hydrate attached bag deliveries (Iter 61 clubbing).
-        # Field-staff card shows a "+bags to hand over" badge.
-        att_ids = t.get("attached_delivery_challan_ids") or []
-        if att_ids:
-            att = await db.delivery_challans.find(
-                {"id": {"$in": att_ids}, "tenant_id": tid},
-                {"_id": 0, "id": 1, "challan_no": 1, "count": 1,
-                  "waste_category": 1, "colour_code": 1,
-                  "first_code": 1, "last_code": 1, "status": 1,
-                  "total_cost": 1, "invoice_no": 1, "payment_link_url": 1},
-            ).to_list(20)
-            t["attached_deliveries"] = att
         # Build Google Maps directions URL if we have GPS
         if (c or {}).get("latitude") and (c or {}).get("longitude") and not t.get("nav_url"):
             t["nav_url"] = (
@@ -1507,10 +1495,10 @@ async def duty_resume(body: DutyResumeIn, staff: dict = Depends(get_current_staf
 # ---------------- Pending Tasks (last 4 days) ----------------
 @router.get("/staff-app/deliveries")
 async def my_deliveries(staff: dict = Depends(get_current_staff)):
-    """Iter 60 — bag-delivery challans assigned to this field staff.
-    Returned as a distinct list so the mobile UI can render them with
-    a different (blue-tinted) card style, separate from waste-collection
-    tasks. Excludes `draft` (not yet assigned) and `delivered` (done)."""
+    """Bag-delivery challans assigned to this field staff. Returns all
+    `assigned` challans (today + backlog) so the dedicated Deliveries
+    page can group them. Excludes `draft` (not yet assigned) and
+    `delivered` (already handed over)."""
     tid = staff["tenant_id"]
     rows = await db.delivery_challans.find(
         {"tenant_id": tid,
@@ -1518,6 +1506,23 @@ async def my_deliveries(staff: dict = Depends(get_current_staff)):
           "status": {"$in": ["assigned"]}},
         {"_id": 0, "bag_ids": 0},
     ).sort("delivery_date", 1).to_list(200)
+    # Enrich each row with customer GPS + landmark for the field-staff
+    # deliveries card (Navigate button + address line).
+    cust_ids = list({r.get("customer_id") for r in rows if r.get("customer_id")})
+    if cust_ids:
+        cust_map = {}
+        async for c in db.customers.find(
+            {"id": {"$in": cust_ids}, "tenant_id": tid},
+            {"_id": 0, "id": 1, "latitude": 1, "longitude": 1,
+              "landmark": 1, "customer_code": 1},
+        ):
+            cust_map[c["id"]] = c
+        for r in rows:
+            c = cust_map.get(r.get("customer_id")) or {}
+            r["customer_latitude"] = c.get("latitude")
+            r["customer_longitude"] = c.get("longitude")
+            r["customer_landmark"] = c.get("landmark")
+            r["customer_code"] = c.get("customer_code")
     return rows
 
 

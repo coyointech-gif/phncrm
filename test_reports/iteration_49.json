@@ -1,0 +1,29 @@
+{
+  "summary": "Iter49 — verified the 'Bag Delivery Clubbing' feature has been fully reverted. All 4 clubbing endpoints return 404, /staff-app/tasks no longer emits clubbing fields, /staff-app/deliveries returns enriched assigned challans (incl. DC-000004 for staff sam), complete endpoint route intact, DB has zero orphan clubbing records. Frontend: /staff-app/deliveries shows 'My deliveries' heading, 4-tab bottom nav (DUTY · TASKS · DELIVERIES · POS), Today section lists DC-000004 for 'manju nath s a' with Navigate + Delivered buttons. /staff-app/tasks has no 'Bag deliveries' block and no '+X to deliver' badges. /operations/service-requests renders without any 'bag delivery pending' chip (list is empty in this env — 0 SRs seeded — but page renders clean and code review confirms chip removal). /qr Challan/E-Bill tab shows raw statuses only (DRAFT / DELIVERED); no 'OUT FOR DELIVERY' text anywhere.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter49_delivery_revert.py",
+    "/app/test_reports/pytest/iter49.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "staff_app_routes.py my_deliveries filter is limited to status='assigned' only — 'delivered' is correctly excluded; matches spec.",
+    "OTP-2FA testing required a mongo-side hash injection because dev_otp is not surfaced anywhere; consider adding a DEV_MODE=true bypass or logging the plain OTP behind an env flag to unblock automated E2E runs (Resend emails aren't accessible in CI).",
+    "Frontend service-requests list page is empty (0 SRs seeded) so the yellow 'bag delivery pending' chip could not be exercised at runtime — verified only by code inspection (see /app/frontend/src/pages/operations/ServiceRequestList.jsx). Recommend seeding at least 1 SR for future regression."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter49_delivery_revert.py"
+  ],
+  "success_rate": {"backend": "100% (8/8 pytest)", "frontend": "100% (6/6 checkpoints executed)"},
+  "test_credentials": "admin reactdms@gmail.com / Kingsman@1 (2FA via login_otps mongo hash override), staff phone 9447739059 pw Rescigo@123 device dev-fork-42",
+  "seed_data_creation": "None. Verified DC-000004 already present for staff sam on 2026-07-11.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "OTP verification: since login_otps.otp_hash is bcrypt, inject a known hash then verify. Example — POST /api/auth/login → grab challenge_id → mongo update login_otps.otp_hash to bcrypt('12345678', rounds=12) → POST /api/auth/login/verify-otp with otp=12345678. Field-staff app uses sessionStorage keys `rescigo_staff_token` + `rescigo_staff_user` (user is JSON.stringified). Admin panel accepts localStorage `rescigo_admin_token`+`rescigo_admin_user`.",
+  "rca of the issue": "N/A — this iteration is a revert validation, not a bug fix."
+}

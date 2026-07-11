@@ -28,7 +28,6 @@ export default function ServiceRequestDetail() {
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
-  const [deliveries, setDeliveries] = useState([]);
 
   const load = async () => {
     try {
@@ -38,14 +37,6 @@ export default function ServiceRequestDetail() {
         api.get("/vehicles"),
       ]);
       setR(a.data); setStaff(s.data); setVehicles(v.data);
-      // Iter 64 — attached bag deliveries (Iter 61 clubbing)
-      try {
-        const d = await api.get(`/service-requests/${id}/clubbing-suggestions`);
-        setDeliveries(
-          (d.data?.pending_deliveries || [])
-            .filter((c) => c.clubbed_with_sr_id === id),
-        );
-      } catch { /* silent */ }
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
@@ -253,37 +244,6 @@ export default function ServiceRequestDetail() {
               </div>
             )}
             {/* Iter 64 — attached bag deliveries (Iter 61 clubbing) */}
-            {deliveries.length > 0 && (
-              <div className="mt-4 pt-4 border-t border-[#E5E2D9]" data-testid="sr-attached-deliveries">
-                <div className="text-[10px] uppercase tracking-[0.2em] text-[#0D47A1] font-semibold">
-                  Attached bag deliveries · {deliveries.length}
-                </div>
-                <div className="space-y-2 mt-2">
-                  {deliveries.map((d) => (
-                    <div key={d.id} className="bg-[#DDE9F6]/40 border border-[#BBDEFB] rounded p-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-xs font-mono text-[#0D47A1]">{d.challan_no}</div>
-                          <div className="text-[11px] text-[#5C5A55]">
-                            {d.waste_category}{d.colour_code ? ` · ${d.colour_code.toUpperCase()}` : ""}
-                            {" · "}{d.count} bags · ₹{(d.total_cost || 0).toFixed(2)}
-                          </div>
-                          <div className="text-[10px] font-mono text-[#5C5A55]">
-                            {d.first_code} → {d.last_code}
-                          </div>
-                        </div>
-                        <span className={`text-[9px] font-semibold uppercase px-2 py-0.5 rounded ${
-                          d.status === "delivered"
-                            ? "bg-[#C8E6C9] text-[#1B5E20]"
-                            : "bg-[#F9E4B7] text-[#7A5A11]"}`}>
-                          {d.status}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="bg-white border border-[#E5E2D9] rounded-md">

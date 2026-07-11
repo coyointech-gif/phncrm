@@ -767,10 +767,9 @@ function ChallansTab({ onDone }) {
                       <span className={`text-[10px] px-2 py-0.5 rounded uppercase tracking-wider ${
                         c.status === "draft" ? "bg-[#F9E4B7] text-[#7A5A11]" :
                         c.status === "delivered" ? "bg-[#D4E0D1] text-[#2D5A27]" :
-                        c.status === "assigned" && c.clubbed_with_sr_id ? "bg-[#DDE9F6] text-[#0D47A1]" :
                         "bg-[#F7F6F2] text-[#5C5A55]"
                       }`}>
-                        {c.status === "assigned" && c.clubbed_with_sr_id ? "OUT FOR DELIVERY" : c.status}
+                        {c.status}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">

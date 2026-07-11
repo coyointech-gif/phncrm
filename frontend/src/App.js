@@ -156,6 +156,7 @@ import StaffDuty from "./pages/staff-app/StaffDuty";
 import StaffTasks from "./pages/staff-app/StaffTasks";
 import StaffTaskDetail from "./pages/staff-app/StaffTaskDetail";
 import StaffPOS from "./pages/staff-app/StaffPOS";
+import StaffDeliveries from "./pages/staff-app/StaffDeliveries";
 import TrainingAcademy from "./pages/training/TrainingAcademy";
 import {
   TrainingLogin, RequiredHome, RequiredCourse, RequiredExam, TrainingVerify,
@@ -257,6 +258,7 @@ function App() {
                 <Route index element={<StaffDuty />} />
                 <Route path="tasks" element={<StaffTasks />} />
                 <Route path="tasks/:id" element={<StaffTaskDetail />} />
+                <Route path="deliveries" element={<StaffDeliveries />} />
                 <Route path="pos" element={<StaffPOS />} />
               </Route>
 
