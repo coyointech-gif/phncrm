@@ -554,23 +554,32 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
             c.setFillColor(drift_color); c.setFont("Helvetica-Bold", 9)
             drift_txt = f"{drift} m" + ("  ✓ within 50 m" if drift <= 50 else "  ⚠ verify")
             c.drawString(2 * cm, y - 0.35 * cm, drift_txt)
-            # Directions link between both points
+            c.setFillColor(black)
+            y -= 0.9 * cm
+            # Full-width directions URL — text and clickable link both
+            # visible so office / govt reviewers can copy-paste the URL
+            # into any browser to eyeball both pins on the same map.
             try:
                 dir_url = (
                     f"https://www.google.com/maps/dir/?api=1"
                     f"&origin={float(cust_lat)},{float(cust_lng)}"
                     f"&destination={float(gps['latitude'])},{float(gps['longitude'])}"
                 )
-                c.setFillColor(PRIMARY); c.setFont("Helvetica-Oblique", 7)
-                c.drawString(right_col, y - 0.35 * cm,
-                             "Open both points on Google Maps →")
+                c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 7)
+                c.drawString(2 * cm, y,
+                             "DIRECTIONS URL · CUSTOMER PIN ↔ POINT OF COLLECTION")
+                c.setFillColor(PRIMARY); c.setFont("Helvetica-Oblique", 8)
+                # Draw the URL text so users can copy it manually
+                url_display = dir_url if len(dir_url) <= 105 else dir_url[:104] + "…"
+                c.drawString(2 * cm, y - 0.4 * cm, url_display)
+                # Overlay clickable hotspot spanning the URL text width
                 c.linkURL(dir_url,
-                           (right_col, y - 0.5 * cm, W - 2 * cm, y - 0.05 * cm),
+                           (2 * cm, y - 0.55 * cm, W - 2 * cm, y - 0.1 * cm),
                            relative=0, thickness=0)
+                c.setFillColor(black)
+                y -= 1.0 * cm
             except (TypeError, ValueError):
                 pass
-            y -= 0.9 * cm
-            c.setFillColor(black)
 
     # ── Weight & charges ──
     y = _section("Weight & charges", y)

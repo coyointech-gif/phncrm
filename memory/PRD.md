@@ -7,6 +7,22 @@
 
 ## Implemented
 
+### Iter 53 (2026-07-11) — Directions URL between customer pin & collection point
+
+**Enhancement**: Below the drift indicator on the detailed PDF's GPS
+verification block, the full Google Maps directions URL is now
+displayed as text (copy-pasteable) AND as a clickable hotspot spanning
+the row. Format:
+
+```
+DIRECTIONS URL · CUSTOMER PIN ↔ POINT OF COLLECTION
+https://www.google.com/maps/dir/?api=1&origin=<cust>&destination=<coll>
+```
+
+**Verification**: PDF now renders THREE URL lines on the detailed
+page: customer-pin Maps URL, collection Maps URL, and directions URL
+between the two. All visible text + clickable.
+
 ### Iter 52 (2026-07-11) — Detailed PDF: side-by-side GPS verification
 
 **Enhancement**: The GPS block on the detailed invoice now shows BOTH
