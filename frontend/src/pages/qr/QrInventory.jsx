@@ -531,7 +531,11 @@ function ChallansTab({ onDone }) {
   const load = () => api.get("/delivery-challans").then(r => setRows(r.data || []));
   useEffect(() => {
     load();
-    api.get("/users").then(r => setStaff(Array.isArray(r.data) ? r.data : (r.data?.items || []))).catch(() => {});
+    // Iter 59 — field staff live in the `field_staff` collection and are
+    // exposed via GET /api/staff (not /api/users which is admin users).
+    api.get("/staff?status=active")
+      .then(r => setStaff(Array.isArray(r.data) ? r.data : (r.data?.items || [])))
+      .catch(() => {});
   }, []);
   const sendWa = async (cid, mode) => {
     try {
@@ -639,7 +643,7 @@ function ChallansTab({ onDone }) {
                                     data-testid={`qr-challan-edit-staff-${c.id}`}
                                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm">
                               <option value="">— None —</option>
-                              {staff.map(u => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}
+                              {staff.map(u => <option key={u.id} value={u.id}>{u.name}{u.staff_code ? ` (${u.staff_code})` : ""}</option>)}
                             </select>
                           </div>
                           <div>
@@ -679,7 +683,8 @@ function ChallanModal({ onClose, onCreated }) {
                                   assigned_staff_id: "", notes: "" });
   useEffect(() => {
     api.get("/customers?limit=500").then(r => setCustomers(r.data || []));
-    api.get("/users?role=field_staff").then(r => setStaff(r.data || [])).catch(() => {});
+    // Iter 59 — same fix: pull from /api/staff (field_staff collection).
+    api.get("/staff?status=active").then(r => setStaff(r.data || [])).catch(() => {});
   }, []);
   useEffect(() => {
     if (!f.customer_id) { setBags([]); return; }

@@ -7,6 +7,48 @@
 
 ## Implemented
 
+### Iter 59 (2026-07-11) — Delivery Challan · field-staff fix + full PDF redesign
+
+**Bug fixed**: The "Assign Staff" dropdown on the challan edit + new
+challan modals was empty because the code hit `GET /users` (admin
+users) instead of `GET /staff` (field staff live in the `field_staff`
+collection). Fixed both call sites in `QrInventory.jsx`.
+
+Same bug lurked in `challan_pdf` — it looked up the assigned staff
+name from `db.users` and always came up blank. Now queries
+`db.field_staff` for name / phone / staff_code.
+
+**PDF redesign** (`qr_routes.py:challan_pdf`, complete rewrite with
+raw ReportLab canvas):
+- Green header band with **Rescigo logo** (`/app/frontend/public/brand/rescigo-logo-white.png`) + "DELIVERY CHALLAN" wordmark.
+- Meta strip: Challan No · Date Issued · Delivery Date · Status
+  (`DRAFT` / `DELIVERED` chip).
+- Two side-by-side cards:
+  - **BILL TO / CUSTOMER** — name (bold), phone, wrapped address
+    (auto-fetched from challan snapshot).
+  - **PAYMENT** — amount to be collected (big), `PAID` / `UNPAID`
+    chip, linked invoice_no, "Due on delivery" hint.
+- **BAG DETAILS** table — waste category (BMW/GENERAL) · colour code
+  with matching **inline swatch dot** (yellow / blue / red / white /
+  black / grey) · QR range · total bags · rate per bag.
+- **ASSIGNMENT** block — Assigned By (office user name + email) ·
+  Assigned To (field staff name · staff_code · phone) ·
+  Assigned on date.
+- **SIGNATURES** — two side-by-side lines (Office Staff Signature ·
+  Field Staff Signature/Phone), each pre-filled with the assigner /
+  field-staff name+phone as a hint above the ink line.
+- **CUSTOMER ACKNOWLEDGEMENT** — full verbatim clause supplied by the
+  user (bags in good condition, exclusive assignment, no transfer,
+  Ts&Cs). Below: **Collected By (Signature)** with role checkboxes
+  `☐ Customer  ☐ Family  ☐ Security  ☐ Caretaker` and a Name / Phone /
+  Date row.
+- Footer band with support contact + challan number + generated date.
+
+**Verified**: PDF has all 30 required keywords (label + content), logo
+renders, colour swatch renders, payment chip renders, all customer
+fields auto-fetched. Screenshot inspected.
+
+
 ### Iter 58 (2026-07-11) — Customer app · live bill + payment mode + admin one-click Assign
 
 **Backend (`me_service_requests_routes.py`, `qr_routes.py`)**:

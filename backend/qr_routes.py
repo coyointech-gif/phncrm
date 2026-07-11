@@ -607,14 +607,16 @@ async def list_challans(customer_id: Optional[str] = None,
 
 @router.get("/delivery-challans/{cid}/pdf")
 async def challan_pdf(cid: str, user: dict = Depends(get_current_user)):
-    """Render an A4 delivery challan PDF — separate from waste billing."""
-    from reportlab.lib import colors
+    """Render an A4 delivery challan PDF — modern layout, includes
+    company logo, all customer + payment + assignment fields, dual
+    signature blocks, and the customer QR-bag acknowledgement clause."""
+    import os
+    from reportlab.pdfgen import canvas
     from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-    from reportlab.lib.units import mm
-    from reportlab.platypus import (
-        SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer,
-    )
+    from reportlab.lib.units import cm
+    from reportlab.lib.colors import HexColor, white, black
+    from reportlab.lib.utils import ImageReader
+
     tid = user["tenant_id"]
     ch = await db.delivery_challans.find_one(
         {"id": cid, "tenant_id": tid}, {"_id": 0},
@@ -622,91 +624,324 @@ async def challan_pdf(cid: str, user: dict = Depends(get_current_user)):
     if not ch:
         raise HTTPException(404, "Challan not found")
     tenant = await db.tenants.find_one({"id": tid}, {"_id": 0}) or {}
-    staff_name = ""
+
+    # Field staff — fetch from field_staff collection (not users!).
+    staff_doc = None
     if ch.get("assigned_staff_id"):
-        u = await db.users.find_one(
+        staff_doc = await db.field_staff.find_one(
             {"id": ch["assigned_staff_id"], "tenant_id": tid},
-            {"_id": 0, "name": 1},
+            {"_id": 0, "name": 1, "phone": 1, "staff_code": 1},
         )
-        staff_name = (u or {}).get("name") or ""
+    # Assigner name — the office user who created this challan.
+    assigner_doc = None
+    if ch.get("created_by"):
+        assigner_doc = await db.users.find_one(
+            {"id": ch["created_by"], "tenant_id": tid},
+            {"_id": 0, "name": 1, "email": 1},
+        )
+    # Linked invoice for payment status / amount to collect
+    invoice_doc = None
+    if ch.get("invoice_id"):
+        invoice_doc = await db.invoices.find_one(
+            {"id": ch["invoice_id"], "tenant_id": tid},
+            {"_id": 0, "invoice_no": 1, "payment_status": 1, "total": 1,
+              "payment_link_url": 1, "due_on_delivery": 1},
+        )
+
+    # ── Brand palette ──
+    PRIMARY = HexColor("#2D5A27")      # Rescigo dark green
+    ACCENT = HexColor("#F5C518")       # BMW yellow
+    MUTED = HexColor("#5C5A55")
+    LINE = HexColor("#E5E2D9")
+    SOFT_BG = HexColor("#F7F6F2")
+    OK_GREEN = HexColor("#1B5E20")
+    WARN = HexColor("#7A5A11")
+
+    # ── Colour swatch for the bag colour_code ──
+    swatch_map = {
+        "yellow": HexColor("#F5C518"), "blue": HexColor("#1E5FA0"),
+        "red": HexColor("#C0392B"), "white": HexColor("#F4F4F4"),
+        "black": HexColor("#1A1A1A"), "grey": HexColor("#7A7A7A"),
+    }
+    bag_colour = (ch.get("colour_code") or "").lower()
+    swatch = swatch_map.get(bag_colour)
+
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buf, pagesize=A4,
-        leftMargin=14 * mm, rightMargin=14 * mm,
-        topMargin=14 * mm, bottomMargin=14 * mm,
-        title=f"Delivery Challan {ch['challan_no']}",
-    )
-    styles = getSampleStyleSheet()
-    h1 = ParagraphStyle("h1", parent=styles["Title"], fontSize=18,
-                          textColor=colors.HexColor("#2D5A27"))
-    sub = ParagraphStyle("sub", parent=styles["Normal"], fontSize=9,
-                           textColor=colors.HexColor("#5C5A55"))
-    body = ParagraphStyle("body", parent=styles["Normal"], fontSize=10)
-    elements = [
-        Paragraph((tenant.get("name") or "Rescigo Health") +
-                    " — Delivery Challan", h1),
-        Paragraph(f"Challan No: <b>{ch['challan_no']}</b> · "
-                    f"Created {ch['created_at'][:19].replace('T', ' ')}", sub),
-        Spacer(1, 8),
+    W, H = A4
+    c = canvas.Canvas(buf, pagesize=A4)
+
+    # ── Top header band (green) with logo + brand ──
+    c.setFillColor(PRIMARY)
+    c.rect(0, H - 2.8 * cm, W, 2.8 * cm, fill=1, stroke=0)
+    # Logo (optional — fail silently if the file isn't reachable).
+    logo_path = "/app/frontend/public/brand/rescigo-logo-white.png"
+    if not os.path.exists(logo_path):
+        logo_path = "/app/frontend/public/brand/rescigo-logo.png"
+    try:
+        if os.path.exists(logo_path):
+            c.drawImage(ImageReader(logo_path),
+                          1.4 * cm, H - 2.35 * cm,
+                          width=3.6 * cm, height=1.6 * cm,
+                          preserveAspectRatio=True, mask="auto")
+        else:
+            c.setFillColor(white); c.setFont("Helvetica-Bold", 18)
+            c.drawString(1.4 * cm, H - 1.7 * cm, "RESCIGO HEALTH")
+    except Exception:
+        c.setFillColor(white); c.setFont("Helvetica-Bold", 18)
+        c.drawString(1.4 * cm, H - 1.7 * cm, "RESCIGO HEALTH")
+    # Right-side title
+    c.setFillColor(white)
+    c.setFont("Helvetica-Bold", 18)
+    c.drawRightString(W - 1.4 * cm, H - 1.55 * cm, "DELIVERY CHALLAN")
+    c.setFont("Helvetica", 9)
+    c.drawRightString(W - 1.4 * cm, H - 2.15 * cm,
+                       tenant.get("name") or "Rescigo Health · Sustainable waste management")
+
+    # ── Challan meta strip ──
+    y = H - 3.6 * cm
+    c.setFillColor(black)
+    c.setFont("Helvetica", 8)
+    c.setFillColor(MUTED)
+    c.drawString(1.4 * cm, y, "CHALLAN NO")
+    c.drawString(6.2 * cm, y, "DATE ISSUED")
+    c.drawString(10.9 * cm, y, "DELIVERY DATE")
+    c.drawString(15.6 * cm, y, "STATUS")
+    c.setFillColor(black); c.setFont("Helvetica-Bold", 11)
+    c.drawString(1.4 * cm, y - 0.55 * cm, ch.get("challan_no") or "—")
+    created_iso = ch.get("created_at") or ""
+    created_dmy = _fmt_dmy(created_iso)
+    c.setFont("Helvetica", 10)
+    c.drawString(6.2 * cm, y - 0.55 * cm, created_dmy)
+    c.drawString(10.9 * cm, y - 0.55 * cm,
+                  _fmt_dmy(ch.get("delivery_date") or "") or "—")
+    status_txt = (ch.get("status") or "draft").upper()
+    status_col = OK_GREEN if ch.get("status") == "delivered" else WARN
+    c.setFillColor(status_col); c.setFont("Helvetica-Bold", 10)
+    c.drawString(15.6 * cm, y - 0.55 * cm, status_txt)
+    c.setFillColor(black)
+    y -= 1.4 * cm
+
+    # ── Two-column: Customer  ·  Payment ──
+    box_top = y
+    box_h = 4.2 * cm
+    col_w = (W - 3 * cm) / 2 - 0.2 * cm
+    # left box (customer)
+    c.setFillColor(SOFT_BG)
+    c.roundRect(1.4 * cm, box_top - box_h, col_w, box_h, 4,
+                 fill=1, stroke=0)
+    c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 8)
+    c.drawString(1.7 * cm, box_top - 0.5 * cm, "BILL TO / CUSTOMER")
+    c.setFillColor(black); c.setFont("Helvetica-Bold", 11)
+    c.drawString(1.7 * cm, box_top - 1.1 * cm, ch.get("customer_name") or "—")
+    c.setFont("Helvetica", 9); c.setFillColor(MUTED)
+    c.drawString(1.7 * cm, box_top - 1.6 * cm,
+                  f"Phone: {ch.get('customer_phone') or '—'}")
+    # Wrap the address into up to 4 lines
+    addr = ch.get("customer_address") or "—"
+    addr_lines: List[str] = []
+    cur = ""
+    for tok in addr.split():
+        cand = (cur + " " + tok).strip()
+        if len(cand) > 55 and cur:
+            addr_lines.append(cur); cur = tok
+        else:
+            cur = cand
+    if cur:
+        addr_lines.append(cur)
+    for i, ln in enumerate(addr_lines[:4]):
+        c.drawString(1.7 * cm, box_top - (2.1 + 0.42 * i) * cm, ln)
+
+    # right box (payment)
+    rx = 1.4 * cm + col_w + 0.4 * cm
+    c.setFillColor(SOFT_BG)
+    c.roundRect(rx, box_top - box_h, col_w, box_h, 4, fill=1, stroke=0)
+    c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 8)
+    c.drawString(rx + 0.3 * cm, box_top - 0.5 * cm, "PAYMENT")
+    total = float((invoice_doc or {}).get("total")
+                    or ch.get("total_cost") or 0)
+    pstatus = ((invoice_doc or {}).get("payment_status") or "unpaid").upper()
+    c.setFillColor(black); c.setFont("Helvetica-Bold", 16)
+    c.drawString(rx + 0.3 * cm, box_top - 1.35 * cm, f"Rs. {total:,.2f}")
+    c.setFont("Helvetica", 8); c.setFillColor(MUTED)
+    c.drawString(rx + 0.3 * cm, box_top - 1.75 * cm, "Amount to be collected")
+    # Payment status chip
+    chip_x = rx + 0.3 * cm; chip_y = box_top - 2.6 * cm
+    chip_bg = OK_GREEN if pstatus == "PAID" else WARN
+    c.setFillColor(chip_bg)
+    c.roundRect(chip_x, chip_y - 0.05 * cm, 2.1 * cm, 0.55 * cm, 3,
+                 fill=1, stroke=0)
+    c.setFillColor(white); c.setFont("Helvetica-Bold", 8)
+    c.drawCentredString(chip_x + 1.05 * cm, chip_y + 0.12 * cm, pstatus)
+    if (invoice_doc or {}).get("invoice_no"):
+        c.setFillColor(MUTED); c.setFont("Helvetica", 8)
+        c.drawString(rx + 0.3 * cm, box_top - 3.4 * cm,
+                      f"Invoice: {invoice_doc['invoice_no']}")
+    if (invoice_doc or {}).get("due_on_delivery"):
+        c.setFillColor(WARN); c.setFont("Helvetica-Oblique", 8)
+        c.drawString(rx + 0.3 * cm, box_top - 3.8 * cm,
+                      "Due on delivery")
+    c.setFillColor(black)
+
+    # ── Bag details table ──
+    y = box_top - box_h - 0.8 * cm
+    c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 8)
+    c.drawString(1.4 * cm, y, "BAG DETAILS")
+    y -= 0.35 * cm
+    c.setStrokeColor(LINE); c.setLineWidth(0.4)
+    c.line(1.4 * cm, y, W - 1.4 * cm, y)
+    y -= 0.55 * cm
+
+    kvs = [
+        ("Waste category",
+         (ch.get("waste_category") or "—").upper()),
+        ("Colour code",
+         (ch.get("colour_code") or "—").upper()),
+        ("QR range",
+         f"{ch.get('first_code','—')}   →   {ch.get('last_code','—')}"),
+        ("Total bags", str(ch.get("count") or 0)),
+        ("Rate per bag", f"Rs. {float(ch.get('price_per_bag') or 0):.2f}"),
     ]
-    info = [
-        ["Customer", ch.get("customer_name") or "—"],
-        ["Phone", ch.get("customer_phone") or "—"],
-        ["Address", ch.get("customer_address") or "—"],
-        ["Waste Category", ch.get("waste_category") or "—"],
-        ["Delivery Date", ch.get("delivery_date") or "—"],
-        ["Assigned Staff", staff_name or "—"],
+    for label, val in kvs:
+        c.setFillColor(MUTED); c.setFont("Helvetica", 8)
+        c.drawString(1.4 * cm, y, label.upper())
+        c.setFillColor(black); c.setFont("Helvetica-Bold", 10)
+        c.drawString(5.6 * cm, y, val)
+        # Colour swatch inline with the colour_code row.
+        if label == "Colour code" and swatch is not None:
+            c.setFillColor(swatch)
+            c.circle(9.4 * cm, y + 0.10 * cm, 0.22 * cm, fill=1, stroke=0)
+            c.setStrokeColor(HexColor("#00000030"))
+            c.circle(9.4 * cm, y + 0.10 * cm, 0.22 * cm, fill=0, stroke=1)
+            c.setFillColor(black)
+        y -= 0.55 * cm
+
+    # ── Assignment block (two cols: Assigned by / Assigned to) ──
+    y -= 0.4 * cm
+    c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 8)
+    c.drawString(1.4 * cm, y, "ASSIGNMENT")
+    y -= 0.35 * cm
+    c.line(1.4 * cm, y, W - 1.4 * cm, y); y -= 0.55 * cm
+    ab_y = y
+    c.setFillColor(MUTED); c.setFont("Helvetica", 8)
+    c.drawString(1.4 * cm, ab_y, "ASSIGNED BY (OFFICE STAFF)")
+    c.drawString(11 * cm, ab_y, "ASSIGNED TO (FIELD STAFF)")
+    c.setFillColor(black); c.setFont("Helvetica-Bold", 10)
+    c.drawString(1.4 * cm, ab_y - 0.45 * cm,
+                  (assigner_doc or {}).get("name") or "—")
+    c.drawString(11 * cm, ab_y - 0.45 * cm,
+                  (staff_doc or {}).get("name") or "—")
+    c.setFillColor(MUTED); c.setFont("Helvetica", 8)
+    c.drawString(1.4 * cm, ab_y - 0.85 * cm,
+                  (assigner_doc or {}).get("email") or "—")
+    st_meta = ""
+    if staff_doc:
+        st_meta = " · ".join(x for x in [staff_doc.get("staff_code"),
+                                            staff_doc.get("phone")] if x)
+    c.drawString(11 * cm, ab_y - 0.85 * cm, st_meta or "—")
+    c.setFillColor(MUTED); c.setFont("Helvetica-Oblique", 8)
+    c.drawString(1.4 * cm, ab_y - 1.3 * cm,
+                  f"Assigned on: {created_dmy}")
+    c.setFillColor(black)
+    y = ab_y - 1.75 * cm
+
+    # ── Signature blocks ──
+    y -= 0.4 * cm
+    c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 8)
+    c.drawString(1.4 * cm, y, "SIGNATURES")
+    y -= 0.35 * cm
+    c.line(1.4 * cm, y, W - 1.4 * cm, y); y -= 1.5 * cm
+    # Two signature slots side by side
+    for x0, label in ((1.4 * cm, "OFFICE STAFF SIGNATURE"),
+                        (11 * cm, "FIELD STAFF SIGNATURE (PHONE)")):
+        c.setStrokeColor(HexColor("#00000060"))
+        c.line(x0, y + 0.05 * cm, x0 + 7.8 * cm, y + 0.05 * cm)
+        c.setFillColor(MUTED); c.setFont("Helvetica", 7)
+        c.drawString(x0, y - 0.35 * cm, label)
+    # Pre-fill hints (name only above line)
+    c.setFillColor(HexColor("#00000090"))
+    c.setFont("Helvetica-Oblique", 8)
+    c.drawString(1.4 * cm, y + 0.25 * cm,
+                  (assigner_doc or {}).get("name") or "")
+    field_hint = ""
+    if staff_doc:
+        field_hint = f"{staff_doc.get('name','')}  ·  {staff_doc.get('phone','')}"
+    c.drawString(11 * cm, y + 0.25 * cm, field_hint)
+    c.setFillColor(black)
+    y -= 0.5 * cm
+
+    # ── Customer Acknowledgement paragraph + signature slot ──
+    y -= 0.4 * cm
+    c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 8)
+    c.drawString(1.4 * cm, y, "CUSTOMER ACKNOWLEDGEMENT")
+    y -= 0.35 * cm
+    c.line(1.4 * cm, y, W - 1.4 * cm, y); y -= 0.4 * cm
+    ack_lines = [
+        "I acknowledge receipt of the above QR-coded waste collection bags in good condition. I understand that",
+        "these bags are assigned exclusively to my customer account and remain my responsibility until officially",
+        "collected and scanned by an authorized Rescigo Health representative. I agree not to transfer, exchange,",
+        "misuse, or tamper with the QR-coded bags. Any loss, damage, unauthorized use, or handover to any indi-",
+        "vidual or agency before official collection is solely my responsibility and may result in suspension of ser-",
+        "vices or other action in accordance with Rescigo Health's Terms & Conditions. I confirm that I have read,",
+        "understood, and accepted the applicable Terms of Service.",
     ]
-    tbl = Table(info, colWidths=[40 * mm, 130 * mm])
-    tbl.setStyle(TableStyle([
-        ("FONTSIZE", (0, 0), (-1, -1), 10),
-        ("TEXTCOLOR", (0, 0), (0, -1), colors.HexColor("#5C5A55")),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("LINEBELOW", (0, 0), (-1, -2), 0.3, colors.HexColor("#E5E2D9")),
-    ]))
-    elements.append(tbl)
-    elements.append(Spacer(1, 12))
-    rows = [["#", "Item", "Range", "Qty", "Rate", "Amount"]]
-    rows.append([
-        "1",
-        f"Bio-hazard bags — {ch.get('waste_category') or '—'}",
-        f"{ch['first_code']} → {ch['last_code']}",
-        f"{ch['count']}",
-        f"₹{ch.get('price_per_bag', 0):.2f}",
-        f"₹{ch.get('total_cost', 0):.2f}",
-    ])
-    rows.append(["", "", "", "", "Total", f"₹{ch.get('total_cost', 0):.2f}"])
-    line = Table(rows, colWidths=[10 * mm, 60 * mm, 50 * mm, 18 * mm, 22 * mm, 22 * mm])
-    line.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F7F6F2")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#5C5A55")),
-        ("FONTSIZE", (0, 0), (-1, 0), 8),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 1), (-1, -1), 9),
-        ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#E5E2D9")),
-        ("FONTNAME", (-2, -1), (-1, -1), "Helvetica-Bold"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 5),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-    ]))
-    elements.append(line)
-    if ch.get("notes"):
-        elements.append(Spacer(1, 10))
-        elements.append(Paragraph(f"<b>Notes:</b> {ch['notes']}", body))
-    elements.append(Spacer(1, 30))
-    elements.append(Paragraph(
-        "_____________________________&nbsp;&nbsp;&nbsp;&nbsp;"
-        "_____________________________", body))
-    elements.append(Paragraph(
-        "Customer Signature&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"
-        "&nbsp;&nbsp;&nbsp;&nbsp;Authorized Signatory", sub))
-    doc.build(elements)
+    c.setFillColor(HexColor("#2A2A2A")); c.setFont("Helvetica", 7.7)
+    for ln in ack_lines:
+        c.drawString(1.4 * cm, y, ln); y -= 0.32 * cm
+    y -= 0.15 * cm
+
+    # Collected by signature line + relationship dropdown text
+    c.setFillColor(MUTED); c.setFont("Helvetica", 7)
+    c.drawString(1.4 * cm, y, "COLLECTED BY (SIGNATURE) — Customer / Family / Security / Caretaker")
+    y -= 0.7 * cm
+    c.setStrokeColor(HexColor("#00000060"))
+    c.line(1.4 * cm, y, 11 * cm, y)
+    c.setFillColor(MUTED); c.setFont("Helvetica", 7)
+    c.drawString(1.4 * cm, y - 0.35 * cm, "Signature")
+    # Right side: role checkboxes
+    role_x = 12 * cm
+    c.drawString(role_x, y, "☐ Customer   ☐ Family   ☐ Security   ☐ Caretaker")
+    y -= 0.95 * cm
+
+    # Name / Phone / Date row
+    c.setStrokeColor(HexColor("#00000060"))
+    for x0, label in ((1.4 * cm, "Name"),
+                        (8.4 * cm, "Phone number"),
+                        (15 * cm, "Date")):
+        c.line(x0, y, x0 + 5.4 * cm if label != "Date" else x0 + 4.6 * cm, y)
+        c.setFillColor(MUTED); c.setFont("Helvetica", 7)
+        c.drawString(x0, y - 0.35 * cm, label)
+        c.setFillColor(black)
+
+    # ── Footer band ──
+    c.setFillColor(SOFT_BG)
+    c.rect(0, 0, W, 1.1 * cm, fill=1, stroke=0)
+    c.setFillColor(MUTED); c.setFont("Helvetica", 7)
+    c.drawString(1.4 * cm, 0.4 * cm,
+                  "This is a system-generated delivery challan. "
+                  "For questions contact " + (tenant.get("email") or "support@rescigo.in"))
+    c.drawRightString(W - 1.4 * cm, 0.4 * cm,
+                       f"Challan {ch.get('challan_no','—')}  ·  Generated {created_dmy}")
+
+    c.showPage()
+    c.save()
     buf.seek(0)
     return StreamingResponse(
         buf, media_type="application/pdf",
         headers={"Content-Disposition":
                   f'attachment; filename="{ch["challan_no"]}.pdf"'},
     )
+
+
+def _fmt_dmy(iso: str) -> str:
+    """YYYY-MM-DD[Tetc] → DD-MM-YYYY. Returns '—' on parse failure."""
+    if not iso:
+        return "—"
+    try:
+        s = iso[:10]
+        y, m, d = s.split("-")
+        return f"{d}-{m}-{y}"
+    except Exception:
+        return iso[:10] or "—"
 
 
 @router.patch("/delivery-challans/{cid}")
