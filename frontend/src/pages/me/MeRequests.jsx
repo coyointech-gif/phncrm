@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { custApi, formatErr } from "../../lib/customerApi";
 import { toast } from "sonner";
 import {
@@ -28,12 +29,24 @@ const PRIORITY_STYLE = {
 export default function MeRequests() {
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const load = async () => {
     try { setItems((await custApi.get("/me/service-requests")).data); }
     catch (e) { toast.error(formatErr(e)); }
   };
   useEffect(() => { load(); }, []);
+
+  // Auto-open the wizard when navigating with ?new=1 (e.g. from the
+  // "Waste Management" service tile). We strip the query param so a page
+  // refresh doesn't relaunch the wizard unexpectedly.
+  useEffect(() => {
+    if (searchParams.get("new") === "1") {
+      setOpen(true);
+      searchParams.delete("new");
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   return (
     <div className="space-y-4" data-testid="me-requests">

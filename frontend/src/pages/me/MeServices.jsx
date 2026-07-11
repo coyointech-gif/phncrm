@@ -74,7 +74,7 @@ function ServiceTile({ tile }) {
     ambulance: "/me/health/ambulance",
   };
   const to = isWaste
-    ? "/me/bookings"
+    ? "/me/requests?new=1"
     : (HEALTH_OVERRIDE[tile.subcategory] || `/me/services/${tile.subcategory}`);
   const unavailable = !isWaste && count === 0;
   return (

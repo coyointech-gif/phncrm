@@ -7,6 +7,30 @@
 
 ## Implemented
 
+### Iter 55 (2026-07-11) — Customer app: Waste tile → New Request wizard
+
+**Change**: On `/me/services`, the "Waste Management" tile now routes
+to `/me/requests?new=1` (was `/me/bookings`). `MeRequests` reads the
+`new=1` query flag on mount, opens the wizard automatically and strips
+the param via `setSearchParams` so a page refresh doesn't relaunch it.
+
+**Package visibility (already correct on backend)**: The wizard's
+`GET /me/packages` endpoint (`me_service_requests_routes.py:211-254`)
+already implements the exact rule the user asked for:
+- If the customer's profile has `package_id` set → **only** that package
+  is returned (line 237-238).
+- Else → returned rows are filtered by `lsgd_ids` — a package is shown
+  only when it declares no LSGD scope OR its `lsgd_ids` contains the
+  customer's own `lsgd_id` (line 240-243).
+
+**Files**: `frontend/src/pages/me/MeServices.jsx`,
+`frontend/src/pages/me/MeRequests.jsx`.
+
+**Verified**: Frontend lint-clean; `/me/services` loads with the auth
+gate; on preview db 3 customers have package_id set (single-package
+lock), 79 fall back to LSGD-scoped package list.
+
+
 ### Iter 54 (2026-07-11) — Code review fixes (HIGH + 2×MEDIUM)
 
 1. **HIGH — Reschedule customer emails silently failed**
