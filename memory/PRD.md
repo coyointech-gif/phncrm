@@ -7,6 +7,20 @@
 
 ## Implemented
 
+### Iter 49 (2026-07-11) — Fix: Chain-of-Custody / QR Batches 500 crash
+
+**Bug**: `GET /api/qr-batches` returned 500 → `KeyError: 'batch_id'` in
+`qr_routes.py:220`. Legacy qr_bags docs missing `batch_id` caused
+`$group` to omit the key in the composite `_id`. Confirmed 3 orphaned
+"collected" bags without batch_id in tenant_rescigo_default DB.
+
+**Fix**: Defensive `.get()` on `_id.batch_id` / `_id.status`; skip rows
+where either is null/absent (`/app/backend/qr_routes.py`).
+
+**Verification**: Curl `/api/qr-batches` → HTTP 200; 4 batches returned
+with populated `status_counts`. No more traceback in backend.err.log.
+
+
 ### Iter 48 (2026-07-11) — PDF dates DD-MM-YYYY + edit-diff highlight + live preview + extras helper
 
 **PDF · date format app-wide**

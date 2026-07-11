@@ -217,8 +217,15 @@ async def list_batches(user: dict = Depends(get_current_user)):
     rows = await db.qr_bags.aggregate(pipeline).to_list(5000)
     by_batch: dict = {}
     for r in rows:
-        b = r["_id"]["batch_id"]
-        by_batch.setdefault(b, {})[r["_id"]["status"]] = r["count"]
+        gid = r.get("_id") or {}
+        # Defensive: some legacy qr_bags may be missing batch_id / status.
+        # `$group` produces the key as null when the source field is absent,
+        # but older seed data occasionally omits the key entirely.
+        b = gid.get("batch_id") if isinstance(gid, dict) else None
+        s = gid.get("status") if isinstance(gid, dict) else None
+        if not b or not s:
+            continue
+        by_batch.setdefault(b, {})[s] = r["count"]
     for b in batches:
         b["status_counts"] = by_batch.get(b["id"], {})
         b["available"] = b["status_counts"].get("generated", 0)
