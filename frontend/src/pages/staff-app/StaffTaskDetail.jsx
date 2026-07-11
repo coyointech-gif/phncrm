@@ -155,16 +155,18 @@ export default function StaffTaskDetail() {
   const removeBag = (code) => setBags((bs) => bs.filter((b) => b.qr_code !== code));
 
   const total = useMemo(() => {
-    const rows = ctx?.use_qr_bags
-      ? bags.map((b) => ({ waste_type_id: b.waste_type_id, kg: Number(b.weight_kg) }))
-      : Object.entries(nonQrWeights).map(([wt, kg]) => ({ waste_type_id: wt, kg: Number(kg || 0) }));
+    // In QR mode, sum both scanned bags AND any non-QR weights entered
+    // for the allow-listed categories (superadmin override).
+    const rows = [
+      ...(ctx?.use_qr_bags ? bags : []).map((b) => ({ waste_type_id: b.waste_type_id, kg: Number(b.weight_kg) })),
+      ...Object.entries(nonQrWeights).map(([wt, kg]) => ({ waste_type_id: wt, kg: Number(kg || 0) })),
+    ];
     // Group by CATEGORY (per-category allowance is the package rule).
     const wtCatMap = Object.fromEntries(
       (ctx?.included_types || []).map((it) => [it.waste_type_id, it.category]),
     );
     const perCategory = {};
     const perType = {};
-    let bagsN = 0;
     let totalKg = 0;
     for (const r of rows) {
       if (!r.kg || !r.waste_type_id) continue;
@@ -173,7 +175,9 @@ export default function StaffTaskDetail() {
       if (cat) perCategory[cat] = (perCategory[cat] || 0) + r.kg;
       totalKg += r.kg;
     }
-    bagsN = ctx?.use_qr_bags ? bags.length : Object.values(nonQrWeights).filter((v) => Number(v) > 0).length;
+    const bagsN = ctx?.use_qr_bags
+      ? bags.length + Object.values(nonQrWeights).filter((v) => Number(v) > 0).length
+      : Object.values(nonQrWeights).filter((v) => Number(v) > 0).length;
     return { perType, perCategory, totalKg, bagsN };
   }, [bags, nonQrWeights, ctx?.use_qr_bags, ctx?.included_types]);
 
@@ -181,17 +185,20 @@ export default function StaffTaskDetail() {
     if (!ctx?.package?.id) {
       toast.error("No package on this task"); return;
     }
-    // Build waste_lines
-    const wasteLines = ctx.use_qr_bags
+    // Build waste_lines — QR-scanned bags PLUS non-QR entries (when the
+    // superadmin has allowed the category).
+    const qrLines = ctx.use_qr_bags
       ? bags.filter((b) => !b.already_saved).map((b) => ({
           waste_type_id: b.waste_type_id,
           quantity_kg: Number(b.weight_kg),
           qr_code: b.qr_code,
           manual: b.manual,
         }))
-      : Object.entries(nonQrWeights)
-          .filter(([, kg]) => Number(kg) > 0)
-          .map(([wt, kg]) => ({ waste_type_id: wt, quantity_kg: Number(kg), manual: false }));
+      : [];
+    const nonQrLines = Object.entries(nonQrWeights)
+      .filter(([, kg]) => Number(kg) > 0)
+      .map(([wt, kg]) => ({ waste_type_id: wt, quantity_kg: Number(kg), manual: false }));
+    const wasteLines = [...qrLines, ...nonQrLines];
     if (wasteLines.length === 0 && (ctx.collected_bags || []).length === 0) {
       toast.error("Add at least one bag / weight before confirming"); return;
     }
@@ -199,7 +206,9 @@ export default function StaffTaskDetail() {
     try {
       const gps = await getGps().catch(() => ({ latitude: 0, longitude: 0, accuracy: null, address: null }));
       const r = await staffApi.post(`/staff-app/tasks/${id}/draft-invoice`, {
-        bag_type: ctx.use_qr_bags ? "qr" : "non_qr",
+        bag_type: ctx.use_qr_bags
+          ? (Object.values(nonQrWeights).some((v) => Number(v) > 0) ? "mixed" : "qr")
+          : "non_qr",
         primary: {
           package_id: ctx.package.id,
           waste_category: (ctx.included_types || [])[0]?.category,
@@ -426,6 +435,25 @@ export default function StaffTaskDetail() {
               </div>
             );
           })}
+          {/* Selected extra charges — line up their names + rates in the
+              same summary card so the field staff sees exactly what will
+              be billed. */}
+          {extras.length > 0 && (ctx.extra_charges || []).length > 0 && (
+            <div className="border-t border-white/20 pt-1.5 mt-1 space-y-1" data-testid="task-summary-extras">
+              <div className="text-[9px] uppercase tracking-[0.18em] opacity-70">Extra charges</div>
+              {extras.map((eid) => {
+                const x = (ctx.extra_charges || []).find((e) => e.id === eid);
+                if (!x) return null;
+                const label = x.name || x.description || x.type || eid;
+                return (
+                  <div key={eid} className="text-[11px] flex items-center justify-between" data-testid={`task-summary-extra-${eid}`}>
+                    <span className="opacity-80">{label}</span>
+                    <span className="font-mono">+ ₹{Number(x.amount).toFixed(2)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -469,6 +497,42 @@ export default function StaffTaskDetail() {
               <span className="text-[10px] text-[#8A8780]">Fallback</span>
             </button>
           </div>
+
+          {/* Superadmin-allowed non-QR panel — shown ADDITIONALLY to QR mode
+              when the tenant has whitelisted certain categories (D-BMW /
+              Biomedical). Field staff enter bulky / non-baggable weights
+              here in the SAME session as the scanned bags. */}
+          {ctx.non_qr_allowed && (ctx.non_qr_categories || []).length > 0 && (
+            <div className="bg-[#F9E4B7]/25 border border-[#F9E4B7] rounded-lg p-4 space-y-3" data-testid="task-non-qr-inline">
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.2em] text-[#7A5A11]">
+                  Non-QR collection · office-allowed
+                </div>
+                <div className="text-[11px] text-[#5C5A55]">
+                  Add bulky / non-baggable weights for:{" "}
+                  <strong className="text-[#7A5A11]">{ctx.non_qr_categories.join(", ")}</strong>
+                </div>
+              </div>
+              {(ctx.included_types || [])
+                .filter((it) => ctx.non_qr_categories.includes(it.category))
+                .map((it) => (
+                  <div key={it.waste_type_id} className="flex items-center gap-3" data-testid={`task-inline-non-qr-${it.waste_type_id}`}>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium truncate">{it.waste_name}</div>
+                      <div className="text-[10px] text-[#8A8780]">{it.category}</div>
+                    </div>
+                    <div className="w-24">
+                      <input inputMode="decimal" value={nonQrWeights[it.waste_type_id] || ""}
+                              onChange={(e) => setNonQrWeights((w) => ({ ...w, [it.waste_type_id]: e.target.value }))}
+                              placeholder="0.0"
+                              data-testid={`task-inline-non-qr-weight-${it.waste_type_id}`}
+                              className="w-full h-10 px-2 border border-[#E5E2D9] rounded text-sm font-mono text-right bg-white"/>
+                    </div>
+                    <div className="text-xs text-[#8A8780] w-6">kg</div>
+                  </div>
+                ))}
+            </div>
+          )}
         </>
       )}
 
@@ -533,19 +597,23 @@ export default function StaffTaskDetail() {
                 Extra charges
               </summary>
               <div className="pt-2 space-y-1.5">
-                {ctx.extra_charges.map((x) => (
-                  <label key={x.id} className="flex items-center gap-2 text-xs">
-                    <input type="checkbox" checked={extras.includes(x.id)}
-                            onChange={(e) => setExtras(
-                              e.target.checked
-                                ? [...extras, x.id]
-                                : extras.filter((y) => y !== x.id),
-                            )}
-                            data-testid={`task-extra-${x.id}`}
-                            className="w-4 h-4 accent-[#2D5A27]"/>
-                    {x.name} <span className="text-[#8A8780] font-mono ml-auto">₹{x.amount}</span>
-                  </label>
-                ))}
+                {ctx.extra_charges.map((x) => {
+                  const label = x.name || x.description || x.type || x.id;
+                  return (
+                    <label key={x.id} className="flex items-center gap-2 text-xs">
+                      <input type="checkbox" checked={extras.includes(x.id)}
+                              onChange={(e) => setExtras(
+                                e.target.checked
+                                  ? [...extras, x.id]
+                                  : extras.filter((y) => y !== x.id),
+                              )}
+                              data-testid={`task-extra-${x.id}`}
+                              className="w-4 h-4 accent-[#2D5A27]"/>
+                      <span className="flex-1 truncate">{label}</span>
+                      <span className="text-[#8A8780] font-mono">₹{x.amount}</span>
+                    </label>
+                  );
+                })}
               </div>
             </details>
           )}

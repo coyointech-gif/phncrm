@@ -37,6 +37,12 @@ class SettingsIn(BaseModel):
     # are approved immediately, no manual step. Admin-created invoices
     # always finalize immediately regardless of this flag.
     invoice_verification_required: bool = True
+    # Iter 47 — Superadmin override: allow field staff to collect
+    # non-QR (manual weight entry) for these waste categories even when
+    # the customer has QR bags assigned. Typical use-case: D-BMW /
+    # Biomedical waste where bulky or non-baggable items still need to
+    # be collected & charged.
+    allow_non_qr_categories: List[str] = Field(default_factory=list)
 
 
 class InvoiceVerifyIn(BaseModel):
@@ -1617,6 +1623,138 @@ class FinalizeDraftIn(BaseModel):
     items: Optional[List[dict]] = None  # full replacement of items if provided
     extra_charge_ids: Optional[List[str]] = None
     notes: Optional[str] = None
+
+
+# iter47 · Draft-invoice edit (weights, extras, notes) with full recompute.
+class DraftEditIn(BaseModel):
+    """Edit a draft invoice before approval. Server re-runs _calc_items so
+    quota / excess / GST all update deterministically."""
+    waste_lines: List[WasteItem] = Field(default_factory=list)
+    product_lines: List[ProductItem] = Field(default_factory=list)
+    extra_charge_ids: List[str] = Field(default_factory=list)
+    distance_km: float = 0
+    notes: Optional[str] = None
+
+
+@router.get("/finance/draft-invoices/{iid}")
+async def get_draft_invoice_for_edit(
+    iid: str, user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
+):
+    """Fetch a single draft invoice + all lookups needed by the office
+    edit UI (waste-type catalogue, extra charges, current field bags)."""
+    tid = user["tenant_id"]
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    if inv.get("status") != "draft" and inv.get("payment_status") != "draft":
+        raise HTTPException(400, "Invoice is not a draft")
+
+    # Rebuild the initial waste_lines from the invoice's items so the UI can
+    # show the current weights (extracts qty_kg on rows that carry them).
+    current_waste_lines = []
+    for it in inv.get("items", []):
+        if it.get("section_header") or it.get("package_quota_summary"):
+            continue
+        if it.get("waste_type_id") and it.get("qty_kg") is not None:
+            current_waste_lines.append({
+                "waste_type_id": it["waste_type_id"],
+                "quantity_kg": float(it.get("qty_kg") or 0),
+                "transaction_type": it.get("transaction_type") or "CHARGE",
+                "label": it.get("label"),
+            })
+
+    # Package + waste-type roster for the UI to pre-populate the form
+    pkg = None
+    included_types: list[dict] = []
+    if inv.get("package_id"):
+        pkg = await db.packages.find_one(
+            {"id": inv["package_id"], "tenant_id": tid}, {"_id": 0},
+        )
+        if pkg and pkg.get("items"):
+            cats = list({it.get("category") for it in pkg["items"]
+                            if it.get("kind") == "waste" and it.get("category")})
+            if cats:
+                async for w in db.waste_types.find(
+                    {"tenant_id": tid, "category": {"$in": cats}},
+                    {"_id": 0, "id": 1, "category": 1, "waste_name": 1,
+                     "customer_rate": 1, "transaction_type": 1},
+                ):
+                    included_types.append({
+                        "waste_type_id": w["id"],
+                        "waste_name": w.get("waste_name"),
+                        "category": w.get("category"),
+                        "customer_rate": float(w.get("customer_rate") or 0),
+                        "transaction_type": w.get("transaction_type") or "CHARGE",
+                    })
+
+    extras = await db.extra_charges.find(
+        {"tenant_id": tid, "status": {"$ne": "inactive"}}, {"_id": 0},
+    ).to_list(200)
+
+    return {
+        "invoice": inv,
+        "current_waste_lines": current_waste_lines,
+        "current_extra_charge_ids": inv.get("extra_charge_ids") or [],
+        "current_distance_km": float(inv.get("distance_km") or 0),
+        "package": pkg,
+        "included_types": included_types,
+        "extra_charges": extras,
+    }
+
+
+@router.put("/finance/draft-invoices/{iid}")
+async def edit_draft_invoice(
+    iid: str, body: DraftEditIn,
+    user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
+):
+    """Rewrite a draft invoice with new weights / extras. Runs the full
+    calc pipeline (same as manual creation) so quota + excess + GST all
+    reflect the new inputs. Records an edit audit row."""
+    tid = user["tenant_id"]
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    if inv.get("status") != "draft" and inv.get("payment_status") != "draft":
+        raise HTTPException(400, "Only draft invoices can be edited")
+
+    settings = await _get_settings(tid)
+    calc_body = ManualInvoiceIn(
+        customer_id=inv.get("customer_id"),
+        package_id=inv.get("package_id"),
+        waste_lines=body.waste_lines,
+        product_lines=body.product_lines,
+        extra_charge_ids=body.extra_charge_ids,
+        distance_km=float(body.distance_km or 0),
+    )
+    calc = await _calc_items(tid, calc_body)
+    gst_rate = float(settings["gst_rate"])
+    subtotal = float(calc["subtotal"])
+    inclusive_total = float(calc.get("inclusive_total", 0.0))
+    taxable = max(0.0, subtotal - inclusive_total)
+    gst_amount = round(taxable * gst_rate / 100, 2)
+    total = round(subtotal + gst_amount, 2)
+
+    upd = {
+        "items": calc["items"],
+        "subtotal": round(subtotal, 2),
+        "gst_amount": gst_amount,
+        "total": total,
+        "extra_charge_ids": body.extra_charge_ids,
+        "distance_km": float(body.distance_km or 0),
+        "field_notes": body.notes if body.notes is not None else inv.get("field_notes"),
+        "edited_at": now_iso(),
+        "edited_by": user["id"],
+        "edited_by_name": user.get("name") or user.get("email"),
+    }
+    await db.invoices.update_one({"id": iid, "tenant_id": tid}, {"$set": upd})
+    await audit(
+        tid, user["id"], "finance.invoice.edit_draft", target=iid,
+        meta={"new_total": total, "waste_lines_count": len(body.waste_lines),
+                "extras_count": len(body.extra_charge_ids)},
+    )
+    updated = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    return updated
+
 
 
 @router.post("/finance/draft-invoices/{iid}/finalize")

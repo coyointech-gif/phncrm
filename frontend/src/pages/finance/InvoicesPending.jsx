@@ -7,6 +7,7 @@ import {
   Receipt, ArrowsClockwise, Lightning, Truck, House, FileText, CheckCircle,
   Calendar, User, ArrowSquareOut, Clock, MapPin, PencilSimple, ClockCounterClockwise,
 } from "@phosphor-icons/react";
+import DraftInvoiceEditor from "./DraftInvoiceEditor";
 
 const PRIORITY_STYLE = {
   NORMAL: "bg-[#D4E0D1] text-[#2D5A27]",
@@ -24,6 +25,7 @@ export default function InvoicesPending() {
   const [filter, setFilter] = useState("all");
   const [trailFor, setTrailFor] = useState(null); // invoice id
   const [trail, setTrail] = useState(null);
+  const [editFor, setEditFor] = useState(null); // draft invoice id opened in editor
 
   const load = async () => {
     try {
@@ -121,7 +123,8 @@ export default function InvoicesPending() {
       </div>
 
       {tab === "drafts" && (
-        <DraftsTable drafts={drafts} busy={busy} onFinalize={finalize} onReject={reject} onTrail={openTrail} />
+        <DraftsTable drafts={drafts} busy={busy} onFinalize={finalize} onReject={reject}
+                     onTrail={openTrail} onEdit={(id) => setEditFor(id)} />
       )}
 
       {tab === "pending" && (
@@ -230,11 +233,17 @@ export default function InvoicesPending() {
           </div>
         </>
       )}
+      {editFor && (
+        <DraftInvoiceEditor
+          invoiceId={editFor}
+          onClose={() => setEditFor(null)}
+          onSaved={load}
+        />
+      )}
       {trailFor && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
               onClick={() => { setTrailFor(null); setTrail(null); }}
-              data-testid="ip-trail-modal">
-          <div className="bg-white w-full max-w-lg rounded-lg p-5 max-h-[85vh] overflow-y-auto"
+              data-testid="ip-trail-modal">          <div className="bg-white w-full max-w-lg rounded-lg p-5 max-h-[85vh] overflow-y-auto"
                 onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -294,7 +303,7 @@ const TabBtn = ({ active, onClick, count, children, testid, Icon }) => (
   </button>
 );
 
-const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail }) => {
+const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit }) => {
   if (drafts.length === 0) {
     return (
       <div className="bg-white border border-[#E5E2D9] rounded-md p-12 text-center" data-testid="ip-no-drafts">
@@ -373,12 +382,12 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail }) => {
                         className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] mr-1">
                     <ArrowSquareOut size={14}/>
                   </Link>
-                  <Link to={`/finance/invoices?edit=${d.id}`}
-                        data-testid={`ip-edit-${d.id}`}
-                        title="Edit weight / charges before approval"
-                        className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] mr-1">
+                  <button onClick={() => onEdit(d.id)}
+                          data-testid={`ip-edit-${d.id}`}
+                          title="Open & edit draft — adjust weights / charges"
+                          className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] mr-1">
                     <PencilSimple size={14}/>
-                  </Link>
+                  </button>
                   <button onClick={() => onTrail(d.id)}
                           data-testid={`ip-trail-${d.id}`}
                           title="View audit trail"

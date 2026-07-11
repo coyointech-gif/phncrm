@@ -8,10 +8,18 @@ import { Gear, CheckCircle, Warning } from "@phosphor-icons/react";
 export default function FinanceSettings() {
   const [form, setForm] = useState(null);
   const [providers, setProviders] = useState([]);
+  const [wasteCats, setWasteCats] = useState([]);
 
   const load = async () => {
-    const [s, p] = await Promise.all([api.get("/finance/settings"), api.get("/finance/providers")]);
-    setForm(s.data); setProviders(p.data);
+    const [s, p, w] = await Promise.all([
+      api.get("/finance/settings"),
+      api.get("/finance/providers"),
+      api.get("/waste-types").catch(() => ({ data: [] })),
+    ]);
+    setForm({ allow_non_qr_categories: [], ...s.data });
+    setProviders(p.data);
+    // Distinct waste categories (across all waste types) for the picker.
+    setWasteCats([...new Set((w.data || []).map(x => x.category).filter(Boolean))].sort());
   };
   useEffect(() => { load(); }, []);
 
@@ -37,6 +45,7 @@ export default function FinanceSettings() {
         upi_id: form.upi_id || null,
         business_name_for_upi: form.business_name_for_upi || null,
         invoice_verification_required: !!form.invoice_verification_required,
+        allow_non_qr_categories: form.allow_non_qr_categories || [],
       });
       toast.success("Settings saved");
       load();
@@ -93,6 +102,42 @@ export default function FinanceSettings() {
             </div>
             <div className="text-[11px] text-[#8A8780] mt-1.5">
               When ON, field-generated invoices land in <Link to="/finance/invoices-pending" className="text-[#2D5A27] hover:underline">Pending → Drafts</Link> and require office approval before the customer sees them.
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-[#E5E2D9]">
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+              Allow non-QR collection for these waste categories
+            </label>
+            <div className="text-[11px] text-[#8A8780] mb-3">
+              Field staff will see an extra &quot;Manual weight entry&quot; panel on the
+              collection screen for the selected categories — even when the
+              customer has QR bags assigned. Useful for D-BMW / Biomedical
+              waste where bulky items don&apos;t fit in a bag.
+            </div>
+            <div className="grid grid-cols-2 gap-1.5" data-testid="allow-non-qr-cats">
+              {wasteCats.length === 0 && (
+                <div className="col-span-2 text-[11px] text-[#8A8780] italic">No waste categories configured yet.</div>
+              )}
+              {wasteCats.map((cat) => {
+                const on = (form.allow_non_qr_categories || []).includes(cat);
+                return (
+                  <label key={cat} data-testid={`non-qr-cat-${cat}`}
+                          className={`flex items-center gap-2 text-xs px-2.5 py-2 rounded-md border cursor-pointer transition-colors ${
+                            on ? "border-[#2D5A27] bg-[#D4E0D1]/40" : "border-[#E5E2D9]"
+                          }`}>
+                    <input type="checkbox" checked={on}
+                            onChange={(e) => setForm((f) => ({
+                              ...f,
+                              allow_non_qr_categories: e.target.checked
+                                ? [...(f.allow_non_qr_categories || []), cat]
+                                : (f.allow_non_qr_categories || []).filter((c) => c !== cat),
+                            }))}
+                            className="w-4 h-4 accent-[#2D5A27]"/>
+                    <span>{cat}</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
 

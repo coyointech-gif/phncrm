@@ -644,14 +644,22 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
         {"tenant_id": tid, "status": {"$ne": "inactive"}}, {"_id": 0},
     ).sort("amount", 1).to_list(200)
 
-    # Finance settings — draft-vs-issue toggle
+    # Finance settings — draft-vs-issue toggle + non-QR override cats.
     fs = await db.finance_settings.find_one(
-        {"tenant_id": tid}, {"_id": 0, "invoice_verification_required": 1},
+        {"tenant_id": tid},
+        {"_id": 0, "invoice_verification_required": 1, "allow_non_qr_categories": 1},
     )
+    allow_non_qr_cats = list((fs or {}).get("allow_non_qr_categories") or [])
 
     # Decide bag mode: QR if the customer has any unused assigned bags OR
     # the task already has collected QR bags (idempotent re-open).
     use_qr_bags = bool(assigned_bags) or bool(collected_bags)
+    # Non-QR override: if any of the package's included categories is
+    # allow-listed by the superadmin, expose non_qr_allowed=True so the UI
+    # can offer a "collect non-QR" toggle (e.g., D-BMW / Biomedical).
+    pkg_cats = [c["category"] for c in category_allowances]
+    non_qr_categories = [c for c in pkg_cats if c in allow_non_qr_cats]
+    non_qr_allowed = bool(non_qr_categories)
 
     # LSGD / ward names for the customer card
     lsgd_name = None; ward_name = None
@@ -684,6 +692,8 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
         "collected_bags": collected_bags,
         "extra_charges": extras,
         "use_qr_bags": use_qr_bags,
+        "non_qr_allowed": non_qr_allowed,
+        "non_qr_categories": non_qr_categories,
         "invoice_verification_required": bool(
             (fs or {}).get("invoice_verification_required", True)
         ),
