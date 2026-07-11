@@ -602,45 +602,60 @@ function ScanModal({
   entryFor, entryWeights, setEntryWeights, onSave, included, onSwitchManual,
 }) {
   const scannerRef = useRef(null);
+  const startedRef = useRef(false);
   const [cameraErr, setCameraErr] = useState("");
   const inWeighing = !!entryFor;
+
+  // Safe teardown — html5-qrcode's stop() throws SYNCHRONOUSLY when the
+  // scanner never entered SCANNING state (e.g., camera init failed). A
+  // .catch() only catches promise rejections, not sync throws, so we wrap.
+  const safeStop = (s) => {
+    if (!s) return;
+    try {
+      const p = s.stop();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => {}).finally(() => { try { s.clear?.(); } catch { /* noop */ } });
+      } else {
+        try { s.clear?.(); } catch { /* noop */ }
+      }
+    } catch { /* scanner never started */
+      try { s.clear?.(); } catch { /* noop */ }
+    }
+  };
 
   useEffect(() => {
     if (manualMode || inWeighing) return;
     let active = true;
     const id = "task-html5-qr";
+    startedRef.current = false;
     const start = async () => {
       try {
         const el = document.getElementById(id);
         if (!el) return;
         const scanner = new Html5Qrcode(id, { verbose: false });
-        scannerRef.current = scanner;
-        // Try rear-camera first, fall back to any available camera if the
-        // device doesn't expose an environment-facing lens.
         const onDecode = (decoded) => {
           if (!active) return;
           const cleaned = String(decoded || "").trim().toUpperCase();
           if (cleaned) {
             active = false;
-            scanner.stop().catch(() => {}).finally(() => scanner.clear?.());
+            safeStop(scanner);
             onCode(cleaned);
           }
         };
         const cfg = { fps: 10, qrbox: { width: 220, height: 220 } };
         try {
           await scanner.start({ facingMode: "environment" }, cfg, onDecode, () => {});
-        } catch (envErr) {
-          try {
-            const cams = await Html5Qrcode.getCameras();
-            if (!cams || cams.length === 0) throw envErr;
-            await scanner.start(cams[cams.length - 1].id, cfg, onDecode, () => {});
-          } catch (fallbackErr) {
-            throw fallbackErr;
-          }
+        } catch {
+          const cams = await Html5Qrcode.getCameras();
+          if (!cams || cams.length === 0) throw new Error("NotFoundError: No cameras");
+          await scanner.start(cams[cams.length - 1].id, cfg, onDecode, () => {});
         }
+        // Only wire the ref once we know start() succeeded so cleanup
+        // doesn't fire stop() on an idle scanner.
+        scannerRef.current = scanner;
+        startedRef.current = true;
       } catch (e) {
         const msg = String(e?.message || e);
-        // Human-friendly explanations
         if (msg.includes("NotAllowedError") || msg.includes("Permission")) {
           setCameraErr("Camera permission denied. Tap 'Type instead' to enter the QR code manually.");
         } else if (msg.includes("NotFoundError") || msg.includes("no camera") || msg.includes("Requested device not found")) {
@@ -653,8 +668,8 @@ function ScanModal({
     start();
     return () => {
       active = false;
-      const s = scannerRef.current;
-      if (s) s.stop().catch(() => {}).finally(() => s.clear?.());
+      if (startedRef.current) safeStop(scannerRef.current);
+      scannerRef.current = null;
     };
   }, [manualMode, inWeighing, onCode]);
 

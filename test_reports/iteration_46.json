@@ -1,0 +1,40 @@
+{
+  "summary": "Iter 46 both — 22/22 backend pytest pass for /api/mobile-auth/* (password-login, /me, /logout, /device/status, /pin/set + /pin/unlock incl. 5-attempt lockout → 429, biometric register/unlock challenge init + reuse guard). Discovered + FIXED a real backend bug in mobile_auth_routes._pop_challenge (offset-naive vs aware datetime comparison → 500). Frontend StaffLogin new 2-step flow (phone → chooser + 4-way UnlockTabs) verified end-to-end: password login → sessionStorage token, PIN enrollment via StaffSecuritySettings modal + subsequent PIN unlock, preferred-tab auto-selection (pin > password > otp) after PIN enrolled, wrong-password 'Invalid credentials' toast, sessionStorage present (localStorage NULL). Iter45 QR-scanner fix VERIFIED: opening ScanModal → tapping task-switch-manual ('Type instead') → task-manual-panel renders with ZERO page errors and ZERO console errors (safeStop() sync try/catch + startedRef gate works as intended). WebAuthn assertion cannot be exercised end-to-end in headless — verified via wiring + backend structural tests.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/mobile-auth/biometric/*/verify", "issue": "FIXED IN THIS ITER — _pop_challenge crashed with 500 (TypeError: can't compare offset-naive and offset-aware datetimes) because Motor/PyMongo returns BSON dates as tz-naive. Any biometric verify call would 500 in prod. Fix applied: normalise tz to UTC before comparison (mobile_auth_routes.py line ~360)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter46_mobile_auth.py",
+    "/app/test_reports/pytest/iter46.xml"
+  ],
+  "action_items": [
+    "None blocking — all wiring works. Consider (optional): once real WebAuthn hardware is available (mobile QA on a physical device), exercise /biometric/register/verify + /biometric/unlock/verify happy path to confirm sign_count increments and origin/rp_id matching under real credentials. Backend structural + failure paths already covered.",
+    "Optional cleanup: mobile_auth_routes.py imports `re` and `secrets` but `secrets` is unused; drop it."
+  ],
+  "critical_code_review_comments": [
+    "mobile_auth_routes.py: default tenant fallback string is 'tenant_rescigo' (line 163) while the rest of the codebase and backend/.env use 'tenant_rescigo_default'. Env var is set correctly so this only matters if DEFAULT_TENANT_ID is ever unset — worth aligning the literal to prevent future drift.",
+    "PIN lockout resets pin_failed_attempts to 0 when hitting the 5-strike threshold (line 311). Semantically fine (the 15-min cooldown IS the enforcement), but means once cooldown expires the user gets a fresh 5 attempts silently. Acceptable UX.",
+    "pin_set does NOT clear pin_failed_attempts / pin_locked_until. If a user's device is currently locked, changing the PIN doesn't unlock it. Minor UX consideration — worth clearing those fields on set.",
+    "biometric_unlock_challenge builds allow_credentials from a single stored credential — fine for one biometric per device, but if the same user enrols on two browsers/devices sharing the same device_id, only the latest works. Current schema is device_id-scoped so this is by design.",
+    "options_to_json() returns a JSON *string* rather than a dict — the frontend correctly handles both via `typeof chal.data.options === 'string' ? JSON.parse(...) : ...`. Consider returning a parsed dict from the backend for consistency with typical JSON APIs."
+  ],
+  "updated_files": [
+    "/app/backend/mobile_auth_routes.py (bug fix: tz-aware comparison in _pop_challenge)",
+    "/app/backend/tests/test_iter46_mobile_auth.py (new — 22 tests, all pass)"
+  ],
+  "success_rate": {"backend": "100% (22/22)", "frontend": "100% for exercisable flows (iter45 QR-scanner fix + password/PIN login + session storage + security modal + wrong-password toast). Biometric verify path not exercisable in headless — code-reviewed only."},
+  "test_credentials": "Field staff phone 9447739059 (sam) · password Rescigo@123. Test enrolled PIN 2244 on the preview browser's device_id via UI during test.",
+  "seed_data_creation": "Created user_devices rows for staff sam · device_id 'dev-iter46-test', 'dev-iter46-lockout-<timestamp>' (unique per run), and browser-fingerprint device_id (holds PIN 2244). Also stashed transient webauthn_challenges rows that get popped/deleted within each test.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend regression: /app/backend/tests/test_iter46_mobile_auth.py — 22 tests, idempotent, uses unique device_ids per run for lockout to avoid poisoning state. PIN enrolled in UI for 9447739059 on the browser device_id is 2244 — future frontend tests can either reuse it or re-enrol. If they want to re-test 'no PIN, no biometric' filtering, they must clear the user_devices row for that device_id via Mongo. iter45 QR-scanner crash confirmed FIXED via safeStop() wrapper + startedRef guard in StaffTaskDetail.jsx (lines 605-673) — no runtime errors on camera→manual fallback.",
+  "rca of the issue": "Backend 500 bug on biometric verify: _pop_challenge stored `expires_at` as a tz-aware datetime (datetime.now(timezone.utc) + timedelta(...)) but MongoDB's BSON datetime type is naive UTC — Motor deserialises it back without tzinfo. The comparison `exp < datetime.now(timezone.utc)` then threw TypeError 'can't compare offset-naive and offset-aware datetimes', bubbling up as 500. Fix: after loading, if exp.tzinfo is None, replace with timezone.utc before comparing. This was blocking every WebAuthn register/unlock verify call in prod (both would 500 on any real client attestation)."
+}

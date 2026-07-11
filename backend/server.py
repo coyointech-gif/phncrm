@@ -29,6 +29,7 @@ from settings_routes import router as settings_router  # noqa: E402
 from franchise_routes import router as franchise_router  # noqa: E402
 from customer_app_routes import router as customer_app_router  # noqa: E402
 from staff_app_routes import router as staff_app_router  # noqa: E402
+from mobile_auth_routes import router as mobile_auth_router  # noqa: E402
 from workforce_routes import router as workforce_router  # noqa: E402
 from gov_routes import router as gov_router, admin_router as gov_admin_router  # noqa: E402
 from partner_routes import (  # noqa: E402
@@ -136,6 +137,7 @@ api_router.include_router(pricing_router)
 api_router.include_router(customer_router)
 api_router.include_router(dashboard_router)
 api_router.include_router(staff_router)
+api_router.include_router(mobile_auth_router)
 api_router.include_router(fleet_router)
 api_router.include_router(operations_router)
 api_router.include_router(qr_router)
