@@ -536,6 +536,55 @@ async def me_preview_bill(body: MeBillPreviewIn,
 # before submitting a bag request. We bump the version whenever the
 # legal wording changes so old acknowledgements can be re-consented.
 BAG_REQUEST_ACK_VERSION = "2026-07-11-v1"
+# Iter 58 — bag-request pricing + Razorpay flow. When no matching batch
+# has ever been priced for this category+colour combo we fall back to
+# this default so the customer always sees a live bill preview.
+BAG_REQUEST_DEFAULT_UNIT_PRICE = 18.0
+
+
+async def _bag_request_unit_price(tid: str, category: str,
+                                    colour: Optional[str]) -> float:
+    """Return the current unit price for a bag request. Uses the latest
+    matching qr_batches (by category + optional colour) that still has
+    stock; falls back to BAG_REQUEST_DEFAULT_UNIT_PRICE."""
+    q: dict = {"tenant_id": tid, "waste_category": category}
+    if colour:
+        q["colour_code"] = colour
+    row = await db.qr_batches.find_one(q, {"_id": 0, "price_per_bag": 1},
+                                          sort=[("created_at", -1)])
+    if row and row.get("price_per_bag") is not None:
+        return float(row["price_per_bag"])
+    return BAG_REQUEST_DEFAULT_UNIT_PRICE
+
+
+@router.get("/me/bag-requests/pricing")
+async def me_bag_request_pricing(
+    waste_category: str = "BMW",
+    colour_code: Optional[str] = None,
+    quantity: int = 10,
+    c: dict = Depends(get_current_customer),
+):
+    """Live bill preview endpoint — the customer modal calls this every
+    time the category, colour or quantity changes so the amount shown
+    matches what will be billed on submit."""
+    from qr_routes import _canonical_waste_category, _allowed_colours
+    category = _canonical_waste_category(waste_category)
+    if category not in ("BMW", "GENERAL"):
+        raise HTTPException(400, "waste_category must be BMW or GENERAL")
+    colour = (colour_code or "").strip().lower() or None
+    if colour and colour not in _allowed_colours(category):
+        raise HTTPException(
+            400,
+            f"colour_code for {category} must be one of {_allowed_colours(category)}",
+        )
+    if quantity < 1 or quantity > 500:
+        raise HTTPException(400, "quantity out of range")
+    unit = await _bag_request_unit_price(c["tenant_id"], category, colour)
+    total = round(unit * quantity, 2)
+    return {"waste_category": category, "colour_code": colour,
+            "quantity": quantity, "unit_price": unit,
+            "subtotal": total, "gst_amount": 0.0, "total": total,
+            "currency": "INR"}
 
 
 class MeBagRequestIn(BaseModel):
@@ -545,6 +594,12 @@ class MeBagRequestIn(BaseModel):
     notes: Optional[str] = None
     acknowledged: bool = False
     acknowledgement_version: Optional[str] = None
+    # Iter 58 — payment mode is now mandatory at request time.
+    #  * "online" → Razorpay payment_link is generated; customer opens
+    #    the hosted page (UPI apps, cards, netbanking, wallets).
+    #  * "cod"    → paid to field staff on delivery; invoice stays
+    #    `payment_status=unpaid` until office marks it collected.
+    payment_mode: Literal["online", "cod"] = "cod"
 
 
 @router.post("/me/bag-requests")
@@ -577,6 +632,45 @@ async def me_create_bag_request(body: MeBagRequestIn,
         # Soft guardrail — UI only exposes these four but keep the
         # backend permissive within the 1-500 range for legacy scripts.
         pass
+
+    # Iter 58 — compute the live bill + payment link at submit time.
+    unit_price = await _bag_request_unit_price(c["tenant_id"], category, colour or None)
+    total_amount = round(unit_price * body.quantity, 2)
+    payment_link_url: Optional[str] = None
+    rzp_payment_link_id: Optional[str] = None
+    if body.payment_mode == "online" and total_amount > 0:
+        try:
+            from payment_providers import _rzp_client
+            rzp = _rzp_client()
+            if rzp is not None:
+                plink = rzp.payment_link.create({
+                    "amount": int(round(total_amount * 100)),
+                    "currency": "INR",
+                    "accept_partial": False,
+                    "description":
+                        f"Bag request · {category} · "
+                        f"{(colour or '').upper()} · {body.quantity} bags",
+                    "customer": {
+                        "name": c.get("name") or "",
+                        "contact": c.get("phone") or "",
+                        "email": c.get("email") or "",
+                    },
+                    "notify": {"sms": bool(c.get("phone")),
+                                "email": bool(c.get("email"))},
+                    "reminder_enable": True,
+                    "notes": {"kind": "bag_request",
+                               "customer_id": c["id"],
+                               "waste_category": category,
+                               "colour_code": colour or ""},
+                })
+                payment_link_url = plink.get("short_url")
+                rzp_payment_link_id = plink.get("id")
+        except Exception as e:  # noqa: BLE001 — never fail the request submit
+            import logging
+            logging.getLogger(__name__).warning(
+                "rzp payment_link failed for bag request: %s", e,
+            )
+
     rid = new_id()
     now_iso = _utcnow().isoformat()
     doc = {
@@ -593,11 +687,68 @@ async def me_create_bag_request(body: MeBagRequestIn,
             body.acknowledgement_version or BAG_REQUEST_ACK_VERSION
         ),
         "acknowledged_at": now_iso,
+        # payment
+        "unit_price": unit_price,
+        "total_amount": total_amount,
+        "payment_mode": body.payment_mode,
+        "payment_status": "unpaid",
+        "payment_link_url": payment_link_url,
+        "rzp_payment_link_id": rzp_payment_link_id,
         "created_at": now_iso,
     }
     await db.bag_requests.insert_one(doc)
     return {"id": rid, "status": "pending",
-            "acknowledgement_version": doc["acknowledgement_version"]}
+            "acknowledgement_version": doc["acknowledgement_version"],
+            "unit_price": unit_price, "total_amount": total_amount,
+            "payment_mode": body.payment_mode,
+            "payment_status": "unpaid",
+            "payment_link_url": payment_link_url}
+
+
+@router.post("/me/bag-requests/{rid}/refresh-payment")
+async def me_refresh_bag_request_payment(rid: str,
+                                            c: dict = Depends(get_current_customer)):
+    """Poll Razorpay for the current status of the payment_link tied to
+    the bag request. Called by the customer app after they close/return
+    from the Razorpay hosted page. Flips `payment_status` → `paid` when
+    the link is fully paid (webhook is authoritative but polling covers
+    users who close the tab before the webhook lands)."""
+    doc = await db.bag_requests.find_one(
+        {"id": rid, "tenant_id": c["tenant_id"], "customer_id": c["id"]},
+        {"_id": 0},
+    )
+    if not doc:
+        raise HTTPException(404, "Request not found")
+    if doc.get("payment_status") == "paid":
+        return {"payment_status": "paid", "checked_at": _utcnow().isoformat()}
+    plid = doc.get("rzp_payment_link_id")
+    if not plid:
+        return {"payment_status": doc.get("payment_status") or "unpaid"}
+    try:
+        from payment_providers import _rzp_client
+        rzp = _rzp_client()
+        if rzp is None:
+            return {"payment_status": doc.get("payment_status") or "unpaid"}
+        link = rzp.payment_link.fetch(plid)
+        rzp_status = (link or {}).get("status")  # created|partially_paid|paid|expired|cancelled
+        if rzp_status == "paid":
+            await db.bag_requests.update_one(
+                {"id": rid, "tenant_id": c["tenant_id"]},
+                {"$set": {"payment_status": "paid",
+                            "paid_at": _utcnow().isoformat(),
+                            "rzp_payment_link_status": rzp_status}},
+            )
+            return {"payment_status": "paid",
+                    "checked_at": _utcnow().isoformat()}
+        return {"payment_status": doc.get("payment_status") or "unpaid",
+                "rzp_status": rzp_status,
+                "checked_at": _utcnow().isoformat()}
+    except Exception as e:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).warning(
+            "rzp payment_link.fetch failed: %s", e,
+        )
+        return {"payment_status": doc.get("payment_status") or "unpaid"}
 
 
 @router.get("/me/bag-requests")

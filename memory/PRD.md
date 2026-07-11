@@ -7,6 +7,56 @@
 
 ## Implemented
 
+### Iter 58 (2026-07-11) — Customer app · live bill + payment mode + admin one-click Assign
+
+**Backend (`me_service_requests_routes.py`, `qr_routes.py`)**:
+- New `GET /api/me/bag-requests/pricing` — live bill preview
+  (unit_price × qty + subtotal/total, INR). Unit price sourced from the
+  latest matching `qr_batches` (category+colour); falls back to ₹18.
+- `MeBagRequestIn.payment_mode: Literal["online","cod"]`.
+- On submit:
+  - `online` → creates real **Razorpay payment_link** (UPI / cards /
+    netbanking / wallets on the hosted page) with SMS+email notify
+    flags. Confirmed live: `https://rzp.io/rzp/GFt4Za4` returned.
+  - `cod` → link is `null`; `payment_status=unpaid` until collected.
+- Stores `unit_price`, `total_amount`, `payment_mode`, `payment_status`,
+  `payment_link_url`, `rzp_payment_link_id`.
+- New `POST /me/bag-requests/{rid}/refresh-payment` — polls
+  `rzp.payment_link.fetch()` and flips `payment_status=paid` when the
+  link is fully paid (covers users who close the tab before the webhook
+  lands).
+- `AssignRangeIn.source_bag_request_id` — when the admin fulfils a
+  request, the bag_request auto-flips to `status=fulfilled` and gets
+  `assigned_batch_id`, `assigned_first_code`, `assigned_last_code`,
+  `assigned_invoice_no`, `assigned_challan_no`, `assigned_payment_link_url`.
+
+**Frontend (`MeDashboard.jsx`)**:
+- BagRequestModal now shows a **live bill preview** card that refreshes
+  every time category, colour or quantity changes.
+- **Payment mode picker** — "Pay online" (UPI · Cards · Wallets) vs
+  "Cash on delivery" (Pay to staff on handover). Submit button label
+  reflects mode ("Pay ₹X & submit" or "Submit — pay on delivery").
+- Online flow → opens Razorpay short URL in a new tab and shows a
+  **"I've paid — refresh"** button that calls `refresh-payment`;
+  toast on success, auto-closes.
+
+**Frontend (`QrInventory.jsx`)**:
+- Admin **Requests tab** now shows Category+Colour swatch, Total (₹),
+  Payment mode (ONLINE / COD), Payment status (PAID / UNPAID) chips and
+  the new `fulfilled` state.
+- **"Assign Bags" button** on approved requests jumps to the Assign
+  tab pre-filled with the customer, quantity, and best-matching batch
+  (same category+colour with stock). Submitting propagates
+  `source_bag_request_id` back to the API so the request is closed
+  end-to-end.
+
+**Verified end-to-end (8/8)**: pricing preview, invalid colour rejection,
+COD submit, online submit with real Razorpay link, poll returns
+`rzp_status=created`, admin approve, assign with back-link, bag_request
+auto-flipped to `fulfilled` with all cross-refs populated. Test data
+cleaned.
+
+
 ### Iter 57 (2026-07-11) — Customer app · Bag Request declaration + CPCB colour + qty presets
 
 **Frontend (`MeDashboard.jsx:BagRequestModal`)**:

@@ -17,9 +17,24 @@ const TAB_LABELS = {
 export default function QrInventory() {
   const [tab, setTab] = useState("batches");
   const [inventory, setInventory] = useState(null);
+  const [assignPrefill, setAssignPrefill] = useState(null);
 
   const loadInv = () => api.get("/qr-inventory").then(r => setInventory(r.data));
   useEffect(() => { loadInv(); }, []);
+
+  const handleAssignFromRequest = (req) => {
+    // Jump to Assign tab pre-filled with the request's customer + count
+    // and remember the source_bag_request_id so we can close the loop.
+    setAssignPrefill({
+      customer_id: req.customer_id,
+      customer_name: req.customer_name,
+      count: req.quantity,
+      waste_category: req.waste_category,
+      colour_code: req.colour_code,
+      source_bag_request_id: req.id,
+    });
+    setTab("assign");
+  };
 
   return (
     <AppShell title="QR Bag & Inventory" subtitle="Module 9"
@@ -55,8 +70,11 @@ export default function QrInventory() {
       {tab === "generate" && <GenerateTab onDone={() => { loadInv(); setTab("batches"); }}/>}
       {tab === "batches" && <BatchesTab/>}
       {tab === "print" && <PrintTab/>}
-      {tab === "assign" && <AssignTab onDone={loadInv} gotoChallans={() => setTab("challans")}/>}
-      {tab === "requests" && <RequestsTab/>}
+      {tab === "assign" && <AssignTab onDone={loadInv}
+                                        gotoChallans={() => setTab("challans")}
+                                        prefill={assignPrefill}
+                                        onPrefillConsumed={() => setAssignPrefill(null)}/>}
+      {tab === "requests" && <RequestsTab onAssign={handleAssignFromRequest}/>}
       {tab === "challans" && <ChallansTab onDone={loadInv}/>}
       {tab === "tracking" && <TrackingTab onDone={loadInv}/>}
     </AppShell>
@@ -275,15 +293,44 @@ function PrintTab() {
 }
 
 /* ---------- 4. Assign ---------- */
-function AssignTab({ onDone, gotoChallans }) {
+function AssignTab({ onDone, gotoChallans, prefill, onPrefillConsumed }) {
   const [batches, setBatches] = useState([]);
   const [customers, setCustomers] = useState([]);
-  const [f, setF] = useState({ customer_id: "", batch_id: "", start_number: 1, count: 10 });
+  const [f, setF] = useState({
+    customer_id: "", batch_id: "", start_number: 1, count: 10,
+    source_bag_request_id: null,
+  });
   const [result, setResult] = useState(null);
   useEffect(() => {
     api.get("/qr-batches").then(r => setBatches(r.data || []));
     api.get("/customers?limit=500").then(r => setCustomers(r.data || []));
   }, []);
+  // Consume any incoming prefill (from RequestsTab → Assign flow).
+  useEffect(() => {
+    if (!prefill) return;
+    setF(s => ({
+      ...s,
+      customer_id: prefill.customer_id || s.customer_id,
+      count: prefill.count || s.count,
+      source_bag_request_id: prefill.source_bag_request_id || null,
+    }));
+    // Suggest a matching batch (same category + colour) with enough stock.
+    api.get("/qr-batches").then(r => {
+      const bs = r.data || [];
+      const cand = bs.find(b =>
+        b.waste_category === prefill.waste_category
+        && (!prefill.colour_code || b.colour_code === prefill.colour_code)
+        && (b.available || 0) >= (prefill.count || 0)
+      ) || bs.find(b => b.waste_category === prefill.waste_category);
+      if (cand) {
+        setF(s => ({ ...s, batch_id: cand.id,
+          start_number: cand.next_available_start || cand.start_number || 1 }));
+      }
+      setBatches(bs);
+    });
+    toast.info(`Fulfilling bag request from ${prefill.customer_name}`);
+    onPrefillConsumed?.();
+  }, [prefill, onPrefillConsumed]);
   const batch = batches.find(b => b.id === f.batch_id);
   const cleanPrefix = batch?.prefix || "RB";
   const pad = (n) => String(n).padStart(6, "0");
@@ -372,7 +419,7 @@ function AssignTab({ onDone, gotoChallans }) {
 }
 
 /* ---------- 5. Bag Requests ---------- */
-function RequestsTab() {
+function RequestsTab({ onAssign }) {
   const [rows, setRows] = useState([]);
   const load = () => api.get("/bag-requests").then(r => setRows(r.data || []));
   useEffect(() => { load(); }, []);
@@ -383,34 +430,66 @@ function RequestsTab() {
       load();
     } catch (e) { toast.error(formatApiError(e)); }
   };
+  const colourSwatch = (v) => ({
+    yellow: "#F5C518", blue: "#1E5FA0", red: "#C0392B", white: "#F4F4F4",
+    black: "#1A1A1A", grey: "#7A7A7A",
+  })[v];
   return (
     <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
       <table className="min-w-full text-sm" data-testid="qr-requests-table">
         <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
           <tr>
             <th className="px-4 py-2.5 text-left">Customer</th>
-            <th className="px-4 py-2.5 text-left">Category</th>
+            <th className="px-4 py-2.5 text-left">Category · Colour</th>
             <th className="px-4 py-2.5 text-right">Qty</th>
-            <th className="px-4 py-2.5 text-left">Notes</th>
+            <th className="px-4 py-2.5 text-right">Total</th>
+            <th className="px-4 py-2.5 text-left">Payment</th>
             <th className="px-4 py-2.5 text-left">Status</th>
             <th className="px-4 py-2.5"></th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[#F7F6F2]">
-          {rows.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-[#8A8780]">No bag requests yet</td></tr>}
-          {rows.map(r => (
+          {rows.length === 0 && <tr><td colSpan={7} className="px-4 py-6 text-center text-[#8A8780]">No bag requests yet</td></tr>}
+          {rows.map(r => {
+            const paid = r.payment_status === "paid";
+            return (
             <tr key={r.id} data-testid={`qr-req-${r.id}`}>
               <td className="px-4 py-3">
                 <div className="font-medium">{r.customer_name || "—"}</div>
                 <div className="text-[10px] text-[#8A8780] font-mono">{r.customer_code} · {r.customer_phone}</div>
               </td>
-              <td className="px-4 py-3"><span className="text-[10px] px-2 py-0.5 bg-[#D4E0D1] text-[#2D5A27] rounded">{r.waste_category}</span></td>
+              <td className="px-4 py-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] px-2 py-0.5 bg-[#D4E0D1] text-[#2D5A27] rounded">{r.waste_category}</span>
+                  {r.colour_code && (
+                    <span className="inline-flex items-center gap-1 text-[10px] text-[#5C5A55]">
+                      <span className="w-3 h-3 rounded-full border border-[#00000020]" style={{background: colourSwatch(r.colour_code)}}/>
+                      {r.colour_code}
+                    </span>
+                  )}
+                </div>
+              </td>
               <td className="px-4 py-3 text-right font-mono">{r.quantity}</td>
-              <td className="px-4 py-3 text-xs text-[#5C5A55]">{r.notes || "—"}</td>
+              <td className="px-4 py-3 text-right font-mono">{r.total_amount ? `₹${r.total_amount.toFixed(2)}` : "—"}</td>
+              <td className="px-4 py-3">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {r.payment_mode && (
+                    <span className="text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider bg-[#F7F6F2] text-[#5C5A55]">
+                      {r.payment_mode === "online" ? "ONLINE" : "COD"}
+                    </span>
+                  )}
+                  {r.payment_mode && (
+                    <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider ${paid ? "bg-[#C8E6C9] text-[#1B5E20]" : "bg-[#F9E4B7] text-[#7A5A11]"}`}>
+                      {paid ? "PAID" : "UNPAID"}
+                    </span>
+                  )}
+                </div>
+              </td>
               <td className="px-4 py-3">
                 <span className={`text-[10px] px-2 py-0.5 rounded uppercase tracking-wider ${
                   r.status === "pending" ? "bg-[#F9E4B7] text-[#7A5A11]" :
                   r.status === "approved" ? "bg-[#D4E0D1] text-[#2D5A27]" :
+                  r.status === "fulfilled" ? "bg-[#C8E6C9] text-[#1B5E20]" :
                   "bg-[#F4C7B9] text-[#7A2E18]"
                 }`}>{r.status}</span>
               </td>
@@ -423,9 +502,20 @@ function RequestsTab() {
                             className="text-[#9F1239] text-xs">Reject</button>
                   </>
                 )}
+                {r.status === "approved" && (
+                  <button onClick={() => onAssign?.(r)} data-testid={`qr-req-assign-${r.id}`}
+                          className="h-8 px-3 bg-[#2D5A27] hover:bg-[#3A7033] text-white text-xs rounded inline-flex items-center gap-1">
+                    <UserPlus size={11}/>Assign Bags
+                  </button>
+                )}
+                {r.status === "fulfilled" && r.assigned_first_code && (
+                  <span className="text-[10px] text-[#5C5A55] font-mono">
+                    {r.assigned_first_code}–{r.assigned_last_code}
+                  </span>
+                )}
               </td>
             </tr>
-          ))}
+          );})}
         </tbody>
       </table>
     </div>

@@ -98,6 +98,10 @@ class AssignRangeIn(BaseModel):
     batch_id: str
     start_number: int = Field(ge=1)
     count: int = Field(ge=1)
+    # Iter 58 — when the admin assigns bags to fulfil an existing
+    # bag_request, this back-links the two so the request auto-flips
+    # to `fulfilled` and the customer sees a QR range in their app.
+    source_bag_request_id: Optional[str] = None
 
 
 class BagRequestIn(BaseModel):
@@ -440,6 +444,28 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
                    "invoice_no": invoice["invoice_no"],
                    "payment_link_url": payment_link_url}},
     )
+
+    # Iter 58 — if this assign fulfils an existing customer bag request,
+    # close that loop so the customer app shows the fulfilled QR range
+    # and the admin queue removes it from pending.
+    if body.source_bag_request_id:
+        await db.bag_requests.update_one(
+            {"id": body.source_bag_request_id, "tenant_id": tid},
+            {"$set": {
+                "status": "fulfilled",
+                "fulfilled_at": now,
+                "fulfilled_by": user["id"],
+                "assigned_batch_id": body.batch_id,
+                "assigned_first_code": codes[0],
+                "assigned_last_code": codes[-1],
+                "assigned_count": body.count,
+                "assigned_invoice_id": invoice["id"],
+                "assigned_invoice_no": invoice["invoice_no"],
+                "assigned_challan_id": draft["id"],
+                "assigned_challan_no": challan_no,
+                "assigned_payment_link_url": payment_link_url,
+            }},
+        )
 
     await audit(tid, user["id"], "qr.bags.assign-range", body.customer_id,
                 meta={"batch_id": body.batch_id, "count": body.count,

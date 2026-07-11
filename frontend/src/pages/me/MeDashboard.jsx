@@ -242,15 +242,37 @@ function BagRequestModal({ onClose, onCreated }) {
     waste_category: "BMW", colour_code: "yellow",
     quantity: 10, notes: "",
     acknowledged: true,
+    payment_mode: "cod",
   });
   const [busy, setBusy] = useState(false);
   const [showFull, setShowFull] = useState(false);
+  const [pricing, setPricing] = useState(null);       // {unit_price,total}
+  const [result, setResult] = useState(null);         // post-submit result
+  const [checking, setChecking] = useState(false);
   const palette = f.waste_category === "BMW" ? BMW_PALETTE : GEN_PALETTE;
   useEffect(() => {
     if (!palette.some(c => c.v === f.colour_code)) {
       setF(s => ({ ...s, colour_code: palette[0].v }));
     }
   }, [f.waste_category, palette, f.colour_code]);
+  // Live bill preview — hits the backend whenever inputs change.
+  useEffect(() => {
+    let cancelled = false;
+    if (result) return; // frozen after submit
+    (async () => {
+      try {
+        const r = await custApi.get("/me/bag-requests/pricing", {
+          params: {
+            waste_category: f.waste_category,
+            colour_code: f.colour_code,
+            quantity: f.quantity,
+          },
+        });
+        if (!cancelled) setPricing(r.data);
+      } catch { /* silent — form still works with unknown total */ }
+    })();
+    return () => { cancelled = true; };
+  }, [f.waste_category, f.colour_code, f.quantity, result]);
   const submit = async (e) => {
     e.preventDefault();
     if (!f.acknowledged) {
@@ -259,17 +281,85 @@ function BagRequestModal({ onClose, onCreated }) {
     }
     setBusy(true);
     try {
-      await custApi.post("/me/bag-requests", {
+      const r = await custApi.post("/me/bag-requests", {
         ...f,
         acknowledgement_version: BAG_REQUEST_ACK_VERSION,
       });
-      toast.success("Request submitted — admin will review");
-      onCreated();
+      setResult(r.data);
+      if (f.payment_mode === "online" && r.data.payment_link_url) {
+        window.open(r.data.payment_link_url, "_blank", "noopener,noreferrer");
+        toast.success("Opened payment page — complete payment to finish.");
+      } else {
+        toast.success("Request submitted — cash on delivery.");
+      }
     } catch (err) {
       toast.error(err?.response?.data?.detail || "Could not submit");
     }
     setBusy(false);
   };
+  const refreshPayment = async () => {
+    if (!result?.id) return;
+    setChecking(true);
+    try {
+      const r = await custApi.post(`/me/bag-requests/${result.id}/refresh-payment`);
+      if (r.data.payment_status === "paid") {
+        toast.success("Payment confirmed ✓");
+        setResult(s => ({ ...s, payment_status: "paid" }));
+        // Let the parent refresh the request list, then close.
+        setTimeout(() => { onCreated(); }, 900);
+      } else {
+        toast.info("Not paid yet — try again in a moment.");
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Could not refresh");
+    }
+    setChecking(false);
+  };
+  // Post-submit online-pay UI
+  if (result && f.payment_mode === "online") {
+    const paid = result.payment_status === "paid";
+    return (
+      <div className="fixed inset-0 bg-black/40 z-50 flex items-end md:items-center justify-center p-3 overflow-y-auto">
+        <div className="bg-white rounded-t-md md:rounded-md w-full max-w-md my-auto" data-testid="me-bag-req-payment">
+          <div className="p-4 border-b border-[#E5E2D9]">
+            <div className="font-heading text-lg">
+              {paid ? "Payment received" : "Complete your payment"}
+            </div>
+            <div className="text-[11px] text-[#5C5A55]">
+              {paid ? "Your bag request is confirmed. Admin will approve and schedule delivery." : "Pay via UPI · Cards · Netbanking · Wallets on the Razorpay page."}
+            </div>
+          </div>
+          <div className="p-4 space-y-3">
+            <div className="bg-[#F7F6F2] rounded p-3 text-sm">
+              <div className="flex justify-between"><span className="text-[#5C5A55]">Total</span><span className="font-mono font-semibold">₹{result.total_amount?.toFixed(2)}</span></div>
+              <div className="flex justify-between"><span className="text-[#5C5A55]">Status</span>
+                <span className={`text-[10px] font-semibold uppercase tracking-wider ${paid ? "text-[#1B5E20]" : "text-[#7A5A11]"}`}>
+                  {paid ? "PAID" : "UNPAID"}
+                </span>
+              </div>
+            </div>
+            {!paid && result.payment_link_url && (
+              <a href={result.payment_link_url} target="_blank" rel="noopener noreferrer"
+                 data-testid="me-bag-req-open-pay"
+                 className="h-10 flex items-center justify-center bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm font-medium">
+                Open Razorpay payment page →
+              </a>
+            )}
+          </div>
+          <div className="p-4 border-t border-[#E5E2D9] flex justify-end gap-2">
+            <button type="button" onClick={onCreated} className="h-10 px-4 border border-[#E5E2D9] rounded text-sm">Close</button>
+            {!paid && (
+              <button type="button" onClick={refreshPayment} disabled={checking}
+                      data-testid="me-bag-req-refresh-pay"
+                      className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium">
+                {checking ? "Checking…" : "I've paid — refresh"}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-end md:items-center justify-center p-3 overflow-y-auto">
       <form onSubmit={submit} className="bg-white rounded-t-md md:rounded-md w-full max-w-md my-auto" data-testid="me-bag-req-modal">
@@ -329,6 +419,38 @@ function BagRequestModal({ onClose, onCreated }) {
             <textarea rows={2} value={f.notes} onChange={e => setF(s => ({...s, notes: e.target.value}))}
                       data-testid="me-bag-req-notes"
                       className="w-full px-3 py-2 border border-[#E5E2D9] rounded mt-1 text-sm"/>
+          </div>
+          {/* Live bill preview */}
+          <div className="border border-[#2D5A27]/30 rounded p-3 bg-[#EFF3EE]" data-testid="me-bag-req-bill">
+            <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Bill preview</div>
+            <div className="flex justify-between mt-1 text-sm">
+              <span className="text-[#3A3A3A]">
+                {pricing ? `${pricing.quantity} bags × ₹${pricing.unit_price.toFixed(2)}` : "Calculating…"}
+              </span>
+              <span className="font-mono font-semibold text-[#2D5A27]">
+                ₹{pricing ? pricing.total.toFixed(2) : "—"}
+              </span>
+            </div>
+          </div>
+          {/* Payment mode */}
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Payment</label>
+            <div className="grid grid-cols-2 gap-2 mt-1">
+              {[
+                {v:"online", l:"Pay online", h:"UPI · Cards · Wallets"},
+                {v:"cod",    l:"Cash on delivery", h:"Pay to staff on handover"},
+              ].map(o => (
+                <button key={o.v} type="button" onClick={() => setF(s => ({...s, payment_mode: o.v}))}
+                        data-testid={`me-bag-req-pay-${o.v}`}
+                        className={`text-left p-2 border rounded transition-colors ${
+                          f.payment_mode === o.v
+                            ? "border-[#2D5A27] ring-2 ring-[#2D5A27]/30"
+                            : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                  <div className="text-sm font-medium">{o.l}</div>
+                  <div className="text-[10px] text-[#5C5A55]">{o.h}</div>
+                </button>
+              ))}
+            </div>
           </div>
           <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded p-3">
             <label className="flex items-start gap-2 cursor-pointer">
@@ -405,7 +527,9 @@ function BagRequestModal({ onClose, onCreated }) {
           <button type="button" onClick={onClose} className="h-10 px-4 border border-[#E5E2D9] rounded text-sm">Cancel</button>
           <button type="submit" disabled={busy || !f.acknowledged} data-testid="me-bag-req-submit"
                   className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium">
-            {busy ? "Submitting…" : "Submit Request"}
+            {busy ? "Submitting…" : (f.payment_mode === "online"
+              ? `Pay ₹${pricing ? pricing.total.toFixed(2) : "—"} & submit`
+              : "Submit — pay on delivery")}
           </button>
         </div>
       </form>
