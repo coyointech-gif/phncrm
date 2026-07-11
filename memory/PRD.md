@@ -7,6 +7,35 @@
 
 ## Implemented
 
+### Iter 57 (2026-07-11) — Customer app · Bag Request declaration + CPCB colour + qty presets
+
+**Frontend (`MeDashboard.jsx:BagRequestModal`)**:
+- Waste category → two-button toggle, default **Biomedical (BMW)**.
+- Bag colour picker with CPCB palette (BMW → Yellow/Blue/Red/White ·
+  General → Black/Grey), default **Yellow**.
+- Quantity → 4-button preset **10 · 20 · 50 · 100**, default **10**.
+- Acknowledgement checkbox (pre-ticked) with "Read more" toggle that
+  expands the full **QR-Coded Bag Request & Delivery Acknowledgement**
+  declaration (verbatim wording supplied by user, 4 sections + Chain of
+  Custody + Digital Consent bullets). Submit button disabled unless the
+  box is ticked.
+
+**Backend (`me_service_requests_routes.py:MeBagRequestIn`)**:
+- Server-side enforcement: `acknowledged=True` required (400 otherwise);
+  category canonicalised via `qr_routes._canonical_waste_category`;
+  colour whitelisted via `qr_routes._allowed_colours`.
+- Persists `acknowledged`, `acknowledged_at`, `acknowledgement_version`
+  ("2026-07-11-v1") + `colour_code` on the `bag_requests` document, plus
+  customer snapshot (`name`, `phone`, `customer_code`) so the admin
+  Requests tab has richer context.
+
+**Verified**:
+- No-ack submit → 400 ("You must accept the QR-Coded Bag Request & …").
+- Wrong colour (`BMW/black`) → 400 with palette listed.
+- Valid submit → row stored with `BMW / yellow / qty=10 / acknowledged=
+  True / ack_version=2026-07-11-v1 / acknowledged_at=<iso>`. Cleaned up.
+
+
 ### Iter 56 (2026-07-11) — QR Bag & Inventory · CPCB colour coding + auto-billing
 
 **Part A — Generate form (`QrInventory.jsx` · `qr_routes.py`)**:

@@ -224,14 +224,45 @@ const Tile = ({ label, value }) => (
   </div>
 );
 
+const BAG_REQUEST_ACK_VERSION = "2026-07-11-v1";
+const BMW_PALETTE = [
+  { v: "yellow", label: "Yellow", swatch: "#F5C518" },
+  { v: "blue",   label: "Blue",   swatch: "#1E5FA0" },
+  { v: "red",    label: "Red",    swatch: "#C0392B" },
+  { v: "white",  label: "White",  swatch: "#F4F4F4" },
+];
+const GEN_PALETTE = [
+  { v: "black",  label: "Black",  swatch: "#1A1A1A" },
+  { v: "grey",   label: "Grey",   swatch: "#7A7A7A" },
+];
+const QTY_OPTIONS = [10, 20, 50, 100];
+
 function BagRequestModal({ onClose, onCreated }) {
-  const [f, setF] = useState({ waste_category: "BMW", quantity: 10, notes: "" });
+  const [f, setF] = useState({
+    waste_category: "BMW", colour_code: "yellow",
+    quantity: 10, notes: "",
+    acknowledged: true,
+  });
   const [busy, setBusy] = useState(false);
+  const [showFull, setShowFull] = useState(false);
+  const palette = f.waste_category === "BMW" ? BMW_PALETTE : GEN_PALETTE;
+  useEffect(() => {
+    if (!palette.some(c => c.v === f.colour_code)) {
+      setF(s => ({ ...s, colour_code: palette[0].v }));
+    }
+  }, [f.waste_category, palette, f.colour_code]);
   const submit = async (e) => {
     e.preventDefault();
+    if (!f.acknowledged) {
+      toast.error("Please accept the acknowledgement to continue.");
+      return;
+    }
     setBusy(true);
     try {
-      await custApi.post("/me/bag-requests", f);
+      await custApi.post("/me/bag-requests", {
+        ...f,
+        acknowledgement_version: BAG_REQUEST_ACK_VERSION,
+      });
       toast.success("Request submitted — admin will review");
       onCreated();
     } catch (err) {
@@ -240,25 +271,58 @@ function BagRequestModal({ onClose, onCreated }) {
     setBusy(false);
   };
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-end md:items-center justify-center p-3">
-      <form onSubmit={submit} className="bg-white rounded-t-md md:rounded-md w-full max-w-md" data-testid="me-bag-req-modal">
+    <div className="fixed inset-0 bg-black/40 z-50 flex items-end md:items-center justify-center p-3 overflow-y-auto">
+      <form onSubmit={submit} className="bg-white rounded-t-md md:rounded-md w-full max-w-md my-auto" data-testid="me-bag-req-modal">
         <div className="p-4 border-b border-[#E5E2D9]">
           <div className="font-heading text-lg">Request New Bags</div>
           <div className="text-[11px] text-[#5C5A55]">Admin will approve and assign QR-coded bags.</div>
         </div>
-        <div className="p-4 space-y-3">
+        <div className="p-4 space-y-4">
           <div>
             <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Waste Category</label>
-            <input value={f.waste_category} onChange={e => setF(s => ({...s, waste_category: e.target.value}))}
-                   required data-testid="me-bag-req-cat"
-                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded mt-1 text-sm"/>
+            <div className="grid grid-cols-2 gap-2 mt-1">
+              {[{v:"BMW",l:"Biomedical (BMW)"},{v:"GENERAL",l:"General"}].map(o => (
+                <button key={o.v} type="button" onClick={() => setF(s => ({...s, waste_category: o.v}))}
+                        data-testid={`me-bag-req-cat-${o.v.toLowerCase()}`}
+                        className={`h-10 px-3 border rounded text-sm transition-colors ${
+                          f.waste_category === o.v
+                            ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                            : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                  {o.l}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Bag Colour · CPCB coding</label>
+            <div className="flex flex-wrap gap-2 mt-1">
+              {palette.map(c => (
+                <button key={c.v} type="button" onClick={() => setF(s => ({...s, colour_code: c.v}))}
+                        data-testid={`me-bag-req-colour-${c.v}`}
+                        className={`h-10 px-3 pr-3.5 inline-flex items-center gap-2 border rounded text-sm transition-colors ${
+                          f.colour_code === c.v
+                            ? "border-[#2D5A27] ring-2 ring-[#2D5A27]/30"
+                            : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                  <span className="w-4 h-4 rounded-full border border-[#00000020]" style={{ background: c.swatch }}/>
+                  {c.label}
+                </button>
+              ))}
+            </div>
           </div>
           <div>
             <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Quantity</label>
-            <input type="number" min="1" max="500" required value={f.quantity}
-                   onChange={e => setF(s => ({...s, quantity: Number(e.target.value)}))}
-                   data-testid="me-bag-req-qty"
-                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded mt-1 text-sm font-mono"/>
+            <div className="grid grid-cols-4 gap-2 mt-1">
+              {QTY_OPTIONS.map(q => (
+                <button key={q} type="button" onClick={() => setF(s => ({...s, quantity: q}))}
+                        data-testid={`me-bag-req-qty-${q}`}
+                        className={`h-10 border rounded text-sm font-mono transition-colors ${
+                          f.quantity === q
+                            ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                            : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                  {q}
+                </button>
+              ))}
+            </div>
           </div>
           <div>
             <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Notes (optional)</label>
@@ -266,10 +330,80 @@ function BagRequestModal({ onClose, onCreated }) {
                       data-testid="me-bag-req-notes"
                       className="w-full px-3 py-2 border border-[#E5E2D9] rounded mt-1 text-sm"/>
           </div>
+          <div className="bg-[#F7F6F2] border border-[#E5E2D9] rounded p-3">
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input type="checkbox"
+                     checked={f.acknowledged}
+                     onChange={e => setF(s => ({...s, acknowledged: e.target.checked}))}
+                     data-testid="me-bag-req-ack"
+                     className="mt-1 accent-[#2D5A27]"/>
+              <span className="text-[12px] leading-snug text-[#1A1A1A]">
+                I accept the <span className="font-semibold">QR-Coded Bag Request &amp; Delivery Acknowledgement</span>.
+                <button type="button" onClick={() => setShowFull(v => !v)}
+                        data-testid="me-bag-req-readmore"
+                        className="ml-1 underline text-[#2D5A27]">
+                  {showFull ? "Hide" : "Read more"}
+                </button>
+              </span>
+            </label>
+            {showFull && (
+              <div className="mt-3 max-h-56 overflow-y-auto text-[11px] leading-relaxed text-[#3A3A3A] space-y-2 pr-1"
+                   data-testid="me-bag-req-declaration">
+                <p className="font-semibold text-[12px] text-[#1A1A1A]">QR-Coded Bag Issue Declaration</p>
+                <p>I acknowledge receipt of the QR-coded waste collection bags issued by Rescigo Health. I understand and agree that:</p>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  <li>Each QR-coded bag carries a unique identity assigned to my customer account.</li>
+                  <li>The QR-coded bags remain assigned exclusively to my registered account until officially collected by Rescigo Health.</li>
+                  <li>I shall store all issued bags securely.</li>
+                  <li>I shall not exchange, transfer, lend, sell, or hand over the QR-coded bags to any unauthorized person, organization, or waste collector.</li>
+                  <li>I shall not tamper with, alter, remove, or damage the QR labels.</li>
+                </ul>
+                <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">Customer Responsibility Before Collection</p>
+                <p>Until the QR-coded bag is scanned and officially accepted by an authorized Rescigo Health collection staff, the custody and security of the bag and its contents remain entirely my responsibility.</p>
+                <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">Unauthorized Transfer</p>
+                <p>I understand that handing over Rescigo-issued QR-coded bags to unauthorized individuals, agencies, or waste handlers may:</p>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  <li>break the digital Chain of Custody,</li>
+                  <li>compromise waste traceability,</li>
+                  <li>affect regulatory compliance,</li>
+                  <li>result in suspension of my registration.</li>
+                </ul>
+                <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">Company&rsquo;s Responsibility</p>
+                <p>Rescigo Health assumes responsibility for the waste only after:</p>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  <li>successful QR verification,</li>
+                  <li>official collection by authorized staff,</li>
+                  <li>digital acceptance into the Rescigo system.</li>
+                </ul>
+                <p>Any loss, misuse, theft, damage, substitution, or unauthorized transfer before official collection remains the responsibility of the customer.</p>
+                <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">3. Chain of Custody Declaration</p>
+                <p>I understand that the integrity of the QR-based Chain of Custody depends upon maintaining the assigned QR-coded bags without alteration. I agree that:</p>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  <li>only the original assigned QR bags shall be used,</li>
+                  <li>no duplicate QR labels shall be created,</li>
+                  <li>no QR labels shall be removed or replaced,</li>
+                  <li>every collection shall be completed only through the official Rescigo platform.</li>
+                </ul>
+                <p>Failure to comply may result in suspension or cancellation of services.</p>
+                <p className="font-semibold text-[12px] text-[#1A1A1A] pt-1">4. Digital Consent</p>
+                <p>I consent to Rescigo Health:</p>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  <li>storing my registration information,</li>
+                  <li>maintaining digital waste collection records,</li>
+                  <li>generating electronic certificates,</li>
+                  <li>generating electronic invoices,</li>
+                  <li>using QR-based tracking,</li>
+                  <li>capturing GPS coordinates during collection,</li>
+                  <li>recording collection timestamps,</li>
+                  <li>maintaining disposal records for regulatory compliance.</li>
+                </ul>
+              </div>
+            )}
+          </div>
         </div>
         <div className="p-4 border-t border-[#E5E2D9] flex justify-end gap-2">
           <button type="button" onClick={onClose} className="h-10 px-4 border border-[#E5E2D9] rounded text-sm">Cancel</button>
-          <button type="submit" disabled={busy} data-testid="me-bag-req-submit"
+          <button type="submit" disabled={busy || !f.acknowledged} data-testid="me-bag-req-submit"
                   className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium">
             {busy ? "Submitting…" : "Submit Request"}
           </button>

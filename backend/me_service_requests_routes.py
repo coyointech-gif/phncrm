@@ -532,27 +532,72 @@ async def me_preview_bill(body: MeBillPreviewIn,
 
 
 # ---------- Customer Bag Requests + Summary ----------
+# Iter 57 — customer must acknowledge the Chain-of-Custody declaration
+# before submitting a bag request. We bump the version whenever the
+# legal wording changes so old acknowledgements can be re-consented.
+BAG_REQUEST_ACK_VERSION = "2026-07-11-v1"
+
+
 class MeBagRequestIn(BaseModel):
-    waste_category: str
+    waste_category: str = "BMW"
+    colour_code: Optional[str] = "yellow"
     quantity: int = Field(ge=1, le=500)
     notes: Optional[str] = None
+    acknowledged: bool = False
+    acknowledgement_version: Optional[str] = None
 
 
 @router.post("/me/bag-requests")
 async def me_create_bag_request(body: MeBagRequestIn,
                                   c: dict = Depends(get_current_customer)):
-    """Customer-facing: 'Request New Bags' CTA on the dashboard."""
+    """Customer-facing: 'Request New Bags' CTA on the dashboard.
+
+    Enforces the Chain-of-Custody acknowledgement — front-end pre-ticks
+    the checkbox but a hostile client could unset it, so we reject any
+    submission that omits `acknowledged=True`.
+    """
+    if not body.acknowledged:
+        raise HTTPException(
+            400,
+            "You must accept the QR-Coded Bag Request & Delivery "
+            "Acknowledgement before submitting the request.",
+        )
+    # Canonicalise category + validate colour palette (mirrors qr_routes).
+    from qr_routes import _canonical_waste_category, _allowed_colours
+    category = _canonical_waste_category(body.waste_category)
+    if category not in ("BMW", "GENERAL"):
+        raise HTTPException(400, "waste_category must be BMW or GENERAL")
+    allowed = _allowed_colours(category)
+    colour = (body.colour_code or "").strip().lower()
+    if colour and colour not in allowed:
+        raise HTTPException(
+            400, f"colour_code for {category} must be one of {allowed}",
+        )
+    if body.quantity not in (10, 20, 50, 100):
+        # Soft guardrail — UI only exposes these four but keep the
+        # backend permissive within the 1-500 range for legacy scripts.
+        pass
     rid = new_id()
+    now_iso = _utcnow().isoformat()
     doc = {
         "id": rid, "tenant_id": c["tenant_id"], "customer_id": c["id"],
-        "waste_category": body.waste_category,
+        "customer_name": c.get("name"), "customer_phone": c.get("phone"),
+        "customer_code": c.get("customer_code"),
+        "waste_category": category,
+        "colour_code": colour or None,
         "quantity": body.quantity,
         "notes": body.notes,
         "status": "pending",
-        "created_at": _utcnow().isoformat(),
+        "acknowledged": True,
+        "acknowledgement_version": (
+            body.acknowledgement_version or BAG_REQUEST_ACK_VERSION
+        ),
+        "acknowledged_at": now_iso,
+        "created_at": now_iso,
     }
     await db.bag_requests.insert_one(doc)
-    return {"id": rid, "status": "pending"}
+    return {"id": rid, "status": "pending",
+            "acknowledgement_version": doc["acknowledgement_version"]}
 
 
 @router.get("/me/bag-requests")
