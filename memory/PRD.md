@@ -7,6 +7,75 @@
 
 ## Implemented
 
+### Iter 68 (2026-07-11) — Unified BR-###### · 6-digit Delivery PIN · Status flow rename · Colour re-order guard
+
+Customer-facing bag request now carries a public request number and a
+6-digit delivery PIN; the challan status flow is renamed to make the
+handover phase explicit; and customers can no longer double-order the
+same colour while a previous one is still in flight.
+
+**Backend (`qr_routes.py`, `me_service_requests_routes.py`, `staff_app_routes.py`)**:
+- New helpers: `_next_bag_request_no()` (BR-###### counter, per-tenant)
+  and `_new_delivery_pin()` (6-digit numeric, `secrets.randbelow`).
+- `POST /api/me/bag-requests` now:
+  - Rejects `waste_category + colour_code` combos where the customer
+    already has a **pending / approved** bag request **or** an
+    **undelivered** challan (`assigned` / `out_for_delivery`). 409 with
+    an actionable message ("BR-000004 for BMW · YELLOW is pending —
+    wait for delivery before re-ordering the same colour").
+  - Persists `request_no`, `delivery_pin`, `delivery_pin_generated_at`.
+  - Returns both fields in the response for the customer UI.
+- Challan status flow renamed / expanded:
+  - `assigned` — bags allocated to a challan, awaiting staff+date.
+  - `out_for_delivery` — office assigned staff + delivery date.
+  - `delivered` — field staff completed handover with PIN.
+  - Legacy `draft` still accepted server-side but auto-flipped to
+    `assigned` on the next PATCH.
+- New endpoint `POST /api/delivery-challans/{cid}/regenerate-pin` —
+  office override. Mints a fresh PIN, resets `pin_wrong_attempts`,
+  cascades to the linked bag_request, writes audit trail.
+- `deliver_challan` + `complete_delivery` now require a valid
+  `delivery_pin` in the body. Wrong PIN → 403 + increments
+  `pin_wrong_attempts` on the challan (visible to office). Missing PIN
+  when the challan carries one → 400 with clear message. Accepts both
+  `assigned` and `out_for_delivery` states.
+- `/staff-app/deliveries` filter widened to `assigned | out_for_delivery`
+  and enriched with `customer_latitude/longitude/landmark/code` for the
+  Navigate button.
+
+**Data migration** (one-shot, run in this session):
+- `delivery_challans`: 5 `draft` → `assigned`, 1 `assigned` (with
+  staff+date) → `out_for_delivery`.
+- `delivery_challans`: 6 non-delivered docs backfilled with fresh PINs.
+- `bag_requests`: 11 old docs backfilled with `request_no` + PIN.
+
+**Frontend (`QrInventory.jsx`, `MeDashboard.jsx`, `StaffDeliveries.jsx`)**:
+- **Admin QR Inventory → Requests tab**: new "Request · Date" column
+  showing `BR-000###` chip in mono-green and `dd-mm-yyyy hh:mm` stamp
+  below. New PIN column shows the 6-digit PIN in a yellow chip.
+- **Admin QR Inventory → Challans tab**: renamed status labels
+  (ASSIGNED, OUT FOR DELIVERY, DELIVERED) with distinct chip colours;
+  PIN column with `regen` action (confirm → API call → toast with new
+  PIN). Edit row shows Delivery Date, Assigned Staff (full active
+  field-staff list with phone), Notes — no more "Advanced" expander
+  since clubbing is gone. Save flips the challan to
+  `OUT FOR DELIVERY`.
+- **Customer /me app**: On bag-request submit, the confirmation modal
+  (both COD and online-pay paths) shows a prominent **Delivery PIN**
+  block (2xl mono, tracked, yellow background) and a **Request no.**
+  badge. Test IDs `me-bag-req-pin`, `me-bag-req-no`.
+- **Staff app /staff-app/deliveries**: `Delivered` button renamed to
+  **Start delivery** (blue). Opens a full-screen modal with:
+  - 6-digit PIN input (numeric-only, mono-tracked, 12-tall)
+  - Signer name (required)
+  - Relation dropdown (Customer / Family / Security / Caretaker / Other)
+  - Signer phone (optional, labelled "for handover to security/caretaker")
+  - Inline error surface for wrong-PIN / missing-signer
+  - "Complete delivery" button (POST with `delivery_pin` + signer + GPS)
+
+**Tests**: `testing_agent_v3_fork` iter50 → **11/11 backend pytest** +
+all frontend checkpoints. Zero backend/frontend issues.
+
 ### Iter 67 (2026-07-11) — REVERT: Bag Delivery Clubbing removed · Standalone Deliveries page
 
 **Pivot from user's final message**: "let's rework the bag delivery, let go back to old system, lets keep them both separate, SR separate, and bag delivery separate (create a bag delivery page in staff app)".

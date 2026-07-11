@@ -41,7 +41,8 @@ export default function MeDashboard() {
   return (
     <div className="space-y-5" data-testid="me-dashboard">
       {/* Iter 60 — bag delivery pending alert (customer has a service
-          scheduled AND bags haven't arrived yet). */}
+          scheduled AND bags haven't arrived yet). Left at the very top
+          because it's action-required. */}
       {deliveryAlert?.should_alert && (
         <Link to="/me/bookings" className="block" data-testid="me-bag-delivery-alert">
           <div className="rounded-lg p-4 border border-[#F5C518] bg-[#FFF7D6] flex items-start gap-3">
@@ -63,35 +64,13 @@ export default function MeDashboard() {
         </Link>
       )}
 
-      {/* Hero impact card */}
-      <div className="rounded-xl bg-[#2D5A27] text-white p-5 relative overflow-hidden">
-        <div className="absolute -right-4 -top-4 opacity-10"><Leaf size={140} weight="fill" /></div>
-        <div className="text-[10px] uppercase tracking-[0.24em] opacity-80">Your green impact</div>
-        <div className="font-heading text-4xl mt-1" data-testid="me-co2">{s.impact.co2_kg} <span className="text-xl opacity-80">kg CO₂</span></div>
-        <div className="text-xs opacity-75 mt-1">{s.impact.kg} kg waste diverted · {s.impact.bags} bags collected</div>
-        <Link to="/me/certificates" className="inline-flex items-center gap-1.5 mt-4 text-xs bg-white/15 hover:bg-white/25 transition-colors rounded-full px-3 py-1.5">
-          View certificates <ArrowRight size={12} weight="bold" />
-        </Link>
-      </div>
+      {/* Iter 69 — layout re-ordered per user request. Cross-service
+          discovery leads (More from Rescigo), then location context
+          (Health Zone), then pickup activity, bag balance, dues,
+          quick stats, and finally the green-impact hero as a proud
+          summary tail. */}
 
-      {/* Dues alert */}
-      {s.dues.count > 0 && (
-        <Link to="/me/dues" className="block">
-          <div className="bg-white border border-[#F4C7B9] rounded-lg p-4 flex items-center gap-3" data-testid="me-dues-alert">
-            <div className="w-10 h-10 rounded-md bg-[#C25D38]/10 flex items-center justify-center">
-              <Warning size={18} color="#C25D38" weight="fill" />
-            </div>
-            <div className="flex-1">
-              <div className="text-[11px] uppercase tracking-[0.18em] text-[#C25D38]">Outstanding dues</div>
-              <div className="font-heading text-lg text-[#1A1A1A]">₹{s.dues.amount.toFixed(2)}</div>
-              <div className="text-xs text-[#5C5A55]">{s.dues.count} unpaid invoice{s.dues.count > 1 ? "s" : ""}</div>
-            </div>
-            <ArrowRight size={16} weight="bold" className="text-[#5C5A55]" />
-          </div>
-        </Link>
-      )}
-
-      {/* Cross-service hub entrance — Phase 2 */}
+      {/* 1. More from Rescigo — cross-service hub entrance */}
       <Link to="/me/services" data-testid="me-more-services"
             className="group block bg-gradient-to-br from-[#0B2B66] via-[#1A4080] to-[#2D5A27] text-white rounded-xl p-5 relative overflow-hidden hover:shadow-md transition">
         <div className="absolute -right-8 -top-8 w-44 h-44 rounded-full opacity-10 bg-[#C9A227]"/>
@@ -108,36 +87,7 @@ export default function MeDashboard() {
         </div>
       </Link>
 
-      {/* Next pickup */}
-      <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-next-task">        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center">
-            <Calendar size={18} color="#2D5A27" weight="fill" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-[11px] uppercase tracking-[0.18em] text-[#8A8780]">Next pickup</div>
-            {s.next_task ? (
-              <>
-                <div className="font-heading text-lg text-[#1A1A1A]">{s.next_task.date}</div>
-                <div className="text-xs text-[#5C5A55] capitalize">Status: {s.next_task.status.replace("_", " ")}</div>
-                <Link to={`/me/tracking/${s.next_task.id}`}
-                      className="inline-flex items-center gap-1.5 mt-2 text-xs text-[#2D5A27] font-medium">
-                  Track pickup <ArrowRight size={10} weight="bold" />
-                </Link>
-              </>
-            ) : (
-              <>
-                <div className="font-heading text-lg text-[#1A1A1A]">No scheduled task</div>
-                <Link to="/me/bookings"
-                      className="inline-flex items-center gap-1.5 mt-2 text-xs text-[#2D5A27] font-medium">
-                  Request pickup <ArrowRight size={10} weight="bold" />
-                </Link>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Health Zone + Collection Schedule */}
+      {/* 2. Your Health Zone + Collection Schedule */}
       {(me || upcoming) && (
         <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-zone-card">
           <div className="flex items-start gap-3">
@@ -188,7 +138,51 @@ export default function MeDashboard() {
         </div>
       )}
 
-      {/* Bag Balance card */}
+      {/* 3. Next pickup */}
+      <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-next-task">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center">
+            <Calendar size={18} color="#2D5A27" weight="fill" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[11px] uppercase tracking-[0.18em] text-[#8A8780]">Next pickup</div>
+            {s.next_task ? (
+              <>
+                <div className="font-heading text-lg text-[#1A1A1A]">{s.next_task.date}</div>
+                <div className="text-xs text-[#5C5A55] capitalize">Status: {s.next_task.status.replace("_", " ")}</div>
+                <Link to={`/me/tracking/${s.next_task.id}`}
+                      className="inline-flex items-center gap-1.5 mt-2 text-xs text-[#2D5A27] font-medium">
+                  Track pickup <ArrowRight size={10} weight="bold" />
+                </Link>
+              </>
+            ) : (
+              <>
+                <div className="font-heading text-lg text-[#1A1A1A]">No scheduled task</div>
+                <Link to="/me/bookings"
+                      className="inline-flex items-center gap-1.5 mt-2 text-xs text-[#2D5A27] font-medium">
+                  Request pickup <ArrowRight size={10} weight="bold" />
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Book next pickup + My pickups */}
+      <div className="grid grid-cols-2 gap-3">
+        <Link to="/me/bookings" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#2D5A27] transition-colors" data-testid="me-action-book">
+          <Calendar size={20} color="#2D5A27" weight="duotone" />
+          <div className="font-heading text-sm mt-2">Book next pickup</div>
+          <div className="text-[11px] text-[#8A8780]">On-demand or schedule</div>
+        </Link>
+        <Link to="/me/tracking" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#2D5A27] transition-colors" data-testid="me-action-pickups">
+          <Package size={20} color="#2D5A27" weight="duotone" />
+          <div className="font-heading text-sm mt-2">My pickups</div>
+          <div className="text-[11px] text-[#8A8780]">History & live status</div>
+        </Link>
+      </div>
+
+      {/* 5. Bag Balance */}
       {bagSummary && (
         <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-bag-card">
           <div className="flex items-start gap-3">
@@ -219,24 +213,40 @@ export default function MeDashboard() {
         </div>
       )}
 
-      {/* Quick stats grid */}
+      {/* 6. Dues */}
+      {s.dues.count > 0 && (
+        <Link to="/me/dues" className="block">
+          <div className="bg-white border border-[#F4C7B9] rounded-lg p-4 flex items-center gap-3" data-testid="me-dues-alert">
+            <div className="w-10 h-10 rounded-md bg-[#C25D38]/10 flex items-center justify-center">
+              <Warning size={18} color="#C25D38" weight="fill" />
+            </div>
+            <div className="flex-1">
+              <div className="text-[11px] uppercase tracking-[0.18em] text-[#C25D38]">Outstanding dues</div>
+              <div className="font-heading text-lg text-[#1A1A1A]">₹{s.dues.amount.toFixed(2)}</div>
+              <div className="text-xs text-[#5C5A55]">{s.dues.count} unpaid invoice{s.dues.count > 1 ? "s" : ""}</div>
+            </div>
+            <ArrowRight size={16} weight="bold" className="text-[#5C5A55]" />
+          </div>
+        </Link>
+      )}
+
+      {/* 7. Completed · 8. Certificates · 9. Open tickets */}
       <div className="grid grid-cols-3 gap-3" data-testid="me-stats">
         <StatCard icon={Package} label="Completed" value={s.completed_tasks} />
         <StatCard icon={Certificate} label="Certificates" value={s.certificates} />
         <StatCard icon={CurrencyInr} label="Open tickets" value={s.open_tickets} />
       </div>
 
-      {/* Quick actions */}
-      <div className="grid grid-cols-2 gap-3">
-        <Link to="/me/bookings" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#2D5A27] transition-colors" data-testid="me-action-book">
-          <Calendar size={20} color="#2D5A27" weight="duotone" />
-          <div className="font-heading text-sm mt-2">Book pickup</div>
-          <div className="text-[11px] text-[#8A8780]">On-demand or schedule</div>
-        </Link>
-        <Link to="/me/tracking" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#2D5A27] transition-colors">
-          <Package size={20} color="#2D5A27" weight="duotone" />
-          <div className="font-heading text-sm mt-2">My pickups</div>
-          <div className="text-[11px] text-[#8A8780]">History & live status</div>
+      {/* 10. Your Green Impact — hero moved to the bottom so daily
+             action items (dues, pickups, bags) get top-of-fold
+             priority. It's still the emotional payoff. */}
+      <div className="rounded-xl bg-[#2D5A27] text-white p-5 relative overflow-hidden">
+        <div className="absolute -right-4 -top-4 opacity-10"><Leaf size={140} weight="fill" /></div>
+        <div className="text-[10px] uppercase tracking-[0.24em] opacity-80">Your green impact</div>
+        <div className="font-heading text-4xl mt-1" data-testid="me-co2">{s.impact.co2_kg} <span className="text-xl opacity-80">kg CO₂</span></div>
+        <div className="text-xs opacity-75 mt-1">{s.impact.kg} kg waste diverted · {s.impact.bags} bags collected</div>
+        <Link to="/me/certificates" className="inline-flex items-center gap-1.5 mt-4 text-xs bg-white/15 hover:bg-white/25 transition-colors rounded-full px-3 py-1.5">
+          View certificates <ArrowRight size={12} weight="bold" />
         </Link>
       </div>
 
@@ -343,37 +353,6 @@ function BagRequestModal({ onClose, onCreated }) {
     }
     setChecking(false);
   };
-  // Post-submit UI — show request_no + delivery PIN prominently so the
-  // customer can hand it to the delivery staff on arrival.
-  const PinBlock = () => (
-    <div className="bg-[#F9F0D6] border border-[#F5C518]/60 rounded p-3">
-      <div className="text-[10px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold">
-        Delivery PIN
-      </div>
-      <div className="mt-1 flex items-baseline justify-between gap-3">
-        <div className="font-mono text-2xl font-bold text-[#1A1A1A] tracking-[0.35em]"
-              data-testid="me-bag-req-pin">
-          {result.delivery_pin}
-        </div>
-        <div className="text-[10px] text-[#7A5A11] text-right leading-tight">
-          Share this PIN with the delivery<br/>staff to complete handover.
-        </div>
-      </div>
-    </div>
-  );
-  const RequestNoBadge = () => (
-    <div className="flex items-center justify-between bg-[#F7F6F2] rounded px-3 py-2">
-      <div>
-        <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">Request no.</div>
-        <div className="font-mono text-sm text-[#2D5A27]"
-              data-testid="me-bag-req-no">{result.request_no}</div>
-      </div>
-      <div className="text-[10px] text-[#5C5A55] text-right">
-        Track this ID<br/>for your bag delivery.
-      </div>
-    </div>
-  );
-
   if (result && f.payment_mode === "online") {
     const paid = result.payment_status === "paid";
     return (
@@ -388,7 +367,16 @@ function BagRequestModal({ onClose, onCreated }) {
             </div>
           </div>
           <div className="p-4 space-y-3">
-            {result.request_no && <RequestNoBadge />}
+            {result.request_no && <div className="flex items-center justify-between bg-[#F7F6F2] rounded px-3 py-2" data-testid="me-bag-req-no-block">
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">Request no.</div>
+                <div className="font-mono text-sm text-[#2D5A27]"
+                      data-testid="me-bag-req-no">{result.request_no}</div>
+              </div>
+              <div className="text-[10px] text-[#5C5A55] text-right">
+                Track this ID<br/>for your bag delivery.
+              </div>
+            </div>}
             <div className="bg-[#F7F6F2] rounded p-3 text-sm">
               <div className="flex justify-between"><span className="text-[#5C5A55]">Total</span><span className="font-mono font-semibold">₹{result.total_amount?.toFixed(2)}</span></div>
               <div className="flex justify-between"><span className="text-[#5C5A55]">Status</span>
@@ -397,7 +385,20 @@ function BagRequestModal({ onClose, onCreated }) {
                 </span>
               </div>
             </div>
-            {result.delivery_pin && <PinBlock />}
+            {result.delivery_pin && <div className="bg-[#F9F0D6] border border-[#F5C518]/60 rounded p-3" data-testid="me-bag-req-pin-block">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold">
+                Delivery PIN
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-3">
+                <div className="font-mono text-2xl font-bold text-[#1A1A1A] tracking-[0.35em]"
+                      data-testid="me-bag-req-pin">
+                  {result.delivery_pin}
+                </div>
+                <div className="text-[10px] text-[#7A5A11] text-right leading-tight">
+                  Share this PIN with the delivery<br/>staff to complete handover.
+                </div>
+              </div>
+            </div>}
             {!paid && result.payment_link_url && (
               <a href={result.payment_link_url} target="_blank" rel="noopener noreferrer"
                  data-testid="me-bag-req-open-pay"
@@ -434,14 +435,36 @@ function BagRequestModal({ onClose, onCreated }) {
             </div>
           </div>
           <div className="p-4 space-y-3">
-            {result.request_no && <RequestNoBadge />}
+            {result.request_no && <div className="flex items-center justify-between bg-[#F7F6F2] rounded px-3 py-2" data-testid="me-bag-req-no-block">
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">Request no.</div>
+                <div className="font-mono text-sm text-[#2D5A27]"
+                      data-testid="me-bag-req-no">{result.request_no}</div>
+              </div>
+              <div className="text-[10px] text-[#5C5A55] text-right">
+                Track this ID<br/>for your bag delivery.
+              </div>
+            </div>}
             <div className="bg-[#F7F6F2] rounded p-3 text-sm">
               <div className="flex justify-between">
                 <span className="text-[#5C5A55]">Amount due on delivery</span>
                 <span className="font-mono font-semibold">₹{result.total_amount?.toFixed(2)}</span>
               </div>
             </div>
-            {result.delivery_pin && <PinBlock />}
+            {result.delivery_pin && <div className="bg-[#F9F0D6] border border-[#F5C518]/60 rounded p-3" data-testid="me-bag-req-pin-block">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold">
+                Delivery PIN
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-3">
+                <div className="font-mono text-2xl font-bold text-[#1A1A1A] tracking-[0.35em]"
+                      data-testid="me-bag-req-pin">
+                  {result.delivery_pin}
+                </div>
+                <div className="text-[10px] text-[#7A5A11] text-right leading-tight">
+                  Share this PIN with the delivery<br/>staff to complete handover.
+                </div>
+              </div>
+            </div>}
           </div>
           <div className="p-4 border-t border-[#E5E2D9] flex justify-end">
             <button type="button" onClick={onCreated}

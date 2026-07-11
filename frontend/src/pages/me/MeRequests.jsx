@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { custApi, formatErr } from "../../lib/customerApi";
 import { toast } from "sonner";
 import {
   Plus, PaperPlaneTilt, CheckCircle, XCircle, Clock, CurrencyInr,
   House, Truck, Package as PackageI, Recycle, ArrowRight, ArrowLeft,
-  WarningCircle, Calendar,
+  WarningCircle, Calendar, CaretDown, CaretUp, ShoppingBag,
 } from "@phosphor-icons/react";
 
 const STATE_STYLE = {
@@ -26,20 +26,47 @@ const PRIORITY_STYLE = {
   LOW: "bg-[#F7F6F2] text-[#8A8780] border border-[#E5E2D9]",
 };
 
+// Bag-request specific status styling (independent from SR statuses so
+// we don't accidentally reuse APPROVED green for a customer bag request
+// that's still awaiting fulfilment).
+const BAG_STATUS_STYLE = {
+  pending: "bg-[#F9E4B7] text-[#7A5A11]",
+  approved: "bg-[#DDE9F6] text-[#0D47A1]",
+  fulfilled: "bg-[#C8E6C9] text-[#1B5E20]",
+  rejected: "bg-[#F4C7B9] text-[#7A2E18]",
+  cancelled: "bg-[#E5E2D9] text-[#5C5A55]",
+};
+
+// SR statuses that count as "history" — anything terminal or explicitly
+// closed. Everything else (NEW / QUOTED / APPROVED / SCHEDULED /
+// IN_PROGRESS + `requires_admin_confirmation`) stays active.
+const SR_HISTORY_STATES = new Set([
+  "COMPLETED", "CANCELLED", "REJECTED", "DELETED",
+]);
+// Bag-request statuses considered "history": fulfilled (bags received),
+// rejected, or cancelled. `pending` and `approved` still ride the top
+// section because they need customer attention (share PIN / pay).
+const BAG_HISTORY_STATES = new Set(["fulfilled", "rejected", "cancelled"]);
+
 export default function MeRequests() {
-  const [items, setItems] = useState([]);
+  const [srs, setSrs] = useState([]);
+  const [bags, setBags] = useState([]);
   const [open, setOpen] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const load = async () => {
-    try { setItems((await custApi.get("/me/service-requests")).data); }
-    catch (e) { toast.error(formatErr(e)); }
+    try {
+      const [a, b] = await Promise.all([
+        custApi.get("/me/service-requests"),
+        custApi.get("/me/bag-requests").catch(() => ({ data: [] })),
+      ]);
+      setSrs(a.data || []);
+      setBags(b.data || []);
+    } catch (e) { toast.error(formatErr(e)); }
   };
   useEffect(() => { load(); }, []);
 
-  // Auto-open the wizard when navigating with ?new=1 (e.g. from the
-  // "Waste Management" service tile). We strip the query param so a page
-  // refresh doesn't relaunch the wizard unexpectedly.
   useEffect(() => {
     if (searchParams.get("new") === "1") {
       setOpen(true);
@@ -48,11 +75,25 @@ export default function MeRequests() {
     }
   }, [searchParams, setSearchParams]);
 
+  // Split into active + history sections so the mobile customer's eye
+  // lands on the pickups they still need to prepare for.
+  const { activeSrs, historySrs, activeBags, historyBags } = useMemo(() => {
+    return {
+      activeSrs: srs.filter(r => !SR_HISTORY_STATES.has(r.status)),
+      historySrs: srs.filter(r => SR_HISTORY_STATES.has(r.status)),
+      activeBags: bags.filter(r => !BAG_HISTORY_STATES.has(r.status)),
+      historyBags: bags.filter(r => BAG_HISTORY_STATES.has(r.status)),
+    };
+  }, [srs, bags]);
+
+  const activeCount = activeSrs.length + activeBags.length;
+  const historyCount = historySrs.length + historyBags.length;
+
   return (
     <div className="space-y-4" data-testid="me-requests">
       <div className="flex items-center justify-between">
         <div>
-          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Service Requests</div>
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Requests</div>
           <div className="font-heading text-2xl">My requests</div>
         </div>
         <button onClick={() => setOpen(true)} data-testid="mr-new"
@@ -61,38 +102,156 @@ export default function MeRequests() {
         </button>
       </div>
 
-      {items.length === 0 ? (
-        <div className="bg-white border border-[#E5E2D9] rounded-md p-10 text-center text-sm text-[#8A8780]">
-          <PaperPlaneTilt size={28} className="inline-block mb-2 opacity-40"/><br/>
-          No service requests yet. Create your first one above.
+      {/* ---------- ACTIVE ---------- */}
+      <section data-testid="mr-active-section">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-[#2D5A27] font-semibold mb-2 flex items-center gap-1.5">
+          <Clock size={11} weight="fill"/>Active · {activeCount}
         </div>
-      ) : (
-        <div className="space-y-2">
-          {items.map(r => (
-            <div key={r.id} className="bg-white border border-[#E5E2D9] rounded-md p-4 flex items-start gap-3" data-testid={`mr-row-${r.id}`}>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-[11px] text-[#2D5A27]">{r.request_no}</span>
-                  <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${STATE_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status}</span>
-                  <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${PRIORITY_STYLE[r.priority] || "bg-[#E5E2D9]"}`}>{r.priority}</span>
-                  {r.requires_admin_confirmation && <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#F4C7B9] text-[#7A2E18]"><WarningCircle size={9} className="inline mr-1"/>Awaiting admin confirmation</span>}
-                </div>
-                <div className="text-sm mt-1 truncate">{r.package_name || "—"}</div>
-                <div className="text-[11px] text-[#8A8780]">
-                  {r.preferred_date ? <>📅 {r.preferred_date}{r.preferred_slot ? ` · ${r.preferred_slot}` : ""}</> : "Date pending admin"}
-                  {r.scheduled_date && r.scheduled_date !== r.preferred_date && <> · scheduled <strong>{r.scheduled_date}</strong></>}
-                </div>
-                {r.quote_amount && <div className="text-xs text-[#2D5A27] mt-0.5"><CurrencyInr size={11} className="inline"/>{r.quote_amount}</div>}
-              </div>
+        {activeCount === 0 ? (
+          <div className="bg-white border border-[#E5E2D9] rounded-md p-8 text-center text-sm text-[#8A8780]" data-testid="mr-empty">
+            <PaperPlaneTilt size={26} className="inline-block mb-2 opacity-40"/><br/>
+            No active requests. Tap <strong>New Request</strong> above to book a pickup or order bags.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {activeSrs.map(r => <SrRow key={`sr-${r.id}`} r={r}/>)}
+            {activeBags.map(r => <BagRow key={`br-${r.id}`} r={r}/>)}
+          </div>
+        )}
+      </section>
+
+      {/* ---------- HISTORY (collapsed by default) ---------- */}
+      {historyCount > 0 && (
+        <section data-testid="mr-history-section">
+          <button onClick={() => setShowHistory(s => !s)}
+                  data-testid="mr-history-toggle"
+                  className="w-full flex items-center justify-between px-3 py-2.5 bg-[#F7F6F2] hover:bg-[#EFEDE4] border border-[#E5E2D9] rounded-md text-sm">
+            <span className="inline-flex items-center gap-1.5 text-[#5C5A55]">
+              <PackageI size={12}/>Request history · {historyCount}
+            </span>
+            {showHistory ? <CaretUp size={12} weight="bold"/> : <CaretDown size={12} weight="bold"/>}
+          </button>
+          {showHistory && (
+            <div className="space-y-2 mt-2" data-testid="mr-history-list">
+              {historySrs.map(r => <SrRow key={`sr-${r.id}`} r={r}/>)}
+              {historyBags.map(r => <BagRow key={`br-${r.id}`} r={r}/>)}
             </div>
-          ))}
-        </div>
+          )}
+        </section>
       )}
 
       {open && <CreateRequestWizard onClose={() => setOpen(false)} onCreated={() => { setOpen(false); load(); }}/>}
     </div>
   );
 }
+
+// -----------------------------------------------------------------
+// Row renderers — separate components so SR vs bag-request rows stay
+// self-contained. Test IDs mr-sr-{id} and mr-bag-{id} let QA target
+// them directly.
+// -----------------------------------------------------------------
+
+const SrRow = ({ r }) => (
+  <Link to={`/me/tracking/${r.id}`}
+        className="block bg-white border border-[#E5E2D9] rounded-md p-4 hover:border-[#2D5A27] transition-colors"
+        data-testid={`mr-sr-${r.id}`}>
+    <div className="flex items-start gap-3">
+      <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center shrink-0">
+        <Truck size={16} color="#2D5A27" weight="fill"/>
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]">Service</span>
+          <span className="font-mono text-[11px] text-[#2D5A27]"
+                data-testid={`mr-sr-no-${r.id}`}>{r.request_no}</span>
+          <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${STATE_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status}</span>
+          {r.priority && r.priority !== "NORMAL" && (
+            <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${PRIORITY_STYLE[r.priority] || "bg-[#E5E2D9]"}`}>{r.priority}</span>
+          )}
+          {r.requires_admin_confirmation && (
+            <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#F4C7B9] text-[#7A2E18]">
+              <WarningCircle size={9} className="inline mr-1"/>Awaiting admin
+            </span>
+          )}
+        </div>
+        <div className="text-sm mt-1 truncate">{r.package_name || "—"}</div>
+        <div className="text-[11px] text-[#8A8780]">
+          {r.preferred_date ? `📅 ${r.preferred_date}${r.preferred_slot ? ` · ${r.preferred_slot}` : ""}` : "Date pending admin"}
+          {r.scheduled_date && r.scheduled_date !== r.preferred_date && <> · scheduled <strong>{r.scheduled_date}</strong></>}
+        </div>
+        {r.quote_amount && (
+          <div className="text-xs text-[#2D5A27] mt-0.5">
+            <CurrencyInr size={11} className="inline"/>{r.quote_amount}
+          </div>
+        )}
+      </div>
+      <ArrowRight size={14} className="text-[#8A8780] shrink-0 mt-1"/>
+    </div>
+  </Link>
+);
+
+const COLOR_SWATCH = {
+  yellow: "#F5C518", blue: "#1E5FA0", red: "#C0392B",
+  white: "#F4F4F4", black: "#1A1A1A", grey: "#7A7A7A",
+};
+
+const BagRow = ({ r }) => {
+  const paid = r.payment_status === "paid";
+  const needsPay = r.payment_mode === "online" && !paid && r.payment_link_url && r.status !== "cancelled" && r.status !== "rejected";
+  const showPin = r.delivery_pin && r.status !== "fulfilled" && r.status !== "rejected" && r.status !== "cancelled";
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md p-4"
+          data-testid={`mr-bag-${r.id}`}>
+      <div className="flex items-start gap-3">
+        <div className="w-10 h-10 rounded-md bg-[#F9E4B7] flex items-center justify-center shrink-0">
+          <ShoppingBag size={16} color="#7A5A11" weight="fill"/>
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]">Bag order</span>
+            <span className="font-mono text-[11px] text-[#7A5A11]"
+                  data-testid={`mr-bag-no-${r.id}`}>{r.request_no || r.id.slice(0, 8)}</span>
+            <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${BAG_STATUS_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status}</span>
+            {paid && <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20]">Paid</span>}
+            {!paid && r.payment_mode === "cod" && r.status !== "fulfilled" && (
+              <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#F7F6F2] text-[#5C5A55]">COD</span>
+            )}
+            {!paid && r.payment_mode === "online" && r.status !== "fulfilled" && (
+              <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#F4C7B9] text-[#7A2E18]">Unpaid</span>
+            )}
+          </div>
+          <div className="text-sm mt-1 flex items-center gap-1.5">
+            {r.colour_code && (
+              <span className="w-3 h-3 rounded-full border border-black/10"
+                    style={{ background: COLOR_SWATCH[r.colour_code] || "#7A7A7A" }}/>
+            )}
+            {r.quantity} × {r.waste_category}{r.colour_code ? ` · ${r.colour_code.toUpperCase()}` : ""}
+          </div>
+          <div className="text-[11px] text-[#8A8780]">
+            {r.total_amount != null && <>₹{Number(r.total_amount).toFixed(2)} · </>}
+            {r.created_at ? new Date(r.created_at).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}
+          </div>
+          <div className="mt-2 flex items-center gap-2 flex-wrap">
+            {showPin && (
+              <div className="inline-flex items-center gap-1.5 bg-[#F9F0D6] border border-[#F5C518]/60 rounded px-2 py-1"
+                    data-testid={`mr-bag-pin-${r.id}`}>
+                <span className="text-[9px] uppercase tracking-[0.16em] text-[#7A5A11] font-semibold">PIN</span>
+                <span className="font-mono text-sm text-[#1A1A1A] tracking-[0.25em]">{r.delivery_pin}</span>
+              </div>
+            )}
+            {needsPay && (
+              <a href={r.payment_link_url} target="_blank" rel="noopener noreferrer"
+                  data-testid={`mr-bag-pay-${r.id}`}
+                  className="inline-flex items-center gap-1 h-8 px-3 rounded bg-[#2D5A27] hover:bg-[#3A7033] text-white text-xs font-medium">
+                <CurrencyInr size={11}/>Pay now
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 // =================================================================
 // CREATE REQUEST WIZARD — 4 steps
@@ -360,7 +519,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
               {isHighOrEmergency && (
                 <div className="mt-2 p-3 bg-[#F9E4B7] border border-[#E5DAB7] rounded-md text-[11px] text-[#7A5A11] flex gap-2 items-start">
                   <WarningCircle size={14} weight="fill" className="shrink-0 mt-0.5"/>
-                  <span>Date will be set by our admin team after they review the request. You'll be notified once confirmed.</span>
+                  <span>Date will be set by our admin team after they review the request. You&apos;ll be notified once confirmed.</span>
                 </div>
               )}
             </div>
