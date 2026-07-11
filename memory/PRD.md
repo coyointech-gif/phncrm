@@ -7,6 +7,66 @@
 
 ## Implemented
 
+### Iter 48 (2026-07-11) — PDF dates DD-MM-YYYY + edit-diff highlight + live preview + extras helper
+
+**PDF · date format app-wide**
+- New helpers `fmt_dmy()` + `fmt_dmy_hm()` in `pdf_service.py` — accept
+  ISO strings, `datetime` objects, or None. All invoice date sites
+  (regular + detailed layout), footer generated timestamp, audit-trail
+  `at` values, GPS captured_at, service/due dates, sr.scheduled_date +
+  sr.completed_at now render as **DD-MM-YYYY** (or `DD-MM-YYYY HH:MM`
+  for datetimes). Verified: 9 DD-MM-YYYY hits, 0 YYYY-MM-DD hits on a
+  full detailed PDF.
+- `gov_routes.py` footer timestamp also switched.
+
+**PDF · draft edit diff**
+- `PUT /finance/draft-invoices/{iid}` now snapshots the ORIGINAL items
+  into `pre_edit_items` on the **first edit only** so the diff always
+  compares against the field-staff submission (not the previous office
+  edit).
+- Detailed PDF's Weight & Charges block compares each waste line's
+  qty_kg against `pre_edit_items` and paints changed rows in
+  `#1F7A1F` green with a `(was <old>)` suffix.
+- New footer stamp inside the block: `Edited by <name> · DD-MM-YYYY
+  HH:MM  ·  Verified by <name> · DD-MM-YYYY HH:MM` (green italic).
+- Audit trail now has two dedicated rows: "Edited by (office)" and
+  "Verified by (office)".
+
+**Finalize · verifier alias**
+- `POST /finance/draft-invoices/{iid}/finalize` now writes BOTH
+  `finalized_by_*` AND `verified_by_*` so the PDF can render the
+  "Verified by" stamp without a separate `/verify` call.
+
+**DraftInvoiceEditor · live preview**
+- New endpoint `POST /finance/draft-invoices/{iid}/preview` — dry-run of
+  `_calc_items` + GST + total; returns `{items, subtotal, gst_amount,
+  gst_rate, total, delta_total}` without touching the invoice. Guarded
+  by `FINANCE_OPERATORS` role.
+- `DraftInvoiceEditor.jsx` — new `draft-editor-preview` block. Debounced
+  350 ms useEffect posts to /preview; shows live total, subtotal, GST
+  breakdown, and a signed "Change vs original" line (+₹ or -₹).
+
+**Shared helper**
+- New `/app/frontend/src/lib/labels.js` exports `extraChargeLabel(x)` —
+  single source for the `name || description || type || id` fallback.
+  Adopted in StaffTaskDetail (2 sites) and DraftInvoiceEditor (1 site);
+  all inline fallbacks removed.
+
+**Tests** — `tests/test_iter48_pdf_dates_preview.py` · 8/8 pass.
+Testing agent also patched 2 missed ISO leaks in pdf_service.py
+lines 438-439 (sr.scheduled_date / sr.completed_at).
+
+**Known follow-ups**
+- Consider `_calc_totals(inv, body)` helper to dedupe the arithmetic
+  between `preview_draft_invoice` and `edit_draft_invoice`.
+- `/finance/invoices/{iid}/verify` could overwrite `verified_by_name`
+  set by finalize — confirm expected precedence (probably: verifier >
+  finalizer).
+- Any future datetime fields added to the detailed PDF (payment_date,
+  dispatched_at, disposed_at) MUST route through `fmt_dmy` /
+  `fmt_dmy_hm` — never `str()`/`isoformat()` directly.
+
+
 ### Iter 47 (2026-07-11) — Draft-invoice edit + non-QR inline + extras naming
 
 **Bug fixes**
