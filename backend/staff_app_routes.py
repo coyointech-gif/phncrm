@@ -438,6 +438,21 @@ async def end_duty(body: EndDutyIn, staff: dict = Depends(get_current_staff)):
 
 
 # ---------------- Tasks ----------------
+
+async def _resolve_waste_names(tid: str, ids):
+    """Iter 74 — batch-resolve waste_type IDs → display names. Empty
+    or missing IDs return []; unknown IDs are silently dropped so a
+    stale customer record never breaks the whole card."""
+    if not ids:
+        return []
+    rows = await db.waste_types.find(
+        {"tenant_id": tid, "id": {"$in": list(ids)}},
+        {"_id": 0, "id": 1, "waste_name": 1, "name": 1, "subcategory": 1},
+    ).to_list(50)
+    return [r.get("waste_name") or r.get("name") or r.get("subcategory")
+             for r in rows if r.get("waste_name") or r.get("name") or r.get("subcategory")]
+
+
 @router.get("/staff-app/tasks")
 async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
@@ -480,9 +495,14 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
         c = await db.customers.find_one(
             {"id": t.get("customer_id"), "tenant_id": tid},
             {"_id": 0, "name": 1, "phone": 1, "address": 1, "landmark": 1,
-             "latitude": 1, "longitude": 1, "package_id": 1, "customer_code": 1},
+             "latitude": 1, "longitude": 1, "package_id": 1, "customer_code": 1,
+             "primary_waste_types": 1},
         )
         t["customer"] = c
+        # Iter 74 — resolve declared primary-waste IDs → names so the
+        # field-staff task card can show a chip row for van planning.
+        pw_ids = (c or {}).get("primary_waste_types") or []
+        t["primary_waste_names"] = await _resolve_waste_names(tid, pw_ids)
         t["bags_count"] = await db.qr_bags.count_documents(
             {"tenant_id": tid, "task_id": t["id"],
              "status": {"$in": ["collected", "received", "processed"]}}
@@ -1514,15 +1534,31 @@ async def my_deliveries(staff: dict = Depends(get_current_staff)):
         async for c in db.customers.find(
             {"id": {"$in": cust_ids}, "tenant_id": tid},
             {"_id": 0, "id": 1, "latitude": 1, "longitude": 1,
-              "landmark": 1, "customer_code": 1},
+              "landmark": 1, "customer_code": 1, "primary_waste_types": 1},
         ):
             cust_map[c["id"]] = c
+        # Batch-resolve waste-type names once for the whole set instead
+        # of one round-trip per delivery.
+        all_pw_ids = {pw for c in cust_map.values()
+                        for pw in (c.get("primary_waste_types") or [])}
+        pw_names = {}
+        if all_pw_ids:
+            async for wt in db.waste_types.find(
+                {"tenant_id": tid, "id": {"$in": list(all_pw_ids)}},
+                {"_id": 0, "id": 1, "waste_name": 1, "name": 1, "subcategory": 1},
+            ):
+                pw_names[wt["id"]] = (wt.get("waste_name") or wt.get("name")
+                                        or wt.get("subcategory"))
         for r in rows:
             c = cust_map.get(r.get("customer_id")) or {}
             r["customer_latitude"] = c.get("latitude")
             r["customer_longitude"] = c.get("longitude")
             r["customer_landmark"] = c.get("landmark")
             r["customer_code"] = c.get("customer_code")
+            r["primary_waste_names"] = [
+                pw_names[pw] for pw in (c.get("primary_waste_types") or [])
+                if pw in pw_names
+            ]
     return rows
 
 

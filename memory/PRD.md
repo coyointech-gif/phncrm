@@ -7,6 +7,43 @@
 
 ## Implemented
 
+### Iter 74 (2026-07-11) — Primary-waste chips on Staff + Office cards
+
+The `primary_waste_types` declared by each customer at registration
+(Iter 73) now surface everywhere the operations team needs to plan a
+van / a bag load:
+
+**Backend**:
+- New helper `_resolve_waste_names(tid, ids)` in
+  `staff_app_routes.py` — batch-resolves waste_type IDs to display
+  names (`waste_name` → `name` → `subcategory` fallback chain).
+- `GET /api/staff-app/tasks` now attaches `primary_waste_names: []`
+  per task (via the customer join).
+- `GET /api/staff-app/deliveries` batches the resolution across all
+  challans in one round-trip — O(1) not O(N).
+- `GET /api/service-requests` (office SR list) enriches every row
+  with `primary_waste_names` in a two-pass batch fetch after
+  `_enrich`.
+
+**Frontend**:
+- **StaffTasks.jsx** — new chip row under the task's package/category
+  line. Yellow pill, max 4 chips + "+N" overflow indicator. Test ID
+  `task-primary-waste-{id}`.
+- **StaffDeliveries.jsx** — same chip row appended below the QR-bag
+  range on every delivery card. Test ID
+  `staff-delivery-primary-waste-{id}`.
+- **ServiceRequestList.jsx** (Office / Manager) — chip row sits
+  directly under the customer_code. Max 3 chips + "+N" overflow so
+  the SR table stays scannable. Test ID `sr-primary-waste-{id}`.
+
+**Verified end-to-end**:
+- `/staff-app/deliveries` for staff `sam` on DC-000018 →
+  `primary_waste_names: ['Adult Diapers', 'Baby Diapers']`.
+- `/service-requests` for admin → 2/2 SRs return the chip array.
+- Screenshot of office SR list at
+  `/operations/service-requests` shows both SRs rendering the yellow
+  `Adult Diapers` / `Baby Diapers` pills under `TH26D0001`.
+
 ### Iter 73 (2026-07-11) — "Your primary waste" (D-BMW) multi-select on registration + edit
 
 Customers can now declare which D-BMW waste items they regularly

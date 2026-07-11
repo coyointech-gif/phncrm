@@ -329,6 +329,20 @@ export default function ServiceRequestList() {
                 <td className="px-4 py-3">
                   <div className="font-medium">{r.customer_name}</div>
                   <div className="text-[10px] text-[#8A8780] font-mono">{r.customer_code}</div>
+                  {/* Iter 74 — declared primary-waste chips for van planning. */}
+                  {(r.primary_waste_names || []).length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1" data-testid={`sr-primary-waste-${r.id}`}>
+                      {r.primary_waste_names.slice(0, 3).map((n) => (
+                        <span key={n}
+                              className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#F9F0D6] border border-[#F5C518]/50 text-[#7A5A11] font-semibold">
+                          {n}
+                        </span>
+                      ))}
+                      {r.primary_waste_names.length > 3 && (
+                        <span className="text-[9px] text-[#8A8780]">+{r.primary_waste_names.length - 3}</span>
+                      )}
+                    </div>
+                  )}
                 </td>
                 <td className="px-4 py-3 text-xs">{r.service_category}</td>
                 <td className="px-4 py-3">

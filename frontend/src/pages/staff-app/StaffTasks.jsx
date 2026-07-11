@@ -189,6 +189,21 @@ const Card = ({ t, primary, locked, muted, backlog }) => {
               )}
             </div>
           )}
+          {/* Iter 74 — customer's declared primary waste (D-BMW). Helps
+              staff pack the right bags before knocking. */}
+          {(t.primary_waste_names || []).length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1" data-testid={`task-primary-waste-${t.id}`}>
+              {t.primary_waste_names.slice(0, 4).map((n) => (
+                <span key={n}
+                      className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#F9F0D6] border border-[#F5C518]/50 text-[#7A5A11] font-semibold">
+                  {n}
+                </span>
+              ))}
+              {t.primary_waste_names.length > 4 && (
+                <span className="text-[9px] text-[#8A8780]">+{t.primary_waste_names.length - 4}</span>
+              )}
+            </div>
+          )}
           {primary && (
             <div className="mt-3 inline-flex items-center gap-1 text-[11px] text-[#2D5A27] font-semibold">
               Start collection <ArrowRight size={11} weight="bold" />

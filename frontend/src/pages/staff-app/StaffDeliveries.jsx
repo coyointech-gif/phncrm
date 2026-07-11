@@ -191,6 +191,20 @@ const DeliveryCard = ({ d, onStart, tone }) => {
               {d.first_code} → {d.last_code}
             </div>
           )}
+          {/* Iter 74 — customer's declared primary waste (D-BMW). */}
+          {(d.primary_waste_names || []).length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1" data-testid={`staff-delivery-primary-waste-${d.id}`}>
+              {d.primary_waste_names.slice(0, 4).map((n) => (
+                <span key={n}
+                      className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#F9F0D6] border border-[#F5C518]/50 text-[#7A5A11] font-semibold">
+                  {n}
+                </span>
+              ))}
+              {d.primary_waste_names.length > 4 && (
+                <span className="text-[9px] text-[#8A8780]">+{d.primary_waste_names.length - 4}</span>
+              )}
+            </div>
+          )}
         </div>
         <div className="flex flex-col gap-1.5 flex-shrink-0">
           {navUrl && (

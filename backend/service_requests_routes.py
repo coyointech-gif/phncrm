@@ -490,6 +490,32 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
         "created_at", -1
     ).to_list(2000)
     rows = [await _enrich(r) for r in rows]
+    # Iter 74 — attach each customer's declared primary_waste_types (as
+    # display names) so the office SR list can render a chip row next
+    # to the customer name. Batch-fetched to keep this O(1) not O(N).
+    tid = user["tenant_id"]
+    cust_ids = list({r.get("customer_id") for r in rows if r.get("customer_id")})
+    if cust_ids:
+        cust_pw = {}
+        async for c in db.customers.find(
+            {"tenant_id": tid, "id": {"$in": cust_ids}},
+            {"_id": 0, "id": 1, "primary_waste_types": 1},
+        ):
+            cust_pw[c["id"]] = c.get("primary_waste_types") or []
+        all_pw_ids = {pw for arr in cust_pw.values() for pw in arr}
+        pw_names = {}
+        if all_pw_ids:
+            async for wt in db.waste_types.find(
+                {"tenant_id": tid, "id": {"$in": list(all_pw_ids)}},
+                {"_id": 0, "id": 1, "waste_name": 1, "name": 1, "subcategory": 1},
+            ):
+                pw_names[wt["id"]] = (wt.get("waste_name") or wt.get("name")
+                                        or wt.get("subcategory"))
+        for r in rows:
+            r["primary_waste_names"] = [
+                pw_names[pw] for pw in cust_pw.get(r.get("customer_id"), [])
+                if pw in pw_names
+            ]
     if overdue:
         rows = [r for r in rows if r["is_overdue_response"] or r["is_overdue_completion"]]
     # Spec: HIGH/URGENT pinned to top until completed
