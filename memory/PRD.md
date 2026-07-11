@@ -7,6 +7,33 @@
 
 ## Implemented
 
+### Iter 62 (2026-07-11) — Assign flow · stepped, searchable customer, category-filtered batches
+
+**Reworked `AssignTab` (`QrInventory.jsx`)** — now a 5-step guided form:
+
+1. **Customer — type-to-search** (debounced 220ms, backend `/customers?q=`).
+   Renders a dropdown of up to 15 matches (name / customer_code / phone).
+   Picked customer becomes a locked chip card with "Change" to reset.
+   Replaces the previous 500-row `<select>` blob.
+2. **Waste category toggle** — BMW / General.
+3. **Bag colour** — dynamic palette (BMW → yellow/blue/red/white,
+   General → black/grey), each with a swatch dot.
+4. **Batch list** — only batches with stock AND matching the picked
+   category+colour surface. Legacy batches without a `colour_code`
+   value still show up (fallback). "No batches available" hint links
+   the user to Generate when the intersection is empty.
+5. **Count** (4-button preset 10 / 20 / 50 / 100 + manual input,
+   capped at batch.available) + live range preview + total ₹ +
+   submit.
+
+Prefill from RequestsTab still works — auto-fetches the customer,
+sets category/colour/count. Submit still posts to the existing
+`/qr-bags/assign-range` endpoint with `source_bag_request_id` for
+close-the-loop clubbing (Iter 58).
+
+Everything client-side; no backend change required.
+
+
 ### Iter 61 (2026-07-11) — Bag delivery clubbing (Ops decides · Q1-b/Q2-b/Q3-c/Q4-a/Q5-a)
 
 **Model shift**: Assign-range still creates the challan + invoice +

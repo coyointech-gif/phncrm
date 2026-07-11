@@ -293,116 +293,281 @@ function PrintTab() {
 }
 
 /* ---------- 4. Assign ---------- */
+// Iter 62 — Stepped assign flow:
+//   1. Type-to-search customer   →
+//   2. Pick waste category       →
+//   3. Pick colour code          →
+//   4. Only matching batches surface (with stock) →
+//   5. Count + submit.
 function AssignTab({ onDone, gotoChallans, prefill, onPrefillConsumed }) {
   const [batches, setBatches] = useState([]);
-  const [customers, setCustomers] = useState([]);
+  const [customerQ, setCustomerQ] = useState("");
+  const [customerHits, setCustomerHits] = useState([]);
+  const [customer, setCustomer] = useState(null);
   const [f, setF] = useState({
-    customer_id: "", batch_id: "", start_number: 1, count: 10,
+    waste_category: "BMW", colour_code: "yellow",
+    batch_id: "", count: 10,
     source_bag_request_id: null,
   });
   const [result, setResult] = useState(null);
+  const palette = f.waste_category === "BMW" ? BMW_COLOURS : GENERAL_COLOURS;
+
+  // Load all batches once (they're small: <500 usually) — filter client-side.
+  useEffect(() => { api.get("/qr-batches").then(r => setBatches(r.data || [])); }, []);
+
+  // Reset colour whenever category flips.
   useEffect(() => {
-    api.get("/qr-batches").then(r => setBatches(r.data || []));
-    api.get("/customers?limit=500").then(r => setCustomers(r.data || []));
-  }, []);
+    if (!palette.some(c => c.v === f.colour_code)) {
+      setF(s => ({ ...s, colour_code: palette[0].v, batch_id: "" }));
+    } else {
+      setF(s => ({ ...s, batch_id: "" }));
+    }
+  }, [f.waste_category, palette, f.colour_code]);
+
+  // Type-to-search customer (debounced).
+  useEffect(() => {
+    if (customer) return;
+    const q = customerQ.trim();
+    if (q.length < 2) { setCustomerHits([]); return; }
+    const t = setTimeout(() => {
+      api.get(`/customers?q=${encodeURIComponent(q)}`)
+        .then(r => setCustomerHits((r.data || []).slice(0, 15)))
+        .catch(() => setCustomerHits([]));
+    }, 220);
+    return () => clearTimeout(t);
+  }, [customerQ, customer]);
+
+  const pickCustomer = (c) => {
+    setCustomer(c);
+    setCustomerQ("");
+    setCustomerHits([]);
+  };
+  const clearCustomer = () => {
+    setCustomer(null);
+    setF(s => ({ ...s, batch_id: "" }));
+  };
+
   // Consume any incoming prefill (from RequestsTab → Assign flow).
   useEffect(() => {
     if (!prefill) return;
-    setF(s => ({
-      ...s,
-      customer_id: prefill.customer_id || s.customer_id,
-      count: prefill.count || s.count,
-      source_bag_request_id: prefill.source_bag_request_id || null,
-    }));
-    // Suggest a matching batch (same category + colour) with enough stock.
-    api.get("/qr-batches").then(r => {
-      const bs = r.data || [];
-      const cand = bs.find(b =>
-        b.waste_category === prefill.waste_category
-        && (!prefill.colour_code || b.colour_code === prefill.colour_code)
-        && (b.available || 0) >= (prefill.count || 0)
-      ) || bs.find(b => b.waste_category === prefill.waste_category);
-      if (cand) {
-        setF(s => ({ ...s, batch_id: cand.id,
-          start_number: cand.next_available_start || cand.start_number || 1 }));
-      }
-      setBatches(bs);
-    });
-    toast.info(`Fulfilling bag request from ${prefill.customer_name}`);
+    (async () => {
+      // Fetch the specific customer so the picker shows their card.
+      try {
+        const r = await api.get(`/customers/${prefill.customer_id}`);
+        if (r.data) setCustomer(r.data);
+      } catch { /* silent */ }
+      setF(s => ({
+        ...s,
+        waste_category: prefill.waste_category || s.waste_category,
+        colour_code: prefill.colour_code || s.colour_code,
+        count: prefill.count || s.count,
+        source_bag_request_id: prefill.source_bag_request_id || null,
+      }));
+      toast.info(`Fulfilling bag request from ${prefill.customer_name}`);
+    })();
     onPrefillConsumed?.();
   }, [prefill, onPrefillConsumed]);
+
+  // Batches matching the current category + colour that still have stock.
+  const eligibleBatches = batches
+    .filter(b => (b.available || 0) > 0)
+    .filter(b => (b.waste_category || "").toUpperCase() === f.waste_category)
+    .filter(b => !b.colour_code || b.colour_code === f.colour_code);
+
   const batch = batches.find(b => b.id === f.batch_id);
   const cleanPrefix = batch?.prefix || "RB";
   const pad = (n) => String(n).padStart(6, "0");
-  const endNum = Number(f.start_number) + Number(f.count) - 1;
+  const startNum = batch?.next_available_start || batch?.start_number || 1;
+  const endNum = Number(startNum) + Number(f.count) - 1;
   const cost = batch ? (Number(f.count) * Number(batch.price_per_bag)).toFixed(2) : "0.00";
 
-  // When the user picks a batch, auto-fill start to its first available seq.
-  const onBatchChange = (id) => {
-    const b = batches.find(x => x.id === id);
-    setF(s => ({
-      ...s, batch_id: id,
-      start_number: b?.next_available_start || b?.start_number || 1,
-    }));
-  };
+  const canSubmit = customer && f.batch_id && Number(f.count) > 0
+                     && batch && Number(f.count) <= (batch.available || 0);
 
   const submit = async (e) => {
     e.preventDefault();
+    if (!canSubmit) return;
     try {
-      const r = await api.post("/qr-bags/assign-range", f);
+      const r = await api.post("/qr-bags/assign-range", {
+        customer_id: customer.id,
+        batch_id: f.batch_id,
+        start_number: startNum,
+        count: f.count,
+        source_bag_request_id: f.source_bag_request_id,
+      });
       setResult(r.data);
       toast.success(`Assigned ${r.data.assigned_count} bags · Challan ${r.data.challan_no} auto-created`);
-      // Refresh batches so next_available updates immediately
       api.get("/qr-batches").then(rr => setBatches(rr.data || []));
       onDone?.();
     } catch (err) { toast.error(formatApiError(err)); }
   };
 
+  const colourSwatch = (v) => ({
+    yellow: "#F5C518", blue: "#1E5FA0", red: "#C0392B", white: "#F4F4F4",
+    black: "#1A1A1A", grey: "#7A7A7A",
+  }[v] || "#7A7A7A");
+
   return (
-    <form onSubmit={submit} className="max-w-2xl bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4" data-testid="qr-assign-form">
-      <Field label="Customer">
-        <select value={f.customer_id} onChange={e => setF(s => ({...s, customer_id: e.target.value}))}
-                required data-testid="qr-assign-cust" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm">
-          <option value="">— Select customer —</option>
-          {customers.map(c => <option key={c.id} value={c.id}>{c.name} · {c.customer_code} · {c.phone}</option>)}
-        </select>
-      </Field>
-      <Field label="Batch">
-        <select value={f.batch_id} onChange={e => onBatchChange(e.target.value)}
-                required data-testid="qr-assign-batch" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm">
-          <option value="">— Select batch —</option>
-          {batches.filter(b => b.available > 0).map(b => (
-            <option key={b.id} value={b.id}>
-              {b.label} · {b.prefix || "RB"} · {b.waste_category} · ₹{b.price_per_bag}/bag · {b.available} available
-            </option>
-          ))}
-        </select>
-      </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label={batch ? `QR Start Number (${batch.available} remaining)` : "QR Start Number"}>
-          <input type="number" min="1" required value={f.start_number}
-                 onChange={e => setF(s => ({...s, start_number: Number(e.target.value)}))}
-                 data-testid="qr-assign-start"
-                 className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm font-mono"/>
-          {batch?.next_available_code && (
-            <div className="text-[10px] text-[#8A8780] mt-1 font-mono">
-              Suggested next available: <span className="text-[#2D5A27]">{batch.next_available_code}</span>
+    <form onSubmit={submit} className="max-w-2xl bg-white border border-[#E5E2D9] rounded-md p-5 space-y-5" data-testid="qr-assign-form">
+      {/* Step 1 · Customer */}
+      <div>
+        <div className="flex items-center gap-2 mb-2">
+          <span className="w-5 h-5 rounded-full bg-[#2D5A27] text-white text-[10px] font-bold flex items-center justify-center">1</span>
+          <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-semibold">Customer</label>
+        </div>
+        {customer ? (
+          <div className="flex items-center justify-between bg-[#EFF3EE] border border-[#D4E0D1] rounded p-3" data-testid="qr-assign-cust-picked">
+            <div>
+              <div className="font-semibold text-sm">{customer.name}</div>
+              <div className="text-[11px] text-[#5C5A55] font-mono">{customer.customer_code} · {customer.phone}</div>
+            </div>
+            <button type="button" onClick={clearCustomer} data-testid="qr-assign-cust-clear"
+                    className="text-[#5C5A55] hover:text-[#9F1239] text-xs underline">Change</button>
+          </div>
+        ) : (
+          <div className="relative">
+            <input value={customerQ} onChange={e => setCustomerQ(e.target.value)}
+                   placeholder="Type name, phone or customer code…"
+                   data-testid="qr-assign-cust-search" autoComplete="off"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm"/>
+            {customerHits.length > 0 && (
+              <div className="absolute z-10 top-11 left-0 right-0 bg-white border border-[#E5E2D9] rounded shadow-md max-h-60 overflow-y-auto">
+                {customerHits.map(c => (
+                  <button type="button" key={c.id} onClick={() => pickCustomer(c)}
+                          data-testid={`qr-assign-cust-hit-${c.id}`}
+                          className="w-full text-left px-3 py-2 hover:bg-[#F7F6F2] border-b border-[#F7F6F2] last:border-b-0">
+                    <div className="text-sm font-medium">{c.name}</div>
+                    <div className="text-[10px] text-[#5C5A55] font-mono">{c.customer_code} · {c.phone}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+            {customerQ.length >= 2 && customerHits.length === 0 && (
+              <div className="text-[10px] text-[#8A8780] mt-1">No matching customer</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Step 2 · Waste category */}
+      {customer && (
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <span className="w-5 h-5 rounded-full bg-[#2D5A27] text-white text-[10px] font-bold flex items-center justify-center">2</span>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-semibold">Waste Category</label>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {[{v:"BMW",l:"Biomedical Waste (BMW)"},{v:"GENERAL",l:"General Waste"}].map(o => (
+              <button key={o.v} type="button" onClick={() => setF(s => ({...s, waste_category: o.v}))}
+                      data-testid={`qr-assign-cat-${o.v.toLowerCase()}`}
+                      className={`h-10 px-3 border rounded text-sm transition-colors ${
+                        f.waste_category === o.v
+                          ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                          : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                {o.l}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Step 3 · Colour code */}
+      {customer && (
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <span className="w-5 h-5 rounded-full bg-[#2D5A27] text-white text-[10px] font-bold flex items-center justify-center">3</span>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-semibold">Bag Colour · CPCB coding</label>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {palette.map(c => (
+              <button key={c.v} type="button" onClick={() => setF(s => ({...s, colour_code: c.v}))}
+                      data-testid={`qr-assign-colour-${c.v}`}
+                      className={`h-10 px-3 pr-4 inline-flex items-center gap-2 border rounded text-sm transition-colors ${
+                        f.colour_code === c.v
+                          ? "border-[#2D5A27] ring-2 ring-[#2D5A27]/30"
+                          : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                <span className="w-4 h-4 rounded-full border border-[#00000020]" style={{ background: colourSwatch(c.v) }}/>
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Step 4 · Batch — only matching, only in-stock */}
+      {customer && (
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <span className="w-5 h-5 rounded-full bg-[#2D5A27] text-white text-[10px] font-bold flex items-center justify-center">4</span>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-semibold">
+              Batch · {eligibleBatches.length} match{eligibleBatches.length !== 1 ? "es" : ""} in stock
+            </label>
+          </div>
+          {eligibleBatches.length === 0 ? (
+            <div className="bg-[#FFF7D6] border border-[#F5C518]/60 text-[#7A5A11] rounded p-3 text-xs">
+              No batches available for <b>{f.waste_category}</b> / <b>{f.colour_code}</b>. Generate a batch first.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {eligibleBatches.map(b => (
+                <button key={b.id} type="button" onClick={() => setF(s => ({...s, batch_id: b.id}))}
+                        data-testid={`qr-assign-batch-${b.id}`}
+                        className={`w-full text-left border rounded p-3 flex items-center justify-between gap-3 transition-colors ${
+                          f.batch_id === b.id
+                            ? "border-[#2D5A27] ring-2 ring-[#2D5A27]/30 bg-[#EFF3EE]"
+                            : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold truncate">{b.label}</div>
+                    <div className="text-[10px] text-[#5C5A55] font-mono">
+                      {b.prefix} · next {b.next_available_code || "—"}
+                    </div>
+                  </div>
+                  <div className="text-right flex-shrink-0">
+                    <div className="text-[11px] text-[#5C5A55]">₹{b.price_per_bag}/bag</div>
+                    <div className="text-[11px] font-mono text-[#2D5A27]">{b.available} available</div>
+                  </div>
+                </button>
+              ))}
             </div>
           )}
-        </Field>
-        <Field label="Count">
-          <input type="number" min="1" required value={f.count} onChange={e => setF(s => ({...s, count: Number(e.target.value)}))}
-                 data-testid="qr-assign-count" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm font-mono"/>
-        </Field>
-      </div>
-      <div className="bg-[#F7F6F2] rounded p-3 text-xs font-mono">
-        Range: <span className="text-[#2D5A27]">{cleanPrefix}{pad(f.start_number)}</span> → <span className="text-[#2D5A27]">{cleanPrefix}{pad(endNum)}</span>
-        <span className="ml-3">Total cost: <span className="text-[#2D5A27] font-bold">₹{cost}</span></span>
-      </div>
-      <button type="submit" data-testid="qr-assign-submit"
-              className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm font-medium inline-flex items-center gap-2">
-        <UserPlus size={14}/>Assign + Auto-Create Challan
-      </button>
+        </div>
+      )}
+
+      {/* Step 5 · Count + preview + submit */}
+      {customer && batch && (
+        <div className="space-y-3 pt-2 border-t border-[#E5E2D9]">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="w-5 h-5 rounded-full bg-[#2D5A27] text-white text-[10px] font-bold flex items-center justify-center">5</span>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-semibold">Count</label>
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {[10, 20, 50, 100].map(q => (
+              <button key={q} type="button" onClick={() => setF(s => ({...s, count: q}))}
+                      data-testid={`qr-assign-qty-${q}`}
+                      disabled={q > (batch.available || 0)}
+                      className={`h-10 border rounded text-sm font-mono transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                        f.count === q
+                          ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                          : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                {q}
+              </button>
+            ))}
+          </div>
+          <input type="number" min="1" max={batch.available} required value={f.count}
+                 onChange={e => setF(s => ({...s, count: Number(e.target.value)}))}
+                 data-testid="qr-assign-count"
+                 className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm font-mono"/>
+          <div className="bg-[#F7F6F2] rounded p-3 text-xs font-mono">
+            Range: <span className="text-[#2D5A27]">{cleanPrefix}{pad(startNum)}</span> → <span className="text-[#2D5A27]">{cleanPrefix}{pad(endNum)}</span>
+            <span className="ml-3">Total: <span className="text-[#2D5A27] font-bold">₹{cost}</span></span>
+          </div>
+          <button type="submit" disabled={!canSubmit} data-testid="qr-assign-submit"
+                  className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-40 text-white rounded text-sm font-medium inline-flex items-center gap-2">
+            <UserPlus size={14}/>Assign + Auto-Create Challan
+          </button>
+        </div>
+      )}
+
       {result && (
         <div className="bg-[#EFF3EE] border border-[#D4E0D1] rounded p-3 text-xs space-y-1.5" data-testid="qr-assign-result">
           <div>✓ Assigned <b>{result.assigned_count}</b> bags ({result.first_code}–{result.last_code}) to <b>{result.customer_name}</b> · ₹{result.total_cost}</div>
