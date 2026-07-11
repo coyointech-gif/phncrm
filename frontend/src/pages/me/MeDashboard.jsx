@@ -318,7 +318,7 @@ function BagRequestModal({ onClose, onCreated }) {
         window.open(r.data.payment_link_url, "_blank", "noopener,noreferrer");
         toast.success("Opened payment page — complete payment to finish.");
       } else {
-        toast.success("Request submitted — cash on delivery.");
+        toast.success(`Request ${r.data.request_no || "submitted"} — cash on delivery.`);
       }
     } catch (err) {
       toast.error(err?.response?.data?.detail || "Could not submit");
@@ -343,7 +343,37 @@ function BagRequestModal({ onClose, onCreated }) {
     }
     setChecking(false);
   };
-  // Post-submit online-pay UI
+  // Post-submit UI — show request_no + delivery PIN prominently so the
+  // customer can hand it to the delivery staff on arrival.
+  const PinBlock = () => (
+    <div className="bg-[#F9F0D6] border border-[#F5C518]/60 rounded p-3">
+      <div className="text-[10px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold">
+        Delivery PIN
+      </div>
+      <div className="mt-1 flex items-baseline justify-between gap-3">
+        <div className="font-mono text-2xl font-bold text-[#1A1A1A] tracking-[0.35em]"
+              data-testid="me-bag-req-pin">
+          {result.delivery_pin}
+        </div>
+        <div className="text-[10px] text-[#7A5A11] text-right leading-tight">
+          Share this PIN with the delivery<br/>staff to complete handover.
+        </div>
+      </div>
+    </div>
+  );
+  const RequestNoBadge = () => (
+    <div className="flex items-center justify-between bg-[#F7F6F2] rounded px-3 py-2">
+      <div>
+        <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">Request no.</div>
+        <div className="font-mono text-sm text-[#2D5A27]"
+              data-testid="me-bag-req-no">{result.request_no}</div>
+      </div>
+      <div className="text-[10px] text-[#5C5A55] text-right">
+        Track this ID<br/>for your bag delivery.
+      </div>
+    </div>
+  );
+
   if (result && f.payment_mode === "online") {
     const paid = result.payment_status === "paid";
     return (
@@ -358,6 +388,7 @@ function BagRequestModal({ onClose, onCreated }) {
             </div>
           </div>
           <div className="p-4 space-y-3">
+            {result.request_no && <RequestNoBadge />}
             <div className="bg-[#F7F6F2] rounded p-3 text-sm">
               <div className="flex justify-between"><span className="text-[#5C5A55]">Total</span><span className="font-mono font-semibold">₹{result.total_amount?.toFixed(2)}</span></div>
               <div className="flex justify-between"><span className="text-[#5C5A55]">Status</span>
@@ -366,6 +397,7 @@ function BagRequestModal({ onClose, onCreated }) {
                 </span>
               </div>
             </div>
+            {result.delivery_pin && <PinBlock />}
             {!paid && result.payment_link_url && (
               <a href={result.payment_link_url} target="_blank" rel="noopener noreferrer"
                  data-testid="me-bag-req-open-pay"
@@ -383,6 +415,40 @@ function BagRequestModal({ onClose, onCreated }) {
                 {checking ? "Checking…" : "I've paid — refresh"}
               </button>
             )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // COD submitted — dedicated confirmation screen (previously the form
+  // just closed with a toast).
+  if (result && f.payment_mode === "cod") {
+    return (
+      <div className="fixed inset-0 bg-black/40 z-50 flex items-end md:items-center justify-center p-3 overflow-y-auto">
+        <div className="bg-white rounded-t-md md:rounded-md w-full max-w-md my-auto" data-testid="me-bag-req-cod">
+          <div className="p-4 border-b border-[#E5E2D9]">
+            <div className="font-heading text-lg">Request submitted ✓</div>
+            <div className="text-[11px] text-[#5C5A55]">
+              Cash on delivery — pay the field staff when your bags arrive.
+            </div>
+          </div>
+          <div className="p-4 space-y-3">
+            {result.request_no && <RequestNoBadge />}
+            <div className="bg-[#F7F6F2] rounded p-3 text-sm">
+              <div className="flex justify-between">
+                <span className="text-[#5C5A55]">Amount due on delivery</span>
+                <span className="font-mono font-semibold">₹{result.total_amount?.toFixed(2)}</span>
+              </div>
+            </div>
+            {result.delivery_pin && <PinBlock />}
+          </div>
+          <div className="p-4 border-t border-[#E5E2D9] flex justify-end">
+            <button type="button" onClick={onCreated}
+                    data-testid="me-bag-req-cod-done"
+                    className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm font-medium">
+              Done
+            </button>
           </div>
         </div>
       </div>

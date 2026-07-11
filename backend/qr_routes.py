@@ -159,6 +159,26 @@ async def _next_challan_no(tid: str) -> str:
     return f"DC-{n:06d}"
 
 
+async def _next_bag_request_no(tid: str) -> str:
+    """Iter 67 — public request number for customer bag requests, in the
+    same style as SR-###### and DC-######."""
+    res = await db.counters.find_one_and_update(
+        {"id": "bag_request_no", "tenant_id": tid},
+        {"$inc": {"value": 1}},
+        upsert=True, return_document=True,
+        projection={"_id": 0, "value": 1},
+    )
+    n = (res or {}).get("value") or 1
+    return f"BR-{n:06d}"
+
+
+def _new_delivery_pin() -> str:
+    """Iter 67 — 6-digit numeric delivery PIN. Uses `secrets` for
+    unpredictability. Leading zero preserved via zero-pad string."""
+    import secrets
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
 # ---------- 1. GENERATE QR BATCH ----------
 @router.post("/qr-batches")
 async def create_qr_batch(body: QrBatchIn, user: dict = Depends(require_roles(
@@ -340,8 +360,19 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
     cost = round(body.count * float(batch.get("price_per_bag") or 0), 2)
     bags.sort(key=lambda b: b["seq"])
 
-    # ---- Auto-generate a draft Delivery Challan for this assignment ----
+    # ---- Auto-generate a delivery challan for this assignment ----
     challan_no = await _next_challan_no(tid)
+    # Iter 67 — inherit the delivery PIN from the source bag request
+    # (customer created it). Fallback: mint a fresh PIN.
+    delivery_pin = None
+    if body.source_bag_request_id:
+        src = await db.bag_requests.find_one(
+            {"id": body.source_bag_request_id, "tenant_id": tid},
+            {"_id": 0, "delivery_pin": 1},
+        )
+        delivery_pin = (src or {}).get("delivery_pin")
+    if not delivery_pin:
+        delivery_pin = _new_delivery_pin()
     draft = {
         "id": new_id(), "tenant_id": tid,
         "challan_no": challan_no,
@@ -360,7 +391,10 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
         "delivery_date": None,
         "assigned_staff_id": None,
         "notes": None,
-        "status": "draft",  # → 'delivered' once admin confirms staff/date
+        # Iter 67 — flow: assigned → out_for_delivery → delivered
+        "status": "assigned",
+        "delivery_pin": delivery_pin,
+        "pin_wrong_attempts": 0,
         "auto_generated": True,
         "created_at": now,
         "created_by": user["id"],
@@ -984,12 +1018,16 @@ async def update_challan(cid: str, body: ChallanUpdateIn,
         return ch
     will_have_date = update.get("delivery_date") or ch.get("delivery_date")
     will_have_staff = update.get("assigned_staff_id") or ch.get("assigned_staff_id")
-    # Iter 60 — assigning both staff + date now flips draft → ASSIGNED
-    # (not delivered). Actual delivery happens when the field staff
-    # completes the drop via POST /delivery-challans/{cid}/deliver.
-    transition = (ch.get("status") == "draft" and will_have_date and will_have_staff)
+    # Iter 67 — new flow: `assigned` (bags in challan, awaiting staff)
+    # → `out_for_delivery` (staff + date assigned)
+    # → `delivered` (field-staff completes handover with PIN).
+    # Legacy `draft` docs get pulled onto the new path too.
+    transition = (
+        ch.get("status") in ("draft", "assigned")
+        and will_have_date and will_have_staff
+    )
     if transition:
-        update["status"] = "assigned"
+        update["status"] = "out_for_delivery"
         update["assigned_at"] = now_iso()
     await db.delivery_challans.update_one(
         {"id": cid, "tenant_id": tid}, {"$set": update},
@@ -1013,22 +1051,30 @@ async def update_challan(cid: str, body: ChallanUpdateIn,
 
 
 class ChallanDeliverIn(BaseModel):
-    """Payload for the field-staff `Mark Delivered` action."""
+    """Payload for the `Mark Delivered` action."""
     signed_by_name: Optional[str] = None
     signed_by_phone: Optional[str] = None
     signed_by_relation: Optional[str] = None  # customer|family|security|caretaker
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     notes: Optional[str] = None
+    # Iter 67 — required 6-digit delivery PIN (customer-facing).
+    # Field-staff enters it in the "Start delivery" flow; admin-side
+    # deliver requests (office overriding) can leave it None if the
+    # challan has no PIN persisted (legacy docs).
+    delivery_pin: Optional[str] = None
 
 
 @router.post("/delivery-challans/{cid}/deliver")
 async def deliver_challan(cid: str, body: ChallanDeliverIn,
                             user: dict = Depends(get_current_user)):
-    """Iter 60 — field-staff / office confirmation that bags were
-    physically handed over to the customer. Flips the challan from
-    `assigned` → `delivered`, stamps bags as delivered, and sets the
-    linked invoice's `due_date` (due-on-delivery model)."""
+    """Iter 67 — field-staff / office confirmation that bags were
+    physically handed over to the customer. Requires the 6-digit
+    delivery PIN (shared with the customer at request time) unless
+    the challan is a legacy doc without a PIN. Flips
+    `out_for_delivery` (or legacy `assigned`) → `delivered`, stamps
+    bags as delivered, and sets the linked invoice's `due_date`
+    (due-on-delivery model)."""
     tid = user["tenant_id"]
     ch = await db.delivery_challans.find_one(
         {"id": cid, "tenant_id": tid}, {"_id": 0},
@@ -1037,20 +1083,40 @@ async def deliver_challan(cid: str, body: ChallanDeliverIn,
         raise HTTPException(404, "Challan not found")
     if ch.get("status") == "delivered":
         return {"success": True, "already": True}
-    if ch.get("status") not in ("assigned",):
+    if ch.get("status") not in ("assigned", "out_for_delivery"):
         raise HTTPException(
-            400, f"Challan must be `assigned` to mark delivered "
-                 f"(current: {ch.get('status')})",
+            400,
+            f"Challan must be `out_for_delivery` to mark delivered "
+            f"(current: {ch.get('status')})",
         )
+    # PIN gate — enforced when the challan carries a PIN.
+    expected_pin = (ch.get("delivery_pin") or "").strip()
+    supplied_pin = (body.delivery_pin or "").strip()
+    if expected_pin:
+        if not supplied_pin:
+            raise HTTPException(400, "Delivery PIN is required to complete this delivery.")
+        if supplied_pin != expected_pin:
+            await db.delivery_challans.update_one(
+                {"id": cid, "tenant_id": tid},
+                {"$inc": {"pin_wrong_attempts": 1}},
+            )
+            attempts = (ch.get("pin_wrong_attempts") or 0) + 1
+            raise HTTPException(
+                403,
+                f"Incorrect delivery PIN. Attempt {attempts}. Ask the "
+                f"customer to share their PIN, or contact office to "
+                f"regenerate it.",
+            )
     now = now_iso()
     delivery_meta = {k: v for k, v in body.model_dump(exclude_unset=True).items()
-                       if v is not None}
+                       if v is not None and k != "delivery_pin"}
     await db.delivery_challans.update_one(
         {"id": cid, "tenant_id": tid},
         {"$set": {"status": "delivered",
                     "delivered_at": now,
                     "delivered_by": user["id"],
-                    "delivery_confirmation": delivery_meta}},
+                    "delivery_confirmation": delivery_meta,
+                    "pin_verified_at": now if expected_pin else None}},
     )
     if ch.get("bag_ids"):
         await db.qr_bags.update_many(
@@ -1068,6 +1134,51 @@ async def deliver_challan(cid: str, body: ChallanDeliverIn,
     await audit(tid, user["id"], "qr.challan.deliver", ch["challan_no"],
                 meta=delivery_meta)
     return {"success": True, "status": "delivered", "delivered_at": now}
+
+
+class ChallanRegeneratePinOut(BaseModel):
+    """Response for the PIN regeneration endpoint."""
+    delivery_pin: str
+    regenerated_at: str
+
+
+@router.post("/delivery-challans/{cid}/regenerate-pin", response_model=ChallanRegeneratePinOut)
+async def regenerate_challan_pin(cid: str,
+                                    user: dict = Depends(require_roles(
+                                        ROLE_SUPERADMIN, ROLE_ADMIN,
+                                        ROLE_MANAGER, ROLE_OFFICE))):
+    """Iter 67 — office override to mint a fresh 6-digit PIN when the
+    customer has lost / forgotten theirs. Resets the wrong-attempt
+    counter and cascades the new PIN to the source bag_request so the
+    customer app shows the same value."""
+    tid = user["tenant_id"]
+    ch = await db.delivery_challans.find_one(
+        {"id": cid, "tenant_id": tid},
+        {"_id": 0, "id": 1, "challan_no": 1, "status": 1,
+          "customer_id": 1, "waste_category": 1, "colour_code": 1},
+    )
+    if not ch:
+        raise HTTPException(404, "Challan not found")
+    if ch.get("status") == "delivered":
+        raise HTTPException(400, "Challan already delivered — PIN not needed.")
+    new_pin = _new_delivery_pin()
+    now = now_iso()
+    await db.delivery_challans.update_one(
+        {"id": cid, "tenant_id": tid},
+        {"$set": {"delivery_pin": new_pin,
+                    "delivery_pin_regenerated_at": now,
+                    "pin_wrong_attempts": 0}},
+    )
+    # Cascade to the source bag_request so the customer /me app shows
+    # the new PIN too. Match by challan_no since that's the durable link.
+    await db.bag_requests.update_one(
+        {"tenant_id": tid, "assigned_challan_id": ch["id"]},
+        {"$set": {"delivery_pin": new_pin,
+                    "delivery_pin_generated_at": now}},
+    )
+    await audit(tid, user["id"], "qr.challan.regenerate_pin",
+                ch["challan_no"], meta={"regenerated_at": now})
+    return ChallanRegeneratePinOut(delivery_pin=new_pin, regenerated_at=now)
 
 
 @router.post("/delivery-challans/{cid}/whatsapp")

@@ -585,6 +585,19 @@ function AssignTab({ onDone, gotoChallans, prefill, onPrefillConsumed }) {
 }
 
 /* ---------- 5. Bag Requests ---------- */
+function fmtDdmmyyyyTime(iso) {
+  if (!iso) return "—";
+  try {
+    const d = new Date(iso);
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const yy = d.getFullYear();
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mi = String(d.getMinutes()).padStart(2, "0");
+    return `${dd}-${mm}-${yy} ${hh}:${mi}`;
+  } catch { return iso.slice(0, 16).replace("T", " "); }
+}
+
 function RequestsTab({ onAssign }) {
   const [rows, setRows] = useState([]);
   const load = () => api.get("/bag-requests").then(r => setRows(r.data || []));
@@ -605,21 +618,31 @@ function RequestsTab({ onAssign }) {
       <table className="min-w-full text-sm" data-testid="qr-requests-table">
         <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
           <tr>
+            <th className="px-4 py-2.5 text-left">Request · Date</th>
             <th className="px-4 py-2.5 text-left">Customer</th>
             <th className="px-4 py-2.5 text-left">Category · Colour</th>
             <th className="px-4 py-2.5 text-right">Qty</th>
             <th className="px-4 py-2.5 text-right">Total</th>
             <th className="px-4 py-2.5 text-left">Payment</th>
+            <th className="px-4 py-2.5 text-left">PIN</th>
             <th className="px-4 py-2.5 text-left">Status</th>
             <th className="px-4 py-2.5"></th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[#F7F6F2]">
-          {rows.length === 0 && <tr><td colSpan={7} className="px-4 py-6 text-center text-[#8A8780]">No bag requests yet</td></tr>}
+          {rows.length === 0 && <tr><td colSpan={9} className="px-4 py-6 text-center text-[#8A8780]">No bag requests yet</td></tr>}
           {rows.map(r => {
             const paid = r.payment_status === "paid";
             return (
             <tr key={r.id} data-testid={`qr-req-${r.id}`}>
+              <td className="px-4 py-3">
+                <div className="font-mono text-xs text-[#2D5A27]" data-testid={`qr-req-no-${r.id}`}>
+                  {r.request_no || r.id.slice(0, 8)}
+                </div>
+                <div className="text-[10px] text-[#8A8780] font-mono">
+                  {fmtDdmmyyyyTime(r.created_at)}
+                </div>
+              </td>
               <td className="px-4 py-3">
                 <div className="font-medium">{r.customer_name || "—"}</div>
                 <div className="text-[10px] text-[#8A8780] font-mono">{r.customer_code} · {r.customer_phone}</div>
@@ -650,6 +673,14 @@ function RequestsTab({ onAssign }) {
                     </span>
                   )}
                 </div>
+              </td>
+              <td className="px-4 py-3">
+                {r.delivery_pin ? (
+                  <span data-testid={`qr-req-pin-${r.id}`}
+                        className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F9F0D6] border border-[#F5C518]/60 text-[#7A5A11] tracking-widest">
+                    {r.delivery_pin}
+                  </span>
+                ) : <span className="text-[10px] text-[#8A8780]">—</span>}
               </td>
               <td className="px-4 py-3">
                 <span className={`text-[10px] px-2 py-0.5 rounded uppercase tracking-wider ${
@@ -689,6 +720,19 @@ function RequestsTab({ onAssign }) {
 }
 
 /* ---------- 6. Challans ---------- */
+const CHALLAN_STATUS_STYLE = {
+  draft: "bg-[#F9E4B7] text-[#7A5A11]",
+  assigned: "bg-[#F9E4B7] text-[#7A5A11]",
+  out_for_delivery: "bg-[#DDE9F6] text-[#0D47A1]",
+  delivered: "bg-[#D4E0D1] text-[#2D5A27]",
+};
+const CHALLAN_STATUS_LABEL = {
+  draft: "ASSIGNED",  // legacy fallback — treat as assigned
+  assigned: "ASSIGNED",
+  out_for_delivery: "OUT FOR DELIVERY",
+  delivered: "DELIVERED",
+};
+
 function ChallansTab({ onDone }) {
   const [rows, setRows] = useState([]);
   const [open, setOpen] = useState(false);
@@ -711,6 +755,17 @@ function ChallansTab({ onDone }) {
       load();
     } catch (e) { toast.error(formatApiError(e)); }
   };
+  const regenPin = async (cid, challan_no) => {
+    if (!window.confirm(
+      `Regenerate delivery PIN for ${challan_no}?\n\n` +
+      "The old PIN will stop working immediately. Share the new PIN with the customer.",
+    )) return;
+    try {
+      const r = await api.post(`/delivery-challans/${cid}/regenerate-pin`);
+      toast.success(`New PIN: ${r.data.delivery_pin}`);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
   const saveEdit = async () => {
     try {
       await api.patch(`/delivery-challans/${editing.id}`, {
@@ -727,7 +782,13 @@ function ChallansTab({ onDone }) {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <div className="text-sm text-[#5C5A55]">Delivery challans for assigned bag distribution. Drafts auto-create on each customer assignment.</div>
+        <div className="text-sm text-[#5C5A55]">
+          Delivery challans for assigned bag distribution. Auto-created
+          on each customer assignment. Flow:
+          <span className="font-mono text-[#7A5A11]"> ASSIGNED</span> →
+          <span className="font-mono text-[#0D47A1]"> OUT FOR DELIVERY</span> →
+          <span className="font-mono text-[#2D5A27]"> DELIVERED</span>.
+        </div>
         <button onClick={() => setOpen(true)} data-testid="qr-challan-new"
                 className="h-9 px-3 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-xs inline-flex items-center gap-1.5">
           <Plus size={12}/>New Challan
@@ -744,15 +805,17 @@ function ChallansTab({ onDone }) {
               <th className="px-4 py-2.5 text-right">Total</th>
               <th className="px-4 py-2.5 text-left">Date</th>
               <th className="px-4 py-2.5 text-left">Staff</th>
+              <th className="px-4 py-2.5 text-left">PIN</th>
               <th className="px-4 py-2.5 text-left">Status</th>
               <th className="px-4 py-2.5"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#F7F6F2]">
-            {rows.length === 0 && <tr><td colSpan={9} className="px-4 py-6 text-center text-[#8A8780]">No challans yet</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={10} className="px-4 py-6 text-center text-[#8A8780]">No challans yet</td></tr>}
             {rows.map(c => {
               const staffName = staff.find(s => s.id === c.assigned_staff_id)?.name;
               const isEditing = editing?.id === c.id;
+              const st = c.status || "assigned";
               return (
                 <React.Fragment key={c.id}>
                   <tr data-testid={`qr-challan-${c.id}`}>
@@ -764,12 +827,26 @@ function ChallansTab({ onDone }) {
                     <td className="px-4 py-3 text-xs">{c.delivery_date || <span className="text-[#C25D38]">—</span>}</td>
                     <td className="px-4 py-3 text-xs">{staffName || <span className="text-[#C25D38]">—</span>}</td>
                     <td className="px-4 py-3">
+                      {c.delivery_pin && st !== "delivered" ? (
+                        <div className="flex items-center gap-1.5">
+                          <span data-testid={`qr-challan-pin-${c.id}`}
+                                className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#F9F0D6] border border-[#F5C518]/60 text-[#7A5A11] tracking-widest">
+                            {c.delivery_pin}
+                          </span>
+                          <button onClick={() => regenPin(c.id, c.challan_no)}
+                                  data-testid={`qr-challan-pin-regen-${c.id}`}
+                                  title="Regenerate PIN"
+                                  className="text-[10px] text-[#5C5A55] hover:text-[#1A1A1A] underline">
+                            regen
+                          </button>
+                        </div>
+                      ) : <span className="text-[10px] text-[#8A8780]">—</span>}
+                    </td>
+                    <td className="px-4 py-3">
                       <span className={`text-[10px] px-2 py-0.5 rounded uppercase tracking-wider ${
-                        c.status === "draft" ? "bg-[#F9E4B7] text-[#7A5A11]" :
-                        c.status === "delivered" ? "bg-[#D4E0D1] text-[#2D5A27]" :
-                        "bg-[#F7F6F2] text-[#5C5A55]"
-                      }`}>
-                        {c.status}
+                        CHALLAN_STATUS_STYLE[st] || "bg-[#F7F6F2] text-[#5C5A55]"
+                      }`} data-testid={`qr-challan-status-${c.id}`}>
+                        {CHALLAN_STATUS_LABEL[st] || st}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -795,52 +872,44 @@ function ChallansTab({ onDone }) {
                   </tr>
                   {isEditing && (
                     <tr className="bg-[#FAFAF7]" data-testid={`qr-challan-edit-row-${c.id}`}>
-                      <td colSpan={9} className="px-4 py-3">
-                        <div className="grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
-                          <div className="md:col-span-3">
+                      <td colSpan={10} className="px-4 py-3">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          <div>
+                            <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Delivery Date</div>
+                            <input type="date" value={editing.delivery_date}
+                                   onChange={e => setEditing(s => ({...s, delivery_date: e.target.value}))}
+                                   data-testid={`qr-challan-edit-date-${c.id}`}
+                                   className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+                          </div>
+                          <div>
+                            <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Assigned Staff</div>
+                            <select value={editing.assigned_staff_id}
+                                    onChange={e => setEditing(s => ({...s, assigned_staff_id: e.target.value}))}
+                                    data-testid={`qr-challan-edit-staff-${c.id}`}
+                                    className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm">
+                              <option value="">— Choose field staff —</option>
+                              {staff.map(u => <option key={u.id} value={u.id}>{u.name}{u.staff_code ? ` (${u.staff_code})` : ""}{u.phone ? ` · ${u.phone}` : ""}</option>)}
+                            </select>
+                          </div>
+                          <div>
                             <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Notes</div>
                             <input value={editing.notes}
                                    onChange={e => setEditing(s => ({...s, notes: e.target.value}))}
                                    data-testid={`qr-challan-edit-notes-${c.id}`}
                                    className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
                           </div>
+                        </div>
+                        <div className="mt-3 flex items-center justify-between">
+                          <div className="text-[10px] text-[#8A8780]">
+                            Setting staff + date flips this challan to <strong className="text-[#0D47A1]">OUT FOR DELIVERY</strong>. The field staff will enter the customer&apos;s 6-digit PIN to complete.
+                          </div>
                           <div className="flex gap-2">
-                            <button onClick={saveEdit} data-testid={`qr-challan-edit-save-${c.id}`}
-                                    className="h-9 px-3 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-xs">Save</button>
                             <button onClick={() => setEditing(null)} data-testid={`qr-challan-edit-cancel-${c.id}`}
                                     className="h-9 px-3 border border-[#E5E2D9] rounded text-xs">Cancel</button>
+                            <button onClick={saveEdit} data-testid={`qr-challan-edit-save-${c.id}`}
+                                    className="h-9 px-3 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-xs">Save</button>
                           </div>
                         </div>
-                        {/* Iter 64 — hide standalone staff/date pickers behind an
-                            advanced expander. Preferred flow is clubbing this
-                            challan with an SR via the SR list "attach" chip. */}
-                        <details className="mt-3 border-t border-[#E5E2D9] pt-3 group">
-                          <summary className="text-[11px] text-[#5C5A55] cursor-pointer select-none hover:text-[#1A1A1A]">
-                            Advanced · assign standalone (bypass SR clubbing)
-                          </summary>
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
-                            <div>
-                              <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Delivery Date</div>
-                              <input type="date" value={editing.delivery_date}
-                                     onChange={e => setEditing(s => ({...s, delivery_date: e.target.value}))}
-                                     data-testid={`qr-challan-edit-date-${c.id}`}
-                                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
-                            </div>
-                            <div>
-                              <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Assigned Staff</div>
-                              <select value={editing.assigned_staff_id}
-                                      onChange={e => setEditing(s => ({...s, assigned_staff_id: e.target.value}))}
-                                      data-testid={`qr-challan-edit-staff-${c.id}`}
-                                      className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm">
-                                <option value="">— None —</option>
-                                {staff.map(u => <option key={u.id} value={u.id}>{u.name}{u.staff_code ? ` (${u.staff_code})` : ""}</option>)}
-                              </select>
-                            </div>
-                          </div>
-                          <div className="text-[10px] text-[#8A8780] mt-1.5">
-                            Standalone assignment bypasses clubbing. Prefer attaching this delivery to an upcoming service request via the Ops queue.
-                          </div>
-                        </details>
                       </td>
                     </tr>
                   )}

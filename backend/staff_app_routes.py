@@ -1503,7 +1503,7 @@ async def my_deliveries(staff: dict = Depends(get_current_staff)):
     rows = await db.delivery_challans.find(
         {"tenant_id": tid,
           "assigned_staff_id": staff["id"],
-          "status": {"$in": ["assigned"]}},
+          "status": {"$in": ["assigned", "out_for_delivery"]}},
         {"_id": 0, "bag_ids": 0},
     ).sort("delivery_date", 1).to_list(200)
     # Enrich each row with customer GPS + landmark for the field-staff
@@ -1532,7 +1532,13 @@ async def complete_delivery(cid: str,
                               staff: dict = Depends(get_current_staff)):
     """Field staff marks a challan as `delivered`. Same effect as the
     admin `/delivery-challans/{cid}/deliver` endpoint but scoped to the
-    staff app auth. Bags flip to `delivered`, invoice.due_date set."""
+    staff app auth. Bags flip to `delivered`, invoice.due_date set.
+
+    Iter 67 — requires the 6-digit `delivery_pin` (shared with the
+    customer at request time) in the body. Wrong attempts are counted
+    on the challan doc so office can spot brute-force patterns.
+    Accepts either legacy `assigned` or new `out_for_delivery` states.
+    """
     tid = staff["tenant_id"]
     ch = await db.delivery_challans.find_one(
         {"id": cid, "tenant_id": tid,
@@ -1543,10 +1549,32 @@ async def complete_delivery(cid: str,
         raise HTTPException(404, "Delivery not assigned to you")
     if ch.get("status") == "delivered":
         return {"success": True, "already": True}
-    if ch.get("status") != "assigned":
+    if ch.get("status") not in ("assigned", "out_for_delivery"):
         raise HTTPException(
-            400, f"Delivery not in `assigned` state (current: {ch.get('status')})",
+            400,
+            f"Delivery not in an active state "
+            f"(current: {ch.get('status')})",
         )
+    # PIN gate — enforced when the challan carries a PIN.
+    expected_pin = (ch.get("delivery_pin") or "").strip()
+    supplied_pin = ((body or {}).get("delivery_pin") or "").strip()
+    if expected_pin:
+        if not supplied_pin:
+            raise HTTPException(
+                400, "Delivery PIN is required. Ask the customer for their 6-digit PIN.",
+            )
+        if supplied_pin != expected_pin:
+            await db.delivery_challans.update_one(
+                {"id": cid, "tenant_id": tid},
+                {"$inc": {"pin_wrong_attempts": 1}},
+            )
+            attempts = (ch.get("pin_wrong_attempts") or 0) + 1
+            raise HTTPException(
+                403,
+                f"Incorrect delivery PIN (attempt {attempts}). Ask "
+                f"office to regenerate the PIN if the customer can't "
+                f"find theirs.",
+            )
     now = now_iso()
     conf = {k: v for k, v in (body or {}).items()
               if k in ("signed_by_name", "signed_by_phone",
@@ -1556,7 +1584,8 @@ async def complete_delivery(cid: str,
         {"id": cid, "tenant_id": tid},
         {"$set": {"status": "delivered", "delivered_at": now,
                     "delivered_by": staff["id"],
-                    "delivery_confirmation": conf}},
+                    "delivery_confirmation": conf,
+                    "pin_verified_at": now if expected_pin else None}},
     )
     if ch.get("bag_ids"):
         await db.qr_bags.update_many(

@@ -633,6 +633,38 @@ async def me_create_bag_request(body: MeBagRequestIn,
         # backend permissive within the 1-500 range for legacy scripts.
         pass
 
+    # Iter 67 — same-colour re-order guard: customer cannot request the
+    # same colour while an in-flight request (pending/approved) or an
+    # undelivered challan (assigned / out_for_delivery) still exists.
+    inflight_req = await db.bag_requests.find_one(
+        {"tenant_id": c["tenant_id"], "customer_id": c["id"],
+          "waste_category": category, "colour_code": colour or None,
+          "status": {"$in": ["pending", "approved"]}},
+        {"_id": 0, "id": 1, "request_no": 1},
+    )
+    if inflight_req:
+        raise HTTPException(
+            409,
+            f"You already have a pending bag request "
+            f"({inflight_req.get('request_no') or inflight_req.get('id')}) "
+            f"for {category} · {(colour or '').upper()}. Please wait for it "
+            f"to be delivered before requesting the same colour again.",
+        )
+    inflight_ch = await db.delivery_challans.find_one(
+        {"tenant_id": c["tenant_id"], "customer_id": c["id"],
+          "waste_category": category, "colour_code": colour or None,
+          "status": {"$in": ["assigned", "out_for_delivery"]}},
+        {"_id": 0, "challan_no": 1, "status": 1},
+    )
+    if inflight_ch:
+        raise HTTPException(
+            409,
+            f"An undelivered challan ({inflight_ch['challan_no']}, "
+            f"{inflight_ch['status']}) already covers {category} · "
+            f"{(colour or '').upper()} for you. Wait for delivery before "
+            f"re-ordering the same colour.",
+        )
+
     # Iter 58 — compute the live bill + payment link at submit time.
     unit_price = await _bag_request_unit_price(c["tenant_id"], category, colour or None)
     total_amount = round(unit_price * body.quantity, 2)
@@ -673,8 +705,13 @@ async def me_create_bag_request(body: MeBagRequestIn,
 
     rid = new_id()
     now_iso = _utcnow().isoformat()
+    # Iter 67 — public request number + 6-digit delivery PIN.
+    from qr_routes import _next_bag_request_no, _new_delivery_pin
+    request_no = await _next_bag_request_no(c["tenant_id"])
+    delivery_pin = _new_delivery_pin()
     doc = {
         "id": rid, "tenant_id": c["tenant_id"], "customer_id": c["id"],
+        "request_no": request_no,
         "customer_name": c.get("name"), "customer_phone": c.get("phone"),
         "customer_code": c.get("customer_code"),
         "waste_category": category,
@@ -694,15 +731,20 @@ async def me_create_bag_request(body: MeBagRequestIn,
         "payment_status": "unpaid",
         "payment_link_url": payment_link_url,
         "rzp_payment_link_id": rzp_payment_link_id,
+        # Iter 67 — delivery PIN (visible to customer, office, and the
+        # assigned field staff). Regenerable by office.
+        "delivery_pin": delivery_pin,
+        "delivery_pin_generated_at": now_iso,
         "created_at": now_iso,
     }
     await db.bag_requests.insert_one(doc)
-    return {"id": rid, "status": "pending",
+    return {"id": rid, "request_no": request_no, "status": "pending",
             "acknowledgement_version": doc["acknowledgement_version"],
             "unit_price": unit_price, "total_amount": total_amount,
             "payment_mode": body.payment_mode,
             "payment_status": "unpaid",
-            "payment_link_url": payment_link_url}
+            "payment_link_url": payment_link_url,
+            "delivery_pin": delivery_pin}
 
 
 @router.post("/me/bag-requests/{rid}/refresh-payment")

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import {
-  MapPin, Phone, Package, CheckCircle, Clock, ArrowsClockwise,
+  MapPin, Phone, Package, CheckCircle, Clock, ArrowsClockwise, X,
 } from "@phosphor-icons/react";
 import { staffApi } from "../../lib/staffApi";
 
@@ -17,7 +17,7 @@ function todayIsoLocal() {
 export default function StaffDeliveries() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState(null);
+  const [pinModal, setPinModal] = useState(null); // challan object
 
   const load = useCallback(async () => {
     try {
@@ -32,40 +32,7 @@ export default function StaffDeliveries() {
 
   useEffect(() => { load(); }, [load]);
 
-  const markDelivered = async (cid) => {
-    // capture GPS at handover for audit trail + invoice map
-    let gps = null;
-    try {
-      gps = await new Promise((resolve) => {
-        if (!navigator.geolocation) return resolve(null);
-        navigator.geolocation.getCurrentPosition(
-          (p) => resolve({
-            latitude: p.coords.latitude, longitude: p.coords.longitude,
-            accuracy: Math.round(p.coords.accuracy),
-          }),
-          () => resolve(null),
-          { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
-        );
-      });
-    } catch { /* no gps, proceed anyway */ }
-    const signer = window.prompt(
-      "Signed by (name — Customer / Family / Security / Caretaker)",
-    );
-    if (signer === null) return;
-    const payload = {
-      signed_by_name: signer || null,
-      signed_by_relation: "customer",
-      ...(gps || {}),
-    };
-    setBusyId(cid);
-    try {
-      await staffApi.post(`/staff-app/deliveries/${cid}/complete`, payload);
-      await load();
-    } catch (e) {
-      alert(e?.response?.data?.detail || "Could not mark delivered");
-    }
-    setBusyId(null);
-  };
+  const startDelivery = (d) => setPinModal(d);
 
   const today = todayIsoLocal();
   const todayRows = rows.filter((d) => (d.delivery_date || "") === today);
@@ -110,8 +77,7 @@ export default function StaffDeliveries() {
           title={`Backlog · ${backlogRows.length} from earlier days`}
           tone="warn">
           {backlogRows.map((d) => (
-            <DeliveryCard key={d.id} d={d} onDeliver={markDelivered}
-                          busy={busyId === d.id} tone="warn" />
+            <DeliveryCard key={d.id} d={d} onStart={startDelivery} tone="warn" />
           ))}
         </Section>
       )}
@@ -122,8 +88,7 @@ export default function StaffDeliveries() {
           title={`Today · ${todayRows.length}`}
           tone="primary">
           {todayRows.map((d) => (
-            <DeliveryCard key={d.id} d={d} onDeliver={markDelivered}
-                          busy={busyId === d.id} tone="primary" />
+            <DeliveryCard key={d.id} d={d} onStart={startDelivery} tone="primary" />
           ))}
         </Section>
       )}
@@ -134,10 +99,17 @@ export default function StaffDeliveries() {
           title={`Upcoming · ${upcomingRows.length}`}
           tone="muted">
           {upcomingRows.map((d) => (
-            <DeliveryCard key={d.id} d={d} onDeliver={markDelivered}
-                          busy={busyId === d.id} tone="muted" />
+            <DeliveryCard key={d.id} d={d} onStart={startDelivery} tone="muted" />
           ))}
         </Section>
+      )}
+
+      {pinModal && (
+        <PinCompleteModal
+          d={pinModal}
+          onClose={() => setPinModal(null)}
+          onSuccess={() => { setPinModal(null); load(); }}
+        />
       )}
     </div>
   );
@@ -160,7 +132,7 @@ const Section = ({ title, testId, tone, children }) => {
   );
 };
 
-const DeliveryCard = ({ d, onDeliver, busy, tone }) => {
+const DeliveryCard = ({ d, onStart, tone }) => {
   const cardCls = tone === "warn"
     ? "bg-[#F9EDE7] border border-[#F4C7B9]"
     : tone === "muted"
@@ -170,18 +142,24 @@ const DeliveryCard = ({ d, onDeliver, busy, tone }) => {
   const navUrl = d.customer_latitude && d.customer_longitude
     ? `https://www.google.com/maps/dir/?api=1&destination=${d.customer_latitude},${d.customer_longitude}`
     : null;
+  const statusLabel = d.status === "out_for_delivery"
+    ? "OUT FOR DELIVERY"
+    : (d.status || "assigned").toUpperCase();
   return (
     <div data-testid={`staff-delivery-${d.id}`}
           className={`rounded-lg p-4 ${cardCls}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <div className="text-[10px] text-[#0D47A1] font-mono">{d.challan_no}</div>
             {d.delivery_date && (
               <div className="text-[10px] uppercase tracking-[0.16em] text-[#5C5A55]">
                 {d.delivery_date}
               </div>
             )}
+            <div className="text-[9px] uppercase tracking-[0.18em] px-1.5 py-0.5 rounded font-semibold bg-white/70 text-[#0D47A1]">
+              {statusLabel}
+            </div>
           </div>
           <div className="font-semibold text-sm text-[#1A1A1A] truncate mt-0.5">
             {d.customer_name || "—"}
@@ -222,11 +200,160 @@ const DeliveryCard = ({ d, onDeliver, busy, tone }) => {
               <MapPin size={12} />Navigate
             </a>
           )}
-          <button onClick={() => onDeliver(d.id)} disabled={busy}
-                  data-testid={`staff-delivery-complete-${d.id}`}
-                  className="h-9 px-3 bg-[#0D47A1] hover:bg-[#0B3B85] disabled:opacity-60 text-white text-xs rounded font-medium inline-flex items-center gap-1">
-            <CheckCircle size={12} weight="fill" />
-            {busy ? "Saving…" : "Delivered"}
+          <button onClick={() => onStart(d)}
+                  data-testid={`staff-delivery-start-${d.id}`}
+                  className="h-9 px-3 bg-[#0D47A1] hover:bg-[#0B3B85] text-white text-xs rounded font-medium inline-flex items-center gap-1">
+            <CheckCircle size={12} weight="fill" />Start delivery
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Two-step PIN gate + signer capture. Field-staff enters the 6-digit
+ * delivery PIN the customer received at request time, then optionally
+ * captures a signer phone (e.g. security/caretaker), then hits
+ * Complete → server validates PIN and flips challan to delivered.
+ */
+const PinCompleteModal = ({ d, onClose, onSuccess }) => {
+  const [pin, setPin] = useState("");
+  const [signerName, setSignerName] = useState("");
+  const [signerPhone, setSignerPhone] = useState("");
+  const [signerRelation, setSignerRelation] = useState("customer");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+
+  const complete = async () => {
+    if (!/^\d{6}$/.test(pin)) {
+      setErr("Enter the 6-digit PIN shared with the customer.");
+      return;
+    }
+    if (!signerName.trim()) {
+      setErr("Signer name is required.");
+      return;
+    }
+    setBusy(true); setErr(null);
+    let gps = null;
+    try {
+      gps = await new Promise((resolve) => {
+        if (!navigator.geolocation) return resolve(null);
+        navigator.geolocation.getCurrentPosition(
+          (p) => resolve({
+            latitude: p.coords.latitude, longitude: p.coords.longitude,
+            accuracy: Math.round(p.coords.accuracy),
+          }),
+          () => resolve(null),
+          { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
+        );
+      });
+    } catch { /* silent */ }
+    try {
+      await staffApi.post(`/staff-app/deliveries/${d.id}/complete`, {
+        delivery_pin: pin,
+        signed_by_name: signerName.trim(),
+        signed_by_phone: signerPhone.trim() || null,
+        signed_by_relation: signerRelation,
+        ...(gps || {}),
+      });
+      onSuccess();
+    } catch (e) {
+      setErr(e?.response?.data?.detail || "Could not complete delivery.");
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-3">
+      <div className="bg-white rounded-t-lg sm:rounded-lg w-full max-w-md"
+            data-testid="staff-delivery-pin-modal">
+        <div className="flex items-center justify-between p-4 border-b border-[#E5E2D9]">
+          <div>
+            <div className="font-heading text-base">Complete delivery</div>
+            <div className="text-[11px] text-[#5C5A55]">
+              {d.challan_no} · {d.customer_name}
+            </div>
+          </div>
+          <button onClick={onClose} data-testid="staff-delivery-pin-close"
+                  className="p-1.5 hover:bg-[#F7F6F2] rounded">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="p-4 space-y-4">
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+              6-digit delivery PIN
+            </label>
+            <input type="tel"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={6}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    data-testid="staff-delivery-pin-input"
+                    className="mt-1 w-full h-12 px-3 border border-[#E5E2D9] rounded text-lg font-mono tracking-[0.4em] text-center focus:outline-none focus:border-[#0D47A1]"
+                    placeholder="••••••" />
+            <div className="text-[10px] text-[#5C5A55] mt-1">
+              Ask the customer for the PIN. If they&apos;ve lost it, call office to regenerate.
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+              Signer name <span className="text-[#C25D38]">*</span>
+            </label>
+            <input value={signerName}
+                    onChange={(e) => setSignerName(e.target.value)}
+                    data-testid="staff-delivery-signer-name"
+                    className="mt-1 w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm"
+                    placeholder="Full name of the person receiving the bags" />
+          </div>
+
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+              Relation
+            </label>
+            <select value={signerRelation}
+                    onChange={(e) => setSignerRelation(e.target.value)}
+                    data-testid="staff-delivery-signer-relation"
+                    className="mt-1 w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm">
+              <option value="customer">Customer</option>
+              <option value="family">Family member</option>
+              <option value="security">Security guard</option>
+              <option value="caretaker">Caretaker</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+              Signer phone <span className="text-[#8A8780]">(optional — for handover to security/caretaker)</span>
+            </label>
+            <input type="tel"
+                    inputMode="tel"
+                    value={signerPhone}
+                    onChange={(e) => setSignerPhone(e.target.value)}
+                    data-testid="staff-delivery-signer-phone"
+                    className="mt-1 w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm font-mono"
+                    placeholder="10-digit mobile" />
+          </div>
+
+          {err && (
+            <div className="text-[12px] text-[#7A2E18] bg-[#F9EDE7] border border-[#F4C7B9] rounded p-2"
+                  data-testid="staff-delivery-pin-error">{err}</div>
+          )}
+        </div>
+        <div className="p-4 border-t border-[#E5E2D9] flex items-center justify-end gap-2">
+          <button onClick={onClose} disabled={busy}
+                  className="h-10 px-4 border border-[#E5E2D9] rounded text-sm">
+            Cancel
+          </button>
+          <button onClick={complete} disabled={busy}
+                  data-testid="staff-delivery-complete-btn"
+                  className="h-10 px-5 bg-[#0D47A1] hover:bg-[#0B3B85] disabled:opacity-60 text-white rounded text-sm font-medium inline-flex items-center gap-1">
+            <CheckCircle size={14} weight="fill" />
+            {busy ? "Verifying…" : "Complete delivery"}
           </button>
         </div>
       </div>
