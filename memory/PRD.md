@@ -7,6 +7,48 @@
 
 ## Implemented
 
+### Iter 61 (2026-07-11) — Bag delivery clubbing (Ops decides · Q1-b/Q2-b/Q3-c/Q4-a/Q5-a)
+
+**Model shift**: Assign-range still creates the challan + invoice +
+Razorpay link (Q4-a) but leaves the challan in `draft` (no staff/date).
+Ops now clubs pending deliveries into upcoming Service-Request visits
+so one field-trip covers pickup + drop-off.
+
+**New endpoints** (`qr_routes.py`):
+- `GET /api/customers/{cid}/pending-deliveries` — all `draft/assigned`
+  challans for that customer.
+- `GET /api/service-requests/{sr_id}/clubbing-suggestions` — pending
+  deliveries usable with this SR + `requires_confirmation=True` flag
+  (Q1-b: office decides, no silent auto-attach). Skips challans
+  already clubbed elsewhere.
+- `POST /api/service-requests/{sr_id}/attach-delivery/{cid}` —
+  challan inherits `scheduled_date` + `assigned_staff_id` from the SR
+  and flips to `assigned`. The linked `tasks` document gets
+  `has_attached_delivery=true` and `attached_delivery_challan_ids[]`
+  so the field-staff card can display a "+bags to hand over" chip.
+- `POST /api/service-requests/{sr_id}/detach-delivery/{cid}` — undo:
+  challan back to `draft` (unless already delivered), task refs
+  pulled.
+
+**Emergency conflict** (Q2-b): the suggestion endpoint fires for any
+SR priority (including EMERGENCY). Requires confirmation flag prevents
+auto-attach; the Ops UI will show a prompt.
+
+**Standalone threshold** (Q3-c): package cycle logic is already
+present in `_next_collection_date`; when the office skips clubbing,
+they can still assign staff+date manually as before.
+
+**Verified end-to-end (7/7 tests)**: pending-deliveries listing ·
+clubbing-suggestions payload · attach flips status/date/staff on
+challan · task decorated with attached_delivery_challan_ids · suggest
+endpoint keeps returning already-clubbed (with clubbed_with_sr_id
+set) so UI can indicate state · detach resets cleanly · cleanup done.
+
+**Frontend follow-up** (Iter 62): Ops SR row chip "+X bag deliveries
+pending" with Attach button; field-staff task card badge; assign-range
+result page shows the auto-suggestion.
+
+
 ### Iter 60 (2026-07-11) — Challan status semantics + delivery verification + cross alerts
 
 **PDF cosmetic fixes (`qr_routes.py:challan_pdf`)**:

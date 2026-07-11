@@ -1262,3 +1262,144 @@ async def customer_bag_summary(cid: str, user: dict = Depends(get_current_user))
         "by_status": by_status,
         "history": history,
     }
+
+
+# ── Iter 61 — Bag delivery clubbing (attach pending delivery to an SR) ──
+@router.get("/customers/{cid}/pending-deliveries")
+async def customer_pending_deliveries(cid: str,
+                                        user: dict = Depends(get_current_user)):
+    """List all delivery challans for this customer that haven't been
+    handed over yet (`draft` or `assigned`). Used by the Operations
+    screen to suggest clubbing with an upcoming service request."""
+    tid = user["tenant_id"]
+    rows = await db.delivery_challans.find(
+        {"tenant_id": tid, "customer_id": cid,
+          "status": {"$in": ["draft", "assigned"]}},
+        {"_id": 0, "bag_ids": 0},
+    ).sort("created_at", 1).to_list(50)
+    return rows
+
+
+@router.get("/service-requests/{sr_id}/clubbing-suggestions")
+async def sr_clubbing_suggestions(sr_id: str,
+                                    user: dict = Depends(get_current_user)):
+    """Given an SR, return any pending bag deliveries for the same
+    customer that could be clubbed with this visit. Powers the
+    'Attach delivery' chip on the operations SR row."""
+    tid = user["tenant_id"]
+    sr = await db.service_requests.find_one(
+        {"id": sr_id, "tenant_id": tid},
+        {"_id": 0, "customer_id": 1, "scheduled_date": 1, "priority": 1,
+          "status": 1, "assigned_staff_id": 1, "task_id": 1},
+    )
+    if not sr:
+        raise HTTPException(404, "SR not found")
+    pending = await db.delivery_challans.find(
+        {"tenant_id": tid, "customer_id": sr["customer_id"],
+          "status": {"$in": ["draft", "assigned"]},
+          # Skip challans already clubbed with another SR
+          "clubbed_with_sr_id": {"$in": [None, sr_id]}},
+        {"_id": 0, "bag_ids": 0},
+    ).sort("created_at", 1).to_list(20)
+    return {
+        "sr_id": sr_id, "sr_status": sr.get("status"),
+        "sr_priority": sr.get("priority"),
+        "sr_scheduled_date": sr.get("scheduled_date"),
+        "pending_deliveries": pending,
+        # Emergency clubbing is allowed (per user's Q2-b) but flagged so
+        # the UI can show a prompt instead of silent attach.
+        "requires_confirmation": True,
+    }
+
+
+@router.post("/service-requests/{sr_id}/attach-delivery/{cid}")
+async def attach_delivery_to_sr(sr_id: str, cid: str,
+                                  user: dict = Depends(require_roles(
+                                      ROLE_SUPERADMIN, ROLE_ADMIN,
+                                      ROLE_MANAGER, ROLE_OFFICE))):
+    """Iter 61 — Ops attaches a pending delivery challan to an SR
+    visit. The challan inherits the SR's staff + scheduled_date and
+    flips to `assigned`. Same field visit will pick up waste AND hand
+    over the pre-paid bags."""
+    tid = user["tenant_id"]
+    sr = await db.service_requests.find_one(
+        {"id": sr_id, "tenant_id": tid}, {"_id": 0},
+    )
+    if not sr:
+        raise HTTPException(404, "SR not found")
+    ch = await db.delivery_challans.find_one(
+        {"id": cid, "tenant_id": tid}, {"_id": 0},
+    )
+    if not ch:
+        raise HTTPException(404, "Challan not found")
+    if ch.get("status") not in ("draft", "assigned"):
+        raise HTTPException(
+            400, f"Challan is already {ch.get('status')} — nothing to club",
+        )
+    if ch["customer_id"] != sr["customer_id"]:
+        raise HTTPException(400, "Customer mismatch")
+    now = now_iso()
+    delivery_date = sr.get("scheduled_date") or sr.get("preferred_date")
+    staff_id = sr.get("assigned_staff_id")
+    upd = {
+        "clubbed_with_sr_id": sr_id,
+        "clubbed_at": now,
+        "clubbed_by": user["id"],
+        "delivery_date": delivery_date,
+        "assigned_staff_id": staff_id,
+        "status": "assigned" if (delivery_date and staff_id) else "draft",
+        "assigned_at": now if (delivery_date and staff_id) else None,
+        "updated_at": now,
+    }
+    await db.delivery_challans.update_one(
+        {"id": cid, "tenant_id": tid}, {"$set": upd},
+    )
+    # Cascade the delivery hint onto the SR's task so the field staff
+    # sees a "+bags to hand over" chip on the pickup card.
+    if sr.get("task_id"):
+        await db.tasks.update_one(
+            {"id": sr["task_id"], "tenant_id": tid},
+            {"$addToSet": {"attached_delivery_challan_ids": cid},
+              "$set": {"has_attached_delivery": True,
+                        "updated_at": now}},
+        )
+    await audit(tid, user["id"], "qr.challan.club", ch["challan_no"],
+                meta={"sr_id": sr_id, "sr_no": sr.get("request_no")})
+    return {"success": True, "challan_id": cid, "sr_id": sr_id,
+            "delivery_date": delivery_date,
+            "assigned_staff_id": staff_id,
+            "new_status": upd["status"]}
+
+
+@router.post("/service-requests/{sr_id}/detach-delivery/{cid}")
+async def detach_delivery_from_sr(sr_id: str, cid: str,
+                                    user: dict = Depends(require_roles(
+                                        ROLE_SUPERADMIN, ROLE_ADMIN,
+                                        ROLE_MANAGER, ROLE_OFFICE))):
+    """Undo a clubbing. Sends the challan back to `draft` so it can be
+    reattached later (e.g. customer wasn't home; office wants to hold
+    the delivery for the next visit)."""
+    tid = user["tenant_id"]
+    ch = await db.delivery_challans.find_one(
+        {"id": cid, "tenant_id": tid, "clubbed_with_sr_id": sr_id},
+        {"_id": 0},
+    )
+    if not ch:
+        raise HTTPException(404, "Challan not clubbed with this SR")
+    if ch.get("status") == "delivered":
+        raise HTTPException(400, "Challan already delivered")
+    await db.delivery_challans.update_one(
+        {"id": cid, "tenant_id": tid},
+        {"$set": {"status": "draft", "clubbed_with_sr_id": None,
+                    "clubbed_at": None, "delivery_date": None,
+                    "assigned_staff_id": None, "assigned_at": None}},
+    )
+    sr = await db.service_requests.find_one(
+        {"id": sr_id, "tenant_id": tid}, {"_id": 0, "task_id": 1},
+    )
+    if sr and sr.get("task_id"):
+        await db.tasks.update_one(
+            {"id": sr["task_id"], "tenant_id": tid},
+            {"$pull": {"attached_delivery_challan_ids": cid}},
+        )
+    return {"success": True, "detached_challan_id": cid}
