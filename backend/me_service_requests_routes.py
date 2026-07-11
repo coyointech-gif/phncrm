@@ -73,6 +73,28 @@ async def me_create(body: CustomerRequestIn,
     )
     extra_charge_ids = [auto_charge["id"]] if auto_charge else []
 
+    # Iter 75 — duplicate guard: block a second SR for the same
+    # customer + package + preferred_date while an earlier one is
+    # still live (NEW / QUOTED / APPROVED / SCHEDULED / IN_PROGRESS).
+    # Skipped for high/urgent (no date) or when there's no date yet.
+    if preferred_date:
+        dup = await db.service_requests.find_one(
+            {"tenant_id": tid, "customer_id": c["id"],
+              "package_id": body.package_id,
+              "preferred_date": preferred_date,
+              "status": {"$in": ["NEW", "QUOTED", "APPROVED",
+                                  "SCHEDULED", "IN_PROGRESS"]}},
+            {"_id": 0, "request_no": 1, "status": 1},
+        )
+        if dup:
+            raise HTTPException(
+                409,
+                f"You already have a request ({dup['request_no']}, "
+                f"{dup['status']}) for the same package on "
+                f"{preferred_date}. Please wait for it to be completed "
+                f"or pick a different date.",
+            )
+
     doc = {
         "id": new_id(), "tenant_id": tid,
         "request_no": await _next_request_no(tid),

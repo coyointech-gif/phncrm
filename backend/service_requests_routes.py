@@ -390,6 +390,28 @@ async def create_request(body: ServiceRequestIn,
     now = _utcnow()
     resp_due = now + timedelta(hours=cfg["response_sla_hours"])
     comp_due = now + timedelta(hours=cfg["completion_sla_hours"])
+
+    # Iter 75 — duplicate guard (admin path). Mirrors the customer app:
+    # blocks a second SR for the same customer+package+preferred_date
+    # while an earlier one is still live. Superadmin/admin can force
+    # by using the `override_date` flag (already existed for date-window
+    # overrides; reused here to keep the surface small).
+    if preferred_date and not body.override_date:
+        dup = await db.service_requests.find_one(
+            {"tenant_id": tid, "customer_id": body.customer_id,
+              "package_id": body.package_id,
+              "preferred_date": preferred_date,
+              "status": {"$in": ["NEW", "QUOTED", "APPROVED",
+                                  "SCHEDULED", "IN_PROGRESS"]}},
+            {"_id": 0, "request_no": 1, "status": 1},
+        )
+        if dup:
+            raise HTTPException(
+                409,
+                f"Duplicate SR: {dup['request_no']} ({dup['status']}) "
+                f"already covers this customer + package + "
+                f"{preferred_date}. Set override_date=true to force.",
+            )
     doc = {
         "id": new_id(), "tenant_id": tid,
         "request_no": await _next_request_no(tid),
@@ -840,6 +862,106 @@ async def cancel_request(rid: str, body: CancelIn,
     return {"success": True}
 
 
+async def _auto_schedule_next_sr(sr: dict, actor: dict = None):
+    """Iter 75 — if the customer opted into a recurring pickup
+    (weekly/alt_weekly/monthly), clone this just-completed SR onto the
+    next cycle. No-ops for `on_demand` customers or if the customer has
+    since disabled the preference. Idempotent — if a live SR already
+    exists on the target date+package (thanks to the duplicate guard),
+    we skip silently."""
+    from datetime import datetime, timedelta, timezone
+    try:
+        cust = await db.customers.find_one(
+            {"id": sr.get("customer_id"), "tenant_id": sr.get("tenant_id")},
+            {"_id": 0, "id": 1, "name": 1, "customer_code": 1, "phone": 1,
+              "address": 1, "latitude": 1, "longitude": 1, "ward_id": 1,
+              "zone_id": 1, "vehicle_access": 1,
+              "auto_schedule_frequency": 1, "auto_schedule_package_id": 1},
+        )
+        if not cust:
+            return None
+        freq = (cust.get("auto_schedule_frequency") or "on_demand").lower()
+        if freq == "on_demand":
+            return None
+        pkg_id = cust.get("auto_schedule_package_id") or sr.get("package_id")
+        if not pkg_id:
+            return None
+        # Compute the next date. Base off preferred_date/scheduled_date;
+        # fallback to today so we never crash.
+        base = sr.get("scheduled_date") or sr.get("preferred_date")
+        try:
+            base_d = datetime.strptime(base, "%Y-%m-%d") if base else datetime.now(timezone.utc)
+        except ValueError:
+            base_d = datetime.now(timezone.utc)
+        delta_days = {"weekly": 7, "alt_weekly": 14, "monthly": 30}.get(freq, 0)
+        if delta_days == 0:
+            return None
+        next_date = (base_d + timedelta(days=delta_days)).strftime("%Y-%m-%d")
+        pkg = await db.packages.find_one(
+            {"id": pkg_id, "tenant_id": sr["tenant_id"]}, {"_id": 0},
+        )
+        if not pkg:
+            return None
+        # Guard: skip if a live SR already covers this date+package.
+        existing = await db.service_requests.find_one(
+            {"tenant_id": sr["tenant_id"], "customer_id": cust["id"],
+              "package_id": pkg_id, "preferred_date": next_date,
+              "status": {"$in": ["NEW", "QUOTED", "APPROVED",
+                                  "SCHEDULED", "IN_PROGRESS"]}},
+            {"_id": 0, "id": 1},
+        )
+        if existing:
+            return None
+        new_sr = {
+            "id": new_id(), "tenant_id": sr["tenant_id"],
+            "request_no": await _next_request_no(sr["tenant_id"]),
+            "customer_id": cust["id"], "customer_name": cust.get("name"),
+            "customer_code": cust.get("customer_code"),
+            "customer_phone": cust.get("phone"),
+            "service_category": sr.get("service_category"),
+            "service_category_type": sr.get("service_category_type") or "home_service",
+            "waste_category": sr.get("waste_category"),
+            "package_id": pkg_id, "package_name": pkg.get("name"),
+            "preferred_date": next_date,
+            "preferred_slot": sr.get("preferred_slot"),
+            "address": sr.get("address") or cust.get("address"),
+            "customer_address": cust.get("address"),
+            "customer_latitude": cust.get("latitude"),
+            "customer_longitude": cust.get("longitude"),
+            "priority": "NORMAL",
+            "requires_admin_confirmation": False,
+            "extra_charge_ids": [],
+            "description": f"Auto-scheduled ({freq}) — parent SR {sr.get('request_no')}",
+            "photos": [],
+            "estimated_weight_kg": sr.get("estimated_weight_kg"),
+            "source": "auto_schedule",
+            "status": "NEW",
+            "quote_amount": None, "quote_notes": None,
+            "quote_valid_until": None,
+            "ward_id": cust.get("ward_id"),
+            "zone_id": cust.get("zone_id"),
+            "vehicle_access": cust.get("vehicle_access"),
+            "auto_parent_sr_id": sr.get("id"),
+            "auto_schedule_frequency": freq,
+            "created_at": _utcnow().isoformat(),
+        }
+        await db.service_requests.insert_one(new_sr)
+        await audit(sr["tenant_id"],
+                     (actor or {}).get("id") or "system",
+                     "service_request.auto_schedule",
+                     new_sr["id"],
+                     meta={"parent_sr": sr.get("id"),
+                            "frequency": freq,
+                            "next_date": next_date})
+        return new_sr["id"]
+    except Exception as e:  # noqa: BLE001 — never fail parent completion
+        import logging
+        logging.getLogger(__name__).warning(
+            "auto_schedule_next_sr failed for %s: %s", sr.get("id"), e,
+        )
+        return None
+
+
 @router.post("/service-requests/{rid}/complete")
 async def complete_request(rid: str,
                             user: dict = Depends(require_roles(*_MANAGE))):
@@ -856,7 +978,10 @@ async def complete_request(rid: str,
     )
     await _push_event(rid, "completed", actor=user)
     await audit(user["tenant_id"], user["id"], "service_request.complete", rid)
-    return {"success": True}
+    # Iter 75 — trigger recurring auto-schedule if customer opted in.
+    sr["completed_at"] = _utcnow().isoformat()
+    next_sr_id = await _auto_schedule_next_sr(sr, actor=user)
+    return {"success": True, "auto_scheduled_next_id": next_sr_id}
 
 
 @router.post("/service-requests/{rid}/schedule")

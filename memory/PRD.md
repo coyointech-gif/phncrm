@@ -7,6 +7,62 @@
 
 ## Implemented
 
+### Iter 75 (2026-07-11) — Duplicate SR guard + Auto-schedule frequency
+
+Two related pickup-workflow protections, both delivered as
+production-ready end-to-end features.
+
+**1. Duplicate SR guard**
+- Blocks a second SR for the same **customer + package + preferred_date**
+  while any earlier SR is still live (NEW / QUOTED / APPROVED /
+  SCHEDULED / IN_PROGRESS).
+- Enforced on both `POST /api/me/service-requests` (customer app) and
+  `POST /api/service-requests` (admin path). Admin can force through
+  `override_date=true` for edge cases.
+- Response is a friendly 409 with the conflicting `request_no` and
+  status, e.g. `You already have a request (SR2600124, NEW) for the
+  same package on 2026-07-25. Please wait for it to be completed or
+  pick a different date.`
+
+**2. Auto-schedule frequency**
+- New customer profile field `auto_schedule_frequency`, one of
+  `on_demand` (default), `weekly`, `alt_weekly`, `monthly`. Optional
+  `auto_schedule_package_id` picks which package to auto-book (falls
+  back to the completed SR's own package).
+- Exposed via `GET /api/me` and updatable via `PUT /api/me` with strict
+  enum validation (400 on unknown values).
+- New helper `_auto_schedule_next_sr(sr, actor)` in
+  `service_requests_routes.py`. Called from both `complete_request`
+  (office/admin path) and `staff-app/tasks/{id}/complete-with-invoice`
+  (field staff path). Clones the just-completed SR onto the next cycle
+  (+7 / +14 / +30 days), inherits customer address & GPS, tags
+  `source: auto_schedule` and `auto_parent_sr_id` for traceability.
+- Reuses the same duplicate guard from feature (1) — if a live SR
+  already covers the computed date+package, the auto-create silently
+  skips (idempotent).
+- Completion endpoints now include `auto_scheduled_next_id` in their
+  success payload so the UI can toast "Next pickup booked for {date}".
+
+**Frontend** (`MeProfile.jsx`):
+- New "Pickup schedule" section (blue accent) sits below the "Your
+  primary waste" section. 2×2 grid of tiles — On-demand only · Every
+  week · Alternate week · Monthly once — each with a hint subtitle.
+  Read-only view shows just the selected tile; edit view shows all
+  four. Test IDs `mp-auto-schedule-section`, `mp-auto-schedule-{id}`,
+  `mp-auto-schedule-chip-{id}`.
+
+**End-to-end verified** via curl:
+- Duplicate customer SR → 409 with the friendly message.
+- Same package on a new date → succeeds.
+- Enum validation: `PUT /me` with `auto_schedule_frequency: "daily"`
+  → 400 with the allowed list.
+- Complete SR2600125 (weekly-freq customer) → response includes
+  `auto_scheduled_next_id`, and DB shows a fresh SR2600126 dated
+  2026-09-22 (base 2026-09-15 + 7d) with `auto_parent_sr_id`
+  populated.
+- Profile UI screenshot confirms the 4-tile grid with "Every week"
+  highlighted for the test customer.
+
 ### Iter 74 (2026-07-11) — Primary-waste chips on Staff + Office cards
 
 The `primary_waste_types` declared by each customer at registration

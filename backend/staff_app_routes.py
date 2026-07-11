@@ -1250,6 +1250,7 @@ async def staff_draft_invoice(
         "user_id": staff["id"], "timestamp": now_iso(),
     })
     # Back-link on the SR (so the admin Pending Invoices view can flag it)
+    auto_next_id = None
     if t.get("service_request_id"):
         await db.service_requests.update_one(
             {"id": t["service_request_id"], "tenant_id": tid},
@@ -1262,6 +1263,19 @@ async def staff_draft_invoice(
                 "field_completed_by_staff_name": staff.get("name"),
             }},
         )
+        # Iter 75 — auto-schedule the next SR if customer opted in.
+        # Fetch the just-completed SR fresh so the helper has the
+        # canonical doc (customer_id, package_id, dates).
+        try:
+            sr_doc = await db.service_requests.find_one(
+                {"id": t["service_request_id"], "tenant_id": tid}, {"_id": 0},
+            )
+            if sr_doc:
+                from service_requests_routes import _auto_schedule_next_sr
+                auto_next_id = await _auto_schedule_next_sr(sr_doc, actor=staff)
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning("auto_schedule from staff task failed: %s", e)
     await audit(
         tid, staff["id"], "staff.task.complete_with_invoice", tid_,
         meta={"invoice_no": invoice_no, "total": total,
@@ -1278,6 +1292,7 @@ async def staff_draft_invoice(
         "gst_amount": gst_amount,
         "items": items,
         "bag_codes": bag_codes_used,
+        "auto_scheduled_next_id": auto_next_id,
     }
 
 

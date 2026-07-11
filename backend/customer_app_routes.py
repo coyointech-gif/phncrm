@@ -177,6 +177,8 @@ async def me(cust: dict = Depends(get_current_customer)):
         "vehicle_type": cust.get("vehicle_type"),
         "waste_types": cust.get("waste_types", []),
         "primary_waste_types": cust.get("primary_waste_types", []),
+        "auto_schedule_frequency": cust.get("auto_schedule_frequency", "on_demand"),
+        "auto_schedule_package_id": cust.get("auto_schedule_package_id"),
         "package_id": cust.get("package_id"),
         "status": cust.get("status"),
         "service_status": cust.get("service_status", "active"),
@@ -199,6 +201,12 @@ class CustomerProfileUpdateIn(BaseModel):
     vehicle_type: Optional[str] = None
     # Iter 73 — customer can update their declared primary waste (D-BMW).
     primary_waste_types: Optional[List[str]] = None
+    # Iter 75 — auto-schedule preference. One of:
+    #   on_demand | weekly | alt_weekly | monthly
+    # Combined with auto_schedule_package_id: which package to auto-book
+    # every cycle. When on_demand, no auto-creation ever happens.
+    auto_schedule_frequency: Optional[str] = None
+    auto_schedule_package_id: Optional[str] = None
 
 
 @router.put("/me")
@@ -212,6 +220,16 @@ async def update_me(body: CustomerProfileUpdateIn,
                                             "haritha_mithram_id")}
     if not update:
         return {"updated": 0}
+    # Iter 75 — normalise + validate auto-schedule frequency.
+    if "auto_schedule_frequency" in update:
+        freq = (update["auto_schedule_frequency"] or "").strip().lower() or "on_demand"
+        if freq not in ("on_demand", "weekly", "alt_weekly", "monthly"):
+            raise HTTPException(
+                400,
+                "auto_schedule_frequency must be one of: on_demand, "
+                "weekly, alt_weekly, monthly.",
+            )
+        update["auto_schedule_frequency"] = freq
     update["updated_at"] = now_iso()
     await db.customers.update_one(
         {"id": cust["id"], "tenant_id": cust["tenant_id"]},
