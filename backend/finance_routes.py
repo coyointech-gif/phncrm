@@ -1406,12 +1406,18 @@ async def revenue(user: dict = Depends(get_current_user)):
         {"$match": {"tenant_id": tid, "status": "paid"}},
         {"$group": {"_id": None, "amount": {"$sum": "$amount"}, "count": {"$sum": 1}}},
     ]).to_list(1)
+    # Iter 54 — exclude drafts + rejected from "invoiced" totals. Draft
+    # invoices are still in the office verification queue and rejected
+    # ones will never bill; counting them inflates the finance dashboard.
+    invoiced_status_filter = {"$nin": ["draft", "rejected"]}
     total_invoiced = await db.invoices.aggregate([
-        {"$match": {"tenant_id": tid}},
+        {"$match": {"tenant_id": tid, "status": invoiced_status_filter,
+                     "payment_status": invoiced_status_filter}},
         {"$group": {"_id": None, "amount": {"$sum": "$total"}, "count": {"$sum": 1}}},
     ]).to_list(1)
     outstanding = await db.invoices.aggregate([
-        {"$match": {"tenant_id": tid, "payment_status": "unpaid"}},
+        {"$match": {"tenant_id": tid, "payment_status": "unpaid",
+                     "status": invoiced_status_filter}},
         {"$group": {"_id": None, "amount": {"$sum": "$total"}}},
     ]).to_list(1)
 

@@ -977,10 +977,23 @@ async def staff_draft_invoice(
     if not pkg:
         raise HTTPException(400, f"Invalid package {body.primary.package_id}")
 
-    # Mark all referenced QR bags as collected, in lockstep with bag list
+    # Iter 54 — Two-pass to keep bag mutations atomic w.r.t. downstream
+    # validation. Previously we flipped bags to `collected` and wrote the
+    # chain-of-custody rows inline while walking the blocks; if the
+    # customer lookup or `_calc_items` below raised, bags were stranded
+    # in `collected` with no invoice and the "already collected" guard
+    # made re-scanning impossible. Now Pass 1 only validates + collects
+    # what we intend to write; Pass 2 persists after all validation
+    # succeeds (mirrors `/pos/scan-bag` and `/pos/submit-draft-invoice`).
+
+    # ── Pass 1: validate everything, gather planned writes ──
     started_at = now_iso()
     bag_codes_used: List[str] = []
     waste_lines_for_calc: List[WasteItem] = []
+    planned_bag_updates: List[dict] = []
+    planned_custody_rows: List[dict] = []
+    planned_alerts: List[dict] = []
+
     for blk in [body.primary] + list(body.cross_sells):
         for wl in blk.waste_lines:
             qty = float(wl.quantity_kg or 0)
@@ -1005,12 +1018,11 @@ async def staff_draft_invoice(
                 # bag generation time (prevents staff from miscategorising).
                 if qr.get("waste_type_id") and qr["waste_type_id"] != wl.waste_type_id:
                     wl.waste_type_id = qr["waste_type_id"]
-                    # Replace the matching entry in waste_lines_for_calc too
                     if waste_lines_for_calc and waste_lines_for_calc[-1].quantity_kg == qty:
                         waste_lines_for_calc[-1] = WasteItem(
                             waste_type_id=qr["waste_type_id"], quantity_kg=qty,
                         )
-                upd = {
+                bag_upd = {
                     "status": "collected",
                     "collected_at": started_at,
                     "collected_by": staff["id"],
@@ -1023,15 +1035,10 @@ async def staff_draft_invoice(
                     "updated_at": started_at,
                 }
                 if body.latitude is not None and body.longitude is not None:
-                    upd["collected_latitude"] = body.latitude
-                    upd["collected_longitude"] = body.longitude
-                await db.qr_bags.update_one(
-                    {"qr_code": code, "tenant_id": tid}, {"$set": upd}
-                )
-                # Chain-of-custody write-through (iter43 fix — was missing;
-                # regression flagged by test agent iter43). Every collected
-                # bag now has a `collected` audit event with actor + GPS.
-                await db.qr_chain_of_custody.insert_one({
+                    bag_upd["collected_latitude"] = body.latitude
+                    bag_upd["collected_longitude"] = body.longitude
+                planned_bag_updates.append({"code": code, "upd": bag_upd})
+                planned_custody_rows.append({
                     "id": new_id(), "tenant_id": tid,
                     "qr_code": code, "qr_id": qr["id"],
                     "event": "collected",
@@ -1050,7 +1057,7 @@ async def staff_draft_invoice(
                 })
                 bag_codes_used.append(code)
                 if wl.manual:
-                    await db.alerts.insert_one({
+                    planned_alerts.append({
                         "id": new_id(), "tenant_id": tid,
                         "type": "qr.manual_entry", "severity": "low",
                         "target_id": qr["id"],
@@ -1186,6 +1193,19 @@ async def staff_draft_invoice(
         except Exception:
             pass
     await db.invoices.insert_one(invoice)
+
+    # ── Pass 2: commit the QR-bag mutations only after calc + invoice
+    # persistence succeeded. If any of the validation steps above raised,
+    # bags stay in their pre-scan status (`generated`) and the field
+    # staff can retry cleanly.
+    for pb in planned_bag_updates:
+        await db.qr_bags.update_one(
+            {"qr_code": pb["code"], "tenant_id": tid}, {"$set": pb["upd"]}
+        )
+    if planned_custody_rows:
+        await db.qr_chain_of_custody.insert_many(planned_custody_rows)
+    if planned_alerts:
+        await db.alerts.insert_many(planned_alerts)
 
     # Mark task completed & link invoice
     await db.tasks.update_one(

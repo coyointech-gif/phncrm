@@ -990,7 +990,13 @@ async def reschedule_request(rid: str, body: RescheduleIn,
         )
         await _push_notif("customer", sr["customer_id"], subject, body_txt)
         notify_summary["customer_notified"] = True
-        # Fire-and-log email — never raises
+        # Iter 54 — email was previously called with an incorrect signature
+        # (positional `tid`, plain `text_body`/list-of-str `tags`, missing
+        # `html`/`template_kind`) → TypeError swallowed by the bare-except
+        # so customers were never emailed while the API returned
+        # customer_notified=True. Now we call `send_email` with the real
+        # kwargs and set `email_sent` only when the persisted row's status
+        # is `sent`.
         try:
             from email_service import send_email
             cust = await db.customers.find_one(
@@ -998,14 +1004,30 @@ async def reschedule_request(rid: str, body: RescheduleIn,
                 {"_id": 0, "email": 1, "name": 1},
             )
             if cust and cust.get("email"):
-                await send_email(
-                    tid, to=cust["email"],
-                    subject=subject,
-                    text_body=body_txt,
-                    tags=["sr", "reschedule"],
+                html_body = (
+                    f"<p>Hi {cust.get('name') or ''},</p>"
+                    f"<p>Your Rescigo pickup has been rescheduled from "
+                    f"<b>{_fmt_slot(prev_date, prev_slot)}</b> to "
+                    f"<b>{_fmt_slot(body.new_date, body.new_slot)}</b>.</p>"
+                    f"<p><b>Reason:</b> {body.reason}</p>"
+                    f"<p>Thanks,<br/>Rescigo team</p>"
                 )
-        except Exception:
-            pass
+                rec = await send_email(
+                    to=cust["email"],
+                    subject=subject,
+                    html=html_body,
+                    text=body_txt,
+                    template_kind="sr_rescheduled",
+                    tenant_id=tid,
+                    related_id=rid,
+                    related_kind="service_request",
+                    tags=[{"name": "kind", "value": "sr_rescheduled"}],
+                )
+                notify_summary["customer_email_status"] = rec.get("status")
+        except Exception as e:  # noqa: BLE001 — never break the RPC on send failure
+            import logging
+            logging.getLogger(__name__).exception("reschedule email failed: %s", e)
+            notify_summary["customer_email_status"] = "failed"
 
     if body.notify_staff and prev_staff_id:
         subject = f"Job #{rid[-6:]} rescheduled — please confirm"
