@@ -1561,10 +1561,22 @@ async def complete_delivery(cid: str,
                         "challan_id": cid}},
         )
     if ch.get("invoice_id"):
+        inv_upd = {"due_date": ch.get("delivery_date") or now[:10],
+                    "due_delivered_at": now}
+        # Iter 64 — mirror the delivery GPS onto the invoice so the
+        # detailed-report PDF can plot a directions URL from customer
+        # saved pin → actual delivery point.
+        if conf.get("latitude") is not None and conf.get("longitude") is not None:
+            inv_upd["delivery_gps"] = {
+                "latitude": conf["latitude"],
+                "longitude": conf["longitude"],
+                "captured_at": now,
+                "signed_by_name": conf.get("signed_by_name"),
+                "signed_by_relation": conf.get("signed_by_relation"),
+            }
         await db.invoices.update_one(
             {"id": ch["invoice_id"], "tenant_id": tid},
-            {"$set": {"due_date": ch.get("delivery_date") or now[:10],
-                        "due_delivered_at": now}},
+            {"$set": inv_upd},
         )
     return {"success": True, "status": "delivered"}
 

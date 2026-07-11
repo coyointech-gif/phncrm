@@ -7,6 +7,63 @@
 
 ## Implemented
 
+### Iter 63/64 (2026-07-11) — Clubbing chip · staff badge · GPS-verified delivery · SR detail · challan advanced
+
+**Ops SR list** (`ServiceRequestList.jsx`):
+- Yellow chip `+X bag deliveries pending` under the customer name whenever
+  `/customers/{cid}/pending-deliveries` returns rows and the SR isn't
+  completed/cancelled. Click → **AttachDeliveryModal** listing each
+  pending challan (colour dot, bags, code range, ₹). One-click Attach
+  posts to `/service-requests/{sr}/attach-delivery/{cid}` and refreshes.
+  Deliveries already attached to this SR render as a green "Attached"
+  pill instead of a button.
+- Single bulk fetch: unique `customer_id`s in the current SR page →
+  parallel `/pending-deliveries` calls → indexed by customer to render
+  chips without O(N) API storm.
+
+**Field-staff app** (`StaffTasks.jsx`):
+- Blue badge `+N to deliver` on the pickup card (sum of bags across all
+  attached challans), driven by the new `attached_deliveries[]` array
+  hydrated by the backend in `/staff-app/tasks`.
+- **Deliveries section** now displays the QR bag **range** (`first →
+  last`) inline for staff verification.
+- **Mark Delivered** button now **captures live GPS** via
+  `navigator.geolocation.getCurrentPosition` and prompts for the
+  signer's name before posting to `/staff-app/deliveries/{cid}/complete`.
+
+**Backend enrichment**:
+- `/staff-app/tasks` — hydrates task rows with `attached_deliveries` if
+  `attached_delivery_challan_ids` is present.
+- `/staff-app/deliveries/{cid}/complete` — when latitude/longitude are
+  provided, mirrors them onto the linked invoice as `delivery_gps`
+  along with signer info.
+
+**Detailed invoice PDF** (`pdf_service.py`):
+- New section **"Bag delivery · directions from customer pin → drop
+  point"** renders when `invoice.delivery_gps` is present. Includes
+  drift metres (green ≤50 m else amber warning), a full
+  `https://www.google.com/maps/dir/?api=1&origin=…&destination=…`
+  directions URL (visible + clickable), and a "Received by: <name>
+  (<relation>)" credit line.
+
+**SR detail** (`ServiceRequestDetail.jsx`):
+- New **"Attached bag deliveries · N"** card under the description block
+  showing each attached challan (blue-tinted) — number, category+colour,
+  bag count, ₹, QR range, and status pill.
+
+**Challan edit modal** (`QrInventory.jsx`):
+- Staff + delivery-date pickers moved into a collapsed
+  `<details>Advanced · assign standalone (bypass SR clubbing)</details>`
+  block. Notes remain visible in the primary row. Hint copy: "Prefer
+  attaching this delivery to an upcoming service request via the Ops
+  queue".
+
+**Verified end-to-end**: staff-complete with lat/lng writes
+`invoice.delivery_gps` (`8.472,77.008`) + fills `due_date`; detailed PDF
+renders BAG DELIVERY section with the exact `maps/dir/?api=1&origin=…
+&destination=…` URL and the John Family (family) receipt line.
+
+
 ### Iter 62 (2026-07-11) — Assign flow · stepped, searchable customer, category-filtered batches
 
 **Reworked `AssignTab` (`QrInventory.jsx`)** — now a 5-step guided form:

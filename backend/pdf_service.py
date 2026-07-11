@@ -581,6 +581,51 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
             except (TypeError, ValueError):
                 pass
 
+    # Iter 64 — bag-delivery invoices: render a second directions URL
+    # from the customer's saved pin → the actual delivery point (where
+    # the field staff handed the bags over). Purely informational; the
+    # existing collection-drift block above still fires for regular
+    # pickup invoices.
+    dgps = invoice.get("delivery_gps") or {}
+    if (dgps.get("latitude") is not None and dgps.get("longitude") is not None
+            and cust_lat is not None and cust_lng is not None):
+        y = _section(
+            "Bag delivery · directions from customer pin → drop point", y,
+        )
+        try:
+            dir_url = (
+                f"https://www.google.com/maps/dir/?api=1"
+                f"&origin={float(cust_lat)},{float(cust_lng)}"
+                f"&destination={float(dgps['latitude'])},{float(dgps['longitude'])}"
+            )
+            drift = _haversine_m(cust_lat, cust_lng,
+                                   dgps["latitude"], dgps["longitude"])
+            if drift is not None:
+                c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 7)
+                c.drawString(2 * cm, y, "DRIFT (CUSTOMER PIN → DROP POINT)")
+                col = CHANGED_GREEN if drift <= 50 else ACCENT
+                c.setFillColor(col); c.setFont("Helvetica-Bold", 9)
+                dtxt = f"{drift} m" + ("  ✓ within 50 m" if drift <= 50 else "  ⚠ verify")
+                c.drawString(2 * cm, y - 0.35 * cm, dtxt)
+                y -= 0.9 * cm
+            c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 7)
+            c.drawString(2 * cm, y, "DIRECTIONS URL · CUSTOMER PIN → DROP POINT")
+            c.setFillColor(PRIMARY); c.setFont("Helvetica-Oblique", 8)
+            url_display = dir_url if len(dir_url) <= 105 else dir_url[:104] + "…"
+            c.drawString(2 * cm, y - 0.4 * cm, url_display)
+            c.linkURL(dir_url,
+                       (2 * cm, y - 0.55 * cm, W - 2 * cm, y - 0.1 * cm),
+                       relative=0, thickness=0)
+            c.setFillColor(black); y -= 0.9 * cm
+            if dgps.get("signed_by_name"):
+                c.setFillColor(MUTED); c.setFont("Helvetica", 8)
+                c.drawString(2 * cm, y,
+                              f"Received by: {dgps['signed_by_name']}"
+                              f"  ({dgps.get('signed_by_relation') or 'customer'})")
+                c.setFillColor(black); y -= 0.5 * cm
+        except (TypeError, ValueError):
+            pass
+
     # ── Weight & charges ──
     y = _section("Weight & charges", y)
     items = invoice.get("items") or []

@@ -30,9 +30,28 @@ export default function StaffTasks() {
   }, []);
 
   const markDelivered = async (cid) => {
-    if (!window.confirm("Mark this delivery as delivered to the customer?")) return;
+    // Iter 64 — capture live GPS at handover for audit trail + invoice
+    // detailed-report directions map.
+    let gps = null;
     try {
-      await staffApi.post(`/staff-app/deliveries/${cid}/complete`, {});
+      gps = await new Promise((resolve) => {
+        if (!navigator.geolocation) return resolve(null);
+        navigator.geolocation.getCurrentPosition(
+          (p) => resolve({
+            latitude: p.coords.latitude, longitude: p.coords.longitude,
+            accuracy: Math.round(p.coords.accuracy),
+          }),
+          () => resolve(null),
+          { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
+        );
+      });
+    } catch { /* no gps, proceed anyway */ }
+    const signer = window.prompt("Signed by (name — Customer / Family / Security / Caretaker)");
+    if (signer === null) return;
+    const payload = { signed_by_name: signer || null,
+                       signed_by_relation: "customer", ...(gps || {}) };
+    try {
+      await staffApi.post(`/staff-app/deliveries/${cid}/complete`, payload);
       loadDeliveries();
     } catch (e) {
       // eslint-disable-next-line no-alert
@@ -114,6 +133,12 @@ export default function StaffTasks() {
                     <div className="text-[11px] text-[#5C5A55]">
                       {d.customer_phone || ""}{d.customer_address ? ` · ${d.customer_address}` : ""}
                     </div>
+                    {/* Iter 64 — show QR bag range for staff verification */}
+                    {d.first_code && (
+                      <div className="text-[10px] text-[#0D47A1] font-mono mt-1 bg-white/60 rounded px-1.5 py-0.5 inline-block">
+                        {d.first_code} → {d.last_code}
+                      </div>
+                    )}
                   </div>
                   <button onClick={() => markDelivered(d.id)}
                           data-testid={`staff-delivery-complete-${d.id}`}

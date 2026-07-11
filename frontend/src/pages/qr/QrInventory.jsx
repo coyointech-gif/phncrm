@@ -794,24 +794,7 @@ function ChallansTab({ onDone }) {
                     <tr className="bg-[#FAFAF7]" data-testid={`qr-challan-edit-row-${c.id}`}>
                       <td colSpan={9} className="px-4 py-3">
                         <div className="grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
-                          <div>
-                            <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Delivery Date</div>
-                            <input type="date" value={editing.delivery_date}
-                                   onChange={e => setEditing(s => ({...s, delivery_date: e.target.value}))}
-                                   data-testid={`qr-challan-edit-date-${c.id}`}
-                                   className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
-                          </div>
-                          <div>
-                            <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Assigned Staff</div>
-                            <select value={editing.assigned_staff_id}
-                                    onChange={e => setEditing(s => ({...s, assigned_staff_id: e.target.value}))}
-                                    data-testid={`qr-challan-edit-staff-${c.id}`}
-                                    className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm">
-                              <option value="">— None —</option>
-                              {staff.map(u => <option key={u.id} value={u.id}>{u.name}{u.staff_code ? ` (${u.staff_code})` : ""}</option>)}
-                            </select>
-                          </div>
-                          <div>
+                          <div className="md:col-span-3">
                             <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Notes</div>
                             <input value={editing.notes}
                                    onChange={e => setEditing(s => ({...s, notes: e.target.value}))}
@@ -825,6 +808,36 @@ function ChallansTab({ onDone }) {
                                     className="h-9 px-3 border border-[#E5E2D9] rounded text-xs">Cancel</button>
                           </div>
                         </div>
+                        {/* Iter 64 — hide standalone staff/date pickers behind an
+                            advanced expander. Preferred flow is clubbing this
+                            challan with an SR via the SR list "attach" chip. */}
+                        <details className="mt-3 border-t border-[#E5E2D9] pt-3 group">
+                          <summary className="text-[11px] text-[#5C5A55] cursor-pointer select-none hover:text-[#1A1A1A]">
+                            Advanced · assign standalone (bypass SR clubbing)
+                          </summary>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
+                            <div>
+                              <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Delivery Date</div>
+                              <input type="date" value={editing.delivery_date}
+                                     onChange={e => setEditing(s => ({...s, delivery_date: e.target.value}))}
+                                     data-testid={`qr-challan-edit-date-${c.id}`}
+                                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+                            </div>
+                            <div>
+                              <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Assigned Staff</div>
+                              <select value={editing.assigned_staff_id}
+                                      onChange={e => setEditing(s => ({...s, assigned_staff_id: e.target.value}))}
+                                      data-testid={`qr-challan-edit-staff-${c.id}`}
+                                      className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm">
+                                <option value="">— None —</option>
+                                {staff.map(u => <option key={u.id} value={u.id}>{u.name}{u.staff_code ? ` (${u.staff_code})` : ""}</option>)}
+                              </select>
+                            </div>
+                          </div>
+                          <div className="text-[10px] text-[#8A8780] mt-1.5">
+                            Standalone assignment bypasses clubbing. Prefer attaching this delivery to an upcoming service request via the Ops queue.
+                          </div>
+                        </details>
                       </td>
                     </tr>
                   )}
