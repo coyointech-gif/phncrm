@@ -7,6 +7,64 @@
 
 ## Implemented
 
+### Iter 45-46 (2026-07-11) — Mobile Login + QR scanner crash fix
+
+**iter45 QR scanner fix**
+- ScanModal's `stop()` was called on an idle Html5Qrcode → sync throw
+  ("Cannot stop, scanner is not running or paused"). Introduced
+  `safeStop()` wrapper (sync try/catch + promise catch) plus a
+  `startedRef` gate so cleanup only fires after `start()` succeeded.
+
+**iter46 Mobile Login Integration**
+- New backend module `/app/backend/mobile_auth_routes.py` under
+  `/api/mobile-auth/*` — user-type-generic (staff · customer · partner):
+  - `POST /password-login` → JWT (bcrypt, matches user_type collection)
+  - `POST /password/set` (authenticated) → bcrypt-hashed new password
+  - `POST /pin/set` (authenticated) → device-scoped 4-digit PIN, bcrypt
+  - `POST /pin/unlock` → JWT; 5-wrong-attempts triggers 15-min lockout
+  - `POST /biometric/register/challenge` + `/verify` → WebAuthn platform
+    authenticator only (Face ID / Touch ID / Android biometric)
+  - `POST /biometric/unlock/challenge` + `/verify` → JWT via WebAuthn
+  - `POST /device/status` → probe {has_password, has_pin, has_biometric}
+  - `GET /me` · `POST /logout`
+- Collections: `user_devices` (PIN hash + biometric credential + sign
+  count + failed attempts + lockout), `webauthn_challenges` (5-min TTL).
+- **iter46 bugfix during testing** — `_pop_challenge` compared
+  tz-naive Mongo datetime against tz-aware `now` → TypeError 500. Fixed
+  by normalising `expires_at` to UTC before comparison.
+- Deps: `webauthn==3.0.0`, `cbor2==6.1.3`, `cryptography==49.0.0`,
+  `@simplewebauthn/browser@13.3.0`.
+
+**Frontend**
+- `StaffLogin.jsx` fully rewritten: two-step flow (phone → chooser with
+  4-way `UnlockTabs`: Biometric / PIN / Password / OTP). `probeDevice`
+  hits `/device/status` and auto-selects the strongest unlock available.
+  Tabs auto-filter out methods the user hasn't set up yet.
+- `StaffSecuritySettings.jsx` (new) — bottom-sheet modal opened by
+  header gear icon (`staff-security`). Manages PIN, password, and
+  biometric enrollment on the current device.
+- `staffAuth.jsx` — migrated token + user from **localStorage →
+  sessionStorage** (browser close = logout, per spec). Added
+  `loginWithToken()` helper for password/PIN/biometric flows.
+- `staffApi.js` — interceptor reads/writes sessionStorage. Automatic
+  logout redirect on 401.
+
+**Tests** — `tests/test_iter46_mobile_auth.py` · 22/22 pass (password
+login + set, PIN set + unlock + lockout + reset, device status,
+biometric challenge init + reuse guard, /me, /logout, iter45 fix
+regression).
+
+**Known follow-ups**
+- Customer + Partner UI still to wire (endpoints already work — same
+  `/mobile-auth/*` backend).
+- Twilio SMS OTP still mocked with `dev_otp` — user has to add real
+  Twilio keys before prod deployment.
+- Consider returning parsed JSON dict from WebAuthn `options_to_json()`
+  for API consistency (frontend already handles both formats).
+- Add DB indexes: `user_devices {tenant_id:1, user_type:1, user_id:1,
+  device_id:1}` (unique), `webauthn_challenges {expires_at:1}` (TTL).
+
+
 ### Iter 43-44 (2026-07-10) — Guided collection workflow (StaffTaskDetail rewrite)
 
 **New spec** — When staff opens a task, everything they need should

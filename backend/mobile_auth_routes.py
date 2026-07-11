@@ -25,7 +25,6 @@ from __future__ import annotations
 import base64
 import os
 import re
-import secrets
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Literal
 
@@ -160,7 +159,7 @@ class PasswordLoginIn(BaseModel):
     tenant_id: Optional[str] = None  # falls back to default rescigo tenant
 
 
-DEFAULT_TENANT = os.environ.get("DEFAULT_TENANT_ID", "tenant_rescigo")
+DEFAULT_TENANT = os.environ.get("DEFAULT_TENANT_ID", "tenant_rescigo_default")
 
 
 @router.post("/mobile-auth/password-login")
@@ -259,6 +258,9 @@ async def pin_set(body: SetPinIn, request: Request):
          "device_id": body.device_id},
         {"$set": {"pin_hash": hash_password(body.pin),
                     "pin_updated_at": now,
+                    # Clear any prior lockout — the new PIN starts fresh.
+                    "pin_failed_attempts": 0,
+                    "pin_locked_until": None,
                     "updated_at": now,
                     "last_used_at": now},
          "$setOnInsert": {"id": new_id(), "created_at": now}},
