@@ -67,6 +67,11 @@ class CustomerIn(BaseModel):
     vehicle_access: bool = True
     vehicle_type: Optional[str] = None
     waste_types: List[str] = []
+    # Iter 73 — customer's declared primary waste (from D-BMW category).
+    # Multi-select at registration; editable afterwards. Stores
+    # `waste_types.id` values (not names) so admin renames don't
+    # invalidate historical picks.
+    primary_waste_types: List[str] = []
     service_frequency: Literal["weekly", "bi-weekly", "monthly", "on_demand"] = "weekly"
     customer_type: Literal["residential", "commercial"] = "residential"
     # New (iter 10)
@@ -1080,6 +1085,29 @@ async def delete_note(cid: str, nid: str,
 
 
 # ============= Public OTP + Register (no auth) =============
+@router.get("/public/waste-types")
+async def public_waste_types(request: Request, category: str = "D-BMW"):
+    """Iter 73 — expose the waste-type catalogue (defaults to D-BMW) so
+    the public registration form can render the "Your primary waste"
+    multi-select. Returns only id + name for each type; no PII, no
+    price. Category defaults to D-BMW per user request but the query
+    param stays open for future forms (D-Municipal, C-Rec, etc.)."""
+    import os
+    tenant_id = request.headers.get("X-Tenant-Id") or os.environ.get(
+        "DEFAULT_TENANT_ID", "tenant_rescigo_default",
+    )
+    rows = await db.waste_types.find(
+        {"tenant_id": tenant_id, "category": category},
+        {"_id": 0, "id": 1, "waste_name": 1, "name": 1, "subcategory": 1},
+    ).sort("waste_name", 1).to_list(500)
+    return [
+        {"id": r["id"],
+          "name": (r.get("waste_name") or r.get("name")
+                    or r.get("subcategory") or category)}
+        for r in rows
+    ]
+
+
 @router.get("/public/locations")
 async def public_locations(request: Request):
     import os

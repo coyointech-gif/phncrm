@@ -4,7 +4,7 @@ import os
 import secrets
 from datetime import datetime, timezone
 from math import atan2, cos, radians, sin, sqrt
-from typing import Optional
+from typing import Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -176,6 +176,7 @@ async def me(cust: dict = Depends(get_current_customer)):
         "vehicle_access": cust.get("vehicle_access", False),
         "vehicle_type": cust.get("vehicle_type"),
         "waste_types": cust.get("waste_types", []),
+        "primary_waste_types": cust.get("primary_waste_types", []),
         "package_id": cust.get("package_id"),
         "status": cust.get("status"),
         "service_status": cust.get("service_status", "active"),
@@ -196,6 +197,8 @@ class CustomerProfileUpdateIn(BaseModel):
     longitude: Optional[float] = None
     vehicle_access: Optional[bool] = None
     vehicle_type: Optional[str] = None
+    # Iter 73 — customer can update their declared primary waste (D-BMW).
+    primary_waste_types: Optional[List[str]] = None
 
 
 @router.put("/me")

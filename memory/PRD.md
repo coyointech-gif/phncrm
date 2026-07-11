@@ -7,6 +7,46 @@
 
 ## Implemented
 
+### Iter 73 (2026-07-11) — "Your primary waste" (D-BMW) multi-select on registration + edit
+
+Customers can now declare which D-BMW waste items they regularly
+dispose of at sign-up and update the list later from their profile.
+This lets Ops route the right bag colours to the right customers.
+
+**Backend**:
+- `CustomerIn` (customer_routes.py) gains `primary_waste_types: List[str] = []`.
+- `CustomerProfileUpdateIn` (customer_app_routes.py) accepts
+  `primary_waste_types: Optional[List[str]]` so `PUT /api/me` can
+  update it.
+- `GET /api/me` includes `primary_waste_types` in the response.
+- **New public endpoint** `GET /api/public/waste-types?category=D-BMW`
+  (no auth) returning `{id, name}` for each waste type — used by the
+  registration form to populate the chip picker. Query param stays
+  open for future categories.
+
+**Frontend**:
+- **PublicRegister.jsx** (Step 2 · Details) — new "Your primary waste"
+  section pinned to the **top**, above Full Name. D-BMW options render
+  as toggle chips (multi-select), optional but encouraged.
+- **MeProfile.jsx** — same section pinned to the top, above Personal.
+  Read-only view shows only the selected chips (+ dashed "Add" button
+  when nothing is saved). Edit view shows all D-BMW options as
+  togglable chips. Save is wired to the existing `PUT /me` flow.
+
+**End-to-end verified via curl**:
+- `GET /public/waste-types?category=D-BMW` → 3 D-BMW types.
+- `PUT /me` with `primary_waste_types` persists two IDs.
+- `GET /me` returns the same IDs on the next request.
+- Profile UI screenshot shows two pre-selected green chips + one
+  unchecked outline chip in edit mode.
+
+### Iter 72 (2026-07-11) — Removed "Bag delivery pending" banner from customer home
+
+- Removed the yellow "Bag delivery still pending" notification block
+  from the top of `/me` (MeDashboard.jsx) per user request. The
+  underlying `deliveryAlert` fetch is retained (dormant) so the banner
+  can be re-enabled instantly if needed.
+
 ### Iter 71 (2026-07-11) — Delivery Report PDF · Database icon on delivered challans
 
 **Backend** — new endpoint `GET /api/delivery-challans/{cid}/delivery-report`

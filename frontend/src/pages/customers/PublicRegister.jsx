@@ -40,7 +40,23 @@ export default function PublicRegister() {
     registration_cert_required: null,
     vehicle_access: true, vehicle_type: "",
     customer_type: "residential", service_frequency: "weekly",
+    primary_waste_types: [],  // Iter 73 — declared primary waste (D-BMW)
   });
+  const [primaryWasteOptions, setPrimaryWasteOptions] = useState([]);
+  useEffect(() => {
+    // Pull D-BMW catalogue (public endpoint, no auth) so the customer
+    // can tick their primary waste before filling out the rest of the
+    // form. Failure is non-fatal — the section just stays empty.
+    api.get("/public/waste-types?category=D-BMW")
+      .then(r => setPrimaryWasteOptions(r.data || []))
+      .catch(() => {});
+  }, []);
+  const togglePrimaryWaste = (id) => setDetails(d => ({
+    ...d,
+    primary_waste_types: d.primary_waste_types.includes(id)
+      ? d.primary_waste_types.filter(x => x !== id)
+      : [...d.primary_waste_types, id],
+  }));
   const [locations, setLocations] = useState([]);
   const [done, setDone] = useState(false);
   const nav = useNavigate();
@@ -187,6 +203,7 @@ export default function PublicRegister() {
         vehicle_access: !!details.vehicle_access,
         vehicle_type: details.vehicle_type || null,
         waste_types: [],
+        primary_waste_types: details.primary_waste_types,
         customer_type: details.customer_type,
         service_frequency: details.service_frequency,
         // Referral / Partner attribution from URL query
@@ -339,7 +356,49 @@ export default function PublicRegister() {
           )}
 
           {step === 2 && (
-            <div className="grid grid-cols-2 gap-4" data-testid="reg-step-details">
+            <div className="space-y-5" data-testid="reg-step-details">
+              {/* Iter 73 — dedicated "Your primary waste" section at the
+                  top of the details step. Multi-select chips from the
+                  D-BMW category. Optional (customer can skip) but
+                  encouraged with a helpful subhead. */}
+              <div className="bg-[#EFF3EE] border border-[#D4E0D1] rounded-md p-4"
+                    data-testid="reg-primary-waste-section">
+                <div className="text-[10px] uppercase tracking-[0.22em] text-[#2D5A27] font-semibold">
+                  Your primary waste
+                </div>
+                <div className="text-[13px] text-[#5C5A55] mt-0.5">
+                  Which of these do you regularly dispose of? Pick all that apply — this helps us schedule the right bags for you.
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {primaryWasteOptions.length === 0 && (
+                    <div className="text-[11px] text-[#8A8780] italic">Loading options…</div>
+                  )}
+                  {primaryWasteOptions.map(o => {
+                    const on = details.primary_waste_types.includes(o.id);
+                    return (
+                      <button key={o.id} type="button"
+                              onClick={() => togglePrimaryWaste(o.id)}
+                              data-testid={`reg-primary-waste-${o.id}`}
+                              aria-pressed={on}
+                              className={`h-9 px-3 rounded-full border text-xs font-medium transition-colors ${
+                                on
+                                  ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                                  : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:border-[#2D5A27]"
+                              }`}>
+                        {on ? "✓ " : ""}{o.name}
+                      </button>
+                    );
+                  })}
+                </div>
+                {details.primary_waste_types.length > 0 && (
+                  <div className="mt-2 text-[10px] uppercase tracking-[0.18em] text-[#2D5A27]"
+                        data-testid="reg-primary-waste-count">
+                    {details.primary_waste_types.length} selected
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
               <TxtField label="Full name" value={details.name} onChange={(v) => setDetails(d => ({ ...d, name: v }))} required />
               <TxtField label="Alt phone" value={details.alternate_phone} onChange={(v) => setDetails(d => ({ ...d, alternate_phone: v }))} />
               <TxtField label="Email" type="email" value={details.email} onChange={(v) => setDetails(d => ({ ...d, email: v }))} />
@@ -457,6 +516,7 @@ export default function PublicRegister() {
                   Review <ArrowRight size={14} weight="bold"/>
                 </button>
               </div>
+              </div>{/* /grid-cols-2 (Iter 73 wraps the whole thing in space-y-5) */}
             </div>
           )}
 

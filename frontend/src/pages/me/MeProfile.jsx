@@ -34,10 +34,30 @@ export default function MeProfile() {
         longitude: r.data.longitude || "",
         vehicle_access: r.data.vehicle_access || false,
         vehicle_type: r.data.vehicle_type || "",
+        primary_waste_types: r.data.primary_waste_types || [],
       });
     } catch (e) { toast.error(formatErr(e)); }
   };
   useEffect(() => { load(); }, []);
+
+  // Iter 73 — D-BMW waste-type catalogue for the "primary waste" chips.
+  // Uses the customer-scoped `/me/waste-categories` endpoint so we
+  // respect tenant isolation. Falls back silently if unreachable.
+  const [primaryOptions, setPrimaryOptions] = useState([]);
+  useEffect(() => {
+    custApi.get("/me/waste-categories")
+      .then(r => {
+        const bmw = (r.data || []).find(c => c.category === "D-BMW");
+        setPrimaryOptions(bmw?.types || []);
+      })
+      .catch(() => {});
+  }, []);
+  const togglePrimaryWaste = (id) => setForm(s => ({
+    ...s,
+    primary_waste_types: (s.primary_waste_types || []).includes(id)
+      ? s.primary_waste_types.filter(x => x !== id)
+      : [...(s.primary_waste_types || []), id],
+  }));
 
   const save = async () => {
     setBusy(true);
@@ -103,6 +123,59 @@ export default function MeProfile() {
                 className="ml-auto h-10 px-3 text-xs text-[#7A2E18] hover:underline">
           Logout
         </button>
+      </div>
+
+      {/* Iter 73 — Your primary waste (D-BMW) — sits above Personal so
+          the customer can update their declared waste in one tap. */}
+      <div className="bg-[#EFF3EE] border border-[#D4E0D1] rounded-md p-4"
+            data-testid="mp-primary-waste-section">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-[#2D5A27] font-semibold">
+          Your primary waste
+        </div>
+        <div className="text-[12px] text-[#5C5A55] mt-0.5">
+          {editing
+            ? "Tap the items you regularly dispose of. Multi-select."
+            : "Items you regularly dispose of."}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {primaryOptions.length === 0 && (
+            <div className="text-[11px] text-[#8A8780] italic">
+              {editing ? "Loading options…" : "No selection yet."}
+            </div>
+          )}
+          {primaryOptions.map(o => {
+            const arr = (editing ? form.primary_waste_types : me.primary_waste_types) || [];
+            const on = arr.includes(o.id);
+            if (!editing && !on) return null;  // read-only: show only selected chips
+            return editing ? (
+              <button key={o.id} type="button"
+                      onClick={() => togglePrimaryWaste(o.id)}
+                      data-testid={`mp-primary-waste-${o.id}`}
+                      aria-pressed={on}
+                      className={`h-9 px-3 rounded-full border text-xs font-medium transition-colors ${
+                        on
+                          ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                          : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:border-[#2D5A27]"
+                      }`}>
+                {on ? "✓ " : ""}{o.name}
+              </button>
+            ) : (
+              <span key={o.id}
+                    data-testid={`mp-primary-waste-chip-${o.id}`}
+                    className="h-9 px-3 inline-flex items-center rounded-full bg-white border border-[#D4E0D1] text-xs text-[#2D5A27] font-medium">
+                ✓ {o.name}
+              </span>
+            );
+          })}
+          {!editing && (me.primary_waste_types || []).length === 0 && primaryOptions.length > 0 && (
+            <button type="button"
+                    onClick={() => setEditing(true)}
+                    data-testid="mp-primary-waste-add"
+                    className="h-9 px-3 rounded-full border border-dashed border-[#2D5A27] text-xs text-[#2D5A27] font-medium hover:bg-white">
+              + Add your primary waste
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Personal */}
