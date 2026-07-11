@@ -7,6 +7,63 @@
 
 ## Implemented
 
+### Iter 67 (2026-07-11) — REVERT: Bag Delivery Clubbing removed · Standalone Deliveries page
+
+**Pivot from user's final message**: "let's rework the bag delivery, let go back to old system, lets keep them both separate, SR separate, and bag delivery separate (create a bag delivery page in staff app)".
+
+**Backend cleanup (`qr_routes.py`)**:
+- **DELETED** endpoints:
+  - `GET /api/customers/{cid}/pending-deliveries`
+  - `GET /api/service-requests/{sr}/clubbing-suggestions`
+  - `POST /api/service-requests/{sr}/attach-delivery/{cid}`
+  - `POST /api/service-requests/{sr}/detach-delivery/{cid}`
+- All four now return **404** — confirmed by testing agent (8/8 pytest).
+
+**Backend enrichment (`staff_app_routes.py`)**:
+- `GET /api/staff-app/tasks` — removed `attached_delivery_challan_ids`,
+  `has_attached_delivery`, `attached_deliveries` hydration. Task cards
+  stay purely about waste-collection now.
+- `GET /api/staff-app/deliveries` — kept scope (`status="assigned"` only)
+  and enriched each row with `customer_latitude`, `customer_longitude`,
+  `customer_landmark`, `customer_code` so the field-staff card can render
+  Navigate button + address line.
+
+**Data migration** — one-shot cleanup (already run in this session):
+- 6 non-delivered clubbed challans reset to `draft` (staff+date cleared,
+  `clubbed_with_sr_id`/`clubbed_at`/`clubbed_by` unset).
+- Delivered clubbed challans: preserved as delivered, clubbing tags
+  stripped (0 in this env).
+- Task docs: `attached_delivery_challan_ids`, `has_attached_delivery`
+  fields unset across the fleet (0 in this env).
+
+**Frontend — new dedicated page (`StaffDeliveries.jsx`)**:
+- Route: `/staff-app/deliveries`.
+- Sections: **Backlog** (earlier days · warn tone), **Today** (blue),
+  **Upcoming** (muted).
+- Card renders: challan_no, delivery_date, customer name, colour
+  swatch, waste category, bag count + ₹ total, tap-to-call phone,
+  address + landmark, QR bag range, `Navigate` (opens Google Maps
+  directions to customer GPS), `Delivered` button (prompts signer,
+  captures live GPS, POST to `/staff-app/deliveries/{cid}/complete`).
+
+**Frontend — nav & removals**:
+- `StaffLayout.jsx`: bottom nav now **4 tabs** — Duty · Tasks ·
+  **Deliveries** · POS.
+- `StaffTasks.jsx`: removed the embedded blue "Bag deliveries" block
+  and the `+N to deliver` badge on task cards.
+- `ServiceRequestList.jsx`: removed the yellow "+X bag delivery pending"
+  chip under customer names + the `AttachDeliveryModal`.
+- `ServiceRequestDetail.jsx`: removed the "Attached bag deliveries"
+  section and the `clubbing-suggestions` fetch.
+- `QrInventory.jsx`: removed the derived `OUT FOR DELIVERY` label —
+  challan status column now shows the raw enum only.
+
+**Tests**: `testing_agent_v3_fork` → iter49 = 100 % pass. Backend
+pytest 8/8 (endpoint 404 checks, task field stripping, deliveries
+enrichment, complete-delivery regression, DB cleanup verification).
+Frontend Playwright 6/6 (deliveries page renders, 4-tab nav, no
+clubbing UI anywhere).
+
 ### Iter 66 (2026-07-11) — Audit Report submodule + OUT-FOR-DELIVERY label + delivered filter
 
 **New QR Bag & Inventory tab · "Audit"**:
