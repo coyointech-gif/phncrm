@@ -551,6 +551,25 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
     # ── QR bag block · tabular ──
     qr_bags = invoice.get("_qr_bags") or []
     bag_codes = invoice.get("field_bag_codes") or []
+    # Iter 51 — force a page break BEFORE the chain-of-custody block so
+    # the QR-bag table, chain path and audit trail always render on a
+    # fresh page (they were getting clipped by the signature/footer
+    # band when page 2 was dense). The continuation page reprints a
+    # compact header + footer so it looks like a proper page 3.
+    c.showPage()
+    c.setFillColor(PRIMARY)
+    c.rect(0, H - 3 * cm, W, 3 * cm, fill=1, stroke=0)
+    c.setFillColor(white)
+    c.setFont("Helvetica-Bold", 18)
+    c.drawString(2 * cm, H - 1.7 * cm, "DETAILED INVOICE")
+    c.setFont("Helvetica", 9)
+    c.drawString(2 * cm, H - 2.35 * cm, "Chain of custody · QR bags · audit trail")
+    c.setFont("Helvetica-Bold", 10)
+    c.drawRightString(W - 2 * cm, H - 1.7 * cm, invoice["invoice_no"])
+    c.setFont("Helvetica", 8)
+    c.drawRightString(W - 2 * cm, H - 2.35 * cm,
+                       f"Page 3 · {tenant.get('name', 'Rescigo Health')}")
+    y = H - 4 * cm
     y = _section("QR-coded bags · chain of custody", y)
     if qr_bags:
         c.setFillColor(black); c.setFont("Helvetica", 8)

@@ -7,6 +7,32 @@
 
 ## Implemented
 
+### Iter 51 (2026-07-11) — Detailed-PDF page break + hide drafts from Invoices List
+
+**Bug 1**: Detailed invoice PDF page 2 was overflowing — the Chain-of-
+Custody block + audit trail were being clipped by the signature/footer
+band when the QR-bag table was long.
+
+**Fix**: Force a page break BEFORE the "QR-coded bags · chain of
+custody" section, redraw a compact header ("Page 3 · Chain of custody ·
+QR bags · audit trail") and continue rendering. Verified: detailed PDF
+now renders 3 pages (was 2). File: `pdf_service.py`.
+
+**Bug 2**: Approved invoices from Invoice-Pending appeared to "not
+show" in the Invoices List page because drafts were being listed
+alongside them (visually indistinguishable + noise).
+
+**Fix**: `/finance/invoices` now excludes `status='draft'` /
+`payment_status='draft'` by default. New `?include_drafts=true` query
+param preserves the old behaviour for audit exports. Drafts still
+appear in `/finance/draft-invoices` (Invoice-Pending queue).
+File: `finance_routes.py:list_invoices`.
+
+**Verification**: Inserted a temp draft; `/finance/invoices` returned
+2 (excludes draft); `?include_drafts=true` returned 3;
+`/finance/draft-invoices` returned 1. Test draft cleaned up.
+
+
 ### Iter 50 (2026-07-11) — Fix: Reschedule/Reassign not visible in Field Staff My Tasks
 
 **Bug**: When a service request was rescheduled or reassigned, the linked

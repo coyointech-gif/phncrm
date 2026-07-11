@@ -682,6 +682,7 @@ async def _auto_email_invoice(invoice: dict, request: Request, user: dict) -> No
 @router.get("/finance/invoices")
 async def list_invoices(request: Request, payment_status: Optional[str] = None,
                          customer_id: Optional[str] = None,
+                         include_drafts: bool = False,
                          limit: int = 200,
                          user: dict = Depends(get_current_user)):
     q = {"tenant_id": user["tenant_id"]}
@@ -689,6 +690,14 @@ async def list_invoices(request: Request, payment_status: Optional[str] = None,
         q["payment_status"] = payment_status
     if customer_id:
         q["customer_id"] = customer_id
+    # Hide draft invoices from the main Invoices list — those belong to
+    # the Finance → Invoice Pending queue until office staff approves
+    # them. Callers that explicitly filter by a draft status, or pass
+    # `include_drafts=true`, still see them.
+    if not include_drafts and payment_status != "draft":
+        q["status"] = {"$nin": ["draft"]}
+        if "payment_status" not in q:
+            q["payment_status"] = {"$nin": ["draft"]}
     rows = await db.invoices.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
     base = await _public_base_url_for_tenant(request, user["tenant_id"])
     for r in rows:
