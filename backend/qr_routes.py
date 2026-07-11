@@ -1403,3 +1403,262 @@ async def detach_delivery_from_sr(sr_id: str, cid: str,
             {"$pull": {"attached_delivery_challan_ids": cid}},
         )
     return {"success": True, "detached_challan_id": cid}
+
+
+# ── Iter 66 — QR Bag & Inventory Audit Report ─────────────────────
+@router.get("/qr-audit-report")
+async def qr_audit_report(user: dict = Depends(get_current_user),
+                            date_from: Optional[str] = None,
+                            date_to: Optional[str] = None):
+    """Tenant-wide QR bag audit report as structured JSON.
+
+    Powers the Audit tab in QR Bag & Inventory + the PDF export.
+    Aggregates batch counts, bag lifecycle, custody events, delivery /
+    collection stats, financial exposure, and top-5 outstanding
+    customers.
+    """
+    tid = user["tenant_id"]
+    q_bag: dict = {"tenant_id": tid}
+    if date_from:
+        q_bag["created_at"] = {"$gte": f"{date_from}T00:00:00+00:00"}
+    if date_to:
+        q_bag.setdefault("created_at", {})["$lte"] = f"{date_to}T23:59:59+00:00"
+
+    # Batch stats
+    batch_rows = await db.qr_batches.aggregate([
+        {"$match": {"tenant_id": tid}},
+        {"$group": {"_id": {"cat": "$waste_category",
+                              "colour": "$colour_code"},
+                     "count": {"$sum": 1},
+                     "cost": {"$sum": {"$multiply": [
+                         "$total_bags", "$price_per_bag"]}},
+                     "bags": {"$sum": "$total_bags"}}},
+    ]).to_list(200)
+    by_category: dict = {}
+    for r in batch_rows:
+        cat = (r["_id"].get("cat") or "UNKNOWN")
+        entry = by_category.setdefault(cat, {"batches": 0, "bags": 0,
+                                                "value": 0.0,
+                                                "by_colour": {}})
+        entry["batches"] += r["count"]
+        entry["bags"] += r.get("bags") or 0
+        entry["value"] += float(r.get("cost") or 0)
+        c = (r["_id"].get("colour") or "unspecified")
+        entry["by_colour"][c] = entry["by_colour"].get(c, 0) + (r.get("bags") or 0)
+
+    # Bag lifecycle
+    bag_rows = await db.qr_bags.aggregate([
+        {"$match": {"tenant_id": tid}},
+        {"$group": {"_id": "$status", "count": {"$sum": 1}}},
+    ]).to_list(20)
+    lifecycle = {r["_id"] or "unknown": r["count"] for r in bag_rows}
+
+    # Custody events
+    total_events = await db.qr_chain_of_custody.count_documents({"tenant_id": tid})
+    manual_events = await db.qr_chain_of_custody.count_documents(
+        {"tenant_id": tid, "manual": True})
+
+    # Challan / delivery stats
+    challans_by_status = {}
+    async for r in db.delivery_challans.aggregate([
+        {"$match": {"tenant_id": tid}},
+        {"$group": {"_id": "$status", "count": {"$sum": 1},
+                     "cost": {"$sum": "$total_cost"}}},
+    ]):
+        challans_by_status[r["_id"] or "unknown"] = {
+            "count": r["count"], "value": float(r.get("cost") or 0)}
+
+    # Financial exposure (bag-related invoices only)
+    inv_rows = await db.invoices.aggregate([
+        {"$match": {"tenant_id": tid, "source": "qr_assign_range"}},
+        {"$group": {"_id": "$payment_status",
+                     "count": {"$sum": 1},
+                     "amount": {"$sum": "$total"}}},
+    ]).to_list(20)
+    finance = {r["_id"] or "unknown": {"count": r["count"],
+                                          "amount": float(r["amount"])}
+                 for r in inv_rows}
+
+    # Top-5 customers with the most outstanding bags
+    outstanding = await db.qr_bags.aggregate([
+        {"$match": {"tenant_id": tid,
+                     "status": {"$in": ["assigned", "delivered"]}}},
+        {"$group": {"_id": "$customer_id", "n": {"$sum": 1}}},
+        {"$sort": {"n": -1}}, {"$limit": 5},
+    ]).to_list(5)
+    top_hold = []
+    for r in outstanding:
+        if not r["_id"]:
+            continue
+        c = await db.customers.find_one({"id": r["_id"], "tenant_id": tid},
+                                          {"_id": 0, "name": 1, "phone": 1,
+                                            "customer_code": 1})
+        if c:
+            top_hold.append({"customer_id": r["_id"], **c, "bags_held": r["n"]})
+
+    now = now_iso()
+    return {
+        "tenant_id": tid,
+        "generated_at": now,
+        "date_from": date_from, "date_to": date_to,
+        "by_category": by_category,
+        "bag_lifecycle": lifecycle,
+        "custody": {"total_events": total_events,
+                     "manual_events": manual_events,
+                     "manual_pct": round(
+                         (manual_events / total_events * 100) if total_events else 0, 2)},
+        "challans_by_status": challans_by_status,
+        "finance": finance,
+        "top_holders": top_hold,
+    }
+
+
+@router.get("/qr-audit-report/pdf")
+async def qr_audit_report_pdf(user: dict = Depends(get_current_user),
+                                date_from: Optional[str] = None,
+                                date_to: Optional[str] = None):
+    """PDF export of the QR audit report — landscape A4, modern layout."""
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.units import cm
+    from reportlab.lib.colors import HexColor, white, black
+    import os as _os
+    from reportlab.lib.utils import ImageReader
+
+    data = await qr_audit_report(user=user, date_from=date_from,
+                                    date_to=date_to)
+    tenant = await db.tenants.find_one({"id": user["tenant_id"]},
+                                          {"_id": 0}) or {}
+
+    PRIMARY = HexColor("#2D5A27")
+    MUTED = HexColor("#5C5A55")
+    LINE = HexColor("#E5E2D9")
+    SOFT = HexColor("#F7F6F2")
+
+    buf = io.BytesIO()
+    W, H = landscape(A4)
+    c = canvas.Canvas(buf, pagesize=landscape(A4))
+    logo = "/app/frontend/public/brand/rescigo-logo.png"
+
+    # Header
+    c.setFillColor(SOFT); c.rect(0, H - 2.4 * cm, W, 2.4 * cm, fill=1, stroke=0)
+    if _os.path.exists(logo):
+        c.drawImage(ImageReader(logo), 1.2 * cm, H - 2.0 * cm,
+                     width=3.2 * cm, height=1.4 * cm,
+                     preserveAspectRatio=True, mask="auto")
+    c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 18)
+    c.drawRightString(W - 1.2 * cm, H - 1.35 * cm, "QR BAG & INVENTORY · AUDIT REPORT")
+    c.setFont("Helvetica", 9); c.setFillColor(MUTED)
+    c.drawRightString(W - 1.2 * cm, H - 1.85 * cm,
+                       tenant.get("name") or "Rescigo Health")
+    scope = "All time"
+    if date_from or date_to:
+        scope = f"{date_from or '…'}  →  {date_to or '…'}"
+    c.setFont("Helvetica", 8)
+    c.drawString(1.2 * cm, H - 2.2 * cm,
+                  f"Generated: {_fmt_dmy(data['generated_at'])}  ·  Scope: {scope}")
+
+    # Layout — 3 columns of stat blocks
+    y = H - 3.4 * cm
+    col_w = (W - 3.6 * cm) / 3
+
+    def _card(x0, y0, title, rows):
+        c.setFillColor(SOFT)
+        c.roundRect(x0, y0 - 5.0 * cm, col_w, 5.0 * cm, 4, fill=1, stroke=0)
+        c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 8)
+        c.drawString(x0 + 0.3 * cm, y0 - 0.5 * cm, title.upper())
+        c.setFillColor(black); c.setFont("Helvetica", 9)
+        yy = y0 - 1.15 * cm
+        for k, v in rows[:10]:
+            c.setFillColor(MUTED); c.setFont("Helvetica", 8)
+            c.drawString(x0 + 0.3 * cm, yy, str(k)[:32])
+            c.setFillColor(black); c.setFont("Helvetica-Bold", 9)
+            c.drawRightString(x0 + col_w - 0.3 * cm, yy, str(v))
+            yy -= 0.42 * cm
+
+    # Card 1 — bag lifecycle
+    life = data.get("bag_lifecycle") or {}
+    _card(1.2 * cm, y, "Bag lifecycle",
+           [(s.upper(), n) for s, n in life.items()])
+    # Card 2 — challans by status
+    challans = data.get("challans_by_status") or {}
+    _card(1.2 * cm + col_w + 0.6 * cm, y, "Challans by status",
+           [(s.upper(), f"{d['count']}  ·  Rs. {d['value']:,.0f}")
+            for s, d in challans.items()])
+    # Card 3 — finance
+    fin = data.get("finance") or {}
+    _card(1.2 * cm + 2 * (col_w + 0.6 * cm), y, "Finance (bag invoices)",
+           [(s.upper(), f"{d['count']}  ·  Rs. {d['amount']:,.0f}")
+            for s, d in fin.items()])
+
+    # Second row — by-category matrix
+    y2 = y - 5.8 * cm
+    c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 8)
+    c.drawString(1.2 * cm, y2, "STOCK BY WASTE CATEGORY  ·  COLOUR CODING (CPCB)")
+    y2 -= 0.35 * cm
+    c.setStrokeColor(LINE); c.line(1.2 * cm, y2, W - 1.2 * cm, y2)
+    y2 -= 0.55 * cm
+    by_cat = data.get("by_category") or {}
+    for cat, info in by_cat.items():
+        c.setFillColor(black); c.setFont("Helvetica-Bold", 10)
+        c.drawString(1.2 * cm, y2, cat)
+        c.setFont("Helvetica", 8); c.setFillColor(MUTED)
+        c.drawString(4 * cm, y2,
+                      f"{info['batches']} batches · {info['bags']} bags · Rs. {info['value']:,.0f}")
+        # Colour breakdown
+        colours = info.get("by_colour") or {}
+        xx = 14 * cm
+        for col, n in list(colours.items())[:6]:
+            c.setFillColor(_colour_hex(col))
+            c.circle(xx, y2 + 0.1 * cm, 0.2 * cm, fill=1, stroke=0)
+            c.setFillColor(black); c.setFont("Helvetica", 8)
+            c.drawString(xx + 0.35 * cm, y2, f"{col} · {n}")
+            xx += 3.2 * cm
+        y2 -= 0.55 * cm
+
+    # Custody KPI + top holders
+    y3 = y2 - 0.8 * cm
+    c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 8)
+    c.drawString(1.2 * cm, y3, "CUSTODY EVENTS")
+    custody = data.get("custody") or {}
+    c.setFillColor(black); c.setFont("Helvetica-Bold", 12)
+    c.drawString(1.2 * cm, y3 - 0.6 * cm,
+                  f"{custody.get('total_events', 0):,} events")
+    c.setFont("Helvetica", 8); c.setFillColor(MUTED)
+    c.drawString(1.2 * cm, y3 - 1.0 * cm,
+                  f"Manual entries: {custody.get('manual_events', 0)} ({custody.get('manual_pct', 0)} %)")
+
+    c.setFillColor(PRIMARY); c.setFont("Helvetica-Bold", 8)
+    c.drawString(11 * cm, y3, "TOP CUSTOMERS HOLDING BAGS")
+    yy = y3 - 0.5 * cm
+    for h in data.get("top_holders", [])[:5]:
+        c.setFillColor(black); c.setFont("Helvetica", 9)
+        c.drawString(11 * cm, yy,
+                      f"{h.get('name','—')}  ·  {h.get('customer_code','')}")
+        c.setFont("Helvetica-Bold", 9); c.setFillColor(PRIMARY)
+        c.drawRightString(W - 1.2 * cm, yy, f"{h['bags_held']} bags")
+        yy -= 0.45 * cm
+
+    # Footer
+    c.setFillColor(SOFT); c.rect(0, 0, W, 0.9 * cm, fill=1, stroke=0)
+    c.setFillColor(MUTED); c.setFont("Helvetica", 7)
+    c.drawString(1.2 * cm, 0.3 * cm,
+                  "System-generated audit report · Rescigo QR Bag & Inventory")
+    c.drawRightString(W - 1.2 * cm, 0.3 * cm,
+                       f"Generated {_fmt_dmy(data['generated_at'])}")
+
+    c.showPage(); c.save(); buf.seek(0)
+    return StreamingResponse(
+        buf, media_type="application/pdf",
+        headers={"Content-Disposition":
+                  'attachment; filename="qr-audit-report.pdf"'},
+    )
+
+
+def _colour_hex(v: Optional[str]):
+    from reportlab.lib.colors import HexColor
+    return {
+        "yellow": HexColor("#F5C518"), "blue": HexColor("#1E5FA0"),
+        "red": HexColor("#C0392B"), "white": HexColor("#F4F4F4"),
+        "black": HexColor("#1A1A1A"), "grey": HexColor("#7A7A7A"),
+    }.get((v or "").lower(), HexColor("#B0B0B0"))

@@ -7,6 +7,39 @@
 
 ## Implemented
 
+### Iter 66 (2026-07-11) — Audit Report submodule + OUT-FOR-DELIVERY label + delivered filter
+
+**New QR Bag & Inventory tab · "Audit"**:
+- `GET /api/qr-audit-report` — tenant-wide structured JSON aggregating
+  batches per category+colour, bag lifecycle (`generated / assigned /
+  delivered / collected / …`), custody event totals + manual-entry
+  percentage, challans by status with ₹ value, finance breakdown for
+  bag invoices, and top-5 customers still holding assigned/delivered
+  bags.
+- `GET /api/qr-audit-report/pdf` — modern landscape A4 PDF with Rescigo
+  logo, 3 stat cards (Lifecycle, Challans, Finance), category matrix
+  with CPCB colour swatches, and Custody KPI + Top Holders row.
+- Optional `date_from` / `date_to` query params.
+- Frontend `AuditTab` in `QrInventory.jsx` — inline stat cards,
+  category+colour chip matrix, "Download detailed PDF" button.
+- Verified: 8/8 sections rendered in PDF, JSON returns full breakdown
+  (BMW category, 3482 generated / 67 assigned / 77 delivered / 7
+  collected bags, 6 custody events with 50 % manual, delivered +
+  assigned challans, unpaid finance bucket, 1 top holder).
+
+**"OUT FOR DELIVERY" derived label**:
+- Challan rows with `status='assigned'` AND `clubbed_with_sr_id` now
+  render a **blue** `OUT FOR DELIVERY` chip instead of `assigned`.
+  Enum unchanged — display-only, backward-compatible.
+
+**Staff card badge honesty**:
+- The `+N to deliver` badge on the pickup card now filters out
+  attached deliveries whose status is already `delivered`, so a
+  partially handed-over set (e.g. 3 out of 4 challans done) shows the
+  remaining count only. Field staff can complete the rest one-by-one
+  without the badge lying.
+
+
 ### Iter 65 (2026-07-11) — Historical clubbing backfill
 
 **Bug**: Existing clubbed challans (`DC-000004 / 011 / 012 / 014 / 017 /

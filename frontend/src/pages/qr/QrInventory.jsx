@@ -7,7 +7,7 @@ import {
   FileText, Scan, Plus, ArrowsClockwise, Download, WhatsappLogo, Trash,
 } from "@phosphor-icons/react";
 
-const TABS = ["generate", "batches", "print", "assign", "requests", "challans", "tracking"];
+const TABS = ["generate", "batches", "print", "assign", "requests", "challans", "tracking", "audit"];
 const TAB_LABELS = {
   generate: "Generate", batches: "Batches", print: "Print Center",
   assign: "Customer Assign", requests: "Bag Requests",
@@ -77,6 +77,7 @@ export default function QrInventory() {
       {tab === "requests" && <RequestsTab onAssign={handleAssignFromRequest}/>}
       {tab === "challans" && <ChallansTab onDone={loadInv}/>}
       {tab === "tracking" && <TrackingTab onDone={loadInv}/>}
+      {tab === "audit" && <AuditTab/>}
     </AppShell>
   );
 }
@@ -766,8 +767,11 @@ function ChallansTab({ onDone }) {
                       <span className={`text-[10px] px-2 py-0.5 rounded uppercase tracking-wider ${
                         c.status === "draft" ? "bg-[#F9E4B7] text-[#7A5A11]" :
                         c.status === "delivered" ? "bg-[#D4E0D1] text-[#2D5A27]" :
+                        c.status === "assigned" && c.clubbed_with_sr_id ? "bg-[#DDE9F6] text-[#0D47A1]" :
                         "bg-[#F7F6F2] text-[#5C5A55]"
-                      }`}>{c.status}</span>
+                      }`}>
+                        {c.status === "assigned" && c.clubbed_with_sr_id ? "OUT FOR DELIVERY" : c.status}
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       <button onClick={() => setEditing({
@@ -997,3 +1001,146 @@ const Field = ({ label, children }) => (
     {children}
   </div>
 );
+
+/* ---------- 8. Audit Report ---------- */
+// Iter 66 — tenant-wide QR bag audit report with detailed PDF export.
+function AuditTab() {
+  const [data, setData] = useState(null);
+  const [range, setRange] = useState({ from: "", to: "" });
+  const [loading, setLoading] = useState(false);
+  const load = () => {
+    setLoading(true);
+    const params = new URLSearchParams();
+    if (range.from) params.set("date_from", range.from);
+    if (range.to) params.set("date_to", range.to);
+    api.get(`/qr-audit-report?${params}`).then(r => setData(r.data))
+      .catch(e => toast.error(formatApiError(e)))
+      .finally(() => setLoading(false));
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+  const downloadPdf = () => {
+    const params = new URLSearchParams();
+    if (range.from) params.set("date_from", range.from);
+    if (range.to) params.set("date_to", range.to);
+    const base = process.env.REACT_APP_BACKEND_URL;
+    window.open(`${base}/api/qr-audit-report/pdf?${params}`, "_blank");
+  };
+  const colourSwatch = (v) => ({
+    yellow: "#F5C518", blue: "#1E5FA0", red: "#C0392B", white: "#F4F4F4",
+    black: "#1A1A1A", grey: "#7A7A7A",
+  }[v] || "#B0B0B0");
+  return (
+    <div className="space-y-4" data-testid="qr-audit-tab">
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">From</label>
+          <input type="date" value={range.from} onChange={e => setRange(s => ({...s, from: e.target.value}))}
+                 data-testid="qr-audit-from" className="block h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+        </div>
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">To</label>
+          <input type="date" value={range.to} onChange={e => setRange(s => ({...s, to: e.target.value}))}
+                 data-testid="qr-audit-to" className="block h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+        </div>
+        <button onClick={load} disabled={loading} data-testid="qr-audit-apply"
+                className="h-9 px-3 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-xs">
+          {loading ? "Loading…" : "Apply"}
+        </button>
+        <button onClick={downloadPdf} data-testid="qr-audit-download"
+                className="h-9 px-3 border border-[#2D5A27] text-[#2D5A27] hover:bg-[#EFF3EE] rounded text-xs">
+          Download detailed PDF
+        </button>
+      </div>
+      {data && (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {/* Lifecycle */}
+            <div className="bg-white border border-[#E5E2D9] rounded-md p-4">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Bag lifecycle</div>
+              <div className="space-y-1 mt-2">
+                {Object.entries(data.bag_lifecycle || {}).map(([s, n]) => (
+                  <div key={s} className="flex justify-between text-sm">
+                    <span className="uppercase text-[10px] tracking-wider text-[#5C5A55]">{s}</span>
+                    <span className="font-mono font-semibold">{n}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {/* Challans */}
+            <div className="bg-white border border-[#E5E2D9] rounded-md p-4">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Challans by status</div>
+              <div className="space-y-1 mt-2">
+                {Object.entries(data.challans_by_status || {}).map(([s, d]) => (
+                  <div key={s} className="flex justify-between text-sm">
+                    <span className="uppercase text-[10px] tracking-wider text-[#5C5A55]">{s}</span>
+                    <span className="font-mono">{d.count} · ₹{d.value.toFixed(0)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {/* Finance */}
+            <div className="bg-white border border-[#E5E2D9] rounded-md p-4">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Finance · bag invoices</div>
+              <div className="space-y-1 mt-2">
+                {Object.entries(data.finance || {}).map(([s, d]) => (
+                  <div key={s} className="flex justify-between text-sm">
+                    <span className="uppercase text-[10px] tracking-wider text-[#5C5A55]">{s}</span>
+                    <span className="font-mono">{d.count} · ₹{d.amount.toFixed(0)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+          {/* Category matrix */}
+          <div className="bg-white border border-[#E5E2D9] rounded-md p-4">
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Stock by waste category · CPCB colours</div>
+            <div className="mt-2 space-y-2">
+              {Object.entries(data.by_category || {}).map(([cat, info]) => (
+                <div key={cat} className="border-t border-[#F7F6F2] pt-2 flex flex-wrap items-center gap-3">
+                  <div className="min-w-[8rem]">
+                    <div className="font-semibold">{cat}</div>
+                    <div className="text-[11px] text-[#5C5A55]">
+                      {info.batches} batches · {info.bags} bags · ₹{info.value.toFixed(0)}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {Object.entries(info.by_colour || {}).map(([col, n]) => (
+                      <span key={col} className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-[#F7F6F2]">
+                        <span className="w-3 h-3 rounded-full border border-[#00000020]" style={{background: colourSwatch(col)}}/>
+                        {col} · {n}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+          {/* Custody + top holders */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="bg-white border border-[#E5E2D9] rounded-md p-4">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Chain of custody events</div>
+              <div className="font-heading text-3xl mt-2 text-[#2D5A27]">
+                {(data.custody?.total_events || 0).toLocaleString()}
+              </div>
+              <div className="text-[11px] text-[#5C5A55]">
+                Manual entries: {data.custody?.manual_events || 0} ({data.custody?.manual_pct || 0} %)
+              </div>
+            </div>
+            <div className="bg-white border border-[#E5E2D9] rounded-md p-4">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Top holders (bags with customer)</div>
+              <div className="mt-2 space-y-1">
+                {(data.top_holders || []).map(h => (
+                  <div key={h.customer_id} className="flex justify-between text-sm">
+                    <span>{h.name} <span className="text-[10px] text-[#8A8780] font-mono">{h.customer_code}</span></span>
+                    <span className="font-mono font-semibold text-[#2D5A27]">{h.bags_held} bags</span>
+                  </div>
+                ))}
+                {(data.top_holders || []).length === 0 && <div className="text-[11px] text-[#8A8780]">No customer holdings recorded.</div>}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
