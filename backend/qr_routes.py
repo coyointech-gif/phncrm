@@ -999,6 +999,234 @@ def _fmt_dmy(iso: str) -> str:
         return iso[:10] or "—"
 
 
+def _fmt_dmy_hm(iso: str) -> str:
+    """YYYY-MM-DDTHH:MM:...  → DD-MM-YYYY HH:MM.  Best-effort — returns
+    the raw string on parse failure so operators still see something."""
+    if not iso:
+        return "—"
+    try:
+        d = iso[:10]; t = iso[11:16]
+        y, mm, dd = d.split("-")
+        return f"{dd}-{mm}-{y} {t}"
+    except Exception:
+        return iso[:16] or "—"
+
+
+@router.get("/delivery-challans/{cid}/delivery-report")
+async def challan_delivery_report(cid: str,
+                                    user: dict = Depends(get_current_user)):
+    """Iter 71 — full delivery report PDF for a *delivered* challan.
+    Includes everything on the challan **plus** the two GPS points
+    captured at handover (customer address on file vs the field-staff's
+    live coordinates), the drift distance between them, and a Google
+    Maps directions URL that operators can share with a courier for
+    dispute resolution or reconciliation.
+    """
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import cm
+    from reportlab.lib.colors import HexColor
+    import io, math
+
+    tid = user["tenant_id"]
+    ch = await db.delivery_challans.find_one(
+        {"id": cid, "tenant_id": tid}, {"_id": 0},
+    )
+    if not ch:
+        raise HTTPException(404, "Challan not found")
+    if ch.get("status") != "delivered":
+        raise HTTPException(
+            400,
+            f"Delivery report is only available for delivered challans "
+            f"(current status: {ch.get('status')}).",
+        )
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0}) or {}
+    conf = ch.get("delivery_confirmation") or {}
+
+    # Staff details
+    staff_doc = None
+    if ch.get("assigned_staff_id"):
+        staff_doc = await db.field_staff.find_one(
+            {"id": ch["assigned_staff_id"], "tenant_id": tid},
+            {"_id": 0, "name": 1, "phone": 1, "staff_code": 1},
+        )
+    # Customer coords
+    cust_doc = None
+    if ch.get("customer_id"):
+        cust_doc = await db.customers.find_one(
+            {"id": ch["customer_id"], "tenant_id": tid},
+            {"_id": 0, "name": 1, "phone": 1, "address": 1, "landmark": 1,
+              "latitude": 1, "longitude": 1, "customer_code": 1, "email": 1},
+        )
+
+    cust_lat = (cust_doc or {}).get("latitude")
+    cust_lng = (cust_doc or {}).get("longitude")
+    del_lat = conf.get("latitude")
+    del_lng = conf.get("longitude")
+
+    # Haversine drift (m) — small helper, no external dep.
+    drift_m = None
+    if all(v is not None for v in (cust_lat, cust_lng, del_lat, del_lng)):
+        try:
+            R = 6_371_000.0
+            phi1 = math.radians(float(cust_lat))
+            phi2 = math.radians(float(del_lat))
+            dphi = math.radians(float(del_lat) - float(cust_lat))
+            dlam = math.radians(float(del_lng) - float(cust_lng))
+            a = (math.sin(dphi / 2) ** 2
+                  + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2) ** 2)
+            drift_m = int(2 * R * math.asin(math.sqrt(a)))
+        except (TypeError, ValueError):
+            drift_m = None
+
+    # Directions URL — customer → delivery point (falls back to plain
+    # place URL if only one side has coords).
+    directions_url = None
+    place_url_cust = None
+    place_url_del = None
+    if cust_lat and cust_lng and del_lat and del_lng:
+        directions_url = (
+            "https://www.google.com/maps/dir/?api=1"
+            f"&origin={cust_lat},{cust_lng}&destination={del_lat},{del_lng}"
+            "&travelmode=driving"
+        )
+    if cust_lat and cust_lng:
+        place_url_cust = f"https://www.google.com/maps?q={cust_lat},{cust_lng}"
+    if del_lat and del_lng:
+        place_url_del = f"https://www.google.com/maps?q={del_lat},{del_lng}"
+
+    # ---- PDF layout ----
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    W, H = A4
+    PRIMARY = HexColor("#2D5A27")
+    OK_GREEN = HexColor("#1B5E20")
+    MUTED = HexColor("#5C5A55")
+    LINE = HexColor("#E5E2D9")
+    SOFT = HexColor("#F7F6F2")
+    BLUE = HexColor("#0D47A1")
+
+    y = H - 1.6 * cm
+    # Header
+    c.setFillColor(PRIMARY)
+    c.setFont("Helvetica-Bold", 18)
+    c.drawString(1.6 * cm, y, "Delivery Report")
+    c.setFont("Helvetica", 9)
+    c.setFillColor(MUTED)
+    c.drawRightString(W - 1.6 * cm, y + 4,
+                       f"Challan {ch.get('challan_no', '—')}")
+    y -= 0.55 * cm
+    c.setFillColor(MUTED)
+    c.setFont("Helvetica", 9)
+    c.drawString(1.6 * cm, y,
+                  f"{tenant.get('name', 'Rescigo')} · Chain-of-Custody Handover Record")
+    y -= 0.35 * cm
+    c.setStrokeColor(LINE); c.setLineWidth(0.6)
+    c.line(1.6 * cm, y, W - 1.6 * cm, y)
+    y -= 0.55 * cm
+
+    def row(label, value, y_pos, label_w=4.5 * cm):
+        c.setFillColor(MUTED); c.setFont("Helvetica", 8.5)
+        c.drawString(1.6 * cm, y_pos, label.upper())
+        c.setFillColor(HexColor("#1A1A1A")); c.setFont("Helvetica", 10)
+        c.drawString(1.6 * cm + label_w, y_pos, str(value or "—"))
+        return y_pos - 0.5 * cm
+
+    def section(title, y_pos, tint=SOFT, colour=PRIMARY):
+        c.setFillColor(tint)
+        c.rect(1.6 * cm, y_pos - 0.05 * cm, W - 3.2 * cm, 0.55 * cm, fill=1, stroke=0)
+        c.setFillColor(colour); c.setFont("Helvetica-Bold", 10)
+        c.drawString(1.8 * cm, y_pos + 0.12 * cm, title)
+        return y_pos - 0.75 * cm
+
+    # ── 1. Challan block ──
+    y = section("Challan Details", y)
+    y = row("Challan no.", ch.get("challan_no"), y)
+    y = row("Waste category", ch.get("waste_category"), y)
+    y = row("Colour code", (ch.get("colour_code") or "—").upper(), y)
+    y = row("Bag range", f"{ch.get('first_code','—')} → {ch.get('last_code','—')}", y)
+    y = row("Bag count", ch.get("count"), y)
+    y = row("Total value", f"₹{float(ch.get('total_cost') or 0):.2f}", y)
+
+    y -= 0.15 * cm
+    # ── 2. Customer block ──
+    y = section("Customer", y)
+    y = row("Name", (cust_doc or {}).get("name") or ch.get("customer_name"), y)
+    y = row("Customer code", (cust_doc or {}).get("customer_code"), y)
+    y = row("Phone", (cust_doc or {}).get("phone") or ch.get("customer_phone"), y)
+    if (cust_doc or {}).get("address") or ch.get("customer_address"):
+        addr = (cust_doc or {}).get("address") or ch.get("customer_address")
+        y = row("Address", addr[:80] + ("…" if len(addr or "") > 80 else ""), y)
+    if (cust_doc or {}).get("landmark"):
+        y = row("Landmark", cust_doc["landmark"], y)
+
+    y -= 0.15 * cm
+    # ── 3. Delivered by ──
+    y = section("Delivered By", y, colour=OK_GREEN)
+    y = row("Field staff", (staff_doc or {}).get("name"), y)
+    y = row("Staff code", (staff_doc or {}).get("staff_code"), y)
+    y = row("Staff phone", (staff_doc or {}).get("phone"), y)
+    y = row("Delivered at", _fmt_dmy_hm(ch.get("delivered_at")), y)
+
+    y -= 0.15 * cm
+    # ── 4. Handover ──
+    y = section("Handover", y)
+    y = row("Signed by (name)", conf.get("signed_by_name"), y)
+    y = row("Relation", conf.get("signed_by_relation"), y)
+    y = row("Signer phone", conf.get("signed_by_phone"), y)
+    y = row("Delivery PIN", "verified ✓" if ch.get("pin_verified_at") else "—", y)
+    if conf.get("notes"):
+        y = row("Notes", conf["notes"][:90], y)
+
+    y -= 0.15 * cm
+    # ── 5. GPS trail ──
+    y = section("GPS Trail", y, colour=BLUE)
+    y = row("Customer location",
+              f"{cust_lat}, {cust_lng}" if cust_lat and cust_lng else "not on file", y)
+    y = row("Delivery location",
+              f"{del_lat}, {del_lng}" if del_lat and del_lng else "not captured", y)
+    y = row("Drift", f"{drift_m} m from address on file" if drift_m is not None
+              else "n/a", y)
+    if conf.get("accuracy"):
+        y = row("GPS accuracy", f"±{conf['accuracy']} m", y)
+
+    # Links block — draw as blue-underline hyperlinks
+    if directions_url or place_url_cust or place_url_del:
+        y -= 0.15 * cm
+        y = section("Map Links", y, colour=BLUE)
+        c.setFont("Helvetica", 9); c.setFillColor(BLUE)
+        for lbl, url in [
+            ("Directions (customer → delivery)", directions_url),
+            ("Customer pin", place_url_cust),
+            ("Delivery pin", place_url_del),
+        ]:
+            if not url:
+                continue
+            c.setFillColor(MUTED)
+            c.drawString(1.6 * cm, y, lbl.upper())
+            c.setFillColor(BLUE)
+            # Break URLs at word boundaries; keep single line for short-ish
+            c.drawString(1.6 * cm + 5.5 * cm, y, url[:70] + ("…" if len(url) > 70 else ""))
+            c.linkURL(url, (1.6 * cm + 5.5 * cm, y - 0.12 * cm,
+                             W - 1.6 * cm, y + 0.32 * cm), relative=0)
+            y -= 0.5 * cm
+
+    # Footer
+    c.setFillColor(MUTED); c.setFont("Helvetica", 7.5)
+    c.drawString(1.6 * cm, 0.9 * cm,
+                  "System-generated delivery report. Chain-of-custody per CPCB BMW Rules 2016 & Solid Waste Management Rules 2016.")
+    c.drawRightString(W - 1.6 * cm, 0.9 * cm,
+                       f"Generated {_fmt_dmy_hm(now_iso())}")
+
+    c.showPage(); c.save()
+    buf.seek(0)
+    return StreamingResponse(
+        buf, media_type="application/pdf",
+        headers={"Content-Disposition":
+                  f'inline; filename="{ch["challan_no"]}-delivery-report.pdf"'},
+    )
+
+
 @router.patch("/delivery-challans/{cid}")
 async def update_challan(cid: str, body: ChallanUpdateIn,
                           user: dict = Depends(require_roles(

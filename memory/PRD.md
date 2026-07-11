@@ -7,6 +7,37 @@
 
 ## Implemented
 
+### Iter 71 (2026-07-11) — Delivery Report PDF · Database icon on delivered challans
+
+**Backend** — new endpoint `GET /api/delivery-challans/{cid}/delivery-report`
+in `qr_routes.py`. Returns HTTP 400 on non-delivered challans; produces
+a single-page A4 PDF (ReportLab) with these sections:
+
+- **Challan Details** — challan_no, waste category, colour code, bag
+  range, count, total value.
+- **Customer** — name, customer code, phone, address, landmark.
+- **Delivered By** — field staff name, staff_code, phone, delivered_at
+  in `DD-MM-YYYY HH:MM` format.
+- **Handover** — signer name, relation, signer phone, "verified ✓"
+  PIN marker (from `pin_verified_at`), notes.
+- **GPS Trail** — customer location (customers collection),
+  delivery location (delivery_confirmation.latitude/longitude),
+  haversine drift in metres, GPS accuracy ± metres.
+- **Map Links** — clickable Google Maps `dir/?api=1&origin=…&destination=…`
+  directions URL, plus place-URL pins for both customer and delivery
+  coordinates. All rendered as `linkURL` hotspots so operators can tap
+  them from any PDF viewer.
+
+Verified via file-analyzer on a seeded challan (DC-000011): all 6
+sections present, drift of 9558 m computed correctly, directions URL
+rendered with both lat/lng pairs and driving mode. Non-delivered
+challan returns clear 400.
+
+**Frontend** (`QrInventory.jsx`) — added a database-icon "Report" link
+in the challan row's actions column, visible ONLY when
+`status === "delivered"`. Opens the report PDF inline in a new tab.
+Test ID `qr-challan-delivery-report-{cid}`.
+
 ### Iter 70 (2026-07-11) — Swipe-to-refresh · Copy PIN · Book-next-pickup routing
 
 - **Pull-to-refresh** on `/me/requests`: touch-only gesture attached to

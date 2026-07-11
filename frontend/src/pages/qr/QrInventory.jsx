@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   QrCode, Package as PackageIcon, Printer, UserPlus, ChatCircleDots,
   FileText, Scan, Plus, ArrowsClockwise, Download, WhatsappLogo, Trash,
+  Database,
 } from "@phosphor-icons/react";
 
 const TABS = ["generate", "batches", "print", "assign", "requests", "challans", "tracking", "audit"];
@@ -856,6 +857,15 @@ function ChallansTab({ onDone }) {
                         notes: c.notes || "",
                       })} data-testid={`qr-challan-edit-${c.id}`}
                               className="text-[#5C5A55] text-xs mr-3 hover:text-[#1A1A1A]">Edit</button>
+                      {st === "delivered" && (
+                        <a href={`${API_BASE}/delivery-challans/${c.id}/delivery-report`}
+                            target="_blank" rel="noreferrer"
+                            data-testid={`qr-challan-delivery-report-${c.id}`}
+                            title="Detailed delivery report with GPS trail"
+                            className="text-[#0D47A1] text-xs inline-flex items-center gap-1 mr-3">
+                          <Database size={12} weight="fill"/>Report
+                        </a>
+                      )}
                       <a href={`${API_BASE}/delivery-challans/${c.id}/pdf`} target="_blank" rel="noreferrer"
                          data-testid={`qr-challan-pdf-${c.id}`} className="text-[#2D5A27] text-xs inline-flex items-center gap-1 mr-3">
                         <Download size={12}/>PDF
