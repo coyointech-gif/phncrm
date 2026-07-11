@@ -780,6 +780,47 @@ async def me_bag_summary(c: dict = Depends(get_current_customer)):
         "total_assigned": assigned + by_status["collected"],
         "total_collected": by_status["collected"],
         "pending_requests": pending,
+        # Iter 60 — pending bag deliveries (challans assigned to a field
+        # staff but not yet handed over). Surfaced separately so the
+        # customer dashboard can nudge them when a service is scheduled
+        # and there are bags in-transit that must arrive first.
+        "pending_deliveries": await db.delivery_challans.count_documents(
+            {"tenant_id": tid, "customer_id": c["id"],
+              "status": {"$in": ["assigned", "draft"]}},
+        ),
+    }
+
+
+@router.get("/me/bags/delivery-alerts")
+async def me_bag_delivery_alerts(c: dict = Depends(get_current_customer)):
+    """Iter 60 — banner data for the customer dashboard/services pages.
+
+    Returns a payload the UI can render as a warning strip whenever the
+    customer has an upcoming/ongoing service request AND at least one
+    delivery challan still in `draft`/`assigned` (i.e. bags haven't
+    physically arrived yet). Keeps them from being surprised when the
+    field staff shows up to collect and they don't have the QR bags.
+    """
+    tid = c["tenant_id"]
+    today = _utcnow().date().isoformat()
+    upcoming = await db.service_requests.count_documents({
+        "tenant_id": tid, "customer_id": c["id"],
+        "status": {"$in": ["APPROVED", "SCHEDULED", "IN_PROGRESS"]},
+        "$or": [
+            {"scheduled_date": {"$gte": today}},
+            {"scheduled_date": None},
+        ],
+    })
+    pending_challans = await db.delivery_challans.find(
+        {"tenant_id": tid, "customer_id": c["id"],
+          "status": {"$in": ["draft", "assigned"]}},
+        {"_id": 0, "bag_ids": 0},
+    ).sort("delivery_date", 1).to_list(20)
+    return {
+        "upcoming_service_count": upcoming,
+        "pending_delivery_count": len(pending_challans),
+        "should_alert": upcoming > 0 and len(pending_challans) > 0,
+        "pending_deliveries": pending_challans,
     }
 
 

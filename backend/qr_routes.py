@@ -649,7 +649,18 @@ async def challan_pdf(cid: str, user: dict = Depends(get_current_user)):
         )
 
     # ── Brand palette ──
-    PRIMARY = HexColor("#2D5A27")      # Rescigo dark green
+    # Iter 60 — header background is now a *tint* of the bag colour
+    # (yellow → soft yellow, blue → soft blue, etc.) instead of the
+    # brand green. Multi-colour or unknown → soft grey.
+    HEADER_TINTS = {
+        "yellow": HexColor("#FFF7D6"),
+        "blue":   HexColor("#DDE9F6"),
+        "red":    HexColor("#F9DAD4"),
+        "white":  HexColor("#F5F5F5"),
+        "black":  HexColor("#E6E6E6"),  # printable light grey
+        "grey":   HexColor("#EDEDED"),
+    }
+    PRIMARY = HexColor("#2D5A27")      # for accents/section titles
     ACCENT = HexColor("#F5C518")       # BMW yellow
     MUTED = HexColor("#5C5A55")
     LINE = HexColor("#E5E2D9")
@@ -665,18 +676,28 @@ async def challan_pdf(cid: str, user: dict = Depends(get_current_user)):
     }
     bag_colour = (ch.get("colour_code") or "").lower()
     swatch = swatch_map.get(bag_colour)
+    header_bg = HEADER_TINTS.get(bag_colour, HexColor("#EDEDED"))
+    # Text on top of the tinted header — dark for readability.
+    header_fg = HexColor("#1A2D18")
+
+    def _mask_email(e: Optional[str]) -> str:
+        """Redact PII — reveal only the last 4 chars of the local part."""
+        if not e or "@" not in e:
+            return "—"
+        local, _, dom = e.partition("@")
+        keep = local[-4:] if len(local) >= 4 else local
+        return f"{'*' * max(len(local) - 4, 4)}{keep}@{dom}"
 
     buf = io.BytesIO()
     W, H = A4
     c = canvas.Canvas(buf, pagesize=A4)
 
-    # ── Top header band (green) with logo + brand ──
-    c.setFillColor(PRIMARY)
+    # ── Top header band (bag-colour tinted) with logo + brand ──
+    c.setFillColor(header_bg)
     c.rect(0, H - 2.8 * cm, W, 2.8 * cm, fill=1, stroke=0)
-    # Logo (optional — fail silently if the file isn't reachable).
-    logo_path = "/app/frontend/public/brand/rescigo-logo-white.png"
-    if not os.path.exists(logo_path):
-        logo_path = "/app/frontend/public/brand/rescigo-logo.png"
+    # Logo — always the dark green Rescigo logo since we now sit on a
+    # light tinted background.
+    logo_path = "/app/frontend/public/brand/rescigo-logo.png"
     try:
         if os.path.exists(logo_path):
             c.drawImage(ImageReader(logo_path),
@@ -684,13 +705,13 @@ async def challan_pdf(cid: str, user: dict = Depends(get_current_user)):
                           width=3.6 * cm, height=1.6 * cm,
                           preserveAspectRatio=True, mask="auto")
         else:
-            c.setFillColor(white); c.setFont("Helvetica-Bold", 18)
+            c.setFillColor(header_fg); c.setFont("Helvetica-Bold", 18)
             c.drawString(1.4 * cm, H - 1.7 * cm, "RESCIGO HEALTH")
     except Exception:
-        c.setFillColor(white); c.setFont("Helvetica-Bold", 18)
+        c.setFillColor(header_fg); c.setFont("Helvetica-Bold", 18)
         c.drawString(1.4 * cm, H - 1.7 * cm, "RESCIGO HEALTH")
     # Right-side title
-    c.setFillColor(white)
+    c.setFillColor(header_fg)
     c.setFont("Helvetica-Bold", 18)
     c.drawRightString(W - 1.4 * cm, H - 1.55 * cm, "DELIVERY CHALLAN")
     c.setFont("Helvetica", 9)
@@ -832,7 +853,7 @@ async def challan_pdf(cid: str, user: dict = Depends(get_current_user)):
                   (staff_doc or {}).get("name") or "—")
     c.setFillColor(MUTED); c.setFont("Helvetica", 8)
     c.drawString(1.4 * cm, ab_y - 0.85 * cm,
-                  (assigner_doc or {}).get("email") or "—")
+                  _mask_email((assigner_doc or {}).get("email")))
     st_meta = ""
     if staff_doc:
         st_meta = " · ".join(x for x in [staff_doc.get("staff_code"),
@@ -963,28 +984,25 @@ async def update_challan(cid: str, body: ChallanUpdateIn,
         return ch
     will_have_date = update.get("delivery_date") or ch.get("delivery_date")
     will_have_staff = update.get("assigned_staff_id") or ch.get("assigned_staff_id")
+    # Iter 60 — assigning both staff + date now flips draft → ASSIGNED
+    # (not delivered). Actual delivery happens when the field staff
+    # completes the drop via POST /delivery-challans/{cid}/deliver.
     transition = (ch.get("status") == "draft" and will_have_date and will_have_staff)
     if transition:
-        update["status"] = "delivered"
-        update["delivered_at"] = now_iso()
+        update["status"] = "assigned"
+        update["assigned_at"] = now_iso()
     await db.delivery_challans.update_one(
         {"id": cid, "tenant_id": tid}, {"$set": update},
     )
     if transition and ch.get("bag_ids"):
+        # Mark the underlying bags as ready-for-delivery. They only flip
+        # to `delivered` when the field staff marks the challan as
+        # delivered.
         await db.qr_bags.update_many(
             {"id": {"$in": ch["bag_ids"]}, "tenant_id": tid,
               "status": {"$in": ["assigned", "generated"]}},
-            {"$set": {"status": "delivered", "delivered_at": update["delivered_at"],
-                       "challan_id": cid}},
-        )
-    # Iter 56 — flip the linked invoice's due_date to the delivery date
-    # once the challan is `delivered` (i.e. bags are physically handed
-    # over). Payment link becomes "due" from this moment.
-    if transition and ch.get("invoice_id"):
-        await db.invoices.update_one(
-            {"id": ch["invoice_id"], "tenant_id": tid},
-            {"$set": {"due_date": will_have_date,
-                        "due_delivered_at": update["delivered_at"]}},
+            {"$set": {"challan_id": cid,
+                        "delivery_assigned_at": update["assigned_at"]}},
         )
     await audit(tid, user["id"], "qr.challan.update", ch["challan_no"],
                 meta=update)
@@ -992,6 +1010,64 @@ async def update_challan(cid: str, body: ChallanUpdateIn,
         {"id": cid, "tenant_id": tid}, {"_id": 0, "bag_ids": 0},
     )
     return refreshed
+
+
+class ChallanDeliverIn(BaseModel):
+    """Payload for the field-staff `Mark Delivered` action."""
+    signed_by_name: Optional[str] = None
+    signed_by_phone: Optional[str] = None
+    signed_by_relation: Optional[str] = None  # customer|family|security|caretaker
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    notes: Optional[str] = None
+
+
+@router.post("/delivery-challans/{cid}/deliver")
+async def deliver_challan(cid: str, body: ChallanDeliverIn,
+                            user: dict = Depends(get_current_user)):
+    """Iter 60 — field-staff / office confirmation that bags were
+    physically handed over to the customer. Flips the challan from
+    `assigned` → `delivered`, stamps bags as delivered, and sets the
+    linked invoice's `due_date` (due-on-delivery model)."""
+    tid = user["tenant_id"]
+    ch = await db.delivery_challans.find_one(
+        {"id": cid, "tenant_id": tid}, {"_id": 0},
+    )
+    if not ch:
+        raise HTTPException(404, "Challan not found")
+    if ch.get("status") == "delivered":
+        return {"success": True, "already": True}
+    if ch.get("status") not in ("assigned",):
+        raise HTTPException(
+            400, f"Challan must be `assigned` to mark delivered "
+                 f"(current: {ch.get('status')})",
+        )
+    now = now_iso()
+    delivery_meta = {k: v for k, v in body.model_dump(exclude_unset=True).items()
+                       if v is not None}
+    await db.delivery_challans.update_one(
+        {"id": cid, "tenant_id": tid},
+        {"$set": {"status": "delivered",
+                    "delivered_at": now,
+                    "delivered_by": user["id"],
+                    "delivery_confirmation": delivery_meta}},
+    )
+    if ch.get("bag_ids"):
+        await db.qr_bags.update_many(
+            {"id": {"$in": ch["bag_ids"]}, "tenant_id": tid,
+              "status": {"$in": ["assigned", "generated"]}},
+            {"$set": {"status": "delivered", "delivered_at": now,
+                        "challan_id": cid}},
+        )
+    if ch.get("invoice_id"):
+        await db.invoices.update_one(
+            {"id": ch["invoice_id"], "tenant_id": tid},
+            {"$set": {"due_date": ch.get("delivery_date") or now[:10],
+                        "due_delivered_at": now}},
+        )
+    await audit(tid, user["id"], "qr.challan.deliver", ch["challan_no"],
+                meta=delivery_meta)
+    return {"success": True, "status": "delivered", "delivered_at": now}
 
 
 @router.post("/delivery-challans/{cid}/whatsapp")

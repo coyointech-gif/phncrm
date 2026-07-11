@@ -15,13 +15,30 @@ const PRIORITY_STYLE = {
 
 export default function StaffTasks() {
   const [tasks, setTasks] = useState([]);
+  const [deliveries, setDeliveries] = useState([]);
   const [loading, setLoading] = useState(true);
 
+  const loadDeliveries = () =>
+    staffApi.get("/staff-app/deliveries")
+      .then((r) => setDeliveries(r.data || []))
+      .catch(() => {});
   useEffect(() => {
-    staffApi.get("/staff-app/tasks")
-      .then((r) => setTasks(r.data))
-      .finally(() => setLoading(false));
+    Promise.all([
+      staffApi.get("/staff-app/tasks").then((r) => setTasks(r.data)),
+      loadDeliveries(),
+    ]).finally(() => setLoading(false));
   }, []);
+
+  const markDelivered = async (cid) => {
+    if (!window.confirm("Mark this delivery as delivered to the customer?")) return;
+    try {
+      await staffApi.post(`/staff-app/deliveries/${cid}/complete`, {});
+      loadDeliveries();
+    } catch (e) {
+      // eslint-disable-next-line no-alert
+      alert(e?.response?.data?.detail || "Could not mark delivered");
+    }
+  };
 
   const backlog = tasks.filter(
     (t) => t.is_backlog && (t.status === "pending" || t.status === "in_progress"),
@@ -67,6 +84,45 @@ export default function StaffTasks() {
           </div>
           <div className="space-y-2">
             {backlog.map((t) => <Card key={t.id} t={t} backlog />)}
+          </div>
+        </section>
+      )}
+
+      {/* Iter 60 — Bag delivery challans assigned to this staff. Styled
+          in blue to visually distinguish from waste-collection tasks. */}
+      {deliveries.length > 0 && (
+        <section data-testid="staff-deliveries">
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#0D47A1] font-semibold mb-2 inline-flex items-center gap-1.5">
+            <Package size={12} weight="fill" />
+            Bag deliveries · {deliveries.length}
+          </div>
+          <div className="space-y-2">
+            {deliveries.map((d) => (
+              <div key={d.id} data-testid={`staff-delivery-${d.id}`}
+                   className="bg-[#DDE9F6]/40 border border-[#BBDEFB] rounded-lg p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[10px] text-[#0D47A1] font-mono">{d.challan_no}</div>
+                    <div className="font-semibold text-sm text-[#1A1A1A] truncate">
+                      {d.customer_name || "—"}
+                    </div>
+                    <div className="text-[11px] text-[#5C5A55] mt-0.5">
+                      {d.waste_category}
+                      {d.colour_code ? ` · ${d.colour_code.toUpperCase()}` : ""}
+                      {" · "}{d.count} bags{" · "}₹{(d.total_cost || 0).toFixed(2)}
+                    </div>
+                    <div className="text-[11px] text-[#5C5A55]">
+                      {d.customer_phone || ""}{d.customer_address ? ` · ${d.customer_address}` : ""}
+                    </div>
+                  </div>
+                  <button onClick={() => markDelivered(d.id)}
+                          data-testid={`staff-delivery-complete-${d.id}`}
+                          className="h-9 px-3 bg-[#0D47A1] hover:bg-[#0B3B85] text-white text-xs rounded font-medium inline-flex items-center gap-1 flex-shrink-0">
+                    <CheckCircle size={12} weight="fill"/>Delivered
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         </section>
       )}

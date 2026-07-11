@@ -1493,6 +1493,71 @@ async def duty_resume(body: DutyResumeIn, staff: dict = Depends(get_current_staf
 
 
 # ---------------- Pending Tasks (last 4 days) ----------------
+@router.get("/staff-app/deliveries")
+async def my_deliveries(staff: dict = Depends(get_current_staff)):
+    """Iter 60 — bag-delivery challans assigned to this field staff.
+    Returned as a distinct list so the mobile UI can render them with
+    a different (blue-tinted) card style, separate from waste-collection
+    tasks. Excludes `draft` (not yet assigned) and `delivered` (done)."""
+    tid = staff["tenant_id"]
+    rows = await db.delivery_challans.find(
+        {"tenant_id": tid,
+          "assigned_staff_id": staff["id"],
+          "status": {"$in": ["assigned"]}},
+        {"_id": 0, "bag_ids": 0},
+    ).sort("delivery_date", 1).to_list(200)
+    return rows
+
+
+@router.post("/staff-app/deliveries/{cid}/complete")
+async def complete_delivery(cid: str,
+                              body: dict,
+                              staff: dict = Depends(get_current_staff)):
+    """Field staff marks a challan as `delivered`. Same effect as the
+    admin `/delivery-challans/{cid}/deliver` endpoint but scoped to the
+    staff app auth. Bags flip to `delivered`, invoice.due_date set."""
+    tid = staff["tenant_id"]
+    ch = await db.delivery_challans.find_one(
+        {"id": cid, "tenant_id": tid,
+          "assigned_staff_id": staff["id"]},
+        {"_id": 0},
+    )
+    if not ch:
+        raise HTTPException(404, "Delivery not assigned to you")
+    if ch.get("status") == "delivered":
+        return {"success": True, "already": True}
+    if ch.get("status") != "assigned":
+        raise HTTPException(
+            400, f"Delivery not in `assigned` state (current: {ch.get('status')})",
+        )
+    now = now_iso()
+    conf = {k: v for k, v in (body or {}).items()
+              if k in ("signed_by_name", "signed_by_phone",
+                        "signed_by_relation", "latitude", "longitude",
+                        "notes") and v not in (None, "")}
+    await db.delivery_challans.update_one(
+        {"id": cid, "tenant_id": tid},
+        {"$set": {"status": "delivered", "delivered_at": now,
+                    "delivered_by": staff["id"],
+                    "delivery_confirmation": conf}},
+    )
+    if ch.get("bag_ids"):
+        await db.qr_bags.update_many(
+            {"id": {"$in": ch["bag_ids"]}, "tenant_id": tid,
+              "status": {"$in": ["assigned", "generated"]}},
+            {"$set": {"status": "delivered", "delivered_at": now,
+                        "challan_id": cid}},
+        )
+    if ch.get("invoice_id"):
+        await db.invoices.update_one(
+            {"id": ch["invoice_id"], "tenant_id": tid},
+            {"$set": {"due_date": ch.get("delivery_date") or now[:10],
+                        "due_delivered_at": now}},
+        )
+    return {"success": True, "status": "delivered"}
+
+
+# ---------------- Pending Tasks (last 4 days) ----------------
 @router.get("/staff-app/pending-tasks")
 async def pending_tasks(staff: dict = Depends(get_current_staff)):
     """List INCOMPLETE tasks assigned to this field staff from the last 4

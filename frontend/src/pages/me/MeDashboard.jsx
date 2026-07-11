@@ -13,9 +13,14 @@ export default function MeDashboard() {
   const [me, setMe] = useState(null);
   const [upcoming, setUpcoming] = useState(null);
   const [bagSummary, setBagSummary] = useState(null);
+  const [deliveryAlert, setDeliveryAlert] = useState(null);
   const [reqOpen, setReqOpen] = useState(false);
 
-  const loadBags = () => custApi.get("/me/bags/summary").then(r => setBagSummary(r.data)).catch(() => {});
+  const loadBags = () => {
+    custApi.get("/me/bags/summary").then(r => setBagSummary(r.data)).catch(() => {});
+    custApi.get("/me/bags/delivery-alerts")
+      .then(r => setDeliveryAlert(r.data)).catch(() => {});
+  };
 
   useEffect(() => {
     custApi.get("/me/summary")
@@ -35,6 +40,29 @@ export default function MeDashboard() {
 
   return (
     <div className="space-y-5" data-testid="me-dashboard">
+      {/* Iter 60 — bag delivery pending alert (customer has a service
+          scheduled AND bags haven't arrived yet). */}
+      {deliveryAlert?.should_alert && (
+        <Link to="/me/bookings" className="block" data-testid="me-bag-delivery-alert">
+          <div className="rounded-lg p-4 border border-[#F5C518] bg-[#FFF7D6] flex items-start gap-3">
+            <div className="w-10 h-10 rounded-md bg-[#F5C518]/25 flex items-center justify-center flex-shrink-0">
+              <Warning size={18} color="#7A5A11" weight="fill" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="font-semibold text-[#1A1A1A]">Bag delivery still pending</div>
+              <div className="text-xs text-[#5C5A55] mt-0.5">
+                You have <b>{deliveryAlert.upcoming_service_count}</b> upcoming
+                {" "}service{deliveryAlert.upcoming_service_count > 1 ? "s" : ""} and
+                {" "}<b>{deliveryAlert.pending_delivery_count}</b> QR-bag challan
+                {deliveryAlert.pending_delivery_count > 1 ? "s" : ""}
+                {" "}awaiting delivery. Please ensure someone is available at your address.
+              </div>
+            </div>
+            <ArrowRight size={14} color="#7A5A11"/>
+          </div>
+        </Link>
+      )}
+
       {/* Hero impact card */}
       <div className="rounded-xl bg-[#2D5A27] text-white p-5 relative overflow-hidden">
         <div className="absolute -right-4 -top-4 opacity-10"><Leaf size={140} weight="fill" /></div>

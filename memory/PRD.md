@@ -7,6 +7,51 @@
 
 ## Implemented
 
+### Iter 60 (2026-07-11) — Challan status semantics + delivery verification + cross alerts
+
+**PDF cosmetic fixes (`qr_routes.py:challan_pdf`)**:
+- **Header background** now tinted by the bag colour (yellow → `#FFF7D6`,
+  blue → `#DDE9F6`, red → `#F9DAD4`, white → `#F5F5F5`, black → `#E6E6E6`,
+  grey → `#EDEDED`, unknown → soft grey). Header text switched to dark
+  green (`#1A2D18`) for readability on the light tint. Logo now uses the
+  standard dark Rescigo mark instead of the white variant.
+- **Assigner email masked** — `hello.reactdm@gmail.com` renders as
+  `*********ctdm@gmail.com` (last 4 chars of the local part preserved).
+
+**Status semantics fix (`qr_routes.py:update_challan`)**:
+Previously assigning both staff + date on a `draft` challan silently
+transitioned it to `delivered` — that's incorrect (bags weren't
+actually handed over yet). Now flips to `assigned`, bags stay in
+`assigned` state, and the invoice `due_date` is NOT filled yet.
+
+**New delivery verification flow**:
+- `POST /api/delivery-challans/{cid}/deliver` (admin) — flips
+  `assigned → delivered`, stamps bags as `delivered`, sets invoice
+  `due_date = delivery_date`, records `delivered_by`.
+- `GET /api/staff-app/deliveries` — field-staff endpoint returning
+  challans in `assigned` state for their staff_id.
+- `POST /api/staff-app/deliveries/{cid}/complete` — field-staff
+  self-service complete, accepts `signed_by_name / phone / relation /
+  latitude / longitude / notes` and stores under `delivery_confirmation`.
+
+**Frontend**:
+- **Field-staff app `StaffTasks.jsx`** — new **"Bag deliveries"**
+  section styled in blue (`#DDE9F6/40` + `#BBDEFB` border, blue
+  header) to visually distinguish delivery tasks from waste-collection
+  tasks. Each card shows customer, category+colour, count, total, and
+  a one-tap **Delivered** button.
+- **Customer dashboard `MeDashboard.jsx`** — new yellow warning banner
+  above the hero card when the customer has an upcoming service AND
+  any pending challans, driven by
+  `GET /me/bags/delivery-alerts` → `should_alert=true`.
+
+**Verified end-to-end (5/5 tests)**: assign staff+date → status
+`assigned` (not delivered) · PDF header tint blue for a blue-bag
+challan · email masked · `/staff-app/deliveries` returns 1 row ·
+staff complete → status `delivered`, bags `delivered`, invoice
+`due_date` filled. Test rows cleaned.
+
+
 ### Iter 59 (2026-07-11) — Delivery Challan · field-staff fix + full PDF redesign
 
 **Bug fixed**: The "Assign Staff" dropdown on the challan edit + new
