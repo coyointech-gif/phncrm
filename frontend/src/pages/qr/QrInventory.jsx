@@ -71,10 +71,32 @@ const Kpi = ({ label, value, tone }) => (
 );
 
 /* ---------- 1. Generate ---------- */
+const BMW_COLOURS = [
+  { v: "yellow", label: "Yellow", swatch: "#F5C518" },
+  { v: "blue",   label: "Blue",   swatch: "#1E5FA0" },
+  { v: "red",    label: "Red",    swatch: "#C0392B" },
+  { v: "white",  label: "White",  swatch: "#F4F4F4" },
+];
+const GENERAL_COLOURS = [
+  { v: "black",  label: "Black",  swatch: "#1A1A1A" },
+  { v: "grey",   label: "Grey",   swatch: "#7A7A7A" },
+];
+
 function GenerateTab({ onDone }) {
-  const [f, setF] = useState({ waste_category: "BMW", prefix: "RB", start_number: 1, count: 100, price_per_bag: 18, batch_label: "" });
+  const [f, setF] = useState({
+    waste_category: "BMW", colour_code: "yellow",
+    prefix: "RB", start_number: 1, count: 100,
+    price_per_bag: 18, batch_label: "",
+  });
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
+  const palette = f.waste_category === "BMW" ? BMW_COLOURS : GENERAL_COLOURS;
+  useEffect(() => {
+    // Whenever category flips, snap colour to the first valid one for that palette.
+    if (!palette.some(c => c.v === f.colour_code)) {
+      setF(s => ({ ...s, colour_code: palette[0].v }));
+    }
+  }, [f.waste_category, palette, f.colour_code]);
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
@@ -92,9 +114,33 @@ function GenerateTab({ onDone }) {
   return (
     <form onSubmit={submit} className="max-w-xl bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4" data-testid="qr-gen-form">
       <Field label="Waste Category">
-        <input value={f.waste_category} onChange={e => setF(s => ({...s, waste_category: e.target.value}))}
-               required data-testid="qr-gen-cat" placeholder="e.g. BMW, MSW, E-waste"
-               className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm"/>
+        <div className="grid grid-cols-2 gap-2">
+          {[{v:"BMW",l:"Biomedical Waste (BMW)"},{v:"GENERAL",l:"General Waste"}].map(o => (
+            <button key={o.v} type="button" onClick={() => setF(s => ({...s, waste_category: o.v}))}
+                    data-testid={`qr-gen-cat-${o.v.toLowerCase()}`}
+                    className={`h-10 px-3 border rounded text-sm transition-colors ${
+                      f.waste_category === o.v
+                        ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                        : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+              {o.l}
+            </button>
+          ))}
+        </div>
+      </Field>
+      <Field label={`Bag Colour · CPCB coding for ${f.waste_category === "BMW" ? "Biomedical" : "General"}`}>
+        <div className="flex flex-wrap gap-2">
+          {palette.map(c => (
+            <button key={c.v} type="button" onClick={() => setF(s => ({...s, colour_code: c.v}))}
+                    data-testid={`qr-gen-colour-${c.v}`}
+                    className={`h-10 px-3 pr-4 inline-flex items-center gap-2 border rounded text-sm transition-colors ${
+                      f.colour_code === c.v
+                        ? "border-[#2D5A27] ring-2 ring-[#2D5A27]/30"
+                        : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+              <span className="w-4 h-4 rounded-full border border-[#00000020]" style={{ background: c.swatch }}/>
+              {c.label}
+            </button>
+          ))}
+        </div>
       </Field>
       <div className="grid grid-cols-3 gap-3">
         <Field label="QR Prefix">
@@ -117,7 +163,7 @@ function GenerateTab({ onDone }) {
       </Field>
       <Field label="Batch Label (optional)">
         <input value={f.batch_label} onChange={e => setF(s => ({...s, batch_label: e.target.value}))}
-               data-testid="qr-gen-label" placeholder="e.g. April 2026 BMW"
+               data-testid="qr-gen-label" placeholder="e.g. April 2026 BMW Yellow"
                className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm"/>
       </Field>
       <div className="bg-[#F7F6F2] rounded p-3 text-xs font-mono">

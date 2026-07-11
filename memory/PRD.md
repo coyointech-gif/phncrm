@@ -7,6 +7,51 @@
 
 ## Implemented
 
+### Iter 56 (2026-07-11) — QR Bag & Inventory · CPCB colour coding + auto-billing
+
+**Part A — Generate form (`QrInventory.jsx` · `qr_routes.py`)**:
+- Waste category: two-button toggle → **Biomedical Waste (BMW)** /
+  **General Waste**. Free-text field removed; backend canonicalises
+  inputs to `BMW` / `GENERAL` and rejects anything else.
+- Bag colour picker (CPCB coding), palette driven by category:
+  - `BMW` → Yellow · Blue · Red · White (anatomical / recyclable /
+    contaminated / sharps).
+  - `GENERAL` → Black · Grey (mixed dry / recyclable dry).
+- Persisted on both the `qr_batches` document and each generated
+  `qr_bags` row so downstream views (Batches, Assign, Print, Challan,
+  Tracking) can render the colour badge without lookups.
+
+**Part B — Auto-billing on Assign (`qr_routes.py:assign_range`)**:
+Every `POST /api/qr-bags/assign-range` now, in addition to the
+existing draft-challan, spawns:
+1. **Invoice**: `source="qr_assign_range"`, `status=issued`,
+   `payment_status=unpaid`, `due_on_delivery=True`, `due_date=null`,
+   HSN 391910, single line item labelled
+   "QR-coded bag delivery · BMW · YELLOW · IT56900001 → IT56900003".
+2. **Payment link** — real Razorpay `payment_link.create()` when
+   `RAZORPAY_KEY_ID/SECRET` are configured (confirmed working in
+   preview: `https://rzp.io/rzp/E6Elun0` generated), else internal
+   `/me/invoices/{iid}/pay` short URL. Notify SMS/email flags set from
+   customer contact fields.
+3. Challan back-links `invoice_id`, `invoice_no`, `payment_link_url`.
+4. When the challan flips `draft → delivered` (both `delivery_date` and
+   `assigned_staff_id` present), the invoice's `due_date` auto-fills
+   with the delivery date and `due_delivered_at` is stamped. Payment
+   link becomes due from that moment.
+
+**Verified end-to-end**:
+- `BMW/black` → 400 with CPCB colour whitelist message.
+- `BMW/yellow` + `GENERAL/grey` → batches persisted with canonical
+  category + colour on both batch and bag docs.
+- Assign-range → real Razorpay short-URL returned, invoice + challan
+  linked bi-directionally.
+- Challan patch (staff + date) → invoice.due_date filled with delivery
+  date, both statuses flipped, bags marked delivered. Test rows cleaned.
+
+**Files touched**: `backend/qr_routes.py`,
+`frontend/src/pages/qr/QrInventory.jsx`.
+
+
 ### Iter 55 (2026-07-11) — Customer app: Waste tile → New Request wizard
 
 **Change**: On `/me/services`, the "Waste Management" tile now routes

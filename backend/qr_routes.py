@@ -57,9 +57,35 @@ def _seq_from_code(code: str, prefix: str = DEFAULT_PREFIX) -> int:
     return int(body.lstrip("0") or "0")
 
 
+# Bag colour rules — Central Pollution Control Board colour coding.
+# BMW → Yellow (anatomical, soiled), Red (contaminated recyclables),
+#        Blue (glass/metal), White (sharps).
+# General → Black (mixed/dry), Grey (recyclable dry).
+BMW_COLOURS = ["yellow", "blue", "red", "white"]
+GENERAL_COLOURS = ["black", "grey"]
+WASTE_CATEGORY_ALIASES = {
+    "bmw": "BMW", "biomedical": "BMW", "biomedical waste": "BMW",
+    "general": "GENERAL", "general waste": "GENERAL", "msw": "GENERAL",
+}
+
+
+def _canonical_waste_category(v: str) -> str:
+    key = (v or "").strip().lower()
+    return WASTE_CATEGORY_ALIASES.get(key, v.upper().strip() if v else "")
+
+
+def _allowed_colours(cat: str) -> List[str]:
+    if cat == "BMW":
+        return BMW_COLOURS
+    if cat == "GENERAL":
+        return GENERAL_COLOURS
+    return []
+
+
 # ---------- Pydantic ----------
 class QrBatchIn(BaseModel):
     waste_category: str
+    colour_code: Optional[str] = None
     prefix: str = Field(default=DEFAULT_PREFIX, min_length=1, max_length=8)
     start_number: int = Field(ge=1, le=999_999)
     count: int = Field(ge=1, le=10_000)
@@ -137,6 +163,17 @@ async def create_qr_batch(body: QrBatchIn, user: dict = Depends(require_roles(
     `start_number`. Hard-fails if any of the new codes collide with an
     existing one in the tenant."""
     tid = user["tenant_id"]
+    # Iter 56 — canonicalise category to BMW/GENERAL and enforce the
+    # colour-code palette per CPCB waste-segregation rules.
+    category = _canonical_waste_category(body.waste_category)
+    if category not in ("BMW", "GENERAL"):
+        raise HTTPException(400, "waste_category must be 'BMW' or 'GENERAL'")
+    allowed = _allowed_colours(category)
+    colour = (body.colour_code or "").strip().lower()
+    if colour not in allowed:
+        raise HTTPException(
+            400, f"colour_code for {category} must be one of {allowed}",
+        )
     prefix = _clean_prefix(body.prefix)
     end_number = body.start_number + body.count - 1
     codes = [_qr_code(prefix, n) for n in range(body.start_number, end_number + 1)]
@@ -150,7 +187,8 @@ async def create_qr_batch(body: QrBatchIn, user: dict = Depends(require_roles(
     batch = {
         "id": batch_id, "tenant_id": tid,
         "label": body.batch_label or f"Batch {batch_id[:6].upper()}",
-        "waste_category": body.waste_category,
+        "waste_category": category,
+        "colour_code": colour,
         "prefix": prefix,
         "start_number": body.start_number,
         "end_number": end_number,
@@ -166,7 +204,8 @@ async def create_qr_batch(body: QrBatchIn, user: dict = Depends(require_roles(
         "seq": _seq_from_code(code, prefix),
         "batch_id": batch_id,
         "prefix": prefix,
-        "waste_category": body.waste_category,
+        "waste_category": category,
+        "colour_code": colour,
         "price_per_bag": float(body.price_per_bag),
         "status": "generated",
         "customer_id": None,
@@ -174,9 +213,10 @@ async def create_qr_batch(body: QrBatchIn, user: dict = Depends(require_roles(
     } for code in codes]
     await db.qr_bags.insert_many(docs)
     await audit(tid, user["id"], "qr.batch.create", batch_id,
-                meta={"count": body.count, "category": body.waste_category,
-                       "prefix": prefix})
+                meta={"count": body.count, "category": category,
+                       "colour": colour, "prefix": prefix})
     return {"id": batch_id, "label": batch["label"], "prefix": prefix,
+            "colour_code": colour, "waste_category": category,
             "first_code": codes[0], "last_code": codes[-1],
             "count": body.count}
 
@@ -266,7 +306,8 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
         raise HTTPException(404, "Batch not found")
     cust = await db.customers.find_one(
         {"id": body.customer_id, "tenant_id": tid},
-        {"_id": 0, "name": 1, "phone": 1, "id": 1},
+        {"_id": 0, "name": 1, "phone": 1, "id": 1, "address": 1,
+          "email": 1, "customer_code": 1, "lsgd_id": 1},
     )
     if not cust:
         raise HTTPException(404, "Customer not found")
@@ -309,6 +350,7 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
         "last_code": bags[-1]["qr_code"],
         "count": body.count,
         "waste_category": batch.get("waste_category"),
+        "colour_code": batch.get("colour_code"),
         "price_per_bag": float(batch.get("price_per_bag") or 0),
         "total_cost": cost,
         "delivery_date": None,
@@ -321,16 +363,98 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
     }
     await db.delivery_challans.insert_one(draft)
     draft.pop("_id", None)
+
+    # ── Iter 56 — auto-create a due-on-delivery invoice + payment link ──
+    # Every assign-range now spawns a customer-facing invoice for the
+    # bag cost. The invoice is `issued`+`unpaid`, `due_on_delivery=True`
+    # (the due_date is set later, when the challan flips to `delivered`).
+    # A Razorpay payment_link is created when the tenant has keys wired;
+    # otherwise we store an internal short-URL that resolves via the
+    # existing customer /me invoice-pay flow.
+    from finance_routes import _next_invoice_no, _get_settings
+    fin_settings = await _get_settings(tid)
+    invoice_no = await _next_invoice_no(tid, fin_settings["invoice_prefix"])
+    line_desc = (
+        f"QR-coded bag delivery · {batch.get('waste_category')} · "
+        f"{(batch.get('colour_code') or '').upper()} · "
+        f"{codes[0]} → {codes[-1]}"
+    )
+    invoice = {
+        "id": new_id(), "tenant_id": tid, "invoice_no": invoice_no,
+        "customer_id": body.customer_id,
+        "customer": {
+            "id": cust["id"], "name": cust.get("name"),
+            "phone": cust.get("phone", ""), "email": cust.get("email", ""),
+            "address": cust.get("address", ""),
+            "customer_code": cust.get("customer_code"),
+            "lsgd_id": cust.get("lsgd_id"),
+        },
+        "items": [{
+            "description": line_desc, "hsn_sac": "391910",
+            "quantity": body.count, "unit": "bag",
+            "rate": float(batch.get("price_per_bag") or 0),
+            "amount": cost, "waste_category": batch.get("waste_category"),
+            "colour_code": batch.get("colour_code"),
+        }],
+        "subtotal": cost, "gst_rate": 0, "gst_amount": 0, "total": cost,
+        "date": now[:10], "due_date": None, "due_on_delivery": True,
+        "status": "issued", "payment_status": "unpaid",
+        "source": "qr_assign_range",
+        "challan_id": draft["id"], "challan_no": challan_no,
+        "batch_id": body.batch_id,
+        "bag_ids": bag_ids, "first_code": codes[0], "last_code": codes[-1],
+        "created_at": now, "created_by": user["id"],
+    }
+    # Optional Razorpay payment_link via existing provider abstraction.
+    payment_link_url = f"/me/invoices/{invoice['id']}/pay"
+    try:
+        from payment_providers import _rzp_client
+        rzp = _rzp_client()
+        if rzp is not None and cost > 0:
+            plink = rzp.payment_link.create({
+                "amount": int(round(cost * 100)), "currency": "INR",
+                "accept_partial": False,
+                "description": line_desc[:255],
+                "reference_id": invoice["invoice_no"],
+                "customer": {"name": cust.get("name") or "",
+                              "contact": cust.get("phone") or "",
+                              "email": cust.get("email") or ""},
+                "notify": {"sms": bool(cust.get("phone")),
+                            "email": bool(cust.get("email"))},
+                "reminder_enable": True,
+                "notes": {"invoice_id": invoice["id"],
+                           "challan_no": challan_no,
+                           "kind": "qr_assign_range"},
+            })
+            payment_link_url = plink.get("short_url") or payment_link_url
+            invoice["rzp_payment_link_id"] = plink.get("id")
+    except Exception as e:  # noqa: BLE001 — never break the assignment
+        import logging
+        logging.getLogger(__name__).warning("rzp payment_link failed: %s", e)
+    invoice["payment_link_url"] = payment_link_url
+
+    await db.invoices.insert_one(invoice)
+    await db.delivery_challans.update_one(
+        {"id": draft["id"]},
+        {"$set": {"invoice_id": invoice["id"],
+                   "invoice_no": invoice["invoice_no"],
+                   "payment_link_url": payment_link_url}},
+    )
+
     await audit(tid, user["id"], "qr.bags.assign-range", body.customer_id,
                 meta={"batch_id": body.batch_id, "count": body.count,
                        "start": codes[0], "end": codes[-1], "cost": cost,
-                       "challan_no": challan_no})
+                       "challan_no": challan_no,
+                       "invoice_no": invoice["invoice_no"]})
     return {"assigned_count": body.count,
             "first_code": codes[0], "last_code": codes[-1],
             "bag_ids": bag_ids, "total_cost": cost,
             "customer_name": cust.get("name"),
             "challan_id": draft["id"],
-            "challan_no": challan_no}
+            "challan_no": challan_no,
+            "invoice_id": invoice["id"],
+            "invoice_no": invoice["invoice_no"],
+            "payment_link_url": payment_link_url}
 
 
 # ---------- 3. BAG REQUESTS ----------
@@ -591,6 +715,15 @@ async def update_challan(cid: str, body: ChallanUpdateIn,
               "status": {"$in": ["assigned", "generated"]}},
             {"$set": {"status": "delivered", "delivered_at": update["delivered_at"],
                        "challan_id": cid}},
+        )
+    # Iter 56 — flip the linked invoice's due_date to the delivery date
+    # once the challan is `delivered` (i.e. bags are physically handed
+    # over). Payment link becomes "due" from this moment.
+    if transition and ch.get("invoice_id"):
+        await db.invoices.update_one(
+            {"id": ch["invoice_id"], "tenant_id": tid},
+            {"$set": {"due_date": will_have_date,
+                        "due_delivered_at": update["delivered_at"]}},
         )
     await audit(tid, user["id"], "qr.challan.update", ch["challan_no"],
                 meta=update)
