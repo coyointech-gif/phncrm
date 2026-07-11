@@ -40,29 +40,9 @@ export default function MeDashboard() {
 
   return (
     <div className="space-y-5" data-testid="me-dashboard">
-      {/* Iter 60 — bag delivery pending alert (customer has a service
-          scheduled AND bags haven't arrived yet). Left at the very top
-          because it's action-required. */}
-      {deliveryAlert?.should_alert && (
-        <Link to="/me/bookings" className="block" data-testid="me-bag-delivery-alert">
-          <div className="rounded-lg p-4 border border-[#F5C518] bg-[#FFF7D6] flex items-start gap-3">
-            <div className="w-10 h-10 rounded-md bg-[#F5C518]/25 flex items-center justify-center flex-shrink-0">
-              <Warning size={18} color="#7A5A11" weight="fill" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="font-semibold text-[#1A1A1A]">Bag delivery still pending</div>
-              <div className="text-xs text-[#5C5A55] mt-0.5">
-                You have <b>{deliveryAlert.upcoming_service_count}</b> upcoming
-                {" "}service{deliveryAlert.upcoming_service_count > 1 ? "s" : ""} and
-                {" "}<b>{deliveryAlert.pending_delivery_count}</b> QR-bag challan
-                {deliveryAlert.pending_delivery_count > 1 ? "s" : ""}
-                {" "}awaiting delivery. Please ensure someone is available at your address.
-              </div>
-            </div>
-            <ArrowRight size={14} color="#7A5A11"/>
-          </div>
-        </Link>
-      )}
+      {/* Iter 72 — customer-facing bag-delivery-pending alert removed
+          per user request. The `deliveryAlert` state is still fetched
+          (harmless) so we can re-enable it later without wiring. */}
 
       {/* Iter 69 — layout re-ordered per user request. Cross-service
           discovery leads (More from Rescigo), then location context
