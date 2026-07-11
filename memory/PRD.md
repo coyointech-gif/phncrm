@@ -7,6 +7,43 @@
 
 ## Implemented
 
+### Iter 69 (2026-07-11) — Customer app UX reshuffle: unified Requests page + Dashboard reorder
+
+**MeRequests page (`/me/requests`)**:
+- Now surfaces **both** Service Requests and Bag Orders in a single
+  timeline. Each row shows its id (`SR-######` / `BR-######`), status
+  badge, priority (SR), PIN chip (bag), payment pill (COD / Paid /
+  Unpaid), plus a "Pay now" CTA on online-unpaid bag orders that opens
+  the persisted Razorpay `payment_link_url`.
+- Split into two sections:
+  - **Active** — anything not terminal (SRs: not COMPLETED/CANCELLED/
+    REJECTED; bags: not fulfilled/rejected/cancelled). Renders by
+    default.
+  - **Request history** — collapsed by default, revealed via the
+    `mr-history-toggle` button. Keeps the mobile view tight so
+    customers only see what needs action.
+- Test IDs: `mr-active-section`, `mr-history-section`,
+  `mr-history-toggle`, `mr-sr-{id}`, `mr-bag-{id}`, `mr-bag-pin-{id}`,
+  `mr-bag-pay-{id}`.
+
+**MeDashboard section order** (top → bottom):
+1. Bag-delivery alert (only when action-required, unchanged)
+2. **More from Rescigo** — cross-service hub tile (moved up from #4)
+3. **Your Health Zone** — zone + collection-day chips
+4. **Next pickup**
+5. **Book next pickup + My pickups** (2-col grid)
+6. **Bag Balance**
+7. **Outstanding dues** (only when > 0, moved down from #3)
+8. **Completed / Certificates / Open tickets** (3-col stat grid)
+9. **Your green impact** — hero card moved to the bottom as a proud
+   summary tail; still shows CO₂ + kg waste + bags + certificates link
+10. Bag-request modal remains available via the Bag Balance card
+
+**Tests**: `testing_agent_v3_fork` iter51 → all frontend checkpoints
+pass; zero UI bugs / integration issues. Reviewer noted (informational
+only, P3): extract `CreateRequestWizard` (~400 L) out of MeRequests.jsx
+into its own file when we refactor.
+
 ### Iter 68 (2026-07-11) — Unified BR-###### · 6-digit Delivery PIN · Status flow rename · Colour re-order guard
 
 Customer-facing bag request now carries a public request number and a
