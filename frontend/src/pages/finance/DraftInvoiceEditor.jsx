@@ -4,6 +4,7 @@ import {
   X, PencilSimple, CheckCircle, Package, User, ArrowRight, Receipt, Warning,
 } from "@phosphor-icons/react";
 import { api, formatApiError } from "../../lib/api";
+import { extraChargeLabel } from "../../lib/labels";
 
 /**
  * Draft Invoice Editor — bottom-sheet modal used by InvoicesPending.
@@ -24,6 +25,9 @@ export default function DraftInvoiceEditor({ invoiceId, onClose, onSaved }) {
   const [extras, setExtras] = useState([]);
   const [distance, setDistance] = useState(0);
   const [notes, setNotes] = useState("");
+  // Iter 48 — live preview totals (recomputed server-side, debounced).
+  const [preview, setPreview] = useState(null); // {subtotal, gst_amount, gst_rate, total, delta_total}
+  const [previewing, setPreviewing] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -64,6 +68,19 @@ export default function DraftInvoiceEditor({ invoiceId, onClose, onSaved }) {
     distance_km: Number(distance || 0),
     notes: notes || null,
   }), [weights, extras, distance, notes]);
+
+  // Iter 48 · Debounced live preview.
+  useEffect(() => {
+    if (loading) return;
+    setPreviewing(true);
+    const t = setTimeout(() => {
+      api.post(`/finance/draft-invoices/${invoiceId}/preview`, payload)
+        .then((r) => setPreview(r.data))
+        .catch(() => { /* keep last preview */ })
+        .finally(() => setPreviewing(false));
+    }, 350);
+    return () => { clearTimeout(t); setPreviewing(false); };
+  }, [payload, invoiceId, loading]);
 
   const save = async (approve = false) => {
     setBusy(true);
@@ -168,22 +185,19 @@ export default function DraftInvoiceEditor({ invoiceId, onClose, onSaved }) {
                 <div>
                   <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-2">Extra charges</div>
                   <div className="space-y-1.5">
-                    {ctx.extra_charges.map((x) => {
-                      const label = x.name || x.description || x.type || x.id;
-                      return (
-                        <label key={x.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                          <input type="checkbox" checked={extras.includes(x.id)}
-                                  onChange={(e) => setExtras(
-                                    e.target.checked ? [...extras, x.id]
-                                      : extras.filter((y) => y !== x.id),
-                                  )}
-                                  data-testid={`draft-extra-${x.id}`}
-                                  className="w-4 h-4 accent-[#2D5A27]"/>
-                          <span className="flex-1 truncate">{label}</span>
-                          <span className="text-[#8A8780] font-mono">₹{x.amount}</span>
-                        </label>
-                      );
-                    })}
+                    {ctx.extra_charges.map((x) => (
+                      <label key={x.id} className="flex items-center gap-2 text-xs cursor-pointer">
+                        <input type="checkbox" checked={extras.includes(x.id)}
+                                onChange={(e) => setExtras(
+                                  e.target.checked ? [...extras, x.id]
+                                    : extras.filter((y) => y !== x.id),
+                                )}
+                                data-testid={`draft-extra-${x.id}`}
+                                className="w-4 h-4 accent-[#2D5A27]"/>
+                        <span className="flex-1 truncate">{extraChargeLabel(x)}</span>
+                        <span className="text-[#8A8780] font-mono">₹{x.amount}</span>
+                      </label>
+                    ))}
                   </div>
                 </div>
               )}
@@ -208,10 +222,35 @@ export default function DraftInvoiceEditor({ invoiceId, onClose, onSaved }) {
                            className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
               </div>
 
-              {/* Current total (from server, will update after save) */}
-              <div className="bg-[#0F1F0C] text-white rounded-md p-3 flex items-baseline justify-between">
-                <div className="text-[10px] uppercase tracking-[0.18em] opacity-70">Current invoice total</div>
-                <div className="font-heading text-lg">₹{Number(inv?.total || 0).toFixed(2)}</div>
+              {/* Live preview totals — recomputed by the server as weights /
+                  extras change. Falls back to the invoice's current total
+                  when the preview hasn't come back yet. */}
+              <div className="bg-[#0F1F0C] text-white rounded-md p-3 space-y-1" data-testid="draft-editor-preview">
+                <div className="flex items-baseline justify-between">
+                  <div className="text-[10px] uppercase tracking-[0.18em] opacity-70">
+                    Live total {previewing && <span className="ml-1 opacity-50">…</span>}
+                  </div>
+                  <div className="font-heading text-xl">₹{Number((preview?.total ?? inv?.total) || 0).toFixed(2)}</div>
+                </div>
+                <div className="flex items-baseline justify-between text-[10px] opacity-70">
+                  <span>Subtotal · GST</span>
+                  <span className="font-mono">
+                    ₹{Number((preview?.subtotal ?? inv?.subtotal) || 0).toFixed(2)}
+                    {" · "}
+                    ₹{Number((preview?.gst_amount ?? inv?.gst_amount) || 0).toFixed(2)}
+                    {" (" + Number(preview?.gst_rate ?? inv?.gst_rate ?? 0) + "%)"}
+                  </span>
+                </div>
+                {preview && preview.delta_total !== 0 && (
+                  <div className={`flex items-baseline justify-between text-[11px] pt-1 border-t border-white/10 ${
+                    preview.delta_total > 0 ? "text-[#F9E4B7]" : "text-[#D4E0D1]"
+                  }`}>
+                    <span className="opacity-80">Change vs original</span>
+                    <span className="font-mono">
+                      {preview.delta_total > 0 ? "+" : ""}₹{Number(preview.delta_total).toFixed(2)}
+                    </span>
+                  </div>
+                )}
               </div>
             </>
           )}

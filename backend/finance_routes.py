@@ -1702,6 +1702,46 @@ async def get_draft_invoice_for_edit(
     }
 
 
+
+@router.post("/finance/draft-invoices/{iid}/preview")
+async def preview_draft_invoice(
+    iid: str, body: DraftEditIn,
+    user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
+):
+    """Dry-run the edit calc — returns the recomputed items + totals
+    WITHOUT touching the invoice. Used by the office editor to show a
+    live preview as the user tweaks weights / extras."""
+    tid = user["tenant_id"]
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    settings = await _get_settings(tid)
+    calc_body = ManualInvoiceIn(
+        customer_id=inv.get("customer_id"),
+        package_id=inv.get("package_id"),
+        waste_lines=body.waste_lines,
+        product_lines=body.product_lines,
+        extra_charge_ids=body.extra_charge_ids,
+        distance_km=float(body.distance_km or 0),
+    )
+    calc = await _calc_items(tid, calc_body)
+    gst_rate = float(settings["gst_rate"])
+    subtotal = float(calc["subtotal"])
+    inclusive_total = float(calc.get("inclusive_total", 0.0))
+    taxable = max(0.0, subtotal - inclusive_total)
+    gst_amount = round(taxable * gst_rate / 100, 2)
+    total = round(subtotal + gst_amount, 2)
+    return {
+        "items": calc["items"],
+        "subtotal": round(subtotal, 2),
+        "gst_amount": gst_amount,
+        "gst_rate": gst_rate,
+        "total": total,
+        "delta_total": round(total - float(inv.get("total") or 0), 2),
+    }
+
+
+
 @router.put("/finance/draft-invoices/{iid}")
 async def edit_draft_invoice(
     iid: str, body: DraftEditIn,
@@ -1746,6 +1786,13 @@ async def edit_draft_invoice(
         "edited_by": user["id"],
         "edited_by_name": user.get("name") or user.get("email"),
     }
+    # Snapshot the ORIGINAL items on the first edit so the PDF can diff
+    # weights and paint changed rows green. Subsequent edits keep the same
+    # baseline so the "green" always compares against what the field staff
+    # originally submitted, not the previous office edit.
+    if not inv.get("pre_edit_items"):
+        upd["pre_edit_items"] = inv.get("items") or []
+        upd["pre_edit_total"] = float(inv.get("total") or 0)
     await db.invoices.update_one({"id": iid, "tenant_id": tid}, {"$set": upd})
     await audit(
         tid, user["id"], "finance.invoice.edit_draft", target=iid,
@@ -1781,6 +1828,12 @@ async def finalize_draft_invoice(
         "finalized_by": user["id"],
         "finalized_by_name": user.get("name") or user.get("email"),
         "finalized_at": now_iso(),
+        # Iter 48 — alias so the PDF's audit block can read a single set
+        # of "verified" fields regardless of which endpoint approved.
+        "verified_by_id": user["id"],
+        "verified_by_name": user.get("name") or user.get("email"),
+        "verified_by_role": user.get("role"),
+        "verified_at": now_iso(),
     }
     if body.items is not None:
         upd["items"] = body.items

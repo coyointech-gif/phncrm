@@ -561,7 +561,7 @@ async def dashboard_pdf(request: Request,
     c.setFillColor(HexColor("#FFFFFF"))
     c.setFont("Helvetica", 8)
     c.drawRightString(PW - 40, PH - 50,
-                       f"{me_payload.get('email','')} · {_utcnow().strftime('%Y-%m-%d %H:%M UTC')}")
+                       f"{me_payload.get('email','')} · {_utcnow().strftime('%d-%m-%Y %H:%M')}")
 
     # KPI grid (4x2)
     kpis = [

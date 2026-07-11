@@ -16,6 +16,44 @@ ACCENT = HexColor("#C25D38")
 BG = HexColor("#F7F6F2")
 BORDER = HexColor("#E5E2D9")
 MUTED = HexColor("#5C5A55")
+# Iter 48 — "changed by office" highlight for edited draft lines.
+CHANGED_GREEN = HexColor("#1F7A1F")
+
+
+# Iter 48 — App-wide DD-MM-YYYY date format helpers. Every date printed
+# on invoices / detailed PDFs / reports MUST route through these so the
+# format is consistent whether the source is an ISO string, a YYYY-MM-DD
+# string, or a datetime object.
+def fmt_dmy(value) -> str:
+    if not value:
+        return "—"
+    if isinstance(value, datetime):
+        return value.strftime("%d-%m-%Y")
+    s = str(value)
+    # Handle common shapes: 'YYYY-MM-DD', 'YYYY-MM-DDTHH:...' , with/without TZ
+    try:
+        if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+            return f"{s[8:10]}-{s[5:7]}-{s[0:4]}"
+    except (IndexError, TypeError):
+        pass
+    return s
+
+
+def fmt_dmy_hm(value) -> str:
+    """DD-MM-YYYY HH:MM. Used for audit stamps (edited/verified/paid at)."""
+    if not value:
+        return "—"
+    if isinstance(value, datetime):
+        return value.strftime("%d-%m-%Y %H:%M")
+    s = str(value)
+    try:
+        if len(s) >= 16 and s[4] == "-" and s[7] == "-" and s[10] in ("T", " "):
+            return f"{s[8:10]}-{s[5:7]}-{s[0:4]} {s[11:16]}"
+        if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+            return f"{s[8:10]}-{s[5:7]}-{s[0:4]}"
+    except (IndexError, TypeError):
+        pass
+    return s
 
 
 def _draw_qr(c, text: str, x: float, y: float, size: float):
@@ -58,7 +96,7 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
     c.setFillColor(black)
     c.setFont("Helvetica-Bold", 11)
     c.drawString(2 * cm, y - 0.5 * cm, invoice.get("customer", {}).get("name", "") or "")
-    c.drawRightString(W - 2 * cm, y - 0.5 * cm, invoice.get("date", datetime.now(timezone.utc).strftime("%Y-%m-%d")))
+    c.drawRightString(W - 2 * cm, y - 0.5 * cm, fmt_dmy(invoice.get("date") or datetime.now(timezone.utc)))
     c.setFont("Helvetica", 9)
     if customer.get("phone"):
         c.drawString(2 * cm, y - 0.95 * cm, customer["phone"])
@@ -110,11 +148,11 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
                     fs_name = parts[1].strip()
                 elif not sd:
                     sd = lbl
-            label_txt = sd
+            label_txt = fmt_dmy(sd) if sd else "—"
             if fs_name:
-                label_txt = f"{sd}  ·  Field staff: {fs_name}"
+                label_txt = f"{label_txt}  ·  Field staff: {fs_name}"
             elif item.get("field_staff_id"):
-                label_txt = f"{sd}  ·  Field staff: —"
+                label_txt = f"{label_txt}  ·  Field staff: —"
             # Top hairline divider
             c.setStrokeColor(BORDER)
             c.setLineWidth(0.4)
@@ -290,9 +328,9 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
     fs_name = invoice.get("field_staff_name") or "—"
     c.drawString(pst_x, pst_y - 0.70 * cm,
                  f"Field staff: {fs_name}")
-    # Service / due dates
-    sd = invoice.get("service_date") or invoice.get("date") or "—"
-    dd = invoice.get("due_date") or "—"
+    # Service / due dates (DD-MM-YYYY)
+    sd = fmt_dmy(invoice.get("service_date") or invoice.get("date"))
+    dd = fmt_dmy(invoice.get("due_date"))
     c.drawString(pst_x, pst_y - 1.05 * cm,
                  f"Service date: {sd}  ·  Due: {dd}")
     if invoice.get("payment_status") == "paid":
@@ -314,7 +352,7 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
     c.setFillColor(white)
     c.setFont("Helvetica", 7)
     c.drawString(2 * cm, 0.2 * cm,
-                 f"{tenant.get('name', 'Rescigo Health')}  ·  Generated {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
+                 f"{tenant.get('name', 'Rescigo Health')}  ·  Generated {fmt_dmy_hm(datetime.now(timezone.utc))}")
 
     # ─── Iter 39 · Detailed page (opt-in via invoice['_detailed']) ─────────
     if invoice.get("_detailed"):
@@ -392,13 +430,14 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
     pkg = invoice.get("_package") or {}
     right_col = W / 2 + 0.5 * cm
     right_y = _kv("Invoice number", invoice.get("invoice_no"), right_y, x_col=right_col)
-    right_y = _kv("Invoice date", invoice.get("date"), right_y, x_col=right_col)
-    right_y = _kv("Due date", invoice.get("due_date"), right_y, x_col=right_col)
-    right_y = _kv("Service date", invoice.get("service_date"), right_y, x_col=right_col)
+    right_y = _kv("Invoice date", fmt_dmy(invoice.get("date")), right_y, x_col=right_col)
+    right_y = _kv("Due date", fmt_dmy(invoice.get("due_date")), right_y, x_col=right_col)
+    right_y = _kv("Service date", fmt_dmy(invoice.get("service_date")), right_y, x_col=right_col)
     right_y = _kv("Service request", sr.get("request_no") or invoice.get("service_request_id") or "— (manual invoice)", right_y, x_col=right_col)
     right_y = _kv("Package", sr.get("package_name") or pkg.get("name") or "—", right_y, x_col=right_col)
-    right_y = _kv("Scheduled", f"{sr.get('scheduled_date') or '—'} {sr.get('scheduled_slot') or ''}", right_y, x_col=right_col)
-    right_y = _kv("Completed at", (sr.get("completed_at") or invoice.get("service_completed_at") or "—")[:19].replace("T", " ") if isinstance((sr.get("completed_at") or invoice.get("service_completed_at") or ""), str) else "—", right_y, x_col=right_col)
+    _sched_date = sr.get("scheduled_date")
+    right_y = _kv("Scheduled", f"{fmt_dmy(_sched_date) if _sched_date else '—'} {sr.get('scheduled_slot') or ''}".strip(), right_y, x_col=right_col)
+    right_y = _kv("Completed at", fmt_dmy_hm(sr.get("completed_at") or invoice.get("service_completed_at")), right_y, x_col=right_col)
 
     y = min(left_y, right_y) - 0.2 * cm
 
@@ -421,7 +460,7 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
         lc_y = _kv("Latitude", gps.get("latitude"), lc_y)
         lc_y = _kv("Longitude", gps.get("longitude"), lc_y)
         rc_y = _kv("Accuracy", f"±{gps.get('accuracy')} m" if gps.get("accuracy") else "—", rc_y, x_col=right_col)
-        rc_y = _kv("Captured", (gps.get("captured_at") or "—")[:19].replace("T", " ") if isinstance(gps.get("captured_at"), str) else "—", rc_y, x_col=right_col)
+        rc_y = _kv("Captured", fmt_dmy_hm(gps.get("captured_at")), rc_y, x_col=right_col)
         if gps.get("address"):
             lc_y = _kv("Reverse-geocoded address", gps["address"], lc_y, width=17 * cm)
         y = min(lc_y, rc_y) - 0.2 * cm
@@ -433,6 +472,21 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
     # ── Weight & charges ──
     y = _section("Weight & charges", y)
     items = invoice.get("items") or []
+    # Iter 48 — Draft-edit diff. If the invoice was edited by office
+    # staff, compare each waste line's qty against the pre-edit snapshot
+    # and paint the row in green. Also expose a small footer note that
+    # names who edited & verified.
+    pre_edit = invoice.get("pre_edit_items") or []
+    pre_qty_by_key: dict = {}
+    for pi in pre_edit:
+        key = pi.get("waste_type_id") or pi.get("label") or pi.get("description")
+        if key is not None:
+            try:
+                pre_qty_by_key[key] = float(pi.get("qty_kg") or pi.get("qty") or 0)
+            except (TypeError, ValueError):
+                pass
+    edited = bool(invoice.get("edited_at"))
+
     c.setFillColor(BG); c.rect(2 * cm, y - 0.35 * cm, W - 4 * cm, 0.4 * cm, fill=1, stroke=0)
     c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 7)
     c.drawString(2.1 * cm, y - 0.25 * cm, "DESCRIPTION")
@@ -440,15 +494,41 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
     c.drawRightString(W - 4.2 * cm, y - 0.25 * cm, "RATE")
     c.drawRightString(W - 2.1 * cm, y - 0.25 * cm, "AMOUNT")
     y -= 0.6 * cm
-    c.setFillColor(black); c.setFont("Helvetica", 8)
+    c.setFont("Helvetica", 8)
     for it in items[:14]:
         label = it.get("label") or it.get("description") or it.get("name") or "Item"
         qty = it.get("qty") if it.get("qty") is not None else it.get("quantity")
+        # Detect edit — was this row's qty changed from the field submission?
+        key = it.get("waste_type_id") or it.get("label") or it.get("description")
+        row_changed = False
+        if edited and key is not None and key in pre_qty_by_key:
+            try:
+                cur_qty = float(it.get("qty_kg") or it.get("qty") or it.get("quantity") or 0)
+                if abs(cur_qty - pre_qty_by_key[key]) > 0.001:
+                    row_changed = True
+            except (TypeError, ValueError):
+                pass
+        c.setFillColor(CHANGED_GREEN if row_changed else black)
+        qty_txt = str(qty) if qty is not None else "—"
+        if row_changed and key in pre_qty_by_key:
+            qty_txt = f"{qty_txt}  (was {pre_qty_by_key[key]:.2f})"
         c.drawString(2.1 * cm, y, str(label)[:60])
-        c.drawRightString(W - 6.5 * cm, y, str(qty) if qty is not None else "—")
+        c.drawRightString(W - 6.5 * cm, y, qty_txt)
         c.drawRightString(W - 4.2 * cm, y, f"Rs.{float(it.get('rate') or 0):.2f}")
         c.drawRightString(W - 2.1 * cm, y, f"Rs.{float(it.get('amount') or 0):.2f}")
         y -= 0.35 * cm
+    c.setFillColor(black)
+    # Draft-edit stamp line — who edited + who verified.
+    if edited or invoice.get("verified_by_name"):
+        c.setFillColor(CHANGED_GREEN); c.setFont("Helvetica-Oblique", 7)
+        stamp_bits = []
+        if invoice.get("edited_by_name"):
+            stamp_bits.append(f"Edited by {invoice['edited_by_name']} · {fmt_dmy_hm(invoice.get('edited_at'))}")
+        if invoice.get("verified_by_name"):
+            stamp_bits.append(f"Verified by {invoice['verified_by_name']} · {fmt_dmy_hm(invoice.get('verified_at'))}")
+        c.drawString(2.1 * cm, y, "  ·  ".join(stamp_bits)[:120])
+        y -= 0.35 * cm
+        c.setFillColor(black)
     y -= 0.3 * cm
 
     # ── Financial summary — always render, always tallies ──
@@ -539,17 +619,19 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
     entries = []
     def _add(label, actor_name, when):
         if actor_name or when:
-            entries.append((label, actor_name or "—", (when or "—")[:19].replace("T", " ")))
+            entries.append((label, actor_name or "—", fmt_dmy_hm(when)))
     _add("Created by",       invoice.get("created_by_name"),       invoice.get("created_at"))
     _add("Field submission", invoice.get("field_staff_name"),      invoice.get("field_submitted_at"))
-    _add("Verified by",      invoice.get("verified_by_name"),      invoice.get("verified_at"))
+    # Iter 48 — surface office edit + verification actors explicitly.
+    _add("Edited by (office)", invoice.get("edited_by_name"),       invoice.get("edited_at"))
+    _add("Verified by (office)", invoice.get("verified_by_name"),   invoice.get("verified_at"))
     _add("Approved (finalised)", invoice.get("finalized_by_name"), invoice.get("finalized_at"))
     _add("Rejected by",      invoice.get("rejected_by_name"),      invoice.get("rejected_at"))
     _add("Payment received", invoice.get("payment_verified_by"),   invoice.get("paid_at"))
     _add("Last edited by",   invoice.get("last_edited_by_name"),   invoice.get("last_edited_at"))
     c.setFillColor(black); c.setFont("Helvetica", 8)
-    for label, actor, when in entries[:8]:
-        c.drawString(2 * cm, y, f"{label:22s} {actor:32s} {when}"[:110])
+    for label, actor, when in entries[:9]:
+        c.drawString(2 * cm, y, f"{label:24s} {actor:30s} {when}"[:110])
         y -= 0.32 * cm
     if not entries:
         c.setFillColor(MUTED); c.setFont("Helvetica-Oblique", 8)
@@ -655,7 +737,7 @@ def generate_waste_report_pdf(report: dict, tenant: dict, period: str) -> bytes:
     c.setFont("Helvetica", 7)
     c.drawString(2 * cm, 0.2 * cm,
                  f"{tenant.get('name', 'Rescigo Health')}  ·  Generated "
-                 f"{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
+                 f"{fmt_dmy_hm(datetime.now(timezone.utc))}")
 
     c.showPage()
     c.save()

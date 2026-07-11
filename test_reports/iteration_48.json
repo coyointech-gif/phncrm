@@ -1,0 +1,37 @@
+{
+  "summary": "Iter48 backend + source-verify frontend. 8/8 new pytest tests PASS covering: (1) detailed + regular PDF now emit only DD-MM-YYYY dates with zero YYYY-MM-DD hits after fixing a residual raw ISO print of sr.scheduled_date + sr.completed_at in pdf_service.py; (2) POST /finance/draft-invoices/{iid}/preview — contract shape (items/subtotal/gst_amount/gst_rate/total/delta_total), 401 unauth, 403 non-finance role (hr), 404 unknown iid, does not mutate the invoice; (3) PUT /finance/draft-invoices/{iid} snapshots pre_edit_items on FIRST edit only (second edit keeps same baseline confirmed via direct Mongo read); (4) POST /finance/draft-invoices/{iid}/finalize now stamps finalized_by_name + verified_by_name + verified_at, and the resulting detailed PDF renders 'Edited by <name> · DD-MM-YYYY HH:MM  ·  Verified by <name> · DD-MM-YYYY HH:MM' footer inside the Weight & Charges block. Iter47 regression: 8/9 still pass (test_bag_type_mixed_accepted fails with `403 You must start duty before completing tasks.` — pre-existing flake, explicitly excluded by review request). Frontend source-verified: /app/frontend/src/lib/labels.js exports extraChargeLabel, adopted in StaffTaskDetail.jsx (lines 450, 610) and DraftInvoiceEditor.jsx (line 197) with zero remaining inline `x.name || x.description || x.type` fallbacks. DraftInvoiceEditor has debounced (350 ms) useEffect posting to /preview, dedicated <div data-testid=\"draft-editor-preview\"> showing preview.total/subtotal/gst_amount/gst_rate with signed delta line rendered when preview.delta_total !== 0 (green +₹ or amber -₹).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/finance/invoices/{iid}/pdf?detailed=1", "issue": "pdf_service.py :438-439 previously printed raw sr.scheduled_date (YYYY-MM-DD) and sr.completed_at ISO string directly — bypassed iter48 fmt_dmy conversion. FIXED by testing agent (wrapped both through fmt_dmy / fmt_dmy_hm)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter48_pdf_dates_preview.py",
+    "/app/test_reports/pytest/iter48.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "pdf_service.py :438-439 was still printing raw ISO scheduled_date and completed_at strings that leaked YYYY-MM-DD into the detailed PDF despite the iter48 fmt_dmy migration — fixed inline by the testing agent (2-line change) to route both through fmt_dmy / fmt_dmy_hm. Main agent: please review the fix and, if there are any other Detailed layout sections that render sr.* datetime fields directly, apply the same helper.",
+    "preview_draft_invoice reuses ManualInvoiceIn + _calc_items → good DRY. Consider a small internal helper _calc_totals(inv, body) shared between preview_draft_invoice and edit_draft_invoice; right now the subtotal/inclusive/taxable/gst arithmetic is duplicated at lines 1728-1733 and 1770-1775.",
+    "finalize_draft_invoice writes BOTH finalized_by_* and verified_by_* — good. But subsequent calls to /finance/invoices/{iid}/verify would overwrite verified_by_name with a different actor and lose the finalizer identity for the PDF stamp. Minor — probably intentional (verifier > finalizer) but worth confirming.",
+    "DraftInvoiceEditor debounce: 350 ms timeout is fine but the useEffect depends on `payload` which is a fresh object every render → the debounce timer resets on every keystroke. That is the intended behavior but the extra setPreviewing(true)/false toggles inside the cleanup can cause a brief flicker. Not a blocker.",
+    "extraChargeLabel helper is 6 lines and correctly centralised. Adopted in 2 of 2 target files. `x.id` fallback added at end is a nice safety net."
+  ],
+  "updated_files": [
+    "/app/backend/pdf_service.py (lines 438-439 — route scheduled/completed timestamps through fmt_dmy / fmt_dmy_hm)",
+    "/app/backend/tests/test_iter48_pdf_dates_preview.py (new)"
+  ],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "source-verified 100%"},
+  "test_credentials": "Superadmin JWT signed with TEST_JWT_SECRET (bypasses 2FA); non_finance_token uses role=hr from seeded users.",
+  "seed_data_creation": "None new. Tests reuse the newest draft invoice per tenant_rescigo_default. One draft was mutated by TestPreEditSnapshot (added pre_edit_items) and one draft was flipped from status=draft → status=active + payment_status=unpaid by TestFinalizeVerifiedStamp.test_finalize_sets_verified_aliases. Both are expected side-effects and consistent with real user flow.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "iter48 delivered as-spec + one small fix by testing agent to pdf_service.py (scheduled/completed lines were leaking ISO dates). All PDF date conversions now DD-MM-YYYY across regular + detailed layouts. Preview endpoint is production-ready (auth guarded, non-mutating, contract stable). If iter49 adds more datetime fields to the detailed PDF (payment_date, dispatched_at, disposed_at, etc.), route them through fmt_dmy / fmt_dmy_hm at the point of drawing — never str()/isoformat() directly. Iter47 flake (test_bag_type_mixed_accepted) still requires field staff on-duty seed to be reliable.",
+  "rca of the issue": "N/A — iter48 was a feature-delivery iteration, not a bug fix. Only inline fix: pdf_service.py :438-439 printed raw sr.scheduled_date / sr.completed_at without going through fmt_dmy/fmt_dmy_hm, producing 2 YYYY-MM-DD strings ('2026-07-10' twice) in the detailed layout. Root cause: this specific line-pair was missed during the iter48 date-format migration because it used inline string slicing (.replace('T',' ')) rather than a helper call — the migration searched-and-replaced explicit strftime calls, not the inline slice. Fix: rewrite both to use fmt_dmy / fmt_dmy_hm which both handle None + ISO string + datetime uniformly."
+}

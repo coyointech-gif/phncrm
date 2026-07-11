@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react";
 import { Html5Qrcode } from "html5-qrcode";
 import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
+import { extraChargeLabel } from "../../lib/labels";
 
 const PRIORITY_STYLE = {
   NORMAL: "bg-[#D4E0D1] text-[#1A3317]",
@@ -444,10 +445,9 @@ export default function StaffTaskDetail() {
               {extras.map((eid) => {
                 const x = (ctx.extra_charges || []).find((e) => e.id === eid);
                 if (!x) return null;
-                const label = x.name || x.description || x.type || eid;
                 return (
                   <div key={eid} className="text-[11px] flex items-center justify-between" data-testid={`task-summary-extra-${eid}`}>
-                    <span className="opacity-80">{label}</span>
+                    <span className="opacity-80">{extraChargeLabel(x)}</span>
                     <span className="font-mono">+ ₹{Number(x.amount).toFixed(2)}</span>
                   </div>
                 );
@@ -597,23 +597,20 @@ export default function StaffTaskDetail() {
                 Extra charges
               </summary>
               <div className="pt-2 space-y-1.5">
-                {ctx.extra_charges.map((x) => {
-                  const label = x.name || x.description || x.type || x.id;
-                  return (
-                    <label key={x.id} className="flex items-center gap-2 text-xs">
-                      <input type="checkbox" checked={extras.includes(x.id)}
-                              onChange={(e) => setExtras(
-                                e.target.checked
-                                  ? [...extras, x.id]
-                                  : extras.filter((y) => y !== x.id),
-                              )}
-                              data-testid={`task-extra-${x.id}`}
-                              className="w-4 h-4 accent-[#2D5A27]"/>
-                      <span className="flex-1 truncate">{label}</span>
-                      <span className="text-[#8A8780] font-mono">₹{x.amount}</span>
-                    </label>
-                  );
-                })}
+                {ctx.extra_charges.map((x) => (
+                  <label key={x.id} className="flex items-center gap-2 text-xs">
+                    <input type="checkbox" checked={extras.includes(x.id)}
+                            onChange={(e) => setExtras(
+                              e.target.checked
+                                ? [...extras, x.id]
+                                : extras.filter((y) => y !== x.id),
+                            )}
+                            data-testid={`task-extra-${x.id}`}
+                            className="w-4 h-4 accent-[#2D5A27]"/>
+                    <span className="flex-1 truncate">{extraChargeLabel(x)}</span>
+                    <span className="text-[#8A8780] font-mono">₹{x.amount}</span>
+                  </label>
+                ))}
               </div>
             </details>
           )}
