@@ -453,21 +453,124 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
     y = min(lc_y, rc_y) - 0.2 * cm
 
     # ── GPS ──
+    # Iter 52 — show BOTH the customer's saved GPS pin and the actual
+    # point-of-collection GPS captured by the field staff, plus tap-to-
+    # open Google Maps URLs for each so office / govt reviewers can
+    # verify locations manually. Also compute the drift between the two
+    # so tampering / wrong-house pickups are auditable at a glance.
     gps = invoice.get("field_gps") or (sr.get("field_gps") if sr else {}) or {}
-    y = _section("GPS location · point of collection", y)
-    if gps.get("latitude") is not None:
-        lc_y = rc_y = y
-        lc_y = _kv("Latitude", gps.get("latitude"), lc_y)
-        lc_y = _kv("Longitude", gps.get("longitude"), lc_y)
-        rc_y = _kv("Accuracy", f"±{gps.get('accuracy')} m" if gps.get("accuracy") else "—", rc_y, x_col=right_col)
-        rc_y = _kv("Captured", fmt_dmy_hm(gps.get("captured_at")), rc_y, x_col=right_col)
-        if gps.get("address"):
-            lc_y = _kv("Reverse-geocoded address", gps["address"], lc_y, width=17 * cm)
-        y = min(lc_y, rc_y) - 0.2 * cm
+    cust_lat = customer.get("latitude")
+    cust_lng = customer.get("longitude")
+
+    def _maps_url(lat, lng):
+        try:
+            return f"https://www.google.com/maps?q={float(lat)},{float(lng)}"
+        except (TypeError, ValueError):
+            return None
+
+    def _haversine_m(a_lat, a_lng, b_lat, b_lng):
+        try:
+            import math
+            R = 6371000.0
+            p1 = math.radians(float(a_lat)); p2 = math.radians(float(b_lat))
+            dp = math.radians(float(b_lat) - float(a_lat))
+            dl = math.radians(float(b_lng) - float(a_lng))
+            h = (math.sin(dp / 2) ** 2
+                 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2)
+            return round(2 * R * math.asin(math.sqrt(h)))
+        except (TypeError, ValueError):
+            return None
+
+    y = _section("GPS verification · customer pin vs. point of collection", y)
+
+    # Sub-header row for column titles
+    c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 7)
+    c.drawString(2 * cm, y, "CUSTOMER SAVED LOCATION")
+    c.drawString(right_col, y, "POINT OF COLLECTION (FIELD-STAFF GPS)")
+    y -= 0.55 * cm
+
+    lc_y = rc_y = y
+
+    # ── LEFT column: customer's saved pin ──
+    if cust_lat is not None and cust_lng is not None:
+        lc_y = _kv("Latitude", cust_lat, lc_y)
+        lc_y = _kv("Longitude", cust_lng, lc_y)
+        cust_url = _maps_url(cust_lat, cust_lng)
+        if cust_url:
+            # Underline + link the URL so office staff can click
+            c.setFillColor(PRIMARY); c.setFont("Helvetica", 7)
+            c.drawString(2 * cm, lc_y, "MAP LINK")
+            c.setFillColor(PRIMARY)
+            c.setFont("Helvetica-Oblique", 8)
+            c.drawString(2 * cm, lc_y - 0.35 * cm, cust_url[:70])
+            c.linkURL(cust_url, (2 * cm, lc_y - 0.5 * cm, 2 * cm + 9 * cm, lc_y - 0.05 * cm),
+                       relative=0, thickness=0)
+            lc_y -= 0.9 * cm
+        if customer.get("gps_captured_at"):
+            lc_y = _kv("Pin captured", fmt_dmy_hm(customer.get("gps_captured_at")), lc_y)
     else:
         c.setFillColor(MUTED); c.setFont("Helvetica-Oblique", 8)
-        c.drawString(2 * cm, y, "GPS not captured — this invoice was created without a field-staff pickup.")
-        y -= 0.6 * cm
+        c.drawString(2 * cm, lc_y, "No saved GPS pin on file.")
+        lc_y -= 0.5 * cm
+
+    # ── RIGHT column: field-staff point-of-collection ──
+    if gps.get("latitude") is not None:
+        rc_y = _kv("Latitude", gps.get("latitude"), rc_y, x_col=right_col)
+        rc_y = _kv("Longitude", gps.get("longitude"), rc_y, x_col=right_col)
+        rc_y = _kv("Accuracy", f"±{gps.get('accuracy')} m" if gps.get("accuracy") else "—", rc_y, x_col=right_col)
+        coll_url = _maps_url(gps.get("latitude"), gps.get("longitude"))
+        if coll_url:
+            c.setFillColor(PRIMARY); c.setFont("Helvetica", 7)
+            c.drawString(right_col, rc_y, "MAP LINK")
+            c.setFillColor(PRIMARY); c.setFont("Helvetica-Oblique", 8)
+            c.drawString(right_col, rc_y - 0.35 * cm, coll_url[:70])
+            c.linkURL(coll_url,
+                       (right_col, rc_y - 0.5 * cm, right_col + 9 * cm, rc_y - 0.05 * cm),
+                       relative=0, thickness=0)
+            rc_y -= 0.9 * cm
+        rc_y = _kv("Captured", fmt_dmy_hm(gps.get("captured_at")), rc_y, x_col=right_col)
+    else:
+        c.setFillColor(MUTED); c.setFont("Helvetica-Oblique", 8)
+        c.drawString(right_col, rc_y,
+                     "GPS not captured — invoice created without a field pickup.")
+        rc_y -= 0.5 * cm
+
+    y = min(lc_y, rc_y) - 0.2 * cm
+
+    # Reverse-geocoded address (spans full width)
+    if gps.get("address"):
+        c.setFillColor(black)
+        y = _kv("Reverse-geocoded address (collection)", gps["address"], y, width=17 * cm)
+
+    # Drift check + side-by-side Maps link
+    if (cust_lat is not None and cust_lng is not None
+            and gps.get("latitude") is not None):
+        drift = _haversine_m(cust_lat, cust_lng,
+                              gps["latitude"], gps["longitude"])
+        if drift is not None:
+            drift_color = CHANGED_GREEN if drift <= 50 else ACCENT
+            c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 7)
+            c.drawString(2 * cm, y, "DRIFT (CUSTOMER PIN → COLLECTION)")
+            c.setFillColor(drift_color); c.setFont("Helvetica-Bold", 9)
+            drift_txt = f"{drift} m" + ("  ✓ within 50 m" if drift <= 50 else "  ⚠ verify")
+            c.drawString(2 * cm, y - 0.35 * cm, drift_txt)
+            # Directions link between both points
+            try:
+                dir_url = (
+                    f"https://www.google.com/maps/dir/?api=1"
+                    f"&origin={float(cust_lat)},{float(cust_lng)}"
+                    f"&destination={float(gps['latitude'])},{float(gps['longitude'])}"
+                )
+                c.setFillColor(PRIMARY); c.setFont("Helvetica-Oblique", 7)
+                c.drawString(right_col, y - 0.35 * cm,
+                             "Open both points on Google Maps →")
+                c.linkURL(dir_url,
+                           (right_col, y - 0.5 * cm, W - 2 * cm, y - 0.05 * cm),
+                           relative=0, thickness=0)
+            except (TypeError, ValueError):
+                pass
+            y -= 0.9 * cm
+            c.setFillColor(black)
 
     # ── Weight & charges ──
     y = _section("Weight & charges", y)

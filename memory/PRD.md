@@ -7,6 +7,29 @@
 
 ## Implemented
 
+### Iter 52 (2026-07-11) — Detailed PDF: side-by-side GPS verification
+
+**Enhancement**: The GPS block on the detailed invoice now shows BOTH
+the customer's saved location pin AND the field-staff point-of-
+collection GPS side-by-side, each with a clickable Google Maps URL
+(`https://www.google.com/maps?q=lat,lng`).
+
+Also added:
+- **Drift indicator** — Haversine distance between the two points
+  (green ≤50 m, orange otherwise) so reviewers instantly spot
+  wrong-house or spoofed pickups.
+- **"Open both points on Google Maps →"** directions link
+  (`/maps/dir/?api=1&origin=…&destination=…`) — one click renders
+  both pins with a route.
+- Customer projection in `finance_routes.py:invoice_pdf` now includes
+  `latitude` / `longitude` / `gps_captured_at`.
+
+**Verification**: Generated detailed PDF for invoice with saved
+customer pin (8.4670, 77.0025) vs. field GPS (8.5031, 76.9553).
+Page 2 shows two labelled columns with the correct URLs and a drift
+readout. File: `pdf_service.py`, `finance_routes.py`.
+
+
 ### Iter 51 (2026-07-11) — Detailed-PDF page break + hide drafts from Invoices List
 
 **Bug 1**: Detailed invoice PDF page 2 was overflowing — the Chain-of-

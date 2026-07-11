@@ -799,7 +799,8 @@ async def invoice_pdf(iid: str, request: Request, detailed: int = 0,
                 {"_id": 0, "address": 1, "landmark": 1, "house_no": 1, "house_name": 1,
                   "haritha_mithram_id": 1, "lsgd_id": 1, "ward_id": 1,
                   "district_id": 1, "state_id": 1, "customer_code": 1,
-                  "property_ownership": 1, "registration_cert_required": 1},
+                  "property_ownership": 1, "registration_cert_required": 1,
+                  "latitude": 1, "longitude": 1, "gps_captured_at": 1},
             )
             if src:
                 merged = {**src, **(inv.get("customer") or {})}
