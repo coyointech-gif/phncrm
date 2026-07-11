@@ -7,6 +7,73 @@
 
 ## Implemented
 
+### Iter 47 (2026-07-11) — Draft-invoice edit + non-QR inline + extras naming
+
+**Bug fixes**
+- **InvoicesPending pencil bug** — pencil-icon on POS drafts previously
+  linked to `/finance/invoices?edit=<id>` which Invoices.jsx never read →
+  clicking just navigated away without opening anything. Fix: pencil now
+  triggers `onEdit(id)` which mounts a new **`DraftInvoiceEditor`**
+  bottom-sheet modal.
+- **Extras blank labels** — `extra_charges` collection uses
+  `description`/`type`, not `name`. Every extras render site now uses
+  `x.name || x.description || x.type || x.id` fallback (StaffTaskDetail
+  summary + checkbox list, DraftInvoiceEditor checkbox list).
+
+**Backend**
+- `SettingsIn.allow_non_qr_categories: List[str]` — superadmin
+  allow-list of waste categories (e.g., D-BMW / Biomedical) that field
+  staff can collect via non-QR manual weight entry even when the customer
+  has QR bags assigned.
+- `GET /finance/draft-invoices/{iid}` — one-shot prefill for the editor:
+  invoice + current_waste_lines + package + included_types +
+  extra_charges catalogue.
+- `PUT /finance/draft-invoices/{iid}` — accepts full ManualInvoiceIn
+  shape (waste_lines, product_lines, extra_charge_ids, distance_km,
+  notes), re-runs `_calc_items` for deterministic quota/excess/GST
+  recomputation, updates items/subtotal/gst/total, stamps
+  edited_at/edited_by, emits `finance.invoice.edit_draft` audit row.
+  Rejects non-draft with 400.
+- `GET /staff-app/tasks/{tid}/collection-context` now includes
+  `non_qr_allowed: bool` + `non_qr_categories: string[]` (intersection
+  of the package's categories with the tenant's allow-list).
+- `POST /staff-app/tasks/{tid}/draft-invoice` accepts `bag_type='mixed'`
+  when the frontend submits both QR-scanned bags AND non-QR weights in
+  the same session.
+
+**Frontend**
+- **`DraftInvoiceEditor.jsx`** — new. Modal shows customer + package
+  (read-only), field bags list, editable per-waste-type weight rows,
+  extras with human labels + amounts, distance, office notes. Two
+  actions: "Save changes only" (PUT) and "Save & approve" (PUT +
+  finalize).
+- **`InvoicesPending.jsx`** — pencil button now mounts DraftInvoiceEditor
+  in-page instead of navigating.
+- **`FinanceSettings.jsx`** — new "Allow non-QR collection for these
+  waste categories" section: checkbox grid discovered via GET
+  /waste-types, selections saved via PUT /finance/settings.
+- **`StaffTaskDetail.jsx`** — when `non_qr_allowed` + `use_qr_bags` are
+  both true, an amber `task-non-qr-inline` panel appears BELOW the QR
+  chooser with weight inputs restricted to the whitelisted categories.
+  Live summary + submit merge both QR and non-QR entries.
+  bag_type=`mixed` when both contribute, `qr` when only QR, `non_qr`
+  when zero assigned bags. Extras in the summary now show human labels
+  (`task-summary-extra-<id>`).
+
+**Tests** — `tests/test_iter47_draft_edit_non_qr.py` · 9/9 pass.
+
+**Known follow-ups** (from iter47 code review)
+- DraftInvoiceEditor footer total is the pre-edit total from
+  `ctx.invoice.total` — no live client-side recompute preview. Consider
+  a lightweight recompute preview (or re-fetch after save with an
+  auto-refresh).
+- Extract the extras-label fallback (`x.name || x.description || x.type`)
+  into a shared util to remove the duplication.
+- Confirm the intent of `finance_routes.py:1717` `status != 'draft' AND
+  payment_status != 'draft'` guard — permissive because both fields go
+  through separate flows; can be tightened once we consolidate.
+
+
 ### Iter 45-46 (2026-07-11) — Mobile Login + QR scanner crash fix
 
 **iter45 QR scanner fix**
