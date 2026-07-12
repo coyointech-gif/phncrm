@@ -305,6 +305,21 @@ const OverviewTab = ({ c, data }) => {
         <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Service preferences</div>
         <div className="grid grid-cols-2 gap-4 text-sm">
           <Cell label="Preferred category">{labelCat(c.preferred_service_category)}</Cell>
+          {/* Iter 78 — Primary waste (D-BMW) chips shown read-only. */}
+          <Cell label="Primary waste">{
+            (c.primary_waste_names || []).length === 0
+              ? <span className="text-[#8A8780]">— not set —</span>
+              : (
+                <div className="flex flex-wrap gap-1" data-testid="cd-primary-waste">
+                  {(c.primary_waste_names || []).map(n => (
+                    <span key={n}
+                          className="text-[10px] px-2 py-0.5 rounded-full bg-[#F9F0D6] border border-[#F5C518]/50 text-[#7A5A11] font-semibold">
+                      {n}
+                    </span>
+                  ))}
+                </div>
+              )
+          }</Cell>
           <Cell label="Pickup schedule">{
             (() => {
               const freq = c.auto_schedule_frequency || "on_demand";

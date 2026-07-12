@@ -7,6 +7,50 @@
 
 ## Implemented
 
+### Iter 78 (2026-07-12) — Customer Management: Detail + Edit form updates
+
+Brings the admin Customer Management module in line with the customer-side
+changes from Iter 73–77 — primary waste (D-BMW) + pickup schedule are
+now fully editable + visible in the admin surface.
+
+**Backend** (`customer_routes.py`):
+- `CustomerIn` gains `auto_schedule_frequency: Optional[str]` and
+  `auto_schedule_package_id: Optional[str]`. `primary_waste_types` was
+  already present since Iter 73.
+- `GET /api/customers/{id}` now resolves `primary_waste_types` →
+  `primary_waste_names` (via `waste_types.find`) and defaults
+  `auto_schedule_frequency` to `"on_demand"` for the read-only view.
+- `PUT /api/customers/{id}` validates the schedule enum
+  (`on_demand`/`weekly`/`alt_weekly`/`monthly`) with a 400 on any other
+  value, mirroring the `PUT /me` semantics.
+
+**Frontend**:
+- **CustomerForm.jsx** (create + edit modal):
+  - Legacy "Pickup frequency" SelectField (weekly / bi-weekly / monthly
+    / on demand) replaced with a **"Pickup schedule"** SelectField
+    bound to `auto_schedule_frequency` — same enum + labels as the
+    customer-facing tile grid (On-demand only · Every week · Alternate
+    week · Monthly once).
+  - New **"Primary waste (D-BMW)"** full-width section under the
+    Service grid — fetches `/public/waste-types?category=D-BMW` on
+    mount, renders each option as a toggleable green chip. Selection
+    stored in `form.primary_waste_types`. Test IDs `cf-primary-waste`
+    and `cf-primary-waste-{id}`.
+  - Submit payload now includes both `auto_schedule_frequency` and
+    `primary_waste_types`; the old `service_frequency` key is gone.
+- **CustomerDetail.jsx**:
+  - New "Primary waste" cell in the Service preferences block. Shows
+    yellow chips of `primary_waste_names` or the `— not set —`
+    fallback. Test ID `cd-primary-waste`.
+
+**Verified end-to-end**:
+- `GET /customers/{manju}` → `primary_waste_names: ['Baby Diapers']`,
+  `auto_schedule_frequency: 'weekly'`.
+- `PUT` with `"daily"` → 400 with actionable message.
+- `PUT` with `"monthly"` → 200 + re-GET shows `'monthly'`.
+- Screenshot: detail page renders both new cells; edit modal shows
+  the "Pickup schedule" SelectField and 3 primary-waste chip buttons.
+
 ### Iter 77 (2026-07-12) — Waste + Pickup-schedule chips on Customer list + SR list
 
 The `primary_waste_types` (Iter 73) and `auto_schedule_frequency`

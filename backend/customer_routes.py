@@ -72,6 +72,10 @@ class CustomerIn(BaseModel):
     # `waste_types.id` values (not names) so admin renames don't
     # invalidate historical picks.
     primary_waste_types: List[str] = []
+    # Iter 78 — admin-editable pickup schedule preference. Same enum
+    # as the customer's `PUT /me` — validated in the endpoint below.
+    auto_schedule_frequency: Optional[str] = None
+    auto_schedule_package_id: Optional[str] = None
     service_frequency: Literal["weekly", "bi-weekly", "monthly", "on_demand"] = "weekly"
     customer_type: Literal["residential", "commercial"] = "residential"
     # New (iter 10)
@@ -636,6 +640,22 @@ async def get_customer(cid: str, user: dict = Depends(get_current_user)):
     if not c:
         raise HTTPException(404, "Not found")
     c["status"] = _canon_status(c.get("status"))
+    # Iter 78 — resolve primary_waste_types → names + default schedule
+    # so the detail page can render the read-only chip row.
+    pw_ids = c.get("primary_waste_types") or []
+    if pw_ids:
+        wt_rows = await db.waste_types.find(
+            {"tenant_id": user["tenant_id"], "id": {"$in": pw_ids}},
+            {"_id": 0, "id": 1, "waste_name": 1, "name": 1, "subcategory": 1},
+        ).to_list(50)
+        c["primary_waste_names"] = [
+            (r.get("waste_name") or r.get("name") or r.get("subcategory"))
+            for r in wt_rows
+            if r.get("waste_name") or r.get("name") or r.get("subcategory")
+        ]
+    else:
+        c["primary_waste_names"] = []
+    c["auto_schedule_frequency"] = c.get("auto_schedule_frequency") or "on_demand"
     return c
 
 
@@ -662,6 +682,20 @@ async def update_customer(cid: str, body: CustomerIn,
     update_payload = body.model_dump()
     # Never regenerate/overwrite the immutable customer_code
     update_payload.pop("customer_code", None)
+    # Iter 78 — normalise + validate the admin-side pickup schedule.
+    freq_in = update_payload.get("auto_schedule_frequency")
+    if freq_in is not None:
+        freq = (freq_in or "").strip().lower() or "on_demand"
+        if freq not in ("on_demand", "weekly", "alt_weekly", "monthly"):
+            raise HTTPException(
+                400,
+                "auto_schedule_frequency must be one of: on_demand, "
+                "weekly, alt_weekly, monthly.",
+            )
+        update_payload["auto_schedule_frequency"] = freq
+    else:
+        # Preserve existing value if not sent
+        update_payload.pop("auto_schedule_frequency", None)
     update_payload.update({
         "phone_normalized": phone_n,
         "email_normalized": email_n,

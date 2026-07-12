@@ -33,7 +33,14 @@ const VEHICLE_TYPES = [
 export default function CustomerForm({ onClose, onSaved, initial }) {
   const [locations, setLocations] = useState([]);
   const [packages, setPackages] = useState([]);
-  const [form, setForm] = useState(initial || {
+  // Iter 78 — D-BMW waste-type options for the "Primary waste" chips.
+  const [wasteTypeOptions, setWasteTypeOptions] = useState([]);
+  const [form, setForm] = useState(initial ? {
+    ...initial,
+    // Coerce absent legacy fields to sensible editable defaults.
+    primary_waste_types: initial.primary_waste_types || [],
+    auto_schedule_frequency: initial.auto_schedule_frequency || "on_demand",
+  } : {
     name: "", phone: "", alternate_phone: "", email: "",
     latitude: 10.0, longitude: 76.3,
     address: "", landmark: "", house_no: "", house_name: "",
@@ -42,13 +49,22 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     property_ownership: "owner",
     registration_cert_required: null,
     vehicle_access: true, vehicle_type: "",
-    customer_type: "residential", service_frequency: "weekly",
+    customer_type: "residential",
+    // Iter 78 — auto_schedule_frequency replaces the legacy
+    // service_frequency in the admin edit form. Default: on_demand.
+    auto_schedule_frequency: "on_demand",
+    primary_waste_types: [],
     preferred_service_category: "", package_id: "", service_status: "active",
   });
 
   useEffect(() => {
     api.get("/locations").then((r) => setLocations(r.data)).catch(() => {});
     api.get("/packages").then((r) => setPackages(r.data)).catch(() => {});
+    // Iter 78 — D-BMW waste catalogue (auth OK since admin is logged in).
+    // Falls back gracefully if the tenant has no D-BMW config yet.
+    api.get("/public/waste-types?category=D-BMW")
+      .then((r) => setWasteTypeOptions(r.data || []))
+      .catch(() => {});
   }, []);
 
   // Auto-fetch GPS + reverse-geocode on mount (only for NEW customers; do not
@@ -159,7 +175,8 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
         vehicle_access: !!form.vehicle_access,
         vehicle_type: form.vehicle_type || null,
         customer_type: form.customer_type,
-        service_frequency: form.service_frequency,
+        auto_schedule_frequency: form.auto_schedule_frequency || "on_demand",
+        primary_waste_types: form.primary_waste_types || [],
         preferred_service_category: form.preferred_service_category || null,
         package_id: form.package_id || null,
         service_status: form.service_status || "active",
@@ -343,13 +360,13 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
           <div className="grid grid-cols-2 gap-4 pt-3 border-t border-[#E5E2D9]">
             <SelectField label="Customer type" value={form.customer_type} onChange={(v) => setForm(f => ({ ...f, customer_type: v }))}
                          options={[{ value: "residential", label: "Residential" }, { value: "commercial", label: "Commercial" }]} />
-            <SelectField label="Pickup frequency" testid="cf-freq" value={form.service_frequency}
-                         onChange={(v) => setForm(f => ({ ...f, service_frequency: v }))}
+            <SelectField label="Pickup schedule" testid="cf-freq" value={form.auto_schedule_frequency || "on_demand"}
+                         onChange={(v) => setForm(f => ({ ...f, auto_schedule_frequency: v }))}
                          options={[
-                           { value: "weekly", label: "Weekly" },
-                           { value: "bi-weekly", label: "Bi-weekly" },
-                           { value: "monthly", label: "Monthly" },
-                           { value: "on_demand", label: "On demand" },
+                           { value: "on_demand", label: "On-demand only" },
+                           { value: "weekly", label: "Every week" },
+                           { value: "alt_weekly", label: "Alternate week" },
+                           { value: "monthly", label: "Monthly once" },
                          ]} />
             <SelectField label="Preferred service category" testid="cf-pref-cat"
                          value={form.preferred_service_category || ""}
@@ -379,6 +396,45 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
                            { value: "temporarily_unavailable", label: "Temporarily unavailable" },
                            { value: "stopped", label: "Stopped" },
                          ]} />
+          </div>
+
+          {/* Iter 78 — Primary waste (D-BMW) multi-select. Full-width
+              row so the chips have room to wrap on 3-item D-BMW config. */}
+          <div className="pt-3 border-t border-[#E5E2D9]">
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+              Primary waste (D-BMW)
+            </label>
+            <div className="flex flex-wrap gap-2" data-testid="cf-primary-waste">
+              {wasteTypeOptions.length === 0 && (
+                <div className="text-[11px] text-[#8A8780] italic">
+                  No D-BMW types configured for this tenant.
+                </div>
+              )}
+              {wasteTypeOptions.map((o) => {
+                const on = (form.primary_waste_types || []).includes(o.id);
+                return (
+                  <button key={o.id} type="button"
+                          onClick={() => setForm(f => ({
+                            ...f,
+                            primary_waste_types: on
+                              ? f.primary_waste_types.filter(x => x !== o.id)
+                              : [...(f.primary_waste_types || []), o.id],
+                          }))}
+                          data-testid={`cf-primary-waste-${o.id}`}
+                          aria-pressed={on}
+                          className={`h-9 px-3 rounded-full border text-xs font-medium transition-colors ${
+                            on
+                              ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                              : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:border-[#2D5A27]"
+                          }`}>
+                    {on ? "✓ " : ""}{o.name}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="text-[10px] text-[#8A8780] mt-1.5">
+              Items this customer regularly disposes of. Ops uses these chips to plan the right bags + vans.
+            </div>
           </div>
 
           <div className="pt-4 flex gap-3 border-t border-[#E5E2D9]">
