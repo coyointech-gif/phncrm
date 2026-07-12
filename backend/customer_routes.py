@@ -293,6 +293,27 @@ async def list_customers(status: Optional[str] = None,
     rows = await db.customers.find(query, {"_id": 0}).sort("created_at", -1).to_list(2000)
     for r in rows:
         r["status"] = _canon_status(r.get("status"))
+    # Iter 77 — batch-enrich primary_waste_names so the customer list can
+    # render both waste-type chips and pickup-schedule chip next to each
+    # name (helps ops/admin plan vans + routes at a glance).
+    tid = user["tenant_id"]
+    all_pw_ids = {pw for r in rows for pw in (r.get("primary_waste_types") or [])}
+    pw_names = {}
+    if all_pw_ids:
+        async for wt in db.waste_types.find(
+            {"tenant_id": tid, "id": {"$in": list(all_pw_ids)}},
+            {"_id": 0, "id": 1, "waste_name": 1, "name": 1, "subcategory": 1},
+        ):
+            pw_names[wt["id"]] = (wt.get("waste_name") or wt.get("name")
+                                    or wt.get("subcategory"))
+    for r in rows:
+        r["primary_waste_names"] = [
+            pw_names[pw] for pw in (r.get("primary_waste_types") or [])
+            if pw in pw_names
+        ]
+        # Default auto-schedule to on_demand so the UI can render a chip
+        # unconditionally (opt-in customers get the coloured pill).
+        r["auto_schedule_frequency"] = r.get("auto_schedule_frequency") or "on_demand"
     return rows
 
 

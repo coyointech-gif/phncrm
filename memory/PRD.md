@@ -7,6 +7,45 @@
 
 ## Implemented
 
+### Iter 77 (2026-07-12) — Waste + Pickup-schedule chips on Customer list + SR list
+
+The `primary_waste_types` (Iter 73) and `auto_schedule_frequency`
+(Iter 75) now surface as coloured chips next to the customer name
+everywhere ops touch — customer management and the operations SR
+queue — so vans + routes can be planned at a glance.
+
+**Backend**:
+- `GET /api/customers` (customer_routes.py) — batch-enriches every row
+  with `primary_waste_names` (resolved via `waste_types.find`) and
+  ensures `auto_schedule_frequency` defaults to `"on_demand"` so the
+  UI can render unconditionally.
+- `GET /api/service-requests` (service_requests_routes.py) — same
+  enrichment plus a new `customer_auto_schedule_frequency` field on
+  each row.
+
+**Frontend**:
+- **CustomerList.jsx** — under the customer name+code, renders yellow
+  primary-waste chips (max 2 + "+N" overflow) followed by a blue
+  pickup-schedule chip. Renders only when either signal is meaningful
+  (avoids clutter for on_demand customers with no waste declared).
+  Screenshot verified: `deva · Adult Diapers · Monthly pickup`;
+  `madhav · Baby Diapers · Adult Diapers · +1`.
+- **CustomerDetail.jsx** — Service preferences block: the read-only
+  "Pickup frequency" cell is gone, replaced with a "Pickup schedule"
+  cell showing the auto-schedule chip (blue for recurring,
+  neutral-grey for on_demand). Test ID `cd-pickup-schedule`.
+- **ServiceRequestList.jsx** — under the customer name+code, renders
+  the same yellow waste chips + a new blue "Weekly · Alt-week ·
+  Monthly pickup" schedule chip when applicable. Test IDs
+  `sr-primary-waste-{id}` and `sr-schedule-{id}`.
+
+**Verified**:
+- `/customers` returns enriched rows — 86 total, 3 with waste chips,
+  2 with recurring schedules (weekly + monthly).
+- Screenshot of `/customers` list shows chips correctly positioned +
+  overflow indicator working for `madhav` (3 waste types → shows 2 +
+  "+1").
+
 ### Iter 76 (2026-07-12) — Moved Pickup schedule tile grid into the Service section
 
 Per user request, the auto-schedule tile grid (Iter 75) now lives

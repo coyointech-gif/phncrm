@@ -305,7 +305,26 @@ const OverviewTab = ({ c, data }) => {
         <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">Service preferences</div>
         <div className="grid grid-cols-2 gap-4 text-sm">
           <Cell label="Preferred category">{labelCat(c.preferred_service_category)}</Cell>
-          <Cell label="Pickup frequency">{c.service_frequency?.replace("_", " ") || "—"}</Cell>
+          <Cell label="Pickup schedule">{
+            (() => {
+              const freq = c.auto_schedule_frequency || "on_demand";
+              const label = {
+                on_demand: "On-demand only",
+                weekly: "Every week",
+                alt_weekly: "Alternate week",
+                monthly: "Monthly once",
+              }[freq] || freq;
+              const tone = freq === "on_demand"
+                ? "bg-[#F7F6F2] text-[#5C5A55]"
+                : "bg-[#DDE9F6] text-[#0D47A1]";
+              return (
+                <span className={`inline-block text-[10px] px-2 py-0.5 rounded uppercase tracking-wider ${tone}`}
+                      data-testid="cd-pickup-schedule">
+                  {label}
+                </span>
+              );
+            })()
+          }</Cell>
           <Cell label="Package">{
             c.package_id
               ? (data.customer?.package_snapshot?.name || <span className="font-mono text-xs">{c.package_id}</span>)

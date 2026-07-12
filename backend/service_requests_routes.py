@@ -521,10 +521,14 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
         cust_pw = {}
         async for c in db.customers.find(
             {"tenant_id": tid, "id": {"$in": cust_ids}},
-            {"_id": 0, "id": 1, "primary_waste_types": 1},
+            {"_id": 0, "id": 1, "primary_waste_types": 1,
+              "auto_schedule_frequency": 1},
         ):
-            cust_pw[c["id"]] = c.get("primary_waste_types") or []
-        all_pw_ids = {pw for arr in cust_pw.values() for pw in arr}
+            cust_pw[c["id"]] = {
+                "pw": c.get("primary_waste_types") or [],
+                "freq": c.get("auto_schedule_frequency") or "on_demand",
+            }
+        all_pw_ids = {pw for v in cust_pw.values() for pw in v["pw"]}
         pw_names = {}
         if all_pw_ids:
             async for wt in db.waste_types.find(
@@ -534,10 +538,11 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
                 pw_names[wt["id"]] = (wt.get("waste_name") or wt.get("name")
                                         or wt.get("subcategory"))
         for r in rows:
+            cinfo = cust_pw.get(r.get("customer_id")) or {"pw": [], "freq": "on_demand"}
             r["primary_waste_names"] = [
-                pw_names[pw] for pw in cust_pw.get(r.get("customer_id"), [])
-                if pw in pw_names
+                pw_names[pw] for pw in cinfo["pw"] if pw in pw_names
             ]
+            r["customer_auto_schedule_frequency"] = cinfo["freq"]
     if overdue:
         rows = [r for r in rows if r["is_overdue_response"] or r["is_overdue_completion"]]
     # Spec: HIGH/URGENT pinned to top until completed

@@ -169,6 +169,32 @@ export default function CustomerList({ filterStatus }) {
                           {c.customer_code}
                         </div>
                       )}
+                      {/* Iter 77 — waste-type + pickup-schedule chips.
+                          Ops can eyeball van planning from the list.  */}
+                      {((c.primary_waste_names || []).length > 0
+                         || c.auto_schedule_frequency !== "on_demand") && (
+                        <div className="mt-1 flex flex-wrap gap-1" data-testid={`cust-chips-${c.id}`}>
+                          {(c.primary_waste_names || []).slice(0, 2).map((n) => (
+                            <span key={n}
+                                  className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#F9F0D6] border border-[#F5C518]/50 text-[#7A5A11] font-semibold">
+                              {n}
+                            </span>
+                          ))}
+                          {(c.primary_waste_names || []).length > 2 && (
+                            <span className="text-[9px] text-[#8A8780]">+{c.primary_waste_names.length - 2}</span>
+                          )}
+                          {c.auto_schedule_frequency && c.auto_schedule_frequency !== "on_demand" && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#DDE9F6] border border-[#BBDEFB] text-[#0D47A1] font-semibold"
+                                  data-testid={`cust-schedule-${c.id}`}>
+                              {({
+                                weekly: "Weekly pickup",
+                                alt_weekly: "Alt-week pickup",
+                                monthly: "Monthly pickup",
+                              })[c.auto_schedule_frequency] || c.auto_schedule_frequency}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{c.phone}</td>
                     <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">
