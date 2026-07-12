@@ -7,6 +7,35 @@
 
 ## Implemented
 
+### Iter 76 (2026-07-12) — Moved Pickup schedule tile grid into the Service section
+
+Per user request, the auto-schedule tile grid (Iter 75) now lives
+**inside** the Service section of the customer profile, replacing the
+old static "Pickup frequency" field. The standalone blue section
+between "Your primary waste" and Personal is gone.
+
+**Changes** (`MeProfile.jsx`):
+- Removed the standalone `mp-auto-schedule-section` block that sat
+  between primary-waste and Personal.
+- Removed the read-only `<Field label="Pickup frequency">` inside the
+  Service section.
+- Added a full-width `<Field label="Pickup schedule">` (Iter 76) inside
+  Service that renders the same 2×2 tile grid (On-demand only · Every
+  week · Alternate week · Monthly once). Preserves all Iter-75 test
+  IDs so testing carries over.
+- Extended the shared `Field` component with a `fullWidth` prop that
+  applies `col-span-2` — used only by the schedule tile block so it
+  stretches across the Service section's two-column grid.
+
+**Verified**:
+- Screenshot confirms the standalone blue block is gone.
+- DOM assertions: "Pickup frequency" absent, "Pickup schedule" present,
+  5 `mp-auto-schedule-*` elements (1 section wrapper + 4 tiles) render
+  inside the Service section.
+- Backend API unchanged — same `auto_schedule_frequency` field on the
+  customer doc, same `PUT /me` validation, same auto-scheduling helper
+  from Iter 75.
+
 ### Iter 75 (2026-07-11) — Duplicate SR guard + Auto-schedule frequency
 
 Two related pickup-workflow protections, both delivered as

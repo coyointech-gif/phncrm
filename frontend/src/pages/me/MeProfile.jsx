@@ -179,58 +179,6 @@ export default function MeProfile() {
         </div>
       </div>
 
-      {/* Iter 75 — Pickup schedule preference. Customer picks how often
-          they want us to auto-book the next SR after each one completes.
-          Ad-hoc / on-demand is the safe default (nothing recurring). */}
-      <div className="bg-[#F0F4F8] border border-[#BBDEFB] rounded-md p-4"
-            data-testid="mp-auto-schedule-section">
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#0D47A1] font-semibold">
-          Pickup schedule
-        </div>
-        <div className="text-[12px] text-[#5C5A55] mt-0.5">
-          {editing
-            ? "How often should we auto-book your next pickup?"
-            : "Your pickup preference."}
-        </div>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          {[
-            { id: "on_demand", label: "On-demand only", hint: "I'll request when I need it" },
-            { id: "weekly", label: "Every week", hint: "Auto-book every 7 days" },
-            { id: "alt_weekly", label: "Alternate week", hint: "Auto-book every 14 days" },
-            { id: "monthly", label: "Monthly once", hint: "Auto-book every 30 days" },
-          ].map(o => {
-            const current = (editing ? form.auto_schedule_frequency : me.auto_schedule_frequency) || "on_demand";
-            const on = current === o.id;
-            if (!editing && !on) return null;
-            return editing ? (
-              <button key={o.id} type="button"
-                      onClick={() => setForm(s => ({ ...s, auto_schedule_frequency: o.id }))}
-                      data-testid={`mp-auto-schedule-${o.id}`}
-                      aria-pressed={on}
-                      className={`text-left rounded-md border p-3 transition-colors ${
-                        on
-                          ? "bg-[#0D47A1] text-white border-[#0D47A1]"
-                          : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:border-[#0D47A1]"
-                      }`}>
-                <div className="text-sm font-semibold flex items-center gap-1.5">
-                  {on ? "✓ " : ""}{o.label}
-                </div>
-                <div className={`text-[10px] mt-0.5 ${on ? "opacity-80" : "text-[#8A8780]"}`}>
-                  {o.hint}
-                </div>
-              </button>
-            ) : (
-              <div key={o.id}
-                    data-testid={`mp-auto-schedule-chip-${o.id}`}
-                    className="text-left rounded-md border border-[#BBDEFB] bg-white p-3">
-                <div className="text-sm font-semibold text-[#0D47A1]">✓ {o.label}</div>
-                <div className="text-[10px] mt-0.5 text-[#5C5A55]">{o.hint}</div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Personal */}
       <Section title="Personal" icon={User}>
         <Field label="Full name" icon={User}>
@@ -335,8 +283,49 @@ export default function MeProfile() {
         <Field label="Customer type" icon={Tag}>
           <span className="capitalize">{me.customer_type?.replace(/_/g, " ") || "—"}</span>
         </Field>
-        <Field label="Pickup frequency">
-          <span className="capitalize">{me.service_frequency?.replace(/_/g, " ") || "—"}</span>
+        {/* Iter 76 — Pickup schedule (auto-schedule preference) replaces
+            the old service_frequency read-only field. Tile grid renders
+            full-width across the two-column Service section. */}
+        <Field label="Pickup schedule" fullWidth>
+          <div className="grid grid-cols-2 gap-2 mt-1" data-testid="mp-auto-schedule-section">
+            {[
+              { id: "on_demand", label: "On-demand only", hint: "I'll request when I need it" },
+              { id: "weekly", label: "Every week", hint: "Auto-book every 7 days" },
+              { id: "alt_weekly", label: "Alternate week", hint: "Auto-book every 14 days" },
+              { id: "monthly", label: "Monthly once", hint: "Auto-book every 30 days" },
+            ].map((o) => {
+              const current = (editing
+                ? form.auto_schedule_frequency
+                : me.auto_schedule_frequency) || "on_demand";
+              const on = current === o.id;
+              if (!editing && !on) return null;
+              return editing ? (
+                <button key={o.id} type="button"
+                        onClick={() => setForm((s) => ({ ...s, auto_schedule_frequency: o.id }))}
+                        data-testid={`mp-auto-schedule-${o.id}`}
+                        aria-pressed={on}
+                        className={`text-left rounded-md border p-3 transition-colors ${
+                          on
+                            ? "bg-[#0D47A1] text-white border-[#0D47A1]"
+                            : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:border-[#0D47A1]"
+                        }`}>
+                  <div className="text-sm font-semibold flex items-center gap-1.5">
+                    {on ? "✓ " : ""}{o.label}
+                  </div>
+                  <div className={`text-[10px] mt-0.5 ${on ? "opacity-80" : "text-[#8A8780]"}`}>
+                    {o.hint}
+                  </div>
+                </button>
+              ) : (
+                <div key={o.id}
+                      data-testid={`mp-auto-schedule-chip-${o.id}`}
+                      className="text-left rounded-md border border-[#BBDEFB] bg-white p-3">
+                  <div className="text-sm font-semibold text-[#0D47A1]">✓ {o.label}</div>
+                  <div className="text-[10px] mt-0.5 text-[#5C5A55]">{o.hint}</div>
+                </div>
+              );
+            })}
+          </div>
         </Field>
         <Field label="Service status">
           <span className={`text-[10px] px-2 py-0.5 rounded uppercase tracking-wider ${
@@ -399,8 +388,8 @@ const Section = ({ title, subtitle, icon: I, children }) => (
   </div>
 );
 
-const Field = ({ label, icon: I, hint, children }) => (
-  <div className="px-4 py-3">
+const Field = ({ label, icon: I, hint, fullWidth, children }) => (
+  <div className={`px-4 py-3 ${fullWidth ? "col-span-2" : ""}`}>
     <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] inline-flex items-center gap-1 mb-1">
       {I && <I size={10}/>}{label}
       {hint && <span className="ml-auto text-[9px] text-[#8A8780] opacity-70">{hint}</span>}
