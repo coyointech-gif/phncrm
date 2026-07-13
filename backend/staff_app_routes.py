@@ -457,14 +457,23 @@ async def _resolve_waste_names(tid: str, ids):
 async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
     d = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    # Show today's tasks PLUS any still-pending / in-progress tasks from
-    # earlier dates (backlog). Otherwise a task assigned yesterday and never
-    # completed silently vanishes from the staff app when the calendar rolls.
+    # Iter 79 — staff sees three buckets in one list:
+    #   1. Today's tasks (any status).
+    #   2. Backlog: earlier-dated tasks still pending / in_progress
+    #      (so a task assigned yesterday and never completed doesn't
+    #      silently vanish when the calendar rolls).
+    #   3. Upcoming: future-dated pending / in_progress tasks — this
+    #      is what the customer sees on their /me dashboard, and it
+    #      was previously missing here, so SCHEDULED SRs assigned for
+    #      a future date never surfaced to the field staff.
     tasks = await db.tasks.find(
         {"tenant_id": tid, "assigned_staff_id": staff["id"],
          "$or": [
              {"date": d},
              {"date": {"$lt": d},
+              "status": {"$in": ["pending", "in_progress"]},
+              "sr_deleted": {"$ne": True}, "sr_detached_at": None},
+             {"date": {"$gt": d},
               "status": {"$in": ["pending", "in_progress"]},
               "sr_deleted": {"$ne": True}, "sr_detached_at": None},
          ]},
