@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   MapPin, Phone, Truck, CheckCircle, Package, Lock, Lightning, Clock,
-  ArrowRight, House,
+  ArrowRight, House, CalendarBlank, CalendarCheck,
 } from "@phosphor-icons/react";
 import { staffApi } from "../../lib/staffApi";
 
@@ -11,6 +11,42 @@ const PRIORITY_STYLE = {
   HIGH: "bg-[#F9E4B7] text-[#7A5A11]",
   URGENT: "bg-[#F4C7B9] text-[#7A2E18]",
   EMERGENCY: "bg-[#F4C7B9] text-[#7A2E18]",
+};
+
+// Iter 80 — mirror backend UTC date (staff_app_routes.py:459) so
+// tasks scheduled for "today" land in the Today bucket regardless of
+// the phone's local timezone offset.
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+// Human-friendly upcoming date label ("Tomorrow", "Sat 8 Feb", …).
+const fmtUpcoming = (d) => {
+  if (!d) return "";
+  try {
+    const [y, m, day] = d.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, day));
+    const t = new Date();
+    const tUtc = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()));
+    const diffDays = Math.round((dt - tUtc) / 86400000);
+    if (diffDays === 1) return "Tomorrow";
+    if (diffDays > 1 && diffDays < 7) {
+      return dt.toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" });
+    }
+    return dt.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  } catch (_) { return d; }
+};
+
+const Pill = ({ count, tone = "muted" }) => {
+  const cls = {
+    warn: "bg-[#F4C7B9] text-[#7A2E18]",
+    ok: "bg-[#D4E0D1] text-[#1A3317]",
+    info: "bg-[#DDE7F1] text-[#1F3A57]",
+    muted: "bg-[#EEEBE2] text-[#5C5A55]",
+  }[tone];
+  return (
+    <span className={`ml-1 inline-flex items-center justify-center min-w-[18px] h-[16px] px-1 rounded-full text-[10px] font-bold ${cls}`}>
+      {count}
+    </span>
+  );
 };
 
 export default function StaffTasks() {
@@ -23,18 +59,16 @@ export default function StaffTasks() {
       .finally(() => setLoading(false));
   }, []);
 
-  const backlog = tasks.filter(
-    (t) => t.is_backlog && (t.status === "pending" || t.status === "in_progress"),
-  );
-  const current = tasks.find(
-    (t) => !t.is_backlog && (t.status === "pending" || t.status === "in_progress") && t.is_current,
-  );
-  const upcoming = tasks.filter(
-    (t) =>
-      !t.is_backlog &&
-      (t.status === "pending" || t.status === "in_progress") &&
-      (!current || t.id !== current.id),
-  );
+  const iso = todayIso();
+  const isOpen = (t) => t.status === "pending" || t.status === "in_progress";
+
+  // Iter 80 — three time-based buckets so field staff can eyeball
+  // what needs clearing today vs later.
+  const backlog = tasks.filter((t) => t.is_backlog && isOpen(t));
+  const todayTasks = tasks.filter((t) => !t.is_backlog && (t.date === iso) && isOpen(t));
+  const upcoming = tasks.filter((t) => !t.is_backlog && t.date && t.date > iso && isOpen(t));
+  const current = todayTasks.find((t) => t.is_current);
+  const todayQueue = todayTasks.filter((t) => !current || t.id !== current.id);
   const done = tasks.filter(
     (t) => !t.is_backlog && (t.status === "completed" || t.status === "missed"),
   );
@@ -43,7 +77,7 @@ export default function StaffTasks() {
     <div className="space-y-5" data-testid="staff-tasks">
       <div>
         <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">
-          Today · {tasks.length} stop{tasks.length === 1 ? "" : "s"}
+          Today · {todayTasks.length} stop{todayTasks.length === 1 ? "" : "s"}
         </div>
         <h1 className="font-heading text-xl text-[#1A1A1A]">My route</h1>
       </div>
@@ -63,7 +97,11 @@ export default function StaffTasks() {
         <section data-testid="staff-backlog-tasks">
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#7A2E18] font-semibold mb-2 inline-flex items-center gap-1.5">
             <Clock size={12} weight="fill" />
-            Backlog · {backlog.length} pending from earlier days
+            Backlog
+            <Pill count={backlog.length} tone="warn" />
+            <span className="ml-1 normal-case tracking-normal text-[10px] text-[#7A2E18]/80 font-normal">
+              pending from earlier days
+            </span>
           </div>
           <div className="space-y-2">
             {backlog.map((t) => <Card key={t.id} t={t} backlog />)}
@@ -71,31 +109,50 @@ export default function StaffTasks() {
         </section>
       )}
 
-      {current && (
-        <section data-testid="staff-current-task">
+      {(current || todayQueue.length > 0) && (
+        <section data-testid="staff-today-tasks">
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#2D5A27] font-semibold mb-2 inline-flex items-center gap-1.5">
-            <Lightning size={12} weight="fill" />
-            Current job
+            <CalendarCheck size={12} weight="fill" />
+            Today
+            <Pill count={todayTasks.length} tone="ok" />
           </div>
-          <Card t={current} primary />
+          {current && (
+            <div className="mb-2" data-testid="staff-current-task">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#2D5A27] mb-1 inline-flex items-center gap-1">
+                <Lightning size={10} weight="fill" />Current job
+              </div>
+              <Card t={current} primary />
+            </div>
+          )}
+          {todayQueue.length > 0 && (
+            <div className="space-y-2">
+              {todayQueue.map((t) => <Card key={t.id} t={t} locked />)}
+            </div>
+          )}
         </section>
       )}
 
       {upcoming.length > 0 && (
         <section data-testid="staff-upcoming-tasks">
-          <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">
-            Upcoming queue · {upcoming.length}
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#1F3A57] font-semibold mb-2 inline-flex items-center gap-1.5">
+            <CalendarBlank size={12} weight="fill" />
+            Upcoming
+            <Pill count={upcoming.length} tone="info" />
+            <span className="ml-1 normal-case tracking-normal text-[10px] text-[#1F3A57]/80 font-normal">
+              scheduled for later
+            </span>
           </div>
           <div className="space-y-2">
-            {upcoming.map((t) => <Card key={t.id} t={t} locked />)}
+            {upcoming.map((t) => <Card key={t.id} t={t} locked upcoming />)}
           </div>
         </section>
       )}
 
       {done.length > 0 && (
         <section data-testid="staff-done-tasks">
-          <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">
-            Completed · {done.length}
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2 inline-flex items-center gap-1.5">
+            Completed
+            <Pill count={done.length} tone="muted" />
           </div>
           <div className="space-y-2">
             {done.map((t) => <Card key={t.id} t={t} muted />)}
@@ -106,18 +163,20 @@ export default function StaffTasks() {
   );
 }
 
-const Card = ({ t, primary, locked, muted, backlog }) => {
+const Card = ({ t, primary, locked, muted, backlog, upcoming }) => {
   const c = t.customer || {};
   const isLocked = locked && t.locked;
   const cardCls = primary
     ? "bg-white border-2 border-[#2D5A27] shadow-sm hover:shadow-md"
     : backlog
       ? "bg-[#F9EDE7] border border-[#F4C7B9] hover:border-[#C25D38]"
-      : isLocked
-        ? "bg-[#F7F6F2] border border-dashed border-[#E5E2D9] opacity-80"
-        : muted
-          ? "bg-white border border-[#E5E2D9] opacity-75"
-          : "bg-white border border-[#E5E2D9] hover:border-[#2D5A27]";
+      : upcoming
+        ? "bg-[#F1F5FA] border border-[#DDE7F1] hover:border-[#5A7FA6]"
+        : isLocked
+          ? "bg-[#F7F6F2] border border-dashed border-[#E5E2D9] opacity-80"
+          : muted
+            ? "bg-white border border-[#E5E2D9] opacity-75"
+            : "bg-white border border-[#E5E2D9] hover:border-[#2D5A27]";
   const Inner = (
     <div className={`block rounded-lg p-4 transition-all ${cardCls}`}>
       <div className="flex items-start gap-3">
@@ -159,6 +218,11 @@ const Card = ({ t, primary, locked, muted, backlog }) => {
             {backlog && t.date && (
               <span className="text-[9px] uppercase tracking-[0.16em] text-[#7A2E18] font-semibold ml-1">
                 {t.date}
+              </span>
+            )}
+            {upcoming && t.date && (
+              <span className="text-[9px] uppercase tracking-[0.16em] text-[#1F3A57] font-semibold ml-1 inline-flex items-center gap-0.5">
+                <CalendarBlank size={9} weight="fill" />{fmtUpcoming(t.date)}
               </span>
             )}
             {isLocked && (

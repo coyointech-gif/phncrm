@@ -6,6 +6,41 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 80 (2026-07-14) — Field-Staff Tasks: 3 time-based buckets + count pills
+
+Refactored `StaffTasks.jsx` from the ad-hoc "current / upcoming / done"
+grouping into three date-anchored buckets so field staff can eyeball
+what needs clearing today vs later:
+
+**Frontend** (`/app/frontend/src/pages/staff-app/StaffTasks.jsx`):
+- Buckets now derived from `t.date` compared with UTC-today (mirrors
+  the backend `_today_iso` used in `staff_app_routes.py:459`):
+  1. **Backlog** (`t.is_backlog`, pending/in_progress) — red chip pill
+  2. **Today** (`t.date === todayIso`, pending/in_progress) — green
+     pill; the "Current job" (from `t.is_current`) is pinned at the top
+     of this section with the primary-green border card.
+  3. **Upcoming** (`t.date > todayIso`, pending/in_progress) — blue
+     pill; each card shows a human-readable date label
+     ("Tomorrow" / weekday / "Sat 8 Feb").
+  4. **Completed** (today) — muted grey pill (unchanged).
+- New `Pill` helper renders the count badge (e.g. "Today · 2") beside
+  the section header, with a tone matching the bucket (warn / ok /
+  info / muted).
+- New `fmtUpcoming(date)` util returns the friendly future-date label
+  used inside the upcoming card chips.
+- Upcoming cards get a new soft-blue background variant
+  (`bg-[#F1F5FA]`, `border-[#DDE7F1]`) to visually differentiate from
+  the backlog red and today green cards.
+
+Test IDs unchanged (`staff-tasks`, `staff-backlog-tasks`,
+`staff-current-task`, `staff-upcoming-tasks`, `staff-done-tasks`) plus
+new `staff-today-tasks` on the Today section wrapper.
+
+Smoke-tested via Playwright login (sam / 9447739059) — Today · 2 pill
+renders with current job highlighted, no console errors, count badge
+visible next to section header as requested.
+
+
 
 ### Iter 78 (2026-07-12) — Customer Management: Detail + Edit form updates
 
