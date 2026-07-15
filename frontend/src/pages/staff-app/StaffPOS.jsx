@@ -8,6 +8,8 @@ import {
 } from "@phosphor-icons/react";
 import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
 import { Html5Qrcode } from "html5-qrcode";
+import ThermalPrintButton from "../../components/print/ThermalPrintButton";
+import { buildPosReceipt } from "../../lib/receiptBuilder";
 
 /**
  * POS · Multi-bag walk-up session.
@@ -131,6 +133,13 @@ export default function StaffPOS() {
             {result.bag_codes.length} bag{result.bag_codes.length > 1 ? "s" : ""} · {result.customer?.name}
           </div>
         </div>
+        <ThermalPrintButton
+          label="Print receipt (Bluetooth)"
+          variant="primary"
+          dataTestId="pos-thermal-print"
+          className="w-full h-12"
+          build={() => buildPosReceipt(result, { staff_name: result.staff_name })}
+        />
         <button onClick={() => { setResult(null); setBags([]); setCustomer(null); setPkg(null); setNotes(""); }}
                 data-testid="pos-new-session"
                 className="w-full h-12 bg-[#0F1F0C] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">

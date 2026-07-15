@@ -3,6 +3,8 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
+import ThermalPrintButton from "../../components/print/ThermalPrintButton";
+import { buildSrReceipt } from "../../lib/receiptBuilder";
 import {
   ArrowLeft, PencilSimple, Warning, CheckCircle, XCircle, Calendar,
   CurrencyInr, Clock, X, WhatsappLogo, ArrowsClockwise, MapPin, Truck,
@@ -60,6 +62,13 @@ export default function ServiceRequestDetail() {
     <AppShell title={r.request_no} subtitle={`${r.customer_name} · ${r.customer_code || ""}`}
       actions={
         <div className="flex gap-2">
+          <ThermalPrintButton
+            label="Print slip"
+            variant="outline"
+            size="sm"
+            dataTestId="sr-thermal-print"
+            build={() => buildSrReceipt(r)}
+          />
           {(r.status === "NEW" || r.status === "QUOTED") && (
             <Link to={`/operations/service-requests/${id}/edit`} className="h-10 px-3 inline-flex items-center gap-2 border border-[#E5E2D9] rounded-md text-sm">
               <PencilSimple size={14}/>Edit

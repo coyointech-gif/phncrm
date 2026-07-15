@@ -4,7 +4,7 @@ import {
   Gauge, MapTrifold, CurrencyInr, Users, ChatsCircle, Path, MapPin, UsersThree,
   Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
-  GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase,
+  GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -188,6 +188,8 @@ const MODULES = [
       { to: "/admin/gov-users", label: "Government Users", icon: Buildings },
       { to: "/franchise", label: "Franchise Management", icon: Handshake },
       { to: "/settings", label: "System Settings", icon: Gear },
+      { to: "/settings/printer", label: "Bluetooth Printer", icon: Printer,
+        roles: null }, // available to any admin-panel user (see route perms)
       { to: "/admin/otp-settings", label: "OTP Settings", icon: ShieldCheck },
       { to: "/admin/data-sync", label: "Data Sync (Prod ⇄ Builder)", icon: ShieldCheck },
     ],

@@ -3,6 +3,8 @@ import {
   MapPin, Phone, Package, CheckCircle, Clock, ArrowsClockwise, X,
 } from "@phosphor-icons/react";
 import { staffApi } from "../../lib/staffApi";
+import ThermalPrintButton from "../../components/print/ThermalPrintButton";
+import { buildDeliveryReceipt } from "../../lib/receiptBuilder";
 
 const COLOR_SWATCH = {
   yellow: "#F5C518", blue: "#1E5FA0", red: "#C0392B",
@@ -238,6 +240,10 @@ const PinCompleteModal = ({ d, onClose, onSuccess }) => {
   const [signerRelation, setSignerRelation] = useState("customer");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  // Iter 81 — after PIN completes, we flip to a small "Delivered"
+  // screen with a Bluetooth print button so staff can hand a slip
+  // to the customer/receptionist right away.
+  const [delivered, setDelivered] = useState(null);
 
   const complete = async () => {
     if (!/^\d{6}$/.test(pin)) {
@@ -271,7 +277,23 @@ const PinCompleteModal = ({ d, onClose, onSuccess }) => {
         signed_by_relation: signerRelation,
         ...(gps || {}),
       });
-      onSuccess();
+      // Snapshot enough context to build the thermal slip.
+      setDelivered({
+        request_no: d.request_no || d.challan_no,
+        challan_no: d.challan_no,
+        delivery_pin: pin,
+        status: "delivered",
+        customer: {
+          name: d.customer_name,
+          phone: d.customer_phone,
+          address: d.customer_address,
+        },
+        items: [{
+          category: `${d.waste_category || "Bag"}${d.colour_code ? ` · ${d.colour_code}` : ""}`,
+          qty: d.count,
+        }],
+        signer_name: signerName.trim(),
+      });
     } catch (e) {
       setErr(e?.response?.data?.detail || "Could not complete delivery.");
     }
@@ -282,6 +304,43 @@ const PinCompleteModal = ({ d, onClose, onSuccess }) => {
     <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-3">
       <div className="bg-white rounded-t-lg sm:rounded-lg w-full max-w-md"
             data-testid="staff-delivery-pin-modal">
+        {delivered ? (
+          <>
+            <div className="flex items-center justify-between p-4 border-b border-[#E5E2D9]">
+              <div>
+                <div className="font-heading text-base text-[#2D5A27] inline-flex items-center gap-1.5">
+                  <CheckCircle size={16} weight="fill" />Delivered
+                </div>
+                <div className="text-[11px] text-[#5C5A55]">
+                  {d.challan_no} · {d.customer_name}
+                </div>
+              </div>
+              <button onClick={onSuccess}
+                      data-testid="staff-delivery-done-close"
+                      className="p-1.5 hover:bg-[#F7F6F2] rounded">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              <div className="text-xs text-[#5C5A55]">
+                Delivery marked complete. Print a slip if the customer wants a hard copy.
+              </div>
+              <ThermalPrintButton
+                label="Print delivery slip"
+                variant="primary"
+                dataTestId="staff-delivery-print-slip"
+                className="w-full h-11"
+                build={() => buildDeliveryReceipt(delivered)}
+              />
+              <button onClick={onSuccess}
+                      data-testid="staff-delivery-done-btn"
+                      className="w-full h-11 border border-[#E5E2D9] rounded text-sm text-[#5C5A55]">
+                Done
+              </button>
+            </div>
+          </>
+        ) : (
+        <>
         <div className="flex items-center justify-between p-4 border-b border-[#E5E2D9]">
           <div>
             <div className="font-heading text-base">Complete delivery</div>
@@ -370,6 +429,8 @@ const PinCompleteModal = ({ d, onClose, onSuccess }) => {
             {busy ? "Verifying…" : "Complete delivery"}
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

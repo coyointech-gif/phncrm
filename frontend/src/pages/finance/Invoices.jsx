@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
+import { thermalPrint, pairPrinter } from "../../lib/thermalPrinter";
+import { buildInvoiceReceipt } from "../../lib/receiptBuilder";
 import {
   Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
   Link as LinkIcon, Trash, Warning, WhatsappLogo, Envelope, Database, Printer,
@@ -46,12 +48,41 @@ export default function Invoices() {
     } catch (e) { toast.error("Download failed"); }
   };
 
-  const thermal = (inv) => {
-    // Opens a print-styled page tailored for 58/80mm thermal Bluetooth printers.
-    // The route renders the invoice with @media print CSS constraints and
-    // auto-triggers window.print() on load.
-    const w = window.open(`/finance/thermal/${inv.id}`, "_blank");
-    if (!w) toast.error("Popup blocked — please allow popups for thermal print");
+  const thermal = async (inv) => {
+    // Iter 81 — Bluetooth thermal print. We hydrate the invoice
+    // (line items + customer + totals), build an ESC/POS receipt
+    // and stream it to the paired 58/80 mm printer over Web
+    // Bluetooth. On unsupported browsers or first use we surface a
+    // pair-picker; on hard failures we fall back to the browser
+    // print view so the user is never stuck.
+    const t = toast.loading("Preparing receipt…");
+    try {
+      const full = (await api.get(`/finance/invoices/${inv.id}`)).data;
+      const receipt = buildInvoiceReceipt(full);
+      toast.loading("Sending to printer…", { id: t });
+      try {
+        await thermalPrint(receipt);
+        toast.success(`Printed · ${full.invoice_no}`, { id: t });
+      } catch (e) {
+        if (e?.message === "NEEDS_PAIR" || /No printer/i.test(e?.message || "")) {
+          toast.message("Choose your printer", { id: t });
+          await pairPrinter();
+          await thermalPrint(receipt);
+          toast.success(`Printed · ${full.invoice_no}`, { id: t });
+        } else if (/not supported|https|Bluetooth/i.test(e?.message || "")) {
+          // Browser doesn't support Web Bluetooth — fall back to the
+          // HTML thermal preview which uses window.print().
+          toast.dismiss(t);
+          toast.message("Opening print preview (this browser can't reach Bluetooth)…");
+          const w = window.open(`/finance/thermal/${inv.id}`, "_blank");
+          if (!w) toast.error("Popup blocked — please allow popups for thermal print");
+        } else {
+          throw e;
+        }
+      }
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || e?.message || "Print failed", { id: t });
+    }
   };
 
   const sendWhatsApp = async (inv, mode) => {
@@ -176,7 +207,7 @@ export default function Invoices() {
                         Icon={Database}
                       />
                       <ActionIcon
-                        title="Print thermal receipt (58/80mm)"
+                        title="Print receipt on Bluetooth thermal printer (58/80mm)"
                         testid={`inv-thermal-${inv.id}`}
                         onClick={() => thermal(inv)}
                         color="#7A2E18"

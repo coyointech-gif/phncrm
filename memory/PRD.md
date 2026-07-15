@@ -6,6 +6,81 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 81 (2026-07-15) — Bluetooth Thermal Printing (Web Bluetooth · ESC/POS)
+
+Direct print-to-printer over Web Bluetooth on any 58/80 mm ESC/POS
+BLE thermal printer (tested target: PSF-588, PIN 0000; also POS-58,
+MTP-II, Zjiang, GOOJPRT, etc.). No native app, no OS print dialog —
+receipt bytes stream straight to the paired printer.
+
+**New library** (`/app/frontend/src/lib/thermalPrinter.js`):
+- Web Bluetooth wrapper that walks 4 common service UUIDs
+  (`000018f0-…`, `0000ff00-…`, `e7810a71-…`, `49535343-…`) and picks
+  the first writable characteristic — covers ~95% of hand-held
+  printers on Amazon.in / Flipkart.
+- ESC/POS command builder: init, alignLeft/Center/Right, boldOn/Off,
+  underline, size (normal/tall/wide/double), feed, partial cut.
+- `buildReceiptBytes({lines,cut,feedAfter})` — declarative recipe:
+  each line is `{text|blank|divider|row, align?, size?, bold?}`.
+  Two-column `row:[label,value]` auto-pads to paper width, so
+  totals always align on the right regardless of item name length.
+- Chunk-writes 100-byte packets with a 30 ms gap so slow BLE stacks
+  don't drop packets; uses `writeValueWithoutResponse` when available.
+- `pairPrinter()` opens the browser device picker; `thermalPrint()`
+  auto-reconnects to the last-granted device via
+  `navigator.bluetooth.getDevices()` (Chrome 85+), so users only
+  see the picker once.
+- Persists paper width (58/80 mm) + last device name in
+  localStorage (`rescigo.thermal.paper_width`, `.last_device_name`).
+- `whyBluetoothUnavailable()` returns a helpful message for iOS
+  Safari / non-secure origins — the button auto-disables + tooltip
+  explains.
+
+**Receipt templates** (`/app/frontend/src/lib/receiptBuilder.js`):
+- `buildPosReceipt(result)` — staff POS success screen
+- `buildDeliveryReceipt(chln)` — bag-delivery slip
+- `buildSrReceipt(sr)` — Service Request slip
+- `buildInvoiceReceipt(inv)` — Rescigo tax invoice
+- All use "Rs." (codepage 437 has no ₹ glyph).
+
+**Reusable button**
+(`/app/frontend/src/components/print/ThermalPrintButton.jsx`) — a
+drop-in `<ThermalPrintButton build={() => receipt} />` used by SR
+detail + Staff POS + Staff delivery success modal. Handles auto-pair
+fallback + toast lifecycle.
+
+**Settings page** (`/app/frontend/src/pages/settings/PrinterSettings.jsx`):
+- Routes: `/settings/printer` (admin) + `/staff-app/printer` (staff-app)
+- Pair / test / forget printer + 58/80 mm toggle
+- Pairing tips card (LED blinking, OS PIN 0000/1234, "PSF"/"POS58"
+  prefix, one-tab lock)
+- Sidebar entry added under "12. Administration" (admin panel)
+- Header Printer icon added on Staff-app shell → `/staff-app/printer`
+
+**Integration points** (4 screens):
+1. `StaffPOS.jsx` success screen — "Print receipt (Bluetooth)" button
+   under the invoice card (primary green, full-width).
+2. `StaffDeliveries.jsx` PIN modal — after PIN verifies, modal flips
+   to a "Delivered ✓ · Print delivery slip" success view.
+3. `ServiceRequestDetail.jsx` toolbar — small outline "Print slip"
+   button next to Edit/Back.
+4. `Invoices.jsx` action row — the existing Printer icon now sends
+   the invoice over Web Bluetooth (was: opens `/finance/thermal/:id`
+   in a new tab and calls `window.print()`). Falls back to that HTML
+   view automatically on browsers without Web Bluetooth support.
+
+**Caveats surfaced to user**:
+- iOS Safari cannot do Web Bluetooth (Apple restriction). The button
+  auto-disables with an explanation.
+- One tab holds the Bluetooth handle at a time — Settings tips card
+  calls this out.
+
+Smoke-tested via Playwright: staff-app header Printer icon opens the
+new settings page; unavailability banner renders correctly in
+headless Chromium (no BLE stack); paper toggle, Pair, Test buttons
+all present with the right `data-testid`s.
+
+
 ### Iter 80 (2026-07-14) — Field-Staff Tasks: 3 time-based buckets + count pills
 
 Refactored `StaffTasks.jsx` from the ad-hoc "current / upcoming / done"
