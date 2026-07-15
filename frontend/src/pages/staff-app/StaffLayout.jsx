@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { NavLink, Outlet, Navigate, useNavigate, useLocation } from "react-router-dom";
-import { Truck, List, SignOut, Leaf, ArrowLeft, Bell, Storefront, Gear, Package } from "@phosphor-icons/react";
+import { Truck, List, SignOut, Leaf, ArrowLeft, Bell, Storefront, Gear, Package, X } from "@phosphor-icons/react";
 import { useStaffAuth } from "../../lib/staffAuth";
 import { staffApi, getGps } from "../../lib/staffApi";
 import StaffSecuritySettings from "./StaffSecuritySettings";
@@ -129,10 +129,17 @@ export default function StaffLayout() {
              onClick={() => setNotifOpen(false)} data-testid="staff-bell-panel">
           <div className="w-full max-w-lg bg-white rounded-lg shadow-lg max-h-[70vh] overflow-hidden flex flex-col"
                onClick={(e) => e.stopPropagation()}>
-            <div className="px-4 py-3 border-b border-[#E5E2D9] flex items-center justify-between">
+            <div className="px-4 py-3 border-b border-[#E5E2D9] flex items-center justify-between gap-2">
               <div className="font-heading text-sm">Notifications</div>
-              <button onClick={markAll} data-testid="staff-bell-markall"
-                      className="text-[11px] text-[#2D5A27] hover:underline">Mark all read</button>
+              <div className="flex items-center gap-3">
+                <button onClick={markAll} data-testid="staff-bell-markall"
+                        className="text-[11px] text-[#2D5A27] hover:underline">Mark all read</button>
+                <button onClick={() => setNotifOpen(false)} data-testid="staff-bell-close-x"
+                        aria-label="Close notifications"
+                        className="w-7 h-7 flex items-center justify-center rounded-full text-[#5C5A55] hover:bg-[#F2F0E9] hover:text-[#1A1A1A] transition-colors">
+                  <X size={16} weight="bold" />
+                </button>
+              </div>
             </div>
             <div className="flex-1 overflow-y-auto divide-y divide-[#F2F0E9]">
               {notifs.length === 0 && (
