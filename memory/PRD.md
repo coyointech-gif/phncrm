@@ -6,6 +6,20 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 84 (2026-07-16) — Office staff can verify customers
+
+Small permission fix — `office_staff` role can now approve/reject
+pending customer registrations. Add / list / verification-queue were
+already open to office; only the terminal `POST /customers/{id}/verify`
+was managers-and-up.
+
+**Change** (`/app/backend/customer_routes.py`):
+- `verify_customer` `require_roles(...)` now includes `ROLE_OFFICE`.
+
+Rest of the customer flow (edit `PUT /customers/{id}`, merge, bulk
+import) still needs manager+ — narrowly scoped to the user's ask.
+
+
 ### Iter 83 (2026-07-16) — Auto-capture on stable hold (Field POS)
 
 Weight modal now watches for a stable reading window and auto-fills

@@ -749,7 +749,7 @@ async def update_customer(cid: str, body: CustomerIn,
 
 @router.post("/customers/{cid}/verify")
 async def verify_customer(cid: str, body: VerifyIn,
-                          user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
+                          user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_COORDINATOR))):
     # Accept legacy "approved" for backward compat from older frontends.
     raw = (body.decision or "").lower()
     decision = "active" if raw in ("approved", "active") else raw
