@@ -6,6 +6,58 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 89 (2026-07-16) — CRM Tickets: phone-first form · Source/Mood · CSV/PDF export · WhatsApp/Email quick-send
+
+Complete rebuild of the Tickets module to match a real desk-workflow.
+
+**Backend** (`/app/backend/crm_routes.py`):
+- `TicketIn` now has `source`, `mood`, `email`.
+- New enums: `TICKET_SOURCES = ["call","whatsapp","email","contact_form","walk_in","other"]`,
+  `TICKET_MOODS = ["normal","cool","angry","very_bad"]`.
+- `POST /tickets` validates the new enums and hydrates
+  `customer_name / phone / email` from the linked customer if only
+  `customer_id` was supplied. Stamps `is_walkin=True` when no
+  `customer_id` — the list can pill-flag walk-ins.
+- `GET /tickets` now accepts `?source=`, `?mood=`, `?date_from=`,
+  `?date_to=` filters (in addition to the existing status/priority).
+- **New** `GET /tickets/lookup-customer?phone=…` — used by the phone-first
+  form. Tries exact match, normalized phone match, and last-10-digit
+  regex (handles +91 / no-country-code cases). Returns
+  `{found:true, customer:{...}}` or `{found:false}`.
+- **New** `GET /tickets/export?format=csv|pdf&preset=today|yesterday|week|month|last_30&...`
+  — presets map to `date_from/date_to`, all other filters honoured.
+  CSV uses `csv.writer`; PDF uses ReportLab landscape A4 with a
+  branded green header + zebra rows.
+
+**Frontend** (`/app/frontend/src/pages/crm/Tickets.jsx`):
+Full rewrite of the page + form into 3 clean components (`Tickets`,
+`Row`, `TicketFormModal`) plus small helpers:
+- **Phone-first ticket form** — the phone input debounces 400 ms and
+  calls the lookup endpoint. On hit → green "Existing customer" chip
+  + `customer_id` locked in + name auto-filled and disabled. On miss
+  → amber "Walk-in" chip + name field editable.
+- **Source chips** (2×3 grid) with per-source icons (Phone /
+  WhatsApp / Envelope / User) — active chip goes green.
+- **Mood chips** (2×2 grid) — Smiley / SmileyMeh / SmileyAngry /
+  SmileyXEyes, each with its own colour when active
+  (green / blue / amber / red).
+- **Toolbar** — search box + Status/Source/Mood filter selects +
+  export controls (Range preset + CSV + PDF buttons). Search filters
+  client-side across ticket_no / customer / phone / issue.
+- **Row action icons** — one-click **WhatsApp** (`wa.me/91<phone>?text=…`)
+  and **Email** (`mailto:` with subject + body) with the customer
+  name, ticket number, and current status pre-filled in the message.
+- Walk-in rows carry a small "walk-in" label under the ticket no.
+
+`data-testid` grid: `btn-new-ticket`, `tkt-search`, `tkt-export-csv`,
+`tkt-export-pdf`, `tkt-phone`, `tkt-name`, `tkt-issue`, `tkt-save`,
+`tkt-lookup-found`, `tkt-lookup-walkin`, `tkt-src-{key}`,
+`tkt-mood-{key}`, `tkt-row-{id}`, `tkt-wa-{id}`, `tkt-email-{id}`,
+`tkt-{status}-{id}`.
+
+Lint clean. Backend hot-reloads. Frontend compiles.
+
+
 ### Iter 88b (2026-07-16) — Graceful CSV import: mixed-quality rows import cleanly
 
 Extends Iter 88 so a CSV can freely mix minimal (name+phone) rows

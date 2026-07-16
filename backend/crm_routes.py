@@ -1,5 +1,9 @@
 """Module 4: CRM & Lead Management — leads pipeline, follow-ups, tickets."""
-from fastapi import APIRouter, Depends, HTTPException
+import csv
+import io
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from typing import Optional, List
 from core import (
@@ -20,6 +24,12 @@ _CRM_EDIT_ROLES = (
 
 LEAD_STATUSES = ["new", "contacted", "interested", "converted", "lost"]
 TICKET_STATUSES = ["open", "in_progress", "resolved", "closed"]
+
+# Iter 89 — normalized ticket taxonomy so the office team can filter,
+# export and quickly triage. Source = how the ticket reached us,
+# mood = the caller's temperature at the moment of ticket creation.
+TICKET_SOURCES = ["call", "whatsapp", "email", "contact_form", "walk_in", "other"]
+TICKET_MOODS   = ["normal", "cool", "angry", "very_bad"]
 
 
 class LeadIn(BaseModel):
@@ -52,6 +62,10 @@ class TicketIn(BaseModel):
     issue: str
     priority: str = "medium"  # low, medium, high
     status: str = "open"
+    # Iter 89 — new metadata
+    source: str = "call"          # call | whatsapp | email | contact_form | walk_in | other
+    mood: str = "normal"          # normal | cool | angry | very_bad
+    email: Optional[str] = None   # captured for follow-up messaging
 
 
 class TicketUpdateIn(BaseModel):
@@ -179,13 +193,54 @@ async def mark_followup_done(fid: str,
 
 
 # ============= TICKETS =============
+@router.get("/tickets/lookup-customer")
+async def lookup_ticket_customer(
+    phone: str = Query(..., min_length=4, max_length=20),
+    user: dict = Depends(get_current_user),
+):
+    """Iter 89 — phone-first ticket flow. Given a phone, return the matching
+    customer (`{id, name, phone, email}`) so the ticket form can auto-fill.
+    Returns `{"found": false}` when no match — the form then treats the
+    caller as a walk-in and lets the user type a name manually."""
+    p = "".join(ch for ch in (phone or "") if ch.isdigit())
+    if len(p) < 4:
+        return {"found": False}
+    # Try exact match, then last-10-digit match (India numbers with/without +91)
+    q = {"tenant_id": user["tenant_id"],
+         "$or": [{"phone": phone}, {"phone_normalized": p},
+                 {"phone": {"$regex": f"{p[-10:]}$"}}]}
+    c = await db.customers.find_one(q, {
+        "_id": 0, "id": 1, "name": 1, "phone": 1, "email": 1,
+        "customer_code": 1, "address": 1, "status": 1,
+    })
+    if not c:
+        return {"found": False, "phone": phone}
+    return {"found": True, "customer": c}
+
+
 @router.post("/tickets")
 async def create_ticket(body: TicketIn,
                          user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
     if body.status not in TICKET_STATUSES:
         raise HTTPException(400, "Invalid status")
+    if body.source not in TICKET_SOURCES:
+        raise HTTPException(400, f"Invalid source. Must be one of {TICKET_SOURCES}")
+    if body.mood not in TICKET_MOODS:
+        raise HTTPException(400, f"Invalid mood. Must be one of {TICKET_MOODS}")
     if not body.customer_id and not body.customer_name:
         raise HTTPException(400, "customer_id or customer_name required")
+    # Iter 89 — if only phone was matched, hydrate name/email so the list
+    # and any downstream WhatsApp/email compose has enough context.
+    payload = body.model_dump()
+    if body.customer_id and not body.customer_name:
+        c = await db.customers.find_one(
+            {"id": body.customer_id, "tenant_id": user["tenant_id"]},
+            {"_id": 0, "name": 1, "phone": 1, "email": 1},
+        )
+        if c:
+            payload["customer_name"] = c.get("name")
+            payload["phone"] = payload.get("phone") or c.get("phone")
+            payload["email"] = payload.get("email") or c.get("email")
     # generate ticket number
     seq_doc = await db.ticket_sequence.find_one_and_update(
         {"tenant_id": user["tenant_id"]},
@@ -193,11 +248,16 @@ async def create_ticket(body: TicketIn,
         upsert=True, return_document=True,
     )
     seq = seq_doc.get("seq", 1)
+    # Walk-in flag = ticket without a linked customer record
+    is_walkin = not body.customer_id
     doc = {
         "id": new_id(), "tenant_id": user["tenant_id"],
         "ticket_no": f"TKT-{seq:06d}",
-        **body.model_dump(),
-        "created_by": user["id"], "created_at": now_iso(),
+        **payload,
+        "is_walkin": is_walkin,
+        "created_by": user["id"],
+        "created_by_name": user.get("name") or user.get("email"),
+        "created_at": now_iso(),
     }
     await db.tickets.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "crm.ticket.create", doc["ticket_no"])
@@ -207,13 +267,162 @@ async def create_ticket(body: TicketIn,
 
 @router.get("/tickets")
 async def list_tickets(status: Optional[str] = None, priority: Optional[str] = None,
+                        source: Optional[str] = None, mood: Optional[str] = None,
+                        date_from: Optional[str] = None, date_to: Optional[str] = None,
                         user: dict = Depends(get_current_user)):
     q = {"tenant_id": user["tenant_id"]}
-    if status:
-        q["status"] = status
-    if priority:
-        q["priority"] = priority
-    return await db.tickets.find(q, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    if status:   q["status"] = status
+    if priority: q["priority"] = priority
+    if source:   q["source"] = source
+    if mood:     q["mood"] = mood
+    if date_from or date_to:
+        date_q: dict = {}
+        if date_from: date_q["$gte"] = date_from
+        if date_to:   date_q["$lte"] = f"{date_to}T23:59:59.999+00:00"
+        q["created_at"] = date_q
+    return await db.tickets.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+
+
+# ============= TICKET EXPORT =============
+def _preset_range(preset: str):
+    """Iter 89 — map a preset keyword to (from, to) ISO-date strings.
+    Returns (None, None) for 'all'. Preset takes precedence when given
+    alongside explicit from/to in the endpoint."""
+    now = datetime.now(timezone.utc)
+    d = now.date()
+    if preset == "today":
+        return d.isoformat(), d.isoformat()
+    if preset == "yesterday":
+        from datetime import timedelta
+        y = (d - timedelta(days=1))
+        return y.isoformat(), y.isoformat()
+    if preset == "week":
+        from datetime import timedelta
+        return (d - timedelta(days=6)).isoformat(), d.isoformat()
+    if preset == "month":
+        return d.replace(day=1).isoformat(), d.isoformat()
+    if preset == "last_30":
+        from datetime import timedelta
+        return (d - timedelta(days=29)).isoformat(), d.isoformat()
+    return None, None
+
+
+@router.get("/tickets/export")
+async def export_tickets(
+    format: str = Query("csv", pattern="^(csv|pdf)$"),
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    preset: Optional[str] = None,   # today | yesterday | week | month | last_30
+    status: Optional[str] = None,
+    source: Optional[str] = None,
+    mood: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    """Iter 89 — Ticket export (CSV or PDF) with date-range filter.
+    Presets (today / yesterday / week / month / last_30) override
+    explicit `date_from` / `date_to` when supplied."""
+    if preset:
+        pfrom, pto = _preset_range(preset)
+        if pfrom: date_from = pfrom
+        if pto:   date_to   = pto
+    q = {"tenant_id": user["tenant_id"]}
+    if status: q["status"] = status
+    if source: q["source"] = source
+    if mood:   q["mood"] = mood
+    if date_from or date_to:
+        date_q: dict = {}
+        if date_from: date_q["$gte"] = date_from
+        if date_to:   date_q["$lte"] = f"{date_to}T23:59:59.999+00:00"
+        q["created_at"] = date_q
+
+    rows = await db.tickets.find(q, {"_id": 0}).sort("created_at", -1).to_list(50000)
+
+    fname_range = f"{date_from or 'all'}_{date_to or 'all'}"
+    if format == "csv":
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Ticket", "Created", "Customer", "Phone", "Email",
+                    "Source", "Mood", "Priority", "Status", "Walk-in",
+                    "Issue", "Resolution", "Created by"])
+        for t in rows:
+            w.writerow([
+                t.get("ticket_no", ""),
+                (t.get("created_at") or "")[:19],
+                t.get("customer_name") or "",
+                t.get("phone") or "",
+                t.get("email") or "",
+                t.get("source") or "",
+                t.get("mood") or "",
+                t.get("priority") or "",
+                t.get("status") or "",
+                "Yes" if t.get("is_walkin") else "No",
+                (t.get("issue") or "").replace("\n", " "),
+                (t.get("resolution") or "").replace("\n", " "),
+                t.get("created_by_name") or "",
+            ])
+        buf.seek(0)
+        return StreamingResponse(
+            iter([buf.getvalue()]),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="tickets_{fname_range}.csv"'
+            },
+        )
+
+    # PDF export
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib import colors
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import (
+        SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer,
+    )
+    pdf_buf = io.BytesIO()
+    doc = SimpleDocTemplate(pdf_buf, pagesize=landscape(A4),
+                             topMargin=24, bottomMargin=24,
+                             leftMargin=18, rightMargin=18)
+    styles = getSampleStyleSheet()
+    elems: list = []
+    title = f"Rescigo · Tickets Report ({date_from or 'all'} → {date_to or 'all'})"
+    elems.append(Paragraph(title, styles["Title"]))
+    elems.append(Spacer(1, 6))
+    elems.append(Paragraph(f"{len(rows)} ticket(s) · generated {now_iso()[:19]}",
+                            styles["BodyText"]))
+    elems.append(Spacer(1, 6))
+    data = [["Ticket", "Created", "Customer", "Phone", "Source",
+             "Mood", "Priority", "Status", "Issue"]]
+    for t in rows:
+        data.append([
+            t.get("ticket_no", ""),
+            (t.get("created_at") or "")[:10],
+            (t.get("customer_name") or "")[:24],
+            t.get("phone") or "",
+            t.get("source") or "",
+            t.get("mood") or "",
+            t.get("priority") or "",
+            t.get("status") or "",
+            (t.get("issue") or "")[:60],
+        ])
+    tbl = Table(data, repeatRows=1, colWidths=[62, 62, 110, 78, 60, 55, 55, 60, 240])
+    tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2D5A27")),
+        ("TEXTCOLOR",  (0, 0), (-1, 0), colors.white),
+        ("FONTNAME",   (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE",   (0, 0), (-1, -1), 7.5),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+         [colors.white, colors.HexColor("#F7F6F2")]),
+        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#E5E2D9")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+    ]))
+    elems.append(tbl)
+    doc.build(elems)
+    pdf_buf.seek(0)
+    return StreamingResponse(
+        iter([pdf_buf.getvalue()]),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="tickets_{fname_range}.pdf"'
+        },
+    )
 
 
 @router.put("/tickets/{tid}")
