@@ -373,9 +373,10 @@ async def verification_queue(
 
 # ============= CSV Template + Bulk Import =============
 _CSV_COLUMNS = [
-    # Mandatory (first 4)
-    "name", "phone", "lsgd_name", "ward",
-    # Optional
+    # Mandatory (first 2)
+    "name", "phone",
+    # Optional — leave blank if unknown; office can fill during verification
+    "lsgd_name", "ward",
     "email", "alternate_phone", "house_no", "house_name",
     "address", "landmark", "latitude", "longitude",
     "haritha_mithram_id", "service_frequency", "customer_type",
@@ -383,17 +384,27 @@ _CSV_COLUMNS = [
 ]
 
 _CSV_SAMPLE = [
+    # Row 1 — fully populated example
     [
         "Ravi Kumar", "9876543210", "Kazhakkottam", "12",
         "ravi@example.com", "9812345678", "45/A", "Green Villa",
         "Temple Road", "Near Bus Stop", "9.9312", "76.2673",
         "", "weekly", "residential", "Y", "4_wheeler",
     ],
+    # Row 2 — partial (name + phone + LSGD + ward only)
     [
         "Priya Nair", "9123456789", "Kazhakkottam", "North Ward",
         "", "", "", "",
         "", "", "", "",
         "", "monthly", "residential", "N", "",
+    ],
+    # Row 3 — minimal (just name + phone, everything else blank);
+    # office will fill lsgd/ward during verification.
+    [
+        "Meera Sales Lead", "9445678123", "", "",
+        "", "", "", "",
+        "", "", "", "",
+        "", "", "", "", "",
     ],
 ]
 
@@ -477,10 +488,15 @@ async def import_customers(
 ):
     """Bulk-import customers from CSV.
 
-    Mandatory columns: name, phone, lsgd_name, ward.
-    Every imported row lands in `status = pending_verification`, source = "csv_import".
-    Duplicate phones are skipped (reported per-row). Unknown lsgd/ward names are rejected
-    per-row without aborting the batch.
+    Iter 88 — Mandatory columns now: **name, phone**.
+    lsgd_name + ward are optional and can be left blank; the office can
+    fill them during verification. Rows imported without lsgd/ward land
+    in `status = pending_verification` with `needs_geo_fill = True` so
+    they can be filtered easily on the Customer Management list.
+
+    Every imported row → `status = pending_verification`, `source = "csv_import"`.
+    Duplicate phones are skipped (reported per-row). Unknown lsgd/ward names
+    are also skipped (per-row error), NOT fatal for the batch.
     """
     tid = user["tenant_id"]
     raw = (await file.read()).decode("utf-8", errors="replace")
@@ -489,7 +505,7 @@ async def import_customers(
         raw = raw[1:]
     reader = csv.DictReader(io.StringIO(raw))
     header = reader.fieldnames or []
-    required = {"name", "phone", "lsgd_name", "ward"}
+    required = {"name", "phone"}
     missing_cols = [c for c in required if c not in header]
     if missing_cols:
         raise HTTPException(400,
@@ -513,29 +529,34 @@ async def import_customers(
                 raise ValueError("name is required")
             if not phone:
                 raise ValueError("phone is required")
-            if not lsgd_name:
-                raise ValueError("lsgd_name is required")
-            if not ward_ref:
-                raise ValueError("ward is required")
 
-            # Resolve lsgd
-            lsgd = lsgd_cache.get(lsgd_name)
-            if lsgd is None:
-                lsgd = await _resolve_lsgd_by_name(tid, lsgd_name)
-                lsgd_cache[lsgd_name] = lsgd
-            if not lsgd:
-                raise ValueError(f"LSGD not found: '{lsgd_name}'")
+            # Iter 88 — lsgd/ward are OPTIONAL. Resolve them if provided;
+            # otherwise fall through with None values and flag the row for
+            # geo fill-in during verification.
+            lsgd = None
+            ward = None
+            if lsgd_name:
+                lsgd = lsgd_cache.get(lsgd_name)
+                if lsgd is None:
+                    lsgd = await _resolve_lsgd_by_name(tid, lsgd_name)
+                    lsgd_cache[lsgd_name] = lsgd
+                if not lsgd:
+                    raise ValueError(f"LSGD not found: '{lsgd_name}'")
 
-            # Resolve ward inside lsgd
-            cache_key = f"{lsgd['id']}::{ward_ref}"
-            ward = ward_cache.get(cache_key)
-            if ward is None:
-                ward = await _resolve_ward_in_lsgd(tid, lsgd["id"], ward_ref)
-                ward_cache[cache_key] = ward
-            if not ward:
-                raise ValueError(
-                    f"Ward not found in {lsgd_name}: '{ward_ref}' (try ward number or exact name)"
-                )
+                if ward_ref:
+                    cache_key = f"{lsgd['id']}::{ward_ref}"
+                    ward = ward_cache.get(cache_key)
+                    if ward is None:
+                        ward = await _resolve_ward_in_lsgd(tid, lsgd["id"], ward_ref)
+                        ward_cache[cache_key] = ward
+                    if not ward:
+                        raise ValueError(
+                            f"Ward not found in {lsgd_name}: '{ward_ref}' (try ward number or exact name)"
+                        )
+            elif ward_ref:
+                # Ward without LSGD is ambiguous — flag but don't fail.
+                errors.append({"row": i,
+                    "error": f"warning: ward '{ward_ref}' ignored (no LSGD provided)"})
 
             # Normalize phone + duplicate check
             phone_n = normalize_phone(phone)
@@ -573,15 +594,22 @@ async def import_customers(
             email_n = normalize_email(email) if email else None
             name_n = normalize_name(name)
 
-            # Derive hierarchy up from lsgd
-            district = await db.locations.find_one(
-                {"id": lsgd.get("parent_id"), "tenant_id": tid, "type": "district"},
-                {"_id": 0, "id": 1, "parent_id": 1},
-            ) if lsgd.get("parent_id") else None
-            state_id = district.get("parent_id") if district else None
-            zone_id = await _auto_map_zone(tid, ward["id"])
+            # Derive hierarchy up from lsgd (only when lsgd is set)
+            district = None
+            state_id = None
+            zone_id = None
+            if lsgd and lsgd.get("parent_id"):
+                district = await db.locations.find_one(
+                    {"id": lsgd.get("parent_id"), "tenant_id": tid, "type": "district"},
+                    {"_id": 0, "id": 1, "parent_id": 1},
+                )
+                state_id = district.get("parent_id") if district else None
+            if ward:
+                zone_id = await _auto_map_zone(tid, ward["id"])
 
-            customer_code = await generate_customer_code(tid, lsgd["name"])
+            customer_code = await generate_customer_code(
+                tid, (lsgd or {}).get("name") or "",
+            )
             doc = {
                 "id": new_id(), "tenant_id": tid,
                 "name": name, "phone": phone,
@@ -593,9 +621,9 @@ async def import_customers(
                 "landmark": (row.get("landmark") or "").strip(),
                 "house_no": (row.get("house_no") or "").strip(),
                 "house_name": (row.get("house_name") or "").strip(),
-                "ward_id": ward["id"],
-                "lsgd_id": lsgd["id"],
-                "district_id": district["id"] if district else None,
+                "ward_id": (ward or {}).get("id"),
+                "lsgd_id": (lsgd or {}).get("id"),
+                "district_id": (district or {}).get("id"),
                 "state_id": state_id,
                 "zone_id": zone_id,
                 "haritha_mithram_id": (row.get("haritha_mithram_id") or "").strip() or None,
@@ -613,6 +641,9 @@ async def import_customers(
                 "customer_code": customer_code,
                 "status": "pending_verification",
                 "source": "csv_import",
+                # Iter 88 — flag partial-import rows so verifiers can filter
+                # them (`needs_geo_fill=True` when lsgd/ward missing).
+                "needs_geo_fill": not (lsgd and ward),
                 "gps_set": lat is not None and lng is not None,
                 "created_at": now_iso(),
                 "registered_at": now_iso(),

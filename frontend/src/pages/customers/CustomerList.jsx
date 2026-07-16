@@ -370,8 +370,11 @@ const CsvImportModal = ({ onClose, onDone }) => {
         <div className="font-heading text-lg mb-1">Import Customers from CSV</div>
         <div className="text-xs text-[#5C5A55] mb-4">
           Mandatory columns: <code className="font-mono">name</code>,{" "}
-          <code className="font-mono">phone</code>, <code className="font-mono">lsgd_name</code>,{" "}
-          <code className="font-mono">ward</code>. Everything else is optional. Imported rows land in the verification queue.
+          <code className="font-mono">phone</code>.{" "}
+          <code className="font-mono">lsgd_name</code>, <code className="font-mono">ward</code>{" "}
+          and everything else are optional — leave them blank if you&apos;re
+          uploading a name/phone-only list and the office team will fill
+          the rest during verification. Imported rows land in the verification queue.
         </div>
 
         <button onClick={download} data-testid="csv-download-template"

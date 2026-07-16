@@ -6,6 +6,44 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 88 (2026-07-16) — Customer CSV import: name + phone only
+
+Bulk-import now accepts a partial CSV where every column except
+`name` and `phone` is optional. Field staff can dump a
+name/phone-only prospect list; the office fills the rest during
+verification.
+
+**Backend** (`/app/backend/customer_routes.py`):
+- `import_customers` required columns dropped from
+  `{name, phone, lsgd_name, ward}` → `{name, phone}`.
+- LSGD / ward resolution wrapped in `if lsgd_name:` — if provided,
+  it still validates the DB match and fails the row (per-row error,
+  not fatal); if missing, `lsgd_id`, `ward_id`, `district_id`,
+  `state_id`, `zone_id` are stored as `None`.
+- New doc flag `needs_geo_fill: True` when either lsgd or ward is
+  missing → easy filter target on the verification queue.
+- Edge case: ward provided without LSGD → per-row warning row in
+  the `errors[]` array (prefixed "warning:"), row itself imports.
+
+**Customer-code service** (`/app/backend/customer_id_service.py`):
+- `_lsgd_prefix("")` no longer raises — falls back to the
+  `"XX"` prefix so partially-imported rows still get a customer code
+  (e.g. `XXYY-MM-####`). Once the office fills LSGD and re-saves,
+  they can regenerate the code via the existing edit flow.
+
+**CSV template** (`GET /api/customers/template`):
+- Header row unchanged (still 17 columns) — but the *sample* rows
+  now include a **minimal row #3** with only name + phone populated,
+  making it obvious to end-users that the rest can be blank.
+
+**Frontend modal** (`/app/frontend/src/pages/customers/CustomerList.jsx`):
+- Import instructions updated: "Mandatory columns: name, phone.
+  lsgd_name, ward and everything else are optional — leave them blank
+  if you're uploading a name/phone-only list."
+
+Lint clean on all 4 files.
+
+
 ### Iter 87 (2026-07-16) — QR test data wipe + Staff delete UX / filter hardening
 
 **1. QR-lifecycle wipe (preview)**

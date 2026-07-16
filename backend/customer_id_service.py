@@ -32,13 +32,16 @@ _MONTH_ALPHA = "ABCDEFGHIJKL"  # Jan..Dec
 
 def _lsgd_prefix(lsgd_name: str) -> str:
     """Return first two alphabetic characters of the LSGD name, uppercased.
-    Raises HTTPException(400) if we can't extract 2 letters.
+    Iter 88 — bulk-import allows customers with an unknown LSGD (mandatory
+    fields at import time are just name+phone; ward/lsgd get filled in later
+    during verification). We map missing/short LSGD to the ``"XX"`` prefix
+    so the customer code stays generatable.
     """
     if not lsgd_name:
-        raise HTTPException(400, "LSGD name required to generate customer ID")
+        return "XX"
     letters = "".join(ch for ch in lsgd_name.upper() if ch.isalpha())
     if len(letters) < 2:
-        raise HTTPException(400, "LSGD name must contain at least 2 letters")
+        return "XX"
     return letters[:2]
 
 
