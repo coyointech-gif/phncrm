@@ -857,11 +857,19 @@ async def cancel_request(rid: str, body: CancelIn,
                    "cancel_reason": body.reason,
                    "cancelled_at": _utcnow().isoformat()}},
     )
-    # If a task exists, cancel it too
+    # Cascade cancel to every open task linked to this SR — not just
+    # the primary task_id back-ref. Otherwise auto-scheduled clones or
+    # older linked tasks stay "pending" and pollute the backlog.
     if sr.get("task_id"):
         await db.tasks.update_one(
-            {"id": sr["task_id"]}, {"$set": {"status": "cancelled"}}
+            {"id": sr["task_id"]},
+            {"$set": {"status": "cancelled", "sr_status": "CANCELLED"}},
         )
+    await db.tasks.update_many(
+        {"tenant_id": user["tenant_id"], "service_request_id": rid,
+         "status": {"$in": ["pending", "in_progress"]}},
+        {"$set": {"status": "cancelled", "sr_status": "CANCELLED"}},
+    )
     await _push_event(rid, "cancelled", actor=user, extra={"reason": body.reason})
     await audit(user["tenant_id"], user["id"], "service_request.cancel", rid)
     return {"success": True}
@@ -980,6 +988,23 @@ async def complete_request(rid: str,
         {"id": rid},
         {"$set": {"status": "COMPLETED",
                    "completed_at": _utcnow().isoformat()}},
+    )
+    # Iter 85 — cascade to linked tasks so backlog doesn't keep a
+    # completed job "pending" on the field-staff's screen.
+    now_ts = _utcnow().isoformat()
+    if sr.get("task_id"):
+        await db.tasks.update_one(
+            {"id": sr["task_id"]},
+            {"$set": {"status": "completed",
+                       "completed_at": now_ts,
+                       "sr_status": "COMPLETED"}},
+        )
+    await db.tasks.update_many(
+        {"tenant_id": user["tenant_id"], "service_request_id": rid,
+         "status": {"$in": ["pending", "in_progress"]}},
+        {"$set": {"status": "completed",
+                   "completed_at": now_ts,
+                   "sr_status": "COMPLETED"}},
     )
     await _push_event(rid, "completed", actor=user)
     await audit(user["tenant_id"], user["id"], "service_request.complete", rid)

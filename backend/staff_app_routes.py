@@ -488,9 +488,32 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
             {"_id": 0, "id": 1, "package_id": 1, "package_name": 1,
              "waste_category": 1, "service_category_type": 1,
              "priority": 1, "extra_charge_ids": 1, "description": 1,
-             "estimated_weight_kg": 1, "request_no": 1},
+             "estimated_weight_kg": 1, "request_no": 1,
+             "status": 1, "scheduled_date": 1, "assigned_staff_id": 1},
         ):
             srs[s["id"]] = s
+    # Iter 85 — defensive filter for backlog rows: if the SR that spawned
+    # the task has since been moved to a terminal state (COMPLETED /
+    # CANCELLED / REJECTED), or its `scheduled_date` was pushed to today
+    # or later (reschedule), or it was reassigned to a different staff,
+    # the task should NOT appear as backlog for this staff. The write-side
+    # cascades already handle most of this, but this belt-and-braces filter
+    # protects against legacy inconsistent rows.
+    TERMINAL_SR = {"COMPLETED", "CANCELLED", "REJECTED", "DELETED"}
+    def _keep(t):
+        if not (t.get("date") and t["date"] < d):
+            return True  # only filter backlog rows
+        sr = srs.get(t.get("service_request_id"))
+        if not sr:
+            return True  # no SR link — nothing to cross-check against
+        if sr.get("status") in TERMINAL_SR:
+            return False
+        if sr.get("scheduled_date") and sr["scheduled_date"] >= d:
+            return False
+        if sr.get("assigned_staff_id") and sr["assigned_staff_id"] != staff["id"]:
+            return False
+        return True
+    tasks = [t for t in tasks if _keep(t)]
     # Determine the "current" task — the first pending/in_progress task
     # WITHIN today (not backlog) so the route lock stays sane.
     next_active_id = None

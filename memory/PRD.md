@@ -6,6 +6,45 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 85 (2026-07-16) — Backlog hygiene: drop tasks whose SR moved on
+
+Field-Staff backlog no longer keeps a task alive after the underlying
+SR has been rescheduled, reassigned to another staff, or marked
+complete/cancelled/rejected. Two-sided fix:
+
+**Write side — cascade SR terminal statuses to the linked task(s)**
+(`/app/backend/service_requests_routes.py`):
+- `complete_request`: linked pending/in_progress tasks are now set to
+  `status="completed"` (+ `completed_at`, `sr_status="COMPLETED"`).
+  Was missing entirely — the old code only pushed the SR forward.
+- `cancel_request`: cascade expanded from the single `sr.task_id`
+  back-ref to `update_many({service_request_id, status: pending|in_progress})`,
+  covering auto-scheduled clones and legacy dual-linked tasks. Also
+  stamps `sr_status="CANCELLED"`.
+- Reschedule + reassign were already cascading (task.date /
+  assigned_staff_id) — no change.
+
+**Read side — defensive backlog filter**
+(`/app/backend/staff_app_routes.py:my_tasks`):
+- Extra SR fields fetched in the enrichment batch: `status`,
+  `scheduled_date`, `assigned_staff_id`.
+- Backlog rows (`task.date < today`) are dropped from the returned
+  list when any of the following is true:
+  - SR is in a terminal state (`COMPLETED / CANCELLED / REJECTED / DELETED`).
+  - SR's `scheduled_date` has moved to today or later (reschedule).
+  - SR was reassigned to a different `assigned_staff_id`.
+- Today / Upcoming buckets are untouched — only backlog is defensively
+  filtered so a stale backlog row can never "resurrect" a job that
+  Ops has already dealt with.
+
+Belt-and-braces design — even if a future write-side path forgets to
+cascade, the read-side filter shields field staff from ghost backlog.
+
+Verified against sam's `/api/staff-app/tasks` output: task count
+dropped from 2 → 1 after the fix, matching the SR that was
+reassigned/rescheduled in ops.
+
+
 ### Iter 84 (2026-07-16) — Office staff can verify customers
 
 Small permission fix — `office_staff` role can now approve/reject
