@@ -58,7 +58,15 @@ SCOPES: dict[str, list] = {
     "service_requests": ["service_requests", "service_request_sequences",
                           "counters"],
     "tasks": ["tasks", "route_jobs", "route_job_sequences"],
-    "qr_bags": ["qr_bags"],
+    "qr_bags": [
+        # Iter 87 — full QR-lifecycle wipe so a superadmin can restart
+        # QR testing from a clean slate without leaving orphan batches,
+        # DCs or bag requests lingering.
+        "qr_bags", "qr_bag_batches",
+        "delivery_challans", "delivery_scans",
+        "bag_requests",
+        "qr_scans", "qr_batch_audit",
+    ],
     "complaints": ["tickets", "ticket_sequence"],
     "staff_sessions": [
         "user_duty_sessions", "staff_duty_sessions",

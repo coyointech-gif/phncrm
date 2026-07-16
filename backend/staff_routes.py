@@ -65,8 +65,16 @@ async def list_staff(status: Optional[str] = None, zone_id: Optional[str] = None
         q["zone_id"] = zone_id
     # Soft-delete filter — deleted staff are hidden by default. Super-admins
     # can opt in via `?include_deleted=true` to review/restore.
+    # Iter 87 — treat "missing", null, empty-string and false as "not deleted".
+    # Historical records created before the soft-delete column existed have
+    # no `deleted_at` field at all — MongoDB's `null` in $in matches missing
+    # fields, but being explicit shields against odd legacy values.
     if not include_deleted:
-        q["deleted_at"] = {"$in": [None, ""]}
+        q["$or"] = [
+            {"deleted_at": None},
+            {"deleted_at": ""},
+            {"deleted_at": {"$exists": False}},
+        ]
     staff = await db.field_staff.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
     # attach performance stats
     for s in staff:

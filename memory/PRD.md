@@ -6,6 +6,42 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 87 (2026-07-16) — QR test data wipe + Staff delete UX / filter hardening
+
+**1. QR-lifecycle wipe (preview)**
+- New script `/app/backend/scripts/wipe_qr_testdata.py` clears
+  `qr_bags`, `qr_bag_batches`, `delivery_challans`, `bag_requests`,
+  `qr_scans`, `qr_batch_audit`, `delivery_scans` for a given tenant.
+- Ran on preview (`tenant_rescigo_default`): 100 bags, 19 DCs, 16
+  bag requests deleted. Clean slate.
+
+**2. Extended the "Data Reset" admin endpoint** (`/app/backend/data_reset_routes.py`)
+so the same wipe is one click on the Settings → Data Reset UI (works
+on production too, superadmin only):
+- `qr_bags` scope now covers `qr_bag_batches`, `delivery_challans`,
+  `delivery_scans`, `bag_requests`, `qr_scans`, `qr_batch_audit`
+  (was: `qr_bags` only).
+
+**3. Bulk-delete staff UX** (`/app/frontend/src/pages/staff/StaffList.jsx`):
+- If the server returns `soft_deleted: 0` (matched 0 rows), we now
+  show a **red error toast** instead of a silent "Deleted 0 staff"
+  success — was the exact failure mode the user hit on prod.
+- Selected checkboxes are cleared and the list refresh is delayed
+  120 ms so any write-then-read on a replicated DB shows the fresh
+  state.
+
+**4. Staff-list soft-delete filter — belt-and-braces**
+(`/app/backend/staff_routes.py`):
+- `GET /staff` filter switched from
+  `deleted_at: {$in:[null, ""]}` → an explicit `$or` of
+  `deleted_at=null / "" / missing`. Shields against legacy rows with
+  weird `deleted_at` shapes (e.g. `false`, `0`, stringified `"null"`)
+  that could hide live staff on production data.
+
+Verified against preview DB: 26 total field_staff, 24 soft-deleted,
+2 active — filter returns correct 2. Lint clean.
+
+
 ### Iter 86 (2026-07-16) — Verify audit strip · Scale auto-reconnect · "Cleared today" scoreboard
 
 Three focused enhancements shipped together.

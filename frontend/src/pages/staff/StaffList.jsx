@@ -298,9 +298,22 @@ export default function StaffList() {
               const r = await api.post("/staff/bulk-delete", {
                 ids: Array.from(selected), password,
               });
-              toast.success(`Deleted ${r.data.soft_deleted ?? r.data.hard_deleted ?? 0} staff`);
+              const n = r.data.soft_deleted ?? r.data.hard_deleted ?? 0;
+              if (n === 0) {
+                // Server accepted the request but matched 0 rows — surface
+                // it loudly so the user doesn't stare at an unchanged list.
+                toast.error(
+                  "0 staff were deleted — the selected records may already be soft-deleted or belong to another tenant. Refresh the page and try again.",
+                  { duration: 6000 },
+                );
+              } else {
+                toast.success(`Deleted ${n} staff`);
+              }
               setConfirmBulk(false);
-              load();
+              setSelected(new Set());
+              // Iter 87 — small delay so the write is definitely visible
+              // when the list re-fetches on read replicas / prod DB.
+              setTimeout(load, 120);
             } catch (e) { toast.error(formatApiError(e)); }
           }}
         />
