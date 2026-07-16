@@ -6,6 +6,35 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 88b (2026-07-16) — Graceful CSV import: mixed-quality rows import cleanly
+
+Extends Iter 88 so a CSV can freely mix minimal (name+phone) rows
+with fully-populated ones without any row being rejected over
+name-casing or unknown lookups.
+
+**Case-insensitive LSGD / ward matching**
+(`/app/backend/customer_routes.py`):
+- `_resolve_lsgd_by_name` — exact match first (index-backed), then
+  case-insensitive regex fallback. `Kazhakkottam` / `kazhakkottam` /
+  `KAZHAKKOTTAM` all resolve to the same row.
+- `_resolve_ward_in_lsgd` — ward_no first, exact name second,
+  case-insensitive regex third.
+
+**Row-level graceful degradation**:
+- Previously: unknown LSGD/ward → `raise ValueError` → row rejected.
+- Now: unknown LSGD/ward → warning added to `errors[]`, row still
+  imports with `lsgd_id=None` / `ward_id=None` and
+  `needs_geo_fill=True`. Office can fix during verification instead
+  of the user having to re-upload.
+
+Combined with the `latitude`/`longitude` fields already being
+optional in the doc builder, any row can supply any subset of
+`{name, phone, [lsgd, ward, lat/lng, addr/email/…]}` and the import
+just does its best. The `errors[]` array now mixes hard errors
+(rejected rows) and warnings — the frontend renders both without a
+schema change.
+
+
 ### Iter 88 (2026-07-16) — Customer CSV import: name + phone only
 
 Bulk-import now accepts a partial CSV where every column except

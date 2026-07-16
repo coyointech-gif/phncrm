@@ -428,16 +428,31 @@ async def customer_template(
 
 
 async def _resolve_lsgd_by_name(tid: str, name: str) -> Optional[dict]:
+    """Iter 88 — case-insensitive LSGD name match. CSV imports frequently
+    have variants like "kazhakkottam" vs "Kazhakkottam" and we shouldn't
+    reject a row over casing."""
     if not name:
         return None
-    return await db.locations.find_one(
+    # Exact match first (fast path via the composite index)
+    exact = await db.locations.find_one(
         {"tenant_id": tid, "type": "lsgd", "name": name},
+        {"_id": 0, "id": 1, "name": 1, "parent_id": 1},
+    )
+    if exact:
+        return exact
+    # Fallback: case-insensitive regex match (anchored, escaped)
+    import re
+    pat = re.compile(f"^{re.escape(name)}$", re.IGNORECASE)
+    return await db.locations.find_one(
+        {"tenant_id": tid, "type": "lsgd", "name": {"$regex": pat}},
         {"_id": 0, "id": 1, "name": 1, "parent_id": 1},
     )
 
 
 async def _resolve_ward_in_lsgd(tid: str, lsgd_id: str, ward_ref: str) -> Optional[dict]:
-    """Resolve ward by ward_no first, then fall back to ward name match."""
+    """Resolve ward by ward_no first, then fall back to case-insensitive
+    ward name match. Iter 88 — CSV imports commonly have "north ward"
+    vs "North Ward" and we shouldn't reject over casing."""
     ref = (ward_ref or "").strip()
     if not ref:
         return None
@@ -448,12 +463,21 @@ async def _resolve_ward_in_lsgd(tid: str, lsgd_id: str, ward_ref: str) -> Option
     )
     if w:
         return w
-    # Fallback: name match (case-insensitive via regex on exact string)
+    # Exact name match
     w = await db.locations.find_one(
         {"tenant_id": tid, "type": "ward", "parent_id": lsgd_id, "name": ref},
         {"_id": 0},
     )
-    return w
+    if w:
+        return w
+    # Case-insensitive fallback
+    import re
+    pat = re.compile(f"^{re.escape(ref)}$", re.IGNORECASE)
+    return await db.locations.find_one(
+        {"tenant_id": tid, "type": "ward", "parent_id": lsgd_id,
+         "name": {"$regex": pat}},
+        {"_id": 0},
+    )
 
 
 def _parse_bool(v: str, default: bool = True) -> bool:
@@ -531,8 +555,9 @@ async def import_customers(
                 raise ValueError("phone is required")
 
             # Iter 88 — lsgd/ward are OPTIONAL. Resolve them if provided;
-            # otherwise fall through with None values and flag the row for
-            # geo fill-in during verification.
+            # if the name doesn't match anything in the DB we DON'T reject
+            # the row — we just leave the fields as None and add a warning
+            # to `errors[]`. Office can fix during verification.
             lsgd = None
             ward = None
             if lsgd_name:
@@ -541,22 +566,22 @@ async def import_customers(
                     lsgd = await _resolve_lsgd_by_name(tid, lsgd_name)
                     lsgd_cache[lsgd_name] = lsgd
                 if not lsgd:
-                    raise ValueError(f"LSGD not found: '{lsgd_name}'")
+                    errors.append({"row": i,
+                        "error": f"warning: LSGD '{lsgd_name}' not found in DB — row imported without LSGD/ward"})
 
-                if ward_ref:
-                    cache_key = f"{lsgd['id']}::{ward_ref}"
-                    ward = ward_cache.get(cache_key)
-                    if ward is None:
-                        ward = await _resolve_ward_in_lsgd(tid, lsgd["id"], ward_ref)
-                        ward_cache[cache_key] = ward
-                    if not ward:
-                        raise ValueError(
-                            f"Ward not found in {lsgd_name}: '{ward_ref}' (try ward number or exact name)"
-                        )
-            elif ward_ref:
-                # Ward without LSGD is ambiguous — flag but don't fail.
+            if lsgd and ward_ref:
+                cache_key = f"{lsgd['id']}::{ward_ref}"
+                ward = ward_cache.get(cache_key)
+                if ward is None:
+                    ward = await _resolve_ward_in_lsgd(tid, lsgd["id"], ward_ref)
+                    ward_cache[cache_key] = ward
+                if not ward:
+                    errors.append({"row": i,
+                        "error": f"warning: ward '{ward_ref}' not found in {lsgd_name} — row imported without ward"})
+            elif ward_ref and not lsgd:
+                # Ward supplied but LSGD missing/unresolved — flag but don't fail
                 errors.append({"row": i,
-                    "error": f"warning: ward '{ward_ref}' ignored (no LSGD provided)"})
+                    "error": f"warning: ward '{ward_ref}' ignored (no valid LSGD)"})
 
             # Normalize phone + duplicate check
             phone_n = normalize_phone(phone)
