@@ -1,0 +1,213 @@
+/**
+ * Chat Bot Settings — /settings/chat-bot  (Iter 90)
+ *
+ * Admin/manager UI to configure Rigo — bot name, greeting, office hours,
+ * off-hours message, escalation message, fallback, retention, and the
+ * keyword→reply triggers list.
+ */
+import React, { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { api, formatApiError } from "../../lib/api";
+import {
+  Robot, Plus, Trash, FloppyDisk, Clock, ChatCircleDots, Warning,
+} from "@phosphor-icons/react";
+
+export default function ChatBotSettings() {
+  const [cfg, setCfg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    const r = await api.get("/chat-bot/settings");
+    setCfg(r.data);
+  };
+  useEffect(() => { load(); }, []);
+
+  if (!cfg) return <div className="p-8 text-sm text-[#8A8780]">Loading Rigo settings…</div>;
+
+  const set = (patch) => setCfg(c => ({ ...c, ...patch }));
+
+  const addTrigger = () => set({
+    triggers: [...(cfg.triggers || []), { keywords: [], reply: "" }],
+  });
+  const removeTrigger = (i) => set({
+    triggers: cfg.triggers.filter((_, ix) => ix !== i),
+  });
+  const updTrigger = (i, patch) => set({
+    triggers: cfg.triggers.map((t, ix) => ix === i ? { ...t, ...patch } : t),
+  });
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.put("/chat-bot/settings", {
+        bot_name: cfg.bot_name, greeting: cfg.greeting,
+        office_start: cfg.office_start, office_end: cfg.office_end,
+        office_tz_offset_min: cfg.office_tz_offset_min,
+        off_hours_message: cfg.off_hours_message,
+        escalation_message: cfg.escalation_message,
+        fallback: cfg.fallback,
+        retention_days: Number(cfg.retention_days),
+        retention_notice: cfg.retention_notice,
+        triggers: cfg.triggers,
+      });
+      toast.success("Rigo settings saved");
+      await load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto p-6 md:p-8 space-y-6" data-testid="chatbot-settings">
+      <div>
+        <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">CRM · Automations</div>
+        <h1 className="font-heading text-2xl md:text-3xl inline-flex items-center gap-2">
+          <Robot size={24} weight="fill" color="#2D5A27"/> Rigo · Chat bot
+        </h1>
+        <p className="text-sm text-[#5C5A55] mt-1 max-w-2xl">
+          Configure keyword triggers, office hours and auto-away messages. Rigo greets
+          every customer, handles common questions, and hands off to the office team
+          when someone types "human" or during office hours.
+        </p>
+      </div>
+
+      {/* Identity */}
+      <Card>
+        <SectionHead icon={ChatCircleDots} title="Identity" sub="Bot name + greeting shown to customers"/>
+        <Field label="Bot name">
+          <input value={cfg.bot_name || ""} onChange={e => set({ bot_name: e.target.value })}
+                 data-testid="cb-bot-name"
+                 className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md"/>
+        </Field>
+        <Field label="Greeting (first bot message)">
+          <textarea rows={3} value={cfg.greeting || ""}
+                    onChange={e => set({ greeting: e.target.value })}
+                    className="w-full p-3 border border-[#E5E2D9] rounded-md text-sm"/>
+        </Field>
+      </Card>
+
+      {/* Office hours */}
+      <Card>
+        <SectionHead icon={Clock} title="Office hours" sub="Customers messaging outside these hours get the auto-away reply"/>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+          <Field label="Start (HH:MM)">
+            <input value={cfg.office_start || ""} onChange={e => set({ office_start: e.target.value })}
+                   data-testid="cb-office-start"
+                   placeholder="10:00"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono"/>
+          </Field>
+          <Field label="End (HH:MM)">
+            <input value={cfg.office_end || ""} onChange={e => set({ office_end: e.target.value })}
+                   data-testid="cb-office-end"
+                   placeholder="17:00"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono"/>
+          </Field>
+          <Field label="Timezone (minutes offset from UTC)">
+            <input type="number" value={cfg.office_tz_offset_min ?? 330}
+                   onChange={e => set({ office_tz_offset_min: Number(e.target.value) })}
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono"/>
+            <div className="text-[10px] text-[#8A8780] mt-0.5">IST = 330 (+5:30)</div>
+          </Field>
+        </div>
+        <Field label="Auto-away message (outside office hours)">
+          <textarea rows={3} value={cfg.off_hours_message || ""}
+                    onChange={e => set({ off_hours_message: e.target.value })}
+                    className="w-full p-3 border border-[#E5E2D9] rounded-md text-sm"/>
+        </Field>
+        <Field label="Escalation message (when customer types 'human')">
+          <textarea rows={2} value={cfg.escalation_message || ""}
+                    onChange={e => set({ escalation_message: e.target.value })}
+                    className="w-full p-3 border border-[#E5E2D9] rounded-md text-sm"/>
+        </Field>
+      </Card>
+
+      {/* Triggers */}
+      <Card>
+        <SectionHead icon={Robot} title="Bot triggers" sub="Case-insensitive keyword match. First matching trigger wins."/>
+        <div className="space-y-3">
+          {(cfg.triggers || []).map((t, i) => (
+            <div key={i} className="border border-[#E5E2D9] rounded-md p-3 bg-[#FAFAF7]"
+                 data-testid={`cb-trigger-${i}`}>
+              <div className="flex justify-between items-center mb-2">
+                <div className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780]">
+                  Trigger #{i + 1}
+                </div>
+                <button onClick={() => removeTrigger(i)} data-testid={`cb-trigger-del-${i}`}
+                        className="text-[#7A2E18] text-xs inline-flex items-center gap-1">
+                  <Trash size={12}/>Remove
+                </button>
+              </div>
+              <input value={(t.keywords || []).join(", ")}
+                     onChange={e => updTrigger(i, { keywords: e.target.value.split(",").map(k => k.trim()).filter(Boolean) })}
+                     placeholder="Keywords, comma-separated (e.g. pickup, collection)"
+                     className="w-full h-9 px-3 mb-2 border border-[#E5E2D9] rounded-md text-sm"/>
+              <textarea rows={2} value={t.reply || ""}
+                        onChange={e => updTrigger(i, { reply: e.target.value })}
+                        placeholder="Reply text — use __ESCALATE__ to hand off to office team"
+                        className="w-full p-2 border border-[#E5E2D9] rounded-md text-sm"/>
+            </div>
+          ))}
+          <button onClick={addTrigger} data-testid="cb-trigger-add"
+                  className="w-full h-10 border border-dashed border-[#2D5A27] text-[#2D5A27] rounded-md text-sm inline-flex items-center justify-center gap-1 hover:bg-[#F0F7EE]">
+            <Plus size={13} weight="bold"/>Add trigger
+          </button>
+        </div>
+        <Field label="Fallback reply (when no trigger matches)">
+          <textarea rows={2} value={cfg.fallback || ""}
+                    onChange={e => set({ fallback: e.target.value })}
+                    className="w-full p-3 border border-[#E5E2D9] rounded-md text-sm"/>
+        </Field>
+      </Card>
+
+      {/* Retention */}
+      <Card>
+        <SectionHead icon={Warning} title="Retention" sub="Mongo TTL auto-purges messages after this many days"/>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Days">
+            <input type="number" min="1" max="365"
+                   value={cfg.retention_days || 30}
+                   onChange={e => set({ retention_days: e.target.value })}
+                   data-testid="cb-retention-days"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono"/>
+          </Field>
+        </div>
+        <Field label="Retention notice shown to customer on chat open">
+          <textarea rows={2} value={cfg.retention_notice || ""}
+                    onChange={e => set({ retention_notice: e.target.value })}
+                    className="w-full p-3 border border-[#E5E2D9] rounded-md text-sm"/>
+        </Field>
+      </Card>
+
+      {/* Sticky save */}
+      <div className="sticky bottom-4 flex justify-end">
+        <button onClick={save} disabled={busy}
+                data-testid="cb-save"
+                className="h-11 px-6 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center gap-2 shadow-lg">
+          <FloppyDisk size={14} weight="fill"/>{busy ? "Saving…" : "Save Rigo settings"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Card({ children }) {
+  return <div className="bg-white border border-[#E5E2D9] rounded-lg p-5 space-y-3">{children}</div>;
+}
+function Field({ label, children }) {
+  return (
+    <div>
+      <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1">{label}</label>
+      {children}
+    </div>
+  );
+}
+function SectionHead({ icon: Icon, title, sub }) {
+  return (
+    <div className="flex items-center gap-2 mb-2">
+      <Icon size={18} weight="fill" color="#2D5A27"/>
+      <div>
+        <div className="font-heading text-base leading-tight">{title}</div>
+        <div className="text-[11px] text-[#8A8780]">{sub}</div>
+      </div>
+    </div>
+  );
+}

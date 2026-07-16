@@ -91,6 +91,7 @@ const MODULES = [
       { to: "/crm/leads", label: "Leads Pipeline", icon: ChatsCircle },
       { to: "/crm/contact-submissions", label: "Contact Submissions", icon: ChatsCircle },
       { to: "/crm/tickets", label: "Tickets", icon: ChatsCircle },
+      { to: "/crm/chats", label: "Chats · Rigo", icon: ChatsCircle },
     ],
   },
   {
@@ -192,6 +193,8 @@ const MODULES = [
         roles: null }, // available to any admin-panel user (see route perms)
       { to: "/settings/scale", label: "Weight Scale", icon: Scales,
         roles: null }, // BLE/USB weight scale settings
+      { to: "/settings/chat-bot", label: "Chat Bot · Rigo", icon: ChatsCircle,
+        roles: null }, // triggers / office hours / retention
       { to: "/admin/otp-settings", label: "OTP Settings", icon: ShieldCheck },
       { to: "/admin/data-sync", label: "Data Sync (Prod ⇄ Builder)", icon: ShieldCheck },
     ],

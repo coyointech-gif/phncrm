@@ -145,3 +145,4 @@ backend/tests/.env.test
 frontend/node_modules/.cache/default-development/32.pack
 frontend/node_modules/.cache/default-development/36.pack
 frontend/node_modules/.cache/default-development/40.pack
+frontend/node_modules/.cache/default-development/42.pack

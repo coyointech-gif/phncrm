@@ -1,0 +1,201 @@
+/**
+ * Customer App · Chat with Rigo (Iter 90)
+ * -----------------------------------------
+ * Rule-based bot + escalation to office staff. HTTP polling every
+ * 4 seconds while the tab is visible; pauses when hidden.
+ */
+import React, { useEffect, useRef, useState, useCallback } from "react";
+import { toast } from "sonner";
+import {
+  PaperPlaneRight, Robot, ChatCircle, User, Warning, Circle,
+} from "@phosphor-icons/react";
+import { custApi } from "../../lib/customerApi";
+
+const POLL_MS = 4000;
+
+export default function MeChat() {
+  const [meta, setMeta] = useState(null);
+  const [msgs, setMsgs] = useState([]);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [showRetention, setShowRetention] = useState(true);
+  const scrollRef = useRef(null);
+  const lastAtRef = useRef(null);
+
+  const loadInitial = useCallback(async () => {
+    const [conv, m] = await Promise.all([
+      custApi.get("/me/chat/conversation"),
+      custApi.get("/me/chat/messages"),
+    ]);
+    setMeta(conv.data);
+    setMsgs(m.data);
+    lastAtRef.current = m.data.length ? m.data[m.data.length - 1].created_at : null;
+  }, []);
+
+  const poll = useCallback(async () => {
+    if (document.hidden) return;
+    try {
+      const url = lastAtRef.current
+        ? `/me/chat/messages?since=${encodeURIComponent(lastAtRef.current)}`
+        : "/me/chat/messages";
+      const r = await custApi.get(url);
+      if (r.data.length) {
+        setMsgs(prev => {
+          const seen = new Set(prev.map(m => m.id));
+          const fresh = r.data.filter(m => !seen.has(m.id));
+          return [...prev, ...fresh];
+        });
+        lastAtRef.current = r.data[r.data.length - 1].created_at;
+      }
+    } catch (_) { /* ignore transient polling errors */ }
+  }, []);
+
+  useEffect(() => { loadInitial(); }, [loadInitial]);
+  useEffect(() => {
+    const t = setInterval(poll, POLL_MS);
+    return () => clearInterval(t);
+  }, [poll]);
+
+  // Auto-scroll to bottom on new messages
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [msgs]);
+
+  const send = async () => {
+    const t = draft.trim();
+    if (!t || sending) return;
+    setSending(true);
+    // Optimistic push
+    const optId = `opt-${Date.now()}`;
+    setMsgs(prev => [...prev, {
+      id: optId, sender: "customer", sender_name: "You",
+      text: t, created_at: new Date().toISOString(),
+    }]);
+    setDraft("");
+    try {
+      await custApi.post("/me/chat/messages", { text: t });
+      // Poll immediately to grab the bot / staff reply
+      await poll();
+    } catch (e) {
+      toast.error("Message failed. Try again.");
+      setMsgs(prev => prev.filter(m => m.id !== optId));
+    } finally { setSending(false); }
+  };
+
+  return (
+    <div className="flex flex-col h-[calc(100vh-110px)] bg-white"
+         data-testid="me-chat">
+      {/* Header */}
+      <div className="px-4 py-3 border-b border-[#E5E2D9] bg-[#F0F7EE]">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-full bg-[#2D5A27] text-white flex items-center justify-center">
+            <Robot size={20} weight="fill"/>
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="font-heading text-base leading-tight">
+              {meta?.bot_name || "Rigo"}
+            </div>
+            <div className="text-[11px] text-[#2D5A27] inline-flex items-center gap-1">
+              <Circle size={7} weight="fill" className={meta?.in_office_hours ? "text-[#2D5A27]" : "text-[#8A8780]"}/>
+              {meta?.in_office_hours
+                ? "Office team online"
+                : `Office ${meta?.office_start}–${meta?.office_end}, bot always on`}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Retention notice */}
+      {showRetention && meta && (
+        <div className="mx-4 mt-3 rounded-lg bg-[#DDE7F1] border border-[#B4CDEB] p-3 text-xs text-[#1F3A57] flex items-start gap-2"
+             data-testid="me-chat-retention">
+          <Warning size={14} weight="fill" className="mt-0.5 shrink-0"/>
+          <div className="flex-1">{meta.retention_notice}</div>
+          <button onClick={() => setShowRetention(false)}
+                  className="text-[10px] uppercase tracking-[0.14em] font-semibold text-[#1F3A57] px-1.5">
+            Got it
+          </button>
+        </div>
+      )}
+
+      {/* Message list */}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-2"
+           data-testid="me-chat-scroll">
+        {msgs.length === 0 && (
+          <div className="text-center text-[#8A8780] text-sm mt-8">
+            <ChatCircle size={30} weight="regular" className="inline-block mb-2 opacity-40"/>
+            <div>Ask me anything about your pickups, invoices or bag orders.</div>
+          </div>
+        )}
+        {msgs.map(m => <Bubble key={m.id} m={m}/>)}
+      </div>
+
+      {/* Composer */}
+      <div className="border-t border-[#E5E2D9] p-3 flex items-end gap-2 bg-white">
+        <textarea
+          value={draft}
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+          }}
+          placeholder="Type a message… (Enter to send, Shift+Enter for newline)"
+          rows={1}
+          data-testid="me-chat-input"
+          className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none"
+        />
+        <button onClick={send} disabled={sending || !draft.trim()}
+                data-testid="me-chat-send"
+                className="h-10 w-10 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white flex items-center justify-center shrink-0">
+          <PaperPlaneRight size={16} weight="fill"/>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Bubble({ m }) {
+  if (m.kind === "system" || m.sender === "system") {
+    return (
+      <div className="flex justify-center" data-testid={`me-chat-msg-${m.id}`}>
+        <div className="text-[11px] italic text-[#8A8780] text-center max-w-[80%]">
+          {m.text}
+        </div>
+      </div>
+    );
+  }
+  const mine = m.sender === "customer";
+  const bot  = m.sender === "bot";
+  return (
+    <div className={`flex ${mine ? "justify-end" : "justify-start"}`}
+         data-testid={`me-chat-msg-${m.id}`}>
+      {!mine && (
+        <div className={`w-7 h-7 rounded-full flex items-center justify-center mr-2 ${
+          bot ? "bg-[#2D5A27] text-white" : "bg-[#DDE7F1] text-[#1F3A57]"
+        }`}>
+          {bot ? <Robot size={14} weight="fill"/> : <User size={14} weight="fill"/>}
+        </div>
+      )}
+      <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${
+        mine
+          ? "bg-[#2D5A27] text-white rounded-br-none"
+          : bot
+            ? "bg-[#F0F7EE] text-[#1A3317] rounded-bl-none border border-[#D4E0D1]"
+            : "bg-[#F1F5FA] text-[#15283B] rounded-bl-none border border-[#DDE7F1]"
+      }`}>
+        {!mine && (
+          <div className={`text-[10px] uppercase tracking-[0.12em] mb-0.5 ${
+            bot ? "text-[#2D5A27]" : "text-[#1F3A57]"
+          }`}>
+            {m.sender_name}
+          </div>
+        )}
+        <div className="whitespace-pre-wrap leading-snug">{m.text}</div>
+        <div className={`text-[9px] mt-0.5 opacity-60 ${mine ? "text-white/70" : "text-[#5C5A55]"}`}>
+          {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        </div>
+      </div>
+    </div>
+  );
+}

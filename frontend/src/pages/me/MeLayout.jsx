@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, Navigate, Link, useNavigate } from "react-router-dom";
 import {
   House, Calendar, Truck, Receipt, Certificate, PaperPlaneTilt, Coins,
-  User, ShoppingBag, Package, SignOut, CaretRight,
+  User, ShoppingBag, Package, SignOut, CaretRight, ChatCircleDots,
 } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
 
@@ -17,6 +17,7 @@ const BOTTOM_TABS = [
 // Profile-icon dropdown — everything else lives here
 const PROFILE_MENU = [
   { to: "/me/profile", label: "Profile", icon: User, note: "Your account & address" },
+  { to: "/me/chat", label: "Chat · Rigo", icon: ChatCircleDots, note: "Ask Rigo or our office team" },
   { to: "/me/dues", label: "Dues", icon: Receipt, note: "Invoices & payments" },
   { to: "/me/orders", label: "Orders", icon: Package, note: "Product purchases" },
   { to: "/me/bookings", label: "Bookings", icon: Calendar, note: "Health & service bookings" },
@@ -133,6 +134,18 @@ export default function MeLayout() {
       <main className="max-w-lg mx-auto px-4 py-5 pb-24">
         <Outlet />
       </main>
+
+      {/* Iter 90 — floating Rigo chat FAB, hides on the chat page itself */}
+      {!window.location.pathname.startsWith("/me/chat") && (
+        <Link
+          to="/me/chat"
+          data-testid="me-chat-fab"
+          className="fixed bottom-24 right-4 z-30 w-14 h-14 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105"
+          title="Chat with Rigo"
+        >
+          <ChatCircleDots size={26} weight="fill" />
+        </Link>
+      )}
 
       <nav
         className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#E5E2D9] z-20"

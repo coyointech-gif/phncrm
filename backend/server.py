@@ -23,6 +23,7 @@ from live_routes import router as live_router  # noqa: E402
 from fraud_routes import router as fraud_router, start_background as fraud_start  # noqa: E402
 from finance_routes import router as finance_router  # noqa: E402
 from crm_routes import router as crm_router  # noqa: E402
+from chat_routes import router as chat_router, ensure_chat_indexes  # noqa: E402
 from analytics_routes import router as analytics_router  # noqa: E402
 from certificates_routes import router as cert_router  # noqa: E402
 from settings_routes import router as settings_router  # noqa: E402
@@ -146,6 +147,7 @@ api_router.include_router(live_router)
 api_router.include_router(fraud_router)
 api_router.include_router(finance_router)
 api_router.include_router(crm_router)
+api_router.include_router(chat_router)
 api_router.include_router(analytics_router)
 api_router.include_router(cert_router)
 api_router.include_router(settings_router)
@@ -265,6 +267,7 @@ async def startup_event():
     except Exception as e:
         logger.warning(f"Customer backfill skipped: {e}")
     await create_indexes()
+    await ensure_chat_indexes()   # Iter 90 — chat TTL + secondary indexes
     await careers_seed()
     await agencies_seed()
     fraud_start()

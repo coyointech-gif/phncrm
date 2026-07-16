@@ -128,6 +128,7 @@ import EmailLog from "./pages/finance/EmailLog";
 import Leads from "./pages/crm/Leads";
 import ContactSubmissions from "./pages/crm/ContactSubmissions";
 import Tickets from "./pages/crm/Tickets";
+import Chats from "./pages/crm/Chats";
 import Analytics from "./pages/Analytics";
 import Certificates from "./pages/Certificates";
 import SystemSettings from "./pages/settings/SystemSettings";
@@ -149,6 +150,8 @@ import {
   AmbulanceList, AmbulanceBook, MyHealthBookings,
 } from "./pages/me/MeHealth";
 import MeProfile from "./pages/me/MeProfile";
+import MeChat from "./pages/me/MeChat";
+import ChatBotSettings from "./pages/settings/ChatBotSettings";
 import PublicPartner from "./pages/public/PublicPartner";
 import { CustomerAuthProvider } from "./lib/customerAuth";
 import { StaffAuthProvider } from "./lib/staffAuth";
@@ -239,6 +242,7 @@ function App() {
                 <Route path="dues" element={<MeDues />} />
                 <Route path="affiliate" element={<MeAffiliate />} />
                 <Route path="profile" element={<MeProfile />} />
+                <Route path="chat" element={<MeChat />} />
                 <Route path="certificates" element={<MeCertificates />} />
                 <Route path="services" element={<MeServicesHub />} />
                 <Route path="services/partner/:id" element={<MePartnerDetail />} />
@@ -422,6 +426,8 @@ function App() {
             <Route path="/crm/leads" element={<P><Leads /></P>} />
             <Route path="/crm/contact-submissions" element={<P roles={["superadmin","admin","manager"]}><ContactSubmissions /></P>} />
             <Route path="/crm/tickets" element={<P><Tickets /></P>} />
+            <Route path="/crm/chats" element={<P><Chats /></P>} />
+            <Route path="/settings/chat-bot" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ChatBotSettings /></P>} />
 
             {/* Module 13 Analytics */}
             <Route path="/analytics" element={<P roles={["superadmin","admin","manager"]}><Analytics /></P>} />

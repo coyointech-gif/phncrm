@@ -1,0 +1,507 @@
+"""Module 4b — CRM Chat.
+
+A lightweight rule-based chat between the customer app and the office
+CRM inbox, with a bot persona **Rigo** that handles common questions
+and auto-replies out of office hours.
+
+Design decisions
+----------------
+- **HTTP long-polling** rather than websockets — the customer app + CRM
+  simply poll `GET /chat/messages?since=...` every 4-5 s. Keeps the
+  infra simple and works over the existing Kubernetes ingress.
+- **30-day retention** via a Mongo TTL index on `chat_messages.expire_at`.
+  Same index is created on `chat_conversations.expire_at` so orphaned
+  conversations disappear too.
+- **Bot logic is rule-based** — no LLM in the loop. Triggers are stored
+  per tenant as `[{keywords:[...], reply:"..."}]` and matched on
+  case-insensitive substring. First match wins. Fallback message +
+  out-of-office message + greeting are also configurable.
+
+Collections
+-----------
+- `chat_conversations`  → one per (tenant, customer). Idempotent get-or-create.
+- `chat_messages`       → many per conversation.
+- `chat_bot_settings`   → single doc per tenant.
+"""
+from datetime import datetime, timedelta, timezone
+from typing import Optional, List
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+import csv, io
+
+from core import (
+    db, get_current_user, audit, new_id, now_iso, require_roles,
+    get_current_customer,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
+    ROLE_OFFICE, ROLE_OFFICE_NEW,
+)
+
+router = APIRouter(tags=["chat"])
+
+_STAFF_ROLES = (ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
+                ROLE_OFFICE, ROLE_OFFICE_NEW)
+_BOT_ADMIN_ROLES = (ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)
+
+RETENTION_DAYS = 30
+DEFAULT_BOT_NAME = "Rigo"
+
+# ---------- default bot config (used as seed for a new tenant) ----------
+_DEFAULT_BOT_SETTINGS = {
+    "bot_name": DEFAULT_BOT_NAME,
+    "greeting": (
+        "Hi! I'm Rigo, your Rescigo assistant. How can I help today? "
+        "Ask me about pickups, invoices, bag delivery status or say "
+        "'human' to talk to our office team."
+    ),
+    "office_start": "10:00",       # 24-h local (see office_tz)
+    "office_end": "17:00",
+    "office_tz_offset_min": 330,   # IST default (+05:30)
+    "off_hours_message": (
+        "Our office is open 10:00 AM – 5:00 PM. I've noted your message — "
+        "our team will reply first thing in the morning. Meanwhile, "
+        "try asking me about your pickup status or bag delivery."
+    ),
+    "escalation_message": (
+        "I've flagged this for our office team — they'll join the chat "
+        "shortly. Feel free to add more details in the meantime."
+    ),
+    "fallback": (
+        "Sorry, I didn't quite catch that. Try 'pickup', 'invoice', "
+        "'bag delivery', 'complaint', or type 'human' to chat with our team."
+    ),
+    "retention_days": RETENTION_DAYS,
+    "retention_notice": (
+        f"For your privacy, chat messages are automatically deleted after "
+        f"{RETENTION_DAYS} days."
+    ),
+    "triggers": [
+        {"keywords": ["hi", "hello", "hey", "namaste"],
+         "reply": "Hi there! I'm Rigo. What can I help you with today?"},
+        {"keywords": ["pickup", "collection", "waste"],
+         "reply": "For pickups, open the Requests tab — you can book a new pickup or check the status of scheduled ones."},
+        {"keywords": ["invoice", "bill", "payment", "due"],
+         "reply": "You'll find your invoices under the Invoices tab. Tap any invoice to pay online or see the amount due."},
+        {"keywords": ["bag", "delivery", "yellow", "red", "blue"],
+         "reply": "Bag deliveries are tracked in the Requests tab under Bag orders. You'll get a PIN once a staff is assigned — share it only when the bags arrive."},
+        {"keywords": ["complaint", "issue", "problem", "not working"],
+         "reply": "Sorry to hear that. Please describe the issue briefly — I'll create a ticket and our office team will follow up within office hours."},
+        {"keywords": ["human", "agent", "office", "staff", "person", "talk to someone"],
+         "reply": "__ESCALATE__"},   # sentinel — handled in code
+    ],
+}
+
+
+# ---------- helpers ----------
+def _utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+def _iso(dt: datetime) -> str:
+    return dt.isoformat()
+
+def _expire_at() -> datetime:
+    return _utc() + timedelta(days=RETENTION_DAYS)
+
+
+async def _get_settings(tid: str) -> dict:
+    s = await db.chat_bot_settings.find_one({"tenant_id": tid}, {"_id": 0})
+    if not s:
+        s = {"id": new_id(), "tenant_id": tid, **_DEFAULT_BOT_SETTINGS,
+             "created_at": now_iso()}
+        await db.chat_bot_settings.insert_one(s)
+        s.pop("_id", None)
+    else:
+        # Fill defaults for any missing keys (forward compat with new fields)
+        for k, v in _DEFAULT_BOT_SETTINGS.items():
+            s.setdefault(k, v)
+    return s
+
+
+def _is_office_hours(cfg: dict, at: Optional[datetime] = None) -> bool:
+    """Check whether `at` (default: now UTC) is inside the configured
+    office window, converted using `office_tz_offset_min` minutes east
+    of UTC (+330 = IST). Handles windows that don't cross midnight."""
+    at = at or _utc()
+    local = at + timedelta(minutes=cfg.get("office_tz_offset_min", 330))
+    hhmm_now = local.strftime("%H:%M")
+    start = cfg.get("office_start", "10:00")
+    end   = cfg.get("office_end", "17:00")
+    return start <= hhmm_now <= end
+
+
+async def _get_or_create_conversation(tid: str, customer: dict) -> dict:
+    """Idempotent: one active conversation per (tenant, customer)."""
+    conv = await db.chat_conversations.find_one(
+        {"tenant_id": tid, "customer_id": customer["id"], "status": {"$ne": "closed"}},
+        {"_id": 0},
+    )
+    if conv:
+        return conv
+    now = _utc()
+    doc = {
+        "id": new_id(),
+        "tenant_id": tid,
+        "customer_id": customer["id"],
+        "customer_name": customer.get("name") or "",
+        "customer_phone": customer.get("phone") or "",
+        "status": "bot",   # bot | pending | human | closed
+        "assigned_staff_id": None,
+        "last_message_at": _iso(now),
+        "last_message_preview": "",
+        "unread_count_customer": 0,
+        "unread_count_staff": 0,
+        "created_at": _iso(now),
+        "expire_at": _expire_at(),
+    }
+    await db.chat_conversations.insert_one(doc)
+    doc.pop("_id", None)
+    # Greeting from Rigo
+    cfg = await _get_settings(tid)
+    await _post_bot_message(doc, cfg["greeting"], cfg)
+    # Retention notice
+    await _post_bot_message(doc, cfg["retention_notice"], cfg,
+                             system=True, kind="system")
+    return doc
+
+
+async def _post_message(conv: dict, sender: str, sender_id: str,
+                         sender_name: str, text: str,
+                         kind: str = "text") -> dict:
+    now = _utc()
+    msg = {
+        "id": new_id(),
+        "tenant_id": conv["tenant_id"],
+        "conversation_id": conv["id"],
+        "sender": sender,           # customer | bot | staff | system
+        "sender_id": sender_id,
+        "sender_name": sender_name,
+        "text": text,
+        "kind": kind,               # text | system | escalation
+        "created_at": _iso(now),
+        "expire_at": _expire_at(),
+    }
+    await db.chat_messages.insert_one(msg)
+    # Update conversation last_message + unread counters
+    inc = {}
+    if sender == "customer":
+        inc["unread_count_staff"] = 1
+    elif sender in ("staff", "bot"):
+        inc["unread_count_customer"] = 1
+    await db.chat_conversations.update_one(
+        {"id": conv["id"]},
+        {"$set": {"last_message_at": _iso(now),
+                   "last_message_preview": text[:160]},
+         **({"$inc": inc} if inc else {})},
+    )
+    msg.pop("_id", None)
+    return msg
+
+
+async def _post_bot_message(conv: dict, text: str, cfg: dict,
+                             system: bool = False, kind: str = "text"):
+    return await _post_message(
+        conv,
+        sender="system" if system else "bot",
+        sender_id="rigo",
+        sender_name=cfg.get("bot_name", DEFAULT_BOT_NAME),
+        text=text, kind=kind,
+    )
+
+
+def _match_trigger(cfg: dict, text: str) -> Optional[str]:
+    """Return the reply string for the first matching trigger, or None.
+    Sentinel `__ESCALATE__` is handled by the caller."""
+    t = (text or "").lower()
+    if not t.strip():
+        return None
+    for trig in cfg.get("triggers", []):
+        kws = [k.lower() for k in trig.get("keywords", []) if k]
+        if any(k in t for k in kws):
+            return trig.get("reply")
+    return None
+
+
+# ============================================================
+# ==================    CUSTOMER-APP APIs   ==================
+# ============================================================
+class MeChatSend(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@router.get("/me/chat/conversation")
+async def me_get_conversation(customer: dict = Depends(get_current_customer)):
+    conv = await _get_or_create_conversation(customer["tenant_id"], customer)
+    cfg  = await _get_settings(customer["tenant_id"])
+    return {"conversation": conv,
+            "bot_name": cfg.get("bot_name"),
+            "retention_days": cfg.get("retention_days"),
+            "retention_notice": cfg.get("retention_notice"),
+            "office_start": cfg.get("office_start"),
+            "office_end":   cfg.get("office_end"),
+            "in_office_hours": _is_office_hours(cfg)}
+
+
+@router.get("/me/chat/messages")
+async def me_list_messages(
+    since: Optional[str] = None,
+    customer: dict = Depends(get_current_customer),
+):
+    conv = await _get_or_create_conversation(customer["tenant_id"], customer)
+    q = {"tenant_id": customer["tenant_id"], "conversation_id": conv["id"]}
+    if since:
+        q["created_at"] = {"$gt": since}
+    msgs = await db.chat_messages.find(q, {"_id": 0}).sort("created_at", 1).to_list(500)
+    # Mark customer-side unread as read
+    if not since:
+        await db.chat_conversations.update_one(
+            {"id": conv["id"]}, {"$set": {"unread_count_customer": 0}},
+        )
+    return msgs
+
+
+@router.post("/me/chat/messages")
+async def me_send_message(body: MeChatSend,
+                           customer: dict = Depends(get_current_customer)):
+    conv = await _get_or_create_conversation(customer["tenant_id"], customer)
+    cfg  = await _get_settings(customer["tenant_id"])
+    # 1. Store customer message
+    cust_msg = await _post_message(
+        conv, sender="customer", sender_id=customer["id"],
+        sender_name=customer.get("name") or "Customer",
+        text=body.text,
+    )
+    # 2. Rule-based bot reply
+    reply = _match_trigger(cfg, body.text)
+    if reply == "__ESCALATE__":
+        await db.chat_conversations.update_one(
+            {"id": conv["id"]}, {"$set": {"status": "pending"}},
+        )
+        await _post_bot_message(conv, cfg["escalation_message"], cfg,
+                                  kind="escalation")
+    elif reply:
+        await _post_bot_message(conv, reply, cfg)
+    elif conv.get("status") == "bot":
+        # No trigger match — if we're outside office hours drop the
+        # auto-away reply, otherwise use the fallback.
+        if _is_office_hours(cfg):
+            await _post_bot_message(conv, cfg["fallback"], cfg)
+        else:
+            await _post_bot_message(conv, cfg["off_hours_message"], cfg,
+                                      kind="off_hours")
+    # If a human already took over, don't bot-reply.
+    return {"success": True, "message": cust_msg}
+
+
+# ============================================================
+# =================    STAFF (CRM) APIs   ====================
+# ============================================================
+class StaffChatSend(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@router.get("/chat/conversations")
+async def list_conversations(status: Optional[str] = None,
+                              user: dict = Depends(get_current_user)):
+    q = {"tenant_id": user["tenant_id"]}
+    if status:
+        q["status"] = status
+    convs = await db.chat_conversations.find(q, {"_id": 0}) \
+        .sort("last_message_at", -1).to_list(2000)
+    return convs
+
+
+@router.get("/chat/conversations/{cid}/messages")
+async def staff_list_messages(cid: str, since: Optional[str] = None,
+                                user: dict = Depends(get_current_user)):
+    conv = await db.chat_conversations.find_one(
+        {"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not conv:
+        raise HTTPException(404, "Not found")
+    q = {"tenant_id": user["tenant_id"], "conversation_id": cid}
+    if since:
+        q["created_at"] = {"$gt": since}
+    msgs = await db.chat_messages.find(q, {"_id": 0}).sort("created_at", 1).to_list(1000)
+    if not since:
+        await db.chat_conversations.update_one(
+            {"id": cid}, {"$set": {"unread_count_staff": 0}},
+        )
+    return msgs
+
+
+@router.post("/chat/conversations/{cid}/messages")
+async def staff_send_message(cid: str, body: StaffChatSend,
+                              user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    conv = await db.chat_conversations.find_one(
+        {"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not conv:
+        raise HTTPException(404, "Not found")
+    # Staff replying auto-promotes to "human" and self-assigns.
+    await db.chat_conversations.update_one(
+        {"id": cid},
+        {"$set": {"status": "human",
+                   "assigned_staff_id": user["id"],
+                   "assigned_staff_name": user.get("name") or user.get("email")}},
+    )
+    msg = await _post_message(
+        conv, sender="staff", sender_id=user["id"],
+        sender_name=user.get("name") or user.get("email") or "Rescigo",
+        text=body.text,
+    )
+    await audit(user["tenant_id"], user["id"], "chat.reply", cid,
+                 meta={"len": len(body.text)})
+    return {"success": True, "message": msg}
+
+
+@router.post("/chat/conversations/{cid}/close")
+async def close_conversation(cid: str,
+                              user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    await db.chat_conversations.update_one(
+        {"id": cid, "tenant_id": user["tenant_id"]},
+        {"$set": {"status": "closed", "closed_at": now_iso()}},
+    )
+    return {"success": True}
+
+
+@router.get("/chat/stats")
+async def chat_stats(user: dict = Depends(get_current_user)):
+    """Report tile — quick KPIs for a Chat inbox banner."""
+    tid = user["tenant_id"]
+    now = _utc()
+    since_24h = _iso(now - timedelta(hours=24))
+    since_7d  = _iso(now - timedelta(days=7))
+    total_conv    = await db.chat_conversations.count_documents({"tenant_id": tid})
+    open_pending  = await db.chat_conversations.count_documents({"tenant_id": tid, "status": "pending"})
+    open_human    = await db.chat_conversations.count_documents({"tenant_id": tid, "status": "human"})
+    msgs_24h      = await db.chat_messages.count_documents({"tenant_id": tid, "created_at": {"$gte": since_24h}})
+    msgs_7d       = await db.chat_messages.count_documents({"tenant_id": tid, "created_at": {"$gte": since_7d}})
+    return {"total_conversations": total_conv,
+            "pending": open_pending, "human": open_human,
+            "messages_24h": msgs_24h, "messages_7d": msgs_7d}
+
+
+# ============================================================
+# ================    EXPORT / DOWNLOAD    ===================
+# ============================================================
+@router.get("/chat/conversations/{cid}/export")
+async def export_conversation(cid: str, format: str = Query("csv", pattern="^(csv|txt)$"),
+                                user: dict = Depends(get_current_user)):
+    conv = await db.chat_conversations.find_one(
+        {"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not conv:
+        raise HTTPException(404, "Not found")
+    msgs = await db.chat_messages.find(
+        {"tenant_id": user["tenant_id"], "conversation_id": cid}, {"_id": 0},
+    ).sort("created_at", 1).to_list(5000)
+    fname = f'chat_{conv.get("customer_name","cust").replace(" ","_")}_{cid[:8]}'
+    if format == "txt":
+        lines = [f"Rescigo Chat · {conv.get('customer_name')} ({conv.get('customer_phone')})",
+                  f"Conversation ID: {cid}",
+                  f"Exported: {now_iso()[:19]}", "", "-" * 60, ""]
+        for m in msgs:
+            lines.append(f"[{m['created_at'][:19]}] {m['sender_name']} ({m['sender']}): {m['text']}")
+        buf = io.BytesIO(("\n".join(lines)).encode("utf-8"))
+        return StreamingResponse(iter([buf.getvalue()]), media_type="text/plain",
+            headers={"Content-Disposition": f'attachment; filename="{fname}.txt"'})
+    # CSV
+    csv_buf = io.StringIO()
+    w = csv.writer(csv_buf)
+    w.writerow(["Timestamp", "Sender", "Sender Type", "Message"])
+    for m in msgs:
+        w.writerow([m["created_at"][:19], m["sender_name"], m["sender"], m["text"]])
+    return StreamingResponse(iter([csv_buf.getvalue()]), media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{fname}.csv"'})
+
+
+@router.get("/chat/report")
+async def chat_report(date_from: Optional[str] = None, date_to: Optional[str] = None,
+                        format: str = Query("csv", pattern="^csv$"),
+                        user: dict = Depends(get_current_user)):
+    """Cross-conversation report — one row per conversation."""
+    tid = user["tenant_id"]
+    q = {"tenant_id": tid}
+    if date_from or date_to:
+        rng: dict = {}
+        if date_from: rng["$gte"] = date_from
+        if date_to:   rng["$lte"] = f"{date_to}T23:59:59+00:00"
+        q["created_at"] = rng
+    convs = await db.chat_conversations.find(q, {"_id": 0}).sort("created_at", -1).to_list(5000)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Conversation ID", "Customer", "Phone", "Status", "Assigned Staff",
+                "Started", "Last Msg", "Msgs (customer)", "Msgs (bot)", "Msgs (staff)"])
+    for c in convs:
+        counts = await db.chat_messages.aggregate([
+            {"$match": {"tenant_id": tid, "conversation_id": c["id"]}},
+            {"$group": {"_id": "$sender", "n": {"$sum": 1}}},
+        ]).to_list(10)
+        n = {r["_id"]: r["n"] for r in counts}
+        w.writerow([c["id"], c.get("customer_name",""), c.get("customer_phone",""),
+                     c.get("status",""), c.get("assigned_staff_name",""),
+                     c.get("created_at","")[:19], c.get("last_message_at","")[:19],
+                     n.get("customer",0), n.get("bot",0), n.get("staff",0)])
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="chat_report.csv"'})
+
+
+# ============================================================
+# ==============    CHAT-BOT SETTINGS APIs    ================
+# ============================================================
+class BotTrigger(BaseModel):
+    keywords: List[str]
+    reply: str
+
+
+class BotSettingsIn(BaseModel):
+    bot_name: Optional[str] = None
+    greeting: Optional[str] = None
+    office_start: Optional[str] = None
+    office_end: Optional[str] = None
+    office_tz_offset_min: Optional[int] = None
+    off_hours_message: Optional[str] = None
+    escalation_message: Optional[str] = None
+    fallback: Optional[str] = None
+    retention_days: Optional[int] = None
+    retention_notice: Optional[str] = None
+    triggers: Optional[List[BotTrigger]] = None
+
+
+@router.get("/chat-bot/settings")
+async def get_bot_settings(user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    return await _get_settings(user["tenant_id"])
+
+
+@router.put("/chat-bot/settings")
+async def update_bot_settings(body: BotSettingsIn,
+                                user: dict = Depends(require_roles(*_BOT_ADMIN_ROLES))):
+    tid = user["tenant_id"]
+    existing = await _get_settings(tid)
+    payload = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "triggers" in payload:
+        payload["triggers"] = [t if isinstance(t, dict) else t.model_dump()
+                                for t in payload["triggers"]]
+    await db.chat_bot_settings.update_one(
+        {"id": existing["id"]},
+        {"$set": {**payload, "updated_at": now_iso(),
+                   "updated_by": user["id"]}},
+    )
+    await audit(tid, user["id"], "chat_bot.settings.update", existing["id"])
+    return await _get_settings(tid)
+
+
+# ============================================================
+# ==================    TTL bootstrap    =====================
+# ============================================================
+async def ensure_chat_indexes():
+    """Called from server.py startup — creates TTL indexes so Mongo
+    auto-purges messages + conversations after 30 days."""
+    try:
+        await db.chat_messages.create_index("expire_at", expireAfterSeconds=0)
+        await db.chat_conversations.create_index("expire_at", expireAfterSeconds=0)
+        await db.chat_messages.create_index([("conversation_id", 1), ("created_at", 1)])
+        await db.chat_conversations.create_index([("tenant_id", 1), ("last_message_at", -1)])
+    except Exception as e:
+        # Non-fatal — Mongo will retry on next startup
+        print(f"[chat] ensure_chat_indexes error: {e}")

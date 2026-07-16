@@ -6,6 +6,73 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 90 (2026-07-16) — Chat module: Customer ↔ Rigo bot ↔ CRM inbox
+
+Full chat pipe from customer app to office CRM, with a rule-based
+bot persona (**Rigo**), office-hours awareness, escalation, exports
+and 30-day auto-retention.
+
+**Backend** (`/app/backend/chat_routes.py`, `/app/backend/server.py`):
+- New collections: `chat_conversations`, `chat_messages`,
+  `chat_bot_settings`. TTL index on `expire_at` (30-day default)
+  ensures Mongo auto-purges — no cron needed.
+- One conversation per (tenant, customer) — idempotent get-or-create.
+  Statuses: `bot | pending | human | closed`.
+- **Rule-based bot** — first-match keyword trigger, sentinel
+  `__ESCALATE__` promotes to human/pending. Fallback + off-hours
+  auto-reply configurable. Office hours computed against a
+  timezone-offset (default +330 = IST).
+- **Customer APIs** (`/me/chat/*`) — get conversation (auto-creates
+  + greets + retention notice), list messages (`?since=` for
+  polling), send message (triggers bot reply).
+- **Staff APIs** (`/chat/*`) — list conversations, list messages,
+  reply (auto-promotes conv to `human` + self-assigns), close, stats.
+- **Exports** — per-conversation TXT/CSV + tenant-wide chat report CSV.
+- **Bot settings** (`/chat-bot/settings`) — admin/manager can tweak
+  bot_name, greeting, hours, off-hours msg, escalation msg,
+  fallback, retention_days, retention_notice, and the triggers list.
+
+**Frontend** — three new pages + one FAB:
+
+1. `pages/me/MeChat.jsx` — Customer chat pane. Sticky Rigo header
+   with office-hours dot, dismissible retention notice, bubble list
+   (customer / bot / staff / system), auto-scroll, HTTP polling
+   every 4 s while tab is visible, optimistic push on send. Route:
+   `/me/chat`.
+2. `pages/crm/Chats.jsx` — 2-pane CRM inbox at `/crm/chats`. Left
+   pane: status tabs (All / Pending / Handling / Bot / Closed),
+   search, unread badge per conv. Right pane: live chat with
+   composer, per-conversation CSV export, "close conversation"
+   button, poll every 5 s. KPI strip on top (total / pending /
+   handling / msgs 24h / msgs 7d).
+3. `pages/settings/ChatBotSettings.jsx` — `/settings/chat-bot`. Four
+   grouped cards: Identity (bot name + greeting), Office hours
+   (start/end/tz offset + off-hours + escalation msg), Triggers
+   (add/remove keyword→reply rows, fallback msg), Retention (days +
+   customer-facing notice). Sticky bottom save button.
+
+**Navigation**:
+- Admin sidebar CRM group gets a new "Chats · Rigo" entry.
+- Admin sidebar Administration group gets "Chat Bot · Rigo" under
+  the existing settings tiles.
+- Customer app profile-menu gains a "Chat · Rigo" row.
+- Customer app has a persistent green **FAB** (bottom-right, above
+  bottom nav) — one-tap open chat from anywhere except the chat
+  page itself.
+
+**Retention**: On conversation open, Rigo posts a system message
+("For your privacy, chat messages are automatically deleted after
+30 days"). Customer can dismiss the top banner but the system
+message stays in history. Mongo TTL indexes on both
+`chat_messages.expire_at` and `chat_conversations.expire_at` do the
+actual purging server-side.
+
+Backend restarted cleanly; TTL index verified in Mongo
+(`chat_messages.expire_at_1 → expireAfterSeconds: 0`). Endpoints
+respond 401 to unauthenticated curl → routing wired correctly. Lint
+clean on all 4 new frontend files + 2 changed backend files.
+
+
 ### Iter 89 (2026-07-16) — CRM Tickets: phone-first form · Source/Mood · CSV/PDF export · WhatsApp/Email quick-send
 
 Complete rebuild of the Tickets module to match a real desk-workflow.

@@ -1,0 +1,317 @@
+/**
+ * CRM Chat Inbox (Iter 90) — /crm/chats
+ * -------------------------------------
+ * Left: conversation list, filterable by status (all / pending / human).
+ * Right: active conversation with polling + composer + close + export.
+ */
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import AppShell from "../../components/layout/AppShell";
+import { api, API_BASE, formatApiError } from "../../lib/api";
+import { toast } from "sonner";
+import {
+  ChatCircle, PaperPlaneRight, Robot, User, Circle, XCircle,
+  DownloadSimple, Users, MagnifyingGlass, FileCsv,
+} from "@phosphor-icons/react";
+
+const POLL_MS = 5000;
+const STATUS_TABS = [
+  { key: "",        label: "All" },
+  { key: "pending", label: "Pending" },
+  { key: "human",   label: "Handling" },
+  { key: "bot",     label: "Bot" },
+  { key: "closed",  label: "Closed" },
+];
+
+export default function Chats() {
+  const [conversations, setConversations] = useState([]);
+  const [status, setStatus] = useState("");
+  const [q, setQ] = useState("");
+  const [activeId, setActiveId] = useState(null);
+  const [stats, setStats] = useState(null);
+
+  const loadConvs = useCallback(async () => {
+    const url = status ? `/chat/conversations?status=${status}` : "/chat/conversations";
+    const [c, s] = await Promise.all([api.get(url), api.get("/chat/stats")]);
+    setConversations(c.data); setStats(s.data);
+  }, [status]);
+  useEffect(() => { loadConvs(); }, [loadConvs]);
+  useEffect(() => {
+    const t = setInterval(loadConvs, POLL_MS);
+    return () => clearInterval(t);
+  }, [loadConvs]);
+
+  const filtered = conversations.filter(c => {
+    if (!q.trim()) return true;
+    const k = q.trim().toLowerCase();
+    return `${c.customer_name} ${c.customer_phone} ${c.last_message_preview}`.toLowerCase().includes(k);
+  });
+
+  return (
+    <AppShell title="Chats" subtitle="Module 4 · CRM · Customer conversations">
+      {/* Stats strip */}
+      {stats && (
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+          <Kpi label="Total" value={stats.total_conversations}/>
+          <Kpi label="Pending" value={stats.pending} color="text-[#7A2E18]"/>
+          <Kpi label="With staff" value={stats.human} color="text-[#1F3A57]"/>
+          <Kpi label="Msgs 24h" value={stats.messages_24h}/>
+          <Kpi label="Msgs 7d" value={stats.messages_7d}/>
+        </div>
+      )}
+
+      <div className="grid grid-cols-12 gap-4 bg-white border border-[#E5E2D9] rounded-md overflow-hidden"
+           style={{ height: "calc(100vh - 260px)" }}>
+        {/* Left pane */}
+        <div className="col-span-4 border-r border-[#E5E2D9] flex flex-col">
+          <div className="p-3 border-b border-[#E5E2D9] space-y-2">
+            <div className="relative">
+              <MagnifyingGlass size={13} className="absolute left-2.5 top-2.5 text-[#8A8780]"/>
+              <input value={q} onChange={e => setQ(e.target.value)}
+                     placeholder="Search customer / phone"
+                     data-testid="chat-search"
+                     className="w-full h-9 pl-8 pr-3 border border-[#E5E2D9] rounded-md text-sm"/>
+            </div>
+            <div className="flex gap-1 overflow-x-auto">
+              {STATUS_TABS.map(t => (
+                <button key={t.key} onClick={() => setStatus(t.key)}
+                        data-testid={`chat-tab-${t.key || "all"}`}
+                        className={`px-2 h-7 rounded text-[11px] uppercase tracking-[0.14em] font-semibold whitespace-nowrap ${
+                          status === t.key
+                            ? "bg-[#2D5A27] text-white"
+                            : "bg-[#F7F6F2] text-[#5C5A55] hover:bg-[#EEEBE2]"
+                        }`}>{t.label}</button>
+              ))}
+            </div>
+            <a href="/settings/chat-bot" className="text-[11px] text-[#2D5A27] underline block">
+              Configure Rigo (bot triggers, hours, retention)
+            </a>
+          </div>
+          <div className="flex-1 overflow-y-auto">
+            {filtered.length === 0 && (
+              <div className="text-center text-[#8A8780] text-sm py-10">
+                <ChatCircle size={24} className="inline-block mb-2 opacity-40"/><br/>No conversations yet.
+              </div>
+            )}
+            {filtered.map(c => (
+              <button key={c.id} onClick={() => setActiveId(c.id)}
+                      data-testid={`chat-conv-${c.id}`}
+                      className={`w-full text-left px-3 py-3 border-b border-[#F0EEE6] hover:bg-[#F7F6F2] ${
+                        activeId === c.id ? "bg-[#F0F7EE]" : ""
+                      }`}>
+                <div className="flex items-center gap-2">
+                  <StatusDot status={c.status}/>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium truncate">{c.customer_name || "—"}</div>
+                    <div className="text-[11px] text-[#8A8780] truncate">
+                      {c.last_message_preview || "…"}
+                    </div>
+                  </div>
+                  {c.unread_count_staff > 0 && (
+                    <span className="bg-[#7A2E18] text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">
+                      {c.unread_count_staff}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 text-[10px] text-[#8A8780]">
+                  {c.customer_phone} · {new Date(c.last_message_at).toLocaleString()}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Right pane */}
+        <div className="col-span-8 flex flex-col">
+          {activeId
+            ? <ChatPane cid={activeId} onClose={() => { setActiveId(null); loadConvs(); }} onDirty={loadConvs}/>
+            : (
+              <div className="flex-1 flex flex-col items-center justify-center text-center text-[#8A8780]">
+                <Users size={28} weight="regular" className="mb-3 opacity-40"/>
+                <div className="text-sm">Pick a conversation on the left to jump in.</div>
+                <a href={`${API_BASE}/chat/report?format=csv`} target="_blank" rel="noreferrer"
+                    className="mt-4 text-xs text-[#2D5A27] underline inline-flex items-center gap-1">
+                  <FileCsv size={12}/>Download full chat report (CSV)
+                </a>
+              </div>
+            )}
+        </div>
+      </div>
+    </AppShell>
+  );
+}
+
+function Kpi({ label, value, color = "text-[#1A1A1A]" }) {
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md p-3">
+      <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">{label}</div>
+      <div className={`font-heading text-2xl tabular-nums ${color}`}>{value}</div>
+    </div>
+  );
+}
+function StatusDot({ status }) {
+  const map = {
+    pending: "text-[#7A2E18]",
+    human:   "text-[#1F3A57]",
+    bot:     "text-[#2D5A27]",
+    closed:  "text-[#8A8780]",
+  };
+  return <Circle size={9} weight="fill" className={map[status] || "text-[#8A8780]"}/>;
+}
+
+// -------- Right-pane: live chat --------
+function ChatPane({ cid, onClose, onDirty }) {
+  const [conv, setConv] = useState(null);
+  const [msgs, setMsgs] = useState([]);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const scrollRef = useRef(null);
+  const lastAtRef = useRef(null);
+
+  const loadInitial = useCallback(async () => {
+    const [cData, m] = await Promise.all([
+      api.get("/chat/conversations").then(r => r.data.find(x => x.id === cid)),
+      api.get(`/chat/conversations/${cid}/messages`),
+    ]);
+    setConv(cData || null);
+    setMsgs(m.data);
+    lastAtRef.current = m.data.length ? m.data[m.data.length - 1].created_at : null;
+  }, [cid]);
+
+  const poll = useCallback(async () => {
+    if (document.hidden) return;
+    try {
+      const since = lastAtRef.current;
+      const url = since
+        ? `/chat/conversations/${cid}/messages?since=${encodeURIComponent(since)}`
+        : `/chat/conversations/${cid}/messages`;
+      const r = await api.get(url);
+      if (r.data.length) {
+        setMsgs(prev => {
+          const seen = new Set(prev.map(m => m.id));
+          return [...prev, ...r.data.filter(m => !seen.has(m.id))];
+        });
+        lastAtRef.current = r.data[r.data.length - 1].created_at;
+      }
+    } catch (_) { /* ignore */ }
+  }, [cid]);
+
+  useEffect(() => { loadInitial(); }, [loadInitial]);
+  useEffect(() => {
+    const t = setInterval(poll, POLL_MS);
+    return () => clearInterval(t);
+  }, [poll]);
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  }, [msgs]);
+
+  const send = async () => {
+    const t = draft.trim();
+    if (!t || sending) return;
+    setSending(true);
+    try {
+      await api.post(`/chat/conversations/${cid}/messages`, { text: t });
+      setDraft("");
+      await poll();
+      onDirty?.();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setSending(false); }
+  };
+
+  const closeConv = async () => {
+    if (!window.confirm("Close this conversation?")) return;
+    try {
+      await api.post(`/chat/conversations/${cid}/close`);
+      onClose();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  if (!conv) return <div className="flex-1 p-6 text-sm text-[#8A8780]">Loading…</div>;
+
+  return (
+    <>
+      {/* Header */}
+      <div className="px-4 py-3 border-b border-[#E5E2D9] flex items-center gap-3">
+        <div className="w-9 h-9 rounded-full bg-[#DDE7F1] text-[#1F3A57] flex items-center justify-center">
+          <User size={16} weight="fill"/>
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="font-heading text-base leading-tight">{conv.customer_name}</div>
+          <div className="text-[11px] text-[#8A8780]">
+            {conv.customer_phone} · Status: <strong>{conv.status}</strong>
+            {conv.assigned_staff_name && <> · Assigned: {conv.assigned_staff_name}</>}
+          </div>
+        </div>
+        <a href={`${API_BASE}/chat/conversations/${cid}/export?format=csv`}
+            target="_blank" rel="noreferrer"
+            data-testid="chat-export-csv"
+            title="Download conversation as CSV"
+            className="p-2 rounded hover:bg-[#F7F6F2] text-[#5C5A55]">
+          <DownloadSimple size={16} weight="fill"/>
+        </a>
+        <button onClick={closeConv}
+                data-testid="chat-close-btn"
+                title="Close conversation"
+                className="p-2 rounded hover:bg-[#F9EDE7] text-[#7A2E18]">
+          <XCircle size={16} weight="fill"/>
+        </button>
+      </div>
+
+      {/* Message list */}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-2 bg-[#FAFAF7]"
+           data-testid="chat-messages">
+        {msgs.map(m => <StaffBubble key={m.id} m={m}/>)}
+      </div>
+
+      {/* Composer */}
+      <div className="border-t border-[#E5E2D9] p-3 flex items-end gap-2">
+        <textarea
+          value={draft} onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+          placeholder="Reply to customer… (Enter to send)"
+          rows={1}
+          data-testid="chat-input"
+          className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none"
+        />
+        <button onClick={send} disabled={sending || !draft.trim()}
+                data-testid="chat-send"
+                className="h-10 w-10 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white flex items-center justify-center shrink-0">
+          <PaperPlaneRight size={16} weight="fill"/>
+        </button>
+      </div>
+    </>
+  );
+}
+
+function StaffBubble({ m }) {
+  if (m.sender === "system") {
+    return (
+      <div className="flex justify-center">
+        <div className="text-[11px] italic text-[#8A8780] text-center max-w-[80%]">{m.text}</div>
+      </div>
+    );
+  }
+  const mineLike = m.sender === "staff" || m.sender === "bot";
+  const bot = m.sender === "bot";
+  return (
+    <div className={`flex ${mineLike ? "justify-end" : "justify-start"}`}>
+      <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${
+        bot
+          ? "bg-[#F0F7EE] text-[#1A3317] border border-[#D4E0D1]"
+          : mineLike
+            ? "bg-[#2D5A27] text-white rounded-br-none"
+            : "bg-white text-[#1A1A1A] border border-[#E5E2D9] rounded-bl-none"
+      }`}>
+        <div className={`text-[10px] uppercase tracking-[0.12em] mb-0.5 ${
+          bot ? "text-[#2D5A27]" : mineLike ? "text-white/80" : "text-[#5C5A55]"
+        }`}>
+          {bot && <Robot size={9} weight="fill" className="inline mr-0.5 -mt-0.5"/>}
+          {m.sender_name} · {m.sender}
+        </div>
+        <div className="whitespace-pre-wrap leading-snug">{m.text}</div>
+        <div className={`text-[9px] mt-0.5 opacity-70 ${mineLike ? "text-white" : "text-[#5C5A55]"}`}>
+          {new Date(m.created_at).toLocaleString()}
+        </div>
+      </div>
+    </div>
+  );
+}
