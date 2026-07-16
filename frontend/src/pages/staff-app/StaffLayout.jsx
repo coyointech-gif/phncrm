@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { NavLink, Outlet, Navigate, useNavigate, useLocation } from "react-router-dom";
-import { Truck, List, SignOut, Leaf, ArrowLeft, Bell, Storefront, Gear, Package, X, Printer } from "@phosphor-icons/react";
+import { Truck, List, SignOut, Leaf, ArrowLeft, Bell, Storefront, Gear, Package, X, Printer, Scales } from "@phosphor-icons/react";
 import { useStaffAuth } from "../../lib/staffAuth";
 import { staffApi, getGps } from "../../lib/staffApi";
 import StaffSecuritySettings from "./StaffSecuritySettings";
@@ -119,6 +119,12 @@ export default function StaffLayout() {
             className="p-2 rounded hover:bg-white/10 text-white/80"
             title="Bluetooth printer settings"
           ><Printer size={18} /></button>
+          <button
+            data-testid="staff-scale"
+            onClick={() => nav("/staff-app/scale")}
+            className="p-2 rounded hover:bg-white/10 text-white/80"
+            title="Weight scale settings"
+          ><Scales size={18} /></button>
           <button
             data-testid="staff-logout"
             onClick={async () => { await logout(); nav("/staff-app/login"); }}

@@ -4,7 +4,7 @@ import {
   Gauge, MapTrifold, CurrencyInr, Users, ChatsCircle, Path, MapPin, UsersThree,
   Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
-  GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer,
+  GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer, Scales,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -190,6 +190,8 @@ const MODULES = [
       { to: "/settings", label: "System Settings", icon: Gear },
       { to: "/settings/printer", label: "Bluetooth Printer", icon: Printer,
         roles: null }, // available to any admin-panel user (see route perms)
+      { to: "/settings/scale", label: "Weight Scale", icon: Scales,
+        roles: null }, // BLE/USB weight scale settings
       { to: "/admin/otp-settings", label: "OTP Settings", icon: ShieldCheck },
       { to: "/admin/data-sync", label: "Data Sync (Prod ⇄ Builder)", icon: ShieldCheck },
     ],

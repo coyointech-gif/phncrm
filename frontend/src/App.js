@@ -132,6 +132,7 @@ import Analytics from "./pages/Analytics";
 import Certificates from "./pages/Certificates";
 import SystemSettings from "./pages/settings/SystemSettings";
 import PrinterSettings from "./pages/settings/PrinterSettings";
+import ScaleSettings from "./pages/settings/ScaleSettings";
 import Franchise from "./pages/franchise/Franchise";
 import MeLogin from "./pages/me/MeLogin";
 import MeLayout from "./pages/me/MeLayout";
@@ -262,6 +263,7 @@ function App() {
                 <Route path="deliveries" element={<StaffDeliveries />} />
                 <Route path="pos" element={<StaffPOS />} />
                 <Route path="printer" element={<PrinterSettings />} />
+                <Route path="scale" element={<ScaleSettings />} />
               </Route>
 
               {/* Training & Certification Academy (public + trainee) */}
@@ -430,6 +432,7 @@ function App() {
             {/* Module 15 System Settings */}
             <Route path="/settings" element={<P roles={["superadmin","admin"]}><SystemSettings /></P>} />
             <Route path="/settings/printer" element={<P roles={["superadmin","admin","manager","office_staff","office","hr","service_coordinator"]}><PrinterSettings /></P>} />
+            <Route path="/settings/scale" element={<P roles={["superadmin","admin","manager","office_staff","office","hr","service_coordinator"]}><ScaleSettings /></P>} />
 
             {/* Module 16 Franchise */}
             <Route path="/franchise" element={<P roles={["superadmin","admin"]}><Franchise /></P>} />

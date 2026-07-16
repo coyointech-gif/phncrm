@@ -6,6 +6,45 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 82 (2026-07-16) — Bluetooth / USB Weight-Scale Auto-Read (Field POS)
+
+Field staff can now pair a Bluetooth or USB-serial weighing scale
+and auto-fill the bag weight during POS scans — no more typing.
+
+**New library** (`/app/frontend/src/lib/scaleReader.js`):
+- Three transports behind one `startScaleStream({transport,onReading,onStatus})` entry-point:
+  1. **BLE** — Web Bluetooth. Tries SIG "Weight Scale Service" (`0x181D` / char `0x2A9D`, IEEE-11073 SFLOAT parser); falls back to any NOTIFY characteristic and parses ASCII (`+00.150 kg`, `ST,GS,+00.150kg`, `1.234 kg S`, etc.).
+  2. **USB Serial** — Web Serial. Opens at 9600 8N1, splits on CR/LF, runs the same ASCII parser.
+  3. **USB HID** — Web HID. Filters by usage-page `0x8D` (HID Scale), decodes the standard Scale Data Report (status, unit, exponent, uint16 data).
+- Universal ASCII parser handles gram/kg/lb/oz auto-conversion and "stable" vs "moving" detection (ST/US flags, `S` suffix).
+- `whyScaleUnavailable()` + `scaleCapabilities()` gracefully surface iOS Safari / non-HTTPS limitations.
+- Persists last-successful transport + device label in localStorage.
+
+**Settings page** (`/app/frontend/src/pages/settings/ScaleSettings.jsx`):
+- Routes: `/settings/scale` (admin) + `/staff-app/scale` (staff-app)
+- Pair/reconnect · Live reading meter with **stable / moving** chip · Forget · Choose transport (BLE / Serial / HID) with per-transport availability warnings.
+- Pairing tips: OS PIN `0000` / `1234`, USB-serial adapter, one-tab lock, iOS caveat.
+
+**POS integration** (`/app/frontend/src/pages/staff-app/StaffPOS.jsx`):
+- Scan modal now has a **"Read scale"** button next to the Weight input.
+- Clicking it opens a compact `LiveScaleModal` overlay
+  (`/app/frontend/src/components/pos/LiveScaleModal.jsx`) that:
+    - Auto-connects to the paired scale (`transport: "auto"` picks the last one used).
+    - Shows a large 3-decimal live reading with stable / moving chip.
+    - Retry button on error (e.g. user cancelled port picker).
+    - "Use X.XXX kg" button captures the reading into `scanWeight` and closes.
+
+**Discoverability**:
+- Admin sidebar → "12. Administration" → **Weight Scale**
+- Staff-app header → new **Scales** icon next to Printer → `/staff-app/scale`
+
+**Caveats surfaced to user**:
+- iOS Safari cannot do Web Bluetooth / Web Serial / Web HID (Apple restriction). Button disables with tooltip explaining.
+- Only one tab can own the scale connection at a time.
+
+Smoke-tested via Playwright: staff-app header shows both Printer + Scale icons; Scale Settings page renders with live meter + transport tiles; POS scan modal shows "Read scale" button; clicking it opens the LiveScaleModal overlay with retry/cancel/use controls. Lint clean.
+
+
 ### Iter 81 (2026-07-15) — Bluetooth Thermal Printing (Web Bluetooth · ESC/POS)
 
 Direct print-to-printer over Web Bluetooth on any 58/80 mm ESC/POS

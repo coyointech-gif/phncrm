@@ -10,6 +10,7 @@ import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
 import { Html5Qrcode } from "html5-qrcode";
 import ThermalPrintButton from "../../components/print/ThermalPrintButton";
 import { buildPosReceipt } from "../../lib/receiptBuilder";
+import LiveScaleModal from "../../components/pos/LiveScaleModal";
 
 /**
  * POS · Multi-bag walk-up session.
@@ -292,6 +293,7 @@ function ScanModal({
   const readerRef = useRef(null);
   const scannerRef = useRef(null);
   const [cameraErr, setCameraErr] = useState("");
+  const [scaleOpen, setScaleOpen] = useState(false);
 
   useEffect(() => {
     if (!cameraMode) return;
@@ -376,9 +378,22 @@ function ScanModal({
               <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">
                 <Scales size={10} className="inline -mt-0.5 mr-0.5"/> Weight (kg)
               </label>
-              <input data-testid="pos-scan-weight" value={scanWeight} onChange={e => setScanWeight(e.target.value)}
-                      placeholder="1.5" inputMode="decimal"
-                      className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
+              <div className="flex gap-2">
+                <input data-testid="pos-scan-weight" value={scanWeight} onChange={e => setScanWeight(e.target.value)}
+                        placeholder="1.5" inputMode="decimal"
+                        className="flex-1 h-11 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
+                <button onClick={() => setScaleOpen(true)}
+                        type="button"
+                        data-testid="pos-scan-read-scale"
+                        title="Read weight from paired scale (Bluetooth / USB-Serial)"
+                        className="h-11 px-3 bg-[#1F3A57] hover:bg-[#15283B] text-white rounded-md text-xs font-medium inline-flex items-center gap-1.5">
+                  <Scales size={14} weight="fill" />
+                  Read scale
+                </button>
+              </div>
+              <div className="text-[10px] text-[#8A8780] mt-1">
+                Tap "Read scale" to auto-fill from your Bluetooth/USB weight scale.
+              </div>
             </div>
             <label className="flex items-center gap-2 text-xs text-[#5C5A55]">
               <input type="checkbox" checked={scanManual} onChange={e => setScanManual(e.target.checked)}
@@ -396,6 +411,11 @@ function ScanModal({
           </div>
         )}
       </div>
+      <LiveScaleModal
+        open={scaleOpen}
+        onClose={() => setScaleOpen(false)}
+        onUse={(kg) => { setScanWeight(String(kg)); setScaleOpen(false); toast.success(`Weight: ${kg} kg`); }}
+      />
     </div>
   );
 }
