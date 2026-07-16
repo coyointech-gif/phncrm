@@ -38,6 +38,8 @@
 const LS = {
   transport: "rescigo.scale.transport",
   device:    "rescigo.scale.device",
+  autoCap:   "rescigo.scale.auto_capture",   // "1" | "0"
+  holdSec:   "rescigo.scale.hold_seconds",   // "3" | "5" | "10"
 };
 
 // SIG Weight Scale service + characteristic
@@ -63,6 +65,21 @@ export function lastTransport() {
 }
 export function lastDeviceLabel() {
   return localStorage.getItem(LS.device) || "";
+}
+/** Auto-capture preferences (persisted). */
+export function getAutoCapture() {
+  const v = localStorage.getItem(LS.autoCap);
+  return v === null ? true : v === "1"; // default ON
+}
+export function setAutoCapture(on) {
+  localStorage.setItem(LS.autoCap, on ? "1" : "0");
+}
+export function getHoldSeconds() {
+  const n = parseInt(localStorage.getItem(LS.holdSec) || "5", 10);
+  return [3, 5, 10].includes(n) ? n : 5;
+}
+export function setHoldSeconds(n) {
+  localStorage.setItem(LS.holdSec, String([3, 5, 10].includes(n) ? n : 5));
 }
 export function scaleCapabilities() {
   return {

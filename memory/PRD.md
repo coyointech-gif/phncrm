@@ -6,6 +6,50 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 83 (2026-07-16) — Auto-capture on stable hold (Field POS)
+
+Weight modal now watches for a stable reading window and auto-fills
+the bag weight, picking the **highest** value seen during the hold —
+so field staff can just place the bag on the scale and walk to the
+next one without touching the phone.
+
+**Logic** (`/app/frontend/src/components/pos/LiveScaleModal.jsx`):
+- Every incoming reading updates `peakRef` (max kg during the window).
+- Stability rule: reading within ±10 g of the running peak keeps the
+  hold alive; anything outside restarts the window anchored on the
+  new value.
+- Zero / <20 g readings reset the hold (empty pan doesn't trigger).
+- Once the hold clock crosses the user-picked threshold (3 / 5 / 10s)
+  the modal auto-calls `onUse(peakKg)` and closes.
+- Progress bar shows countdown; "Peak: X.XXX kg" chip on the right
+  gives real-time confirmation of what will be captured.
+
+**Persisted user prefs** (`/app/frontend/src/lib/scaleReader.js`):
+- `rescigo.scale.auto_capture` — bool (default **on**)
+- `rescigo.scale.hold_seconds` — 3 / 5 / 10 (default **5**)
+- Exposed via `getAutoCapture()`, `setAutoCapture(on)`,
+  `getHoldSeconds()`, `setHoldSeconds(n)`.
+
+**UI**:
+- Header of the Live Scale modal now has an **Auto-capture on/off**
+  toggle chip and a small **Hold** row with the three time chips
+  (`3s | 5s | 10s`, active is filled).
+- Countdown progress bar under the weight readout with live text
+  ("Holding steady… 3s to auto-capture" / "Place the bag and hold
+  steady" / "Waiting for first reading…").
+- Manual "Use X.XXX kg" button still works alongside; if auto-cap
+  fires first the manual button never gets pressed.
+
+**Refs, not state, for the hot path** — peakRef / holdStartRef /
+capturedRef prevent stale-closure bugs inside the reading callback
+and the RAF ticker.
+
+Smoke-tested via Playwright: opened POS scan modal → Read scale →
+Auto-capture chip visible, Hold row (3/5/10) visible, progress bar
+visible, toggling auto-cap off hides the hold controls, picking a
+different hold time flips the active chip.
+
+
 ### Iter 82 (2026-07-16) — Bluetooth / USB Weight-Scale Auto-Read (Field POS)
 
 Field staff can now pair a Bluetooth or USB-serial weighing scale
