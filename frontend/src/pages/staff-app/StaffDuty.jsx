@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Play, Stop, CheckCircle, Truck, Scales, Package, ListChecks,
-  ArrowRight, Warning, Clock, Coffee, ArrowClockwise, Storefront,
+  ArrowRight, Warning, Clock, Coffee, ArrowClockwise, Storefront, Trophy,
 } from "@phosphor-icons/react";
 import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
 
@@ -239,6 +239,27 @@ export default function StaffDuty() {
             <ArrowRight size={16} weight="bold" className="text-[#7A2E18]" />
           </div>
         </Link>
+      )}
+
+      {/* Iter 86 — "Cleared today" scoreboard: positive counter of
+          backlog rows this staff closed out today. Only shows when
+          they've actually cleared at least one. */}
+      {duty?.cleared_today > 0 && (
+        <div className="bg-[#F0F7EE] border border-[#D4E0D1] rounded-lg p-4 flex items-center gap-3"
+             data-testid="cleared-today-tile">
+          <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center">
+            <Trophy size={18} color="#2D5A27" weight="fill" />
+          </div>
+          <div className="flex-1">
+            <div className="text-[11px] uppercase tracking-[0.18em] text-[#2D5A27]">Cleared today</div>
+            <div className="text-sm font-medium">
+              {duty.cleared_today} backlog task{duty.cleared_today > 1 ? "s" : ""} closed out — nice work
+            </div>
+          </div>
+          <div className="font-heading text-2xl text-[#2D5A27] tabular-nums">
+            {duty.cleared_today}
+          </div>
+        </div>
       )}
 
       {/* POS quick action — visible on duty */}

@@ -128,6 +128,47 @@ export default function CustomerDetail() {
                   danger={data.payments.total_due > 0} />
           </div>
 
+          {/* Iter 86 — verification-audit strip: who approved / rejected and when.
+              Uses fields already stamped by POST /customers/{id}/verify. */}
+          {(c.approved_by_name || c.rejected_by_name) && (
+            <div className="mt-6 pt-6 border-t border-[#E5E2D9]" data-testid="verify-audit-strip">
+              {c.approved_by_name && (
+                <div className="rounded-md bg-[#F0F7EE] border border-[#D4E0D1] px-3 py-2 text-xs text-[#1A3317] flex items-start gap-2">
+                  <CheckCircle size={14} weight="fill" className="mt-0.5 shrink-0 text-[#2D5A27]"/>
+                  <div className="flex-1 min-w-0">
+                    <div><strong>Approved by</strong> {c.approved_by_name}</div>
+                    {c.approved_at && (
+                      <div className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] mt-0.5">
+                        {new Date(c.approved_at).toLocaleString()}
+                      </div>
+                    )}
+                    {c.verify_note && (
+                      <div className="text-[11px] text-[#5C5A55] mt-1 italic">"{c.verify_note}"</div>
+                    )}
+                  </div>
+                </div>
+              )}
+              {c.rejected_by_name && (
+                <div className="rounded-md bg-[#F9EDE7] border border-[#F4C7B9] px-3 py-2 text-xs text-[#7A2E18] flex items-start gap-2">
+                  <XCircle size={14} weight="fill" className="mt-0.5 shrink-0"/>
+                  <div className="flex-1 min-w-0">
+                    <div><strong>Rejected by</strong> {c.rejected_by_name}</div>
+                    {c.rejected_at && (
+                      <div className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] mt-0.5">
+                        {new Date(c.rejected_at).toLocaleString()}
+                      </div>
+                    )}
+                    {(c.rejected_reason || c.verify_note) && (
+                      <div className="text-[11px] text-[#5C5A55] mt-1 italic">
+                        "{c.rejected_reason || c.verify_note}"
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {c.status === "pending" && (
             <div className="mt-6 pt-6 border-t border-[#E5E2D9] space-y-2">
               <button data-testid="detail-approve" onClick={() => verify("approved")}

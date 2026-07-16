@@ -2009,13 +2009,54 @@ async def duty_state(staff: dict = Depends(get_current_staff)):
     on_break = bool(ws and ws.get("status") == "ON_BREAK")
     break_used_ms = _tally_break_ms(events, on_break_since=on_break)
     break_remaining_ms = max(0, BREAK_CAP_MS - break_used_ms)
-    # Pending tasks (last 4 days) — same query as /pending-tasks
+    # Pending tasks (last 4 days) — same defensive filter as the
+    # /staff-app/tasks backlog query. We aggregate over tasks joined
+    # with their SR so rescheduled / reassigned / terminal SRs never
+    # inflate the "pending pickup" banner on Duty.
     cutoff = (datetime.now(timezone.utc).date() - timedelta(days=4)).strftime("%Y-%m-%d")
-    pending_from_earlier = await db.tasks.count_documents({
+    pipe = [
+        {"$match": {
+            "tenant_id": tid, "assigned_staff_id": staff["id"],
+            "date": {"$gte": cutoff, "$lt": today},
+            "status": {"$in": ["pending", "in_progress"]},
+            "sr_deleted": {"$ne": True}, "sr_detached_at": None,
+        }},
+        {"$lookup": {
+            "from": "service_requests", "localField": "service_request_id",
+            "foreignField": "id", "as": "_sr",
+        }},
+        {"$addFields": {"_sr": {"$arrayElemAt": ["$_sr", 0]}}},
+        {"$match": {
+            "$or": [
+                {"_sr": None},
+                {"$and": [
+                    {"_sr.status": {"$nin": ["COMPLETED", "CANCELLED", "REJECTED", "DELETED"]}},
+                    {"$or": [
+                        {"_sr.scheduled_date": None},
+                        {"_sr.scheduled_date": {"$lt": today}},
+                    ]},
+                    {"$or": [
+                        {"_sr.assigned_staff_id": None},
+                        {"_sr.assigned_staff_id": staff["id"]},
+                    ]},
+                ]},
+            ],
+        }},
+        {"$count": "n"},
+    ]
+    agg = await db.tasks.aggregate(pipe).to_list(1)
+    pending_from_earlier = (agg[0]["n"] if agg else 0)
+    # Iter 86 — "Cleared today" scoreboard: how many backlog rows
+    # (task.date < today) has this staff member closed out today?
+    # Counts anything with completed_at inside today's UTC day. Gives
+    # supervisors + the staff themselves a positive metric to chase.
+    today_start = f"{today}T00:00:00+00:00"
+    today_end   = f"{today}T23:59:59.999+00:00"
+    cleared_today = await db.tasks.count_documents({
         "tenant_id": tid, "assigned_staff_id": staff["id"],
-        "date": {"$gte": cutoff, "$lt": today},
-        "status": {"$in": ["pending", "in_progress"]},
-        "sr_deleted": {"$ne": True}, "sr_detached_at": None,
+        "date": {"$lt": today},
+        "status": "completed",
+        "completed_at": {"$gte": today_start, "$lte": today_end},
     })
 
     # Determine prompt
@@ -2042,6 +2083,7 @@ async def duty_state(staff: dict = Depends(get_current_staff)):
             "on_break": on_break,
         },
         "pending_from_earlier": pending_from_earlier,
+        "cleared_today": cleared_today,
     }
 
 

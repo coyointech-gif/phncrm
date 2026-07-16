@@ -6,6 +6,60 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 86 (2026-07-16) — Verify audit strip · Scale auto-reconnect · "Cleared today" scoreboard
+
+Three focused enhancements shipped together.
+
+**1. Verification-audit strip on CustomerDetail**
+(`/app/frontend/src/pages/customers/CustomerDetail.jsx`):
+- Right below the KPI grid, when a customer has an
+  `approved_by_name` OR `rejected_by_name` stamp, a coloured strip
+  shows: who did it, when, and any verify note / rejection reason.
+- Green pill for approved, red pill for rejected. Both fields
+  already existed in the DB (populated by
+  `POST /customers/{id}/verify`) — this only surfaces them.
+- New `data-testid="verify-audit-strip"` for QA.
+
+**2. Silent auto-reconnect for the weight scale** across all three
+transports (`/app/frontend/src/lib/scaleReader.js`):
+- **BLE** — `navigator.bluetooth.getDevices()` returns any device the
+  user has previously granted; we prefer the one whose `.name` matches
+  `lastDeviceLabel()`. If GATT-connect + notify-char lookup succeed,
+  no picker pops. Falls through to the fresh pair dialog on any error.
+- **Serial** — `navigator.serial.getPorts()` returns previously-granted
+  ports; we grab the first one instead of opening the picker.
+- **HID** — `navigator.hid.getDevices()` with a preference for the
+  device that advertises HID Scale usage-page `0x8D`.
+- Extracted `_pickNotifyChar(server)` so fresh + reconnect paths share
+  the exact same characteristic-selection logic.
+
+Net effect: once a field-staff pairs the scale in
+`/staff-app/scale` (or from POS the first time), subsequent
+"Read scale" taps connect silently — the "choose your BLE scale"
+dialog only appears if the browser has genuinely lost the grant
+(e.g. the user cleared site data).
+
+**3. "Cleared today" scoreboard**
+- Backend `/api/staff-app/duty/state`
+  (`/app/backend/staff_app_routes.py`) now returns
+  `cleared_today` — count of tasks with `date < today AND status ==
+  "completed" AND completed_at inside today`. Same query as the
+  banner but flipped from "pending" → "cleared".
+- Also — `pending_from_earlier` now uses the same **defensive $lookup
+  filter** as `/staff-app/tasks` (drops SRs that were rescheduled /
+  reassigned / marked terminal), so the Duty banner count always
+  matches the actual backlog list. Fixed a mismatch that was
+  showing "2 pending" while the list only had 1.
+- Frontend (`/app/frontend/src/pages/staff-app/StaffDuty.jsx`) renders
+  a green Trophy tile below the "From earlier days" banner when
+  `cleared_today > 0`. Big tabular number on the right so staff can
+  glance at their own scoreboard mid-shift.
+
+Verified via curl against sam's `duty/state`: `pending_from_earlier`
+dropped from 2 → 1 after the aggregate filter; `cleared_today` field
+present and zero (no clears yet today). Lint clean on all 4 files.
+
+
 ### Iter 85 (2026-07-16) — Backlog hygiene: drop tasks whose SR moved on
 
 Field-Staff backlog no longer keeps a task alive after the underlying

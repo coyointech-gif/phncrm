@@ -180,7 +180,63 @@ export async function disconnectScale() {
 }
 
 // -------------------- BLE transport -----------------------------
+/**
+ * Given a connected GATT server, walk services + chars and return
+ * the best notify characteristic for weight reading. Shared by both
+ * the fresh-pair path and the silent-reconnect path.
+ */
+async function _pickNotifyChar(server) {
+  // 1. Try the standard weight scale characteristic first.
+  try {
+    const svc = await server.getPrimaryService(WEIGHT_SERVICE_UUID);
+    const ch = await svc.getCharacteristic(WEIGHT_CHAR_UUID);
+    return { characteristic: ch, sig: true };
+  } catch (_) { /* fall through */ }
+  // 2. Otherwise pick the first NOTIFY characteristic anywhere.
+  const services = await server.getPrimaryServices();
+  for (const svc of services) {
+    const chars = await svc.getCharacteristics();
+    for (const ch of chars) {
+      if (ch.properties.notify || ch.properties.indicate) {
+        return { characteristic: ch, sig: false };
+      }
+    }
+  }
+  throw new Error("This device has no notify characteristic — is it really a weighing scale?");
+}
+
+/**
+ * Iter 86 — try to silently reconnect to a previously-granted BLE
+ * scale using `navigator.bluetooth.getDevices()` (Chrome 85+). Returns
+ * the device+characteristic on success, or `null` if no cached device
+ * is available (caller should then fall back to the pair dialog).
+ * Never throws — always returns null on any error so the caller can
+ * gracefully fall through to a fresh pair.
+ */
+async function _tryReconnectBle(status) {
+  if (!navigator.bluetooth.getDevices) return null;
+  try {
+    const devs = await navigator.bluetooth.getDevices();
+    if (!devs.length) return null;
+    const lastName = lastDeviceLabel();
+    const target = devs.find(d => d.name === lastName) || devs[0];
+    if (!target) return null;
+    status?.(`Reconnecting to ${target.name || "scale"}…`);
+    const server = await target.gatt.connect();
+    const { characteristic, sig } = await _pickNotifyChar(server);
+    return { device: target, characteristic, sig };
+  } catch (_) { return null; }
+}
+
 async function connectBle(status) {
+  // Try silent reconnect first — no picker if we already have a device.
+  const cached = await _tryReconnectBle(status);
+  if (cached) {
+    activeBleDev = cached.device;
+    cached.device.addEventListener("gattserverdisconnected", () => { /* noop */ });
+    return cached;
+  }
+  // Fresh pair.
   status?.("Choose your BLE scale…");
   const device = await navigator.bluetooth.requestDevice({
     // Accept any device — many cheap scales don't advertise 0x181D
@@ -193,25 +249,8 @@ async function connectBle(status) {
   device.addEventListener("gattserverdisconnected", () => { /* noop */ });
   status?.("Connecting…");
   const server = await device.gatt.connect();
-
-  // 1. Try the standard weight scale characteristic first.
-  try {
-    const svc = await server.getPrimaryService(WEIGHT_SERVICE_UUID);
-    const ch = await svc.getCharacteristic(WEIGHT_CHAR_UUID);
-    return { device, characteristic: ch, sig: true };
-  } catch (_) { /* fall through */ }
-
-  // 2. Otherwise pick the first NOTIFY characteristic anywhere.
-  const services = await server.getPrimaryServices();
-  for (const svc of services) {
-    const chars = await svc.getCharacteristics();
-    for (const ch of chars) {
-      if (ch.properties.notify || ch.properties.indicate) {
-        return { device, characteristic: ch, sig: false };
-      }
-    }
-  }
-  throw new Error("This device has no notify characteristic — is it really a weighing scale?");
+  const { characteristic, sig } = await _pickNotifyChar(server);
+  return { device, characteristic, sig };
 }
 
 async function startBleStream({ onReading, onStatus }) {
@@ -245,9 +284,23 @@ function safeDecode(bytes) {
 }
 
 // -------------------- Serial (wired) transport ------------------
+/** Iter 86 — try silent reconnect to a previously-granted serial port. */
+async function _tryReconnectSerial() {
+  if (!navigator.serial?.getPorts) return null;
+  try {
+    const ports = await navigator.serial.getPorts();
+    return ports.length ? ports[0] : null;
+  } catch (_) { return null; }
+}
+
 async function startSerialStream({ onReading, onStatus }) {
-  onStatus?.("Choose your USB-serial port…");
-  const port = await navigator.serial.requestPort({});
+  let port = await _tryReconnectSerial();
+  if (!port) {
+    onStatus?.("Choose your USB-serial port…");
+    port = await navigator.serial.requestPort({});
+  } else {
+    onStatus?.("Reconnecting to saved port…");
+  }
   onStatus?.("Opening 9600 8N1…");
   await port.open({ baudRate: 9600 });
   const reader = port.readable
@@ -286,13 +339,32 @@ async function startSerialStream({ onReading, onStatus }) {
 }
 
 // -------------------- HID transport (best effort) ---------------
+/** Iter 86 — try silent reconnect to a previously-granted HID scale. */
+async function _tryReconnectHid() {
+  if (!navigator.hid?.getDevices) return null;
+  try {
+    const devs = await navigator.hid.getDevices();
+    // Prefer devices that advertise the HID Scale usage-page.
+    const scale = devs.find(d =>
+      (d.collections || []).some(c => c.usagePage === 0x8d),
+    ) || devs[0];
+    return scale || null;
+  } catch (_) { return null; }
+}
+
 async function startHidStream({ onReading, onStatus }) {
-  onStatus?.("Choose your USB HID scale…");
-  const [device] = await navigator.hid.requestDevice({
-    filters: [{ usagePage: 0x8d }],   // HID Scale
-  });
+  let device = await _tryReconnectHid();
+  if (!device) {
+    onStatus?.("Choose your USB HID scale…");
+    const [chosen] = await navigator.hid.requestDevice({
+      filters: [{ usagePage: 0x8d }],   // HID Scale
+    });
+    device = chosen;
+  } else {
+    onStatus?.(`Reconnecting to ${device.productName || "HID scale"}…`);
+  }
   if (!device) throw new Error("No scale selected.");
-  await device.open();
+  if (!device.opened) await device.open();
   onStatus?.(`Reading from ${device.productName || "HID scale"}…`);
   localStorage.setItem(LS.transport, "hid");
   localStorage.setItem(LS.device, device.productName || "HID scale");
