@@ -98,6 +98,11 @@ export default function LiveScaleModal({ open, onClose, onUse }) {
                       data-testid="pos-live-scale-retry">
                 Retry
               </button>
+              <div className="mt-2 text-[11px] leading-snug text-[#7A2E18]/85">
+                Can't see your scale? <strong>HC-05 / HC-06</strong> are Classic-Bluetooth and browsers can't read them —
+                use an <strong>HM-10 / HC-08</strong> BLE module or plug the scale into a USB-serial adapter.
+                See Scale settings for the full list.
+              </div>
             </div>
           </div>
         )}

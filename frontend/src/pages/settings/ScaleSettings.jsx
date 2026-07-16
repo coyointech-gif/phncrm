@@ -207,6 +207,50 @@ export default function ScaleSettings() {
           <li>Only one browser tab at a time can own the scale connection.</li>
         </ul>
       </div>
+
+      {/* Common blockers — HC-05 / Classic BT explainer */}
+      <div className="bg-[#F9EDE7] border border-[#F4C7B9] rounded-lg p-5 text-xs text-[#7A2E18] leading-relaxed"
+           data-testid="scale-tips-classic-bt">
+        <div className="font-heading text-sm text-[#7A2E18] mb-2 inline-flex items-center gap-1.5">
+          <Warning size={14} weight="fill"/>Not seeing your scale in the Bluetooth picker?
+        </div>
+        <div className="mb-2">
+          <strong>Web Bluetooth only supports BLE (Bluetooth Low Energy).</strong>
+          Older Classic-Bluetooth modules like <code>HC-05</code> and <code>HC-06</code>
+          use SPP (Serial Port Profile), which no browser (Chrome, Edge, Safari, Firefox)
+          can see — it's a Bluetooth-radio limitation, not an app bug.
+        </div>
+        <div className="mb-2 font-semibold text-[#1A1A1A]">What works vs what doesn't:</div>
+        <table className="w-full text-[11px] border border-[#F4C7B9]/60 rounded overflow-hidden mb-2">
+          <thead className="bg-white/60">
+            <tr>
+              <th className="text-left p-1.5">Module</th>
+              <th className="text-left p-1.5">Type</th>
+              <th className="text-left p-1.5">Works?</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[
+              ["HC-05, HC-06", "Classic BT (SPP)", "❌ No"],
+              ["HM-10, HC-08, HC-42", "BLE (SPP-like)", "✅ Yes"],
+              ["JDY-08, JDY-33, AT-09, CC41-A, BT-05", "BLE", "✅ Yes"],
+              ["Any USB-serial scale", "Wired", "✅ Yes (pick USB-Serial tile)"],
+            ].map(([m, t, ok]) => (
+              <tr key={m} className="border-t border-[#F4C7B9]/60">
+                <td className="p-1.5 font-mono">{m}</td>
+                <td className="p-1.5">{t}</td>
+                <td className="p-1.5">{ok}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="mb-1 font-semibold text-[#1A1A1A]">Fixing an HC-05 setup — pick one:</div>
+        <ol className="list-decimal pl-4 space-y-1">
+          <li><strong>Swap the module:</strong> Replace HC-05 with an <code>HM-10</code> / <code>HC-08</code> — same footprint, ₹150–250, no code change needed.</li>
+          <li><strong>Skip BT entirely:</strong> Wire the scale's TX/GND to a USB-to-TTL adapter (CP2102 / CH340) and plug into a Chrome/Edge laptop — then pick the <em>USB-Serial scale</em> tile above.</li>
+          <li><strong>Manual entry:</strong> Type the weight into the POS scan modal like before — always available as fallback.</li>
+        </ol>
+      </div>
     </div>
   );
 }
