@@ -99,7 +99,8 @@ async def list_leads(status: Optional[str] = None, source: Optional[str] = None,
         q["status"] = status
     if source:
         q["source"] = source
-    leads = await db.leads.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    # Iter 91 — cap raised for busy tenants
+    leads = await db.leads.find(q, {"_id": 0}).sort("created_at", -1).to_list(100000)
     return leads
 
 
@@ -280,7 +281,7 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
         if date_from: date_q["$gte"] = date_from
         if date_to:   date_q["$lte"] = f"{date_to}T23:59:59.999+00:00"
         q["created_at"] = date_q
-    return await db.tickets.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    return await db.tickets.find(q, {"_id": 0}).sort("created_at", -1).to_list(100000)
 
 
 # ============= TICKET EXPORT =============

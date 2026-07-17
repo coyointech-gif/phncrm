@@ -683,7 +683,7 @@ async def _auto_email_invoice(invoice: dict, request: Request, user: dict) -> No
 async def list_invoices(request: Request, payment_status: Optional[str] = None,
                          customer_id: Optional[str] = None,
                          include_drafts: bool = False,
-                         limit: int = 200,
+                         limit: int = 100000,
                          user: dict = Depends(get_current_user)):
     q = {"tenant_id": user["tenant_id"]}
     if payment_status:
@@ -1488,7 +1488,7 @@ async def list_pending_invoices(
             ],
         },
         {"_id": 0},
-    ).sort("completed_at", -1).to_list(2000)
+    ).sort("completed_at", -1).to_list(100000)
     out = []
     for r in rows:
         out.append({

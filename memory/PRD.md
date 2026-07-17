@@ -6,6 +6,32 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 91 (2026-07-16) — Remove hard 2000 caps on list endpoints
+
+Bumped `.to_list()` from **2000 → 100000** on the core list endpoints
+so busy production tenants no longer silently truncate:
+
+- `GET /customers`             (`customer_routes.py:297`)
+- `GET /service-requests`      (`service_requests_routes.py:513`)
+- `GET /finance/invoices`      — `limit` query default raised from
+  200 → 100000 (`finance_routes.py:686`)
+- `GET /finance/*/completed`   (`finance_routes.py:1491`)
+- `GET /leads`                 (`crm_routes.py:102`)
+- `GET /tickets`               (`crm_routes.py:283`)
+
+100k is effectively unlimited for CRM workloads but retains a
+safety cap against a runaway `find()`. CSV import loop already had
+no per-batch cap — verified.
+
+Preview backend hot-reloads; production requires a redeploy for the
+changes to take effect.
+
+Concurrency note (production only): Uvicorn worker count is set in
+Emergent's prod deployment config, not this repo. If concurrency
+is the bottleneck, the user must ping Emergent Support to bump
+replicas / worker count on `rescigo.in`.
+
+
 ### Iter 90 (2026-07-16) — Chat module: Customer ↔ Rigo bot ↔ CRM inbox
 
 Full chat pipe from customer app to office CRM, with a rule-based

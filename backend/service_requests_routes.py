@@ -508,9 +508,10 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
         # strip in Operations shows requests bucketed by whichever date ops
         # cares about for that row.
         q["$or"] = [{"preferred_date": rng}, {"scheduled_date": rng}]
+    # Iter 91 — cap raised from 2000 → 100000 so busy tenants never truncate.
     rows = await db.service_requests.find(q, {"_id": 0}).sort(
         "created_at", -1
-    ).to_list(2000)
+    ).to_list(100000)
     rows = [await _enrich(r) for r in rows]
     # Iter 74 — attach each customer's declared primary_waste_types (as
     # display names) so the office SR list can render a chip row next

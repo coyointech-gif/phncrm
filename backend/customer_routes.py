@@ -294,7 +294,10 @@ async def list_customers(status: Optional[str] = None,
             {"phone": {"$regex": q, "$options": "i"}},
             {"customer_code": {"$regex": q, "$options": "i"}},
         ]
-    rows = await db.customers.find(query, {"_id": 0}).sort("created_at", -1).to_list(2000)
+    # Iter 91 — raised from 2000 → 100000 so customer lists never truncate
+    # for production tenants. Frontend still filters/paginates client-side
+    # if needed, but we no longer silently drop rows.
+    rows = await db.customers.find(query, {"_id": 0}).sort("created_at", -1).to_list(100000)
     for r in rows:
         r["status"] = _canon_status(r.get("status"))
     # Iter 77 — batch-enrich primary_waste_names so the customer list can
