@@ -545,8 +545,13 @@ function LiveChatStep({ step, setStep, session, ctx }) {
       if (mRes.ok) {
         const list = await mRes.json();
         if (list.length) {
-          setMessages(prev => sinceRef.current ? [...prev, ...list] : list);
-          sinceRef.current = list[list.length - 1].created_at;
+          setMessages(prev => {
+            const seen = new Set(prev.map(m => m.id));
+            const fresh = list.filter(m => !seen.has(m.id));
+            if (!fresh.length) return prev;
+            sinceRef.current = fresh[fresh.length - 1].created_at;
+            return [...prev, ...fresh];
+          });
         }
       }
     } catch { /* silent */ }

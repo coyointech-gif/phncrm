@@ -6,6 +6,74 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 93 (2026-07-17) — Rigo chat state-machine (Phase 1) + Admin topbar chat bell
+
+**Public chat widget rebuilt as a multi-step state machine** — the
+guest widget now branches through: `welcome → new/existing/ask_rigo →
+OTP verify → new-details form OR existing quick-menu → human-handoff
+→ queue with wait-timer messaging → live chat with office staff →
+post-chat rating → closed`.
+
+**Backend** (`/app/backend/chat_routes.py` — Iter 93 block appended):
+- `POST /public/chat/otp/send` — dispatches a 6-digit chat OTP for
+  ANY phone (registered or not) with `purpose='chat_new'|'chat_existing'`.
+  Returns `is_existing` and `customer_name` so the widget can branch
+  correctly. dev_otp returned in body for smoke-testing.
+- `POST /public/chat/otp/verify` — verifies with `purpose='chat'`.
+  Returns customer summary if registered.
+- `POST /public/chat/handoff` — creates an anonymous CRM conversation
+  (`is_public_visitor=True`, `source='public_widget'`, `customer_id`
+  optional for existing customers). Auto-posts a system intro line
+  ("👋 Visitor: name · phone · topic · (New enquiry — verified via
+  OTP)"), the visitor's opening message, and a Rigo ack. Returns a
+  1-day visitor JWT (`type=chat_visitor`) the widget uses for polls.
+- `GET /public/chat/session?session_token=` — returns `{status,
+  assigned_staff_name, queue_position, in_office_hours}`. Position is
+  computed by counting older `pending` conversations.
+- `GET/POST /public/chat/session/messages` — visitor-side polling +
+  send using the visitor JWT.
+- `POST /public/chat/session/rating` — 1-5 stars + optional feedback.
+  Ratings ≤2 mark the conversation `needs_followup=True` and post a
+  system note into the CRM inbox for triage.
+- `POST /public/chat/session/close` — visitor-side voluntary close.
+- `GET /chat/notify-poll` — new staff-side endpoint returning
+  `{pending, unread_human, total_unread}` for the admin bell.
+
+**Frontend** (`/app/frontend/src/components/PublicChatWidget.jsx` —
+complete rewrite from 170 → ~730 lines):
+- Sub-components: `WelcomeStep`, `PhoneStep`, `OtpStep` (with dev_otp
+  preview + resend), `NewDetailsStep` (name/topic-chip-grid/area/msg),
+  `ExistingMenu` (quick-links + team-chat CTA), `AskRigoStep` (freeform
+  bot Q&A with escalation), `LiveChatStep` (polling status +
+  messages with 4s cadence, progressive queue banners at 60s/120s,
+  `Leave chat` after 1 min), `RatingStep` (5-star + feedback),
+  `ClosedStep` (start-over CTA).
+- Header shows an ArrowLeft "start over" button once the visitor has
+  left the welcome screen (unless a live session token exists).
+- Message dedup by `id` when merging polled + optimistic sends
+  (fixes React duplicate-key warning).
+
+**Admin topbar bell** (`/app/frontend/src/components/layout/ChatBell.jsx`
++ `Topbar.jsx`):
+- Polls `/chat/notify-poll` every 8 s. Renders a `ChatCircleDots`
+  icon with a red pulsing badge showing `total_unread`. Click →
+  navigates to `/crm/chats`.
+- Plays the uploaded `floraphonic-servant-bell-ring-2-211683.mp3`
+  bell whenever the count goes up (or on first-load if already >0).
+- Mute toggle (`Bell` / `BellSlash`) persists in `localStorage`
+  (`rescigo.chat_bell.muted`).
+- Autoplay-blocked promise properly `.catch`ed so no webpack overlay.
+
+**Verified via `testing_agent_v3_fork` (iter52)** — 17/17 backend
+pytest cases, full E2E Playwright coverage of welcome, new-customer,
+existing-customer, ask-Rigo, human-handoff, queue, live-chat, rating.
+No regressions in `/me/chat` or existing `/crm/chats` inbox.
+
+**Phase 2 (deferred)**: proper location-serviceability lookup during
+new-customer flow (currently just takes the pincode as a text hint),
+richer queue position with SSE, in-widget FAQ semantic search.
+
+
 ### Iter 92 (2026-07-17) — Rigo mascot avatar + Public-site guest chat with super-admin toggle
 
 **Rigo mascot** now used consistently everywhere the bot appears
