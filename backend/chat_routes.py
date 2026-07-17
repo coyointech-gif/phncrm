@@ -25,17 +25,30 @@ Collections
 """
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, Query
+import os
+import secrets as _secrets_mod
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 import csv, io
+import jwt as _jwt
 
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
-    get_current_customer,
+    get_current_customer, decode_token,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
     ROLE_OFFICE, ROLE_OFFICE_NEW,
 )
+
+
+def _default_tenant(request: Request) -> str:
+    return request.headers.get("X-Tenant-Id") or os.environ.get(
+        "DEFAULT_TENANT_ID", "tenant_rescigo_default"
+    )
+
+
+def _jwt_secret() -> str:
+    return os.environ["JWT_SECRET"]
 
 router = APIRouter(tags=["chat"])
 
@@ -595,3 +608,351 @@ async def public_chat_ask(body: PublicAskIn):
     if not _is_office_hours(cfg):
         return {"reply": cfg.get("off_hours_message"), "escalate": False}
     return {"reply": cfg.get("fallback"), "escalate": False}
+
+
+
+# ============================================================
+# =========  PUBLIC CHAT · STATE MACHINE (Iter 93)  ==========
+# ============================================================
+# Powers the multi-step widget: Guest → New/Existing branch → OTP →
+# free-form "Ask Rigo" or human handoff. Guest human handoff creates
+# an anonymous conversation in the CRM inbox (customer_id=None).
+
+VISITOR_TOKEN_DAYS = 1
+
+
+def _normalize_phone(p: str) -> str:
+    import re as _re
+    digits = _re.sub(r"\D", "", p or "")
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+def _phone_query(tid: str, phone: str) -> dict:
+    """Match a customer by phone regardless of stored format."""
+    import re as _re
+    digits = _normalize_phone(phone)
+    if not digits or len(digits) < 7:
+        return {"tenant_id": tid, "phone": phone}
+    pattern = r".*" + r"\D*".join(digits) + r"$"
+    return {"tenant_id": tid, "phone": {"$regex": pattern}}
+
+
+def _create_visitor_token(conv_id: str, tid: str, phone: str) -> str:
+    payload = {
+        "sub": conv_id,
+        "phone": phone,
+        "tenant_id": tid,
+        "type": "chat_visitor",
+        "exp": datetime.now(timezone.utc) + timedelta(days=VISITOR_TOKEN_DAYS),
+    }
+    return _jwt.encode(payload, _jwt_secret(), algorithm="HS256")
+
+
+def _decode_visitor_token(token: str) -> Optional[dict]:
+    try:
+        payload = _jwt.decode(token, _jwt_secret(), algorithms=["HS256"])
+        if payload.get("type") != "chat_visitor":
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+# ---------- Models ----------
+class PubOtpSend(BaseModel):
+    phone: str = Field(min_length=6, max_length=20)
+    purpose: str = "chat"  # 'chat_new' | 'chat_existing'
+
+
+class PubOtpVerify(BaseModel):
+    phone: str
+    otp: str
+    purpose: str = "chat"
+
+
+class PubHandoffIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(min_length=6, max_length=20)
+    email: Optional[str] = None
+    topic: Optional[str] = None      # 'new_service' | 'support' | 'billing' | 'other'
+    initial_message: Optional[str] = None
+    lsgd_hint: Optional[str] = None  # customer-typed pincode / area
+    is_existing: bool = False
+    existing_customer_id: Optional[str] = None
+
+
+class PubVisitorSend(BaseModel):
+    session_token: str
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class PubRatingIn(BaseModel):
+    session_token: str
+    rating: int = Field(ge=1, le=5)
+    feedback: Optional[str] = None
+
+
+# ---------- Endpoints ----------
+@router.post("/public/chat/otp/send")
+async def public_chat_otp_send(body: PubOtpSend, request: Request):
+    """Chat-widget OTP dispatch. Works for BOTH new and existing phones —
+    unlike `/public/customer/login/otp` which 404s on unknown numbers.
+    Returns `is_existing` so the widget can branch."""
+    tid = _default_tenant(request)
+    customer = await db.customers.find_one(_phone_query(tid, body.phone), {"_id": 0})
+    otp = "".join(str(_secrets_mod.randbelow(10)) for _ in range(6))
+    canonical = customer["phone"] if customer else body.phone
+    await db.otps.update_one(
+        {"tenant_id": tid, "phone": canonical, "purpose": "chat"},
+        {"$set": {"tenant_id": tid, "phone": canonical, "otp": otp,
+                  "purpose": "chat", "created_at": now_iso()}},
+        upsert=True,
+    )
+    # TODO: dispatch via SMS provider. For now, dev_otp is returned.
+    return {
+        "sent": True,
+        "dev_otp": otp,
+        "is_existing": bool(customer),
+        "customer_name": customer.get("name") if customer else None,
+    }
+
+
+@router.post("/public/chat/otp/verify")
+async def public_chat_otp_verify(body: PubOtpVerify, request: Request):
+    tid = _default_tenant(request)
+    customer = await db.customers.find_one(_phone_query(tid, body.phone), {"_id": 0})
+    canonical = customer["phone"] if customer else body.phone
+    doc = await db.otps.find_one(
+        {"tenant_id": tid, "phone": canonical, "purpose": "chat"}, {"_id": 0},
+    )
+    if not doc or doc.get("otp") != body.otp:
+        raise HTTPException(400, "Invalid OTP")
+    await db.otps.delete_one({"tenant_id": tid, "phone": canonical, "purpose": "chat"})
+    out = {"ok": True, "is_existing": bool(customer)}
+    if customer:
+        out["customer"] = {
+            "id": customer["id"],
+            "name": customer.get("name"),
+            "phone": customer.get("phone"),
+            "customer_code": customer.get("customer_code"),
+        }
+    return out
+
+
+@router.post("/public/chat/handoff")
+async def public_chat_handoff(body: PubHandoffIn, request: Request):
+    """Creates an anonymous CRM conversation from the widget so an office
+    agent can pick it up. Returns a short-lived visitor JWT the widget
+    uses to send/poll messages."""
+    tid = _default_tenant(request)
+    cfg = await _get_settings(tid)
+    if not cfg.get("public_chat_enabled", True):
+        raise HTTPException(403, "Public chat is disabled")
+
+    now = _utc()
+    conv_id = new_id()
+    conv = {
+        "id": conv_id,
+        "tenant_id": tid,
+        "customer_id": body.existing_customer_id,
+        "customer_name": body.name.strip(),
+        "customer_phone": body.phone.strip(),
+        "customer_email": (body.email or "").strip() or None,
+        "topic": body.topic,
+        "lsgd_hint": body.lsgd_hint,
+        "is_public_visitor": True,
+        "is_existing": bool(body.is_existing),
+        "status": "pending",
+        "assigned_staff_id": None,
+        "last_message_at": _iso(now),
+        "last_message_preview": (body.initial_message or "")[:160],
+        "unread_count_customer": 0,
+        "unread_count_staff": 1,
+        "created_at": _iso(now),
+        "expire_at": _expire_at(),
+        "source": "public_widget",
+    }
+    await db.chat_conversations.insert_one(conv)
+    conv.pop("_id", None)
+
+    # System note
+    intro_bits = [f"👋 Visitor: {body.name.strip()}", f"📞 {body.phone.strip()}"]
+    if body.email:
+        intro_bits.append(f"✉ {body.email}")
+    if body.topic:
+        intro_bits.append(f"Topic: {body.topic}")
+    if body.lsgd_hint:
+        intro_bits.append(f"Area: {body.lsgd_hint}")
+    if body.is_existing:
+        intro_bits.append("(Existing customer — verified via OTP)")
+    else:
+        intro_bits.append("(New enquiry — verified via OTP)")
+    await _post_message(
+        conv, sender="system", sender_id="rigo", sender_name="Rigo",
+        text=" · ".join(intro_bits), kind="system",
+    )
+
+    # Visitor's opening message
+    if body.initial_message and body.initial_message.strip():
+        await _post_message(
+            conv, sender="customer",
+            sender_id=body.existing_customer_id or "visitor",
+            sender_name=body.name.strip(),
+            text=body.initial_message.strip(),
+        )
+
+    # Bot ack — sets expectation
+    ack = (
+        "Thanks! Our team has been notified and will join within a few minutes. "
+        "Feel free to add more details in the meantime."
+        if _is_office_hours(cfg)
+        else cfg.get("off_hours_message") or
+        "Our office is currently closed. We'll respond first thing in the morning."
+    )
+    await _post_bot_message(conv, ack, cfg)
+
+    token = _create_visitor_token(conv_id, tid, body.phone.strip())
+    return {
+        "session_token": token,
+        "conversation_id": conv_id,
+        "status": "pending",
+        "in_office_hours": _is_office_hours(cfg),
+    }
+
+
+def _visitor_conv_or_401(token: str) -> tuple:
+    payload = _decode_visitor_token(token or "")
+    if not payload:
+        raise HTTPException(401, "Session expired — please start a new chat")
+    return payload["sub"], payload["tenant_id"]
+
+
+@router.get("/public/chat/session")
+async def public_chat_session_state(session_token: str):
+    """Poll endpoint — returns conversation status + assigned staff so the
+    widget can transition between 'queued' and 'live' states."""
+    conv_id, tid = _visitor_conv_or_401(session_token)
+    conv = await db.chat_conversations.find_one(
+        {"id": conv_id, "tenant_id": tid}, {"_id": 0},
+    )
+    if not conv:
+        raise HTTPException(404, "Conversation ended")
+    cfg = await _get_settings(tid)
+    # Compute queue position — count `pending` convs older than this one
+    position = None
+    if conv["status"] == "pending":
+        position = await db.chat_conversations.count_documents({
+            "tenant_id": tid,
+            "status": "pending",
+            "created_at": {"$lt": conv["created_at"]},
+        })
+        position = position + 1  # 1-indexed
+    return {
+        "status": conv["status"],
+        "assigned_staff_name": conv.get("assigned_staff_name"),
+        "queue_position": position,
+        "in_office_hours": _is_office_hours(cfg),
+        "conversation_id": conv["id"],
+    }
+
+
+@router.get("/public/chat/session/messages")
+async def public_chat_session_messages(session_token: str, since: Optional[str] = None):
+    conv_id, tid = _visitor_conv_or_401(session_token)
+    q = {"tenant_id": tid, "conversation_id": conv_id}
+    if since:
+        q["created_at"] = {"$gt": since}
+    msgs = await db.chat_messages.find(q, {"_id": 0}).sort("created_at", 1).to_list(500)
+    if not since:
+        await db.chat_conversations.update_one(
+            {"id": conv_id}, {"$set": {"unread_count_customer": 0}},
+        )
+    return msgs
+
+
+@router.post("/public/chat/session/messages")
+async def public_chat_session_send(body: PubVisitorSend):
+    conv_id, tid = _visitor_conv_or_401(body.session_token)
+    conv = await db.chat_conversations.find_one(
+        {"id": conv_id, "tenant_id": tid}, {"_id": 0},
+    )
+    if not conv:
+        raise HTTPException(404, "Conversation ended")
+    if conv.get("status") == "closed":
+        raise HTTPException(400, "This chat has been closed")
+    msg = await _post_message(
+        conv, sender="customer",
+        sender_id=conv.get("customer_id") or "visitor",
+        sender_name=conv.get("customer_name") or "Visitor",
+        text=body.text,
+    )
+    return {"success": True, "message": msg}
+
+
+@router.post("/public/chat/session/rating")
+async def public_chat_session_rating(body: PubRatingIn):
+    conv_id, tid = _visitor_conv_or_401(body.session_token)
+    await db.chat_conversations.update_one(
+        {"id": conv_id, "tenant_id": tid},
+        {"$set": {"visitor_rating": body.rating,
+                  "visitor_feedback": (body.feedback or "").strip(),
+                  "rating_at": now_iso()}},
+    )
+    # Auto-create a CRM ticket for poor ratings (≤2)
+    if body.rating <= 2:
+        conv = await db.chat_conversations.find_one(
+            {"id": conv_id}, {"_id": 0},
+        )
+        if conv:
+            await db.chat_conversations.update_one(
+                {"id": conv_id},
+                {"$set": {"needs_followup": True}},
+            )
+            await _post_message(
+                conv, sender="system", sender_id="rigo", sender_name="Rigo",
+                text=f"⚠ Low rating ({body.rating}/5): {body.feedback or 'no comment'}",
+                kind="system",
+            )
+    return {"ok": True}
+
+
+@router.post("/public/chat/session/close")
+async def public_chat_session_close(session_token: str):
+    """Visitor voluntarily leaves the chat."""
+    conv_id, tid = _visitor_conv_or_401(session_token)
+    await db.chat_conversations.update_one(
+        {"id": conv_id, "tenant_id": tid},
+        {"$set": {"status": "closed", "closed_at": now_iso(),
+                  "closed_by": "visitor"}},
+    )
+    return {"ok": True}
+
+
+# ============================================================
+# ==========  ADMIN-BELL POLL ENDPOINT (Iter 93)  ============
+# ============================================================
+@router.get("/chat/notify-poll")
+async def chat_notify_poll(user: dict = Depends(get_current_user)):
+    """Lightweight endpoint the admin topbar polls every ~8s to know
+    whether it should ring the bell. Returns aggregate unread counts."""
+    tid = user["tenant_id"]
+    pending = await db.chat_conversations.count_documents({
+        "tenant_id": tid, "status": "pending",
+    })
+    human_unread = await db.chat_conversations.aggregate([
+        {"$match": {"tenant_id": tid, "status": "human",
+                    "unread_count_staff": {"$gt": 0}}},
+        {"$group": {"_id": None, "n": {"$sum": "$unread_count_staff"}}},
+    ]).to_list(1)
+    human_unread_n = human_unread[0]["n"] if human_unread else 0
+    latest = await db.chat_messages.find_one(
+        {"tenant_id": tid, "sender": {"$in": ["customer"]}},
+        {"_id": 0, "created_at": 1},
+        sort=[("created_at", -1)],
+    )
+    return {
+        "pending": pending,
+        "unread_human": human_unread_n,
+        "total_unread": pending + human_unread_n,
+        "latest_customer_msg_at": (latest or {}).get("created_at"),
+    }

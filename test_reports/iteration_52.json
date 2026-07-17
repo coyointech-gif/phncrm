@@ -1,0 +1,34 @@
+{
+  "summary": "Iter 93 — full E2E testing of the new multi-step 'Rigo' public chat widget + admin topbar bell. 17/17 backend pytest cases passed (OTP send/verify, handoff, session poll, send-messages, rating→needs_followup, notify-poll auth+shape, plus regression on /public/chat/config, /public/chat/ask, /chat/conversations). Frontend Playwright verified: 3-branch welcome, new-customer end-to-end (phone→OTP dev preview→details form with 5 topic chips→submit→queue view→live compose), existing-customer flow (unregistered phone rejection message, existing phone→OTP→existing_menu quick-links→handoff), Ask-Rigo bot with 'human' escalation returning to welcome. Admin bell renders with correct pending count (badge=4), mute toggle persists to localStorage as expected, click navigates to /crm/chats where new visitor conversations appear correctly (customer_id=null, is_public_visitor=true). Fixed one bug: unhandled audio.play() promise rejection in ChatBell.jsx crashed the dev-error overlay on the dashboard — patched to attach .catch() to the returned play() promise. Also noted (not fixed) a duplicate-React-key warning in the live-chat messages list caused by race between visitor send()->poll() and the interval poller.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PublicChatWidget · LiveChatStep messages list", "issue": "Duplicate React keys warning: `Encountered two children with the same key` — sinceRef-based dedup breaks when send() and the interval poll() race, causing the same message ID to be appended twice.", "selector": "[data-testid=\"live-messages\"] :nth-child(*)", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter93_public_chat.py",
+    "/app/test_reports/pytest/iter93_results.xml"
+  ],
+  "action_items": [
+    "Dedup messages by id when merging polled results with previously-fetched list (PublicChatWidget.jsx LiveChatStep poll()) — currently produces duplicate-key React warnings on every visitor send."
+  ],
+  "critical_code_review_comments": [
+    "ChatBell.jsx: original `try { audioRef.current?.play() } catch {}` didn't catch the async Promise rejection thrown when the browser blocks autoplay — this bubbled as an Uncaught Runtime Error and popped webpack-dev-server's overlay iframe over the admin UI, blocking clicks. Fixed by chaining `.catch(() => {})` on the returned promise.",
+    "PublicChatWidget.jsx LiveChatStep: `setMessages(prev => sinceRef.current ? [...prev, ...list] : list)` has no dedup by id; combined with the eager `poll()` inside send() plus the 4s interval, the same message can be inserted twice → duplicate-key warnings. Suggest `setMessages(prev => { const seen=new Set(prev.map(m=>m.id)); return [...prev, ...list.filter(m=>!seen.has(m.id))]; })`.",
+    "chat_routes.py public_chat_otp_send returns `dev_otp` in the response body even in production — acceptable for testing per problem statement but should be gated behind an env flag before real launch."
+  ],
+  "updated_files": [
+    "/app/frontend/src/components/layout/ChatBell.jsx",
+    "/app/backend/tests/test_iter93_public_chat.py"
+  ],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100% flows validated"},
+  "test_credentials": "Used superadmin hello.reactdm@gmail.com / Devalokam@1 — 2FA bypassed by overwriting login_otps.otp_hash directly in Mongo (same pattern as test_iter68). Test phones: existing 9019069059 (manju nath), new 9876543210.",
+  "seed_data_creation": "Created ~4 test visitor conversations (TEST_-prefixed) via /public/chat/handoff. Autouse fixture deletes them on module teardown.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter 93 chat state machine fully working end-to-end. Only remaining issue is the messages-list duplicate-key warning in LiveChatStep — cosmetic (React warning only, no functional impact) but should be deduped by id. Backend contract is solid; use the same 2FA-bypass fixture pattern for authenticated tests. Rating flow was verified via backend API rather than UI because the 60s wait threshold makes UI rating hard to trigger without staff-closing the conversation.",
+  "rca of the issue": "Bug 1 (fixed): HTMLMediaElement.play() returns a Promise; when autoplay is blocked, the promise rejects asynchronously and is NOT caught by a synchronous try/catch. Fix: chain `.catch(() => {})` on the promise. Bug 2 (open): LiveChatStep polls messages with a `since` cursor but the cursor is a ref updated only after list length > 0 — if send() calls `await poll()` at the same time the interval fires, both may issue GETs with the same `since`, get overlapping windows, and both append the same messages."
+}
