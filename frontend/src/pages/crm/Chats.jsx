@@ -9,9 +9,10 @@ import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
-  ChatCircle, PaperPlaneRight, Robot, User, Circle, XCircle,
+  ChatCircle, PaperPlaneRight, User, Circle, XCircle,
   DownloadSimple, Users, MagnifyingGlass, FileCsv,
 } from "@phosphor-icons/react";
+import { RigoAvatar } from "../../components/rigo";
 
 const POLL_MS = 5000;
 const STATUS_TABS = [
@@ -304,7 +305,7 @@ function StaffBubble({ m }) {
         <div className={`text-[10px] uppercase tracking-[0.12em] mb-0.5 ${
           bot ? "text-[#2D5A27]" : mineLike ? "text-white/80" : "text-[#5C5A55]"
         }`}>
-          {bot && <Robot size={9} weight="fill" className="inline mr-0.5 -mt-0.5"/>}
+          {bot && <RigoAvatar size={12} ring={false} className="inline-block align-middle mr-0.5"/>}
           {m.sender_name} · {m.sender}
         </div>
         <div className="whitespace-pre-wrap leading-snug">{m.text}</div>

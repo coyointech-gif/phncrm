@@ -6,6 +6,61 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 92 (2026-07-17) — Rigo mascot avatar + Public-site guest chat with super-admin toggle
+
+**Rigo mascot** now used consistently everywhere the bot appears
+(user-uploaded asset, hosted on the Emergent CDN):
+- Shared component `/app/frontend/src/components/rigo.jsx`
+  exports `RIGO_AVATAR_URL` + `<RigoAvatar size ring/>`.
+- Swaps: MeChat header + bubbles, Me FAB, CRM Chats bubble sender
+  label, ChatBotSettings header, and the new public widget FAB.
+
+**Public guest chat** — floating chat bubble on the marketing site
+(`/`, all `<G>`-wrapped guest routes) for non-logged-in visitors:
+- `/app/frontend/src/components/PublicChatWidget.jsx` — floating
+  Rigo bubble bottom-right, opens a 96 px wide chat panel. Boots
+  via `GET /public/chat/config`; **hides itself completely if the
+  super-admin has flipped the toggle off**. Uses the branded red
+  (`#C25D38`) so it reads as marketing, not admin.
+- Mounted globally in `App.js` (inside `BrowserRouter`), so it
+  appears on every public route without per-page changes.
+- Stateless — nothing stored in DB. The widget-side reuses the
+  same trigger table as Rigo's logged-in mode.
+- On `__ESCALATE__` (visitor types "human") OR any generic
+  message, the reply includes the register URL and the widget
+  renders an **orange CTA button** `Register on Rescigo →` linking
+  to `public_register_url`.
+
+**Backend endpoints** (`/app/backend/chat_routes.py`):
+- `GET /public/chat/config` — returns `{enabled, bot_name,
+  greeting, register_url, register_cta, office_start, office_end,
+  in_office_hours}`. Returns `{enabled:false}` if no tenant has
+  chat_bot_settings or the toggle is off.
+- `POST /public/chat/ask` — stateless, `{text}` in →
+  `{reply, escalate}` out. Applies the same first-match keyword
+  triggers; on escalate returns a "register first" message with the
+  URL embedded, and sets `escalate:true` so the widget shows the CTA.
+
+**Super-admin toggle** — new "Public website chat" card in
+`/settings/chat-bot`:
+- Big ON/OFF pill button
+  (`data-testid="cb-public-toggle"`), plus editable public greeting,
+  register URL and CTA label. Save button now sends
+  `public_chat_enabled`, `public_greeting`, `public_register_url`
+  and `public_register_cta` alongside the existing keys.
+- Backend `BotSettingsIn` extended with these four fields; defaults
+  are seeded into every tenant's settings doc on first read.
+
+**Verified end-to-end via Playwright:**
+- FAB visible on `/` ✓
+- Panel opens with Rigo greeting ✓
+- "pickup" trigger → correct reply ✓
+- "human" → escalation reply + orange Register CTA visible ✓
+
+Backend hot-reloaded; all three endpoints return correct JSON via
+curl; frontend lint clean on all 7 changed/new files.
+
+
 ### Iter 91 (2026-07-16) — Remove hard 2000 caps on list endpoints
 
 Bumped `.to_list()` from **2000 → 100000** on the core list endpoints

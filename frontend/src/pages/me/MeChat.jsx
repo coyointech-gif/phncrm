@@ -7,9 +7,10 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
 import { toast } from "sonner";
 import {
-  PaperPlaneRight, Robot, ChatCircle, User, Warning, Circle,
+  PaperPlaneRight, ChatCircle, User, Warning, Circle,
 } from "@phosphor-icons/react";
 import { custApi } from "../../lib/customerApi";
+import { RigoAvatar } from "../../components/rigo";
 
 const POLL_MS = 4000;
 
@@ -90,9 +91,7 @@ export default function MeChat() {
       {/* Header */}
       <div className="px-4 py-3 border-b border-[#E5E2D9] bg-[#F0F7EE]">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-[#2D5A27] text-white flex items-center justify-center">
-            <Robot size={20} weight="fill"/>
-          </div>
+          <RigoAvatar size={40} />
           <div className="flex-1 min-w-0">
             <div className="font-heading text-base leading-tight">
               {meta?.bot_name || "Rigo"}
@@ -171,11 +170,13 @@ function Bubble({ m }) {
     <div className={`flex ${mine ? "justify-end" : "justify-start"}`}
          data-testid={`me-chat-msg-${m.id}`}>
       {!mine && (
-        <div className={`w-7 h-7 rounded-full flex items-center justify-center mr-2 ${
-          bot ? "bg-[#2D5A27] text-white" : "bg-[#DDE7F1] text-[#1F3A57]"
-        }`}>
-          {bot ? <Robot size={14} weight="fill"/> : <User size={14} weight="fill"/>}
-        </div>
+        bot ? (
+          <RigoAvatar size={28} className="mr-2 shrink-0" ring={false}/>
+        ) : (
+          <div className="w-7 h-7 rounded-full flex items-center justify-center mr-2 bg-[#DDE7F1] text-[#1F3A57]">
+            <User size={14} weight="fill"/>
+          </div>
+        )
       )}
       <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${
         mine

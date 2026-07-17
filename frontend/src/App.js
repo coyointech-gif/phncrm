@@ -152,6 +152,7 @@ import {
 import MeProfile from "./pages/me/MeProfile";
 import MeChat from "./pages/me/MeChat";
 import ChatBotSettings from "./pages/settings/ChatBotSettings";
+import PublicChatWidget from "./components/PublicChatWidget";
 import PublicPartner from "./pages/public/PublicPartner";
 import { CustomerAuthProvider } from "./lib/customerAuth";
 import { StaffAuthProvider } from "./lib/staffAuth";
@@ -195,6 +196,10 @@ function App() {
           <CustomerAuthProvider>
           <StaffAuthProvider>
             <Toaster position="top-right" richColors />
+            {/* Iter 92 — Public "Rigo" chat widget for guest visitors.
+                Reads /public/chat/config and hides itself when the
+                super-admin flips public_chat_enabled off. */}
+            <PublicChatWidget />
             <Routes>
               <Route path="/" element={<G path="/" label="Home"><HomePage /></G>} />
               <Route path="/government" element={<GovernmentPortal />} />

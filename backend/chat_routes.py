@@ -54,6 +54,17 @@ _DEFAULT_BOT_SETTINGS = {
         "Ask me about pickups, invoices, bag delivery status or say "
         "'human' to talk to our office team."
     ),
+    # Iter 92 — the public site (guest / non-logged-in visitors) can
+    # opt into a lightweight bot chat controlled by this toggle. Only
+    # super-admin / admin can flip it via the settings page.
+    "public_chat_enabled": True,
+    "public_greeting": (
+        "Hi! I'm Rigo. I can answer quick questions about Rescigo's "
+        "waste management services. Want to sign up? Tap 'Register' "
+        "below and I'll walk you through it."
+    ),
+    "public_register_url": "/register",
+    "public_register_cta": "Register on Rescigo",
     "office_start": "10:00",       # 24-h local (see office_tz)
     "office_end": "17:00",
     "office_tz_offset_min": 330,   # IST default (+05:30)
@@ -466,6 +477,11 @@ class BotSettingsIn(BaseModel):
     retention_days: Optional[int] = None
     retention_notice: Optional[str] = None
     triggers: Optional[List[BotTrigger]] = None
+    # Iter 92 — public marketing-site chat
+    public_chat_enabled: Optional[bool] = None
+    public_greeting: Optional[str] = None
+    public_register_url: Optional[str] = None
+    public_register_cta: Optional[str] = None
 
 
 @router.get("/chat-bot/settings")
@@ -505,3 +521,77 @@ async def ensure_chat_indexes():
     except Exception as e:
         # Non-fatal — Mongo will retry on next startup
         print(f"[chat] ensure_chat_indexes error: {e}")
+
+
+# ============================================================
+# =============    PUBLIC-SITE (GUEST) CHAT   ================
+# ============================================================
+# Stateless. Same rule-based Rigo trigger table, no DB writes.
+# Frontend widget calls these two endpoints unauthenticated.
+
+def _pick_public_tenant_settings() -> Optional[dict]:
+    """Public site is a single-tenant landing page (rescigo.in). We look
+    up the *first* tenant's chat settings. If you ever go multi-tenant
+    on the marketing site, gate this behind a hostname → tenant map."""
+    # Cached at module level would be nice but chat_bot_settings gets
+    # mutated live from the admin UI. Fresh read on each call is fine —
+    # the widget only calls /config on mount + /ask per message.
+    return None  # sentinel — actual fetch is async in the endpoint
+
+
+class PublicAskIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+
+
+@router.get("/public/chat/config")
+async def public_chat_config():
+    """Public widget bootstraps from here. Returns whether guest chat
+    is enabled and the branding strings to render."""
+    cfg = await db.chat_bot_settings.find_one({}, {"_id": 0})
+    if not cfg:
+        # No tenant has configured chat yet — widget stays hidden.
+        return {"enabled": False}
+    # Fill defaults for any missing keys (forward compat)
+    for k, v in _DEFAULT_BOT_SETTINGS.items():
+        cfg.setdefault(k, v)
+    if not cfg.get("public_chat_enabled", True):
+        return {"enabled": False}
+    return {
+        "enabled": True,
+        "bot_name": cfg.get("bot_name", DEFAULT_BOT_NAME),
+        "greeting": cfg.get("public_greeting"),
+        "register_url": cfg.get("public_register_url", "/register"),
+        "register_cta": cfg.get("public_register_cta", "Register"),
+        "office_start": cfg.get("office_start"),
+        "office_end":   cfg.get("office_end"),
+        "in_office_hours": _is_office_hours(cfg),
+    }
+
+
+@router.post("/public/chat/ask")
+async def public_chat_ask(body: PublicAskIn):
+    """Stateless bot Q&A for guest visitors. Returns
+    `{reply, escalate}`. When the customer types 'human' or the bot
+    can't answer, we set `escalate=True` so the widget can prompt
+    them to register / login."""
+    cfg = await db.chat_bot_settings.find_one({}, {"_id": 0})
+    if not cfg:
+        return {"reply": "Chat is temporarily disabled — please email us.",
+                "escalate": True}
+    for k, v in _DEFAULT_BOT_SETTINGS.items():
+        cfg.setdefault(k, v)
+    if not cfg.get("public_chat_enabled", True):
+        raise HTTPException(403, "Public chat is disabled")
+    reply = _match_trigger(cfg, body.text)
+    if reply == "__ESCALATE__":
+        register_url = cfg.get("public_register_url", "/register")
+        return {"reply": (
+            "To chat live with our office team, please register first — "
+            f"you'll get a login and can then reach us anytime. "
+            f"Open the Register page: {register_url}"
+        ), "escalate": True}
+    if reply:
+        return {"reply": reply, "escalate": False}
+    if not _is_office_hours(cfg):
+        return {"reply": cfg.get("off_hours_message"), "escalate": False}
+    return {"reply": cfg.get("fallback"), "escalate": False}

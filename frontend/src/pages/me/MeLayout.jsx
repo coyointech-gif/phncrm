@@ -5,6 +5,7 @@ import {
   User, ShoppingBag, Package, SignOut, CaretRight, ChatCircleDots,
 } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
+import { RIGO_AVATAR_URL } from "../../components/rigo";
 
 // Bottom nav — keep it lean, only the 4 most-used destinations
 const BOTTOM_TABS = [
@@ -135,15 +136,16 @@ export default function MeLayout() {
         <Outlet />
       </main>
 
-      {/* Iter 90 — floating Rigo chat FAB, hides on the chat page itself */}
+      {/* Iter 90/92 — floating Rigo chat FAB with mascot avatar */}
       {!window.location.pathname.startsWith("/me/chat") && (
         <Link
           to="/me/chat"
           data-testid="me-chat-fab"
-          className="fixed bottom-24 right-4 z-30 w-14 h-14 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105"
+          className="fixed bottom-24 right-4 z-30 w-14 h-14 rounded-full bg-white ring-2 ring-[#C25D38]/50 shadow-lg overflow-hidden transition-transform hover:scale-105"
           title="Chat with Rigo"
         >
-          <ChatCircleDots size={26} weight="fill" />
+          <img src={RIGO_AVATAR_URL} alt="Rigo" className="w-full h-full object-cover" />
+          <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#C25D38] ring-2 ring-white animate-pulse"/>
         </Link>
       )}
 
