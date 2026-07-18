@@ -197,9 +197,13 @@ class TestNotifyPoll:
         assert isinstance(d["total_unread"], int)
 
     def test_pending_count_reflects_new_handoff(self, admin_h):
+        # Use a fresh phone so Iter 94 handoff-dedupe doesn't reuse an
+        # existing pending conversation and mask the pending++ bump.
+        import time as _t
+        fresh_phone = f"9{int(_t.time()) % 1000000000:09d}"[:10]
         before = requests.get(f"{API}/chat/notify-poll", headers=admin_h, timeout=15).json()["pending"]
         requests.post(f"{API}/public/chat/handoff", json={
-            "name": "TEST_bell", "phone": NEW_PHONE, "topic": "other",
+            "name": "TEST_bell", "phone": fresh_phone, "topic": "other",
             "initial_message": "trigger bell",
         }, timeout=15)
         after = requests.get(f"{API}/chat/notify-poll", headers=admin_h, timeout=15).json()["pending"]

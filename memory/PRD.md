@@ -6,6 +6,49 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 94 (2026-07-18) — Chat dedupe by phone + reply-name tags + "View history" + "Ask Rigo" FAB pill
+
+Follow-up polish on the state-machine widget shipped in Iter 93:
+
+- **Handoff dedupe** (`POST /public/chat/handoff`) — if an OPEN
+  conversation (pending/human/bot) already exists for the same phone
+  in the same tenant, it is reused instead of creating a fresh row.
+  Response now includes `reused: true|false`. Prevents the CRM inbox
+  from bloating with duplicates when the same visitor reopens the
+  widget or refreshes the tab.
+- **CRM inbox grouped by phone** — `GET /chat/conversations` accepts
+  a new `group_by_phone=true` flag which returns each unique phone
+  once, with a `history[]` array of past conversation summaries
+  attached. Frontend Chats.jsx passes this flag by default.
+- **View history drawer** — CRM ChatPane header now has a "History"
+  button (with a badge showing the count of past chats) that opens
+  an inline drawer listing every conversation from that phone. Each
+  drawer entry expands to a mini-transcript of past messages.
+- **New endpoint** `GET /chat/conversations/by-phone?phone=` returns
+  every conversation with a matching last-10-digit phone regardless
+  of format (`9876543210` / `+91 98765 43210` / `98765-43210` all
+  match).
+- **Reply-name tags in bubbles** — public widget MsgBubble now shows
+  a green "Bot" pill next to Rigo's name and a blue "Team" pill next
+  to staff names, so visitors can tell who's replying at a glance.
+  Ask-Rigo bot bubbles get the same treatment.
+- **"Ask Rigo" FAB pill** — a friendly `● Ask Rigo` pill floats to
+  the left of the FAB on desktop (sm+), gently bounces every 3.4s
+  to catch attention, and clicks through to open the widget.
+- **List sidebar** — conversation rows now show a `+N past` mini-pill
+  when the phone has additional past conversations.
+- **Auto-refresh** — the CRM inbox already re-polls `loadConvs` every
+  5s (unchanged); the ChatPane message list re-polls every 5s; the
+  topbar bell re-polls `/chat/notify-poll` every 8s.
+
+**Verified** via `testing_agent_v3_fork` (iter53): backend 7/7 new
+pytest cases pass + all iter93 tests still pass after a small fix
+to `TestNotifyPoll::test_pending_count_reflects_new_handoff` to use
+a fresh phone (dedupe now correctly ignores duplicate handoffs).
+Frontend Playwright verified the FAB pill, Bot/Team tags, +N past
+pill, History drawer expansion, and CRM inbox auto-refresh.
+
+
 ### Iter 93 (2026-07-17) — Rigo chat state-machine (Phase 1) + Admin topbar chat bell
 
 **Public chat widget rebuilt as a multi-step state machine** — the
