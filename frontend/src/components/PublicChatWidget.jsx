@@ -45,14 +45,30 @@ export default function PublicChatWidget() {
   const [cfg, setCfg] = useState(null);
   const [open, setOpen] = useState(false);
 
+  // Hide entirely for logged-in staff/admin users — the topbar bell is
+  // their entry point. Also hide inside the /me customer app (which
+  // has its own /me/chat page) and /staff-app (field-staff mobile).
+  const path = typeof window !== "undefined" ? window.location.pathname : "";
+  const hasStaffToken = typeof window !== "undefined" &&
+    !!localStorage.getItem("rescigo_token");
+  const hideByPath = path.startsWith("/me") || path.startsWith("/staff-app")
+      || path.startsWith("/dashboard") || path.startsWith("/customers")
+      || path.startsWith("/operations") || path.startsWith("/crm")
+      || path.startsWith("/finance") || path.startsWith("/settings")
+      || path.startsWith("/reports") || path.startsWith("/gov")
+      || path.startsWith("/partners") || path.startsWith("/inventory")
+      || path.startsWith("/qr") || path.startsWith("/routes")
+      || path.startsWith("/staff") || path.startsWith("/workforce");
+
   useEffect(() => {
+    if (hasStaffToken || hideByPath) return;
     fetch(`${API}/public/chat/config`)
       .then(r => (r.ok ? r.json() : Promise.reject()))
       .then(d => { if (d.enabled) setCfg(d); })
       .catch(() => {});
-  }, []);
+  }, [hasStaffToken, hideByPath]);
 
-  if (!cfg) return null;
+  if (hasStaffToken || hideByPath || !cfg) return null;
 
   return (
     <>

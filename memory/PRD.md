@@ -6,6 +6,55 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 95 (2026-07-18) — Chat workflow (Tasks + Leads + Convert) + composer always-on
+
+- **Composer always visible + auto-focus after send** — CRM `ChatPane`,
+  public-widget `LiveChatStep`, and customer app `MeChat` composers
+  now use a sticky footer + `inputRef` + `autoFocus` + a
+  `requestAnimationFrame(() => inputRef.current?.focus())` post-send
+  so office staff can keep typing without clicking back in.
+- **Create Task** button in the CRM ChatPane header opens a modal
+  (title / description / priority / due date / assignee). POSTs to
+  `/chat/conversations/{cid}/tasks` which writes to
+  `db.chat_followup_tasks` with links to conv + customer + lead + user.
+  A `📌 Task created…` system note is auto-posted into the thread.
+  A chip row above the composer shows the top 3 open tasks.
+- **Create Lead** button — only visible when `is_public_visitor &&
+  !lead_id`. POSTs to `/chat/conversations/{cid}/lead`; idempotent
+  by phone (returns existing lead if one exists). Saves under CRM
+  Leads with `source='chat_widget'` + `chat_conversation_id` linkage.
+- **Auto-lead** — new-customer public handoffs (`is_existing=false`,
+  no reused conv) now transparently create a lead in `db.leads` on
+  the fly and stash `lead_id` on the conversation. The public
+  handoff response includes `lead_id`.
+- **Convert Lead → Customer** button (appears when `lead_id` &&
+  !`customer_id`) → modal collects LSGD/ward/type → POSTs to
+  `/leads/{lead_id}/convert-to-customer`. Server creates the
+  customer (reusing an existing customer by phone if one exists),
+  marks the lead `status='converted'`, migrates every matching
+  `chat_conversations.customer_id` and `chat_followup_tasks.customer_id`
+  to the new customer, and posts a `✅ Lead converted…` system note
+  across every linked conversation. Fully idempotent on 2nd call.
+- **Public widget scoped-out of staff pages** — `PublicChatWidget`
+  now short-circuits and renders null when a `rescigo_token` exists
+  in localStorage OR the current path is under any admin route
+  (`/crm`, `/dashboard`, `/customers`, `/operations`, `/finance`,
+  `/settings`, `/staff-app`, `/me`, etc.), fixing an overlap bug
+  where the visitor FAB was intercepting clicks on the CRM chat
+  Send button.
+- **Customer app unified thread** — verified: `MeChat` already
+  renders `chat_messages` (bot + staff + customer + system kinds)
+  in one continuous chronological list, with role labels next to
+  each bubble. No separate Bot/Staff tabs; requirement already met.
+
+**Verified** via `testing_agent_v3_fork` (iter54): backend **16/16
+new pytest** all green (`/app/backend/tests/test_iter95_chat_workflow.py`);
+auto-lead idempotency, task CRUD + validation, lead already-linked
+branch, convert-lead migration + idempotency all pass. One frontend
+overlap bug caught + fixed same-loop (FAB was covering
+`chat-send` on `/crm/chats`). Iter 93/94 regressions clean.
+
+
 ### Iter 94 (2026-07-18) — Chat dedupe by phone + reply-name tags + "View history" + "Ask Rigo" FAB pill
 
 Follow-up polish on the state-machine widget shipped in Iter 93:
