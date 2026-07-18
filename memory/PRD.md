@@ -6,6 +6,35 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 96 (2026-07-18) — Staff chat scroll fix + Create-Ticket (replaces Create-Task) from chat
+
+- **Message-list scroll fixed** — the CRM ChatPane wrapper is now
+  `h-full min-h-0`, the messages container is
+  `flex-1 min-h-0 overflow-y-auto`, and the composer switched from
+  `sticky bottom-0` to `shrink-0`. Long transcripts scroll cleanly
+  now, native scrollbar visible, composer stays pinned to the bottom.
+- **"Create Ticket" replaces "Task"** in the staff ChatPane header.
+  Clicking opens `ChatTicketModal` — a full New Ticket form
+  prefilled with the visitor's `customer_name`, `phone`, `email`,
+  and the last chat preview as the Issue. Source chip `Chat` and
+  Mood `Normal` are preselected; office staff can tweak everything.
+- Ticket submits to `POST /api/tickets` with a new optional
+  `chat_conversation_id` field that:
+    * writes a `🎫 Ticket TKT-000123 created · priority MEDIUM ·
+      status open` system message straight into the chat thread so
+      both staff and customer see it in-context,
+    * lets us later GET `/api/tickets?chat_conversation_id=<cid>`
+      to render 🎫 chips above the composer with links to the
+      full ticket in the Tickets page.
+- Backwards-compatible: existing `/chat/conversations/{cid}/tasks`
+  endpoints kept intact for the previous follow-up-task feature.
+
+**Verified** via `testing_agent_v3_fork` (iter55): backend **8/8 new
+pytest** green, scrollbar behaviour, ticket-modal prefill, system
+message insertion, and 🎫 chip rendering all confirmed. Iter 93-95
+regressions clean.
+
+
 ### Iter 95 (2026-07-18) — Chat workflow (Tasks + Leads + Convert) + composer always-on
 
 - **Composer always visible + auto-focus after send** — CRM `ChatPane`,
