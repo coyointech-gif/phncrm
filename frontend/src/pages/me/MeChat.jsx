@@ -22,6 +22,7 @@ export default function MeChat() {
   const [showRetention, setShowRetention] = useState(true);
   const scrollRef = useRef(null);
   const lastAtRef = useRef(null);
+  const inputRef = useRef(null);
 
   const loadInitial = useCallback(async () => {
     const [conv, m] = await Promise.all([
@@ -82,7 +83,11 @@ export default function MeChat() {
     } catch (e) {
       toast.error("Message failed. Try again.");
       setMsgs(prev => prev.filter(m => m.id !== optId));
-    } finally { setSending(false); }
+    } finally {
+      setSending(false);
+      // Iter 95 — keep composer visible and re-focus for continuous chatting.
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
   };
 
   return (
@@ -131,9 +136,10 @@ export default function MeChat() {
         {msgs.map(m => <Bubble key={m.id} m={m}/>)}
       </div>
 
-      {/* Composer */}
-      <div className="border-t border-[#E5E2D9] p-3 flex items-end gap-2 bg-white">
+      {/* Composer — always visible, auto-focus after send */}
+      <div className="border-t border-[#E5E2D9] p-3 flex items-end gap-2 bg-white sticky bottom-0">
         <textarea
+          ref={inputRef}
           value={draft}
           onChange={e => setDraft(e.target.value)}
           onKeyDown={e => {
@@ -141,8 +147,9 @@ export default function MeChat() {
           }}
           placeholder="Type a message… (Enter to send, Shift+Enter for newline)"
           rows={1}
+          autoFocus
           data-testid="me-chat-input"
-          className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none"
+          className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none focus:border-[#2D5A27] outline-none"
         />
         <button onClick={send} disabled={sending || !draft.trim()}
                 data-testid="me-chat-send"

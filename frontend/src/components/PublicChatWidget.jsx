@@ -548,6 +548,7 @@ function LiveChatStep({ step, setStep, session, ctx }) {
   const [waited, setWaited] = useState(0);       // seconds
   const scrollRef = useRef(null);
   const sinceRef = useRef(null);
+  const inputRef = useRef(null);
 
   const poll = useCallback(async () => {
     try {
@@ -602,7 +603,10 @@ function LiveChatStep({ step, setStep, session, ctx }) {
         body: JSON.stringify({ session_token: session.token, text: t }),
       });
       if (r.ok) { setDraft(""); await poll(); }
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
   };
 
   const leave = async () => {
@@ -660,6 +664,8 @@ function LiveChatStep({ step, setStep, session, ctx }) {
       {/* Composer — always available so visitor can add context while queued */}
       <div className="border-t border-[#E5E2D9] p-3 flex items-end gap-2 bg-white">
         <input value={draft} onChange={e => setDraft(e.target.value)}
+                ref={inputRef}
+                autoFocus
                 onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); send(); } }}
                 placeholder={status === "human" ? "Reply to our team…" : "Add more details…"}
                 data-testid="live-input"

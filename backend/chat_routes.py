@@ -893,6 +893,22 @@ async def public_chat_handoff(body: PubHandoffIn, request: Request):
         )
         await _post_bot_message(conv, ack, cfg)
 
+    # Iter 95 — auto-save NEW visitors as CRM leads so nothing slips through
+    # the cracks. Existing customers skip this (they already exist in db).
+    lead_id = None
+    if not existing and not body.is_existing:
+        lead_doc = await _auto_create_lead_from_chat(tid, conv, body)
+        if lead_doc:
+            lead_id = lead_doc["id"]
+            await db.chat_conversations.update_one(
+                {"id": conv_id}, {"$set": {"lead_id": lead_id}},
+            )
+            await _post_message(
+                conv, sender="system", sender_id="rigo", sender_name="Rigo",
+                text=f"📇 Saved as CRM lead ({lead_id[:8]}…) · source=chat_widget",
+                kind="system",
+            )
+
     token = _create_visitor_token(conv_id, tid, body.phone.strip())
     return {
         "session_token": token,
@@ -900,7 +916,42 @@ async def public_chat_handoff(body: PubHandoffIn, request: Request):
         "status": conv.get("status", "pending"),
         "in_office_hours": _is_office_hours(cfg),
         "reused": bool(existing),
+        "lead_id": lead_id or existing and existing.get("lead_id"),
     }
+
+
+async def _auto_create_lead_from_chat(tid: str, conv: dict, body) -> Optional[dict]:
+    """Create a CRM lead from a public-widget handoff.
+    Idempotent by (tenant_id, phone) — won't duplicate an existing lead."""
+    phone = (body.phone or "").strip()
+    if not phone:
+        return None
+    # If the same phone already has a lead, just link the conv to it.
+    existing_lead = await db.leads.find_one(
+        {"tenant_id": tid, "phone": phone}, {"_id": 0},
+    )
+    if existing_lead:
+        return existing_lead
+    doc = {
+        "id": new_id(),
+        "tenant_id": tid,
+        "name": body.name.strip(),
+        "phone": phone,
+        "email": (body.email or "").strip() or None,
+        "source": "chat_widget",
+        "location": body.lsgd_hint or None,
+        "notes": body.initial_message or f"Chat enquiry · Topic: {body.topic or 'general'}",
+        "status": "new",
+        "topic": body.topic,
+        "chat_conversation_id": conv["id"],
+        "assigned_to": None,
+        "created_by": "public_widget",
+        "created_at": now_iso(),
+        "next_followup_date": None,
+    }
+    await db.leads.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
 
 
 def _visitor_conv_or_401(token: str) -> tuple:
@@ -1039,3 +1090,269 @@ async def chat_notify_poll(user: dict = Depends(get_current_user)):
         "total_unread": pending + human_unread_n,
         "latest_customer_msg_at": (latest or {}).get("created_at"),
     }
+
+
+# ============================================================
+# =====  ITER 95 · FOLLOW-UP TASKS + LEAD FROM CHAT  =========
+# ============================================================
+_FOLLOW_ROLES = (
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
+    ROLE_OFFICE, ROLE_OFFICE_NEW,
+)
+
+
+class ChatTaskIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: Optional[str] = None
+    priority: str = "medium"          # low | medium | high
+    due_date: Optional[str] = None    # ISO date
+    assigned_to: Optional[str] = None # user id (defaults to caller)
+
+
+class ChatLeadIn(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    location: Optional[str] = None
+    topic: Optional[str] = None
+    notes: Optional[str] = None
+    assigned_to: Optional[str] = None
+
+
+class LeadConvertIn(BaseModel):
+    lsgd_id: Optional[str] = None
+    lsgd_name: Optional[str] = None
+    ward_no: Optional[str] = None
+    customer_type: Optional[str] = "residential"
+    primary_waste_types: Optional[List[str]] = None
+
+
+@router.post("/chat/conversations/{cid}/tasks")
+async def create_chat_followup_task(cid: str, body: ChatTaskIn,
+                                     user: dict = Depends(require_roles(*_FOLLOW_ROLES))):
+    """Create a follow-up task linked to this conversation + customer."""
+    tid = user["tenant_id"]
+    conv = await db.chat_conversations.find_one(
+        {"id": cid, "tenant_id": tid}, {"_id": 0},
+    )
+    if not conv:
+        raise HTTPException(404, "Conversation not found")
+    if body.priority not in {"low", "medium", "high"}:
+        raise HTTPException(400, "Invalid priority")
+
+    assignee_id = body.assigned_to or user["id"]
+    assignee = await db.users.find_one({"id": assignee_id, "tenant_id": tid}, {"_id": 0})
+    assignee_name = (assignee or {}).get("name") or user.get("name") or "—"
+
+    doc = {
+        "id": new_id(),
+        "tenant_id": tid,
+        "title": body.title.strip(),
+        "description": (body.description or "").strip(),
+        "priority": body.priority,
+        "due_date": body.due_date,
+        "status": "open",
+        "assigned_to": assignee_id,
+        "assigned_to_name": assignee_name,
+        "customer_id": conv.get("customer_id"),
+        "customer_name": conv.get("customer_name"),
+        "customer_phone": conv.get("customer_phone"),
+        "chat_conversation_id": cid,
+        "lead_id": conv.get("lead_id"),
+        "created_by": user["id"],
+        "created_by_name": user.get("name"),
+        "created_at": now_iso(),
+        "source": "chat",
+    }
+    await db.chat_followup_tasks.insert_one(doc)
+    doc.pop("_id", None)
+
+    await _post_message(
+        conv, sender="system", sender_id="rigo", sender_name="Rigo",
+        text=f"📌 Task created: \u201c{doc['title']}\u201d → {assignee_name} · {body.priority.upper()}"
+             + (f" · due {body.due_date}" if body.due_date else ""),
+        kind="system",
+    )
+    await audit(tid, user["id"], "chat.task.create", doc["id"])
+    return doc
+
+
+@router.get("/chat/conversations/{cid}/tasks")
+async def list_chat_followup_tasks(cid: str,
+                                    user: dict = Depends(get_current_user)):
+    tid = user["tenant_id"]
+    tasks = await db.chat_followup_tasks.find(
+        {"tenant_id": tid, "chat_conversation_id": cid}, {"_id": 0},
+    ).sort("created_at", -1).to_list(500)
+    return tasks
+
+
+@router.post("/chat/followup-tasks/{task_id}/status")
+async def update_chat_task_status(task_id: str, status: str,
+                                    user: dict = Depends(require_roles(*_FOLLOW_ROLES))):
+    if status not in {"open", "in_progress", "done", "cancelled"}:
+        raise HTTPException(400, "Invalid status")
+    r = await db.chat_followup_tasks.update_one(
+        {"id": task_id, "tenant_id": user["tenant_id"]},
+        {"$set": {"status": status, "updated_at": now_iso(),
+                  "updated_by": user["id"]}},
+    )
+    if r.matched_count == 0:
+        raise HTTPException(404, "Task not found")
+    return {"ok": True}
+
+
+@router.post("/chat/conversations/{cid}/lead")
+async def create_lead_from_chat(cid: str, body: ChatLeadIn,
+                                 user: dict = Depends(require_roles(*_FOLLOW_ROLES))):
+    """Idempotent: attach a lead to this conversation."""
+    tid = user["tenant_id"]
+    conv = await db.chat_conversations.find_one(
+        {"id": cid, "tenant_id": tid}, {"_id": 0},
+    )
+    if not conv:
+        raise HTTPException(404, "Conversation not found")
+    if conv.get("lead_id"):
+        lead = await db.leads.find_one(
+            {"id": conv["lead_id"], "tenant_id": tid}, {"_id": 0},
+        )
+        if lead:
+            return {"lead": lead, "already_linked": True}
+
+    phone = (body.phone or conv.get("customer_phone") or "").strip()
+    if not phone:
+        raise HTTPException(400, "Phone is required to create a lead")
+
+    existing = await db.leads.find_one(
+        {"tenant_id": tid, "phone": phone}, {"_id": 0},
+    )
+    if existing:
+        await db.chat_conversations.update_one(
+            {"id": cid}, {"$set": {"lead_id": existing["id"]}},
+        )
+        return {"lead": existing, "already_linked": True}
+
+    lead = {
+        "id": new_id(),
+        "tenant_id": tid,
+        "name": (body.name or conv.get("customer_name") or "Chat lead").strip(),
+        "phone": phone,
+        "email": body.email or conv.get("customer_email"),
+        "source": "chat_widget",
+        "location": body.location or conv.get("lsgd_hint"),
+        "notes": body.notes or f"Chat handoff · Topic: {body.topic or conv.get('topic') or 'general'}",
+        "status": "new",
+        "topic": body.topic or conv.get("topic"),
+        "chat_conversation_id": cid,
+        "assigned_to": body.assigned_to or conv.get("assigned_staff_id"),
+        "created_by": user["id"],
+        "created_at": now_iso(),
+        "next_followup_date": None,
+    }
+    await db.leads.insert_one(lead)
+    await db.chat_conversations.update_one(
+        {"id": cid}, {"$set": {"lead_id": lead["id"]}},
+    )
+    lead.pop("_id", None)
+    await _post_message(
+        conv, sender="system", sender_id="rigo", sender_name="Rigo",
+        text=f"📇 Lead created ({lead['id'][:8]}\u2026) · assigned to "
+             f"{lead.get('assigned_to') or 'unassigned'}",
+        kind="system",
+    )
+    await audit(tid, user["id"], "chat.lead.create", lead["id"])
+    return {"lead": lead, "already_linked": False}
+
+
+@router.post("/leads/{lead_id}/convert-to-customer")
+async def convert_lead_to_customer(lead_id: str, body: LeadConvertIn,
+                                     user: dict = Depends(require_roles(*_FOLLOW_ROLES))):
+    """Turn a lead into a full customer while PRESERVING every existing
+    chat conversation, follow-up task and lead-note linkage."""
+    tid = user["tenant_id"]
+    lead = await db.leads.find_one({"id": lead_id, "tenant_id": tid}, {"_id": 0})
+    if not lead:
+        raise HTTPException(404, "Lead not found")
+    if lead.get("status") == "converted" and lead.get("converted_customer_id"):
+        cust = await db.customers.find_one(
+            {"id": lead["converted_customer_id"], "tenant_id": tid}, {"_id": 0},
+        )
+        if cust:
+            return {"customer": cust, "already_converted": True}
+
+    existing_cust = await db.customers.find_one(
+        {"tenant_id": tid, "phone": lead.get("phone")}, {"_id": 0},
+    )
+    if existing_cust:
+        customer = existing_cust
+    else:
+        customer = {
+            "id": new_id(),
+            "tenant_id": tid,
+            "name": lead.get("name") or "Customer",
+            "phone": lead.get("phone"),
+            "email": lead.get("email"),
+            "customer_type": body.customer_type or "residential",
+            "lsgd_id": body.lsgd_id,
+            "lsgd_name": body.lsgd_name or lead.get("location"),
+            "ward_no": body.ward_no,
+            "primary_waste_types": body.primary_waste_types or [],
+            "status": "active",
+            "verified": False,
+            "created_by": user["id"],
+            "created_at": now_iso(),
+            "source": "converted_from_lead",
+            "converted_from_lead_id": lead_id,
+        }
+        await db.customers.insert_one(customer)
+        customer.pop("_id", None)
+
+    await db.leads.update_one(
+        {"id": lead_id},
+        {"$set": {"status": "converted",
+                  "converted_customer_id": customer["id"],
+                  "converted_at": now_iso(),
+                  "converted_by": user["id"]}},
+    )
+
+    # Migrate chat conversations + tasks matching this phone to the customer
+    digits10 = _normalize_phone(lead.get("phone") or "")
+    if digits10 and len(digits10) >= 7:
+        import re as _re
+        pattern = r".*" + r"\D*".join(digits10) + r"$"
+        await db.chat_conversations.update_many(
+            {"tenant_id": tid, "customer_phone": {"$regex": pattern}},
+            {"$set": {"customer_id": customer["id"],
+                      "is_public_visitor": False,
+                      "is_existing": True}},
+        )
+        await db.chat_followup_tasks.update_many(
+            {"tenant_id": tid, "customer_phone": {"$regex": pattern}},
+            {"$set": {"customer_id": customer["id"]}},
+        )
+    await db.chat_conversations.update_many(
+        {"tenant_id": tid, "lead_id": lead_id},
+        {"$set": {"customer_id": customer["id"]}},
+    )
+
+    # Timeline pin across every linked conv
+    convs_now = await db.chat_conversations.find(
+        {"tenant_id": tid, "$or": [
+            {"customer_id": customer["id"]},
+            {"lead_id": lead_id},
+        ]}, {"_id": 0},
+    ).to_list(500)
+    for c in convs_now:
+        await _post_message(
+            c, sender="system", sender_id="rigo", sender_name="Rigo",
+            text=f"\u2705 Lead converted to customer ({customer['id'][:8]}\u2026) by {user.get('name') or 'staff'}",
+            kind="system",
+        )
+
+    await audit(tid, user["id"], "lead.convert", lead_id,
+                 meta={"customer_id": customer["id"]})
+    return {"customer": customer,
+            "lead": {**lead, "status": "converted",
+                      "converted_customer_id": customer["id"]},
+            "already_converted": False}
+

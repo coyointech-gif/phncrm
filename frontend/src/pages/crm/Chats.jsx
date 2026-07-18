@@ -11,8 +11,10 @@ import { toast } from "sonner";
 import {
   ChatCircle, PaperPlaneRight, User, Circle, XCircle,
   DownloadSimple, Users, MagnifyingGlass, FileCsv,
+  Plus, ClipboardText, UserCirclePlus, ArrowsClockwise,
 } from "@phosphor-icons/react";
 import { RigoAvatar } from "../../components/rigo";
+import { useNavigate } from "react-router-dom";
 
 const POLL_MS = 5000;
 const STATUS_TABS = [
@@ -179,8 +181,14 @@ function ChatPane({ cid, onClose, onDirty }) {
   const [history, setHistory] = useState(null);   // null | [] | [convs]
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyMsgs, setHistoryMsgs] = useState({}); // conv_id -> messages[]
+  const [tasks, setTasks] = useState([]);
+  const [showTaskModal, setShowTaskModal] = useState(false);
+  const [showLeadModal, setShowLeadModal] = useState(false);
+  const [showConvertModal, setShowConvertModal] = useState(false);
   const scrollRef = useRef(null);
   const lastAtRef = useRef(null);
+  const inputRef = useRef(null);
+  const navigate = useNavigate();
 
   const loadInitial = useCallback(async () => {
     const [cData, m] = await Promise.all([
@@ -229,8 +237,20 @@ function ChatPane({ cid, onClose, onDirty }) {
       await poll();
       onDirty?.();
     } catch (e) { toast.error(formatApiError(e)); }
-    finally { setSending(false); }
+    finally {
+      setSending(false);
+      // Iter 95 — keep composer visible + refocus so staff can keep typing
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
   };
+
+  const loadTasks = useCallback(async () => {
+    try {
+      const r = await api.get(`/chat/conversations/${cid}/tasks`);
+      setTasks(r.data);
+    } catch { /* silent — tasks are optional */ }
+  }, [cid]);
+  useEffect(() => { if (cid) loadTasks(); }, [cid, loadTasks]);
 
   const closeConv = async () => {
     if (!window.confirm("Close this conversation?")) return;
@@ -286,6 +306,38 @@ function ChatPane({ cid, onClose, onDirty }) {
               </span>
             )}
           </button>
+        )}
+        <button onClick={() => setShowTaskModal(true)}
+                data-testid="chat-create-task-btn"
+                title="Create a follow-up task from this chat"
+                className="p-2 rounded hover:bg-[#F7F6F2] text-[#5A4600] flex items-center gap-1 text-[11px]">
+          <ClipboardText size={16} weight="fill"/>
+          <span className="hidden md:inline">Task</span>
+        </button>
+        {conv.is_public_visitor && !conv.lead_id && (
+          <button onClick={() => setShowLeadModal(true)}
+                  data-testid="chat-create-lead-btn"
+                  title="Create a CRM lead from this new-customer chat"
+                  className="p-2 rounded hover:bg-[#F7F6F2] text-[#1A4E12] flex items-center gap-1 text-[11px]">
+            <UserCirclePlus size={16} weight="fill"/>
+            <span className="hidden md:inline">Create Lead</span>
+          </button>
+        )}
+        {conv.lead_id && !conv.customer_id && (
+          <button onClick={() => setShowConvertModal(true)}
+                  data-testid="chat-convert-lead-btn"
+                  title="Convert this lead to a customer (chat history preserved)"
+                  className="p-2 rounded hover:bg-[#EDF7EA] text-[#1A4E12] flex items-center gap-1 text-[11px] bg-[#F0F7EE]">
+            <ArrowsClockwise size={16} weight="fill"/>
+            <span className="hidden md:inline">Convert</span>
+          </button>
+        )}
+        {conv.lead_id && conv.customer_id && (
+          <span className="p-2 rounded bg-[#EDF7EA] text-[#1A4E12] text-[10px] font-semibold flex items-center gap-1"
+                data-testid="chat-converted-badge"
+                title="This lead has been converted to a customer">
+            ✓ Converted
+          </span>
         )}
         <button onClick={closeConv}
                 data-testid="chat-close-btn"
@@ -362,22 +414,74 @@ function ChatPane({ cid, onClose, onDirty }) {
         {msgs.map(m => <StaffBubble key={m.id} m={m}/>)}
       </div>
 
-      {/* Composer */}
-      <div className="border-t border-[#E5E2D9] p-3 flex items-end gap-2">
-        <textarea
-          value={draft} onChange={e => setDraft(e.target.value)}
-          onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
-          placeholder="Reply to customer… (Enter to send)"
-          rows={1}
-          data-testid="chat-input"
-          className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none"
-        />
-        <button onClick={send} disabled={sending || !draft.trim()}
-                data-testid="chat-send"
-                className="h-10 w-10 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white flex items-center justify-center shrink-0">
-          <PaperPlaneRight size={16} weight="fill"/>
-        </button>
+      {/* Composer — ALWAYS visible, never hidden after send */}
+      <div className="border-t border-[#E5E2D9] p-3 bg-white sticky bottom-0"
+           data-testid="chat-composer">
+        {tasks.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {tasks.slice(0, 3).map(t => (
+              <span key={t.id}
+                    data-testid={`chat-task-chip-${t.id}`}
+                    title={t.description || t.title}
+                    className={`text-[10px] px-2 py-0.5 rounded-full border ${
+                      t.status === "done"
+                        ? "bg-[#EDF7EA] border-[#B5D5AC] text-[#1A4E12]"
+                        : t.priority === "high"
+                          ? "bg-[#FBEBE5] border-[#EFC7B6] text-[#7A2E18]"
+                          : "bg-[#FDF6E4] border-[#F0DDB2] text-[#5A4600]"
+                    }`}>
+                📌 {t.title.slice(0, 40)} · {t.assigned_to_name}
+              </span>
+            ))}
+            {tasks.length > 3 && (
+              <span className="text-[10px] text-[#8A8780]">+{tasks.length - 3} more</span>
+            )}
+          </div>
+        )}
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={inputRef}
+            value={draft} onChange={e => setDraft(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
+            placeholder="Reply to customer… (Enter to send)"
+            rows={1}
+            autoFocus
+            data-testid="chat-input"
+            className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none focus:border-[#2D5A27] outline-none"
+          />
+          <button onClick={send} disabled={sending || !draft.trim()}
+                  data-testid="chat-send"
+                  className="h-10 w-10 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white flex items-center justify-center shrink-0">
+            <PaperPlaneRight size={16} weight="fill"/>
+          </button>
+        </div>
       </div>
+
+      {/* Modals — Create Task / Create Lead / Convert to Customer */}
+      {showTaskModal && (
+        <CreateTaskModal cid={cid} conv={conv}
+          onClose={() => setShowTaskModal(false)}
+          onCreated={() => { setShowTaskModal(false); loadTasks(); poll(); }}/>
+      )}
+      {showLeadModal && (
+        <CreateLeadModal cid={cid} conv={conv}
+          onClose={() => setShowLeadModal(false)}
+          onCreated={(lead) => {
+            setShowLeadModal(false);
+            setConv(c => c ? { ...c, lead_id: lead.id } : c);
+            poll();
+            toast.success(`Lead created · ${lead.name}`);
+          }}/>
+      )}
+      {showConvertModal && (
+        <ConvertLeadModal lead_id={conv?.lead_id}
+          onClose={() => setShowConvertModal(false)}
+          onDone={(customer) => {
+            setShowConvertModal(false);
+            toast.success(`Customer created · ${customer.name}`);
+            navigate(`/customers/${customer.id}`);
+          }}/>
+      )}
     </>
   );
 }
@@ -413,5 +517,215 @@ function StaffBubble({ m }) {
         </div>
       </div>
     </div>
+  );
+}
+
+
+// ============================================================
+// ==============  MODALS (Iter 95)  ==========================
+// ============================================================
+
+function ModalShell({ title, onClose, children }) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+         onClick={onClose}>
+      <div className="bg-white rounded-2xl w-full max-w-md shadow-2xl"
+           onClick={e => e.stopPropagation()}>
+        <div className="p-4 border-b border-[#E5E2D9] flex items-center justify-between">
+          <h3 className="font-heading text-lg">{title}</h3>
+          <button onClick={onClose} className="w-8 h-8 rounded-full hover:bg-[#F7F6F2]"
+                  data-testid="modal-close-btn">
+            <XCircle size={16} className="mx-auto"/>
+          </button>
+        </div>
+        <div className="p-4 space-y-3">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function CreateTaskModal({ cid, conv, onClose, onCreated }) {
+  const [title, setTitle] = useState("");
+  const [desc, setDesc] = useState("");
+  const [priority, setPriority] = useState("medium");
+  const [due, setDue] = useState("");
+  const [assignees, setAssignees] = useState([]);
+  const [assignedTo, setAssignedTo] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.get("/users?role=office_staff").then(r => setAssignees(r.data || []))
+       .catch(() => setAssignees([]));
+  }, []);
+
+  const submit = async () => {
+    if (!title.trim()) { toast.error("Title is required"); return; }
+    setBusy(true);
+    try {
+      await api.post(`/chat/conversations/${cid}/tasks`, {
+        title: title.trim(), description: desc.trim() || null,
+        priority, due_date: due || null,
+        assigned_to: assignedTo || null,
+      });
+      toast.success("Task created");
+      onCreated?.();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <ModalShell title={`Create task · ${conv?.customer_name || "Chat"}`} onClose={onClose}>
+      <input placeholder="Task title" value={title} onChange={e => setTitle(e.target.value)}
+              autoFocus data-testid="task-modal-title"
+              className="w-full h-11 px-3 border border-[#E5E2D9] rounded-lg text-sm outline-none focus:border-[#2D5A27]"/>
+      <textarea placeholder="Description (optional)" rows={2} value={desc} onChange={e => setDesc(e.target.value)}
+                data-testid="task-modal-desc"
+                className="w-full px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm outline-none focus:border-[#2D5A27] resize-none"/>
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Priority</label>
+          <select value={priority} onChange={e => setPriority(e.target.value)}
+                  data-testid="task-modal-priority"
+                  className="w-full h-10 px-2 border border-[#E5E2D9] rounded-lg text-sm">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
+        </div>
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Due date</label>
+          <input type="date" value={due} onChange={e => setDue(e.target.value)}
+                  data-testid="task-modal-due"
+                  className="w-full h-10 px-2 border border-[#E5E2D9] rounded-lg text-sm"/>
+        </div>
+      </div>
+      <div>
+        <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Assign to</label>
+        <select value={assignedTo} onChange={e => setAssignedTo(e.target.value)}
+                data-testid="task-modal-assignee"
+                className="w-full h-10 px-2 border border-[#E5E2D9] rounded-lg text-sm">
+          <option value="">Me (default)</option>
+          {assignees.map(u => (
+            <option key={u.id} value={u.id}>{u.name} · {u.role}</option>
+          ))}
+        </select>
+      </div>
+      <button onClick={submit} disabled={busy}
+              data-testid="task-modal-submit"
+              className="w-full h-11 rounded-lg bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium">
+        {busy ? "Creating…" : "Create task"}
+      </button>
+    </ModalShell>
+  );
+}
+
+function CreateLeadModal({ cid, conv, onClose, onCreated }) {
+  const [name, setName] = useState(conv?.customer_name || "");
+  const [phone, setPhone] = useState(conv?.customer_phone || "");
+  const [email, setEmail] = useState(conv?.customer_email || "");
+  const [location, setLocation] = useState(conv?.lsgd_hint || "");
+  const [topic, setTopic] = useState(conv?.topic || "new_service");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    if (!phone.trim()) { toast.error("Phone is required"); return; }
+    setBusy(true);
+    try {
+      const r = await api.post(`/chat/conversations/${cid}/lead`, {
+        name: name.trim() || null, phone: phone.trim(),
+        email: email.trim() || null, location: location.trim() || null,
+        topic, notes: notes.trim() || null,
+      });
+      onCreated?.(r.data.lead);
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <ModalShell title="Save as CRM Lead" onClose={onClose}>
+      <div className="text-xs text-[#5C5A55] bg-[#FDF6E4] border border-[#F0DDB2] rounded p-2">
+        This will save the enquiry under <b>CRM & Leads → Contact Submissions</b> and keep the chat history linked. Idempotent — safe to click multiple times.
+      </div>
+      <input placeholder="Name" value={name} onChange={e => setName(e.target.value)}
+              data-testid="lead-modal-name"
+              className="w-full h-11 px-3 border border-[#E5E2D9] rounded-lg text-sm outline-none focus:border-[#2D5A27]"/>
+      <input placeholder="Phone" value={phone} onChange={e => setPhone(e.target.value)}
+              data-testid="lead-modal-phone"
+              className="w-full h-11 px-3 border border-[#E5E2D9] rounded-lg text-sm outline-none focus:border-[#2D5A27]"/>
+      <input placeholder="Email (optional)" value={email} onChange={e => setEmail(e.target.value)}
+              data-testid="lead-modal-email"
+              className="w-full h-11 px-3 border border-[#E5E2D9] rounded-lg text-sm outline-none focus:border-[#2D5A27]"/>
+      <input placeholder="Location / area / pincode" value={location} onChange={e => setLocation(e.target.value)}
+              data-testid="lead-modal-location"
+              className="w-full h-11 px-3 border border-[#E5E2D9] rounded-lg text-sm outline-none focus:border-[#2D5A27]"/>
+      <select value={topic} onChange={e => setTopic(e.target.value)}
+              data-testid="lead-modal-topic"
+              className="w-full h-10 px-2 border border-[#E5E2D9] rounded-lg text-sm">
+        <option value="new_service">Book a new pickup</option>
+        <option value="billing">Billing / invoices</option>
+        <option value="bag_delivery">Bag delivery / PIN</option>
+        <option value="support">Report an issue</option>
+        <option value="other">Something else</option>
+      </select>
+      <textarea placeholder="Notes (optional)" rows={2} value={notes} onChange={e => setNotes(e.target.value)}
+                data-testid="lead-modal-notes"
+                className="w-full px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm outline-none focus:border-[#2D5A27] resize-none"/>
+      <button onClick={submit} disabled={busy}
+              data-testid="lead-modal-submit"
+              className="w-full h-11 rounded-lg bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium">
+        {busy ? "Saving…" : "Save lead"}
+      </button>
+    </ModalShell>
+  );
+}
+
+function ConvertLeadModal({ lead_id, onClose, onDone }) {
+  const [lsgdName, setLsgdName] = useState("");
+  const [ward, setWard] = useState("");
+  const [ctype, setCtype] = useState("residential");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post(`/leads/${lead_id}/convert-to-customer`, {
+        lsgd_name: lsgdName.trim() || null,
+        ward_no: ward.trim() || null,
+        customer_type: ctype,
+      });
+      onDone?.(r.data.customer);
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <ModalShell title="Convert Lead → Customer" onClose={onClose}>
+      <div className="text-xs text-[#5C5A55] bg-[#EDF7EA] border border-[#B5D5AC] rounded p-2">
+        ✓ Chat history, follow-up tasks and lead notes will remain linked to the new customer.
+      </div>
+      <div>
+        <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Customer type</label>
+        <select value={ctype} onChange={e => setCtype(e.target.value)}
+                data-testid="convert-modal-type"
+                className="w-full h-10 px-2 border border-[#E5E2D9] rounded-lg text-sm">
+          <option value="residential">Residential</option>
+          <option value="commercial">Commercial</option>
+          <option value="institution">Institution</option>
+          <option value="hospital">Hospital</option>
+        </select>
+      </div>
+      <input placeholder="LSGD / Panchayat / Muncipality" value={lsgdName} onChange={e => setLsgdName(e.target.value)}
+              data-testid="convert-modal-lsgd"
+              className="w-full h-11 px-3 border border-[#E5E2D9] rounded-lg text-sm outline-none focus:border-[#2D5A27]"/>
+      <input placeholder="Ward no. (optional)" value={ward} onChange={e => setWard(e.target.value)}
+              data-testid="convert-modal-ward"
+              className="w-full h-11 px-3 border border-[#E5E2D9] rounded-lg text-sm outline-none focus:border-[#2D5A27]"/>
+      <button onClick={submit} disabled={busy}
+              data-testid="convert-modal-submit"
+              className="w-full h-11 rounded-lg bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium">
+        {busy ? "Converting…" : "Convert to customer"}
+      </button>
+    </ModalShell>
   );
 }
