@@ -6,6 +6,31 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 97 (2026-07-18) — Chat exports: customer "Download all" + CRM bulk export (today / week / 30d / date-range, multi-customer / all)
+
+- **Customer app** (`/me/chat`) — a download icon in the header
+  opens a two-option menu: **Download all — TXT** (readable
+  transcript) or **CSV** (Excel-friendly). Streams via new
+  `GET /me/chat/export?format=txt|csv` with the customer's full
+  chronological history (bot + staff + system + customer).
+- **CRM Chat module** (`/crm/chats`) — new top-of-page **Download
+  chats** button opens a full-featured `BulkExportModal`:
+    * Range chips: **Today · This week · Last 30 days · All time ·
+      Custom** (custom exposes date_from / date_to pickers).
+    * Format chips: **CSV** (single flat file), **TXT** (readable
+      combined transcript), **ZIP** (per-conversation `.txt` files
+      inside `transcripts/*` plus a top-level `_report.csv` with
+      per-conv counts + rating).
+    * Customer picker: default is **Include all customers**;
+      unchecking exposes a search box and a scrollable checkbox
+      list to multi-select specific conversations.
+- Backend `GET /chat/export-bulk?range=&format=&conversation_ids=&status=`
+  handles all combinations. Uses stdlib `zipfile` — no new deps.
+  Preserves existing single-conv export & report endpoints.
+- Testing: `testing_agent_v3_fork` iter56 → **18/18 backend pytest ✅**,
+  all frontend flows ✅, zero regressions on Iter 93-96.
+
+
 ### Iter 96 (2026-07-18) — Staff chat scroll fix + Create-Ticket (replaces Create-Task) from chat
 
 - **Message-list scroll fixed** — the CRM ChatPane wrapper is now
