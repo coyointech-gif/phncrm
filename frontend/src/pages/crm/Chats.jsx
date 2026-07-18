@@ -33,6 +33,7 @@ export default function Chats() {
   const [q, setQ] = useState("");
   const [activeId, setActiveId] = useState(null);
   const [stats, setStats] = useState(null);
+  const [showBulkExport, setShowBulkExport] = useState(false);
 
   const loadConvs = useCallback(async () => {
     const url = status
@@ -55,6 +56,20 @@ export default function Chats() {
 
   return (
     <AppShell title="Chats" subtitle="Module 4 · CRM · Customer conversations">
+      {/* Toolbar */}
+      <div className="flex items-center justify-between mb-3">
+        <div className="text-[11px] uppercase tracking-[0.15em] text-[#8A8780]">
+          {conversations.length} conversation{conversations.length === 1 ? "" : "s"}
+          {filtered.length !== conversations.length && ` · ${filtered.length} shown`}
+        </div>
+        <button onClick={() => setShowBulkExport(true)}
+                data-testid="chat-bulk-export-btn"
+                className="h-9 px-3 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] text-white text-xs font-semibold inline-flex items-center gap-1.5">
+          <DownloadSimple size={13} weight="fill"/>
+          Download chats
+        </button>
+      </div>
+
       {/* Stats strip */}
       {stats && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
@@ -152,6 +167,11 @@ export default function Chats() {
             )}
         </div>
       </div>
+
+      {showBulkExport && (
+        <BulkExportModal conversations={conversations}
+                          onClose={() => setShowBulkExport(false)}/>
+      )}
     </AppShell>
   );
 }
@@ -794,3 +814,216 @@ function ConvertLeadModal({ lead_id, onClose, onDone }) {
     </ModalShell>
   );
 }
+
+// ============================================================
+// ============  BULK EXPORT (Iter 97)  =======================
+// ============================================================
+
+const RANGE_OPTIONS = [
+  { key: "today", label: "Today" },
+  { key: "week",  label: "This week" },
+  { key: "30d",   label: "Last 30 days" },
+  { key: "all",   label: "All time" },
+  { key: "custom",label: "Custom range" },
+];
+
+function BulkExportModal({ conversations, onClose }) {
+  const [range, setRange] = useState("30d");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo]     = useState("");
+  const [format, setFormat]     = useState("zip");
+  const [selectAll, setSelectAll] = useState(true);
+  const [selected, setSelected] = useState(new Set());
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const filtered = conversations.filter(c => {
+    if (!search.trim()) return true;
+    const k = search.trim().toLowerCase();
+    return `${c.customer_name} ${c.customer_phone}`.toLowerCase().includes(k);
+  });
+
+  const toggleOne = (id) => {
+    setSelected(prev => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id); else n.add(id);
+      return n;
+    });
+    setSelectAll(false);
+  };
+
+  const download = async () => {
+    if (range === "custom" && !dateFrom && !dateTo) {
+      toast.error("Pick at least one date for custom range"); return;
+    }
+    setBusy(true);
+    try {
+      const params = new URLSearchParams();
+      params.set("range", range);
+      params.set("format", format);
+      if (range === "custom") {
+        if (dateFrom) params.set("date_from", dateFrom);
+        if (dateTo)   params.set("date_to", dateTo);
+      }
+      if (!selectAll && selected.size > 0) {
+        params.set("conversation_ids", [...selected].join(","));
+      }
+      const token = localStorage.getItem("rescigo_token") || "";
+      const r = await fetch(
+        `${process.env.REACT_APP_BACKEND_URL}/api/chat/export-bulk?${params.toString()}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!r.ok) throw new Error(await r.text());
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const cd = r.headers.get("Content-Disposition") || "";
+      const m = cd.match(/filename="?([^"]+)"?/);
+      a.download = m ? m[1] : `rescigo_chats.${format}`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Chats downloaded");
+      onClose?.();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+         onClick={onClose} data-testid="chat-bulk-export-modal">
+      <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl max-h-[90vh] flex flex-col"
+           onClick={e => e.stopPropagation()}>
+        <div className="p-4 border-b border-[#E5E2D9] flex items-center justify-between">
+          <h3 className="font-heading text-lg">Download chats</h3>
+          <button onClick={onClose}
+                  data-testid="bulk-export-close"
+                  className="w-8 h-8 rounded-full hover:bg-[#F7F6F2]">
+            <XCircle size={16} className="mx-auto"/>
+          </button>
+        </div>
+        <div className="p-4 space-y-4 overflow-y-auto flex-1">
+          {/* Range presets */}
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Time range</label>
+            <div className="grid grid-cols-5 gap-1.5 mt-1">
+              {RANGE_OPTIONS.map(r => (
+                <button key={r.key} type="button"
+                        data-testid={`bulk-range-${r.key}`}
+                        onClick={() => setRange(r.key)}
+                        className={`h-9 rounded-md text-[11px] border transition-colors ${
+                          range === r.key
+                            ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                            : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:border-[#2D5A27]"
+                        }`}>{r.label}</button>
+              ))}
+            </div>
+            {range === "custom" && (
+              <div className="grid grid-cols-2 gap-2 mt-2">
+                <div>
+                  <label className="text-[9px] text-[#8A8780]">From</label>
+                  <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+                          data-testid="bulk-date-from"
+                          className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm"/>
+                </div>
+                <div>
+                  <label className="text-[9px] text-[#8A8780]">To</label>
+                  <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+                          data-testid="bulk-date-to"
+                          className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm"/>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Format */}
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Format</label>
+            <div className="grid grid-cols-3 gap-1.5 mt-1">
+              {[
+                { key: "csv", label: "CSV (flat)" },
+                { key: "txt", label: "TXT (readable)" },
+                { key: "zip", label: "ZIP (per-chat + report)" },
+              ].map(f => (
+                <button key={f.key} type="button"
+                        data-testid={`bulk-format-${f.key}`}
+                        onClick={() => setFormat(f.key)}
+                        className={`h-9 rounded-md text-[11px] border transition-colors ${
+                          format === f.key
+                            ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                            : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:border-[#2D5A27]"
+                        }`}>{f.label}</button>
+              ))}
+            </div>
+          </div>
+
+          {/* Customer picker */}
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">
+                Customers ({selectAll ? "all" : selected.size} selected)
+              </label>
+              <label className="flex items-center gap-1.5 text-xs text-[#2D5A27] cursor-pointer">
+                <input type="checkbox" checked={selectAll}
+                        onChange={e => { setSelectAll(e.target.checked);
+                                          if (e.target.checked) setSelected(new Set()); }}
+                        data-testid="bulk-select-all"/>
+                Include all customers
+              </label>
+            </div>
+            {!selectAll && (
+              <>
+                <input value={search} onChange={e => setSearch(e.target.value)}
+                        placeholder="Search customer / phone"
+                        data-testid="bulk-customer-search"
+                        className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm mb-2"/>
+                <div className="max-h-56 overflow-y-auto border border-[#E5E2D9] rounded-md divide-y divide-[#F0EEE6]">
+                  {filtered.length === 0 && (
+                    <div className="text-center text-[11px] text-[#8A8780] py-4">
+                      No matching customers.
+                    </div>
+                  )}
+                  {filtered.map(c => (
+                    <label key={c.id}
+                           data-testid={`bulk-conv-row-${c.id}`}
+                           className="flex items-center gap-2 px-3 py-2 hover:bg-[#F7F6F2] cursor-pointer">
+                      <input type="checkbox" checked={selected.has(c.id)}
+                              onChange={() => toggleOne(c.id)}
+                              data-testid={`bulk-conv-check-${c.id}`}/>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm truncate">{c.customer_name || "—"}</div>
+                        <div className="text-[10px] text-[#8A8780]">{c.customer_phone}</div>
+                      </div>
+                      <span className={`text-[9px] uppercase font-semibold px-1.5 rounded ${
+                        c.status === "human"   ? "bg-[#DDE7F1] text-[#1F3A57]" :
+                        c.status === "pending" ? "bg-[#FDF6E4] text-[#5A4600]" :
+                                                 "bg-[#F0EFEA] text-[#5C5A55]"
+                      }`}>{c.status}</span>
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="p-4 border-t border-[#E5E2D9] flex items-center justify-between gap-3">
+          <div className="text-[11px] text-[#8A8780]">
+            {selectAll
+              ? "All matching conversations will be included."
+              : `${selected.size} conversation${selected.size === 1 ? "" : "s"} selected.`}
+          </div>
+          <button onClick={download}
+                  disabled={busy || (!selectAll && selected.size === 0)}
+                  data-testid="bulk-export-submit"
+                  className="h-10 px-4 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-1.5">
+            <DownloadSimple size={14} weight="fill"/>
+            {busy ? "Preparing…" : "Download"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+

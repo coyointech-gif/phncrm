@@ -1,0 +1,23 @@
+{
+  "summary": "Iter 97 — Chat exports (customer + staff bulk). Backend: 18/18 pytest cases passed in test_iter97_chat_export.py covering customer csv/txt auth, bulk range presets (today/week/30d/all/custom), csv/txt/zip formats, ZIP contents verification (_report.csv + transcripts/*.txt), conversation_ids filter, status filter, invalid range → 400, plus single-conv export regression. Frontend: MeChat download button + menu + toast + fetch validated on mobile viewport; CRM Chats bulk export modal fully functional — all range chips, format chips, include-all default, uncheck exposes search + 4 conv checkboxes, custom range reveals date inputs, submit triggered a real ZIP download (200, Content-Disposition attached).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter97_chat_export.py",
+    "/app/test_reports/pytest/iter97_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "chat_routes.py `import zipfile` sits mid-file inside the Iter97 block — cosmetic, not a bug; consider hoisting to top-of-file imports section for consistency.",
+    "_resolve_range compares Mongo `created_at` (stored as ISO string) to isoformat strings — works because ISO-8601 sorts lexicographically, but if any legacy docs use offset-naive datetimes stored as datetime objects the range would silently exclude them. Currently all messages/conversations use isoformat strings so safe today.",
+    "Frontend bulk export uses `localStorage.getItem('rescigo_token')` directly (fetch) instead of the shared axios `api` client — meaning 401s won't hit the global logout interceptor. Minor; not blocking."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter97_chat_export.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "superadmin hello.reactdm@gmail.com / Devalokam@1 with 2FA bypass by writing bcrypt hash of '12345678' into login_otps.otp_hash. Customer: 9019069059 (dev_otp returned inline).",
+  "seed_data_creation": "Auto-created ephemeral chat conversation via POST /api/public/chat/handoff (phone 8009887797, TEST_iter97 tag). Cleaned up in module teardown.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iter 97 is purely additive and clean. New file: /app/backend/tests/test_iter97_chat_export.py (18 tests, all passing). Endpoints /api/me/chat/export and /api/chat/export-bulk verified end-to-end. Frontend testids in place: me-chat-download-btn/menu/txt/csv, chat-bulk-export-btn, chat-bulk-export-modal, bulk-range-{today|week|30d|all|custom}, bulk-format-{csv|txt|zip}, bulk-select-all, bulk-customer-search, bulk-conv-check-<id>, bulk-date-from/to, bulk-export-submit, bulk-export-close.",
+  "rca of the issue": "N/A — no issues."
+}

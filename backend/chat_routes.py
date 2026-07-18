@@ -1356,3 +1356,198 @@ async def convert_lead_to_customer(lead_id: str, body: LeadConvertIn,
                       "converted_customer_id": customer["id"]},
             "already_converted": False}
 
+
+
+# ============================================================
+# =====  ITER 97 · CHAT EXPORTS · CUSTOMER + BULK STAFF  =====
+# ============================================================
+import zipfile
+
+_RANGE_PRESETS = {"today", "week", "30d", "all", "custom"}
+
+
+def _resolve_range(preset: str, date_from: Optional[str],
+                    date_to: Optional[str]) -> Optional[dict]:
+    """Return a Mongo `created_at` range dict for the given preset."""
+    now = datetime.now(timezone.utc)
+    if preset == "today":
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        return {"$gte": start.isoformat()}
+    if preset == "week":
+        start = (now - timedelta(days=7)).replace(hour=0, minute=0,
+                                                    second=0, microsecond=0)
+        return {"$gte": start.isoformat()}
+    if preset == "30d":
+        start = (now - timedelta(days=30)).replace(hour=0, minute=0,
+                                                     second=0, microsecond=0)
+        return {"$gte": start.isoformat()}
+    if preset == "custom":
+        rng = {}
+        if date_from: rng["$gte"] = date_from
+        if date_to:   rng["$lte"] = f"{date_to}T23:59:59+00:00"
+        return rng or None
+    # "all"
+    return None
+
+
+def _fmt_txt_transcript(conv: dict, msgs: list) -> str:
+    header = [
+        f"Rescigo Chat · {conv.get('customer_name', '—')} ({conv.get('customer_phone', '—')})",
+        f"Conversation ID : {conv['id']}",
+        f"Status          : {conv.get('status', '')}",
+        f"Started         : {conv.get('created_at', '')[:19]}",
+        f"Last message    : {conv.get('last_message_at', '')[:19]}",
+        f"Assigned staff  : {conv.get('assigned_staff_name', '—')}",
+        f"Exported        : {now_iso()[:19]}",
+        "", "-" * 60, "",
+    ]
+    body = [
+        f"[{m['created_at'][:19]}] {m['sender_name']} ({m['sender']}): {m['text']}"
+        for m in msgs
+    ]
+    return "\n".join(header + body)
+
+
+def _csv_writer_for_msgs(w, msgs: list, conv_meta: bool = False, conv: Optional[dict] = None):
+    for m in msgs:
+        row = [m["created_at"][:19], m["sender_name"], m["sender"], m["text"]]
+        if conv_meta and conv:
+            row = [conv.get("customer_name", ""), conv.get("customer_phone", ""),
+                    conv["id"]] + row
+        w.writerow(row)
+
+
+# ---------- Customer-side export ----------
+@router.get("/me/chat/export")
+async def me_chat_export(format: str = Query("csv", pattern="^(csv|txt)$"),
+                          customer: dict = Depends(get_current_customer)):
+    """Customer downloads their COMPLETE chat history (bot + staff + system,
+    interleaved chronologically)."""
+    conv = await _get_or_create_conversation(customer["tenant_id"], customer)
+    msgs = await db.chat_messages.find(
+        {"tenant_id": customer["tenant_id"], "conversation_id": conv["id"]},
+        {"_id": 0},
+    ).sort("created_at", 1).to_list(100000)
+    fname = f'rescigo_chat_{(customer.get("name") or "me").replace(" ", "_")}'
+    if format == "txt":
+        buf = io.BytesIO(_fmt_txt_transcript(conv, msgs).encode("utf-8"))
+        return StreamingResponse(
+            iter([buf.getvalue()]), media_type="text/plain",
+            headers={"Content-Disposition": f'attachment; filename="{fname}.txt"'},
+        )
+    csv_buf = io.StringIO()
+    w = csv.writer(csv_buf)
+    w.writerow(["Timestamp", "Sender", "Sender Type", "Message"])
+    _csv_writer_for_msgs(w, msgs)
+    return StreamingResponse(
+        iter([csv_buf.getvalue()]), media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{fname}.csv"'},
+    )
+
+
+# ---------- Staff bulk export ----------
+@router.get("/chat/export-bulk")
+async def chat_export_bulk(
+    range: str = Query("30d"),
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    conversation_ids: Optional[str] = None,   # CSV of ids for multi-select
+    status: Optional[str] = None,
+    format: str = Query("csv", pattern="^(csv|zip|txt)$"),
+    user: dict = Depends(get_current_user),
+):
+    """Bulk transcript export for the CRM chat module. Options:
+    * range = today | week | 30d | all | custom (with date_from / date_to)
+    * conversation_ids = optional comma-list to limit to specific chats
+    * status = optional pending | human | bot | closed
+    * format = csv (one flat file) | txt (concatenated transcript) | zip
+      (a folder of per-conversation transcripts + a _report.csv)."""
+    tid = user["tenant_id"]
+    if range not in _RANGE_PRESETS:
+        raise HTTPException(400, "Invalid range")
+
+    q = {"tenant_id": tid}
+    date_range = _resolve_range(range, date_from, date_to)
+    if date_range:
+        q["created_at"] = date_range
+    if status:
+        q["status"] = status
+    if conversation_ids:
+        ids = [x.strip() for x in conversation_ids.split(",") if x.strip()]
+        if ids:
+            q["id"] = {"$in": ids}
+
+    convs = await db.chat_conversations.find(q, {"_id": 0}) \
+        .sort("last_message_at", -1).to_list(5000)
+
+    fname_base = f"rescigo_chats_{range}_{datetime.now(timezone.utc).strftime('%Y%m%d')}"
+
+    if format == "csv":
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Customer Name", "Phone", "Conversation ID",
+                     "Timestamp", "Sender", "Sender Type", "Message"])
+        for c in convs:
+            msgs = await db.chat_messages.find(
+                {"tenant_id": tid, "conversation_id": c["id"]}, {"_id": 0},
+            ).sort("created_at", 1).to_list(100000)
+            _csv_writer_for_msgs(w, msgs, conv_meta=True, conv=c)
+        return StreamingResponse(
+            iter([buf.getvalue()]), media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{fname_base}.csv"'},
+        )
+
+    if format == "txt":
+        pieces = []
+        for c in convs:
+            msgs = await db.chat_messages.find(
+                {"tenant_id": tid, "conversation_id": c["id"]}, {"_id": 0},
+            ).sort("created_at", 1).to_list(100000)
+            pieces.append(_fmt_txt_transcript(c, msgs))
+            pieces.append("\n\n" + "=" * 70 + "\n\n")
+        buf = io.BytesIO(("\n".join(pieces)).encode("utf-8"))
+        return StreamingResponse(
+            iter([buf.getvalue()]), media_type="text/plain",
+            headers={"Content-Disposition": f'attachment; filename="{fname_base}.txt"'},
+        )
+
+    # format == "zip"
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        # Top-level report.csv (one row per conversation)
+        rep_buf = io.StringIO()
+        rw = csv.writer(rep_buf)
+        rw.writerow(["Conversation ID", "Customer", "Phone", "Status",
+                      "Assigned Staff", "Started", "Last Msg",
+                      "Msgs (customer)", "Msgs (bot)", "Msgs (staff)",
+                      "Visitor Rating"])
+        for c in convs:
+            counts = await db.chat_messages.aggregate([
+                {"$match": {"tenant_id": tid, "conversation_id": c["id"]}},
+                {"$group": {"_id": "$sender", "n": {"$sum": 1}}},
+            ]).to_list(10)
+            nmap = {r["_id"]: r["n"] for r in counts}
+            rw.writerow([
+                c["id"], c.get("customer_name", ""), c.get("customer_phone", ""),
+                c.get("status", ""), c.get("assigned_staff_name", ""),
+                c.get("created_at", "")[:19], c.get("last_message_at", "")[:19],
+                nmap.get("customer", 0), nmap.get("bot", 0), nmap.get("staff", 0),
+                c.get("visitor_rating", ""),
+            ])
+            # Per-conversation transcript
+            msgs = await db.chat_messages.find(
+                {"tenant_id": tid, "conversation_id": c["id"]}, {"_id": 0},
+            ).sort("created_at", 1).to_list(100000)
+            safe_name = (c.get("customer_name") or "cust").replace(" ", "_")[:32]
+            zf.writestr(
+                f"transcripts/{safe_name}_{c['id'][:8]}.txt",
+                _fmt_txt_transcript(c, msgs),
+            )
+        zf.writestr("_report.csv", rep_buf.getvalue())
+
+    zip_buf.seek(0)
+    return StreamingResponse(
+        iter([zip_buf.getvalue()]), media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{fname_base}.zip"'},
+    )
+

@@ -8,8 +8,9 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import { toast } from "sonner";
 import {
   PaperPlaneRight, ChatCircle, User, Warning, Circle,
+  DownloadSimple,
 } from "@phosphor-icons/react";
-import { custApi } from "../../lib/customerApi";
+import { custApi, CUST_API_BASE, CUST_TOKEN_KEY } from "../../lib/customerApi";
 import { RigoAvatar } from "../../components/rigo";
 
 const POLL_MS = 4000;
@@ -108,6 +109,7 @@ export default function MeChat() {
                 : `Office ${meta?.office_start}–${meta?.office_end}, bot always on`}
             </div>
           </div>
+          <MeChatDownload/>
         </div>
       </div>
 
@@ -204,6 +206,69 @@ function Bubble({ m }) {
           {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
         </div>
       </div>
+    </div>
+  );
+}
+
+
+/**
+ * Iter 97 — In-header download button.
+ * Downloads the customer's complete chat history via /me/chat/export.
+ * Uses fetch (not custApi) so we can stream the file as a Blob.
+ */
+function MeChatDownload() {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const download = async (format) => {
+    setBusy(true);
+    try {
+      const token = localStorage.getItem(CUST_TOKEN_KEY) || "";
+      const r = await fetch(`${CUST_API_BASE}/me/chat/export?format=${format}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!r.ok) throw new Error(await r.text());
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const cd = r.headers.get("Content-Disposition") || "";
+      const m = cd.match(/filename="?([^"]+)"?/);
+      a.download = m ? m[1] : `rescigo_chat.${format}`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Chat downloaded");
+      setOpen(false);
+    } catch (e) { toast.error("Download failed"); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="relative">
+      <button onClick={() => setOpen(v => !v)}
+              data-testid="me-chat-download-btn"
+              title="Download my chat history"
+              className="p-2 rounded-full hover:bg-white text-[#2D5A27] transition-colors">
+        <DownloadSimple size={18} weight="fill"/>
+      </button>
+      {open && (
+        <div className="absolute right-0 top-11 z-40 w-48 bg-white border border-[#E5E2D9] rounded-lg shadow-xl overflow-hidden"
+             onMouseLeave={() => setOpen(false)}
+             data-testid="me-chat-download-menu">
+          <button onClick={() => download("txt")} disabled={busy}
+                  data-testid="me-chat-download-txt"
+                  className="w-full text-left px-3 py-2.5 hover:bg-[#F0F7EE] text-sm text-[#1A1A1A] disabled:opacity-60">
+            <div className="font-medium">Download all — TXT</div>
+            <div className="text-[10px] text-[#8A8780]">Readable transcript</div>
+          </button>
+          <button onClick={() => download("csv")} disabled={busy}
+                  data-testid="me-chat-download-csv"
+                  className="w-full text-left px-3 py-2.5 border-t border-[#F0EEE6] hover:bg-[#F0F7EE] text-sm text-[#1A1A1A] disabled:opacity-60">
+            <div className="font-medium">Download all — CSV</div>
+            <div className="text-[10px] text-[#8A8780]">For Excel / Sheets</div>
+          </button>
+        </div>
+      )}
     </div>
   );
 }
