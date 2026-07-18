@@ -31,7 +31,9 @@ export default function Chats() {
   const [stats, setStats] = useState(null);
 
   const loadConvs = useCallback(async () => {
-    const url = status ? `/chat/conversations?status=${status}` : "/chat/conversations";
+    const url = status
+      ? `/chat/conversations?group_by_phone=true&status=${status}`
+      : "/chat/conversations?group_by_phone=true";
     const [c, s] = await Promise.all([api.get(url), api.get("/chat/stats")]);
     setConversations(c.data); setStats(s.data);
   }, [status]);
@@ -102,7 +104,16 @@ export default function Chats() {
                 <div className="flex items-center gap-2">
                   <StatusDot status={c.status}/>
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium truncate">{c.customer_name || "—"}</div>
+                    <div className="text-sm font-medium truncate flex items-center gap-1.5">
+                      {c.customer_name || "—"}
+                      {c.history?.length > 0 && (
+                        <span title={`${c.history.length} past conversation(s) from this phone`}
+                              data-testid={`chat-history-count-${c.id}`}
+                              className="inline-flex items-center gap-0.5 text-[9px] uppercase tracking-[0.1em] font-semibold text-[#5C5A55] bg-[#EEEBE2] px-1.5 py-0.5 rounded-full">
+                          +{c.history.length} past
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[11px] text-[#8A8780] truncate">
                       {c.last_message_preview || "…"}
                     </div>
@@ -165,6 +176,9 @@ function ChatPane({ cid, onClose, onDirty }) {
   const [msgs, setMsgs] = useState([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [history, setHistory] = useState(null);   // null | [] | [convs]
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyMsgs, setHistoryMsgs] = useState({}); // conv_id -> messages[]
   const scrollRef = useRef(null);
   const lastAtRef = useRef(null);
 
@@ -249,6 +263,30 @@ function ChatPane({ cid, onClose, onDirty }) {
             className="p-2 rounded hover:bg-[#F7F6F2] text-[#5C5A55]">
           <DownloadSimple size={16} weight="fill"/>
         </a>
+        {conv.customer_phone && (
+          <button onClick={async () => {
+                    if (history === null) {
+                      try {
+                        const r = await api.get(
+                          `/chat/conversations/by-phone?phone=${encodeURIComponent(conv.customer_phone)}`
+                        );
+                        setHistory(r.data.filter(x => x.id !== cid));
+                      } catch (e) { toast.error(formatApiError(e)); return; }
+                    }
+                    setHistoryOpen(v => !v);
+                  }}
+                  data-testid="chat-view-history-btn"
+                  title="View previous conversations from this phone"
+                  className="p-2 rounded hover:bg-[#F7F6F2] text-[#1F3A57] flex items-center gap-1 text-[11px]">
+            <ChatCircle size={16} weight="fill"/>
+            <span className="hidden md:inline">History</span>
+            {history?.length > 0 && (
+              <span className="text-[9px] font-bold bg-[#DDE7F1] text-[#1F3A57] px-1 rounded">
+                {history.length}
+              </span>
+            )}
+          </button>
+        )}
         <button onClick={closeConv}
                 data-testid="chat-close-btn"
                 title="Close conversation"
@@ -256,6 +294,67 @@ function ChatPane({ cid, onClose, onDirty }) {
           <XCircle size={16} weight="fill"/>
         </button>
       </div>
+
+      {/* History drawer — past conversations from same phone */}
+      {historyOpen && history && (
+        <div className="border-b border-[#E5E2D9] bg-[#FAFAF7]"
+             data-testid="chat-history-drawer">
+          <div className="px-4 py-2 flex items-center justify-between text-xs text-[#5C5A55] bg-[#F0EFEA]">
+            <span>Past conversations from {conv.customer_phone} ({history.length})</span>
+            <button onClick={() => setHistoryOpen(false)}
+                    data-testid="chat-history-close"
+                    className="text-[#7A2E18] hover:underline">Hide</button>
+          </div>
+          {history.length === 0 && (
+            <div className="px-4 py-3 text-xs text-[#8A8780] italic">
+              No previous conversations from this phone number.
+            </div>
+          )}
+          <div className="max-h-56 overflow-y-auto divide-y divide-[#F0EEE6]">
+            {history.map(h => (
+              <div key={h.id} className="px-4 py-2">
+                <button onClick={async () => {
+                          if (!historyMsgs[h.id]) {
+                            try {
+                              const r = await api.get(`/chat/conversations/${h.id}/messages`);
+                              setHistoryMsgs(prev => ({ ...prev, [h.id]: r.data }));
+                            } catch (e) { toast.error(formatApiError(e)); }
+                          } else {
+                            setHistoryMsgs(prev => {
+                              const c = { ...prev }; delete c[h.id]; return c;
+                            });
+                          }
+                        }}
+                        data-testid={`chat-history-item-${h.id}`}
+                        className="w-full flex items-center gap-2 text-left">
+                  <StatusDot status={h.status}/>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[11px] text-[#5C5A55] truncate">
+                      {h.last_message_preview || "…"}
+                    </div>
+                    <div className="text-[10px] text-[#8A8780]">
+                      {h.status} · {new Date(h.last_message_at).toLocaleString()}
+                      {h.assigned_staff_name && <> · {h.assigned_staff_name}</>}
+                      {h.visitor_rating != null && <> · Rated {h.visitor_rating}★</>}
+                    </div>
+                  </div>
+                </button>
+                {historyMsgs[h.id] && (
+                  <div className="mt-2 space-y-1 max-h-40 overflow-y-auto bg-white border border-[#E5E2D9] rounded p-2">
+                    {historyMsgs[h.id].map(m => (
+                      <div key={m.id} className="text-[10px]">
+                        <span className="font-semibold text-[#2D5A27]">{m.sender_name}:</span>
+                        <span className="ml-1 text-[#1A1A1A]">{m.text}</span>
+                        <span className="ml-1 text-[#8A8780]">({new Date(m.created_at).toLocaleString()})</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Message list */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-2 bg-[#FAFAF7]"

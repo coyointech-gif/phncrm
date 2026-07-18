@@ -325,12 +325,52 @@ class StaffChatSend(BaseModel):
 
 @router.get("/chat/conversations")
 async def list_conversations(status: Optional[str] = None,
+                              group_by_phone: bool = False,
                               user: dict = Depends(get_current_user)):
     q = {"tenant_id": user["tenant_id"]}
     if status:
         q["status"] = status
     convs = await db.chat_conversations.find(q, {"_id": 0}) \
         .sort("last_message_at", -1).to_list(2000)
+    if not group_by_phone:
+        return convs
+    # Group by normalized phone — return the freshest conv per phone
+    # with a `history[]` array of older conv summaries. Frontend can
+    # collapse duplicates into a single row + "view history".
+    from collections import OrderedDict
+    grouped: OrderedDict = OrderedDict()
+    for c in convs:
+        digits = _normalize_phone(c.get("customer_phone") or "")
+        key = digits or c.get("customer_phone") or c["id"]
+        if key not in grouped:
+            grouped[key] = {**c, "history": []}
+        else:
+            grouped[key]["history"].append({
+                "id": c["id"], "status": c["status"],
+                "last_message_at": c.get("last_message_at"),
+                "last_message_preview": c.get("last_message_preview"),
+                "created_at": c.get("created_at"),
+                "assigned_staff_name": c.get("assigned_staff_name"),
+                "visitor_rating": c.get("visitor_rating"),
+            })
+    return list(grouped.values())
+
+
+@router.get("/chat/conversations/by-phone")
+async def conversations_by_phone(phone: str,
+                                  user: dict = Depends(get_current_user)):
+    """Return every conversation that shares the same phone number.
+    Powers the 'View history' drawer in the CRM inbox."""
+    tid = user["tenant_id"]
+    digits = _normalize_phone(phone)
+    if not digits or len(digits) < 7:
+        return []
+    import re as _re
+    pattern = r".*" + r"\D*".join(digits) + r"$"
+    convs = await db.chat_conversations.find(
+        {"tenant_id": tid, "customer_phone": {"$regex": pattern}},
+        {"_id": 0},
+    ).sort("last_message_at", -1).to_list(200)
     return convs
 
 
@@ -743,80 +783,123 @@ async def public_chat_otp_verify(body: PubOtpVerify, request: Request):
 async def public_chat_handoff(body: PubHandoffIn, request: Request):
     """Creates an anonymous CRM conversation from the widget so an office
     agent can pick it up. Returns a short-lived visitor JWT the widget
-    uses to send/poll messages."""
+    uses to send/poll messages.
+
+    Iter 94 — if an OPEN (pending / human / bot) conversation already
+    exists for this phone in the same tenant, reuse it instead of
+    creating a new one. Prevents the CRM inbox from bloating with
+    duplicate rows when the same visitor reopens the widget."""
     tid = _default_tenant(request)
     cfg = await _get_settings(tid)
     if not cfg.get("public_chat_enabled", True):
         raise HTTPException(403, "Public chat is disabled")
 
-    now = _utc()
-    conv_id = new_id()
-    conv = {
-        "id": conv_id,
-        "tenant_id": tid,
-        "customer_id": body.existing_customer_id,
-        "customer_name": body.name.strip(),
-        "customer_phone": body.phone.strip(),
-        "customer_email": (body.email or "").strip() or None,
-        "topic": body.topic,
-        "lsgd_hint": body.lsgd_hint,
-        "is_public_visitor": True,
-        "is_existing": bool(body.is_existing),
-        "status": "pending",
-        "assigned_staff_id": None,
-        "last_message_at": _iso(now),
-        "last_message_preview": (body.initial_message or "")[:160],
-        "unread_count_customer": 0,
-        "unread_count_staff": 1,
-        "created_at": _iso(now),
-        "expire_at": _expire_at(),
-        "source": "public_widget",
-    }
-    await db.chat_conversations.insert_one(conv)
-    conv.pop("_id", None)
+    # --- Reuse-if-open lookup by phone (case-insensitive on last-10 digits)
+    digits10 = _normalize_phone(body.phone)
+    existing = None
+    if digits10 and len(digits10) >= 7:
+        import re as _re
+        pattern = r".*" + r"\D*".join(digits10) + r"$"
+        existing = await db.chat_conversations.find_one(
+            {"tenant_id": tid,
+             "customer_phone": {"$regex": pattern},
+             "status": {"$in": ["pending", "human", "bot"]}},
+            {"_id": 0},
+            sort=[("last_message_at", -1)],
+        )
 
-    # System note
-    intro_bits = [f"👋 Visitor: {body.name.strip()}", f"📞 {body.phone.strip()}"]
-    if body.email:
-        intro_bits.append(f"✉ {body.email}")
-    if body.topic:
-        intro_bits.append(f"Topic: {body.topic}")
-    if body.lsgd_hint:
-        intro_bits.append(f"Area: {body.lsgd_hint}")
-    if body.is_existing:
-        intro_bits.append("(Existing customer — verified via OTP)")
+    now = _utc()
+    if existing:
+        conv_id = existing["id"]
+        conv = existing
+        # Refresh identity if the visitor typed richer details this time.
+        patch = {"expire_at": _expire_at(), "last_message_at": _iso(now)}
+        if body.name and not (existing.get("customer_name") or "").strip():
+            patch["customer_name"] = body.name.strip()
+        if body.email and not existing.get("customer_email"):
+            patch["customer_email"] = body.email.strip()
+        if body.topic and not existing.get("topic"):
+            patch["topic"] = body.topic
+        if body.existing_customer_id and not existing.get("customer_id"):
+            patch["customer_id"] = body.existing_customer_id
+            patch["is_existing"] = True
+        if patch:
+            await db.chat_conversations.update_one({"id": conv_id}, {"$set": patch})
+        # System note: visitor re-engaged
+        await _post_message(
+            conv, sender="system", sender_id="rigo", sender_name="Rigo",
+            text=f"↻ Visitor reconnected via chat widget · {body.name.strip() or 'unknown'}",
+            kind="system",
+        )
     else:
-        intro_bits.append("(New enquiry — verified via OTP)")
-    await _post_message(
-        conv, sender="system", sender_id="rigo", sender_name="Rigo",
-        text=" · ".join(intro_bits), kind="system",
-    )
+        conv_id = new_id()
+        conv = {
+            "id": conv_id,
+            "tenant_id": tid,
+            "customer_id": body.existing_customer_id,
+            "customer_name": body.name.strip(),
+            "customer_phone": body.phone.strip(),
+            "customer_email": (body.email or "").strip() or None,
+            "topic": body.topic,
+            "lsgd_hint": body.lsgd_hint,
+            "is_public_visitor": True,
+            "is_existing": bool(body.is_existing),
+            "status": "pending",
+            "assigned_staff_id": None,
+            "last_message_at": _iso(now),
+            "last_message_preview": (body.initial_message or "")[:160],
+            "unread_count_customer": 0,
+            "unread_count_staff": 1,
+            "created_at": _iso(now),
+            "expire_at": _expire_at(),
+            "source": "public_widget",
+        }
+        await db.chat_conversations.insert_one(conv)
+        conv.pop("_id", None)
+
+        intro_bits = [f"👋 Visitor: {body.name.strip()}", f"📞 {body.phone.strip()}"]
+        if body.email:
+            intro_bits.append(f"✉ {body.email}")
+        if body.topic:
+            intro_bits.append(f"Topic: {body.topic}")
+        if body.lsgd_hint:
+            intro_bits.append(f"Area: {body.lsgd_hint}")
+        if body.is_existing:
+            intro_bits.append("(Existing customer — verified via OTP)")
+        else:
+            intro_bits.append("(New enquiry — verified via OTP)")
+        await _post_message(
+            conv, sender="system", sender_id="rigo", sender_name="Rigo",
+            text=" · ".join(intro_bits), kind="system",
+        )
 
     # Visitor's opening message
     if body.initial_message and body.initial_message.strip():
         await _post_message(
             conv, sender="customer",
             sender_id=body.existing_customer_id or "visitor",
-            sender_name=body.name.strip(),
+            sender_name=body.name.strip() or "Visitor",
             text=body.initial_message.strip(),
         )
 
-    # Bot ack — sets expectation
-    ack = (
-        "Thanks! Our team has been notified and will join within a few minutes. "
-        "Feel free to add more details in the meantime."
-        if _is_office_hours(cfg)
-        else cfg.get("off_hours_message") or
-        "Our office is currently closed. We'll respond first thing in the morning."
-    )
-    await _post_bot_message(conv, ack, cfg)
+    # Bot ack — sets expectation (only when brand-new conversation)
+    if not existing:
+        ack = (
+            "Thanks! Our team has been notified and will join within a few minutes. "
+            "Feel free to add more details in the meantime."
+            if _is_office_hours(cfg)
+            else cfg.get("off_hours_message") or
+            "Our office is currently closed. We'll respond first thing in the morning."
+        )
+        await _post_bot_message(conv, ack, cfg)
 
     token = _create_visitor_token(conv_id, tid, body.phone.strip())
     return {
         "session_token": token,
         "conversation_id": conv_id,
-        "status": "pending",
+        "status": conv.get("status", "pending"),
         "in_office_hours": _is_office_hours(cfg),
+        "reused": bool(existing),
     }
 
 

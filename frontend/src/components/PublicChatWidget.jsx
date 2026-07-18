@@ -57,16 +57,35 @@ export default function PublicChatWidget() {
   return (
     <>
       {!open && (
-        <button
-          data-testid="public-chat-fab"
-          onClick={() => setOpen(true)}
-          aria-label="Chat with Rigo"
-          className="fixed bottom-5 right-5 z-50 w-16 h-16 rounded-full bg-white ring-2 ring-[#C25D38]/60 shadow-2xl hover:scale-105 transition-transform overflow-hidden group"
-        >
-          <img src={RIGO_AVATAR_URL} alt="Rigo"
-               className="w-full h-full object-cover group-hover:scale-110 transition-transform"/>
-          <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#C25D38] ring-2 ring-white animate-pulse"/>
-        </button>
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2">
+          <button
+            data-testid="public-chat-fab-tag"
+            onClick={() => setOpen(true)}
+            aria-hidden="true"
+            className="hidden sm:flex items-center gap-1 bg-white border border-[#E5E2D9] shadow-lg pl-3 pr-4 py-2 rounded-full text-[#C25D38] text-xs font-semibold hover:bg-[#FFF7F3] transition-colors"
+            style={{ animation: "rigo-tag-bounce 3.4s ease-in-out infinite" }}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[#2D5A27] animate-pulse"/>
+            Ask Rigo
+          </button>
+          <button
+            data-testid="public-chat-fab"
+            onClick={() => setOpen(true)}
+            aria-label="Chat with Rigo"
+            className="w-16 h-16 rounded-full bg-white ring-2 ring-[#C25D38]/60 shadow-2xl hover:scale-105 transition-transform overflow-hidden group"
+          >
+            <img src={RIGO_AVATAR_URL} alt="Rigo"
+                 className="w-full h-full object-cover group-hover:scale-110 transition-transform"/>
+            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#C25D38] ring-2 ring-white animate-pulse"/>
+          </button>
+          <style>{`
+            @keyframes rigo-tag-bounce {
+              0%, 92%, 100% { transform: translateY(0); }
+              95% { transform: translateY(-4px); }
+              97% { transform: translateY(0); }
+            }
+          `}</style>
+        </div>
       )}
       {open && <ChatPanel cfg={cfg} onClose={() => setOpen(false)}/>}
     </>
@@ -475,6 +494,10 @@ function AskRigoStep({ cfg, goto }) {
             ? <div key={i} className="flex items-end gap-2" data-testid="ask-rigo-msg-bot">
                 <RigoAvatar size={26} ring={false} className="shrink-0"/>
                 <div className="max-w-[82%]">
+                  <div className="text-[10px] mb-0.5 flex items-center gap-1">
+                    <span className="font-semibold text-[#1A1A1A]">Rigo</span>
+                    <span className="px-1 rounded text-[9px] uppercase tracking-[0.1em] font-semibold bg-[#F0F7EE] text-[#2D5A27]">Bot</span>
+                  </div>
                   <div className="rounded-2xl rounded-bl-none bg-white border border-[#E5E2D9] px-3 py-2 text-sm whitespace-pre-wrap">
                     {m.text}
                   </div>
@@ -677,7 +700,14 @@ function MsgBubble({ m }) {
             {(m.sender_name || "R")[0].toUpperCase()}
           </div>}
       <div className="max-w-[82%]">
-        <div className="text-[10px] text-[#8A8780] mb-0.5">{m.sender_name}</div>
+        <div className="text-[10px] mb-0.5 flex items-center gap-1">
+          <span className="font-semibold text-[#1A1A1A]">{m.sender_name || (m.sender === "bot" ? "Rigo" : "Rescigo Team")}</span>
+          <span className={`px-1 rounded text-[9px] uppercase tracking-[0.1em] font-semibold ${
+            m.sender === "bot"
+              ? "bg-[#F0F7EE] text-[#2D5A27]"
+              : "bg-[#DDE7F1] text-[#1F3A57]"
+          }`}>{m.sender === "bot" ? "Bot" : "Team"}</span>
+        </div>
         <div className="rounded-2xl rounded-bl-none bg-white border border-[#E5E2D9] px-3 py-2 text-sm whitespace-pre-wrap">
           {m.text}
         </div>
