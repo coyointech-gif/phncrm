@@ -66,6 +66,8 @@ class TicketIn(BaseModel):
     source: str = "call"          # call | whatsapp | email | contact_form | walk_in | other
     mood: str = "normal"          # normal | cool | angry | very_bad
     email: Optional[str] = None   # captured for follow-up messaging
+    # Iter 96 — allow linking a ticket to a chat conversation
+    chat_conversation_id: Optional[str] = None
 
 
 class TicketUpdateIn(BaseModel):
@@ -263,12 +265,32 @@ async def create_ticket(body: TicketIn,
     await db.tickets.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "crm.ticket.create", doc["ticket_no"])
     doc.pop("_id", None)
+
+    # Iter 96 — if the ticket was raised FROM a chat conversation, post
+    # a system note into that thread so both staff & customer see it.
+    if doc.get("chat_conversation_id"):
+        conv = await db.chat_conversations.find_one(
+            {"id": doc["chat_conversation_id"], "tenant_id": user["tenant_id"]},
+            {"_id": 0},
+        )
+        if conv:
+            try:
+                # Local import to avoid a circular dep with chat_routes.
+                from chat_routes import _post_message
+                await _post_message(
+                    conv, sender="system", sender_id="rigo", sender_name="Rigo",
+                    text=f"🎫 Ticket {doc['ticket_no']} created · priority {doc['priority'].upper()} · status {doc['status']}",
+                    kind="system",
+                )
+            except Exception:
+                pass
     return doc
 
 
 @router.get("/tickets")
 async def list_tickets(status: Optional[str] = None, priority: Optional[str] = None,
                         source: Optional[str] = None, mood: Optional[str] = None,
+                        chat_conversation_id: Optional[str] = None,
                         date_from: Optional[str] = None, date_to: Optional[str] = None,
                         user: dict = Depends(get_current_user)):
     q = {"tenant_id": user["tenant_id"]}
@@ -276,6 +298,8 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
     if priority: q["priority"] = priority
     if source:   q["source"] = source
     if mood:     q["mood"] = mood
+    if chat_conversation_id:
+        q["chat_conversation_id"] = chat_conversation_id
     if date_from or date_to:
         date_q: dict = {}
         if date_from: date_q["$gte"] = date_from

@@ -11,7 +11,9 @@ import { toast } from "sonner";
 import {
   ChatCircle, PaperPlaneRight, User, Circle, XCircle,
   DownloadSimple, Users, MagnifyingGlass, FileCsv,
-  Plus, ClipboardText, UserCirclePlus, ArrowsClockwise,
+  Plus, Ticket, UserCirclePlus, ArrowsClockwise, CheckCircle,
+  Phone, WhatsappLogo, EnvelopeSimple, Smiley,
+  SmileyMeh, SmileyAngry, SmileyXEyes,
 } from "@phosphor-icons/react";
 import { RigoAvatar } from "../../components/rigo";
 import { useNavigate } from "react-router-dom";
@@ -135,7 +137,7 @@ export default function Chats() {
         </div>
 
         {/* Right pane */}
-        <div className="col-span-8 flex flex-col">
+        <div className="col-span-8 flex flex-col h-full min-h-0">
           {activeId
             ? <ChatPane cid={activeId} onClose={() => { setActiveId(null); loadConvs(); }} onDirty={loadConvs}/>
             : (
@@ -182,7 +184,7 @@ function ChatPane({ cid, onClose, onDirty }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyMsgs, setHistoryMsgs] = useState({}); // conv_id -> messages[]
   const [tasks, setTasks] = useState([]);
-  const [showTaskModal, setShowTaskModal] = useState(false);
+  const [showTicketModal, setShowTicketModal] = useState(false);
   const [showLeadModal, setShowLeadModal] = useState(false);
   const [showConvertModal, setShowConvertModal] = useState(false);
   const scrollRef = useRef(null);
@@ -246,9 +248,11 @@ function ChatPane({ cid, onClose, onDirty }) {
 
   const loadTasks = useCallback(async () => {
     try {
-      const r = await api.get(`/chat/conversations/${cid}/tasks`);
+      // Iter 96 — display CRM Tickets linked to this conversation
+      // (chat_conversation_id === cid) instead of follow-up tasks.
+      const r = await api.get(`/tickets?chat_conversation_id=${cid}`);
       setTasks(r.data);
-    } catch { /* silent — tasks are optional */ }
+    } catch { /* silent — tickets list is optional */ }
   }, [cid]);
   useEffect(() => { if (cid) loadTasks(); }, [cid, loadTasks]);
 
@@ -307,12 +311,12 @@ function ChatPane({ cid, onClose, onDirty }) {
             )}
           </button>
         )}
-        <button onClick={() => setShowTaskModal(true)}
-                data-testid="chat-create-task-btn"
-                title="Create a follow-up task from this chat"
-                className="p-2 rounded hover:bg-[#F7F6F2] text-[#5A4600] flex items-center gap-1 text-[11px]">
-          <ClipboardText size={16} weight="fill"/>
-          <span className="hidden md:inline">Task</span>
+        <button onClick={() => setShowTicketModal(true)}
+                data-testid="chat-create-ticket-btn"
+                title="Create a new complaint ticket from this chat"
+                className="p-2 rounded hover:bg-[#F7F6F2] text-[#7A2E18] flex items-center gap-1 text-[11px]">
+            <Ticket size={16} weight="fill"/>
+            <span className="hidden md:inline">Create Ticket</span>
         </button>
         {conv.is_public_visitor && !conv.lead_id && (
           <button onClick={() => setShowLeadModal(true)}
@@ -409,29 +413,31 @@ function ChatPane({ cid, onClose, onDirty }) {
       )}
 
       {/* Message list */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-2 bg-[#FAFAF7]"
+      <div ref={scrollRef}
+           className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2 bg-[#FAFAF7] chat-scroll"
            data-testid="chat-messages">
         {msgs.map(m => <StaffBubble key={m.id} m={m}/>)}
       </div>
 
       {/* Composer — ALWAYS visible, never hidden after send */}
-      <div className="border-t border-[#E5E2D9] p-3 bg-white sticky bottom-0"
+      <div className="border-t border-[#E5E2D9] p-3 bg-white shrink-0"
            data-testid="chat-composer">
         {tasks.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5">
             {tasks.slice(0, 3).map(t => (
-              <span key={t.id}
-                    data-testid={`chat-task-chip-${t.id}`}
-                    title={t.description || t.title}
-                    className={`text-[10px] px-2 py-0.5 rounded-full border ${
-                      t.status === "done"
-                        ? "bg-[#EDF7EA] border-[#B5D5AC] text-[#1A4E12]"
-                        : t.priority === "high"
-                          ? "bg-[#FBEBE5] border-[#EFC7B6] text-[#7A2E18]"
-                          : "bg-[#FDF6E4] border-[#F0DDB2] text-[#5A4600]"
-                    }`}>
-                📌 {t.title.slice(0, 40)} · {t.assigned_to_name}
-              </span>
+              <a key={t.id} href={`/crm/tickets?ticket=${t.ticket_no || t.id}`}
+                 target="_blank" rel="noreferrer"
+                 data-testid={`chat-linked-ticket-${t.id}`}
+                 title={t.issue || t.ticket_no}
+                 className={`text-[10px] px-2 py-0.5 rounded-full border ${
+                   t.status === "resolved" || t.status === "closed"
+                     ? "bg-[#EDF7EA] border-[#B5D5AC] text-[#1A4E12]"
+                     : t.priority === "high"
+                       ? "bg-[#FBEBE5] border-[#EFC7B6] text-[#7A2E18]"
+                       : "bg-[#FDF6E4] border-[#F0DDB2] text-[#5A4600]"
+                 }`}>
+                🎫 {t.ticket_no || "TKT"} · {t.status}
+              </a>
             ))}
             {tasks.length > 3 && (
               <span className="text-[10px] text-[#8A8780]">+{tasks.length - 3} more</span>
@@ -457,11 +463,11 @@ function ChatPane({ cid, onClose, onDirty }) {
         </div>
       </div>
 
-      {/* Modals — Create Task / Create Lead / Convert to Customer */}
-      {showTaskModal && (
-        <CreateTaskModal cid={cid} conv={conv}
-          onClose={() => setShowTaskModal(false)}
-          onCreated={() => { setShowTaskModal(false); loadTasks(); poll(); }}/>
+      {/* Modals — Create Ticket / Create Lead / Convert to Customer */}
+      {showTicketModal && (
+        <ChatTicketModal cid={cid} conv={conv}
+          onClose={() => setShowTicketModal(false)}
+          onCreated={() => { setShowTicketModal(false); loadTasks(); poll(); }}/>
       )}
       {showLeadModal && (
         <CreateLeadModal cid={cid} conv={conv}
@@ -544,77 +550,136 @@ function ModalShell({ title, onClose, children }) {
   );
 }
 
-function CreateTaskModal({ cid, conv, onClose, onCreated }) {
-  const [title, setTitle] = useState("");
-  const [desc, setDesc] = useState("");
-  const [priority, setPriority] = useState("medium");
-  const [due, setDue] = useState("");
-  const [assignees, setAssignees] = useState([]);
-  const [assignedTo, setAssignedTo] = useState("");
+function ChatTicketModal({ cid, conv, onClose, onCreated }) {
+  const SOURCES = [
+    { key: "call",         label: "Call",     Icon: Phone },
+    { key: "whatsapp",     label: "WhatsApp", Icon: WhatsappLogo },
+    { key: "email",        label: "Email",    Icon: EnvelopeSimple },
+    { key: "contact_form", label: "Chat",     Icon: ChatCircle },
+    { key: "walk_in",      label: "Walk-in",  Icon: User },
+    { key: "other",        label: "Other",    Icon: User },
+  ];
+  const MOODS = [
+    { key: "normal",   label: "Normal",   Icon: Smiley,     bg: "bg-[#D4E0D1] text-[#1A3317] border-[#2D5A27]" },
+    { key: "cool",     label: "Cool",     Icon: SmileyMeh,  bg: "bg-[#DDE7F1] text-[#1F3A57] border-[#1F3A57]" },
+    { key: "angry",    label: "Angry",    Icon: SmileyAngry,bg: "bg-[#F9E4B7] text-[#7A5A11] border-[#7A5A11]" },
+    { key: "very_bad", label: "Very bad", Icon: SmileyXEyes,bg: "bg-[#F4C7B9] text-[#7A2E18] border-[#7A2E18]" },
+  ];
+  const [form, setForm] = useState({
+    customer_id: conv?.customer_id || "",
+    customer_name: conv?.customer_name || "",
+    phone: conv?.customer_phone || "",
+    email: conv?.customer_email || "",
+    issue: conv?.last_message_preview || "",
+    priority: "medium",
+    status: "open",
+    source: "contact_form",   // "Chat" preselected because that's the origin
+    mood: "normal",
+  });
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    api.get("/users?role=office_staff").then(r => setAssignees(r.data || []))
-       .catch(() => setAssignees([]));
-  }, []);
-
-  const submit = async () => {
-    if (!title.trim()) { toast.error("Title is required"); return; }
+  const submit = async (e) => {
+    e?.preventDefault?.();
+    if (!form.issue.trim()) { toast.error("Describe the issue"); return; }
+    if (!form.customer_id && !form.customer_name.trim()) {
+      toast.error("Enter a customer name (walk-in) or pick an existing customer via phone");
+      return;
+    }
     setBusy(true);
     try {
-      await api.post(`/chat/conversations/${cid}/tasks`, {
-        title: title.trim(), description: desc.trim() || null,
-        priority, due_date: due || null,
-        assigned_to: assignedTo || null,
-      });
-      toast.success("Task created");
+      const payload = { ...form,
+        customer_id: form.customer_id || null,
+        chat_conversation_id: cid };
+      await api.post("/tickets", payload);
+      toast.success("Ticket created");
       onCreated?.();
-    } catch (e) { toast.error(formatApiError(e)); }
+    } catch (err) { toast.error(formatApiError(err)); }
     finally { setBusy(false); }
   };
 
   return (
-    <ModalShell title={`Create task · ${conv?.customer_name || "Chat"}`} onClose={onClose}>
-      <input placeholder="Task title" value={title} onChange={e => setTitle(e.target.value)}
-              autoFocus data-testid="task-modal-title"
-              className="w-full h-11 px-3 border border-[#E5E2D9] rounded-lg text-sm outline-none focus:border-[#2D5A27]"/>
-      <textarea placeholder="Description (optional)" rows={2} value={desc} onChange={e => setDesc(e.target.value)}
-                data-testid="task-modal-desc"
-                className="w-full px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm outline-none focus:border-[#2D5A27] resize-none"/>
-      <div className="grid grid-cols-2 gap-2">
+    <ModalShell title={`New Ticket · ${conv?.customer_name || "Chat"}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3" data-testid="chat-ticket-form">
+        <input placeholder="Customer name" value={form.customer_name}
+                onChange={e => setForm(f => ({ ...f, customer_name: e.target.value }))}
+                data-testid="chat-ticket-name"
+                className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm outline-none focus:border-[#2D5A27]"/>
+        <div className="grid grid-cols-2 gap-2">
+          <input placeholder="Phone" value={form.phone}
+                  onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
+                  data-testid="chat-ticket-phone"
+                  className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono outline-none focus:border-[#2D5A27]"/>
+          <input placeholder="Email (optional)" type="email" value={form.email}
+                  onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+                  data-testid="chat-ticket-email"
+                  className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm outline-none focus:border-[#2D5A27]"/>
+        </div>
+
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Source</label>
+          <div className="grid grid-cols-3 gap-1.5 mt-1">
+            {SOURCES.map(s => {
+              const I = s.Icon;
+              const active = form.source === s.key;
+              return (
+                <button key={s.key} type="button"
+                        data-testid={`chat-ticket-src-${s.key}`}
+                        onClick={() => setForm(f => ({ ...f, source: s.key }))}
+                        className={`h-9 px-2 rounded-md text-xs border-2 inline-flex items-center gap-1 justify-center transition-colors ${
+                          active ? "border-[#2D5A27] bg-[#D4E0D1] text-[#1A3317]"
+                                 : "border-[#E5E2D9] hover:border-[#B7B3A6] bg-white"
+                        }`}>
+                  <I size={12} weight={active ? "fill" : "regular"}/>{s.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Customer mood</label>
+          <div className="grid grid-cols-4 gap-1.5 mt-1">
+            {MOODS.map(m => {
+              const I = m.Icon;
+              const active = form.mood === m.key;
+              return (
+                <button key={m.key} type="button"
+                        data-testid={`chat-ticket-mood-${m.key}`}
+                        onClick={() => setForm(f => ({ ...f, mood: m.key }))}
+                        className={`h-12 rounded-md text-[9px] uppercase tracking-[0.12em] border-2 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                          active ? m.bg : "border-[#E5E2D9] hover:border-[#B7B3A6] bg-white text-[#5C5A55]"
+                        }`}>
+                  <I size={16} weight={active ? "fill" : "regular"}/>
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <textarea placeholder="Describe the issue" rows={3} required
+                  value={form.issue}
+                  onChange={e => setForm(f => ({ ...f, issue: e.target.value }))}
+                  data-testid="chat-ticket-issue"
+                  className="w-full p-3 border border-[#E5E2D9] rounded-md text-sm outline-none focus:border-[#2D5A27] resize-none"/>
+
         <div>
           <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Priority</label>
-          <select value={priority} onChange={e => setPriority(e.target.value)}
-                  data-testid="task-modal-priority"
-                  className="w-full h-10 px-2 border border-[#E5E2D9] rounded-lg text-sm">
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
+          <select value={form.priority}
+                  onChange={e => setForm(f => ({ ...f, priority: e.target.value }))}
+                  data-testid="chat-ticket-priority"
+                  className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+            {["low", "medium", "high"].map(p => <option key={p}>{p}</option>)}
           </select>
         </div>
-        <div>
-          <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Due date</label>
-          <input type="date" value={due} onChange={e => setDue(e.target.value)}
-                  data-testid="task-modal-due"
-                  className="w-full h-10 px-2 border border-[#E5E2D9] rounded-lg text-sm"/>
-        </div>
-      </div>
-      <div>
-        <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Assign to</label>
-        <select value={assignedTo} onChange={e => setAssignedTo(e.target.value)}
-                data-testid="task-modal-assignee"
-                className="w-full h-10 px-2 border border-[#E5E2D9] rounded-lg text-sm">
-          <option value="">Me (default)</option>
-          {assignees.map(u => (
-            <option key={u.id} value={u.id}>{u.name} · {u.role}</option>
-          ))}
-        </select>
-      </div>
-      <button onClick={submit} disabled={busy}
-              data-testid="task-modal-submit"
-              className="w-full h-11 rounded-lg bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium">
-        {busy ? "Creating…" : "Create task"}
-      </button>
+
+        <button type="submit" disabled={busy}
+                data-testid="chat-ticket-submit"
+                className="w-full h-11 rounded-lg bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center justify-center gap-2">
+          <CheckCircle size={14} weight="fill"/>
+          {busy ? "Creating…" : "Create ticket"}
+        </button>
+      </form>
     </ModalShell>
   );
 }

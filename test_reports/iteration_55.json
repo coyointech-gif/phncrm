@@ -1,0 +1,36 @@
+{
+  "summary": "Iter 96 backend + frontend testing PASSED. 8/8 pytest cases green; UI verified end-to-end (scrollbar behavior, chat-create-ticket-btn replaces chat-create-task-btn, modal prefill with name/phone/last-message, source chip 'Chat' preselected, POST /api/tickets succeeds, 🎫 chip appears in composer, system message 'Ticket TKT-000004 created · priority MEDIUM · status open' appears in chat scroll).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter96_chat_ticket.py",
+    "/app/test_reports/pytest/iter96_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "crm_routes.py::create_ticket wraps chat system-message post in bare `except Exception: pass` (line ~285). Consider logging the exception so silent failures are visible in supervisor logs.",
+    "Chats.jsx is 797 lines and mixes ChatPane + multiple modals (ticket/lead/convert). Consider splitting ChatTicketModal, ChatLeadModal, ChatConvertModal into separate files for maintainability.",
+    "Ticket TKT sequence increments even if creation later fails (rare) — sequences may get gaps. Non-blocking, but note if TKT-numbers must be contiguous for audit."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter96_chat_ticket.py (NEW)"
+  ],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "100%"},
+  "test_credentials": "hello.reactdm@gmail.com / Devalokam@1 via 2FA + Mongo OTP-hash bypass (12345678). Phone 8009887771.",
+  "seed_data_creation": "Created 1 chat conversation (phone 8009887771, name 'TEST_iter96 UI visitor') with 26 messages (1 initial + 25 staff replies) + 2 linked tickets. Cleanup fixture removes on teardown.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter 96 verified. Test file at /app/backend/tests/test_iter96_chat_ticket.py sets pytest module attrs (pytest.iter96_ticket_id, pytest.iter96_cid) to share state across classes — must run tests in-file order. Public /public/chat/session/messages requires session_token (not conversation_id) — used authenticated /chat/conversations/{cid}/messages to seed staff messages in UI test.",
+  "verified_flows": [
+    "chat-messages container: scrollHeight 2547 > clientHeight 690 (31 msgs), scrollTop can be set to 0, composer remains visible during scroll",
+    "chat-create-ticket-btn present; chat-create-task-btn absent (task button fully removed)",
+    "chat-ticket-form modal prefill: name='TEST_iter96 UI visitor', phone='8009887771', issue='iter96 msg #25', Chat source chip preselected, Normal mood preselected",
+    "POST /api/tickets 200 → linked chip 🎫 TKT-000004 · open in composer, system bubble in message list, modal closes",
+    "GET /api/tickets?chat_conversation_id=<cid> returns only tickets for that conv; other filters (status/priority/source/mood) unchanged",
+    "Backwards compat: /chat/conversations/{cid}/tasks and /leads/{lid}/convert-to-customer routes still mounted"
+  ]
+}
