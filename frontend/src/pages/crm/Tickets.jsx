@@ -81,11 +81,14 @@ export default function Tickets() {
   };
   useEffect(() => { load(); }, [tab]);   // reload when switching tabs
 
-  // Iter 98 — cache the tenant's users so the form can render an
-  // "Assign to" multi-select without a per-open re-fetch.
+  // Iter 98 · updated Iter 100 — cache assignable staff. Excludes
+  // superadmin (never assigned tickets) and any user marked inactive
+  // (active === false).
   useEffect(() => {
     api.get("/auth/users").then(r => {
       const uu = (r.data || []).filter(u =>
+        u.active !== false &&
+        u.role !== "superadmin" &&
         ["office_staff", "office", "field_staff", "service_coordinator",
          "manager", "admin"].includes(u.role)
       );
@@ -662,15 +665,29 @@ function TicketFormModal({ form, setForm, lookup, setLookup, users, onClose, onS
   );
 }
 
-// ------ Customer fact chips (Iter 98) ------
+// ------ Customer fact chips (Iter 98 · updated Iter 100) ------
 function CustomerFactChips({ facts }) {
   const chips = [];
+  // Iter 100 — waste-type names come pre-resolved from the backend now
   (facts.primary_waste_types || []).slice(0, 3).forEach(w =>
     chips.push({ key: `w-${w}`, label: w, bg: "bg-[#F0F7EE] text-[#1A3317] border-[#B5D5AC]" })
   );
   if (facts.customer_type) {
     chips.push({ key: "ctype", label: facts.customer_type,
                   bg: "bg-[#DDE7F1] text-[#1F3A57] border-[#1F3A57]" });
+  }
+  // Iter 100 — Ward chip (ward_name preferred, ward_no fallback)
+  const wardLabel = facts.ward_name
+    ? `Ward ${facts.ward_no ? facts.ward_no + " · " : ""}${facts.ward_name}`
+    : (facts.ward_no ? `Ward ${facts.ward_no}` : null);
+  if (wardLabel) {
+    chips.push({ key: "ward", label: wardLabel,
+                  bg: "bg-[#E8EDF5] text-[#1F3A57] border-[#B7C4DB]" });
+  }
+  // Iter 100 — Health Zone chip
+  if (facts.health_zone) {
+    chips.push({ key: "hzone", label: `Health zone · ${facts.health_zone}`,
+                  bg: "bg-[#F0E5F0] text-[#5A2E5C] border-[#C7A6C7]" });
   }
   if (facts.last_invoice?.created_at) {
     const dt = facts.last_invoice.created_at.slice(0, 10);

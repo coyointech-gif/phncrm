@@ -1,0 +1,25 @@
+{
+  "summary": "Iter 100 focused verification. Backend /tickets/customer-facts/{id} resolves waste_type UUIDs -> names (Baby Diapers), preserves raw ids in primary_waste_type_ids, includes new health_zone + ward_name keys, silently drops dangling waste-type IDs. Frontend Tickets New-ticket form: after selecting manju nath s a (9019069059), tkt-customer-chips shows 'Baby Diapers' human-readable chip (no UUID leak). Assign To list excludes superadmin - Super Administrator is NOT visible; Ops Manager/Office Staff/Service Coordinator/etc. remain.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter100_facts_resolve.py",
+    "/app/test_reports/pytest/iter100.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "crm_routes.py customer-facts handler correctly resolves waste_type ids via db.waste_types lookup and drops unresolved ids; primary_waste_type_ids preserved for reference (good additive contract).",
+    "Tickets.jsx CustomerFactChips renders chips only when field truthy - ward_name/health_zone chips gracefully hidden for target customer (both null in db).",
+    "Frontend filter uses u.active !== false so users without an explicit active flag (undefined) are still included - consistent with default 'active' semantics."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter100_facts_resolve.py"
+  ],
+  "success_rate": {"backend": "100% (4 pass, 1 skip on /api/users availability - non-blocking; superadmin filter verified in FE and via db check)", "frontend": "100% on chips + assignee filter smoke"},
+  "test_credentials": "Superadmin: hello.reactdm@gmail.com / Devalokam@1. — 2FA OTP bypassed in tests via mongo login_otps seed. FE test used token-injection into localStorage (rescigo_token/rescigo_user).",
+  "seed_data_creation": "Temporary customer with dangling waste_type id created & cleaned up in test_dangling_waste_type_ids_are_dropped.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter100 bug (raw UUID chip) is fixed and verified end-to-end. Backend tests reside in /app/backend/tests/test_iter100_facts_resolve.py. Health-zone/ward-name chips not visually verified on manju nath (fields null); to test render path, seed values on customer doc via mongo then reopen New ticket form.",
+  "rca of the issue": "customer.primary_waste_types stored waste_type UUIDs; the FE chip row rendered the field verbatim. Fix in crm_routes.py joins db.waste_types by id and returns human-readable names in primary_waste_types while preserving raw ids under primary_waste_type_ids. FE additionally filters superadmin and active===false users from the Assign To list."
+}

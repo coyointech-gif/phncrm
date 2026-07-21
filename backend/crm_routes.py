@@ -264,6 +264,22 @@ async def ticket_customer_facts(customer_id: str,
     if not c:
         raise HTTPException(404, "Customer not found")
 
+    # Iter 100 — resolve waste-type IDs → human-readable names so the
+    # chip row shows "Baby Diapers" instead of the raw UUID.
+    waste_ids = c.get("primary_waste_types") or []
+    waste_names: List[str] = []
+    if waste_ids:
+        wdocs = await db.waste_types.find(
+            {"tenant_id": tid, "id": {"$in": waste_ids}},
+            {"_id": 0, "id": 1, "waste_name": 1, "category": 1},
+        ).to_list(50)
+        wmap = {w["id"]: w for w in wdocs}
+        for wid in waste_ids:
+            w = wmap.get(wid)
+            if w:
+                waste_names.append(w.get("waste_name") or w.get("category") or wid)
+            # skip unresolved ids (dangling refs) — we don't want to show UUIDs
+
     # Last invoice (any status)
     last_inv = await db.invoices.find_one(
         {"tenant_id": tid, "customer_id": customer_id},
@@ -331,10 +347,17 @@ async def ticket_customer_facts(customer_id: str,
 
     return {
         "customer_id": customer_id,
-        "primary_waste_types": c.get("primary_waste_types") or [],
+        # Iter 100 — resolved waste names instead of raw IDs
+        "primary_waste_types": waste_names,
+        "primary_waste_type_ids": waste_ids,
         "customer_type": c.get("customer_type"),
         "lsgd_name": c.get("lsgd_name"),
         "ward_no": c.get("ward_no"),
+        "ward_name": c.get("ward_name"),
+        # Iter 100 — add health_zone (also try a few common field names
+        # since tenants may name it differently)
+        "health_zone": c.get("health_zone") or c.get("health_ward")
+                       or c.get("phc_zone") or c.get("zone"),
         "last_invoice": last_inv,
         "last_service_request": last_sr,
         "pending_days": pending_days,
