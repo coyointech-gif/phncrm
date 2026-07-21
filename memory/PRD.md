@@ -6,6 +6,31 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 100 (2026-07-21) — Bug fix (waste-type UUIDs leaking) + Ward/Health-zone chips + Assign-to filters
+
+**Bug fixed** — customer `manju nath s a (TH26D0001)` was showing
+`(b92d8b4f-47b9-47f5-8379-9510cc28eefd)` in the ticket form's
+customer-fact chips. Root cause: `customer.primary_waste_types`
+stores waste_type UUIDs but the chip row was rendering them raw.
+Fix: `GET /tickets/customer-facts/{id}` now looks up
+`db.waste_types` and returns human-readable **names** (e.g.
+`"Baby Diapers"`). Raw IDs remain accessible under
+`primary_waste_type_ids`. Dangling refs are silently dropped so no
+UUID ever leaks into the UI.
+
+**Enhancements** —
+- Response now includes `health_zone` (with fallbacks
+  `health_ward` / `phc_zone` / `zone`) and `ward_name`.
+- CustomerFactChips renders a distinct **Ward** chip and a purple
+  **Health zone** chip alongside the existing collection-day chip.
+- **Assign To** multi-select now excludes users with
+  `role === 'superadmin'` and users with `active === false` so
+  tickets only get routed to active operational staff.
+
+**Verified** by `testing_agent_v3_fork` iter60 → backend +
+frontend both green, zero regressions.
+
+
 ### Iter 99 (2026-07-21) — Real-time TicketBell (toast + audio) for ticket assignees
 
 - **New Topbar bell** — `TicketBell.jsx` sits next to `ChatBell` for every
