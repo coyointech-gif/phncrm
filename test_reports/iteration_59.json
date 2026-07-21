@@ -1,0 +1,32 @@
+{
+  "summary": "Iter 99 TicketBell — backend poll endpoint + frontend bell/toast/tab-deeplink fully verified. 4/4 new pytest cases pass; 19/19 iter98 regression pytest pass; UI TicketBell renders next to ChatBell, badge increments 0→1 within polling window after ticket POST, sonner toast shows ticket_no + issue, click navigates to /crm/tickets?tab=assigned with Assigned Tasks tab active, mute toggle persists rescigo.ticket_bell.muted (1↔0) in localStorage.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Topbar", "issues": ["Sonner toast (top-right) overlays the TicketBell + ChatBell area — during the 8s toast lifetime, clicks on topbar-ticket-bell-link and topbar-ticket-bell-mute are intercepted by the toast card. Cosmetic-only; once toast auto-dismisses, buttons work normally. Consider positioning the toast lower or shortening duration."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter99_ticket_bell.py",
+    "/app/backend/tests/test_iter98_ticket_workflow.py"
+  ],
+  "action_items": [
+    "(Optional) Move sonner toaster position to bottom-right or top-center so it doesn't overlap the TicketBell/ChatBell for the 8s duration."
+  ],
+  "critical_code_review_comments": [
+    "TicketBell polls every 10s with an authenticated fetch — good; no re-render loop because the effect depends only on [muted, navigate].",
+    "First-tick suppression (firstTickRef) correctly prevents a spurious ring on page load when open_assigned>0 from prior state.",
+    "Backend `/tickets/assigned/poll` uses a lean projection and proper sort on assigned_at then created_at — no ObjectId leak (`_id: 0`).",
+    "create_ticket sets `assigned_at` only when body.assigned_to is truthy — matches playbook. When an existing ticket is reassigned via PATCH/PUT, assigned_at is NOT refreshed — not in scope for iter 99 but worth noting for a future iteration if reassignment should also trigger the bell.",
+    "Audio URL is hard-coded to an https CDN asset — fine; TicketBell does not fail if audio can't play (autoplay policy) thanks to the .catch on play()."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter99_ticket_bell.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "Superadmin hello.reactdm@gmail.com / Devalokam@1 (2FA overridden via login_otps mongo update with otp=12345678).",
+  "seed_data_creation": "Ephemeral tickets tagged with issue containing 'TEST_iter99' — auto-deleted by fixture; UI test ticket TKT-000021 also cleaned up manually.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend test file: /app/backend/tests/test_iter99_ticket_bell.py — 4 tests covering auth, shape, increment+latest, and no-assignee-no-assigned_at. UI check flow: set localStorage rescigo_token/rescigo_user directly (skip OTP UI), navigate to /dashboard, POST /api/tickets with assigned_to=[current_user_id], wait ~14s, assert data-testid=topbar-ticket-bell-count text == '1' and sonner toast text contains ticket_no. Deep-link /crm/tickets?tab=assigned makes data-testid=tkt-tab-assigned carry '2D5A27' color class."
+}

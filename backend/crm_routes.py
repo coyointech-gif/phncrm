@@ -360,6 +360,27 @@ async def tickets_assigned(assignee_id: Optional[str] = None,
     return tickets
 
 
+@router.get("/tickets/assigned/poll")
+async def tickets_assigned_poll(user: dict = Depends(get_current_user)):
+    """Iter 99 — the topbar TicketBell polls this every ~10s and rings
+    the 'new-task' mp3 whenever the count of open assigned tickets goes
+    up. `latest_assigned_at` lets the widget suppress double-rings on
+    the same ticket."""
+    tid = user["tenant_id"]
+    q = {"tenant_id": tid, "assigned_to": user["id"],
+         "status": {"$in": ["open", "in_progress"]}}
+    total_open = await db.tickets.count_documents(q)
+    latest = await db.tickets.find_one(
+        q, {"_id": 0, "ticket_no": 1, "issue": 1, "assigned_at": 1,
+             "created_at": 1, "priority": 1, "customer_name": 1},
+        sort=[("assigned_at", -1), ("created_at", -1)],
+    )
+    return {
+        "open_assigned": total_open,
+        "latest": latest,
+    }
+
+
 @router.post("/tickets")
 async def create_ticket(body: TicketIn,
                          user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
@@ -413,6 +434,8 @@ async def create_ticket(body: TicketIn,
         "created_by": user["id"],
         "created_by_name": user.get("name") or user.get("email"),
         "created_at": now_iso(),
+        # Iter 99 — bell timestamp for the assignees' notification poll
+        "assigned_at": now_iso() if body.assigned_to else None,
     }
     await db.tickets.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "crm.ticket.create", doc["ticket_no"])

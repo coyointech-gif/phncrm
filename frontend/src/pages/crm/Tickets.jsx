@@ -63,7 +63,11 @@ export default function Tickets() {
   const [filter, setFilter] = useState({ status: "", source: "", mood: "", q: "" });
   const [exportPreset, setExportPreset] = useState("month");
   const [exporting, setExporting] = useState(false);
-  const [tab, setTab] = useState("all");             // "all" | "assigned"
+  // Iter 99 — allow ?tab=assigned deep link (used by the TicketBell toast)
+  const initialTab = (typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("tab")) === "assigned"
+    ? "assigned" : "all";
+  const [tab, setTab] = useState(initialTab);
   const [users, setUsers] = useState([]);
 
   const load = async () => {
