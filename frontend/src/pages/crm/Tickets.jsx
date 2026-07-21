@@ -80,7 +80,7 @@ export default function Tickets() {
   // Iter 98 — cache the tenant's users so the form can render an
   // "Assign to" multi-select without a per-open re-fetch.
   useEffect(() => {
-    api.get("/users").then(r => {
+    api.get("/auth/users").then(r => {
       const uu = (r.data || []).filter(u =>
         ["office_staff", "office", "field_staff", "service_coordinator",
          "manager", "admin"].includes(u.role)
