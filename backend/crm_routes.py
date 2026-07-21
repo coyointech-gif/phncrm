@@ -68,6 +68,8 @@ class TicketIn(BaseModel):
     email: Optional[str] = None   # captured for follow-up messaging
     # Iter 96 — allow linking a ticket to a chat conversation
     chat_conversation_id: Optional[str] = None
+    # Iter 98 — multi-assignee support (office + field staff user IDs)
+    assigned_to: List[str] = Field(default_factory=list)
 
 
 class TicketUpdateIn(BaseModel):
@@ -221,6 +223,143 @@ async def lookup_ticket_customer(
     return {"found": True, "customer": c}
 
 
+@router.get("/tickets/customer-search")
+async def ticket_customer_search(
+    q: str = Query(..., min_length=6, max_length=40),
+    limit: int = 8,
+    user: dict = Depends(get_current_user),
+):
+    """Iter 98 — autocomplete for the New Ticket phone field. Once 6+
+    digits are typed, return matching customers so the user can pick.
+    Also supports partial name search (min 3 chars, alphabetic)."""
+    digits = "".join(ch for ch in q if ch.isdigit())
+    tid = user["tenant_id"]
+    filters = []
+    if len(digits) >= 6:
+        filters.append({"phone": {"$regex": f"{digits}", "$options": ""}})
+        filters.append({"phone_normalized": {"$regex": f"{digits}"}})
+    if len(q.strip()) >= 3 and not q.strip().isdigit():
+        filters.append({"name": {"$regex": q.strip(), "$options": "i"}})
+        filters.append({"customer_code": {"$regex": q.strip(), "$options": "i"}})
+    if not filters:
+        return []
+    cur = db.customers.find(
+        {"tenant_id": tid, "$or": filters},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1,
+         "email": 1, "address": 1, "primary_waste_types": 1,
+         "lsgd_name": 1, "ward_no": 1},
+    ).limit(limit)
+    return await cur.to_list(limit)
+
+
+@router.get("/tickets/customer-facts/{customer_id}")
+async def ticket_customer_facts(customer_id: str,
+                                  user: dict = Depends(get_current_user)):
+    """Iter 98 — bite-size customer context to render as chips on the
+    ticket form once a customer is selected."""
+    tid = user["tenant_id"]
+    c = await db.customers.find_one(
+        {"id": customer_id, "tenant_id": tid}, {"_id": 0},
+    )
+    if not c:
+        raise HTTPException(404, "Customer not found")
+
+    # Last invoice (any status)
+    last_inv = await db.invoices.find_one(
+        {"tenant_id": tid, "customer_id": customer_id},
+        {"_id": 0, "invoice_no": 1, "created_at": 1, "total": 1, "status": 1},
+        sort=[("created_at", -1)],
+    )
+    # Last completed service request
+    last_sr = await db.service_requests.find_one(
+        {"tenant_id": tid, "customer_id": customer_id,
+         "status": {"$in": ["completed", "closed"]}},
+        {"_id": 0, "sr_no": 1, "completed_at": 1, "created_at": 1, "status": 1},
+        sort=[("completed_at", -1), ("created_at", -1)],
+    )
+    # Any open ticket
+    open_ticket = await db.tickets.find_one(
+        {"tenant_id": tid, "customer_id": customer_id,
+         "status": {"$in": ["open", "in_progress"]}},
+        {"_id": 0, "ticket_no": 1, "issue": 1, "priority": 1, "status": 1,
+         "created_at": 1},
+        sort=[("created_at", -1)],
+    )
+
+    # Service-pending days = today - max(last_invoice.created_at, last_sr.completed_at)
+    from datetime import datetime as _dt, timezone as _tz
+    ref_dates = []
+    if last_inv and last_inv.get("created_at"):
+        ref_dates.append(last_inv["created_at"])
+    if last_sr:
+        for k in ("completed_at", "created_at"):
+            if last_sr.get(k):
+                ref_dates.append(last_sr[k])
+    pending_days = None
+    if ref_dates:
+        try:
+            latest = max(_dt.fromisoformat(d.replace("Z", "+00:00")) for d in ref_dates)
+            pending_days = (_dt.now(_tz.utc) - latest).days
+        except Exception:
+            pending_days = None
+
+    # Collection schedule — best-effort look-up. Different tenants may
+    # store this differently; try a couple of common fields on the
+    # customer doc first, then fall back to a recurring SR pattern.
+    collection_day = (
+        c.get("collection_day")
+        or c.get("scheduled_pickup_day")
+        or None
+    )
+    if not collection_day:
+        # Peek at the newest recurring SR for a schedule hint
+        rec = await db.service_requests.find_one(
+            {"tenant_id": tid, "customer_id": customer_id,
+             "recurring": True},
+            {"_id": 0, "recurring_day": 1, "schedule_day": 1,
+             "next_run_at": 1, "created_at": 1},
+            sort=[("created_at", -1)],
+        )
+        if rec:
+            collection_day = rec.get("recurring_day") or rec.get("schedule_day")
+            if not collection_day and rec.get("next_run_at"):
+                try:
+                    dt = _dt.fromisoformat(rec["next_run_at"].replace("Z", "+00:00"))
+                    collection_day = dt.strftime("%A")
+                except Exception:
+                    pass
+
+    return {
+        "customer_id": customer_id,
+        "primary_waste_types": c.get("primary_waste_types") or [],
+        "customer_type": c.get("customer_type"),
+        "lsgd_name": c.get("lsgd_name"),
+        "ward_no": c.get("ward_no"),
+        "last_invoice": last_inv,
+        "last_service_request": last_sr,
+        "pending_days": pending_days,
+        "collection_day": collection_day,
+        "open_ticket": open_ticket,
+    }
+
+
+@router.get("/tickets/assigned")
+async def tickets_assigned(assignee_id: Optional[str] = None,
+                            status: Optional[str] = None,
+                            user: dict = Depends(get_current_user)):
+    """Iter 98 — 'Assigned Tasks' sub-page. Returns tickets that have at
+    least one user in `assigned_to`. When `assignee_id` is omitted, it
+    defaults to the caller so each staff member sees their queue."""
+    tid = user["tenant_id"]
+    target = assignee_id or user["id"]
+    q = {"tenant_id": tid, "assigned_to": target}
+    if status:
+        q["status"] = status
+    tickets = await db.tickets.find(q, {"_id": 0}) \
+        .sort("created_at", -1).to_list(1000)
+    return tickets
+
+
 @router.post("/tickets")
 async def create_ticket(body: TicketIn,
                          user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
@@ -244,6 +383,19 @@ async def create_ticket(body: TicketIn,
             payload["customer_name"] = c.get("name")
             payload["phone"] = payload.get("phone") or c.get("phone")
             payload["email"] = payload.get("email") or c.get("email")
+    # Iter 98 — resolve assignee names so the list view + assigned-task
+    # page doesn't need an extra join.
+    assigned_names: List[str] = []
+    if body.assigned_to:
+        users = await db.users.find(
+            {"tenant_id": user["tenant_id"], "id": {"$in": body.assigned_to}},
+            {"_id": 0, "id": 1, "name": 1, "role": 1},
+        ).to_list(50)
+        umap = {u["id"]: u for u in users}
+        assigned_names = [
+            (umap.get(uid) or {}).get("name", "—") for uid in body.assigned_to
+        ]
+    payload["assigned_to_names"] = assigned_names
     # generate ticket number
     seq_doc = await db.ticket_sequence.find_one_and_update(
         {"tenant_id": user["tenant_id"]},

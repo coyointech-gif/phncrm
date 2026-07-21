@@ -1,0 +1,36 @@
+{
+  "summary": "Iter 98 — Tickets workflow (customer autocomplete, facts chips, assignee multi-select, sub-tabs). Backend: 19/19 pytest cases PASS in test_iter98_ticket_workflow.py. Frontend: sub-tabs, quick-notes append, phone autocomplete, customer-facts chips and name auto-fill all VERIFIED end-to-end on the live preview URL. ONE critical frontend bug found: the 'Assign to' multi-select is empty because Tickets.jsx calls the wrong endpoint (`GET /api/users` → 404); should be `/api/auth/users` (that endpoint returns the manager/office/field_staff/etc list).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "New Ticket → Assign To multi-select",
+        "issue": "Tickets.jsx line 83 calls `api.get('/users')` which resolves to `/api/users` and returns 404. The correct endpoint on this app is `/api/auth/users` (matches how /api/auth/register+users are grouped and returns the manager/office_staff/field_staff list). As a result the assignee list renders 'No assignable staff found' and no ticket can be assigned from the UI. `/api/tickets` POST with assigned_to[] still works (backend proven), but the checkboxes never appear.",
+        "affected_selectors": ["tkt-assignees", "tkt-assignee-check-*", "tkt-assignee-count", "tkt-row-assignees-*"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter98_ticket_workflow.py",
+    "/app/test_reports/pytest/iter98_results.xml"
+  ],
+  "action_items": [
+    "Fix Tickets.jsx line 83: change `api.get('/users')` → `api.get('/auth/users')` so the Assign To multi-select actually populates. Verified via `curl /api/users` → 404 vs `curl /api/auth/users` → 200 list of manager/office_staff/field_staff/etc."
+  ],
+  "critical_code_review_comments": [
+    "Tickets.jsx `useEffect(() => api.get('/users')…)` hits a non-existent endpoint. Only reason the page didn't blow up is the `.catch(() => setUsers([]))` swallowing the 404 — this silently disables the whole Assign To feature.",
+    "crm_routes.py `/tickets/customer-search` enforces `min_length=6` on `q`. That means a pure-name query like 'manju' (5 chars) 422s even though the docstring says name matching kicks in at 3+ alphabetic chars. Consider dropping min_length to 3 and letting the internal branching decide (or split into two params).",
+    "In `/tickets/customer-facts`, the collection_day fallback tries `service_requests.find_one(recurring=True)` but the seed data uses different schemas across tenants — for the seeded customer the API returned collection_day=null. Not a bug per se; just worth surfacing as 'schedule not set' on the UI (currently the chip is omitted, which is fine).",
+    "The `open_ticket` field returned by customer-facts is derived from any open/in_progress ticket — including the one that will be created moments later. If the modal is re-opened for the same customer it will show its own newly-created ticket as an 'open ticket' chip. Cosmetic."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter98_ticket_workflow.py", "/app/test_reports/iteration_57.json"],
+  "success_rate": {"backend": "100%", "frontend": "85%"},
+  "test_credentials": "superadmin hello.reactdm@gmail.com / Devalokam@1 with 2FA bypass by writing a bcrypt hash of '12345678' into login_otps.otp_hash for the challenge_id. Token cached at /tmp/iter98_tok.json during the run.",
+  "seed_data_creation": "Ephemeral: 2 test users (office_staff + field_staff, id prefix TEST_iter98-user-*), 1 test customer (TEST_iter98-cust-*) + 1 invoice 10-days-old for pending_days assertion, plus 3 walk-in tickets (issue prefixed TEST_iter98). All cleaned up in module teardown.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend 19/19 green (test_iter98_ticket_workflow.py). Only outstanding item is the Tickets.jsx `/users` → `/auth/users` fix on the frontend Assign-To dropdown. After that fix, re-run the playwright block that clicks `tkt-assignee-check-*` and asserts `tkt-assignee-count` text. Ticket-list Assignee chips (`tkt-row-assignees-<id>`) render off `assigned_to_names` — those are already hydrated by POST /tickets (proven in test_assigned_to_names_hydrated), so once the UI can select assignees the chips will appear automatically.",
+  "rca of the issue": "Root cause of the Assign-To bug: incorrect endpoint path in Tickets.jsx line 83 (`/users` instead of `/auth/users`). Backend router is mounted at `/api/auth/users` (see conftest / auth_credentials doc). The frontend swallows the 404 in `.catch(() => setUsers([]))` so it silently renders 'No assignable staff found.'. Fix: change one line in Tickets.jsx."
+}

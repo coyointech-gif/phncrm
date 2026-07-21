@@ -39,11 +39,22 @@ const MOODS = [
 const emptyForm = {
   customer_id: "", customer_name: "", phone: "", email: "",
   issue: "", priority: "medium", status: "open",
-  source: "call", mood: "normal",
+  source: "call", mood: "normal", assigned_to: [],
 };
 
+// Iter 98 — quick-note templates that click-to-fill the Issue textarea
+const QUICK_NOTES = [
+  "Need collection",
+  "Need bill",
+  "No pickup until further notice",
+  "Emergency collection required",
+  "Collection scheduled next week",
+  "Bag delivery pending",
+  "Complaint about staff",
+];
+
 export default function Tickets() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const canEdit = can(["superadmin", "admin", "manager", "service_coordinator", "office_staff", "office"]);
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
@@ -52,12 +63,31 @@ export default function Tickets() {
   const [filter, setFilter] = useState({ status: "", source: "", mood: "", q: "" });
   const [exportPreset, setExportPreset] = useState("month");
   const [exporting, setExporting] = useState(false);
+  const [tab, setTab] = useState("all");             // "all" | "assigned"
+  const [users, setUsers] = useState([]);
 
   const load = async () => {
-    const t = await api.get("/tickets");
-    setItems(t.data);
+    if (tab === "assigned") {
+      const t = await api.get("/tickets/assigned");
+      setItems(t.data);
+    } else {
+      const t = await api.get("/tickets");
+      setItems(t.data);
+    }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [tab]);   // reload when switching tabs
+
+  // Iter 98 — cache the tenant's users so the form can render an
+  // "Assign to" multi-select without a per-open re-fetch.
+  useEffect(() => {
+    api.get("/users").then(r => {
+      const uu = (r.data || []).filter(u =>
+        ["office_staff", "office", "field_staff", "service_coordinator",
+         "manager", "admin"].includes(u.role)
+      );
+      setUsers(uu);
+    }).catch(() => setUsers([]));
+  }, []);
 
   // -------- Phone-first lookup (debounced 400 ms) --------
   useEffect(() => {
@@ -156,6 +186,26 @@ export default function Tickets() {
         </button>
       )}
     >
+      {/* Iter 98 — sub-tabs: All Tickets / Assigned to me */}
+      <div className="mb-4 flex items-center gap-1 border-b border-[#E5E2D9]">
+        {[
+          { key: "all",      label: "All Tickets" },
+          { key: "assigned", label: "Assigned Tasks" },
+        ].map(t => (
+          <button key={t.key}
+                  data-testid={`tkt-tab-${t.key}`}
+                  onClick={() => setTab(t.key)}
+                  className={`h-10 px-4 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                    tab === t.key
+                      ? "border-[#2D5A27] text-[#2D5A27]"
+                      : "border-transparent text-[#5C5A55] hover:text-[#2D5A27]"
+                  }`}>{t.label}
+                  {t.key === "assigned" && tab !== "assigned" && (
+                    <span className="ml-1 text-[9px] text-[#8A8780]">(mine)</span>
+                  )}
+          </button>
+        ))}
+      </div>
       {/* Filter + export toolbar */}
       <div className="bg-white border border-[#E5E2D9] rounded-md p-4 mb-4 flex flex-wrap gap-3 items-end">
         <div className="flex-1 min-w-[200px]">
@@ -224,7 +274,8 @@ export default function Tickets() {
       {open && (
         <TicketFormModal
           form={form} setForm={setForm}
-          lookup={lookup}
+          lookup={lookup} setLookup={setLookup}
+          users={users}
           onClose={() => { setOpen(false); setForm(emptyForm); setLookup({state:"idle",customer:null}); }}
           onSubmit={submit}
         />
@@ -275,7 +326,22 @@ function Row({ t, zebra, canEdit, onStatus }) {
           <MoodIcon size={12} weight="fill"/>{mood.label}
         </span>
       </td>
-      <td className="px-4 py-3 text-[#5C5A55] max-w-sm truncate">{t.issue}</td>
+      <td className="px-4 py-3 text-[#5C5A55] max-w-sm">
+        <div className="truncate">{t.issue}</div>
+        {t.assigned_to_names?.length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-1"
+               data-testid={`tkt-row-assignees-${t.id}`}>
+            {t.assigned_to_names.slice(0, 3).map((n, i) => (
+              <span key={i} className="text-[9px] uppercase tracking-[0.1em] font-semibold px-1.5 rounded bg-[#F0F7EE] text-[#1A3317] border border-[#B5D5AC]">
+                {n}
+              </span>
+            ))}
+            {t.assigned_to_names.length > 3 && (
+              <span className="text-[9px] text-[#8A8780]">+{t.assigned_to_names.length - 3}</span>
+            )}
+          </div>
+        )}
+      </td>
       <td className="px-4 py-3">
         <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${PRI_COLOR[t.priority]}`}>
           {t.priority}
@@ -327,7 +393,65 @@ function Sel({ label, value, onChange, options }) {
 }
 
 // -------- Modal --------
-function TicketFormModal({ form, setForm, lookup, onClose, onSubmit }) {
+function TicketFormModal({ form, setForm, lookup, setLookup, users, onClose, onSubmit }) {
+  // Autocomplete state
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSug, setShowSug] = useState(false);
+  const [facts, setFacts] = useState(null);
+
+  // Fetch autocomplete once 6+ digits typed (debounced 300 ms)
+  useEffect(() => {
+    if (lookup.state === "found") return;
+    const digits = (form.phone || "").replace(/\D+/g, "");
+    if (digits.length < 6) { setSuggestions([]); setShowSug(false); return; }
+    let alive = true;
+    const t = setTimeout(async () => {
+      try {
+        const r = await api.get(`/tickets/customer-search?q=${encodeURIComponent(digits)}`);
+        if (!alive) return;
+        setSuggestions(r.data || []);
+        setShowSug((r.data || []).length > 0);
+      } catch { if (alive) setSuggestions([]); }
+    }, 300);
+    return () => { alive = false; clearTimeout(t); };
+  }, [form.phone, lookup.state]);
+
+  // When customer_id changes, fetch quick facts
+  useEffect(() => {
+    if (!form.customer_id) { setFacts(null); return; }
+    let alive = true;
+    api.get(`/tickets/customer-facts/${form.customer_id}`)
+      .then(r => { if (alive) setFacts(r.data); })
+      .catch(() => { if (alive) setFacts(null); });
+    return () => { alive = false; };
+  }, [form.customer_id]);
+
+  const pickCustomer = (c) => {
+    setForm(f => ({
+      ...f, customer_id: c.id, customer_name: c.name,
+      phone: c.phone || f.phone, email: c.email || f.email,
+    }));
+    setLookup({ state: "found", customer: c });
+    setShowSug(false);
+    setSuggestions([]);
+  };
+
+  const appendNote = (note) => {
+    setForm(f => {
+      const cur = (f.issue || "").trim();
+      const next = cur ? `${cur} · ${note}` : note;
+      return { ...f, issue: next };
+    });
+  };
+
+  const toggleAssignee = (uid) => {
+    setForm(f => {
+      const set = new Set(f.assigned_to || []);
+      if (set.has(uid)) set.delete(uid); else set.add(uid);
+      return { ...f, assigned_to: [...set] };
+    });
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
          onClick={onClose}>
@@ -338,26 +462,57 @@ function TicketFormModal({ form, setForm, lookup, onClose, onSubmit }) {
           <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
         </div>
         <form onSubmit={onSubmit} className="space-y-4" data-testid="ticket-form">
-          {/* Phone-first lookup */}
-          <div>
+          {/* Phone with autocomplete */}
+          <div className="relative">
             <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1">
               <Phone size={11} className="inline mr-0.5 -mt-0.5"/> Customer phone
             </label>
-            <input data-testid="tkt-phone" placeholder="10-digit phone"
+            <input data-testid="tkt-phone" placeholder="Type 6+ digits to search"
                     inputMode="tel"
                     value={form.phone}
-                    onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
+                    onChange={e => {
+                      setForm(f => ({ ...f, phone: e.target.value, customer_id: "" }));
+                      setLookup({ state: "idle", customer: null });
+                    }}
+                    onFocus={() => suggestions.length > 0 && setShowSug(true)}
                     className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono"/>
             <LookupBanner lookup={lookup}/>
+
+            {showSug && suggestions.length > 0 && (
+              <div data-testid="tkt-phone-suggestions"
+                   className="absolute z-10 mt-1 w-full bg-white border border-[#E5E2D9] rounded-md shadow-xl max-h-56 overflow-y-auto">
+                {suggestions.map(c => (
+                  <button key={c.id} type="button"
+                          data-testid={`tkt-sug-${c.id}`}
+                          onClick={() => pickCustomer(c)}
+                          className="w-full text-left px-3 py-2 hover:bg-[#F0F7EE] border-b border-[#F0EEE6] last:border-0">
+                    <div className="text-sm font-medium text-[#1A1A1A] flex items-center gap-1.5">
+                      {c.name}
+                      {c.customer_code && (
+                        <span className="text-[9px] uppercase tracking-[0.1em] bg-[#F0EFEA] text-[#5C5A55] px-1 rounded">
+                          {c.customer_code}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[#8A8780] font-mono">
+                      {c.phone}{c.lsgd_name && ` · ${c.lsgd_name}`}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* Name — auto-filled if matched, editable for walk-in */}
+          {/* Customer info tags — after selection */}
+          {facts && lookup.state === "found" && (
+            <CustomerFactChips facts={facts}/>
+          )}
+
+          {/* Name */}
           <div>
             <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1">
               Customer name {lookup.state === "walkin" && (
-                <span className="ml-1 text-[9px] uppercase tracking-[0.16em] bg-[#F9E4B7] text-[#7A5A11] px-1 py-0.5 rounded">
-                  walk-in
-                </span>
+                <span className="ml-1 text-[9px] uppercase tracking-[0.16em] bg-[#F9E4B7] text-[#7A5A11] px-1 py-0.5 rounded">walk-in</span>
               )}
             </label>
             <input data-testid="tkt-name" placeholder="Customer name"
@@ -367,7 +522,7 @@ function TicketFormModal({ form, setForm, lookup, onClose, onSubmit }) {
                     className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md disabled:bg-[#F7F6F2]"/>
           </div>
 
-          {/* Email (optional but useful for later mailto) */}
+          {/* Email */}
           <div>
             <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1">
               Email <span className="text-[9px] normal-case text-[#8A8780]">optional</span>
@@ -380,9 +535,7 @@ function TicketFormModal({ form, setForm, lookup, onClose, onSubmit }) {
 
           {/* Source chips */}
           <div>
-            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5">
-              Source
-            </label>
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5">Source</label>
             <div className="grid grid-cols-3 gap-1.5">
               {SOURCES.map(s => {
                 const Icon = s.icon;
@@ -392,9 +545,8 @@ function TicketFormModal({ form, setForm, lookup, onClose, onSubmit }) {
                           data-testid={`tkt-src-${s.key}`}
                           onClick={() => setForm(f => ({ ...f, source: s.key }))}
                           className={`h-9 px-2 rounded-md text-xs border-2 inline-flex items-center gap-1 justify-center transition-colors ${
-                            active
-                              ? "border-[#2D5A27] bg-[#D4E0D1] text-[#1A3317]"
-                              : "border-[#E5E2D9] hover:border-[#B7B3A6] bg-white"
+                            active ? "border-[#2D5A27] bg-[#D4E0D1] text-[#1A3317]"
+                                   : "border-[#E5E2D9] hover:border-[#B7B3A6] bg-white"
                           }`}>
                     <Icon size={13} weight={active ? "fill" : "regular"}/>{s.label}
                   </button>
@@ -405,9 +557,7 @@ function TicketFormModal({ form, setForm, lookup, onClose, onSubmit }) {
 
           {/* Mood chips */}
           <div>
-            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5">
-              Customer mood
-            </label>
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5">Customer mood</label>
             <div className="grid grid-cols-4 gap-1.5">
               {MOODS.map(m => {
                 const Icon = m.icon;
@@ -427,13 +577,65 @@ function TicketFormModal({ form, setForm, lookup, onClose, onSubmit }) {
             </div>
           </div>
 
-          {/* Issue */}
+          {/* Issue with quick-note chips */}
           <div>
             <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1">Issue</label>
+            <div className="flex flex-wrap gap-1 mb-2" data-testid="tkt-quick-notes">
+              {QUICK_NOTES.map(n => (
+                <button key={n} type="button"
+                        data-testid={`tkt-quicknote-${n.split(" ")[0].toLowerCase()}`}
+                        onClick={() => appendNote(n)}
+                        className="h-6 px-2 rounded-full bg-[#F0F7EE] hover:bg-[#DDECD9] text-[#1A3317] text-[10px] font-medium border border-[#B5D5AC]">
+                  + {n}
+                </button>
+              ))}
+            </div>
             <textarea data-testid="tkt-issue" required placeholder="Describe the issue"
                        value={form.issue}
                        onChange={e => setForm(f => ({ ...f, issue: e.target.value }))}
                        className="w-full min-h-[90px] p-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          </div>
+
+          {/* Assign to (multi-select office + field staff) */}
+          <div>
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5">
+              Assign to <span className="text-[9px] normal-case text-[#8A8780]">multi-select · optional</span>
+            </label>
+            <div data-testid="tkt-assignees"
+                 className="max-h-40 overflow-y-auto border border-[#E5E2D9] rounded-md divide-y divide-[#F0EEE6]">
+              {users.length === 0 && (
+                <div className="p-3 text-[11px] text-[#8A8780] italic">No assignable staff found.</div>
+              )}
+              {users.map(u => {
+                const checked = form.assigned_to?.includes(u.id);
+                return (
+                  <label key={u.id}
+                         data-testid={`tkt-assignee-${u.id}`}
+                         className="flex items-center gap-2 px-3 py-1.5 hover:bg-[#F7F6F2] cursor-pointer">
+                    <input type="checkbox" checked={!!checked}
+                            onChange={() => toggleAssignee(u.id)}
+                            data-testid={`tkt-assignee-check-${u.id}`}/>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm truncate">{u.name}</div>
+                      <div className="text-[10px] text-[#8A8780]">
+                        {u.role.replace(/_/g, " ")}{u.email && ` · ${u.email}`}
+                      </div>
+                    </div>
+                    <span className={`text-[9px] uppercase font-semibold px-1.5 rounded ${
+                      u.role.includes("field") ? "bg-[#DDE7F1] text-[#1F3A57]"
+                                                : "bg-[#F0F7EE] text-[#1A3317]"}`}>
+                      {u.role.includes("field") ? "field" : "office"}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            {form.assigned_to?.length > 0 && (
+              <div className="mt-1 text-[10px] text-[#5C5A55]"
+                   data-testid="tkt-assignee-count">
+                {form.assigned_to.length} assignee(s) selected
+              </div>
+            )}
           </div>
 
           {/* Priority */}
@@ -452,6 +654,53 @@ function TicketFormModal({ form, setForm, lookup, onClose, onSubmit }) {
           </button>
         </form>
       </div>
+    </div>
+  );
+}
+
+// ------ Customer fact chips (Iter 98) ------
+function CustomerFactChips({ facts }) {
+  const chips = [];
+  (facts.primary_waste_types || []).slice(0, 3).forEach(w =>
+    chips.push({ key: `w-${w}`, label: w, bg: "bg-[#F0F7EE] text-[#1A3317] border-[#B5D5AC]" })
+  );
+  if (facts.customer_type) {
+    chips.push({ key: "ctype", label: facts.customer_type,
+                  bg: "bg-[#DDE7F1] text-[#1F3A57] border-[#1F3A57]" });
+  }
+  if (facts.last_invoice?.created_at) {
+    const dt = facts.last_invoice.created_at.slice(0, 10);
+    chips.push({ key: "inv", label: `Last inv ${dt}`,
+                  bg: "bg-[#F9E4B7] text-[#7A5A11] border-[#F0DDB2]" });
+  } else {
+    chips.push({ key: "inv", label: "No invoices yet",
+                  bg: "bg-[#E5E2D9] text-[#5C5A55] border-[#E5E2D9]" });
+  }
+  if (facts.pending_days != null) {
+    const bg = facts.pending_days > 14
+      ? "bg-[#F4C7B9] text-[#7A2E18] border-[#EFC7B6]"
+      : "bg-[#F0EFEA] text-[#5C5A55] border-[#E5E2D9]";
+    chips.push({ key: "pending",
+      label: `Service pending ${facts.pending_days}d`, bg });
+  }
+  if (facts.collection_day) {
+    chips.push({ key: "sched", label: `Collection · ${facts.collection_day}`,
+                  bg: "bg-[#EDF7EA] text-[#1A4E12] border-[#B5D5AC]" });
+  }
+  if (facts.open_ticket) {
+    chips.push({ key: "open-tk",
+      label: `Open ticket ${facts.open_ticket.ticket_no}`,
+      bg: "bg-[#F4C7B9] text-[#7A2E18] border-[#EFC7B6]" });
+  }
+  return (
+    <div className="flex flex-wrap gap-1" data-testid="tkt-customer-chips">
+      {chips.map(c => (
+        <span key={c.key}
+              data-testid={`tkt-fact-${c.key}`}
+              className={`text-[10px] px-2 py-0.5 rounded-full border ${c.bg}`}>
+          {c.label}
+        </span>
+      ))}
     </div>
   );
 }
