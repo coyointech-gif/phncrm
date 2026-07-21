@@ -6,6 +6,49 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 98 (2026-07-21) — Ticket workflow polish: quick-notes, customer autocomplete, fact chips, multi-assignee + Assigned Tasks sub-tab
+
+- **Quick-note chips** — 7 templates ("Need collection", "Need bill",
+  "No pickup until further notice", "Emergency collection required",
+  "Collection scheduled next week", "Bag delivery pending",
+  "Complaint about staff") render above the Issue textarea in the
+  New Ticket modal. Clicking a chip APPENDS the text to the Issue
+  field joined by ` · ` (cumulative).
+- **Customer phone autocomplete** — the moment 6+ digits are typed
+  into the phone input, a debounced dropdown opens with up to 8
+  matching customers pulled from a new `GET /tickets/customer-search`
+  endpoint (matches by phone regex + name/customer_code partials).
+  Selecting one auto-fills name, phone, email and flips the form
+  into the "existing customer" banner state.
+- **Customer fact chips** — once a customer is chosen, a chip row
+  appears powered by a new `GET /tickets/customer-facts/{id}`
+  endpoint that computes:
+    * primary_waste_types (top 3)
+    * customer_type
+    * last invoice date (or "No invoices yet")
+    * `pending_days` = today - max(last invoice, last completed SR)
+    * `collection_day` (customer field OR next-run day of the
+      newest recurring SR)
+    * any open ticket #.
+- **Multi-assignee "Assign to"** — checkbox list of every
+  office/field/service_coordinator/manager/admin user in the tenant
+  (pulled from `/auth/users`). Selected user IDs post as
+  `assigned_to: []` on the ticket; the backend hydrates
+  `assigned_to_names` for a cheap list-view render (chips shown in
+  each ticket row).
+- **Assigned Tasks sub-tab** — the /crm/tickets page now has two
+  tabs at the top: `All Tickets` and `Assigned Tasks`. The latter
+  hits `GET /tickets/assigned` which defaults to the caller's user
+  id so each staff member sees only their own queue (admins can pass
+  `?assignee_id=` to peek at anyone's).
+
+Testing: `testing_agent_v3_fork` iter57+iter58 →
+- Backend: **19/19 pytest ✅** in `test_iter98_ticket_workflow.py`.
+- Frontend: sub-tabs, quick notes, phone autocomplete, fact chips,
+  assignee multi-select all verified E2E. One post-first-run bug
+  found (`/users` → `/auth/users`) fixed and re-verified in iter58.
+
+
 ### Iter 97 (2026-07-18) — Chat exports: customer "Download all" + CRM bulk export (today / week / 30d / date-range, multi-customer / all)
 
 - **Customer app** (`/me/chat`) — a download icon in the header
