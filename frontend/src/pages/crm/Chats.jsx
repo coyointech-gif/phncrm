@@ -12,11 +12,12 @@ import {
   ChatCircle, PaperPlaneRight, User, Circle, XCircle,
   DownloadSimple, Users, MagnifyingGlass, FileCsv,
   Plus, Ticket, UserCirclePlus, ArrowsClockwise, CheckCircle,
-  Phone, WhatsappLogo, EnvelopeSimple, Smiley,
+  Phone, WhatsappLogo, EnvelopeSimple, Smiley, Truck,
   SmileyMeh, SmileyAngry, SmileyXEyes,
 } from "@phosphor-icons/react";
 import { RigoAvatar } from "../../components/rigo";
 import { useNavigate } from "react-router-dom";
+import { TicketFormModal, emptyForm } from "./Tickets";
 
 const POLL_MS = 5000;
 const STATUS_TABS = [
@@ -338,6 +339,22 @@ function ChatPane({ cid, onClose, onDirty }) {
             <Ticket size={16} weight="fill"/>
             <span className="hidden md:inline">Create Ticket</span>
         </button>
+        {conv.customer_id && (
+          <button onClick={() => {
+                    const params = new URLSearchParams({
+                      customer_id: conv.customer_id,
+                      description: conv.last_message_preview || "Follow-up from chat",
+                      source_chat_id: cid,
+                    });
+                    navigate(`/operations/service-requests/new?${params}`);
+                  }}
+                  data-testid="chat-create-sr-btn"
+                  title="Create a Service Request for this customer"
+                  className="p-2 rounded hover:bg-[#F7F6F2] text-[#2D5A27] flex items-center gap-1 text-[11px]">
+            <Truck size={16} weight="fill"/>
+            <span className="hidden md:inline">Create SR</span>
+          </button>
+        )}
         {conv.is_public_visitor && !conv.lead_id && (
           <button onClick={() => setShowLeadModal(true)}
                   data-testid="chat-create-lead-btn"
@@ -570,139 +587,73 @@ function ModalShell({ title, onClose, children }) {
   );
 }
 
+/**
+ * Iter 101 — Chat's "Create Ticket" now uses the FULL Tickets.jsx
+ * TicketFormModal (phone autocomplete, quick notes, customer fact
+ * chips, multi-assignee list) instead of its old stripped-down modal.
+ * We simply prefill from the chat conversation and inject
+ * chat_conversation_id when submitting.
+ */
 function ChatTicketModal({ cid, conv, onClose, onCreated }) {
-  const SOURCES = [
-    { key: "call",         label: "Call",     Icon: Phone },
-    { key: "whatsapp",     label: "WhatsApp", Icon: WhatsappLogo },
-    { key: "email",        label: "Email",    Icon: EnvelopeSimple },
-    { key: "contact_form", label: "Chat",     Icon: ChatCircle },
-    { key: "walk_in",      label: "Walk-in",  Icon: User },
-    { key: "other",        label: "Other",    Icon: User },
-  ];
-  const MOODS = [
-    { key: "normal",   label: "Normal",   Icon: Smiley,     bg: "bg-[#D4E0D1] text-[#1A3317] border-[#2D5A27]" },
-    { key: "cool",     label: "Cool",     Icon: SmileyMeh,  bg: "bg-[#DDE7F1] text-[#1F3A57] border-[#1F3A57]" },
-    { key: "angry",    label: "Angry",    Icon: SmileyAngry,bg: "bg-[#F9E4B7] text-[#7A5A11] border-[#7A5A11]" },
-    { key: "very_bad", label: "Very bad", Icon: SmileyXEyes,bg: "bg-[#F4C7B9] text-[#7A2E18] border-[#7A2E18]" },
-  ];
   const [form, setForm] = useState({
+    ...emptyForm,
     customer_id: conv?.customer_id || "",
     customer_name: conv?.customer_name || "",
     phone: conv?.customer_phone || "",
     email: conv?.customer_email || "",
     issue: conv?.last_message_preview || "",
-    priority: "medium",
-    status: "open",
-    source: "contact_form",   // "Chat" preselected because that's the origin
-    mood: "normal",
+    source: "contact_form",   // "Chat" preselected
   });
-  const [busy, setBusy] = useState(false);
+  const [lookup, setLookup] = useState(
+    conv?.customer_id
+      ? { state: "found",
+          customer: { id: conv.customer_id, name: conv.customer_name,
+                       phone: conv.customer_phone, email: conv.customer_email } }
+      : { state: "idle", customer: null }
+  );
+  const [users, setUsers] = useState([]);
+
+  useEffect(() => {
+    api.get("/auth/users").then(r => {
+      const uu = (r.data || []).filter(u =>
+        u.active !== false && u.role !== "superadmin" &&
+        ["office_staff", "office", "field_staff", "service_coordinator",
+         "manager", "admin"].includes(u.role)
+      );
+      setUsers(uu);
+    }).catch(() => setUsers([]));
+  }, []);
 
   const submit = async (e) => {
     e?.preventDefault?.();
     if (!form.issue.trim()) { toast.error("Describe the issue"); return; }
     if (!form.customer_id && !form.customer_name.trim()) {
-      toast.error("Enter a customer name (walk-in) or pick an existing customer via phone");
+      toast.error("Pick a customer via phone lookup or type a walk-in name");
       return;
     }
-    setBusy(true);
     try {
-      const payload = { ...form,
+      await api.post("/tickets", {
+        ...form,
         customer_id: form.customer_id || null,
-        chat_conversation_id: cid };
-      await api.post("/tickets", payload);
+        chat_conversation_id: cid,
+      });
       toast.success("Ticket created");
       onCreated?.();
     } catch (err) { toast.error(formatApiError(err)); }
-    finally { setBusy(false); }
   };
 
   return (
-    <ModalShell title={`New Ticket · ${conv?.customer_name || "Chat"}`} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-3" data-testid="chat-ticket-form">
-        <input placeholder="Customer name" value={form.customer_name}
-                onChange={e => setForm(f => ({ ...f, customer_name: e.target.value }))}
-                data-testid="chat-ticket-name"
-                className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm outline-none focus:border-[#2D5A27]"/>
-        <div className="grid grid-cols-2 gap-2">
-          <input placeholder="Phone" value={form.phone}
-                  onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
-                  data-testid="chat-ticket-phone"
-                  className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono outline-none focus:border-[#2D5A27]"/>
-          <input placeholder="Email (optional)" type="email" value={form.email}
-                  onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
-                  data-testid="chat-ticket-email"
-                  className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm outline-none focus:border-[#2D5A27]"/>
-        </div>
-
-        <div>
-          <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Source</label>
-          <div className="grid grid-cols-3 gap-1.5 mt-1">
-            {SOURCES.map(s => {
-              const I = s.Icon;
-              const active = form.source === s.key;
-              return (
-                <button key={s.key} type="button"
-                        data-testid={`chat-ticket-src-${s.key}`}
-                        onClick={() => setForm(f => ({ ...f, source: s.key }))}
-                        className={`h-9 px-2 rounded-md text-xs border-2 inline-flex items-center gap-1 justify-center transition-colors ${
-                          active ? "border-[#2D5A27] bg-[#D4E0D1] text-[#1A3317]"
-                                 : "border-[#E5E2D9] hover:border-[#B7B3A6] bg-white"
-                        }`}>
-                  <I size={12} weight={active ? "fill" : "regular"}/>{s.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div>
-          <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Customer mood</label>
-          <div className="grid grid-cols-4 gap-1.5 mt-1">
-            {MOODS.map(m => {
-              const I = m.Icon;
-              const active = form.mood === m.key;
-              return (
-                <button key={m.key} type="button"
-                        data-testid={`chat-ticket-mood-${m.key}`}
-                        onClick={() => setForm(f => ({ ...f, mood: m.key }))}
-                        className={`h-12 rounded-md text-[9px] uppercase tracking-[0.12em] border-2 flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                          active ? m.bg : "border-[#E5E2D9] hover:border-[#B7B3A6] bg-white text-[#5C5A55]"
-                        }`}>
-                  <I size={16} weight={active ? "fill" : "regular"}/>
-                  {m.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <textarea placeholder="Describe the issue" rows={3} required
-                  value={form.issue}
-                  onChange={e => setForm(f => ({ ...f, issue: e.target.value }))}
-                  data-testid="chat-ticket-issue"
-                  className="w-full p-3 border border-[#E5E2D9] rounded-md text-sm outline-none focus:border-[#2D5A27] resize-none"/>
-
-        <div>
-          <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Priority</label>
-          <select value={form.priority}
-                  onChange={e => setForm(f => ({ ...f, priority: e.target.value }))}
-                  data-testid="chat-ticket-priority"
-                  className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
-            {["low", "medium", "high"].map(p => <option key={p}>{p}</option>)}
-          </select>
-        </div>
-
-        <button type="submit" disabled={busy}
-                data-testid="chat-ticket-submit"
-                className="w-full h-11 rounded-lg bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center justify-center gap-2">
-          <CheckCircle size={14} weight="fill"/>
-          {busy ? "Creating…" : "Create ticket"}
-        </button>
-      </form>
-    </ModalShell>
+    <TicketFormModal
+      form={form} setForm={setForm}
+      lookup={lookup} setLookup={setLookup}
+      users={users}
+      onClose={onClose}
+      onSubmit={submit}
+      title={`New Ticket · ${conv?.customer_name || "Chat"}`}
+    />
   );
 }
+
 
 function CreateLeadModal({ cid, conv, onClose, onCreated }) {
   const [name, setName] = useState(conv?.customer_name || "");

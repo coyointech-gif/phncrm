@@ -22,6 +22,19 @@ export default function ServiceRequestForm() {
   const isEdit = Boolean(id);
   const nav = useNavigate();
 
+  // Iter 101 — allow deep-link from Tickets / Chats to prefill the form.
+  const initialQuery = React.useMemo(() => {
+    if (typeof window === "undefined") return {};
+    const sp = new URLSearchParams(window.location.search);
+    return {
+      customer_id: sp.get("customer_id") || "",
+      description: sp.get("description") || sp.get("issue") || "",
+      priority: (sp.get("priority") || "").toUpperCase(),
+      source_ticket_id: sp.get("source_ticket_id") || "",
+      source_chat_id:   sp.get("source_chat_id") || "",
+    };
+  }, []);
+
   const [customers, setCustomers] = useState([]);
   const [custSearch, setCustSearch] = useState("");
   const [autofill, setAutofill] = useState(null);
@@ -31,18 +44,21 @@ export default function ServiceRequestForm() {
   const [bill, setBill] = useState(null);
   const [altLocations, setAltLocations] = useState([]);
   const [form, setForm] = useState({
-    customer_id: "",
+    customer_id: initialQuery.customer_id || "",
     service_category_type: "home_service",
     waste_category: "",
-    priority: "NORMAL",
+    priority: ["NORMAL","HIGH","EMERGENCY"].includes(initialQuery.priority)
+              ? initialQuery.priority : "NORMAL",
     package_id: "",
     preferred_date: "",
     preferred_slot: "",
-    description: "",
+    description: initialQuery.description || "",
     service_category: "bulk_pickup",
     estimated_weight_kg: "",
     override_date: false,
     extra_charge_ids: [],
+    source_ticket_id: initialQuery.source_ticket_id || null,
+    source_chat_id:   initialQuery.source_chat_id || null,
   });
   const [busy, setBusy] = useState(false);
 

@@ -3,10 +3,11 @@ import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { toast } from "sonner";
+import { useNavigate } from "react-router-dom";
 import {
   Plus, X, Ticket, CheckCircle, Phone, WhatsappLogo, EnvelopeSimple,
   MagnifyingGlass, DownloadSimple, FileCsv, FilePdf, Smiley,
-  SmileyMeh, SmileyAngry, SmileyXEyes, User,
+  SmileyMeh, SmileyAngry, SmileyXEyes, User, Truck,
 } from "@phosphor-icons/react";
 
 const STATUS_ALL = ["open", "in_progress", "resolved", "closed"];
@@ -36,7 +37,7 @@ const MOODS = [
   { key: "very_bad", label: "Very bad", icon: SmileyXEyes,bg: "bg-[#F4C7B9] text-[#7A2E18] border-[#7A2E18]" },
 ];
 
-const emptyForm = {
+export const emptyForm = {
   customer_id: "", customer_name: "", phone: "", email: "",
   issue: "", priority: "medium", status: "open",
   source: "call", mood: "normal", assigned_to: [],
@@ -293,6 +294,7 @@ export default function Tickets() {
 
 // -------- Row (with WhatsApp / Email quick-actions) --------
 function Row({ t, zebra, canEdit, onStatus }) {
+  const navigate = useNavigate();
   const digits = (t.phone || "").replace(/\D+/g, "");
   const waNo = digits.length === 10 ? `91${digits}` : digits;
   const msg = encodeURIComponent(
@@ -377,6 +379,24 @@ function Row({ t, zebra, canEdit, onStatus }) {
             <EnvelopeSimple size={16} weight="fill"/>
           </a>
         )}
+        {t.customer_id && (
+          <button
+              onClick={() => {
+                const params = new URLSearchParams({
+                  customer_id: t.customer_id,
+                  description: `Follow-up on ticket ${t.ticket_no} · ${t.issue || ""}`,
+                  priority: t.priority === "high" ? "HIGH"
+                            : t.priority === "medium" ? "NORMAL" : "NORMAL",
+                  source_ticket_id: t.id,
+                });
+                navigate(`/operations/service-requests/new?${params}`);
+              }}
+              data-testid={`tkt-create-sr-${t.id}`}
+              title="Create Service Request for this customer"
+              className="inline-flex items-center justify-center w-7 h-7 rounded hover:bg-[#EDF7EA] text-[#2D5A27] mr-1">
+            <Truck size={16} weight="fill"/>
+          </button>
+        )}
         {canEdit && STATUS_ALL.filter(s => s !== t.status).map(s => (
           <button key={s} onClick={() => onStatus(t.id, s)} data-testid={`tkt-${s}-${t.id}`}
                   className="text-[#2D5A27] mr-2">→ {s.replace(/_/g, " ")}</button>
@@ -400,7 +420,7 @@ function Sel({ label, value, onChange, options }) {
 }
 
 // -------- Modal --------
-function TicketFormModal({ form, setForm, lookup, setLookup, users, onClose, onSubmit }) {
+export function TicketFormModal({ form, setForm, lookup, setLookup, users, onClose, onSubmit, title = "New ticket" }) {
   // Autocomplete state
   const [suggestions, setSuggestions] = useState([]);
   const [showSug, setShowSug] = useState(false);
@@ -465,7 +485,7 @@ function TicketFormModal({ form, setForm, lookup, setLookup, users, onClose, onS
       <div className="bg-white rounded-md w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
            onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
-          <div className="font-heading text-lg">New ticket</div>
+          <div className="font-heading text-lg">{title}</div>
           <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
         </div>
         <form onSubmit={onSubmit} className="space-y-4" data-testid="ticket-form">
