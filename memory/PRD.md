@@ -6,6 +6,34 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 99 (2026-07-21) — Real-time TicketBell (toast + audio) for ticket assignees
+
+- **New Topbar bell** — `TicketBell.jsx` sits next to `ChatBell` for every
+  logged-in staff user. Polls `GET /tickets/assigned/poll` every 10s,
+  renders a clipboard icon with a red pulsing badge showing the count
+  of open (`open`/`in_progress`) tickets assigned to the caller. Click
+  → `/crm/tickets?tab=assigned` (Assigned Tasks tab preselected via
+  new URL-param wire-up). Mute toggle persists in `localStorage`
+  (`rescigo.ticket_bell.muted`).
+- **Audio + toast alert** — when a NEW ticket lands on the caller
+  (either the count goes up or `latest.assigned_at` changes), it
+  plays the uploaded **`new task.mp3`** and pops a Sonner toast with
+  the ticket number, customer name, issue snippet, and an "Open"
+  button that jumps to the Assigned Tasks tab. Skipped on very first
+  poll so existing work doesn't ring on page load.
+- **Backend** — `POST /tickets` now stamps an `assigned_at` on the
+  ticket doc when `assigned_to` is non-empty. New endpoint
+  `GET /tickets/assigned/poll` returns
+  `{open_assigned, latest: {ticket_no, issue, assigned_at, ...}}`
+  scoped to the caller.
+- Testing: `testing_agent_v3_fork` iter59 →
+  **4/4 new pytest + 19/19 iter98 regression** ✅. Frontend flows
+  (bell renders, badge increments 0→1 after POST, toast shows,
+  navigation to `?tab=assigned`, mute persistence) all confirmed.
+  Only cosmetic note (toast overlays bell during 8s lifetime)
+  addressed by shortening toast duration to 5s.
+
+
 ### Iter 98 (2026-07-21) — Ticket workflow polish: quick-notes, customer autocomplete, fact chips, multi-assignee + Assigned Tasks sub-tab
 
 - **Quick-note chips** — 7 templates ("Need collection", "Need bill",

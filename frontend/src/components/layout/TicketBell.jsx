@@ -73,7 +73,7 @@ export default function TicketBell() {
                   label: "Open",
                   onClick: () => navigate("/crm/tickets?tab=assigned"),
                 },
-                duration: 8000,
+                duration: 5000,
               }
             );
           }
