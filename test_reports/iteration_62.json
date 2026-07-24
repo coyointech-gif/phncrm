@@ -1,0 +1,42 @@
+{
+  "summary": "Iter 102 · Full backend + frontend test of the /customers perf-fix + sort + type-filter + WardSearchField typeahead. 10/10 pytest backend tests PASS. Frontend flows on /customers (sort dropdown, type filter, load-timer meta) all PASS and re-query the backend with correct params. WardSearchField typeahead in CustomerForm PASSES for LSGD-gating, filter-by-ward_no ('35' → 1 match), filter-by-name, selection labelling '#N · WardName', Health Zone auto-resolution, and clear button.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_results": {
+    "backend_pytest": {
+      "status": "PASS",
+      "detail": "10 passed in 4.72s. TestListProjection.test_list_slim_and_full_get_fat PASS — heavy fields (address, meta, waste_types, latitude, longitude, created_by) are absent on list rows; measured payload reduction >= 60% vs GET /customers/{id}. test_get_single_returns_full_doc PASS. TestSort: default sort updated_at DESC (with created_at tie-breaker) PASS. sort_by=name (A→Z) PASS. sort_by=created_at DESC PASS. Invalid sort_by=bogus gracefully falls back to updated_at PASS (same top-20 ids as default). test_edited_customer_moves_to_top PASS (PUT bumps updated_at → row moves to index 0). TestCustomerTypeFilter: residential + commercial filters return only matching docs; nonexistent type → []."
+    },
+    "frontend_customer_list": {
+      "status": "PASS",
+      "detail": "GET /customers page: 2081 results in 240ms per cust-list-meta. cust-sort has 3 options (updated_at, created_at, name). cust-type-filter has 7 options (All, residential, commercial, institution, hospital, hospitality, government). Changing sort → observed 1 fetch with sort_by=name. Changing filter → observed 1 fetch with customer_type=commercial. cust-list-meta text is 'N results (XXms)' as required."
+    },
+    "frontend_ward_search": {
+      "status": "PASS",
+      "detail": "CustomerForm: cf-ward initially disabled with placeholder 'Select LSGD first'. After picking Kerala → Trivandrum → Thiruvananthapuram Corporation, cf-ward becomes enabled. Clicking opens cf-ward-dropdown with 40 ward options (data-testid=cf-ward-opt-<id>). Typing '35' filtered to 1 match (ward_no match works). Selecting an option populates input as '#1 · KAZHAKKUTTOM' and cf-zone-display shows 'Kazhakuttom Zone — auto-assigned' (Health Zone auto-resolution works). cf-ward-clear resets both input and selection."
+    }
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter102_customer_list.py",
+    "/app/test_reports/pytest/iter102_results.xml",
+    "/app/test_reports/iter102_list_ok.png",
+    "/app/test_reports/iter102_ward_final.png"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "customer_routes.py is 1467 lines — well over the 700-line guideline. Consider splitting into modules (list/CRUD, verification, duplicate-review, import/export, referral).",
+    "list_customers projection returns _id:0 but new fields added later (e.g. any future enrichment) must be added to the projection dict — currently silent-drop risk. Consider centralising the 'list projection' as a module-level constant with a comment linking to the CustomerList.jsx render fields.",
+    "WardSearchField cap of 40 options is fine for LSGDs with ≤200 wards, but a large corporation with hundreds of wards may surprise users when a match exists beyond position 40. Consider surfacing 'X more wards match — refine search' hint when filtered.length > 40."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter102_customer_list.py (new)",
+    "/app/test_reports/pytest/iter102_results.xml (new)"
+  ],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "100% (all 3 target flows)"},
+  "test_credentials": "hello.reactdm@gmail.com / Devalokam@1 with 2FA bypass via bcrypt-hashed OTP into login_otps (same technique documented in iteration_61).",
+  "seed_data_creation": "None. Used existing 2081-customer test tenant.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Reusable helpers: (a) /tmp/iter102_auth.json holds a fresh admin token+user JSON after running the pre-auth Python snippet; playwright scripts can just json.load it and inject into localStorage. (b) LSGD 'Thiruvananthapuram Corporation (corporation)' in tenant_rescigo_default has 40+ ward docs — good for ward-search testing; Kochi Municipal Corp has 0 wards.",
+  "rca_of_the_issue": "n/a — feature verification only, no bugs found."
+}

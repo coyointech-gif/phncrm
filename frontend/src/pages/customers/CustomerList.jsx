@@ -36,15 +36,29 @@ export default function CustomerList({ filterStatus }) {
   const [deleteOpen, setDeleteOpen] = useState(false);  // { mode: 'selected' | 'all' }
   const { user } = useAuth();
   const isSuper = user?.role === "superadmin";
+  // Iter 102 — sort + type filter state (server-side)
+  const [sortBy, setSortBy] = useState("updated_at");        // updated_at | created_at | name
+  const [typeFilter, setTypeFilter] = useState("");          // "" | residential | commercial | ...
+  const [loading, setLoading] = useState(false);
+  const [loadMs, setLoadMs] = useState(null);
 
   const load = async () => {
     const params = new URLSearchParams();
     if (filterStatus) params.set("status", filterStatus);
     if (q) params.set("q", q);
-    try { const r = await api.get(`/customers?${params}`); setItems(r.data); }
-    catch (e) { toast.error(formatApiError(e)); }
+    if (sortBy) params.set("sort_by", sortBy);
+    if (typeFilter) params.set("customer_type", typeFilter);
+    setLoading(true);
+    const t0 = performance.now();
+    try {
+      const r = await api.get(`/customers?${params}`);
+      setItems(r.data);
+      setLoadMs(Math.round(performance.now() - t0));
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setLoading(false); }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [filterStatus]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ },
+    [filterStatus, sortBy, typeFilter]);
 
   const verify = async (id, decision) => {
     try {
@@ -116,9 +130,34 @@ export default function CustomerList({ filterStatus }) {
           </div>
           <button onClick={load}
                   className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Search</button>
+          {/* Iter 102 — sort + type filter */}
+          <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}
+                  data-testid="cust-sort"
+                  className="h-10 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
+            <option value="updated_at">Sort · Latest edited</option>
+            <option value="created_at">Sort · Latest added</option>
+            <option value="name">Sort · Name (A–Z)</option>
+          </select>
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
+                  data-testid="cust-type-filter"
+                  className="h-10 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
+            <option value="">All types</option>
+            <option value="residential">Residential</option>
+            <option value="commercial">Commercial</option>
+            <option value="institution">Institution</option>
+            <option value="hospital">Hospital</option>
+            <option value="hospitality">Hospitality</option>
+            <option value="government">Government</option>
+          </select>
           <div className="flex-1" />
-          <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">
-            {items.length} results
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]"
+               data-testid="cust-list-meta">
+            {loading ? "Loading…" : `${items.length} results`}
+            {loadMs != null && !loading && (
+              <span className="ml-2 text-[10px] normal-case tracking-normal text-[#8A8780]">
+                ({loadMs}ms)
+              </span>
+            )}
           </div>
         </div>
 

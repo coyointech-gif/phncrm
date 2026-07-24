@@ -270,6 +270,8 @@ async def list_customers(status: Optional[str] = None,
                           q: Optional[str] = None,
                           ward_id: Optional[str] = None,
                           zone_id: Optional[str] = None,
+                          customer_type: Optional[str] = None,
+                          sort_by: str = "updated_at",   # updated_at | created_at | name
                           user: dict = Depends(get_current_user)):
     query = {"tenant_id": user["tenant_id"]}
     if status:
@@ -288,16 +290,40 @@ async def list_customers(status: Optional[str] = None,
         query["ward_id"] = ward_id
     if zone_id:
         query["zone_id"] = zone_id
+    if customer_type:
+        query["customer_type"] = customer_type
     if q:
         query["$or"] = [
             {"name": {"$regex": q, "$options": "i"}},
             {"phone": {"$regex": q, "$options": "i"}},
             {"customer_code": {"$regex": q, "$options": "i"}},
         ]
-    # Iter 91 — raised from 2000 → 100000 so customer lists never truncate
-    # for production tenants. Frontend still filters/paginates client-side
-    # if needed, but we no longer silently drop rows.
-    rows = await db.customers.find(query, {"_id": 0}).sort("created_at", -1).to_list(100000)
+    # Iter 102 — perf fix. The customer collection now has ~2k+ docs;
+    # the default projection returns ONLY the fields the list card
+    # renders. Full doc still available via GET /customers/{id}.
+    # Payload drops from ~5MB → ~500KB. Sort defaults to updated_at
+    # (falling back to created_at) so newly-edited customers surface
+    # first.
+    projection = {
+        "_id": 0, "id": 1, "name": 1, "phone": 1, "email": 1,
+        "customer_code": 1, "customer_type": 1, "status": 1,
+        "ward_id": 1, "lsgd_id": 1, "zone_id": 1,
+        "primary_waste_types": 1, "auto_schedule_frequency": 1,
+        "created_at": 1, "updated_at": 1, "verified_at": 1,
+        "haritha_mithram_id": 1, "source": 1, "duplicate_flag": 1,
+        "reward_wallet": 1, "hierarchy": 1,
+    }
+
+    sort_field = sort_by if sort_by in {"updated_at", "created_at", "name"} else "updated_at"
+    # For updated_at, fall back to created_at via a compound sort.
+    if sort_field == "updated_at":
+        sort_spec = [("updated_at", -1), ("created_at", -1)]
+    elif sort_field == "created_at":
+        sort_spec = [("created_at", -1)]
+    else:
+        sort_spec = [("name", 1)]
+
+    rows = await db.customers.find(query, projection).sort(sort_spec).to_list(100000)
     for r in rows:
         r["status"] = _canon_status(r.get("status"))
     # Iter 77 — batch-enrich primary_waste_names so the customer list can
@@ -760,6 +786,9 @@ async def update_customer(cid: str, body: CustomerIn,
         "email_normalized": email_n,
         "name_normalized": name_n,
         "zone_id": zone_id,
+        # Iter 102 — stamp so the list can sort by "latest edited"
+        "updated_at": now_iso(),
+        "updated_by": user["id"],
     })
     await db.customers.update_one(
         {"id": cid, "tenant_id": user["tenant_id"]},

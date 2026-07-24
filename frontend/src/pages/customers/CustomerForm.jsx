@@ -239,10 +239,14 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
                 disabled={!form.district_id}
                 onChange={(v) => setForm(f => ({ ...f, lsgd_id: v, ward_id: "" }))}
                 options={[{ value: "", label: form.district_id ? "— select —" : "Select district first" }, ...lsgds.map(s => ({ value: s.id, label: `${s.name}${s.lsgd_type ? ` (${s.lsgd_type.replace("_", " ")})` : ""}` }))]} />
-              <SelectField label="Ward *" testid="cf-ward" value={form.ward_id}
-                disabled={!form.lsgd_id}
+              <WardSearchField
+                label="Ward *"
+                testid="cf-ward"
+                value={form.ward_id}
+                wards={wards}
+                lsgdSelected={!!form.lsgd_id}
                 onChange={(v) => setForm(f => ({ ...f, ward_id: v }))}
-                options={[{ value: "", label: form.lsgd_id ? "— select —" : "Select LSGD first" }, ...wards.map(w => ({ value: w.id, label: `${w.ward_no ? `#${w.ward_no} · ` : ""}${w.name}` }))]} />
+              />
             </div>
 
             {/* Auto-derived Health Zone (read-only) */}
@@ -471,6 +475,87 @@ function SelectField({ label, value, onChange, options, disabled, testid }) {
               className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white disabled:bg-[#F7F6F2] disabled:opacity-60">
         {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
+    </div>
+  );
+}
+
+
+/**
+ * Iter 102 — searchable Ward picker. Type-ahead over ward_no + name.
+ * Renders a plain input + dropdown of matches once the LSGD is selected.
+ */
+function WardSearchField({ label, testid, value, wards, lsgdSelected, onChange }) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const selected = wards.find(w => w.id === value);
+
+  // Keep query in sync when the selected ward changes externally
+  useEffect(() => {
+    if (selected) setQuery(`${selected.ward_no ? `#${selected.ward_no} · ` : ""}${selected.name}`);
+    else setQuery("");
+  }, [selected]);
+
+  const filtered = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q || (selected && `${selected.ward_no ? `#${selected.ward_no} · ` : ""}${selected.name}`.toLowerCase() === q)) {
+      return wards.slice(0, 40);
+    }
+    return wards.filter(w => {
+      const label = `${w.ward_no || ""} ${w.name || ""}`.toLowerCase();
+      return label.includes(q);
+    }).slice(0, 40);
+  }, [query, wards, selected]);
+
+  const pick = (w) => {
+    onChange(w.id);
+    setQuery(`${w.ward_no ? `#${w.ward_no} · ` : ""}${w.name}`);
+    setOpen(false);
+  };
+  const clear = () => { onChange(""); setQuery(""); };
+
+  return (
+    <div className="relative">
+      <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">{label}</label>
+      <div className="relative">
+        <input data-testid={testid}
+                value={query}
+                onChange={(e) => { setQuery(e.target.value); setOpen(true); onChange(""); }}
+                onFocus={() => lsgdSelected && setOpen(true)}
+                onBlur={() => setTimeout(() => setOpen(false), 150)}
+                disabled={!lsgdSelected}
+                placeholder={lsgdSelected ? "Type ward no or name…" : "Select LSGD first"}
+                className="w-full h-10 pl-3 pr-8 border border-[#E5E2D9] rounded-md bg-white text-sm disabled:bg-[#F7F6F2] disabled:opacity-60"/>
+        {query && lsgdSelected && (
+          <button type="button" onClick={clear}
+                  data-testid={`${testid}-clear`}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full text-[#8A8780] hover:bg-[#F7F6F2] flex items-center justify-center">
+            <X size={12}/>
+          </button>
+        )}
+      </div>
+      {open && lsgdSelected && filtered.length > 0 && (
+        <div data-testid={`${testid}-dropdown`}
+             className="absolute z-30 mt-1 w-full bg-white border border-[#E5E2D9] rounded-md shadow-xl max-h-56 overflow-y-auto">
+          {filtered.map(w => (
+            <button type="button" key={w.id}
+                    data-testid={`${testid}-opt-${w.id}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => pick(w)}
+                    className={`w-full text-left px-3 py-2 text-sm hover:bg-[#F0F7EE] border-b border-[#F0EEE6] last:border-0 ${
+                      w.id === value ? "bg-[#EFF3EE]" : ""
+                    }`}>
+              <span className="font-medium text-[#1A1A1A]">
+                {w.ward_no ? `#${w.ward_no}` : "—"} · {w.name}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {open && lsgdSelected && filtered.length === 0 && query && (
+        <div className="absolute z-30 mt-1 w-full bg-white border border-[#E5E2D9] rounded-md shadow px-3 py-2 text-xs text-[#8A8780]">
+          No wards match "{query}".
+        </div>
+      )}
     </div>
   );
 }
