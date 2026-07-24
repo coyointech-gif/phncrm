@@ -14,6 +14,19 @@ function getToken() { return localStorage.getItem("rescigo_token") || ""; }
 function todayIso() { return new Date().toISOString().slice(0, 10); }
 function daysAgoIso(n) { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); }
 
+function fmtTs(iso) {
+  if (!iso) return "—";
+  try {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "—";
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = d.toLocaleString("en-US", { month: "short" });
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mn = String(d.getMinutes()).padStart(2, "0");
+    return `${dd} ${mm} · ${hh}:${mn}`;
+  } catch { return "—"; }
+}
+
 const ROLE_STYLE = {
   field_staff:  "bg-[#DDE7F1] text-[#1F3A57] border-[#1F3A57]",
   office_staff: "bg-[#F0F7EE] text-[#1A3317] border-[#B5D5AC]",
@@ -180,6 +193,8 @@ export default function PerformanceTracking() {
               <tr className="text-left text-[10px] uppercase tracking-[0.15em] text-[#5C5A55]">
                 <th className="px-3 py-2">Staff</th>
                 <th className="px-2 py-2 text-right">Days</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">First login</th>
+                <th className="px-2 py-2 text-right whitespace-nowrap">Last logout</th>
                 <th className="px-2 py-2 text-right">Hours</th>
                 <th className="px-2 py-2 text-right">Break m</th>
                 {labels.map(l => (
@@ -190,7 +205,7 @@ export default function PerformanceTracking() {
             </thead>
             <tbody>
               {rows.length === 0 && (
-                <tr><td colSpan={5 + labels.length} className="px-5 py-8 text-center text-[#8A8780]">No activity in this window.</td></tr>
+                <tr><td colSpan={7 + labels.length} className="px-5 py-8 text-center text-[#8A8780]">No activity in this window.</td></tr>
               )}
               {rows.map((r, i) => (
                 <tr key={r.user_id} data-testid={`perf-row-${r.user_id}`}
@@ -202,6 +217,8 @@ export default function PerformanceTracking() {
                     </span>
                   </td>
                   <td className="px-2 py-2 text-right font-mono">{r.days_worked}</td>
+                  <td className="px-2 py-2 text-right font-mono text-[11px] whitespace-nowrap">{fmtTs(r.first_login)}</td>
+                  <td className="px-2 py-2 text-right font-mono text-[11px] whitespace-nowrap">{fmtTs(r.last_logout)}</td>
                   <td className="px-2 py-2 text-right font-mono">{r.active_hours.toFixed(1)}</td>
                   <td className="px-2 py-2 text-right font-mono">{r.break_minutes}</td>
                   {labels.map(l => (

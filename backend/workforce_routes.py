@@ -697,6 +697,103 @@ def _month_bounds(month: str) -> tuple:
     return start, end
 
 
+# Audit-log action codes that count as a "login" / "logout".  Anything that
+# begins the staff's working day (auth OTP verify, mobile auth login, staff
+# app login, or explicit duty start) is treated as a login; anything that
+# terminates the day (logout endpoints or duty end) is treated as a logout.
+_LOGIN_ACTIONS = {
+    "auth.login", "auth.login.otp_verified",
+    "staff.login", "workforce.duty.start",
+}
+_LOGOUT_ACTIONS = {
+    "auth.logout", "staff.logout", "workforce.duty.end",
+}
+
+
+def _is_login_action(a: str) -> bool:
+    if not a:
+        return False
+    if a in _LOGIN_ACTIONS:
+        return True
+    return a.startswith("mobile_auth.") and a.endswith(".password_login")
+
+
+def _is_logout_action(a: str) -> bool:
+    if not a:
+        return False
+    if a in _LOGOUT_ACTIONS:
+        return True
+    return a.startswith("mobile_auth.") and a.endswith(".logout")
+
+
+def _login_logout_from_logs(logs: List[dict]) -> dict:
+    """Scan audit logs and return per-user attendance boundaries.
+
+    Result:
+      {
+        user_id: {
+          "first_login":  "<earliest login ISO>"  | None,
+          "last_logout":  "<latest logout ISO>"   | None,
+          "dates":        ["YYYY-MM-DD", ...],     # unique sorted
+          "per_day": {
+            "YYYY-MM-DD": {"first_login": iso|None, "last_logout": iso|None}
+          }
+        }
+      }
+    """
+    out: dict = {}
+    for l in logs:
+        uid = l.get("user_id")
+        ts = l.get("timestamp") or ""
+        action = l.get("action") or ""
+        if not uid or not ts:
+            continue
+        is_in = _is_login_action(action)
+        is_out = _is_logout_action(action)
+        if not (is_in or is_out):
+            continue
+        date = ts[:10]
+        cell = out.setdefault(uid, {"first_login": None, "last_logout": None,
+                                      "dates": set(), "per_day": {}})
+        cell["dates"].add(date)
+        day = cell["per_day"].setdefault(date,
+                                          {"first_login": None, "last_logout": None})
+        if is_in:
+            if not cell["first_login"] or ts < cell["first_login"]:
+                cell["first_login"] = ts
+            if not day["first_login"] or ts < day["first_login"]:
+                day["first_login"] = ts
+        if is_out:
+            if not cell["last_logout"] or ts > cell["last_logout"]:
+                cell["last_logout"] = ts
+            if not day["last_logout"] or ts > day["last_logout"]:
+                day["last_logout"] = ts
+    for uid, c in out.items():
+        c["dates"] = sorted(c["dates"])
+    return out
+
+
+def _fmt_ts_short(iso: Optional[str]) -> str:
+    """Render an ISO timestamp as `MM-DD HH:MM` for tight PDF columns."""
+    if not iso:
+        return "—"
+    try:
+        dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        return dt.strftime("%d %b · %H:%M")
+    except Exception:
+        return iso[:16].replace("T", " ")
+
+
+def _fmt_time_only(iso: Optional[str]) -> str:
+    if not iso:
+        return "—"
+    try:
+        dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        return dt.strftime("%H:%M")
+    except Exception:
+        return iso[11:16] if len(iso) >= 16 else iso
+
+
 async def _aggregate_activity(tid: str, start: datetime, end: datetime,
                                 user_id: Optional[str] = None) -> dict:
     """Cross-collection activity roll-up used by both the workforce
@@ -821,10 +918,11 @@ async def workforce_activity_report(
 
     time_totals = await _staff_time_totals(tid, start, end, user_id)
     activity = await _aggregate_activity(tid, start, end, user_id)
+    attendance = _login_logout_from_logs(logs)
 
     if format == "json":
         return {"label": label, "logs": logs, "time_totals": time_totals,
-                "activity": activity}
+                "activity": activity, "attendance": attendance}
 
     if format == "csv":
         buf = io.StringIO()
@@ -864,32 +962,104 @@ async def workforce_activity_report(
 
     # Section 1 — daily time totals
     story.append(Paragraph("Working hours &amp; break totals", styles["Sect"]))
-    if not time_totals:
+    # Merge the users that appear in workforce sessions with anyone who
+    # only shows up in audit-log login/logout events so the operator can
+    # still see attendance boundaries even if a session record is missing.
+    all_uids = set(time_totals.keys()) | set(attendance.keys())
+    if not all_uids:
         story.append(Paragraph("<i>No workforce sessions in this window.</i>", styles["Sub"]))
     else:
         umap = {r["user_id"]: r for r in activity["rows"]}
-        tt_data = [["Staff", "Role", "Days", "Working hrs", "Break mins", "Idle mins"]]
-        for uid, c in sorted(time_totals.items(),
-                              key=lambda x: x[1]["active_ms"], reverse=True):
+        tt_data = [["Staff", "Role", "Days", "First login", "Last logout",
+                     "Working hrs", "Break mins", "Idle mins"]]
+        # Sort by active_ms desc, users without a session go to the bottom.
+        def _sort_key(uid: str):
+            c = time_totals.get(uid, {})
+            return c.get("active_ms", 0)
+        for uid in sorted(all_uids, key=_sort_key, reverse=True):
+            c = time_totals.get(uid, {"active_ms": 0, "break_ms": 0,
+                                       "inactive_ms": 0, "days": 0})
+            att = attendance.get(uid, {})
             u = umap.get(uid, {})
+            days_val = c.get("days") or len(att.get("dates") or [])
             tt_data.append([
                 u.get("name") or uid[:8],
                 (u.get("role") or "—").replace("_", " "),
-                str(c["days"]),
-                f'{c["active_ms"] / 3600000:.1f}',
-                f'{c["break_ms"] / 60000:.0f}',
-                f'{c["inactive_ms"] / 60000:.0f}',
+                str(days_val),
+                _fmt_ts_short(att.get("first_login")),
+                _fmt_ts_short(att.get("last_logout")),
+                f'{c.get("active_ms", 0) / 3600000:.1f}',
+                f'{c.get("break_ms", 0) / 60000:.0f}',
+                f'{c.get("inactive_ms", 0) / 60000:.0f}',
             ])
-        t = Table(tt_data, hAlign="LEFT", colWidths=[4.5*cm, 3*cm, 1.5*cm, 3*cm, 2.5*cm, 2.5*cm])
+        t = Table(tt_data, hAlign="LEFT",
+                   colWidths=[3.2*cm, 2.2*cm, 1.1*cm, 2.6*cm, 2.6*cm,
+                              2.0*cm, 2.0*cm, 2.0*cm])
         t.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), _rl_colors.HexColor("#EDF7EA")),
             ("TEXTCOLOR",  (0, 0), (-1, 0), _rl_colors.HexColor("#1A3317")),
             ("FONTNAME",   (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE",   (0, 0), (-1, -1), 8),
+            ("FONTSIZE",   (0, 0), (-1, -1), 7.5),
             ("GRID",       (0, 0), (-1, -1), 0.25, _rl_colors.HexColor("#E5E2D9")),
-            ("ALIGN",      (2, 1), (-1, -1), "RIGHT"),
+            ("ALIGN",      (2, 1), (2, -1), "RIGHT"),
+            ("ALIGN",      (5, 1), (-1, -1), "RIGHT"),
+            ("VALIGN",     (0, 0), (-1, -1), "MIDDLE"),
         ]))
         story.append(t)
+
+    # Section 1b — per-day attendance breakdown (dates + first login + last logout)
+    if attendance:
+        story.append(Spacer(1, 0.4 * cm))
+        story.append(Paragraph("Daily attendance — first login &amp; last logout",
+                                styles["Sect"]))
+        umap_names = {r["user_id"]: r.get("name") for r in activity["rows"]}
+        # Also pick up names from users, field_staff and customers so unknown
+        # entries in the daily breakdown surface meaningful names.
+        missing = [uid for uid in attendance.keys()
+                    if not umap_names.get(uid) or umap_names.get(uid) == "Unknown user"]
+        if missing:
+            more_users = await db.users.find(
+                {"tenant_id": tid, "id": {"$in": missing}},
+                {"_id": 0, "id": 1, "name": 1},
+            ).to_list(1000)
+            for m in more_users:
+                if m.get("name"):
+                    umap_names[m["id"]] = m["name"]
+            still = [uid for uid in missing if not umap_names.get(uid) or umap_names.get(uid) == "Unknown user"]
+            if still:
+                more_staff = await db.field_staff.find(
+                    {"tenant_id": tid, "id": {"$in": still}},
+                    {"_id": 0, "id": 1, "name": 1, "phone": 1},
+                ).to_list(1000)
+                for m in more_staff:
+                    if m.get("name") or m.get("phone"):
+                        umap_names[m["id"]] = m.get("name") or f"Staff · {m.get('phone', '')[-4:]}"
+        day_rows = [["Staff", "Date", "First login", "Last logout"]]
+        # Order: staff (by name) → date asc
+        ordered = sorted(
+            attendance.items(),
+            key=lambda kv: (umap_names.get(kv[0]) or kv[0]).lower(),
+        )
+        for uid, att in ordered:
+            name = umap_names.get(uid) or (uid or "?")[:8]
+            for date in att.get("dates", []):
+                day = att["per_day"].get(date, {})
+                day_rows.append([
+                    name, date,
+                    _fmt_time_only(day.get("first_login")),
+                    _fmt_time_only(day.get("last_logout")),
+                ])
+        if len(day_rows) > 1:
+            dt = Table(day_rows, hAlign="LEFT", repeatRows=1,
+                        colWidths=[5.0*cm, 3.0*cm, 3.0*cm, 3.0*cm])
+            dt.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), _rl_colors.HexColor("#F0F7EE")),
+                ("FONTNAME",   (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE",   (0, 0), (-1, -1), 8),
+                ("GRID",       (0, 0), (-1, -1), 0.25, _rl_colors.HexColor("#E5E2D9")),
+                ("ALIGN",      (2, 1), (-1, -1), "CENTER"),
+            ]))
+            story.append(dt)
 
     # Section 2 — activity buckets per staff
     story.append(PageBreak())
@@ -972,6 +1142,14 @@ async def workforce_performance(
     activity = await _aggregate_activity(tid, start, end)
     time_totals = await _staff_time_totals(tid, start, end)
 
+    # Attendance boundaries (first login / last logout) from audit_logs
+    att_logs = await db.audit_logs.find(
+        {"tenant_id": tid,
+         "timestamp": {"$gte": start.isoformat(), "$lt": end.isoformat()}},
+        {"_id": 0, "user_id": 1, "action": 1, "timestamp": 1},
+    ).to_list(100000)
+    attendance = _login_logout_from_logs(att_logs)
+
     # Merge time totals onto rows
     umap = {r["user_id"]: r for r in activity["rows"]}
     for uid, c in time_totals.items():
@@ -995,10 +1173,14 @@ async def workforce_performance(
         r.setdefault("break_minutes", 0)
         r.setdefault("idle_minutes", 0)
         r.setdefault("days_worked", 0)
+        att = attendance.get(r["user_id"], {})
+        r["first_login"] = att.get("first_login")
+        r["last_logout"] = att.get("last_logout")
+        r["attendance_dates"] = att.get("dates") or []
 
     activity["rows"].sort(key=lambda r: r["total"] + r["active_hours"] * 5,
                            reverse=True)
-    return {"label": label, **activity}
+    return {"label": label, "attendance": attendance, **activity}
 
 
 import os  # noqa: E402

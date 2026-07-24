@@ -6,6 +6,32 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 104 (2026-07-24) — Attendance boundaries in Staff Activity PDF report
+
+**Backend** (`workforce_routes.py`):
+- New helper `_login_logout_from_logs(logs)` scans audit_logs and returns
+  per-user `{first_login, last_logout, dates[], per_day{date: {first_login, last_logout}}}`.
+  Login actions counted: `auth.login`, `auth.login.otp_verified`, `staff.login`,
+  `workforce.duty.start`, and any `mobile_auth.*.password_login`.
+  Logout actions counted: `auth.logout`, `staff.logout`, `workforce.duty.end`,
+  and any `mobile_auth.*.logout`.
+- `GET /workforce/report/activity` (PDF) — the *Working hours & break totals*
+  table now has two new columns: **First login** and **Last logout** (rendered
+  as `DD Mon · HH:MM`).  A brand-new **Section 1b — "Daily attendance"** lists
+  per-staff-per-date `first login` / `last logout` (HH:MM), with names resolved
+  from `users` and `field_staff`.
+- `GET /workforce/performance` — response rows now carry
+  `first_login`, `last_logout`, `attendance_dates[]`, plus an overall
+  `attendance` map keyed by `user_id`.
+
+**Frontend** (`PerformanceTracking.jsx`):
+- Two new columns in the perf-matrix table — **First login** & **Last logout**,
+  formatted `DD Mon · HH:MM` via a small `fmtTs()` helper.
+
+Tested end-to-end with `python -c` against real production audit data — PDF
+regenerated (19.9 KB, 8 pages) and Section 1b lists 16 unique attendance
+dates for the Super Administrator across the 30-day window.
+
 ### Iter 103 (2026-07-24) — Break/Activity PDF reports + new Performance Tracking sub-module
 
 **Backend** (`workforce_routes.py`):
