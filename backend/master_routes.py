@@ -922,7 +922,7 @@ async def update_special_date(sid: str, body: SpecialCollectionDateIn,
 
 @router.delete("/special-collection-dates/{sid}")
 async def delete_special_date(sid: str,
-                                user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+                                user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
     res = await db.special_collection_dates.delete_one(
         {"id": sid, "tenant_id": user["tenant_id"]},
     )
