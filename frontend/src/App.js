@@ -95,6 +95,7 @@ import OfficeAttendance from "./pages/admin/OfficeAttendance";
 import OfficePayrollSummary from "./pages/admin/OfficePayrollSummary";
 import RolesPermissions from "./pages/admin/RolesPermissions";
 import BreakActivityLogs from "./pages/admin/BreakActivityLogs";
+import PerformanceTracking from "./pages/admin/PerformanceTracking";
 import MyDuty from "./pages/admin/MyDuty";
 import ServiceRequestList from "./pages/operations/ServiceRequestList";
 import ServiceRequestForm from "./pages/operations/ServiceRequestForm";
@@ -410,6 +411,7 @@ function App() {
             <Route path="/admin/staff-mgmt/roles" element={<P roles={["superadmin","admin","hr"]}><RolesPermissions/></P>}/>
             <Route path="/admin/staff-mgmt/attendance" element={<P roles={["superadmin","admin","hr"]}><OfficeAttendance/></P>}/>
             <Route path="/admin/staff-mgmt/logs" element={<P roles={["superadmin","admin","hr"]}><BreakActivityLogs/></P>}/>
+            <Route path="/admin/staff-mgmt/performance" element={<P roles={["superadmin","admin","hr","manager"]}><PerformanceTracking/></P>}/>
             <Route path="/admin/staff-mgmt/payroll" element={<P roles={["superadmin","admin","hr"]}><OfficePayrollSummary/></P>}/>
             <Route path="/admin/my-duty" element={<P><MyDuty/></P>}/>
 

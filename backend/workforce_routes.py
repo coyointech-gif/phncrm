@@ -659,3 +659,347 @@ async def staff_import(file: UploadFile = File(...),
     await audit(tid, user["id"], "workforce.staff.import",
                 meta={"created": created, "updated": updated, "errors": len(errors)})
     return {"created": created, "updated": updated, "errors": errors}
+
+
+# ============================================================
+# =====  ITER 103 · REPORTS & PERFORMANCE TRACKING  ==========
+# ============================================================
+# Provides:
+#   1. Break-and-activity report as CSV + PDF (date-range / month)
+#   2. Per-staff performance aggregation across every business
+#      domain (customers, tickets, SRs, invoices, bags, chats,
+#      leads, waste pickups).
+
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import cm
+from reportlab.lib import colors as _rl_colors
+from reportlab.lib.enums import TA_LEFT
+from reportlab.platypus import (
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
+)
+
+
+def _parse_date(s: Optional[str], default: datetime) -> datetime:
+    if not s:
+        return default
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except Exception:
+        return default
+
+
+def _month_bounds(month: str) -> tuple:
+    """month = 'YYYY-MM' → (start_iso, end_iso)."""
+    y, m = map(int, month.split("-"))
+    start = datetime(y, m, 1, tzinfo=timezone.utc)
+    end = datetime(y + (m // 12), (m % 12) + 1, 1, tzinfo=timezone.utc)
+    return start, end
+
+
+async def _aggregate_activity(tid: str, start: datetime, end: datetime,
+                                user_id: Optional[str] = None) -> dict:
+    """Cross-collection activity roll-up used by both the workforce
+    report PDF and the performance tracking page."""
+    q_range = {"$gte": start.isoformat(), "$lt": end.isoformat()}
+    match = {"tenant_id": tid, "timestamp": q_range}
+    if user_id:
+        match["user_id"] = user_id
+
+    # Grouped audit-log counts per user_id + action
+    pipe = [
+        {"$match": match},
+        {"$group": {"_id": {"user_id": "$user_id", "action": "$action"},
+                     "n": {"$sum": 1}}},
+    ]
+    rows = await db.audit_logs.aggregate(pipe).to_list(20000)
+
+    # Bucket the raw actions into human-friendly headings so the UI
+    # doesn't need to know every single audit code.
+    BUCKETS = [
+        ("Customers added",        lambda a: a == "customer.create"),
+        ("Customers edited",       lambda a: a == "customer.update"),
+        ("Customers verified",     lambda a: a in {"customer.verify", "customer.approve"}),
+        ("Service requests created", lambda a: a in {"sr.create", "service_request.create"}),
+        ("Service requests assigned",lambda a: a in {"sr.assign", "service_request.assign"}),
+        ("Invoices generated",     lambda a: a in {"invoice.create", "invoice.generate"}),
+        ("Invoices approved",      lambda a: a in {"invoice.approve"}),
+        ("Payments verified",      lambda a: a in {"payment.verify", "payment.confirm"}),
+        ("Bags distributed",       lambda a: a in {"bag.distribute", "bag.assign", "qr.assign"}),
+        ("Tickets created",        lambda a: a in {"crm.ticket.create", "ticket.create"}),
+        ("Leads created",          lambda a: a in {"chat.lead.create", "lead.create"}),
+        ("Chats handled",          lambda a: a in {"chat.assign", "chat.reply", "chat.close"}),
+        ("Waste pickups",          lambda a: a in {"pickup.complete", "sr.complete"}),
+    ]
+
+    per_user: dict = {}
+    for r in rows:
+        uid = r["_id"].get("user_id") or "unknown"
+        action = r["_id"].get("action") or "?"
+        cell = per_user.setdefault(uid, {"actions": {}, "buckets": {b[0]: 0 for b in BUCKETS}, "total": 0})
+        cell["actions"][action] = cell["actions"].get(action, 0) + r["n"]
+        cell["total"] += r["n"]
+        for label, matcher in BUCKETS:
+            if matcher(action):
+                cell["buckets"][label] += r["n"]
+
+    # Hydrate user names + roles
+    user_ids = [u for u in per_user.keys() if u and u != "unknown"]
+    users = await db.users.find(
+        {"tenant_id": tid, "id": {"$in": user_ids}},
+        {"_id": 0, "id": 1, "name": 1, "role": 1, "email": 1},
+    ).to_list(1000)
+    umap = {u["id"]: u for u in users}
+    result = []
+    for uid, cell in per_user.items():
+        u = umap.get(uid, {"name": "Unknown user", "role": "—"})
+        result.append({
+            "user_id": uid, "name": u.get("name"),
+            "role": u.get("role"), "email": u.get("email"),
+            "buckets": cell["buckets"], "total": cell["total"],
+            "actions": cell["actions"],
+        })
+    result.sort(key=lambda r: r["total"], reverse=True)
+    return {"bucket_labels": [b[0] for b in BUCKETS], "rows": result}
+
+
+async def _staff_time_totals(tid: str, start: datetime, end: datetime,
+                              user_id: Optional[str] = None) -> dict:
+    """Roll up attendance / break minutes from the workforce_sessions
+    collection which records `active_ms`, `break_ms`, `inactive_ms`
+    per day per user."""
+    q = {"tenant_id": tid,
+         "session_end": {"$gte": start.isoformat(), "$lt": end.isoformat()}}
+    if user_id:
+        q["user_id"] = user_id
+    sessions = await db.workforce_sessions.find(q, {"_id": 0}).to_list(20000)
+    by_user: dict = {}
+    for s in sessions:
+        uid = s.get("user_id") or "unknown"
+        cell = by_user.setdefault(uid, {"active_ms": 0, "break_ms": 0,
+                                          "inactive_ms": 0, "days": set()})
+        cell["active_ms"] += s.get("active_ms", 0)
+        cell["break_ms"] += s.get("break_ms", 0)
+        cell["inactive_ms"] += s.get("inactive_ms", 0)
+        if s.get("session_end"):
+            cell["days"].add(s["session_end"][:10])
+    for u, c in by_user.items():
+        c["days"] = len(c["days"])
+    return by_user
+
+
+@router.get("/workforce/report/activity")
+async def workforce_activity_report(
+    user_id: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    month: Optional[str] = None,
+    format: str = "json",           # json | csv | pdf
+    user: dict = Depends(get_current_user),
+):
+    """Break-and-activity report over an arbitrary date range or
+    a specific YYYY-MM month. Returns raw audit rows + per-user
+    time totals. Format json (default), csv, or pdf."""
+    tid = user["tenant_id"]
+    if month:
+        start, end = _month_bounds(month)
+        label = month
+    else:
+        now = datetime.now(timezone.utc)
+        start = _parse_date(start_date, now.replace(day=1, hour=0, minute=0, second=0, microsecond=0))
+        end = _parse_date(end_date, now)
+        # end is inclusive in intent — bump one day for the range query
+        end = end.replace(hour=23, minute=59, second=59)
+        label = f"{start.date().isoformat()} → {end.date().isoformat()}"
+
+    q = {"tenant_id": tid,
+         "timestamp": {"$gte": start.isoformat(), "$lt": end.isoformat()}}
+    if user_id:
+        q["user_id"] = user_id
+    logs = await db.audit_logs.find(q, {"_id": 0}) \
+        .sort("timestamp", 1).to_list(100000)
+
+    time_totals = await _staff_time_totals(tid, start, end, user_id)
+    activity = await _aggregate_activity(tid, start, end, user_id)
+
+    if format == "json":
+        return {"label": label, "logs": logs, "time_totals": time_totals,
+                "activity": activity}
+
+    if format == "csv":
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Timestamp", "User", "Action", "Target", "Meta"])
+        umap = {r["user_id"]: r["name"] for r in activity["rows"]}
+        for l in logs:
+            w.writerow([
+                l.get("timestamp", "")[:19],
+                umap.get(l.get("user_id")) or l.get("user_id") or "—",
+                l.get("action", ""),
+                l.get("target", "") or "",
+                str(l.get("meta") or "")[:200],
+            ])
+        safe = "".join(c if (c.isalnum() or c in "-_.") else "_" for c in label)
+        return StreamingResponse(
+            iter([buf.getvalue()]), media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="activity_{safe}.csv"'},
+        )
+
+    # ---- PDF ----
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=1.5 * cm,
+                              bottomMargin=1.5 * cm, leftMargin=1.5 * cm,
+                              rightMargin=1.5 * cm)
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="H", fontSize=16, spaceAfter=6,
+                                textColor=_rl_colors.HexColor("#2D5A27")))
+    styles.add(ParagraphStyle(name="Sub", fontSize=10, spaceAfter=12,
+                                textColor=_rl_colors.HexColor("#5C5A55")))
+    styles.add(ParagraphStyle(name="Sect", fontSize=12, spaceAfter=6,
+                                textColor=_rl_colors.HexColor("#1A3317"), spaceBefore=10))
+    story = []
+    tenant_name = os.environ.get("TENANT_DISPLAY_NAME", "Rescigo Health")
+    story.append(Paragraph(f"{tenant_name} · Staff Activity Report", styles["H"]))
+    story.append(Paragraph(f"Period · {label}", styles["Sub"]))
+
+    # Section 1 — daily time totals
+    story.append(Paragraph("Working hours &amp; break totals", styles["Sect"]))
+    if not time_totals:
+        story.append(Paragraph("<i>No workforce sessions in this window.</i>", styles["Sub"]))
+    else:
+        umap = {r["user_id"]: r for r in activity["rows"]}
+        tt_data = [["Staff", "Role", "Days", "Working hrs", "Break mins", "Idle mins"]]
+        for uid, c in sorted(time_totals.items(),
+                              key=lambda x: x[1]["active_ms"], reverse=True):
+            u = umap.get(uid, {})
+            tt_data.append([
+                u.get("name") or uid[:8],
+                (u.get("role") or "—").replace("_", " "),
+                str(c["days"]),
+                f'{c["active_ms"] / 3600000:.1f}',
+                f'{c["break_ms"] / 60000:.0f}',
+                f'{c["inactive_ms"] / 60000:.0f}',
+            ])
+        t = Table(tt_data, hAlign="LEFT", colWidths=[4.5*cm, 3*cm, 1.5*cm, 3*cm, 2.5*cm, 2.5*cm])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), _rl_colors.HexColor("#EDF7EA")),
+            ("TEXTCOLOR",  (0, 0), (-1, 0), _rl_colors.HexColor("#1A3317")),
+            ("FONTNAME",   (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE",   (0, 0), (-1, -1), 8),
+            ("GRID",       (0, 0), (-1, -1), 0.25, _rl_colors.HexColor("#E5E2D9")),
+            ("ALIGN",      (2, 1), (-1, -1), "RIGHT"),
+        ]))
+        story.append(t)
+
+    # Section 2 — activity buckets per staff
+    story.append(PageBreak())
+    story.append(Paragraph("Activities performed", styles["Sect"]))
+    if not activity["rows"]:
+        story.append(Paragraph("<i>No audited activities in this window.</i>", styles["Sub"]))
+    else:
+        labels = activity["bucket_labels"]
+        head = ["Staff"] + [_l[:10] for _l in labels] + ["Total"]
+        data = [head]
+        for r in activity["rows"][:60]:
+            row = [r["name"] or (r["user_id"] or "?")[:8]]
+            for l in labels:
+                v = r["buckets"].get(l, 0)
+                row.append(str(v) if v else "")
+            row.append(str(r["total"]))
+            data.append(row)
+        t = Table(data, hAlign="LEFT", repeatRows=1)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), _rl_colors.HexColor("#DDE7F1")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ("GRID", (0, 0), (-1, -1), 0.25, _rl_colors.HexColor("#E5E2D9")),
+            ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
+        ]))
+        story.append(t)
+
+    # Section 3 — raw log tail (last 200)
+    story.append(PageBreak())
+    story.append(Paragraph("Recent activity trail (latest 200)", styles["Sect"]))
+    umap = {r["user_id"]: r["name"] for r in activity["rows"]}
+    trail = [["When", "Staff", "Action", "Target"]]
+    for l in logs[-200:][::-1]:
+        trail.append([
+            l.get("timestamp", "")[:19],
+            umap.get(l.get("user_id")) or (l.get("user_id") or "—")[:12],
+            l.get("action", ""),
+            (l.get("target", "") or "")[:32],
+        ])
+    if len(trail) > 1:
+        t = Table(trail, hAlign="LEFT", colWidths=[3.4*cm, 3.5*cm, 4.5*cm, 5.5*cm])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), _rl_colors.HexColor("#F0F7EE")),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ("GRID", (0, 0), (-1, -1), 0.25, _rl_colors.HexColor("#E5E2D9")),
+        ]))
+        story.append(t)
+
+    doc.build(story)
+    buf.seek(0)
+    safe = "".join(c if (c.isalnum() or c in "-_.") else "_" for c in label)
+    return StreamingResponse(
+        iter([buf.getvalue()]), media_type="application/pdf",
+        headers={"Content-Disposition":
+                  f'attachment; filename="activity_{safe}.pdf"'},
+    )
+
+
+@router.get("/workforce/performance")
+async def workforce_performance(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    month: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    """Performance tracking — per-staff activity counts + time totals
+    in the same JSON envelope. Powers the /workforce/performance UI."""
+    tid = user["tenant_id"]
+    if month:
+        start, end = _month_bounds(month)
+        label = month
+    else:
+        now = datetime.now(timezone.utc)
+        start = _parse_date(start_date, now.replace(day=1, hour=0, minute=0, second=0, microsecond=0))
+        end = _parse_date(end_date, now)
+        end = end.replace(hour=23, minute=59, second=59)
+        label = f"{start.date().isoformat()} → {end.date().isoformat()}"
+
+    activity = await _aggregate_activity(tid, start, end)
+    time_totals = await _staff_time_totals(tid, start, end)
+
+    # Merge time totals onto rows
+    umap = {r["user_id"]: r for r in activity["rows"]}
+    for uid, c in time_totals.items():
+        u = umap.get(uid)
+        if not u:
+            # user has time-tracking but no audit rows in the window
+            udoc = await db.users.find_one({"id": uid, "tenant_id": tid},
+                                             {"_id": 0, "id": 1, "name": 1, "role": 1})
+            u = {"user_id": uid, "name": (udoc or {}).get("name") or "Unknown",
+                  "role": (udoc or {}).get("role"),
+                  "buckets": {b: 0 for b in activity["bucket_labels"]},
+                  "total": 0, "actions": {}}
+            activity["rows"].append(u)
+        u["active_hours"] = round(c["active_ms"] / 3600000, 1)
+        u["break_minutes"] = round(c["break_ms"] / 60000)
+        u["idle_minutes"] = round(c["inactive_ms"] / 60000)
+        u["days_worked"] = c["days"]
+    # Default fields for staff with no time-tracking
+    for r in activity["rows"]:
+        r.setdefault("active_hours", 0)
+        r.setdefault("break_minutes", 0)
+        r.setdefault("idle_minutes", 0)
+        r.setdefault("days_worked", 0)
+
+    activity["rows"].sort(key=lambda r: r["total"] + r["active_hours"] * 5,
+                           reverse=True)
+    return {"label": label, **activity}
+
+
+import os  # noqa: E402
+

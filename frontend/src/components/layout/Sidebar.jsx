@@ -54,6 +54,7 @@ const MODULES = [
       { to: "/admin/staff-mgmt/new", label: "Create Staff", icon: Users },
       { to: "/admin/staff-mgmt/attendance", label: "Attendance & Time", icon: Gauge },
       { to: "/admin/staff-mgmt/logs", label: "Break & Activity Logs", icon: ShieldCheck },
+      { to: "/admin/staff-mgmt/performance", label: "Performance Tracking", icon: ChartLine },
       { to: "/admin/staff-mgmt/payroll", label: "Payroll Summary", icon: CurrencyInr },
       { to: "/admin/staff-mgmt/roles", label: "Roles & Permissions", icon: ShieldCheck },
     ],
