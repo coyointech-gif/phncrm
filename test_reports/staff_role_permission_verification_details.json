@@ -1,0 +1,217 @@
+{
+  "base_url": "https://rescigo-master-panel.preview.emergentagent.com",
+  "custom_role_key": "logistics_lead_qa66",
+  "created_user_ids": [
+    "cf018cd4-3cb3-4b87-81cc-09e61ceb6a1e",
+    "8d1cd75d-868b-43da-9e09-4fb3ccea6d82",
+    "d8e3c28b-fbe8-4d4a-afa6-d5a37f524515",
+    "098fbe46-a29a-4847-aa2a-50fb13228092"
+  ],
+  "created_custom_role_id": "2fee12a9-97e7-4810-a92a-387589f73d08",
+  "results": [
+    {
+      "name": "authenticated superadmin and admin via real login + OTP DB patch",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "PUT manager perms without finance.emails",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"success\":true,\"role\":\"manager\",\"permissions\":[\"operations.*\",\"customers.*\",\"crm.*\",\"finance.invoices.*\",\"workforce.view\"]}"
+      }
+    },
+    {
+      "name": "manager /auth/me returns exact reduced perms",
+      "ok": true,
+      "detail": [
+        "operations.*",
+        "customers.*",
+        "crm.*",
+        "finance.invoices.*",
+        "workforce.view"
+      ]
+    },
+    {
+      "name": "reduced perms keep finance.invoices and exclude finance.emails",
+      "ok": true,
+      "detail": [
+        "operations.*",
+        "customers.*",
+        "crm.*",
+        "finance.invoices.*",
+        "workforce.view"
+      ]
+    },
+    {
+      "name": "PUT manager finance parent wildcard",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"success\":true,\"role\":\"manager\",\"permissions\":[\"finance.*\"]}"
+      }
+    },
+    {
+      "name": "manager /auth/me returns finance.* parent wildcard",
+      "ok": true,
+      "detail": [
+        "finance.*"
+      ]
+    },
+    {
+      "name": "available roles endpoint includes expected built-ins",
+      "ok": true,
+      "detail": [
+        {
+          "key": "office",
+          "label": "Office Staff",
+          "builtin": true
+        },
+        {
+          "key": "manager",
+          "label": "Manager",
+          "builtin": true
+        },
+        {
+          "key": "hr",
+          "label": "HR",
+          "builtin": true
+        },
+        {
+          "key": "admin",
+          "label": "Administrator",
+          "builtin": true
+        },
+        {
+          "key": "service_coordinator",
+          "label": "Service Coordinator",
+          "builtin": true
+        },
+        {
+          "key": "qa_reviewer_9130",
+          "label": "QA Reviewer",
+          "builtin": false
+        }
+      ]
+    },
+    {
+      "name": "created/reused temporary custom role",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"id\":\"2fee12a9-97e7-4810-a92a-387589f73d08\",\"tenant_id\":\"tenant_rescigo_default\",\"key\":\"logistics_lead_qa66\",\"label\":\"Logistics Lead QA66\",\"description\":\"\",\"permissions\":[\"operations.view\"],\"is_active\":true,\"created_at\":\"2026-07-24T19:39:13.582583+00:00\",\"created_by\":\"f9f3c3e7-4f78-42de-9ee8-9a999732278c\",\"user_count\":0}"
+      }
+    },
+    {
+      "name": "available roles includes temporary custom role with builtin=false",
+      "ok": true,
+      "detail": {
+        "key": "logistics_lead_qa66",
+        "label": "Logistics Lead QA66",
+        "builtin": false
+      }
+    },
+    {
+      "name": "create office-staff with custom role succeeds",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"id\":\"cf018cd4-3cb3-4b87-81cc-09e61ceb6a1e\",\"tenant_id\":\"tenant_rescigo_default\",\"email\":\"qa66-custom-1784921947@mailinator.com\",\"name\":\"QA66 Custom Role Staff\",\"phone\":null,\"role\":\"logistics_lead_qa66\",\"staff_code\":\"LO26G0001\",\"hourly_rate\":0.0,\"base_salary\":0.0,\"daily_hours\":8.0,\"address\":null,\"emergency_contact\":null,\"date_of_joining\":null,\"status\":\"active\",\"two_factor_enabled\":true,\"created_at\":\"2026-07-24T19:39:14.080446+00:00\"}"
+      }
+    },
+    {
+      "name": "custom-role staff appears in office-staff list",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "listed": true
+      }
+    },
+    {
+      "name": "custom-role staff appears in role filter query",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "listed": true
+      }
+    },
+    {
+      "name": "get newly created custom-role staff by id works",
+      "ok": false,
+      "detail": {
+        "status": 404,
+        "body": "{\"detail\":\"Staff not found\"}"
+      }
+    },
+    {
+      "name": "create office-staff with role=admin succeeds",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"id\":\"8d1cd75d-868b-43da-9e09-4fb3ccea6d82\",\"tenant_id\":\"tenant_rescigo_default\",\"email\":\"qa66-admin-1784921947@mailinator.com\",\"name\":\"QA66 admin\",\"phone\":null,\"role\":\"admin\",\"staff_code\":\"AD26G0001\",\"hourly_rate\":0.0,\"base_salary\":0.0,\"daily_hours\":8.0,\"address\":null,\"emergency_contact\":null,\"date_of_joining\":null,\"status\":\"active\",\"two_factor_enabled\":true,\"created_at\":\"2026-07-24T19:39:15.005976+00:00\"}"
+      }
+    },
+    {
+      "name": "get newly created admin office-staff by id works",
+      "ok": false,
+      "detail": {
+        "status": 404,
+        "body": "{\"detail\":\"Staff not found\"}"
+      }
+    },
+    {
+      "name": "create office-staff with role=service_coordinator succeeds",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"id\":\"d8e3c28b-fbe8-4d4a-afa6-d5a37f524515\",\"tenant_id\":\"tenant_rescigo_default\",\"email\":\"qa66-service-coordinator-1784921947@mailinator.com\",\"name\":\"QA66 service_coordinator\",\"phone\":null,\"role\":\"service_coordinator\",\"staff_code\":\"SE26G0001\",\"hourly_rate\":0.0,\"base_salary\":0.0,\"daily_hours\":8.0,\"address\":null,\"emergency_contact\":null,\"date_of_joining\":null,\"status\":\"active\",\"two_factor_enabled\":true,\"created_at\":\"2026-07-24T19:39:15.699206+00:00\"}"
+      }
+    },
+    {
+      "name": "get newly created service_coordinator office-staff by id works",
+      "ok": false,
+      "detail": {
+        "status": 404,
+        "body": "{\"detail\":\"Staff not found\"}"
+      }
+    },
+    {
+      "name": "create office-staff with role=office succeeds",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"id\":\"098fbe46-a29a-4847-aa2a-50fb13228092\",\"tenant_id\":\"tenant_rescigo_default\",\"email\":\"qa66-office-1784921947@mailinator.com\",\"name\":\"QA66 office\",\"phone\":null,\"role\":\"office\",\"staff_code\":\"OF26G0052\",\"hourly_rate\":0.0,\"base_salary\":0.0,\"daily_hours\":8.0,\"address\":null,\"emergency_contact\":null,\"date_of_joining\":null,\"status\":\"active\",\"two_factor_enabled\":true,\"created_at\":\"2026-07-24T19:39:16.336085+00:00\"}"
+      }
+    },
+    {
+      "name": "invalid role=hacker rejected with HTTP 400",
+      "ok": true,
+      "detail": {
+        "status": 400,
+        "body": "{\"detail\":\"Role 'hacker' is not assignable. Choose one of ['office', 'manager', 'hr', 'admin', 'service_coordinator', 'qa_reviewer_9130', 'logistics_lead_qa66'].\"}"
+      }
+    },
+    {
+      "name": "reset manager role override",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": "{\"success\":true,\"role\":\"manager\",\"reverted_to\":[\"operations.*\",\"customers.*\",\"crm.*\",\"finance.view\",\"workforce.view\"]}"
+      }
+    },
+    {
+      "name": "manager /auth/me restored default permissions",
+      "ok": true,
+      "detail": [
+        "operations.*",
+        "customers.*",
+        "crm.*",
+        "finance.view",
+        "workforce.view"
+      ]
+    }
+  ],
+  "passed": 18,
+  "failed": 3
+}

@@ -41,10 +41,10 @@ const MODULES = [
     roles: MGMT,
     perm: "master",
     items: [
-      { to: "/master/locations", label: "Location Hierarchy", icon: MapTrifold },
-      { to: "/master/zones", label: "Health Zones", icon: Path },
-      { to: "/master/schedules", label: "Collection Schedule", icon: Gauge },
-      { to: "/master/drop-locations", label: "Drop Locations", icon: MapPin },
+      { to: "/master/locations", label: "Location Hierarchy", icon: MapTrifold, perm: "master.locations" },
+      { to: "/master/zones", label: "Health Zones", icon: Path, perm: "master.zones" },
+      { to: "/master/schedules", label: "Collection Schedule", icon: Gauge, perm: "master.schedules" },
+      { to: "/master/drop-locations", label: "Drop Locations", icon: MapPin, perm: "master.drop_locations" },
     ],
   },
   {
@@ -52,13 +52,13 @@ const MODULES = [
     roles: HR_ROLES,
     perm: "workforce",
     items: [
-      { to: "/admin/staff-mgmt", label: "Staff List", icon: UsersThree },
-      { to: "/admin/staff-mgmt/new", label: "Create Staff", icon: Users },
-      { to: "/admin/staff-mgmt/attendance", label: "Attendance & Time", icon: Gauge },
-      { to: "/admin/staff-mgmt/logs", label: "Break & Activity Logs", icon: ShieldCheck },
-      { to: "/admin/staff-mgmt/performance", label: "Performance Tracking", icon: ChartLine },
-      { to: "/admin/staff-mgmt/payroll", label: "Payroll Summary", icon: CurrencyInr },
-      { to: "/admin/staff-mgmt/roles", label: "Roles & Permissions", icon: ShieldCheck },
+      { to: "/admin/staff-mgmt", label: "Staff List", icon: UsersThree, perm: "workforce.staff_list" },
+      { to: "/admin/staff-mgmt/new", label: "Create Staff", icon: Users, perm: "workforce.staff_create" },
+      { to: "/admin/staff-mgmt/attendance", label: "Attendance & Time", icon: Gauge, perm: "workforce.attendance" },
+      { to: "/admin/staff-mgmt/logs", label: "Break & Activity Logs", icon: ShieldCheck, perm: "workforce.break_logs" },
+      { to: "/admin/staff-mgmt/performance", label: "Performance Tracking", icon: ChartLine, perm: "workforce.performance" },
+      { to: "/admin/staff-mgmt/payroll", label: "Payroll Summary", icon: CurrencyInr, perm: "workforce.payroll" },
+      { to: "/admin/staff-mgmt/roles", label: "Roles & Permissions", icon: ShieldCheck, perm: "workforce.roles" },
     ],
   },
   {
@@ -66,15 +66,15 @@ const MODULES = [
     roles: MGMT,
     perm: "master",
     items: [
-      { to: "/pricing/service-categories", label: "Service Categories", icon: CurrencyInr },
-      { to: "/pricing/services", label: "Service Types", icon: CurrencyInr },
-      { to: "/pricing/waste-types", label: "Waste Types", icon: Leaf },
-      { to: "/pricing/waste-report", label: "Waste Reports", icon: ChartLine },
-      { to: "/pricing/distance", label: "Distance Pricing", icon: CurrencyInr },
-      { to: "/pricing/charges", label: "Service Priority", icon: CurrencyInr },
-      { to: "/pricing/products", label: "Products", icon: CurrencyInr },
-      { to: "/pricing/packages", label: "Packages", icon: CurrencyInr },
-      { to: "/pricing/calculator", label: "Price Calculator", icon: CurrencyInr },
+      { to: "/pricing/service-categories", label: "Service Categories", icon: CurrencyInr, perm: "master.service_categories" },
+      { to: "/pricing/services", label: "Service Types", icon: CurrencyInr, perm: "master.services" },
+      { to: "/pricing/waste-types", label: "Waste Types", icon: Leaf, perm: "master.waste_types" },
+      { to: "/pricing/waste-report", label: "Waste Reports", icon: ChartLine, perm: "master.waste_report" },
+      { to: "/pricing/distance", label: "Distance Pricing", icon: CurrencyInr, perm: "master.distance_pricing" },
+      { to: "/pricing/charges", label: "Service Priority", icon: CurrencyInr, perm: "master.priority_charges" },
+      { to: "/pricing/products", label: "Products", icon: CurrencyInr, perm: "master.products" },
+      { to: "/pricing/packages", label: "Packages", icon: CurrencyInr, perm: "master.packages" },
+      { to: "/pricing/calculator", label: "Price Calculator", icon: CurrencyInr, perm: "master.calculator" },
     ],
   },
   {
@@ -82,11 +82,11 @@ const MODULES = [
     roles: CUSTOMER_MGMT,
     perm: "customers",
     items: [
-      { to: "/customers", label: "Customer List", icon: Users },
-      { to: "/customers/verify", label: "Verification Queue", icon: ShieldCheck },
-      { to: "/customers/referrals/affiliate", label: "Referral · Affiliate", icon: Handshake },
-      { to: "/customers/referrals/partners", label: "Referral · Partners", icon: Handshake },
-      { to: "/customers/referrals/performance", label: "Referral · Performance", icon: ChartLine },
+      { to: "/customers", label: "Customer List", icon: Users, perm: "customers.list" },
+      { to: "/customers/verify", label: "Verification Queue", icon: ShieldCheck, perm: "customers.verify" },
+      { to: "/customers/referrals/affiliate", label: "Referral · Affiliate", icon: Handshake, perm: "customers.referrals_affiliate" },
+      { to: "/customers/referrals/partners", label: "Referral · Partners", icon: Handshake, perm: "customers.referrals_partners" },
+      { to: "/customers/referrals/performance", label: "Referral · Performance", icon: ChartLine, perm: "customers.referrals_performance" },
     ],
   },
   {
@@ -94,10 +94,10 @@ const MODULES = [
     roles: ["superadmin", "admin", "manager", "office_staff", "office"],
     perm: "crm",
     items: [
-      { to: "/crm/leads", label: "Leads Pipeline", icon: ChatsCircle },
-      { to: "/crm/contact-submissions", label: "Contact Submissions", icon: ChatsCircle },
-      { to: "/crm/tickets", label: "Tickets", icon: ChatsCircle },
-      { to: "/crm/chats", label: "Chats · Rigo", icon: ChatsCircle },
+      { to: "/crm/leads", label: "Leads Pipeline", icon: ChatsCircle, perm: "crm.leads" },
+      { to: "/crm/contact-submissions", label: "Contact Submissions", icon: ChatsCircle, perm: "crm.contact_submissions" },
+      { to: "/crm/tickets", label: "Tickets", icon: ChatsCircle, perm: "crm.tickets" },
+      { to: "/crm/chats", label: "Chats · Rigo", icon: ChatsCircle, perm: "crm.chats" },
     ],
   },
   {
@@ -105,14 +105,14 @@ const MODULES = [
     roles: OPS,
     perm: "operations",
     items: [
-      { to: "/operations", label: "Daily Planning & Tasks", icon: Path },
-      { to: "/operations/service-requests", label: "Service Requests", icon: ChatsCircle },
-      { to: "/operations/service-requests/daily", label: "Daily Collection List", icon: Calendar },
-      { to: "/operations/routes/daily", label: "Route · Daily View", icon: Calendar },
-      { to: "/operations/routes/new", label: "Route · Create Plan", icon: Path },
-      { to: "/operations/routes?status=draft", label: "Route · Optimized", icon: Path },
-      { to: "/operations/routes?status=assigned", label: "Route · Jobs", icon: Path },
-      { to: "/live", label: "Live Ops Dashboard", icon: MapTrifold },
+      { to: "/operations", label: "Daily Planning & Tasks", icon: Path, perm: "operations.planning" },
+      { to: "/operations/service-requests", label: "Service Requests", icon: ChatsCircle, perm: "operations.service_requests" },
+      { to: "/operations/service-requests/daily", label: "Daily Collection List", icon: Calendar, perm: "operations.service_requests_daily" },
+      { to: "/operations/routes/daily", label: "Route · Daily View", icon: Calendar, perm: "operations.routes_daily" },
+      { to: "/operations/routes/new", label: "Route · Create Plan", icon: Path, perm: "operations.routes_new" },
+      { to: "/operations/routes?status=draft", label: "Route · Optimized", icon: Path, perm: "operations.routes_optimized" },
+      { to: "/operations/routes?status=assigned", label: "Route · Jobs", icon: Path, perm: "operations.routes_jobs" },
+      { to: "/live", label: "Live Ops Dashboard", icon: MapTrifold, perm: "operations.live_ops" },
     ],
   },
   {
@@ -120,14 +120,13 @@ const MODULES = [
     roles: ["superadmin", "admin", "manager", "hr", "service_coordinator"],
     perm: "workforce",
     items: [
-      { to: "/staff", label: "Field Staff", icon: UsersThree },
-      { to: "/workforce/leaderboard", label: "Leaderboard", icon: ChartLine },
-      // Shifts + Payroll: hide for service_coordinator — pure ops, not HR
-      { to: "/workforce/shifts", label: "Shift Scheduler", icon: Gauge,
+      { to: "/staff", label: "Field Staff", icon: UsersThree, perm: "workforce.field_staff" },
+      { to: "/workforce/leaderboard", label: "Leaderboard", icon: ChartLine, perm: "workforce.leaderboard" },
+      { to: "/workforce/shifts", label: "Shift Scheduler", icon: Gauge, perm: "workforce.shifts",
         roles: ["superadmin", "admin", "manager", "hr"] },
-      { to: "/workforce/payroll", label: "Payroll", icon: CurrencyInr,
+      { to: "/workforce/payroll", label: "Payroll", icon: CurrencyInr, perm: "workforce.payroll",
         roles: ["superadmin", "admin", "manager", "hr"] },
-      { to: "/fleet", label: "Fleet & Vehicles", icon: Truck },
+      { to: "/fleet", label: "Fleet & Vehicles", icon: Truck, perm: "workforce.fleet" },
     ],
   },
   {
@@ -135,8 +134,8 @@ const MODULES = [
     roles: ["superadmin", "admin", "manager", "service_coordinator"],
     perm: "operations",
     items: [
-      { to: "/qr", label: "QR & Inventory", icon: QrCode },
-      { to: "/disposal", label: "Disposal Center", icon: Warehouse },
+      { to: "/qr", label: "QR & Inventory", icon: QrCode, perm: "operations.qr_inventory" },
+      { to: "/disposal", label: "Disposal Center", icon: Warehouse, perm: "operations.disposal" },
     ],
   },
   {
@@ -144,18 +143,18 @@ const MODULES = [
     roles: FINANCE,
     perm: "finance",
     items: [
-      { to: "/fraud", label: "Fraud & Control", icon: ShieldCheck,
+      { to: "/fraud", label: "Fraud & Control", icon: ShieldCheck, perm: "finance.fraud",
         roles: ["superadmin", "admin", "manager", "office_staff", "office"] },
-      { to: "/finance/invoices", label: "Invoices", icon: CurrencyInr },
-      { to: "/finance/invoices-pending", label: "Invoice Pending", icon: CurrencyInr },
-      { to: "/finance/transactions", label: "Transactions", icon: CurrencyInr },
-      { to: "/finance/payments", label: "Razorpay Payments", icon: CurrencyInr },
-      { to: "/admin/manual-payments", label: "Manual UPI Verifications", icon: ShieldCheck,
+      { to: "/finance/invoices", label: "Invoices", icon: CurrencyInr, perm: "finance.invoices" },
+      { to: "/finance/invoices-pending", label: "Invoice Pending", icon: CurrencyInr, perm: "finance.invoices_pending" },
+      { to: "/finance/transactions", label: "Transactions", icon: CurrencyInr, perm: "finance.transactions" },
+      { to: "/finance/payments", label: "Razorpay Payments", icon: CurrencyInr, perm: "finance.razorpay" },
+      { to: "/admin/manual-payments", label: "Manual UPI Verifications", icon: ShieldCheck, perm: "finance.manual_upi",
         roles: ["superadmin", "admin", "manager"] },
-      { to: "/finance/emails", label: "Email Log", icon: Envelope },
-      { to: "/finance/revenue", label: "Revenue", icon: ChartLine },
-      { to: "/finance/rollup", label: "Rollup & CRM", icon: ChartLine },
-      { to: "/finance/settings", label: "Finance Settings", icon: Gear,
+      { to: "/finance/emails", label: "Email Log", icon: Envelope, perm: "finance.emails" },
+      { to: "/finance/revenue", label: "Revenue", icon: ChartLine, perm: "finance.revenue" },
+      { to: "/finance/rollup", label: "Rollup & CRM", icon: ChartLine, perm: "finance.rollup" },
+      { to: "/finance/settings", label: "Finance Settings", icon: Gear, perm: "finance.settings",
         roles: ADMIN_ONLY },
     ],
   },
@@ -164,9 +163,9 @@ const MODULES = [
     roles: GOV_INSIGHTS,
     perm: "reports",
     items: [
-      { to: "/analytics", label: "Analytics & Reports", icon: ChartLine },
-      { to: "/certificates", label: "Certificates", icon: Certificate },
-      { to: "/admin/institutional-certs", label: "Institutional Certs", icon: Certificate },
+      { to: "/analytics", label: "Analytics & Reports", icon: ChartLine, perm: "reports.analytics" },
+      { to: "/certificates", label: "Certificates", icon: Certificate, perm: "certificates.list" },
+      { to: "/admin/institutional-certs", label: "Institutional Certs", icon: Certificate, perm: "certificates.institutional" },
     ],
   },
   {
@@ -174,9 +173,9 @@ const MODULES = [
     roles: MGMT,
     perm: "certificates",
     items: [
-      { to: "/training-admin", label: "LMS Configuration", icon: GraduationCap },
-      { to: "/admin/training-partners", label: "Institutional Partners", icon: Buildings },
-      { to: "/training", label: "Public Academy", icon: Certificate },
+      { to: "/training-admin", label: "LMS Configuration", icon: GraduationCap, perm: "certificates.lms_config" },
+      { to: "/admin/training-partners", label: "Institutional Partners", icon: Buildings, perm: "certificates.training_partners" },
+      { to: "/training", label: "Public Academy", icon: Certificate, perm: "certificates.training_public" },
     ],
   },
   {
@@ -184,14 +183,14 @@ const MODULES = [
     roles: ADMIN_ONLY,
     perm: "settings",
     items: [
-      { to: "/admin/content", label: "Publications CMS", icon: Newspaper },
-      { to: "/admin/about", label: "About Us · Editor", icon: Newspaper },
-      { to: "/admin/nav-menus", label: "Menu Navigation", icon: Eye },
-      { to: "/admin/careers", label: "Job Postings", icon: Briefcase },
-      { to: "/admin/agencies", label: "Agency Directory", icon: Buildings },
-      { to: "/admin/registration-certs", label: "Registration Certs", icon: Certificate },
-      { to: "/admin/media", label: "Media Library", icon: Image },
-      { to: "/admin/site-pages", label: "Public Pages Visibility", icon: Eye },
+      { to: "/admin/content", label: "Publications CMS", icon: Newspaper, perm: "settings.publications" },
+      { to: "/admin/about", label: "About Us · Editor", icon: Newspaper, perm: "settings.about_editor" },
+      { to: "/admin/nav-menus", label: "Menu Navigation", icon: Eye, perm: "settings.nav_menus" },
+      { to: "/admin/careers", label: "Job Postings", icon: Briefcase, perm: "settings.careers" },
+      { to: "/admin/agencies", label: "Agency Directory", icon: Buildings, perm: "settings.agencies" },
+      { to: "/admin/registration-certs", label: "Registration Certs", icon: Certificate, perm: "settings.registration_certs" },
+      { to: "/admin/media", label: "Media Library", icon: Image, perm: "settings.media" },
+      { to: "/admin/site-pages", label: "Public Pages Visibility", icon: Eye, perm: "settings.site_pages" },
     ],
   },
   {
@@ -199,18 +198,15 @@ const MODULES = [
     roles: ADMIN_ONLY,
     perm: "settings",
     items: [
-      { to: "/admin/service-partners", label: "Service Partners", icon: Handshake },
-      { to: "/admin/gov-users", label: "Government Users", icon: Buildings },
-      { to: "/franchise", label: "Franchise Management", icon: Handshake },
-      { to: "/settings", label: "System Settings", icon: Gear },
-      { to: "/settings/printer", label: "Bluetooth Printer", icon: Printer,
-        roles: null }, // available to any admin-panel user (see route perms)
-      { to: "/settings/scale", label: "Weight Scale", icon: Scales,
-        roles: null }, // BLE/USB weight scale settings
-      { to: "/settings/chat-bot", label: "Chat Bot · Rigo", icon: ChatsCircle,
-        roles: null }, // triggers / office hours / retention
-      { to: "/admin/otp-settings", label: "OTP Settings", icon: ShieldCheck },
-      { to: "/admin/data-sync", label: "Data Sync (Prod ⇄ Builder)", icon: ShieldCheck },
+      { to: "/admin/service-partners", label: "Service Partners", icon: Handshake, perm: "settings.service_partners" },
+      { to: "/admin/gov-users", label: "Government Users", icon: Buildings, perm: "settings.gov_users" },
+      { to: "/franchise", label: "Franchise Management", icon: Handshake, perm: "settings.franchise" },
+      { to: "/settings", label: "System Settings", icon: Gear, perm: "settings.general" },
+      { to: "/settings/printer", label: "Bluetooth Printer", icon: Printer, perm: "settings.printer", roles: null },
+      { to: "/settings/scale", label: "Weight Scale", icon: Scales, perm: "settings.scale", roles: null },
+      { to: "/settings/chat-bot", label: "Chat Bot · Rigo", icon: ChatsCircle, perm: "settings.chat_bot", roles: null },
+      { to: "/admin/otp-settings", label: "OTP Settings", icon: ShieldCheck, perm: "settings.otp" },
+      { to: "/admin/data-sync", label: "Data Sync (Prod ⇄ Builder)", icon: ShieldCheck, perm: "settings.data_sync" },
     ],
   },
   {
@@ -218,7 +214,7 @@ const MODULES = [
     roles: ADMIN_ONLY,
     perm: "settings",
     items: [
-      { to: "/audit-logs", label: "Audit Logs", icon: ShieldCheck },
+      { to: "/audit-logs", label: "Audit Logs", icon: ShieldCheck, perm: "settings.audit_logs" },
     ],
   },
 ];
@@ -229,29 +225,47 @@ function _allows(roles, role) {
 }
 
 /**
- * Returns true when the user's effective permission list includes any
- * capability under the given module scope key.  Falls back to `true` when
- * either `key` is missing (open module) or when `perms` isn't loaded yet
- * (backward compat with older /auth/me responses that don't send perms).
+ * Returns true when the user's effective permission list satisfies the
+ * given permission `key`.  Supports both coarse module scopes ("finance")
+ * and fully-qualified submodule keys ("finance.emails.view"). Falls back
+ * to `true` when either `key` is missing (open module) or when `perms`
+ * isn't loaded yet (backward compat with older /auth/me responses).
  */
 function _hasPerm(perms, key) {
   if (!key) return true;
   if (!Array.isArray(perms)) return true;
   if (perms.length === 0) return false;
   if (perms.includes("*")) return true;
-  if (perms.includes(key) || perms.includes(`${key}.*`)) return true;
+  if (perms.includes(key)) return true;
+  // Walk every parent scope so a coarse wildcard grants finer keys:
+  //   perms = ["finance.*"], key = "finance.emails" ⇒ true
+  //   perms = ["finance.emails.*"], key = "finance.emails.view" ⇒ true
+  const parts = key.split(".");
+  for (let i = 1; i <= parts.length; i++) {
+    const scope = parts.slice(0, i).join(".");
+    if (perms.includes(scope) || perms.includes(`${scope}.*`)) return true;
+  }
+  // Any child of key present ⇒ partial access counts as visible.
   const prefix = `${key}.`;
-  return perms.some(p => p === key || p.startsWith(prefix));
+  return perms.some(p => p.startsWith(prefix));
 }
 
 /** Filter modules + items for the current role AND effective permissions.
  *  A group is hidden when either the role doesn't pass OR the tenant
- *  admin has revoked every capability for that module scope. */
+ *  admin has revoked every capability for that module scope.  Individual
+ *  items may additionally declare their own `perm` (submodule key like
+ *  `finance.emails`) — when set, the item is hidden unless the user has
+ *  that specific permission. */
 function visibleFor(role, perms) {
   return MODULES
     .filter(g => _allows(g.roles, role))
     .filter(g => _hasPerm(perms, g.perm))
-    .map(g => ({ ...g, items: g.items.filter(it => _allows(it.roles, role)) }))
+    .map(g => ({
+      ...g,
+      items: g.items.filter(it =>
+        _allows(it.roles, role) && _hasPerm(perms, it.perm),
+      ),
+    }))
     .filter(g => g.items.length > 0);
 }
 

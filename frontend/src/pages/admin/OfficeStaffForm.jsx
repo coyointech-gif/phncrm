@@ -5,12 +5,6 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { ArrowLeft } from "@phosphor-icons/react";
 
-const ROLES = [
-  { value: "office", label: "Office" },
-  { value: "manager", label: "Manager" },
-  { value: "hr", label: "HR" },
-];
-
 export default function OfficeStaffForm() {
   const { id } = useParams();
   const loc = useLocation();
@@ -23,6 +17,21 @@ export default function OfficeStaffForm() {
     password: "",
   });
   const [busy, setBusy] = useState(false);
+  const [roles, setRoles] = useState([]);   // [{key, label, builtin}]
+
+  // Load the full assignable-role list (built-in + tenant custom roles).
+  useEffect(() => {
+    api.get("/office-staff/available-roles")
+      .then(r => setRoles(r.data.roles || []))
+      .catch(() => {
+        // Fallback so the form still works if the endpoint is unreachable.
+        setRoles([
+          { key: "office",  label: "Office Staff", builtin: true },
+          { key: "manager", label: "Manager",      builtin: true },
+          { key: "hr",      label: "HR",           builtin: true },
+        ]);
+      });
+  }, []);
 
   useEffect(() => {
     if (isEdit) {
@@ -87,7 +96,28 @@ export default function OfficeStaffForm() {
           <L>Role</L>
           <select data-testid="of-role" value={form.role} onChange={e => setForm(f => ({...f, role: e.target.value}))}
                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
-            {ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+            {(() => {
+              const built = roles.filter(r => r.builtin);
+              const custom = roles.filter(r => !r.builtin);
+              return (
+                <>
+                  {built.length > 0 && (
+                    <optgroup label="Built-in roles">
+                      {built.map(r => (
+                        <option key={r.key} value={r.key}>{r.label}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {custom.length > 0 && (
+                    <optgroup label="Custom roles">
+                      {custom.map(r => (
+                        <option key={r.key} value={r.key}>{r.label}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                </>
+              );
+            })()}
           </select>
         </div>
         <F label={isEdit ? "New Password (optional)" : "Password"} type="password" value={form.password}

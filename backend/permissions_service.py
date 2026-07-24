@@ -46,19 +46,30 @@ async def effective_permissions(user: dict) -> List[str]:
 
 def has_permission(perms: Iterable[str], key: str) -> bool:
     """`key` can be either a module scope (e.g. "master") or a fully-qualified
-    permission (e.g. "master.view").  A user is deemed to have access when:
+    permission (e.g. "finance.emails.view").  A user is deemed to have access
+    when:
       * they hold "*"
-      * they hold "<key>.*" (or the exact key if fully qualified)
-      * they hold any permission that starts with "<key>."
-        (i.e. any child capability under that module)
+      * they hold the exact key
+      * they hold a *parent-scope* wildcard — e.g. `finance.*` grants
+        `finance.emails`, and `finance.emails.*` grants `finance.emails.view`
+      * they hold any child capability under this key (partial access counts
+        as "can enter the module")
     """
     perms = list(perms or [])
+    if not perms:
+        return False
     if "*" in perms:
         return True
     if key in perms:
         return True
-    scope = key.split(".", 1)[0]
-    if f"{scope}.*" in perms:
-        return True
-    prefix = f"{scope}."
-    return any(p == scope or p.startswith(prefix) for p in perms)
+    # Walk every parent scope (e.g. "finance.emails.view" ⇒ "finance",
+    # "finance.emails", "finance.emails.view") and check the "<scope>.*"
+    # wildcard.  Also accept the bare scope itself.
+    parts = key.split(".")
+    for i in range(1, len(parts) + 1):
+        scope = ".".join(parts[:i])
+        if f"{scope}.*" in perms or scope in perms:
+            return True
+    # Any child permission implies at least partial access
+    prefix = f"{key}."
+    return any(p.startswith(prefix) for p in perms)

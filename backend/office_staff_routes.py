@@ -38,7 +38,27 @@ IDLE_THRESHOLD_SEC = 5 * 60
 AUTO_END_IDLE_SEC = 5 * 60
 ALLOWED_OFFICE_ROLES = ["office", "office_staff", "manager", "hr"]
 WRITE_OFFICE_ROLES = ["office", "manager", "hr"]  # canonical on create/update
+# Additional built-in roles that admins should also be able to assign when
+# provisioning office/back-office staff. `superadmin` is intentionally
+# excluded — only an existing superadmin can promote another (guarded
+# separately via /users/{id}/role).
+EXTRA_ASSIGNABLE_BUILTIN_ROLES = ["admin", "service_coordinator"]
 _MANAGE_ROLES = (ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_HR)
+
+
+async def _assignable_office_roles(tid: str) -> List[str]:
+    """Return every role key an admin can assign when creating an office
+    staff member: built-in write roles + assignable built-ins + any active
+    custom roles configured for this tenant."""
+    keys = list(WRITE_OFFICE_ROLES) + list(EXTRA_ASSIGNABLE_BUILTIN_ROLES)
+    custom = await db.custom_roles.find(
+        {"tenant_id": tid, "is_active": {"$ne": False}},
+        {"_id": 0, "key": 1},
+    ).to_list(500)
+    for c in custom:
+        if c.get("key") and c["key"] not in keys:
+            keys.append(c["key"])
+    return keys
 
 
 def _utcnow() -> datetime:
@@ -90,7 +110,34 @@ def _sanitize(u: dict) -> dict:
     return {k: v for k, v in u.items() if k not in ("_id", "password_hash")}
 
 
+async def _assert_assignable_role(role: str, tid: str):
+    """Accept any WRITE_OFFICE_ROLES / EXTRA_ASSIGNABLE built-in OR any
+    active custom role belonging to this tenant."""
+    keys = await _assignable_office_roles(tid)
+    if role not in keys:
+        raise HTTPException(400,
+                              f"Role '{role}' is not assignable. "
+                              f"Choose one of {keys}.")
+
+
+# Kept for /list_office_staff filtering — matches the historical set of
+# read-only office role keys we've indexed on. Custom roles are considered
+# additional office staff as well and included in the list query.
+async def _office_role_query(tid: str) -> dict:
+    keys = list(ALLOWED_OFFICE_ROLES) + list(EXTRA_ASSIGNABLE_BUILTIN_ROLES)
+    custom = await db.custom_roles.find(
+        {"tenant_id": tid, "is_active": {"$ne": False}},
+        {"_id": 0, "key": 1},
+    ).to_list(500)
+    for c in custom:
+        if c.get("key") and c["key"] not in keys:
+            keys.append(c["key"])
+    return {"$in": keys}
+
+
 def _assert_role(role: str):
+    """Legacy sync guard — kept for backwards compatibility on paths that
+    only need to check the historical write set."""
     if role not in WRITE_OFFICE_ROLES:
         raise HTTPException(400, f"role must be one of {WRITE_OFFICE_ROLES}")
 
@@ -99,7 +146,7 @@ def _assert_role(role: str):
 async def create_office_staff(body: OfficeStaffIn,
                                request: Request,
                                user: dict = Depends(require_roles(*_MANAGE_ROLES))):
-    _assert_role(body.role)
+    await _assert_assignable_role(body.role, user["tenant_id"])
     if not body.password:
         raise HTTPException(400, "password is required on create")
     email = body.email.lower().strip()
@@ -163,16 +210,13 @@ async def create_office_staff(body: OfficeStaffIn,
 async def list_office_staff(role: Optional[str] = None, status: Optional[str] = None,
                              include_deleted: bool = False,
                              user: dict = Depends(require_roles(*_MANAGE_ROLES))):
-    q = {"tenant_id": user["tenant_id"],
-         "role": {"$in": ALLOWED_OFFICE_ROLES}}
+    role_q = await _office_role_query(user["tenant_id"])
+    q = {"tenant_id": user["tenant_id"], "role": role_q}
     if role:
-        _assert_role(role)
         q["role"] = role
     if status:
         q["status"] = status
     # Soft-delete filter — hide records marked deleted unless explicitly asked.
-    # Match rows where `deleted_at` is null, empty-string, or missing entirely
-    # (legacy rows created before the column existed).
     if not include_deleted:
         q["$or"] = [
             {"deleted_at": None},
@@ -188,6 +232,36 @@ async def list_office_staff(role: Optional[str] = None, status: Optional[str] = 
         )
         u["current_duty"] = s
     return rows
+
+
+@router.get("/office-staff/available-roles")
+async def office_staff_available_roles(user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    """List every role key an admin can assign when creating or updating an
+    office-staff record.  Includes the shipped built-ins (except
+    superadmin) plus any active custom roles for this tenant."""
+    keys = await _assignable_office_roles(user["tenant_id"])
+    # Build presentation labels — friendly names + a `builtin` flag so the
+    # UI can group the two lists visually.
+    builtin_labels = {
+        "admin":               "Administrator",
+        "manager":             "Manager",
+        "hr":                  "HR",
+        "office":              "Office Staff",
+        "office_staff":        "Office Staff",
+        "service_coordinator": "Service Coordinator",
+    }
+    custom = await db.custom_roles.find(
+        {"tenant_id": user["tenant_id"], "is_active": {"$ne": False}},
+        {"_id": 0, "key": 1, "label": 1},
+    ).to_list(500)
+    custom_map = {c["key"]: c.get("label") or c["key"] for c in custom}
+    out = []
+    for k in keys:
+        if k in custom_map:
+            out.append({"key": k, "label": custom_map[k], "builtin": False})
+        else:
+            out.append({"key": k, "label": builtin_labels.get(k, k), "builtin": True})
+    return {"roles": out}
 
 
 @router.get("/office-staff/{sid}")
@@ -213,7 +287,7 @@ async def update_office_staff(sid: str, body: OfficeStaffUpdate,
         raise HTTPException(404, "Staff not found")
     payload = body.model_dump(exclude_none=True)
     if body.role:
-        _assert_role(body.role)
+        await _assert_assignable_role(body.role, user["tenant_id"])
     if body.phone and body.phone != existing.get("phone"):
         clash = await db.users.find_one(
             {"tenant_id": user["tenant_id"], "phone": body.phone, "id": {"$ne": sid}},

@@ -22,6 +22,7 @@ export default function OfficeStaffList() {
   const [confirmDel, setConfirmDel] = useState(false);
   const [emailEdit, setEmailEdit] = useState(null);   // {staff}
   const [pwResend, setPwResend] = useState(null);     // staff
+  const [availableRoles, setAvailableRoles] = useState([]);  // [{key,label,builtin}]
   const nav = useNavigate();
 
   const load = async () => {
@@ -31,7 +32,14 @@ export default function OfficeStaffList() {
       setSelected(new Set());
     } catch (e) { toast.error(formatApiError(e)); }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    // Load the full assignable-role list (built-in + tenant custom roles)
+    // so the filter buttons cover every role the tenant actually uses.
+    api.get("/office-staff/available-roles")
+      .then(r => setAvailableRoles(r.data.roles || []))
+      .catch(() => setAvailableRoles([]));
+  }, []);
 
   const toggle = async (s) => {
     const path = s.status === "inactive" ? "activate" : "deactivate";
@@ -78,13 +86,18 @@ export default function OfficeStaffList() {
         </div>
       }
     >
-      <div className="flex gap-2 mb-4" data-testid="role-filter">
-        {["all", "office", "manager", "hr"].map(r => (
-          <button key={r} onClick={() => setFilter(r)} data-testid={`filter-${r}`}
-                  className={`px-3 h-9 rounded-md text-xs uppercase tracking-[0.18em] border ${filter === r ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
-            {r}
-          </button>
-        ))}
+      <div className="flex gap-2 flex-wrap mb-4" data-testid="role-filter">
+        {(() => {
+          const dyn = availableRoles.map(r => ({ key: r.key, label: r.label }));
+          const chips = [{ key: "all", label: "All" }, ...dyn];
+          return chips.map(r => (
+            <button key={r.key} onClick={() => setFilter(r.key)}
+                    data-testid={`filter-${r.key}`}
+                    className={`px-3 h-9 rounded-md text-xs uppercase tracking-[0.18em] border ${filter === r.key ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
+              {r.label}
+            </button>
+          ));
+        })()}
       </div>
 
       <div className="bg-white border border-[#E5E2D9] rounded-md overflow-x-auto">

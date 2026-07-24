@@ -1,0 +1,72 @@
+{
+  "verdict": "not_fixed",
+  "user_reported_bug": "in staff management still role & permission not working properly, for example i didnt allow email log for manager role, but for manger its showing. and the staff roles are not listing in create new staff or assign staff roles, show all staff roles, also show custom roles too.",
+  "summary": "No relevant testing skill found. Bug A is fixed in focused API/UI checks: manager with finance.invoices.* but no finance.emails.* no longer sees Email Log and direct /finance/emails shows Access revoked; finance.* restores access. Bug B is only partially fixed: available-roles and create/list accept custom/admin/service_coordinator roles, but admin cannot open Create Staff UI due new fine-grained workforce permission guard, and newly created custom/admin/service_coordinator staff cannot be opened by id (404), so assign/edit flows remain broken.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "GET /api/office-staff/{sid} and related update/delete/toggle endpoints",
+        "issue": "Newly created assignable roles outside ALLOWED_OFFICE_ROLES (custom role, admin, service_coordinator) are returned by create/list but GET by id returns 404 because get/update/delete/deactivate/activate/resend-password/change-email still query role in static ALLOWED_OFFICE_ROLES. This breaks edit/assign/manage flows for the newly assignable roles.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "ProtectedRoute / OfficeStaffForm",
+        "issue": "Admin user is blocked from /admin/staff-mgmt/new with 'Access revoked' because _scopeFromPath maps it to workforce.staff_create, but default admin permissions do not include workforce.* or workforce.staff_create. The form cannot render for admin, so role optgroups/custom-role selection are not usable in that role.",
+        "selector": "[data-testid=office-staff-form]",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Create/edit office staff with expanded built-in or custom role",
+        "issue": "Backend creates and lists custom/admin/service_coordinator staff, but subsequent detail/edit requests return 404; admin UI route is also permission-blocked before the form loads.",
+        "affected_selectors": [
+          "[data-testid=of-role]",
+          "[data-testid=office-staff-form]",
+          "[data-testid^=filter-]"
+        ]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/test_staff_role_permission_verification.py",
+    "/app/test_reports/staff_role_permission_verification_details.json",
+    "/app/backend/tests/test_role_permissions_parent_scope.py",
+    "/app/backend/tests/test_office_staff_available_roles.py",
+    "/app/test_reports/browser_staff_roles_manager_reduced",
+    "/app/test_reports/browser_staff_roles_manager_parent",
+    "/app/test_reports/browser_staff_roles_admin_ui"
+  ],
+  "action_items": [
+    "Update all office-staff detail/mutation endpoints to use the same dynamic role query as list_office_staff, or otherwise include EXTRA_ASSIGNABLE_BUILTIN_ROLES and active custom roles for get/update/delete/activate/deactivate/change-email/resend-password/profile-related flows.",
+    "Fix admin default effective permissions for Staff Management after fine-grained route guarding, e.g. add workforce.* or the needed workforce.staff_* keys to the admin PERMISSION_MATRIX/defaults so Admin can open Create/Edit Staff and filters.",
+    "Retest Create Staff UI role optgroups/custom selection as admin after access is restored, then verify edit/view/delete for custom/admin/service_coordinator staff."
+  ],
+  "critical_code_review_comments": [
+    "office_staff_routes.py lines ~267, ~282, ~316, ~345, ~359, ~375, ~480 and payroll/attendance helpers still use ALLOWED_OFFICE_ROLES instead of the new dynamic _office_role_query, causing 404/omission for new assignable roles.",
+    "ProtectedRoute.jsx now enforces workforce.staff_create for /admin/staff-mgmt/new, but office_staff_routes.PERMISSION_MATRIX['admin'] lacks workforce permissions; this regresses Admin access to Staff Management UI."
+  ],
+  "updated_files": [
+    "/app/test_staff_role_permission_verification.py",
+    "/app/backend/tests/test_role_permissions_parent_scope.py",
+    "/app/backend/tests/test_office_staff_available_roles.py",
+    "/app/test_reports/staff_role_permission_verification_details.json",
+    "/app/test_reports/bug_verification_66.json",
+    "/app/test_reports/iteration_66.json"
+  ],
+  "success_rate": {
+    "backend": "75%",
+    "frontend": "50%"
+  },
+  "seed_data_creation": "Created temporary custom roles logistics_lead_qa66/logistics_lead_ui66 and temporary qa66/pytest office staff during checks; cleaned them up. Manager role override was reset to defaults after testing. OTP was handled by DB-patching test OTPs and browser sessions used real locally minted JWTs; no APIs were MOCKED.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Skill lookup for 'staff management role permission sidebar custom roles' returned no relevant testing skill. Pytest files pass (5/5) for has_permission and available-role create/list happy paths, but the standalone verification script intentionally exposes remaining failures for GET /office-staff/{sid} with custom/admin/service_coordinator roles. Manager UI Bug A passed with reduced perms and finance.* parent wildcard. Admin UI Bug B could not reach the form due Access revoked.",
+  "rca_of_the_issue": "The fix added dynamic available roles and create/list support, but did not propagate the dynamic role set to all office-staff detail/mutation endpoints. Separately, frontend route guards became fine-grained without updating admin's default permission matrix to include workforce scopes, so admin role-based access passes but permission-scope access fails. No MOCKED APIs were used."
+}
