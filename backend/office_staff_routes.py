@@ -268,7 +268,7 @@ async def office_staff_available_roles(user: dict = Depends(require_roles(*_MANA
 async def get_office_staff(sid: str,
                             user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     doc = await db.users.find_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
         {"_id": 0, "password_hash": 0},
     )
     if not doc:
@@ -280,7 +280,7 @@ async def get_office_staff(sid: str,
 async def update_office_staff(sid: str, body: OfficeStaffUpdate,
                                user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     existing = await db.users.find_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
         {"_id": 0},
     )
     if not existing:
@@ -314,7 +314,7 @@ async def delete_office_staff(sid: str, hard: bool = False,
     status inactive, keeping audit / attendance / payroll history intact).
     Super-admin can pass `?hard=true` to purge the row entirely."""
     existing = await db.users.find_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
         {"_id": 0},
     )
     if not existing:
@@ -343,7 +343,7 @@ async def restore_office_staff(sid: str,
                                  user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
     """Undo a soft-delete on an office-staff record."""
     res = await db.users.update_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
         {"$set": {"deleted_at": None, "deleted_by": None,
                     "status": "active", "updated_at": now_iso()}},
     )
@@ -357,7 +357,7 @@ async def restore_office_staff(sid: str,
 async def deactivate(sid: str,
                       user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     res = await db.users.update_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
         {"$set": {"status": "inactive", "updated_at": now_iso()}},
     )
     if res.matched_count == 0:
@@ -372,7 +372,7 @@ async def deactivate(sid: str,
 async def activate(sid: str,
                     user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     res = await db.users.update_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
         {"$set": {"status": "active", "updated_at": now_iso()}},
     )
     if res.matched_count == 0:
@@ -412,7 +412,7 @@ async def bulk_delete_office_staff(body: BulkDeleteIn,
         raise HTTPException(400, "You cannot delete your own account in a bulk operation.")
 
     q = {"id": {"$in": body.ids}, "tenant_id": user["tenant_id"],
-         "role": {"$in": ALLOWED_OFFICE_ROLES}}
+         "role": await _office_role_query(user["tenant_id"])}
     if body.hard:
         if user["role"] != ROLE_SUPERADMIN:
             raise HTTPException(403, "Only super-admin can hard-delete")
@@ -443,7 +443,7 @@ async def change_office_staff_email(sid: str, body: ChangeEmailIn,
                                       user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     new_email = body.email.lower().strip()
     existing = await db.users.find_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
         {"_id": 0},
     )
     if not existing:
@@ -478,7 +478,7 @@ async def resend_password(sid: str, request: Request,
     the staff member's registered address. Login URL always resolves to
     the production domain."""
     existing = await db.users.find_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
         {"_id": 0},
     )
     if not existing:
@@ -929,7 +929,7 @@ async def attendance_today(date: Optional[str] = None,
         s = await _recalc(s) if s.get("end_time") is None else s
         by_user.setdefault(s["user_id"], []).append(s)
     staff = await db.users.find(
-        {"tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
         {"_id": 0, "password_hash": 0},
     ).to_list(2000)
     out = []
@@ -957,7 +957,7 @@ async def payroll(sid: str, month: Optional[str] = None,
                    user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     staff = await db.users.find_one(
         {"id": sid, "tenant_id": user["tenant_id"],
-         "role": {"$in": ALLOWED_OFFICE_ROLES}},
+         "role": await _office_role_query(user["tenant_id"])},
         {"_id": 0, "password_hash": 0},
     )
     if not staff:
@@ -1023,7 +1023,7 @@ async def payroll(sid: str, month: Optional[str] = None,
 async def payroll_summary(month: Optional[str] = None,
                            user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     staff = await db.users.find(
-        {"tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
         {"_id": 0, "id": 1},
     ).to_list(2000)
     out = []
@@ -1043,20 +1043,22 @@ async def payroll_summary(month: Optional[str] = None,
 
 PERMISSION_MATRIX = {
     "superadmin": ["*"],
-    "admin": ["users.*", "finance.*", "operations.*", "customers.*", "master.*",
-               "pricing.*", "settings.*", "franchise.*"],
-    "manager": ["operations.*", "customers.*", "crm.*", "finance.view",
-                 "workforce.view"],
-    "service_coordinator": ["operations.edit", "customers.edit", "crm.edit",
-                              "tickets.edit"],
-    "hr": ["office_staff.*", "attendance.*", "payroll.*", "workforce.view"],
+    "admin": ["*"],  # Admin has full access — same as superadmin except
+                       # cannot delete other admins/superadmins.
+    "manager": ["operations.*", "customers.*", "crm.*", "finance.*",
+                 "workforce.*", "reports.*", "master.view", "master.services",
+                 "master.waste_types", "certificates.list"],
+    "service_coordinator": ["operations.*", "customers.view", "customers.edit",
+                              "crm.view", "crm.edit", "workforce.field_staff",
+                              "workforce.attendance"],
+    "hr": ["workforce.*", "reports.analytics"],
     "office_staff": ["customers.view", "customers.edit",
-                       "operations.view",
-                       "crm.view", "crm.edit",
+                       "operations.view", "operations.service_requests",
+                       "crm.*", "finance.view",
                        "tickets.view", "tickets.edit"],
     "office": ["customers.view", "customers.edit",
-                "operations.view",
-                "crm.view", "crm.edit",
+                "operations.view", "operations.service_requests",
+                "crm.*", "finance.view",
                 "tickets.view", "tickets.edit"],
     "govt": ["gov.*"],
 }

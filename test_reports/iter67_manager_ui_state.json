@@ -1,0 +1,43 @@
+{
+  "base_url": "https://rescigo-master-panel.preview.emergentagent.com",
+  "mode": "reset",
+  "expected_permissions": [
+    "operations.*",
+    "customers.*",
+    "crm.*",
+    "finance.*",
+    "workforce.*",
+    "reports.*",
+    "master.view",
+    "master.services",
+    "master.waste_types",
+    "certificates.list"
+  ],
+  "manager_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhMGM2MzJjMi0xNGRmLTRjODMtOGVlYy0yNjFjMmJkMDAxOWQiLCJlbWFpbCI6Im1hbmFnZXJAcmVzY2lnby5oZWFsdGgiLCJyb2xlIjoibWFuYWdlciIsInRlbmFudF9pZCI6InRlbmFudF9yZXNjaWdvX2RlZmF1bHQiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzg0OTY2MTAwfQ.JYd8tv-E4EWrovlIpHs3JSfJx2sTefVwzVrObXR6psc",
+  "manager_user": {
+    "id": "a0c632c2-14df-4c83-8eec-261c2bd0019d",
+    "tenant_id": "tenant_rescigo_default",
+    "email": "manager@rescigo.health",
+    "name": "Ops Manager",
+    "role": "manager",
+    "created_at": "2026-04-21T11:57:07.505400+00:00",
+    "base_salary": 0.0,
+    "daily_hours": 8.0,
+    "hourly_rate": 0.0,
+    "staff_code": "MG26D0001",
+    "status": "active",
+    "two_factor_enabled": true,
+    "permissions": [
+      "operations.*",
+      "customers.*",
+      "crm.*",
+      "finance.*",
+      "workforce.*",
+      "reports.*",
+      "master.view",
+      "master.services",
+      "master.waste_types",
+      "certificates.list"
+    ]
+  }
+}

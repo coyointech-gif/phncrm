@@ -1,0 +1,84 @@
+{
+  "base_url": "https://rescigo-master-panel.preview.emergentagent.com",
+  "prefix": "qa67_1784922654",
+  "checks": {
+    "admin_permissions_star": [
+      "*"
+    ],
+    "manager_reduced_permissions": [
+      "operations.*",
+      "customers.*",
+      "crm.*",
+      "finance.invoices.*"
+    ],
+    "manager_wildcard_permissions": [
+      "finance.*"
+    ],
+    "available_builtin_roles": {
+      "office": {
+        "key": "office",
+        "label": "Office Staff",
+        "builtin": true
+      },
+      "manager": {
+        "key": "manager",
+        "label": "Manager",
+        "builtin": true
+      },
+      "hr": {
+        "key": "hr",
+        "label": "HR",
+        "builtin": true
+      },
+      "admin": {
+        "key": "admin",
+        "label": "Administrator",
+        "builtin": true
+      },
+      "service_coordinator": {
+        "key": "service_coordinator",
+        "label": "Service Coordinator",
+        "builtin": true
+      },
+      "qa_reviewer_9130": {
+        "key": "qa_reviewer_9130",
+        "label": "QA Reviewer",
+        "builtin": false
+      }
+    },
+    "available_custom_role": {
+      "key": "qa67_1784922654_custom",
+      "label": "QA67 Custom Role",
+      "builtin": false
+    },
+    "new_staff_in_unfiltered_list": {
+      "5e9d69d2-91b9-4ce6-97a1-456e28283132": "qa67_1784922654_custom",
+      "41f6b505-09f0-455e-b991-b2a09b46a21c": "service_coordinator",
+      "e9496044-34c9-42a7-9430-a1dda53b8364": "admin"
+    },
+    "custom_staff_mutation_lifecycle": "passed",
+    "manager_reset_reverted_to": [
+      "operations.*",
+      "customers.*",
+      "crm.*",
+      "finance.*",
+      "workforce.*",
+      "reports.*",
+      "master.view",
+      "master.services",
+      "master.waste_types",
+      "certificates.list"
+    ]
+  },
+  "created_staff_ids": [
+    "e9496044-34c9-42a7-9430-a1dda53b8364",
+    "41f6b505-09f0-455e-b991-b2a09b46a21c",
+    "5e9d69d2-91b9-4ce6-97a1-456e28283132"
+  ],
+  "created_custom_role_id": "a3abee1c-e823-4ee1-b43e-96366496e196",
+  "cleanup": [
+    "manager override reset via API",
+    "qa67 users/custom roles purged via DB"
+  ],
+  "status": "passed"
+}
