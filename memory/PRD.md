@@ -6,7 +6,40 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
-### Iter 100 (2026-07-21) — Bug fix (waste-type UUIDs leaking) + Ward/Health-zone chips + Assign-to filters
+### Iter 102 (2026-07-24) — Customer list perf fix + sort/filter + Ward typeahead
+
+**Bug fix — slow customer list**. Tenants with ~2000+ customers were
+seeing 5-6 MB JSON payloads every time `/customers` loaded, causing
+sluggish page opens. Fixed by projecting only the fields the list
+UI renders (id/name/phone/customer_code/customer_type/status/
+ward_id/lsgd_id/zone_id/primary_waste_types/auto_schedule_frequency/
+created_at/updated_at/verified_at/haritha_mithram_id/source/
+duplicate_flag/reward_wallet/hierarchy), which cuts the payload
+~70%. Full doc still available via `GET /customers/{id}`.
+
+**Sort + filter**:
+- `GET /customers` now accepts `sort_by=updated_at|created_at|name`
+  (default `updated_at` DESC with `created_at` DESC tie-breaker) and
+  a new `customer_type=` filter param.
+- `PUT /customers/{id}` now stamps `updated_at` + `updated_by` so
+  freshly-edited customers surface first automatically.
+- Frontend adds a **Sort** dropdown (Latest edited / Latest added /
+  Name A-Z) and a **Type filter** (7 types) next to the search bar,
+  plus a live "N results (XXXms)" load-timer.
+
+**Ward typeahead**:
+- New `WardSearchField` component in CustomerForm.jsx replaces the
+  plain `<select>` ward picker. Users type a ward number (e.g. "35")
+  or ward name (e.g. "central") — a dropdown of matching wards
+  appears with the `#N · WardName` label; click to select. Disabled
+  until an LSGD is picked; an `X` button clears the selection.
+  Health-zone auto-resolution still fires as before.
+
+**Verified** by testing_agent iter62 — **10/10 backend pytest + all
+frontend flows ✅**, zero regressions.
+
+
+### Iter 101 (2026-07-21) — Create-SR deep-link from Tickets & Chat + Chat's Create Ticket uses full TicketFormModal
 
 **Bug fixed** — customer `manju nath s a (TH26D0001)` was showing
 `(b92d8b4f-47b9-47f5-8379-9510cc28eefd)` in the ticket form's
