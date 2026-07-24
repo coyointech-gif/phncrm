@@ -6,7 +6,43 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
-### Iter 102 (2026-07-24) — Customer list perf fix + sort/filter + Ward typeahead
+### Iter 103 (2026-07-24) — Break/Activity PDF reports + new Performance Tracking sub-module
+
+**Backend** (`workforce_routes.py`):
+- **`GET /workforce/report/activity`** — date-range OR `month=YYYY-MM`
+  reports as `json | csv | pdf`. PDF layout includes tenant header,
+  working-hours & break-totals table, per-staff activity-bucket
+  matrix, and a 200-row activity trail. Filterable by `user_id`.
+- **`GET /workforce/performance`** — aggregated per-user
+  `{active_hours, break_minutes, idle_minutes, days_worked,
+  buckets{}, total}` for the daily/weekly/monthly/quarterly window.
+  Rows sorted by combined score (total + hours*5).
+- Shared helper `_aggregate_activity` groups audit_logs into 13
+  human-friendly buckets: Customers added / edited / verified,
+  SRs created / assigned, Invoices generated / approved,
+  Payments verified, Bags distributed, Tickets created, Leads
+  created, Chats handled, Waste pickups. `_staff_time_totals`
+  rolls up `workforce_sessions` active/break/inactive ms.
+
+**Frontend**:
+- `BreakActivityLogs.jsx` — full rewrite. Preset chips (Today / 7d /
+  30d / Custom), from/to date pickers, Summarise button, PDF & CSV
+  download buttons, and a live summary strip (Working hours, Break
+  mins, Idle mins, Days worked + non-zero bucket chips).
+- New `PerformanceTracking.jsx` at `/admin/staff-mgmt/performance`
+  — preset chips (Today / 7d / 30d / 90d / Custom), role filter,
+  search, PDF & CSV download, grand-total strip, and a per-staff
+  matrix table with 13 activity columns + Days / Hours / Break m.
+- Sidebar gets a **"Performance Tracking"** link under Staff Mgmt.
+
+Testing agent iter63 → **8/8 backend pytest ✅**, frontend flows ✅.
+Testing agent auto-fixed one critical bug during the run: the `→`
+arrow char in the report label was breaking latin-1 encoding on
+the Content-Disposition header; filenames now sanitised to ASCII
+while the pretty label still appears in-PDF.
+
+
+### Iter 102 (2026-07-24) — Customer list perf fix + Sort/Filter + Ward typeahead
 
 **Bug fix — slow customer list**. Tenants with ~2000+ customers were
 seeing 5-6 MB JSON payloads every time `/customers` loaded, causing
