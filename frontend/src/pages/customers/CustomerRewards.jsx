@@ -23,7 +23,7 @@ export default function CustomerRewards() {
     try {
       const r = await api.get(`/customers/${id}/referral-link`);
       const url = r.data.url.startsWith("/")
-        ? `${window.location.origin}${r.data.url}` : r.data.url;
+        ? `https://rescigo.in${r.data.url}` : r.data.url;
       await navigator.clipboard.writeText(url);
       toast.success(`Link copied: ${url}`);
     } catch (e) { toast.error(formatApiError(e)); }

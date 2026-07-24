@@ -58,7 +58,7 @@ export default function PartnerProfile() {
     try {
       const r = await api.get(`/partners/${id}/link`);
       const raw = (kind === "profile" ? r.data.profile_url : r.data.register_url);
-      const url = raw.startsWith("/") ? `${window.location.origin}${raw}` : raw;
+      const url = raw.startsWith("/") ? `https://rescigo.in${raw}` : raw;
       await navigator.clipboard.writeText(url);
       toast.success(`${kind === "profile" ? "Profile" : "Signup"} link copied`);
     } catch (e) { toast.error(formatApiError(e)); }

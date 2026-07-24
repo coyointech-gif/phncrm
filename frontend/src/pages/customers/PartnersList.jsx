@@ -22,7 +22,7 @@ export default function PartnersList() {
       const r = await api.get(`/partners/${pid}/link`);
       const raw = (kind === "profile" ? r.data.profile_url : r.data.register_url) || r.data.url;
       const url = raw.startsWith("/")
-        ? `${window.location.origin}${raw}`
+        ? `https://rescigo.in${raw}`
         : raw;
       await navigator.clipboard.writeText(url);
       toast.success(`${kind === "profile" ? "Profile" : "Signup"} link copied: ${url}`);
