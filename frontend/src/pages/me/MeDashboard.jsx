@@ -12,6 +12,7 @@ export default function MeDashboard() {
   const [err, setErr] = useState("");
   const [me, setMe] = useState(null);
   const [upcoming, setUpcoming] = useState(null);
+  const [specialDates, setSpecialDates] = useState([]);
   const [bagSummary, setBagSummary] = useState(null);
   const [deliveryAlert, setDeliveryAlert] = useState(null);
   const [reqOpen, setReqOpen] = useState(false);
@@ -28,6 +29,9 @@ export default function MeDashboard() {
       .catch((e) => setErr(e?.response?.data?.detail || "Could not load"));
     custApi.get("/me").then(r => setMe(r.data)).catch(() => {});
     custApi.get("/me/next-collection-dates").then(r => setUpcoming(r.data)).catch(() => {});
+    custApi.get("/me/special-collection-dates")
+      .then(r => setSpecialDates(r.data?.rules || []))
+      .catch(() => {});
     loadBags();
   }, []);
 
@@ -217,6 +221,40 @@ export default function MeDashboard() {
         <StatCard icon={CurrencyInr} label="Open tickets" value={s.open_tickets} />
       </div>
 
+      {/* 9b. Special Collection Days — surfaces only when this customer's
+              zone has an upcoming ad-hoc drive scheduled by the admin. */}
+      {specialDates.length > 0 && (
+        <div className="rounded-xl border border-[#2D5A27]/25 bg-[#EDF7EA] p-4"
+             data-testid="me-special-dates">
+          <div className="flex items-center gap-2 mb-3">
+            <Calendar size={16} weight="fill" className="text-[#2D5A27]" />
+            <div className="text-[11px] uppercase tracking-[0.18em] text-[#1A3317] font-semibold">
+              Special collection days for your area
+            </div>
+          </div>
+          <div className="space-y-3">
+            {specialDates.map(r => (
+              <div key={r.id} className="bg-white rounded-md border border-[#2D5A27]/15 p-3">
+                <div className="font-semibold text-sm text-[#1A1A1A]">{r.title}</div>
+                {r.notes && (
+                  <div className="text-xs text-[#5C5A55] mt-0.5 whitespace-pre-wrap">{r.notes}</div>
+                )}
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {r.dates.slice(0, 6).map(d => (
+                    <span key={d} className="text-[11px] font-mono bg-[#2D5A27] text-white px-2 py-0.5 rounded">
+                      {formatSpecialDate(d)}
+                    </span>
+                  ))}
+                  {r.dates.length > 6 && (
+                    <span className="text-[11px] text-[#5C5A55] self-center">+{r.dates.length - 6} more</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 10. Your Green Impact — hero moved to the bottom so daily
              action items (dues, pickups, bags) get top-of-fold
              priority. It's still the emotional payoff. */}
@@ -241,6 +279,16 @@ const Tile = ({ label, value }) => (
     <div className="font-mono font-semibold text-sm">{value ?? 0}</div>
   </div>
 );
+
+function formatSpecialDate(iso) {
+  try {
+    const d = new Date(iso + "T00:00:00");
+    const day = d.getDate().toString().padStart(2, "0");
+    const mon = d.toLocaleString("en-US", { month: "short" });
+    const wd = d.toLocaleString("en-US", { weekday: "short" });
+    return `${wd} · ${day} ${mon}`;
+  } catch { return iso; }
+}
 
 const BAG_REQUEST_ACK_VERSION = "2026-07-11-v1";
 const BMW_PALETTE = [

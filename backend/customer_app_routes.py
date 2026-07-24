@@ -342,6 +342,18 @@ async def my_schedule(cust: dict = Depends(get_current_customer)):
     return {"schedules": schedules, "upcoming": upcoming}
 
 
+# ---------------- Special Collection Dates (customer view) ----------------
+@router.get("/me/special-collection-dates")
+async def my_special_collection_dates(cust: dict = Depends(get_current_customer)):
+    """Upcoming special collection days that apply to this customer's zone /
+    LSGD / district (used by the customer dashboard card)."""
+    from master_routes import get_customer_special_dates
+    rows = await get_customer_special_dates(cust["tenant_id"], cust["id"],
+                                              upcoming_only=True)
+    return {"rules": rows}
+
+
+
 # ---------------- Pickup requests ----------------
 @router.post("/me/pickup-requests")
 async def create_pickup(body: PickupRequestIn, cust: dict = Depends(get_current_customer)):

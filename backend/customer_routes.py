@@ -1131,6 +1131,19 @@ async def list_notes(cid: str, user: dict = Depends(get_current_user)):
     ).sort("created_at", -1).to_list(200)
 
 
+@router.get("/customers/{cid}/special-collection-dates")
+async def customer_special_collection_dates(cid: str,
+                                              user: dict = Depends(get_current_user)):
+    """Upcoming special-collection dates that apply to this customer — shown
+    in the CRM/office create-SR flow as an info banner."""
+    from master_routes import get_customer_special_dates
+    rows = await get_customer_special_dates(user["tenant_id"], cid,
+                                             upcoming_only=True)
+    return {"rules": rows}
+
+
+
+
 @router.post("/customers/{cid}/notes")
 async def create_note(cid: str, body: NoteIn,
                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_COORDINATOR))):

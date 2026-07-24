@@ -38,6 +38,7 @@ export default function ServiceRequestForm() {
   const [customers, setCustomers] = useState([]);
   const [custSearch, setCustSearch] = useState("");
   const [autofill, setAutofill] = useState(null);
+  const [specialDates, setSpecialDates] = useState([]);
   const [categories, setCategories] = useState([]); // [{category, types:[]}]
   const [packages, setPackages] = useState([]);
   const [extraCharges, setExtraCharges] = useState([]); // [{id, type, amount, priority}]
@@ -105,7 +106,7 @@ export default function ServiceRequestForm() {
 
   // Customer → autofill
   useEffect(() => {
-    if (!form.customer_id) { setAutofill(null); return; }
+    if (!form.customer_id) { setAutofill(null); setSpecialDates([]); return; }
     api.get(`/service-requests-autofill/${form.customer_id}`)
       .then(r => {
         setAutofill(r.data);
@@ -114,6 +115,12 @@ export default function ServiceRequestForm() {
           preferred_date: f.preferred_date || r.data.next_collection_date || "",
         }));
       }).catch(e => toast.error(formatApiError(e)));
+    // Fetch any upcoming special-collection dates for this customer's zone
+    // — surfaces as an info banner so the office user can schedule the SR
+    // on that date when appropriate.
+    api.get(`/customers/${form.customer_id}/special-collection-dates`)
+      .then(r => setSpecialDates(r.data?.rules || []))
+      .catch(() => setSpecialDates([]));
   }, [form.customer_id]);
 
   // Waste category + service type → filtered packages (server-side filter)
@@ -385,6 +392,38 @@ export default function ServiceRequestForm() {
               title={isHighOrEmergency ? "Date — admin will confirm" : isDrop ? "Drop Date" : "Pick a Collection Date"}
               done={isHighOrEmergency || isDrop || !!form.preferred_date}
               disabled={!form.customer_id || !form.package_id}>
+          {/* Special-collection-days info banner (any-of match on this
+              customer's district/LSGD/zone). Info-only per spec — user
+              can still click any suggested date to fill the field. */}
+          {specialDates.length > 0 && (
+            <div className="mb-3 rounded-md border border-[#2D5A27]/30 bg-[#EDF7EA] px-3 py-2"
+                 data-testid="sr-special-dates">
+              <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.15em] text-[#1A3317] font-semibold">
+                <Calendar size={12} weight="fill" /> Special collection days for this customer's zone
+              </div>
+              <div className="mt-2 space-y-2">
+                {specialDates.map(r => (
+                  <div key={r.id}>
+                    <div className="text-xs font-medium text-[#1A1A1A]">{r.title}</div>
+                    {r.notes && <div className="text-[11px] text-[#5C5A55]">{r.notes}</div>}
+                    <div className="flex flex-wrap gap-1.5 mt-1">
+                      {r.dates.slice(0, 8).map(d => (
+                        <button key={d} type="button"
+                                data-testid={`sr-special-${d}`}
+                                onClick={() => setForm(f => ({...f, preferred_date: d, override_date: true}))}
+                                className={`text-[11px] font-mono px-2 h-7 rounded border transition-colors ${form.preferred_date === d ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white text-[#1A3317] border-[#2D5A27]/40 hover:bg-[#D4E0D1]"}`}>
+                          {d}
+                        </button>
+                      ))}
+                      {r.dates.length > 8 && (
+                        <span className="text-[11px] text-[#5C5A55] self-center">+{r.dates.length - 8}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {isHighOrEmergency ? (
             <div className="bg-[#FEF3C7] border border-[#FCD34D] rounded-md px-3 py-2 text-xs text-[#78350F]">
               <CheckCircle size={14} weight="fill" className="inline text-[#78350F] mr-1"/>

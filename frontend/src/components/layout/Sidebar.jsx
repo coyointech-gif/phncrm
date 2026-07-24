@@ -44,6 +44,7 @@ const MODULES = [
       { to: "/master/locations", label: "Location Hierarchy", icon: MapTrifold, perm: "master.locations" },
       { to: "/master/zones", label: "Health Zones", icon: Path, perm: "master.zones" },
       { to: "/master/schedules", label: "Collection Schedule", icon: Gauge, perm: "master.schedules" },
+      { to: "/master/special-dates", label: "Special Collection Dates", icon: Calendar, perm: "master.special_dates" },
       { to: "/master/drop-locations", label: "Drop Locations", icon: MapPin, perm: "master.drop_locations" },
     ],
   },

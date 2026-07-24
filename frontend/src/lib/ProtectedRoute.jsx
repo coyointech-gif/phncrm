@@ -32,6 +32,7 @@ function _scopeFromPath(pathname) {
   if (pathname === "/master/locations")       return "master.locations";
   if (pathname === "/master/zones")           return "master.zones";
   if (pathname === "/master/schedules")       return "master.schedules";
+  if (pathname === "/master/special-dates")   return "master.special_dates";
   if (pathname === "/master/drop-locations")  return "master.drop_locations";
   if (pathname.startsWith("/master/") || pathname === "/master") return "master";
   // Service & Pricing

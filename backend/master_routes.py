@@ -788,3 +788,194 @@ async def delete_drop(did: str,
     await db.drop_locations.delete_one({"id": did, "tenant_id": user["tenant_id"]})
     await audit(user["tenant_id"], user["id"], "master.drop.delete", did)
     return {"success": True}
+
+
+# ============================================================
+# Special Collection Dates — ad-hoc / seasonal service drives
+# scoped by district, LSGD, health-zone or "all" wildcards.
+# Surfaces in customer dashboard + staff SR scheduling flow.
+# ============================================================
+class SpecialCollectionDateIn(BaseModel):
+    title: str = Field(min_length=1, max_length=140)
+    notes: Optional[str] = Field(default="", max_length=1000)
+    # Targeting — any-of match. Empty list + corresponding `all_*` flag =
+    # apply to every entity of that level in the tenant.
+    district_ids: List[str] = []
+    lsgd_ids: List[str] = []
+    zone_ids: List[str] = []
+    all_districts: bool = False
+    all_lsgds: bool = False
+    all_zones: bool = False
+    # Discrete dates (ISO YYYY-MM-DD) and/or one contiguous range that is
+    # expanded server-side into the same `dates` list on save.
+    dates: List[str] = []
+    range_start: Optional[str] = None
+    range_end: Optional[str] = None
+    is_active: bool = True
+
+
+def _expand_special_dates(body: SpecialCollectionDateIn) -> List[str]:
+    from datetime import date, timedelta
+    out: set = set()
+    for d in body.dates or []:
+        d = (d or "").strip()
+        if len(d) == 10:
+            out.add(d)
+    if body.range_start and body.range_end:
+        try:
+            s = date.fromisoformat(body.range_start)
+            e = date.fromisoformat(body.range_end)
+            if e < s:
+                s, e = e, s
+            span = (e - s).days
+            if span > 366:
+                raise HTTPException(400, "Date range must be <= 366 days")
+            cur = s
+            while cur <= e:
+                out.add(cur.isoformat())
+                cur += timedelta(days=1)
+        except ValueError:
+            raise HTTPException(400, "range_start/range_end must be YYYY-MM-DD")
+    return sorted(out)
+
+
+def _validate_special_targets(body: SpecialCollectionDateIn):
+    has_target = (body.all_districts or body.all_lsgds or body.all_zones
+                  or body.district_ids or body.lsgd_ids or body.zone_ids)
+    if not has_target:
+        raise HTTPException(400, "Pick at least one district / LSGD / zone (or tick 'select all').")
+
+
+@router.post("/special-collection-dates")
+async def create_special_date(body: SpecialCollectionDateIn,
+                                user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    _validate_special_targets(body)
+    dates = _expand_special_dates(body)
+    if not dates:
+        raise HTTPException(400, "Pick at least one collection date (single or range).")
+    doc = {
+        "id": new_id(),
+        "tenant_id": user["tenant_id"],
+        "title": body.title.strip(),
+        "notes": (body.notes or "").strip(),
+        "district_ids":  [] if body.all_districts else list(body.district_ids),
+        "lsgd_ids":      [] if body.all_lsgds     else list(body.lsgd_ids),
+        "zone_ids":      [] if body.all_zones     else list(body.zone_ids),
+        "all_districts": bool(body.all_districts),
+        "all_lsgds":     bool(body.all_lsgds),
+        "all_zones":     bool(body.all_zones),
+        "dates": dates,
+        "is_active": bool(body.is_active),
+        "created_by": user["id"],
+        "created_at": now_iso(),
+    }
+    await db.special_collection_dates.insert_one(doc)
+    await audit(user["tenant_id"], user["id"], "master.special_date.create", doc["id"])
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/special-collection-dates")
+async def list_special_dates(upcoming_only: bool = False,
+                              user: dict = Depends(get_current_user)):
+    q = {"tenant_id": user["tenant_id"]}
+    rows = await db.special_collection_dates.find(q, {"_id": 0})\
+        .sort("created_at", -1).to_list(2000)
+    if upcoming_only:
+        from datetime import date
+        today = date.today().isoformat()
+        for r in rows:
+            r["dates"] = [d for d in r.get("dates", []) if d >= today]
+        rows = [r for r in rows if r["dates"] and r.get("is_active", True)]
+    return rows
+
+
+@router.put("/special-collection-dates/{sid}")
+async def update_special_date(sid: str, body: SpecialCollectionDateIn,
+                                user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    _validate_special_targets(body)
+    dates = _expand_special_dates(body)
+    if not dates:
+        raise HTTPException(400, "Pick at least one collection date (single or range).")
+    res = await db.special_collection_dates.update_one(
+        {"id": sid, "tenant_id": user["tenant_id"]},
+        {"$set": {
+            "title": body.title.strip(),
+            "notes": (body.notes or "").strip(),
+            "district_ids":  [] if body.all_districts else list(body.district_ids),
+            "lsgd_ids":      [] if body.all_lsgds     else list(body.lsgd_ids),
+            "zone_ids":      [] if body.all_zones     else list(body.zone_ids),
+            "all_districts": bool(body.all_districts),
+            "all_lsgds":     bool(body.all_lsgds),
+            "all_zones":     bool(body.all_zones),
+            "dates": dates,
+            "is_active": bool(body.is_active),
+            "updated_at": now_iso(),
+            "updated_by": user["id"],
+        }},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Not found")
+    await audit(user["tenant_id"], user["id"], "master.special_date.update", sid)
+    return {"success": True}
+
+
+@router.delete("/special-collection-dates/{sid}")
+async def delete_special_date(sid: str,
+                                user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    res = await db.special_collection_dates.delete_one(
+        {"id": sid, "tenant_id": user["tenant_id"]},
+    )
+    if res.deleted_count == 0:
+        raise HTTPException(404, "Not found")
+    await audit(user["tenant_id"], user["id"], "master.special_date.delete", sid)
+    return {"success": True}
+
+
+# ---------- Shared helper: find rules that match a customer's location ----------
+def _matches_customer(rule: dict, customer: dict) -> bool:
+    """Return True when this special-collection rule applies to the given
+    customer.  A rule matches when EVERY targeting axis it has configured
+    is satisfied — targeting axes with no selection are ignored, and
+    axes with `all_*` flag match automatically."""
+    ok_d = rule.get("all_districts") or (
+        not rule.get("district_ids")
+        or customer.get("district_id") in rule.get("district_ids", []))
+    ok_l = rule.get("all_lsgds") or (
+        not rule.get("lsgd_ids")
+        or customer.get("lsgd_id") in rule.get("lsgd_ids", []))
+    ok_z = rule.get("all_zones") or (
+        not rule.get("zone_ids")
+        or customer.get("zone_id") in rule.get("zone_ids", []))
+    return bool(ok_d and ok_l and ok_z)
+
+
+async def get_customer_special_dates(tid: str, customer_id: str,
+                                      upcoming_only: bool = True) -> List[dict]:
+    cust = await db.customers.find_one(
+        {"id": customer_id, "tenant_id": tid},
+        {"_id": 0, "id": 1, "district_id": 1, "lsgd_id": 1, "zone_id": 1},
+    )
+    if not cust:
+        return []
+    rules = await db.special_collection_dates.find(
+        {"tenant_id": tid, "is_active": {"$ne": False}}, {"_id": 0},
+    ).to_list(2000)
+    from datetime import date
+    today = date.today().isoformat()
+    out = []
+    for r in rules:
+        if not _matches_customer(r, cust):
+            continue
+        dates = r.get("dates", [])
+        if upcoming_only:
+            dates = [d for d in dates if d >= today]
+        if not dates:
+            continue
+        out.append({
+            "id": r["id"], "title": r["title"], "notes": r.get("notes", ""),
+            "dates": dates,
+        })
+    # Sort by earliest date first
+    out.sort(key=lambda r: r["dates"][0] if r["dates"] else "9999")
+    return out

@@ -19,6 +19,7 @@ import Locations from "./pages/master/Locations";
 import Zones from "./pages/master/Zones";
 import Schedules from "./pages/master/Schedules";
 import DropLocations from "./pages/master/DropLocations";
+import SpecialCollectionDates from "./pages/master/SpecialCollectionDates";
 import { ServiceCategoriesPage, ServicesPage, WasteTypesPage, ChargesPage, ProductsPage } from "./pages/pricing/CrudPages";
 import Packages from "./pages/pricing/Packages";
 import DistancePricing from "./pages/pricing/DistancePricing";
@@ -295,6 +296,7 @@ function App() {
             <Route path="/master/locations" element={<P roles={["superadmin","admin","manager"]}><Locations /></P>} />
             <Route path="/master/zones" element={<P roles={["superadmin","admin","manager"]}><Zones /></P>} />
             <Route path="/master/schedules" element={<P roles={["superadmin","admin","manager"]}><Schedules /></P>} />
+            <Route path="/master/special-dates" element={<P roles={["superadmin","admin","manager"]}><SpecialCollectionDates /></P>} />
             <Route path="/master/drop-locations" element={<P roles={["superadmin","admin","manager"]}><DropLocations /></P>} />
 
             {/* Pricing (admin/manager only) */}

@@ -78,6 +78,7 @@ MODULES_CATALOG = [
         {"key": "master.locations",         "label": "Location Hierarchy"},
         {"key": "master.zones",             "label": "Health Zones"},
         {"key": "master.schedules",         "label": "Collection Schedule"},
+        {"key": "master.special_dates",     "label": "Special Collection Dates"},
         {"key": "master.drop_locations",    "label": "Drop Locations"},
         {"key": "master.service_categories","label": "Service Categories"},
         {"key": "master.services",          "label": "Service Types"},

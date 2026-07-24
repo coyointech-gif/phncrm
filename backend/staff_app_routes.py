@@ -1834,6 +1834,18 @@ class PosScanIn(BaseModel):
     qr_code: str = Field(min_length=3, max_length=64)
 
 
+@router.get("/staff-app/customers/{cid}/special-collection-dates")
+async def staff_customer_special_dates(cid: str,
+                                          staff: dict = Depends(get_current_staff)):
+    """Upcoming special-collection dates the staff sees while creating an SR
+    for this customer. Info-only banner (no auto-fill) per iter68 spec."""
+    from master_routes import get_customer_special_dates
+    rows = await get_customer_special_dates(staff["tenant_id"], cid,
+                                             upcoming_only=True)
+    return {"rules": rows}
+
+
+
 @router.get("/staff-app/customers/search")
 async def staff_customer_search(
     q: str = "", limit: int = 20, staff: dict = Depends(get_current_staff),

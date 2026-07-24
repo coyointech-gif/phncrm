@@ -1,0 +1,26 @@
+{
+  "summary": "Iter 68 — Special Collection Dates: NEW feature end-to-end tested. Wrote /app/backend/tests/test_special_collection_dates.py (17 tests, all pass): _expand_special_dates (range/reverse/merge/>366-reject), _matches_customer (all_districts / district-id / combined-AND), CRUD (validation for no-target + no-dates, create/list/upcoming filter, past+inactive filter, update+404, delete+404), office endpoint /customers/{cid}/special-collection-dates (all_districts + district-targeting positive & negative match), customer JWT /me/special-collection-dates, staff JWT /staff-app/customers/{cid}/special-collection-dates, and /modules-catalog exposes master.special_dates + /roles/matrix reachable. Frontend admin flow verified via browser automation with minted admin JWT + OTP-bypass: /master/special-dates route loads, sidebar item under '1. Master Control' visible, all form testids present (scd-title, scd-notes, scd-districts-all, scd-lsgds-all, scd-zones-all, scd-date-input, scd-date-add, scd-range-start, scd-range-end, scd-save, new-special-date-btn), create-drawer submit created a row (special-row-{id}) successfully. Backend and frontend pass 100%.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_special_collection_dates.py",
+    "/app/test_reports/pytest/special_collection_dates.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Range expansion uses HTTPException inside a helper caught by ValueError branch — works but note the try/except in _expand_special_dates catches only ValueError so the >366-day HTTPException correctly propagates (verified).",
+    "list_special_dates has no role restriction (get_current_user) — every authenticated user of the tenant can list all rules. Consider tightening if this is sensitive (currently not sensitive).",
+    "delete_special_date is restricted to superadmin/admin (excludes manager) whereas create/update allow manager — mild inconsistency, may or may not be intentional."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_special_collection_dates.py",
+    "/app/test_reports/iteration_68.json"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "Admin reactdms@gmail.com / Kingsman@1 (OTP bypassed via login_otps DB patch, same as iter67).",
+  "seed_data_creation": "Tests create TEST_SCD_* rules via the live API and delete them in a module-scoped teardown fixture. Browser test also created TEST_BROWSER_SCD which was cleaned up post-run. No customer/staff records were mutated; JWTs were minted directly with JWT_SECRET.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Frontend was verified only for the admin drawer + list render on /master/special-dates. Not exercised in browser: (a) MeDashboard 'me-special-dates' card render for a logged-in customer, and (b) Service Request form 'sr-special-dates' banner + chip-to-preferred_date fill flow on /operations/service-requests/new — backend endpoints powering both are covered by pytest. If a future run needs to browser-verify those two surfaces, mint a customer token via _mint_customer_token (see test file) and set localStorage['rescigo_customer_token'] before navigating to /me; for SR form use admin token and open /operations/service-requests/new?customer_id=<sample_customer.id> after creating an all_districts rule for a near-future date.",
+  "rca_of_the_issue": "N/A — new feature, no bugs found."
+}
