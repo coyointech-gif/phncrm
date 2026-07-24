@@ -1,0 +1,54 @@
+{
+  "backend": {
+    "all_keys_count": 336,
+    "api_base": "https://rescigo-master-panel.preview.emergentagent.com/api",
+    "catalog_status": 200,
+    "custom_role_create_status": 200,
+    "custom_role_permissions": [
+      "master.locations.view"
+    ],
+    "invalid_key_body": "{\"detail\":\"Unknown permission key: nonexistent.foo\"}",
+    "invalid_key_status": 400,
+    "manager_after_reset": [
+      "operations.*",
+      "customers.*",
+      "crm.*",
+      "finance.view",
+      "workforce.view"
+    ],
+    "manager_put_body": "{\"success\":true,\"role\":\"manager\",\"permissions\":[\"master.locations.view\",\"crm.chats.view\",\"operations.live_ops.*\"]}",
+    "manager_put_status": 200,
+    "manager_reset_status": 200,
+    "module_keys": [
+      "master",
+      "workforce",
+      "customers",
+      "crm",
+      "operations",
+      "finance",
+      "reports",
+      "certificates",
+      "settings",
+      "commerce",
+      "fleet",
+      "gov"
+    ],
+    "submodule_counts": {
+      "certificates": 5,
+      "commerce": 3,
+      "crm": 5,
+      "customers": 6,
+      "finance": 10,
+      "fleet": 2,
+      "gov": 2,
+      "master": 19,
+      "operations": 10,
+      "reports": 3,
+      "settings": 18,
+      "workforce": 11
+    },
+    "superadmin_role": "superadmin"
+  },
+  "frontend_error": "ModuleNotFoundError(\"No module named 'playwright'\")",
+  "started_at": "2026-07-24T18:30:57Z"
+}

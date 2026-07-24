@@ -72,49 +72,134 @@ def _mod(key: str, label: str, extra: Optional[List[dict]] = None,
 
 
 MODULES_CATALOG = [
-    _mod("customers", "Customers", [
+    _mod("master", "Master Control", [
+        {"key": "master.import", "label": "Bulk import from CSV", "capability": "advanced"},
+    ], submodules=[
+        {"key": "master.locations",         "label": "Location Hierarchy"},
+        {"key": "master.zones",             "label": "Health Zones"},
+        {"key": "master.schedules",         "label": "Collection Schedule"},
+        {"key": "master.drop_locations",    "label": "Drop Locations"},
+        {"key": "master.service_categories","label": "Service Categories"},
+        {"key": "master.services",          "label": "Service Types"},
+        {"key": "master.waste_types",       "label": "Waste Types"},
+        {"key": "master.waste_report",      "label": "Waste Reports"},
+        {"key": "master.distance_pricing",  "label": "Distance Pricing"},
+        {"key": "master.priority_charges",  "label": "Service Priority Charges"},
+        {"key": "master.products",          "label": "Products"},
+        {"key": "master.packages",          "label": "Packages"},
+        {"key": "master.calculator",        "label": "Price Calculator"},
+        {"key": "master.lsgd",              "label": "LSGDs"},
+        {"key": "master.wards",             "label": "Wards"},
+        {"key": "master.districts",         "label": "Districts"},
+        {"key": "master.states",            "label": "States"},
+        {"key": "master.holidays",          "label": "Holidays"},
+        {"key": "master.pricing",           "label": "Pricing & Packages (legacy)"},
+    ]),
+    _mod("workforce", "Staff Management & Workforce", [
+        {"key": "workforce.staff_edit",   "label": "Manage field staff",  "capability": "advanced"},
+        {"key": "workforce.office_edit",  "label": "Manage office staff", "capability": "advanced"},
+        {"key": "workforce.payroll_run",  "label": "Run payroll",         "capability": "advanced"},
+        {"key": "workforce.roles_edit",   "label": "Edit roles & permissions", "capability": "advanced"},
+    ], submodules=[
+        {"key": "workforce.staff_list",    "label": "Staff List (Office)"},
+        {"key": "workforce.staff_create",  "label": "Create Staff"},
+        {"key": "workforce.attendance",    "label": "Attendance & Time"},
+        {"key": "workforce.break_logs",    "label": "Break & Activity Logs"},
+        {"key": "workforce.performance",   "label": "Performance Tracking"},
+        {"key": "workforce.payroll",       "label": "Payroll Summary"},
+        {"key": "workforce.roles",         "label": "Roles & Permissions"},
+        {"key": "workforce.field_staff",   "label": "Field Staff"},
+        {"key": "workforce.leaderboard",   "label": "Leaderboard"},
+        {"key": "workforce.shifts",        "label": "Shift Scheduler"},
+        {"key": "workforce.fleet",         "label": "Fleet & Vehicles"},
+    ]),
+    _mod("customers", "Customer Management", [
         {"key": "customers.delete", "label": "Delete customers", "capability": "advanced"},
-        {"key": "customers.export", "label": "Export CSV", "capability": "advanced"},
-    ]),
-    _mod("operations", "Operations", [
-        {"key": "operations.close", "label": "Close service requests", "capability": "advanced"},
-        {"key": "operations.assign", "label": "Assign to staff", "capability": "advanced"},
+        {"key": "customers.export", "label": "Export CSV",       "capability": "advanced"},
     ], submodules=[
-        {"key": "operations.routes",    "label": "Routes"},
-        {"key": "operations.zones",     "label": "Zones"},
-        {"key": "operations.waste_types", "label": "Waste types"},
-        {"key": "operations.requests",  "label": "Service requests"},
+        {"key": "customers.list",                   "label": "Customer List"},
+        {"key": "customers.verify",                 "label": "Verification Queue"},
+        {"key": "customers.referrals_affiliate",    "label": "Referral · Affiliate"},
+        {"key": "customers.referrals_partners",     "label": "Referral · Partners"},
+        {"key": "customers.referrals_performance",  "label": "Referral · Performance"},
+        {"key": "customers.rewards",                "label": "Customer Rewards"},
     ]),
-    _mod("fleet", "Fleet & Zones", [
-        {"key": "fleet.route", "label": "Route planning", "capability": "advanced"},
-    ]),
-    _mod("workforce", "Workforce", [
-        {"key": "workforce.staff_edit", "label": "Manage field staff", "capability": "advanced"},
-        {"key": "workforce.office_edit", "label": "Manage office staff", "capability": "advanced"},
-        {"key": "workforce.payroll_run", "label": "Run payroll", "capability": "advanced"},
-    ], submodules=[
-        {"key": "workforce.field_staff",  "label": "Field staff"},
-        {"key": "workforce.office_staff", "label": "Office staff"},
-        {"key": "workforce.attendance",   "label": "Attendance"},
-        {"key": "workforce.payroll",      "label": "Payroll"},
-        {"key": "workforce.shifts",       "label": "Shifts & rosters"},
-    ]),
-    _mod("finance", "Finance", [
-        {"key": "finance.refund", "label": "Issue refunds", "capability": "advanced"},
-        {"key": "finance.settings", "label": "Finance settings", "capability": "advanced"},
-    ], submodules=[
-        {"key": "finance.invoices", "label": "Invoices"},
-        {"key": "finance.payments", "label": "Payments"},
-        {"key": "finance.ledger",   "label": "Ledger"},
-        {"key": "finance.rollup",   "label": "Partner billing"},
-    ]),
-    _mod("crm", "CRM & Tickets", [
+    _mod("crm", "CRM & Leads", [
         {"key": "crm.assign", "label": "Assign to agents", "capability": "advanced"},
     ], submodules=[
-        {"key": "crm.leads",     "label": "Leads"},
-        {"key": "crm.tickets",   "label": "Tickets"},
-        {"key": "crm.followups", "label": "Followups"},
-        {"key": "crm.contacts",  "label": "Contact submissions"},
+        {"key": "crm.leads",                "label": "Leads Pipeline"},
+        {"key": "crm.contact_submissions",  "label": "Contact Submissions"},
+        {"key": "crm.tickets",              "label": "Tickets"},
+        {"key": "crm.chats",                "label": "Chats · Rigo"},
+        {"key": "crm.followups",            "label": "Followups"},
+    ]),
+    _mod("operations", "Operations & Chain of Custody", [
+        {"key": "operations.close",  "label": "Close service requests", "capability": "advanced"},
+        {"key": "operations.assign", "label": "Assign to staff",         "capability": "advanced"},
+    ], submodules=[
+        {"key": "operations.planning",             "label": "Daily Planning & Tasks"},
+        {"key": "operations.service_requests",     "label": "Service Requests"},
+        {"key": "operations.service_requests_daily","label": "Daily Collection List"},
+        {"key": "operations.routes_daily",         "label": "Route · Daily View"},
+        {"key": "operations.routes_new",           "label": "Route · Create Plan"},
+        {"key": "operations.routes_optimized",     "label": "Route · Optimized"},
+        {"key": "operations.routes_jobs",          "label": "Route · Jobs"},
+        {"key": "operations.live_ops",             "label": "Live Ops Dashboard"},
+        {"key": "operations.qr_inventory",         "label": "QR & Inventory"},
+        {"key": "operations.disposal",             "label": "Disposal Center"},
+    ]),
+    _mod("finance", "Risk & Finance", [
+        {"key": "finance.refund", "label": "Issue refunds",   "capability": "advanced"},
+    ], submodules=[
+        {"key": "finance.fraud",             "label": "Fraud & Control"},
+        {"key": "finance.invoices",          "label": "Invoices"},
+        {"key": "finance.invoices_pending",  "label": "Invoice Pending"},
+        {"key": "finance.transactions",      "label": "Transactions"},
+        {"key": "finance.razorpay",          "label": "Razorpay Payments"},
+        {"key": "finance.manual_upi",        "label": "Manual UPI Verifications"},
+        {"key": "finance.emails",            "label": "Email Log"},
+        {"key": "finance.revenue",           "label": "Revenue"},
+        {"key": "finance.rollup",            "label": "Rollup & CRM"},
+        {"key": "finance.settings",          "label": "Finance Settings"},
+    ]),
+    _mod("reports", "Insights & Impact", [
+        {"key": "reports.export", "label": "Export reports", "capability": "advanced"},
+    ], submodules=[
+        {"key": "reports.analytics",     "label": "Analytics & Reports"},
+        {"key": "reports.waste_report",  "label": "Waste Reports"},
+        {"key": "reports.sdg_dashboard", "label": "SDG Impact Dashboard"},
+    ]),
+    _mod("certificates", "Certificates & Training Academy", [
+        {"key": "certificates.send", "label": "Email dispatch", "capability": "advanced"},
+    ], submodules=[
+        {"key": "certificates.list",                  "label": "Customer Certificates"},
+        {"key": "certificates.institutional",         "label": "Institutional Certs"},
+        {"key": "certificates.lms_config",            "label": "LMS Configuration"},
+        {"key": "certificates.training_partners",     "label": "Institutional Partners"},
+        {"key": "certificates.training_public",       "label": "Public Academy"},
+    ]),
+    _mod("settings", "System & Administration", [
+        {"key": "settings.branding",     "label": "Branding & domains",       "capability": "advanced"},
+        {"key": "settings.integrations", "label": "3rd-party integrations",   "capability": "advanced"},
+    ], submodules=[
+        {"key": "settings.general",            "label": "System Settings"},
+        {"key": "settings.printer",            "label": "Bluetooth Printer"},
+        {"key": "settings.scale",              "label": "Weight Scale"},
+        {"key": "settings.chat_bot",           "label": "Chat Bot · Rigo"},
+        {"key": "settings.otp",                "label": "OTP Settings"},
+        {"key": "settings.data_sync",          "label": "Data Sync (Prod ⇄ Builder)"},
+        {"key": "settings.audit_logs",         "label": "Audit Logs"},
+        {"key": "settings.service_partners",   "label": "Service Partners"},
+        {"key": "settings.gov_users",          "label": "Government Users"},
+        {"key": "settings.franchise",          "label": "Franchise Management"},
+        {"key": "settings.publications",       "label": "Publications CMS"},
+        {"key": "settings.about_editor",       "label": "About Us · Editor"},
+        {"key": "settings.nav_menus",          "label": "Menu Navigation"},
+        {"key": "settings.careers",            "label": "Job Postings"},
+        {"key": "settings.agencies",           "label": "Agency Directory"},
+        {"key": "settings.registration_certs", "label": "Registration Certs"},
+        {"key": "settings.media",              "label": "Media Library"},
+        {"key": "settings.site_pages",         "label": "Public Pages Visibility"},
     ]),
     _mod("commerce", "Commerce", [
         {"key": "commerce.fulfill", "label": "Fulfil & ship orders", "capability": "advanced"},
@@ -123,27 +208,17 @@ MODULES_CATALOG = [
         {"key": "commerce.orders",   "label": "Orders"},
         {"key": "commerce.delivery", "label": "Delivery"},
     ]),
-    _mod("master", "Master Control", submodules=[
-        {"key": "master.lsgd",           "label": "LSGDs"},
-        {"key": "master.wards",          "label": "Wards"},
-        {"key": "master.districts",      "label": "Districts"},
-        {"key": "master.states",         "label": "States"},
-        {"key": "master.service_types",  "label": "Service types"},
-        {"key": "master.holidays",       "label": "Holidays"},
-        {"key": "master.pricing",        "label": "Pricing & packages"},
-    ]),
-    _mod("settings", "System Settings", [
-        {"key": "settings.branding", "label": "Branding & domains", "capability": "advanced"},
-        {"key": "settings.integrations", "label": "3rd-party integrations", "capability": "advanced"},
-    ]),
-    _mod("reports", "Reports & Insights", [
-        {"key": "reports.export", "label": "Export reports", "capability": "advanced"},
-    ]),
-    _mod("certificates", "Certificates", [
-        {"key": "certificates.send", "label": "Email dispatch", "capability": "advanced"},
+    _mod("fleet", "Fleet & Zones", [
+        {"key": "fleet.route", "label": "Route planning", "capability": "advanced"},
+    ], submodules=[
+        {"key": "fleet.vehicles",  "label": "Vehicles"},
+        {"key": "fleet.tracking",  "label": "Live Tracking"},
     ]),
     _mod("gov", "Government Portal", [
         {"key": "gov.approve", "label": "Approve applications", "capability": "advanced"},
+    ], submodules=[
+        {"key": "gov.applications",  "label": "Applications"},
+        {"key": "gov.reports",       "label": "Government Reports"},
     ]),
 ]
 
