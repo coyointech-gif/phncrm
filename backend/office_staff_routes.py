@@ -161,6 +161,7 @@ async def create_office_staff(body: OfficeStaffIn,
 
 @router.get("/office-staff")
 async def list_office_staff(role: Optional[str] = None, status: Optional[str] = None,
+                             include_deleted: bool = False,
                              user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     q = {"tenant_id": user["tenant_id"],
          "role": {"$in": ALLOWED_OFFICE_ROLES}}
@@ -169,6 +170,15 @@ async def list_office_staff(role: Optional[str] = None, status: Optional[str] = 
         q["role"] = role
     if status:
         q["status"] = status
+    # Soft-delete filter — hide records marked deleted unless explicitly asked.
+    # Match rows where `deleted_at` is null, empty-string, or missing entirely
+    # (legacy rows created before the column existed).
+    if not include_deleted:
+        q["$or"] = [
+            {"deleted_at": None},
+            {"deleted_at": ""},
+            {"deleted_at": {"$exists": False}},
+        ]
     rows = await db.users.find(q, {"_id": 0, "password_hash": 0}).sort("created_at", -1).to_list(2000)
     # Attach active-session flag
     for u in rows:
@@ -220,6 +230,52 @@ async def update_office_staff(sid: str, body: OfficeStaffUpdate,
     )
     await audit(user["tenant_id"], user["id"], "office_staff.update", sid,
                 meta={k: v for k, v in payload.items() if k != "password_hash"})
+    return {"success": True}
+
+
+@router.delete("/office-staff/{sid}")
+async def delete_office_staff(sid: str, hard: bool = False,
+                                user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    """Soft-delete an office-staff user by default (marks `deleted_at` +
+    status inactive, keeping audit / attendance / payroll history intact).
+    Super-admin can pass `?hard=true` to purge the row entirely."""
+    existing = await db.users.find_one(
+        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"_id": 0},
+    )
+    if not existing:
+        raise HTTPException(404, "Staff not found")
+    if sid == user["id"]:
+        raise HTTPException(400, "You cannot delete your own account.")
+    # Force-end any active duty session
+    await _end_active_session(user["tenant_id"], sid, reason="deleted")
+    if hard:
+        if user["role"] != ROLE_SUPERADMIN:
+            raise HTTPException(403, "Only super-admin can hard-delete")
+        await db.users.delete_one({"id": sid, "tenant_id": user["tenant_id"]})
+        await audit(user["tenant_id"], user["id"], "office_staff.hard_delete", sid)
+        return {"success": True, "hard_deleted": True}
+    await db.users.update_one(
+        {"id": sid, "tenant_id": user["tenant_id"]},
+        {"$set": {"status": "inactive", "deleted_at": now_iso(),
+                    "deleted_by": user["id"], "updated_at": now_iso()}},
+    )
+    await audit(user["tenant_id"], user["id"], "office_staff.soft_delete", sid)
+    return {"success": True, "soft_deleted": True}
+
+
+@router.post("/office-staff/{sid}/restore")
+async def restore_office_staff(sid: str,
+                                 user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    """Undo a soft-delete on an office-staff record."""
+    res = await db.users.update_one(
+        {"id": sid, "tenant_id": user["tenant_id"], "role": {"$in": ALLOWED_OFFICE_ROLES}},
+        {"$set": {"deleted_at": None, "deleted_by": None,
+                    "status": "active", "updated_at": now_iso()}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Staff not found")
+    await audit(user["tenant_id"], user["id"], "office_staff.restore", sid)
     return {"success": True}
 
 

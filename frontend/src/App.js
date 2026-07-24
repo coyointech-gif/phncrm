@@ -170,8 +170,8 @@ import {
 } from "./pages/training/TrainingPortal";
 import TrainingAdmin from "./pages/admin/TrainingAdmin";
 
-const P = ({ children, roles }) => (
-  <ProtectedRoute roles={roles}>{children}</ProtectedRoute>
+const P = ({ children, roles, perm }) => (
+  <ProtectedRoute roles={roles} perm={perm}>{children}</ProtectedRoute>
 );
 
 // Public-page visibility guard: renders ComingSoon when the page has been

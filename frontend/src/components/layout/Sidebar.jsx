@@ -39,6 +39,7 @@ const MODULES = [
   {
     group: "1. Master Control",
     roles: MGMT,
+    perm: "master",
     items: [
       { to: "/master/locations", label: "Location Hierarchy", icon: MapTrifold },
       { to: "/master/zones", label: "Health Zones", icon: Path },
@@ -49,6 +50,7 @@ const MODULES = [
   {
     group: "A. Staff Management",
     roles: HR_ROLES,
+    perm: "workforce",
     items: [
       { to: "/admin/staff-mgmt", label: "Staff List", icon: UsersThree },
       { to: "/admin/staff-mgmt/new", label: "Create Staff", icon: Users },
@@ -62,6 +64,7 @@ const MODULES = [
   {
     group: "2. Service & Pricing",
     roles: MGMT,
+    perm: "master",
     items: [
       { to: "/pricing/service-categories", label: "Service Categories", icon: CurrencyInr },
       { to: "/pricing/services", label: "Service Types", icon: CurrencyInr },
@@ -77,6 +80,7 @@ const MODULES = [
   {
     group: "3. Customer Mgmt",
     roles: CUSTOMER_MGMT,
+    perm: "customers",
     items: [
       { to: "/customers", label: "Customer List", icon: Users },
       { to: "/customers/verify", label: "Verification Queue", icon: ShieldCheck },
@@ -88,6 +92,7 @@ const MODULES = [
   {
     group: "4. CRM & Leads",
     roles: ["superadmin", "admin", "manager", "office_staff", "office"],
+    perm: "crm",
     items: [
       { to: "/crm/leads", label: "Leads Pipeline", icon: ChatsCircle },
       { to: "/crm/contact-submissions", label: "Contact Submissions", icon: ChatsCircle },
@@ -98,6 +103,7 @@ const MODULES = [
   {
     group: "5. Operations",
     roles: OPS,
+    perm: "operations",
     items: [
       { to: "/operations", label: "Daily Planning & Tasks", icon: Path },
       { to: "/operations/service-requests", label: "Service Requests", icon: ChatsCircle },
@@ -112,6 +118,7 @@ const MODULES = [
   {
     group: "6. Field Workforce",
     roles: ["superadmin", "admin", "manager", "hr", "service_coordinator"],
+    perm: "workforce",
     items: [
       { to: "/staff", label: "Field Staff", icon: UsersThree },
       { to: "/workforce/leaderboard", label: "Leaderboard", icon: ChartLine },
@@ -126,6 +133,7 @@ const MODULES = [
   {
     group: "7. Chain of Custody",
     roles: ["superadmin", "admin", "manager", "service_coordinator"],
+    perm: "operations",
     items: [
       { to: "/qr", label: "QR & Inventory", icon: QrCode },
       { to: "/disposal", label: "Disposal Center", icon: Warehouse },
@@ -134,6 +142,7 @@ const MODULES = [
   {
     group: "8. Risk & Finance",
     roles: FINANCE,
+    perm: "finance",
     items: [
       { to: "/fraud", label: "Fraud & Control", icon: ShieldCheck,
         roles: ["superadmin", "admin", "manager", "office_staff", "office"] },
@@ -153,6 +162,7 @@ const MODULES = [
   {
     group: "9. Insights & Impact",
     roles: GOV_INSIGHTS,
+    perm: "reports",
     items: [
       { to: "/analytics", label: "Analytics & Reports", icon: ChartLine },
       { to: "/certificates", label: "Certificates", icon: Certificate },
@@ -162,6 +172,7 @@ const MODULES = [
   {
     group: "10. Training Academy",
     roles: MGMT,
+    perm: "certificates",
     items: [
       { to: "/training-admin", label: "LMS Configuration", icon: GraduationCap },
       { to: "/admin/training-partners", label: "Institutional Partners", icon: Buildings },
@@ -171,6 +182,7 @@ const MODULES = [
   {
     group: "11. Content Management",
     roles: ADMIN_ONLY,
+    perm: "settings",
     items: [
       { to: "/admin/content", label: "Publications CMS", icon: Newspaper },
       { to: "/admin/about", label: "About Us · Editor", icon: Newspaper },
@@ -185,6 +197,7 @@ const MODULES = [
   {
     group: "12. Administration",
     roles: ADMIN_ONLY,
+    perm: "settings",
     items: [
       { to: "/admin/service-partners", label: "Service Partners", icon: Handshake },
       { to: "/admin/gov-users", label: "Government Users", icon: Buildings },
@@ -203,6 +216,7 @@ const MODULES = [
   {
     group: "System",
     roles: ADMIN_ONLY,
+    perm: "settings",
     items: [
       { to: "/audit-logs", label: "Audit Logs", icon: ShieldCheck },
     ],
@@ -214,10 +228,29 @@ function _allows(roles, role) {
   return !roles || roles.includes(role);
 }
 
-/** Filter modules + items for the current role. Drops empty groups. */
-function visibleFor(role) {
+/**
+ * Returns true when the user's effective permission list includes any
+ * capability under the given module scope key.  Falls back to `true` when
+ * either `key` is missing (open module) or when `perms` isn't loaded yet
+ * (backward compat with older /auth/me responses that don't send perms).
+ */
+function _hasPerm(perms, key) {
+  if (!key) return true;
+  if (!Array.isArray(perms)) return true;
+  if (perms.length === 0) return false;
+  if (perms.includes("*")) return true;
+  if (perms.includes(key) || perms.includes(`${key}.*`)) return true;
+  const prefix = `${key}.`;
+  return perms.some(p => p === key || p.startsWith(prefix));
+}
+
+/** Filter modules + items for the current role AND effective permissions.
+ *  A group is hidden when either the role doesn't pass OR the tenant
+ *  admin has revoked every capability for that module scope. */
+function visibleFor(role, perms) {
   return MODULES
     .filter(g => _allows(g.roles, role))
+    .filter(g => _hasPerm(perms, g.perm))
     .map(g => ({ ...g, items: g.items.filter(it => _allows(it.roles, role)) }))
     .filter(g => g.items.length > 0);
 }
@@ -229,8 +262,9 @@ export default function Sidebar() {
   const location = useLocation();
   const { user } = useAuth();
   const role = user?.role;
+  const perms = user?.permissions;
 
-  const groups = useMemo(() => visibleFor(role), [role]);
+  const groups = useMemo(() => visibleFor(role, perms), [role, perms]);
 
   // Determine which group should be open by default:
   //  1. If active route matches a group → that group

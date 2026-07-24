@@ -45,6 +45,17 @@ def _sanitize_user(user: dict) -> dict:
     return user
 
 
+async def _sanitize_with_perms(user: dict) -> dict:
+    """Same as _sanitize_user but also attaches the effective permission
+    wildcards for the user's role (built-in override → default → custom).
+    Called from login flows so the frontend can hide/show modules on the
+    very first render, without an extra /auth/me round-trip."""
+    from permissions_service import effective_permissions
+    clean = _sanitize_user(user)
+    clean["permissions"] = await effective_permissions(user)
+    return clean
+
+
 async def _brute_force_guard(identifier: str):
     now = datetime.now(timezone.utc)
     doc = await db.login_attempts.find_one({"identifier": identifier})
@@ -176,7 +187,7 @@ async def login(body: LoginIn, request: Request, response: Response):
     refresh = create_refresh_token(user["id"], user["tenant_id"])
     set_auth_cookies(response, access, refresh)
     await audit(user["tenant_id"], user["id"], "auth.login", user["email"], ip=ip)
-    return {"user": _sanitize_user(user), "access_token": access}
+    return {"user": await _sanitize_with_perms(user), "access_token": access}
 
 
 class VerifyOtpIn(BaseModel):
@@ -224,7 +235,7 @@ async def verify_login_otp(body: VerifyOtpIn, request: Request, response: Respon
     set_auth_cookies(response, access, refresh)
     await audit(user["tenant_id"], user["id"], "auth.login.otp_verified",
                 user["email"], ip=ip)
-    return {"user": _sanitize_user(user), "access_token": access}
+    return {"user": await _sanitize_with_perms(user), "access_token": access}
 
 
 @router.post("/login/resend-otp")
@@ -269,7 +280,9 @@ async def logout(response: Response, user: dict = Depends(get_current_user), req
 
 @router.get("/me")
 async def me(user: dict = Depends(get_current_user)):
-    return user
+    from permissions_service import effective_permissions
+    perms = await effective_permissions(user)
+    return {**user, "permissions": perms}
 
 
 @router.post("/refresh")
