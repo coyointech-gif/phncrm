@@ -7,7 +7,7 @@ import { useNavigate } from "react-router-dom";
 import {
   Plus, X, Ticket, CheckCircle, Phone, WhatsappLogo, EnvelopeSimple,
   MagnifyingGlass, DownloadSimple, FileCsv, FilePdf, Smiley,
-  SmileyMeh, SmileyAngry, SmileyXEyes, User, Truck,
+  SmileyMeh, SmileyAngry, SmileyXEyes, User, Truck, PencilSimple,
 } from "@phosphor-icons/react";
 
 const STATUS_ALL = ["open", "in_progress", "resolved", "closed"];
@@ -70,6 +70,8 @@ export default function Tickets() {
     ? "assigned" : "all";
   const [tab, setTab] = useState(initialTab);
   const [users, setUsers] = useState([]);
+  // Iter 109 — edit-ticket modal state (open with { ticket }, close with null)
+  const [editing, setEditing] = useState(null);
 
   const load = async () => {
     if (tab === "assigned") {
@@ -146,6 +148,18 @@ export default function Tickets() {
   const updateStatus = async (id, status) => {
     try { await api.put(`/tickets/${id}`, { status }); load(); }
     catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  // Iter 109 — save edits from the EditTicketModal (priority, status,
+  // assignees, issue, resolution). Only sends fields that actually changed.
+  const saveEdit = async (patch) => {
+    if (!editing?.ticket) return;
+    try {
+      await api.put(`/tickets/${editing.ticket.id}`, patch);
+      toast.success("Ticket updated");
+      setEditing(null);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
   };
 
   const exportReport = async (fmt) => {
@@ -274,7 +288,8 @@ export default function Tickets() {
             )}
             {filtered.map((t, i) => (
               <Row key={t.id} t={t} zebra={i % 2 === 0} canEdit={canEdit}
-                    onStatus={updateStatus}/>
+                    onStatus={updateStatus}
+                    onEdit={() => setEditing({ ticket: t })}/>
             ))}
           </tbody>
         </table>
@@ -289,12 +304,21 @@ export default function Tickets() {
           onSubmit={submit}
         />
       )}
+
+      {editing?.ticket && (
+        <EditTicketModal
+          ticket={editing.ticket}
+          users={users}
+          onClose={() => setEditing(null)}
+          onSave={saveEdit}
+        />
+      )}
     </AppShell>
   );
 }
 
 // -------- Row (with WhatsApp / Email quick-actions) --------
-function Row({ t, zebra, canEdit, onStatus }) {
+function Row({ t, zebra, canEdit, onStatus, onEdit }) {
   const navigate = useNavigate();
   const digits = (t.phone || "").replace(/\D+/g, "");
   const waNo = digits.length === 10 ? `91${digits}` : digits;
@@ -317,7 +341,16 @@ function Row({ t, zebra, canEdit, onStatus }) {
   const MoodIcon = mood.icon;
   return (
     <tr className={zebra ? "bg-white" : "bg-[#FAFAF7]"} data-testid={`tkt-row-${t.id}`}>
-      <td className="px-4 py-3 font-mono font-medium">{t.ticket_no}
+      <td className="px-4 py-3 font-mono font-medium">
+        {canEdit ? (
+          <button type="button"
+                  onClick={() => onEdit && onEdit()}
+                  data-testid={`tkt-open-${t.id}`}
+                  title="Open & edit ticket"
+                  className="text-[#2D5A27] hover:underline">
+            {t.ticket_no}
+          </button>
+        ) : t.ticket_no}
         {t.is_walkin && (
           <div className="text-[9px] uppercase tracking-[0.16em] text-[#8A8780] mt-0.5">walk-in</div>
         )}
@@ -433,6 +466,14 @@ function Row({ t, zebra, canEdit, onStatus }) {
               title="Create Service Request for this customer"
               className="inline-flex items-center justify-center w-7 h-7 rounded hover:bg-[#EDF7EA] text-[#2D5A27] mr-1">
             <Truck size={16} weight="fill"/>
+          </button>
+        )}
+        {canEdit && onEdit && (
+          <button onClick={() => onEdit()}
+                  data-testid={`tkt-edit-${t.id}`}
+                  title="Edit ticket · assign, priority, status"
+                  className="inline-flex items-center justify-center w-7 h-7 rounded hover:bg-[#F0EFEA] text-[#5C5A55] mr-1">
+            <PencilSimple size={15} weight="bold"/>
           </button>
         )}
         {canEdit && STATUS_ALL.filter(s => s !== t.status).map(s => (
@@ -717,6 +758,197 @@ export function TicketFormModal({ form, setForm, lookup, setLookup, users, onClo
                   className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
             <CheckCircle size={14} weight="fill"/>Create ticket
           </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// -------- Edit Ticket Modal (Iter 109) --------
+// Open, review and edit any ticket: change priority, status, multi-assignees,
+// the issue text, and add a resolution note. Read-only customer identity
+// panel keeps context; only the fields the operator changed are PUT.
+export function EditTicketModal({ ticket, users, onClose, onSave }) {
+  const [priority, setPriority] = useState(ticket.priority || "medium");
+  const [status, setStatus]     = useState(ticket.status || "open");
+  const [issue, setIssue]       = useState(ticket.issue || "");
+  const [resolution, setResolution] = useState(ticket.resolution || "");
+  const [assigned, setAssigned] = useState(
+    Array.isArray(ticket.assigned_to) ? [...ticket.assigned_to] : []
+  );
+  const [saving, setSaving] = useState(false);
+
+  const toggle = (uid) => {
+    setAssigned(prev => prev.includes(uid) ? prev.filter(x => x !== uid) : [...prev, uid]);
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    // Diff against the original — only send what changed to avoid churn on
+    // the audit log and keep updated_at moves meaningful.
+    const patch = {};
+    if (priority !== ticket.priority) patch.priority = priority;
+    if (status   !== ticket.status)   patch.status   = status;
+    if (issue.trim() !== (ticket.issue || "").trim()) patch.issue = issue.trim();
+    if (resolution !== (ticket.resolution || "")) patch.resolution = resolution;
+    const origAssigned = (ticket.assigned_to || []).slice().sort().join(",");
+    const nextAssigned = assigned.slice().sort().join(",");
+    if (origAssigned !== nextAssigned) patch.assigned_to = assigned;
+    if (Object.keys(patch).length === 0) {
+      toast.info("Nothing to save");
+      return;
+    }
+    setSaving(true);
+    try { await onSave(patch); }
+    finally { setSaving(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+         onClick={onClose}
+         data-testid="edit-ticket-modal">
+      <div className="bg-white rounded-md w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
+           onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <div className="font-heading text-lg">Edit ticket</div>
+            <div className="text-[11px] text-[#8A8780] font-mono mt-0.5">{ticket.ticket_no}</div>
+          </div>
+          <button onClick={onClose}
+                  data-testid="edit-ticket-close"
+                  className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
+        </div>
+
+        {/* Customer identity — read-only */}
+        <div className="mb-4 p-3 bg-[#F7F6F2] border border-[#E5E2D9] rounded-md text-sm">
+          <div className="font-medium">{ticket.customer_name || "Walk-in"}</div>
+          {ticket.phone && <div className="text-[11px] text-[#5C5A55] font-mono">{ticket.phone}</div>}
+          {ticket.email && <div className="text-[11px] text-[#5C5A55]">{ticket.email}</div>}
+          <div className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] mt-1">
+            {(ticket.source || "").replace(/_/g," ")} · mood: {ticket.mood || "normal"}
+          </div>
+        </div>
+
+        <form onSubmit={submit} className="space-y-4" data-testid="edit-ticket-form">
+          {/* Priority */}
+          <div>
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5">Priority</label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {["low", "medium", "high"].map(p => {
+                const active = priority === p;
+                return (
+                  <button key={p} type="button"
+                          data-testid={`edit-tkt-pri-${p}`}
+                          onClick={() => setPriority(p)}
+                          className={`h-9 rounded-md text-xs uppercase tracking-[0.16em] font-semibold border-2 transition-colors ${
+                            active
+                              ? (p === "high"   ? "border-[#7A2E18] bg-[#F4C7B9] text-[#7A2E18]"
+                              :  p === "medium" ? "border-[#7A5A11] bg-[#F9E4B7] text-[#7A5A11]"
+                              :                   "border-[#5C5A55] bg-[#E5E2D9] text-[#5C5A55]")
+                              : "border-[#E5E2D9] hover:border-[#B7B3A6] bg-white text-[#5C5A55]"
+                          }`}>{p}</button>
+                );
+              })}
+            </div>
+            {ticket.sla_escalated_at && (
+              <div className="mt-1 text-[10px] text-[#7A2E18]"
+                   data-testid="edit-tkt-sla-note">
+                Auto-escalated to <strong>high</strong> after 48h of inactivity.
+              </div>
+            )}
+          </div>
+
+          {/* Status */}
+          <div>
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5">Status</label>
+            <div className="grid grid-cols-4 gap-1.5">
+              {STATUS_ALL.map(s => {
+                const active = status === s;
+                return (
+                  <button key={s} type="button"
+                          data-testid={`edit-tkt-st-${s}`}
+                          onClick={() => setStatus(s)}
+                          className={`h-9 rounded-md text-[10px] uppercase tracking-[0.14em] font-semibold border-2 transition-colors ${
+                            active ? `${ST_COLOR[s]} border-transparent`
+                                   : "border-[#E5E2D9] hover:border-[#B7B3A6] bg-white text-[#5C5A55]"
+                          }`}>{s.replace(/_/g," ")}</button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Assignees */}
+          <div>
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1.5">
+              Assign / Reassign <span className="text-[9px] normal-case text-[#8A8780]">multi-select</span>
+            </label>
+            <div data-testid="edit-tkt-assignees"
+                 className="max-h-40 overflow-y-auto border border-[#E5E2D9] rounded-md divide-y divide-[#F0EEE6]">
+              {(!users || users.length === 0) && (
+                <div className="p-3 text-[11px] text-[#8A8780] italic">No assignable staff found.</div>
+              )}
+              {users.map(u => {
+                const checked = assigned.includes(u.id);
+                return (
+                  <label key={u.id}
+                         data-testid={`edit-tkt-assignee-${u.id}`}
+                         className="flex items-center gap-2 px-3 py-1.5 hover:bg-[#F7F6F2] cursor-pointer">
+                    <input type="checkbox" checked={checked}
+                           onChange={() => toggle(u.id)}
+                           data-testid={`edit-tkt-assignee-check-${u.id}`}/>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm truncate">{u.name}</div>
+                      <div className="text-[10px] text-[#8A8780]">
+                        {u.role.replace(/_/g, " ")}{u.email && ` · ${u.email}`}
+                      </div>
+                    </div>
+                    <span className={`text-[9px] uppercase font-semibold px-1.5 rounded ${
+                      u.role.includes("field") ? "bg-[#DDE7F1] text-[#1F3A57]"
+                                                : "bg-[#F0F7EE] text-[#1A3317]"}`}>
+                      {u.role.includes("field") ? "field" : "office"}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="mt-1 text-[10px] text-[#5C5A55]"
+                 data-testid="edit-tkt-assignee-count">
+              {assigned.length} assignee(s) selected
+            </div>
+          </div>
+
+          {/* Issue */}
+          <div>
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1">Issue</label>
+            <textarea data-testid="edit-tkt-issue"
+                       value={issue}
+                       onChange={e => setIssue(e.target.value)}
+                       className="w-full min-h-[80px] p-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          </div>
+
+          {/* Resolution */}
+          <div>
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1">
+              Resolution note <span className="text-[9px] normal-case text-[#8A8780]">optional</span>
+            </label>
+            <textarea data-testid="edit-tkt-resolution"
+                       placeholder="What was done to resolve this?"
+                       value={resolution}
+                       onChange={e => setResolution(e.target.value)}
+                       className="w-full min-h-[70px] p-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          </div>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button type="button" onClick={onClose}
+                    data-testid="edit-tkt-cancel"
+                    className="h-11 px-4 border border-[#E5E2D9] rounded-md text-sm hover:bg-[#F7F6F2]">
+              Cancel
+            </button>
+            <button data-testid="edit-tkt-save" type="submit" disabled={saving}
+                    className="flex-1 h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-60">
+              <CheckCircle size={14} weight="fill"/>{saving ? "Saving…" : "Save changes"}
+            </button>
+          </div>
         </form>
       </div>
     </div>

@@ -6,6 +6,41 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 109 (2026-02) — CRM Complaint Tickets: open, edit, assign, priority
+
+**Backend** (`crm_routes.py`):
+- `TicketUpdateIn` now accepts `priority`, `assigned_to` (List[str]), and
+  `issue` — in addition to the existing `status` and `resolution`.
+- `PUT /tickets/{tid}`:
+  - Validates `priority` ∈ {low, medium, high} (HTTP 400 on invalid).
+  - Validates `issue` length 3–2000 (HTTP 400 on either boundary).
+  - When `assigned_to` changes, re-derives `assigned_to_names` from the
+    `users` collection and refreshes `assigned_at` (or clears it when the
+    list is emptied). This keeps the CRM row chips and the assignee
+    notification bell in sync.
+
+**Frontend** (`pages/crm/Tickets.jsx`):
+- New `EditTicketModal` — opened from either (a) the clickable ticket_no
+  in each row, or (b) a new pencil icon (`tkt-edit-{id}`) in the actions
+  column. Read-only customer identity panel keeps context.
+- Modal lets operators change: priority (3-way chip picker), status
+  (4-way chip picker), multi-select assignees (office + field staff),
+  the issue text, and a resolution note.
+- Only fields that actually changed are PUT — no needless churn on the
+  audit log or `updated_at`.
+- SLA-escalated tickets show a one-line note in the modal explaining the
+  auto-promotion. Chip colours mirror the row's priority/status pills.
+
+**Test IDs**: `tkt-open-{id}`, `tkt-edit-{id}`, `edit-ticket-modal`,
+`edit-tkt-pri-{low|medium|high}`, `edit-tkt-st-{status}`,
+`edit-tkt-assignee-{uid}`, `edit-tkt-issue`, `edit-tkt-resolution`,
+`edit-tkt-save`, `edit-tkt-cancel`.
+
+**Verified** end-to-end via Motor script — priority/status/issue/
+assignees/resolution all persist, invalid priority + short-issue both
+return 400, clearing the assignee list also clears `assigned_to_names`
+and `assigned_at`.
+
 ### Iter 108 (2026-02) — Grievance SLA auto-escalation
 
 **Backend** (`crm_routes.py::list_tickets`):

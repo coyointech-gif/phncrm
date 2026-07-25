@@ -74,7 +74,10 @@ class TicketIn(BaseModel):
 
 class TicketUpdateIn(BaseModel):
     status: Optional[str] = None
-    assigned_to: Optional[str] = None
+    # Iter 109 — full edit support: priority, multi-assignee, issue text
+    priority: Optional[str] = None
+    assigned_to: Optional[List[str]] = None
+    issue: Optional[str] = None
     resolution: Optional[str] = None
 
 
@@ -777,6 +780,32 @@ async def update_ticket(tid: str, body: TicketUpdateIn,
     update = {k: v for k, v in body.model_dump().items() if v is not None}
     if "status" in update and update["status"] not in TICKET_STATUSES:
         raise HTTPException(400, "Invalid status")
+    if "priority" in update and update["priority"] not in ("low", "medium", "high"):
+        raise HTTPException(400, "Invalid priority")
+    if "issue" in update:
+        issue = str(update["issue"]).strip()
+        if len(issue) < 3:
+            raise HTTPException(400, "Issue must be at least 3 characters")
+        if len(issue) > 2000:
+            raise HTTPException(400, "Issue is too long (max 2000 characters)")
+        update["issue"] = issue
+    # Iter 109 — when the assignee list changes, refresh the cached names
+    # (used by the CRM row chips and the assignee bell notification)
+    if "assigned_to" in update:
+        assigned_ids: list[str] = update["assigned_to"] or []
+        if assigned_ids:
+            urows = await db.users.find(
+                {"tenant_id": user["tenant_id"], "id": {"$in": assigned_ids}},
+                {"_id": 0, "id": 1, "name": 1, "email": 1},
+            ).to_list(200)
+            umap = {u["id"]: u for u in urows}
+            update["assigned_to_names"] = [
+                (umap.get(uid) or {}).get("name", "—") for uid in assigned_ids
+            ]
+            update["assigned_at"] = now_iso()
+        else:
+            update["assigned_to_names"] = []
+            update["assigned_at"] = None
     if update.get("status") in ("resolved", "closed"):
         update[f"{update['status']}_at"] = now_iso()
     update["updated_at"] = now_iso()
