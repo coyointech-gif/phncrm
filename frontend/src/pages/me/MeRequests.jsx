@@ -386,11 +386,12 @@ function CreateRequestWizard({ onClose, onCreated }) {
   const [bill, setBill] = useState(null);
   const [zoneSnap, setZoneSnap] = useState(null);
   const [altLocations, setAltLocations] = useState([]);
+  const [specialDates, setSpecialDates] = useState([]);   // upcoming rules for this zone
 
   useEffect(() => {
     (async () => {
       try {
-        const [meR, ch, cats, dates, ec, zs, alt] = await Promise.all([
+        const [meR, ch, cats, dates, ec, zs, alt, sp] = await Promise.all([
           custApi.get("/me"),
           custApi.get("/me/extra-charges"),
           custApi.get("/me/waste-categories"),
@@ -398,6 +399,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
           custApi.get("/me/extra-charges-list").catch(() => ({ data: [] })),
           custApi.get("/me/zone-snapshot").catch(() => ({ data: null })),
           custApi.get("/me/alternate-locations?days=14").catch(() => ({ data: { items: [] } })),
+          custApi.get("/me/special-collection-dates").catch(() => ({ data: { rules: [] } })),
         ]);
         setMe(meR.data);
         setF(s => ({ ...s, address: meR.data?.address || "" }));
@@ -407,6 +409,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
         setExtraCharges(ec.data || []);
         setZoneSnap(zs.data);
         setAltLocations(alt.data?.items || []);
+        setSpecialDates(sp.data?.rules || []);
       } catch (e) { toast.error(formatErr(e)); }
     })();
   }, []);
@@ -697,7 +700,8 @@ function CreateRequestWizard({ onClose, onCreated }) {
                     const dates = isDrop
                       ? (zoneSnap?.drop_dates || [])
                       : dateOptions;
-                    if (dates.length === 0) {
+                    const hasSpecial = specialDates.length > 0;
+                    if (dates.length === 0 && !hasSpecial) {
                       return (
                         <div className="p-3 bg-[#F4C7B9] text-[#7A2E18] text-xs rounded-md">
                           {isDrop
@@ -707,17 +711,97 @@ function CreateRequestWizard({ onClose, onCreated }) {
                       );
                     }
                     return (
-                      <div className="grid grid-cols-2 gap-2">
-                        {dates.map(d => (
-                          <button key={d} onClick={() => setF(s => ({ ...s, preferred_date: d }))}
-                                  data-testid={`mr-date-${d}`}
-                                  className={`p-2.5 border rounded-md text-sm flex items-center gap-2 ${f.preferred_date === d ? "border-[#2D5A27] bg-[#EFF3EE] text-[#2D5A27]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
-                            <Calendar size={12}/>{new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
-                          </button>
-                        ))}
-                      </div>
+                      <>
+                        {dates.length > 0 && (
+                          <div className="grid grid-cols-2 gap-2">
+                            {dates.map(d => (
+                              <button key={d} onClick={() => setF(s => ({ ...s, preferred_date: d }))}
+                                      data-testid={`mr-date-${d}`}
+                                      className={`p-2.5 border rounded-md text-sm flex items-center gap-2 ${f.preferred_date === d ? "border-[#2D5A27] bg-[#EFF3EE] text-[#2D5A27]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                                <Calendar size={12}/>{new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {dates.length === 0 && hasSpecial && (
+                          <div className="p-3 bg-[#FBF6E0] border border-[#E5DAB7] text-[#7A5A11] text-xs rounded-md">
+                            Your zone has no regular schedule — pick a Special Collection Date below,
+                            or choose High/Emergency service.
+                          </div>
+                        )}
+                      </>
                     );
                   })()}
+
+                  {/* Special Collection Days — surfaces whenever the customer's
+                      zone is part of a Special Health Zone with upcoming dates,
+                      in addition to (or in place of) the regular grid above. */}
+                  {specialDates.length > 0 && !isDrop && (
+                    <div className="mt-4 rounded-md border border-[#3B2C7F]/25 bg-[#F7F5FE] p-3"
+                         data-testid="mr-special-dates">
+                      <div className="text-[10px] uppercase tracking-[0.2em] text-[#3B2C7F] font-semibold flex items-center gap-1 mb-2">
+                        <Calendar size={11}/> Special collection days for your zone
+                      </div>
+                      <div className="space-y-3">
+                        {specialDates.map(r => {
+                          const dateList = r.dates || [];
+                          const allSelected = dateList.length > 1
+                            && f.preferred_date === dateList[0]
+                            && (f.description || "").includes(`[Any of: ${dateList.join(", ")}]`);
+                          return (
+                            <div key={r.id} className="bg-white rounded border border-[#3B2C7F]/15 p-2.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-sm font-medium text-[#1A1A1A]">{r.title}</span>
+                                {(r.special_zones || []).map(sz => (
+                                  <span key={sz.id}
+                                        className="text-[9px] uppercase tracking-[0.1em] bg-[#F0EDF7] border border-[#3B2C7F]/25 text-[#3B2C7F] px-1.5 py-0.5 rounded">
+                                    ◆ {sz.name}
+                                  </span>
+                                ))}
+                              </div>
+                              {r.notes && (
+                                <div className="text-[11px] text-[#5C5A55] mt-1 whitespace-pre-wrap">{r.notes}</div>
+                              )}
+                              <div className="flex flex-wrap gap-1.5 mt-2">
+                                {dateList.map(d => (
+                                  <button key={d}
+                                          data-testid={`mr-scd-${d}`}
+                                          onClick={() => setF(s => ({
+                                            ...s,
+                                            preferred_date: d,
+                                            description: (s.description || "")
+                                              .replace(/\s*\[Any of: [^\]]*\]\s*/g, "")
+                                              .trim(),
+                                          }))}
+                                          className={`text-[11px] font-mono px-2 h-7 rounded border transition-colors ${f.preferred_date === d && !allSelected ? "bg-[#3B2C7F] text-white border-[#3B2C7F]" : "bg-white text-[#3B2C7F] border-[#3B2C7F]/30 hover:bg-[#F0EDF7]"}`}>
+                                    {new Date(d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
+                                  </button>
+                                ))}
+                              </div>
+                              {dateList.length > 1 && (
+                                <button type="button"
+                                        data-testid={`mr-scd-any-${r.id}`}
+                                        onClick={() => setF(s => {
+                                          const note = `[Any of: ${dateList.join(", ")}] Admin will notify the exact collection day.`;
+                                          const existing = (s.description || "")
+                                            .replace(/\s*\[Any of: [^\]]*\][^\.]*\.?/g, "")
+                                            .trim();
+                                          return {
+                                            ...s,
+                                            preferred_date: dateList[0],
+                                            description: existing ? `${existing}\n${note}` : note,
+                                          };
+                                        })}
+                                        className={`mt-2 inline-flex items-center gap-1 text-[11px] px-2.5 h-7 rounded border transition-colors ${allSelected ? "bg-[#3B2C7F] text-white border-[#3B2C7F]" : "border-[#3B2C7F] text-[#3B2C7F] hover:bg-[#F0EDF7]"}`}>
+                                  {allSelected ? "✓ Any date · admin will notify" : `Select all ${dateList.length} dates — admin will notify exact day`}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="p-3 bg-[#F9E4B7] border border-[#E5DAB7] rounded-md text-[11px] text-[#7A5A11] flex gap-2">

@@ -1,0 +1,81 @@
+{
+  "api": "https://rescigo-master-panel.preview.emergentagent.com/api",
+  "customer": {
+    "id": "8769131f-db26-4a8c-b8e3-564634ef5e17",
+    "name": "manju nath s ",
+    "phone": "9019069059",
+    "address": "",
+    "ward_id": "f1c871a7-c4a8-4bec-a58f-ab3630e0de13",
+    "lsgd_id": "d7d0bee6-a9b0-4df8-bc81-ba1ab381c6c7",
+    "district_id": "77cdf278-8c6d-4501-bdc6-1a54f987f5b0",
+    "zone_id": "95034042-75c2-481c-acd4-42900a086e89",
+    "package_id": "30072fe4-af87-4e6b-bd92-802d347bfdeb"
+  },
+  "customer_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI4NzY5MTMxZi1kYjI2LTRhOGMtYjhlMy01NjQ2MzRlZjVlMTciLCJwaG9uZSI6IjkwMTkwNjkwNTkiLCJ0ZW5hbnRfaWQiOiJ0ZW5hbnRfcmVzY2lnb19kZWZhdWx0IiwidHlwZSI6ImN1c3RvbWVyIiwiZXhwIjoxNzg0OTk3NzE4fQ.6jBwdr-DPYckk3IjG5yzto4fEShslwuncqvqvZ0Jx0c",
+  "package": {
+    "id": "30072fe4-af87-4e6b-bd92-802d347bfdeb",
+    "name": "RED STAR"
+  },
+  "category": "D-BMW",
+  "group": {
+    "id": "db53cb05-f6c6-4a14-a896-255effa2f604",
+    "tenant_id": "tenant_rescigo_default",
+    "name": "TEST_UI_ITER70 Purple Group",
+    "notes": "UI group membership fixture",
+    "zone_ids": [
+      "95034042-75c2-481c-acd4-42900a086e89"
+    ],
+    "created_by": "ae261b3a-cbc7-4e5b-aee9-cb953598d3e2",
+    "created_at": "2026-07-25T14:41:58.277929+00:00"
+  },
+  "multi": {
+    "id": "73764890-a62b-4983-b6dc-531b62905ad6",
+    "tenant_id": "tenant_rescigo_default",
+    "title": "TEST UI Multi Special Collection",
+    "notes": "Multi-date rule notes",
+    "district_ids": [],
+    "lsgd_ids": [],
+    "zone_ids": [],
+    "special_zone_ids": [
+      "db53cb05-f6c6-4a14-a896-255effa2f604"
+    ],
+    "all_districts": false,
+    "all_lsgds": false,
+    "all_zones": false,
+    "dates": [
+      "2026-07-28",
+      "2026-08-04",
+      "2026-08-11"
+    ],
+    "is_active": true,
+    "created_by": "ae261b3a-cbc7-4e5b-aee9-cb953598d3e2",
+    "created_at": "2026-07-25T14:41:58.393507+00:00"
+  },
+  "multi_dates": [
+    "2026-07-28",
+    "2026-08-04",
+    "2026-08-11"
+  ],
+  "single": {
+    "id": "32aaa29f-9bc5-4725-96d3-65140ea0f493",
+    "tenant_id": "tenant_rescigo_default",
+    "title": "TEST UI District Single Collection",
+    "notes": "Single-date district notes",
+    "district_ids": [
+      "77cdf278-8c6d-4501-bdc6-1a54f987f5b0"
+    ],
+    "lsgd_ids": [],
+    "zone_ids": [],
+    "special_zone_ids": [],
+    "all_districts": false,
+    "all_lsgds": false,
+    "all_zones": false,
+    "dates": [
+      "2026-07-27"
+    ],
+    "is_active": true,
+    "created_by": "ae261b3a-cbc7-4e5b-aee9-cb953598d3e2",
+    "created_at": "2026-07-25T14:41:58.506429+00:00"
+  },
+  "single_date": "2026-07-27"
+}
