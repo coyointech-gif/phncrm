@@ -505,16 +505,26 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
         q["created_at"] = date_q
     rows = await db.tickets.find(q, {"_id": 0}).sort("created_at", -1).to_list(100000)
     # Attach a derived `hours_since_activity` — how long since the ticket
-    # last moved (updated_at || created_at).  The CRM list uses this to
-    # blink tickets that haven't seen action in >24h and aren't closed yet.
+    # last moved (max of updated_at and created_at, in case one is stale or
+    # was written out-of-order). The CRM list uses this to blink tickets
+    # that haven't seen action in >24h and aren't closed yet.
     now = datetime.now(timezone.utc)
     for r in rows:
-        ts_str = r.get("updated_at") or r.get("created_at") or ""
-        try:
-            ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
-            delta = (now - ts).total_seconds()
+        latest = None
+        for key in ("updated_at", "created_at"):
+            val = r.get(key)
+            if not val:
+                continue
+            try:
+                ts = datetime.fromisoformat(str(val).replace("Z", "+00:00"))
+                if latest is None or ts > latest:
+                    latest = ts
+            except (ValueError, AttributeError):
+                continue
+        if latest:
+            delta = (now - latest).total_seconds()
             r["hours_since_activity"] = round(delta / 3600, 1)
-        except (ValueError, AttributeError):
+        else:
             r["hours_since_activity"] = None
     return rows
 
@@ -524,7 +534,10 @@ from customer_app_routes import get_current_customer  # noqa: E402
 
 
 class GrievanceIn(BaseModel):
-    issue: str = Field(min_length=3, max_length=2000)
+    # Length validation is handled inside the endpoint so we can return a
+    # user-friendly HTTP 400 (matching the rest of the API) instead of the
+    # Pydantic default 422 on a customer-facing surface.
+    issue: str
     mood: str = "normal"
     tags: List[str] = Field(default_factory=list)
 
@@ -535,6 +548,11 @@ async def submit_grievance(body: GrievanceIn,
     """Customer-scoped ticket creation for grievances. Autofills customer
     identity from the JWT, forces source=other, defaults status=open and
     priority=medium. Assignment is left blank so admins can triage."""
+    issue = (body.issue or "").strip()
+    if len(issue) < 3:
+        raise HTTPException(400, "Issue must be at least 3 characters")
+    if len(issue) > 2000:
+        raise HTTPException(400, "Issue is too long (max 2000 characters)")
     if body.mood not in TICKET_MOODS:
         raise HTTPException(400, f"Invalid mood. Must be one of {TICKET_MOODS}")
     c = await db.customers.find_one(
@@ -544,7 +562,7 @@ async def submit_grievance(body: GrievanceIn,
     if not c:
         raise HTTPException(404, "Customer not found")
     tags = [t.strip() for t in (body.tags or []) if t and t.strip()][:10]
-    issue_text = body.issue.strip()
+    issue_text = issue
     if tags:
         issue_text = f"[{', '.join(tags)}] {issue_text}"
     seq_doc = await db.ticket_sequence.find_one_and_update(
