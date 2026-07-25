@@ -11,14 +11,14 @@
     "zone_id": "95034042-75c2-481c-acd4-42900a086e89",
     "package_id": "30072fe4-af87-4e6b-bd92-802d347bfdeb"
   },
-  "customer_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI4NzY5MTMxZi1kYjI2LTRhOGMtYjhlMy01NjQ2MzRlZjVlMTciLCJwaG9uZSI6IjkwMTkwNjkwNTkiLCJ0ZW5hbnRfaWQiOiJ0ZW5hbnRfcmVzY2lnb19kZWZhdWx0IiwidHlwZSI6ImN1c3RvbWVyIiwiZXhwIjoxNzg0OTk3NzE4fQ.6jBwdr-DPYckk3IjG5yzto4fEShslwuncqvqvZ0Jx0c",
+  "customer_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI4NzY5MTMxZi1kYjI2LTRhOGMtYjhlMy01NjQ2MzRlZjVlMTciLCJwaG9uZSI6IjkwMTkwNjkwNTkiLCJ0ZW5hbnRfaWQiOiJ0ZW5hbnRfcmVzY2lnb19kZWZhdWx0IiwidHlwZSI6ImN1c3RvbWVyIiwiZXhwIjoxNzg0OTk4MTgxfQ.jdhpalctTg03-r2vCei9vz-9XajNSz4Bkp2CsRajl-E",
   "package": {
     "id": "30072fe4-af87-4e6b-bd92-802d347bfdeb",
     "name": "RED STAR"
   },
   "category": "D-BMW",
   "group": {
-    "id": "db53cb05-f6c6-4a14-a896-255effa2f604",
+    "id": "0dc80d09-c3a0-46c5-a82d-31e76d018209",
     "tenant_id": "tenant_rescigo_default",
     "name": "TEST_UI_ITER70 Purple Group",
     "notes": "UI group membership fixture",
@@ -26,10 +26,10 @@
       "95034042-75c2-481c-acd4-42900a086e89"
     ],
     "created_by": "ae261b3a-cbc7-4e5b-aee9-cb953598d3e2",
-    "created_at": "2026-07-25T14:41:58.277929+00:00"
+    "created_at": "2026-07-25T14:49:40.942808+00:00"
   },
   "multi": {
-    "id": "73764890-a62b-4983-b6dc-531b62905ad6",
+    "id": "5fa8d050-1bed-4d76-a756-d713e0959742",
     "tenant_id": "tenant_rescigo_default",
     "title": "TEST UI Multi Special Collection",
     "notes": "Multi-date rule notes",
@@ -37,7 +37,7 @@
     "lsgd_ids": [],
     "zone_ids": [],
     "special_zone_ids": [
-      "db53cb05-f6c6-4a14-a896-255effa2f604"
+      "0dc80d09-c3a0-46c5-a82d-31e76d018209"
     ],
     "all_districts": false,
     "all_lsgds": false,
@@ -49,7 +49,7 @@
     ],
     "is_active": true,
     "created_by": "ae261b3a-cbc7-4e5b-aee9-cb953598d3e2",
-    "created_at": "2026-07-25T14:41:58.393507+00:00"
+    "created_at": "2026-07-25T14:49:41.041787+00:00"
   },
   "multi_dates": [
     "2026-07-28",
@@ -57,7 +57,7 @@
     "2026-08-11"
   ],
   "single": {
-    "id": "32aaa29f-9bc5-4725-96d3-65140ea0f493",
+    "id": "52ea179d-35b4-4ec8-9963-7b93cae1f787",
     "tenant_id": "tenant_rescigo_default",
     "title": "TEST UI District Single Collection",
     "notes": "Single-date district notes",
@@ -75,7 +75,7 @@
     ],
     "is_active": true,
     "created_by": "ae261b3a-cbc7-4e5b-aee9-cb953598d3e2",
-    "created_at": "2026-07-25T14:41:58.506429+00:00"
+    "created_at": "2026-07-25T14:49:41.144958+00:00"
   },
   "single_date": "2026-07-27"
 }

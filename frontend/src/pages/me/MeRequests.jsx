@@ -27,6 +27,22 @@ const PRIORITY_STYLE = {
   LOW: "bg-[#F7F6F2] text-[#8A8780] border border-[#E5E2D9]",
 };
 
+/**
+ * Strip the "Select-all" marker we prepend to the notes/description when the
+ * customer picks 'Any of these dates'. Removes the bracket block AND its
+ * trailing 'Admin will notify …' sentence in a single regex sweep.
+ */
+function _stripAnyOfMarker(text) {
+  if (!text) return text;
+  // Match either (a) a leading newline + marker line, or (b) the marker at
+  // the very start of the string. Preserves the newline that follows the
+  // marker so surrounding lines stay joined correctly.
+  return text
+    .replace(/(?:\n|^)[^\n]*\[Any of:[^\]]*\][^\n]*/g, "")
+    .trim();
+}
+
+
 // Bag-request specific status styling (independent from SR statuses so
 // we don't accidentally reuse APPROVED green for a customer bag request
 // that's still awaiting fulfilment).
@@ -715,7 +731,10 @@ function CreateRequestWizard({ onClose, onCreated }) {
                         {dates.length > 0 && (
                           <div className="grid grid-cols-2 gap-2">
                             {dates.map(d => (
-                              <button key={d} onClick={() => setF(s => ({ ...s, preferred_date: d }))}
+                              <button key={d} onClick={() => setF(s => ({
+                                        ...s, preferred_date: d,
+                                        description: _stripAnyOfMarker(s.description),
+                                      }))}
                                       data-testid={`mr-date-${d}`}
                                       className={`p-2.5 border rounded-md text-sm flex items-center gap-2 ${f.preferred_date === d ? "border-[#2D5A27] bg-[#EFF3EE] text-[#2D5A27]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                                 <Calendar size={12}/>{new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
@@ -769,9 +788,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                                           onClick={() => setF(s => ({
                                             ...s,
                                             preferred_date: d,
-                                            description: (s.description || "")
-                                              .replace(/\s*\[Any of: [^\]]*\]\s*/g, "")
-                                              .trim(),
+                                            description: _stripAnyOfMarker(s.description),
                                           }))}
                                           className={`text-[11px] font-mono px-2 h-7 rounded border transition-colors ${f.preferred_date === d && !allSelected ? "bg-[#3B2C7F] text-white border-[#3B2C7F]" : "bg-white text-[#3B2C7F] border-[#3B2C7F]/30 hover:bg-[#F0EDF7]"}`}>
                                     {new Date(d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
@@ -783,9 +800,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                                         data-testid={`mr-scd-any-${r.id}`}
                                         onClick={() => setF(s => {
                                           const note = `[Any of: ${dateList.join(", ")}] Admin will notify the exact collection day.`;
-                                          const existing = (s.description || "")
-                                            .replace(/\s*\[Any of: [^\]]*\][^\.]*\.?/g, "")
-                                            .trim();
+                                          const existing = _stripAnyOfMarker(s.description);
                                           return {
                                             ...s,
                                             preferred_date: dateList[0],

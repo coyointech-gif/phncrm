@@ -1,47 +1,38 @@
 {
-  "summary": "Iter 70 backend/API and customer wizard tested. Backend regression passed 29/29. Browser verified both applicable rules, special-zone pill/notes, chip counts/testids, individual selection, Select-all encoding/highlight, no-schedule yellow banner, drop-flow hiding, and regular-grid regression. One frontend defect remains: choosing an individual date after Select all removes only the [Any of: ...] marker but leaves the generated exact-day sentence concatenated into customer notes.",
+  "verdict": "fixed",
+  "user_reported_bug": "iter 70 remaining defect from prior test report: after clicking 'Select all' on a multi-date special-collection rule in the customer /me/requests Step 4 wizard, clicking a single-date chip only stripped the '[Any of: ...]' bracket portion but left the trailing 'Admin will notify the exact collection day.' sentence in the notes/description. Regular grid date buttons also did not clear the Select-all marker at all.",
+  "summary": "No relevant testing skill found. Focused verification passed: helper edge cases, real customer /me/requests Step 4 wizard Select-all append/idempotency, individual special-date chip cleanup, regular grid date cleanup/unselected style, and /me/special-collection-dates response shape. The stale 'Admin will notify the exact collection day.' sentence no longer remains.",
   "backend_issues": {
     "critical": [],
     "minor": []
   },
   "frontend_issues": {
-    "ui_bugs": [
-      {
-        "component": "MeRequests CreateRequestWizard special-date chips",
-        "issue": "After Select all appends '[Any of: dates] Admin will notify the exact collection day.', clicking an individual chip removes the bracket marker but leaves 'Admin will notify the exact collection day.' and removes the separator/newline, producing text such as 'Keep gate unlockedAdmin will notify the exact collection day.'.",
-        "selector": "[data-testid^='mr-scd-'] and [data-testid='mr-notes']",
-        "priority": "MEDIUM"
-      }
-    ],
+    "ui_bugs": [],
     "integration_issues": [],
     "design_issues": []
   },
   "test_report_links": [
-    "/app/backend/tests/test_me_special_dates_surface.py",
-    "/app/test_reports/pytest/iter70_me_special_dates.xml",
-    "/app/test_reports/pytest/iter70_regression.xml"
+    "/app/test_reports/bug_verification_70_helper_test.js",
+    "/app/test_reports/bug_verification_70.json",
+    "/app/test_reports/iteration_70.json"
   ],
-  "action_items": [
-    "Fix the individual special-date chip description cleanup to remove the complete generated note, including 'Admin will notify the exact collection day.', while preserving user-authored notes and whitespace."
-  ],
+  "action_items": [],
   "critical_code_review_comments": [
-    "RCA: the individual-chip regex at MeRequests.jsx:773 removes only the bracketed '[Any of: ...]' token; unlike the Select-all cleanup regex, it does not consume the generated sentence. Its surrounding whitespace match also strips the newline, concatenating the leftover sentence with prior notes.",
-    "CreateRequestWizard is embedded in an 875-line MeRequests.jsx file; split the wizard/special-date selection into focused components and centralize generated-description add/remove helpers to avoid divergent regex behavior.",
-    "Regular date buttons do not clear an existing '[Any of: ...]' generated note or Select-all state. The request only explicitly requires special-date chips to be mutually exclusive, but selecting a regular date after Select all can submit a regular preferred_date with stale special-date instructions; clarify and likely clear the marker for every non-Select-all date choice."
+    "MeRequests.jsx now uses shared _stripAnyOfMarker for Select-all append, special-date chips, and regular date buttons. Code review found all three changed call sites wired to the helper.",
+    "Unit-level extracted-helper test passed the requested strings, including preserving 'Line 1\\nLine after' when marker is between lines."
   ],
   "updated_files": [
-    "/app/backend/tests/test_me_special_dates_surface.py",
-    "/app/test_reports/iter70_prepare_ui.py",
-    "/app/test_reports/iter70_ui_state.py",
+    "/app/test_reports/bug_verification_70_helper_test.js",
+    "/app/test_reports/bug_verification_70.json",
     "/app/test_reports/iteration_70.json"
   ],
   "success_rate": {
-    "backend": "100% (29/29 regression tests)",
-    "frontend": "92% of requested assertions; 1 description-cleanup defect"
+    "backend": "N/A frontend-only; API shape sanity check passed",
+    "frontend": "100% for reported bug assertions"
   },
-  "seed_data_creation": "Created transient TEST_ITER70/TEST_UI_ITER70 special-health-zone and two special-date rules against customer 8769131f-db26-4a8c-b8e3-564634ef5e17. Temporarily hid/restored that customer's schedules and temporarily changed/restored its package service type to exercise no-schedule and drop flows. All special-date/group fixtures were deleted in dependency order; temporary DB state was restored.",
-  "should_call_test_agent_after_fix": true,
+  "seed_data_creation": "Used /app/test_reports/iter70_prepare_ui.py to create transient TEST_UI_ITER70 special-health-zone plus one multi-date and one single-date special collection rule for customer 8769131f-db26-4a8c-b8e3-564634ef5e17. Cleanup returned 200 for single, multi, and group. One transient service request created during browser automation was deleted from Mongo after verifying persisted description was 'Keep gate unlocked'.",
+  "retest_needed": false,
   "should_main_agent_self_test": false,
-  "context_for_next_testing_agent": "Use /app/test_reports/iter70_prepare_ui.py to seed browser fixtures and cleanup afterward. Browser passed: applicable special-zone + district rules, multi Select-all + three chips, single rule without Select-all, purple/white selected styles, exact marker append, marker clearing, no-schedule yellow banner, drop flow hidden, and regular grid. Retest the full generated sentence removal after the regex/helper fix and check regular-date selection after Select all.",
-  "rca_of_the_issue": "Reproduce: Step 4, enter 'Keep gate unlocked', click Select all on the 3-date rule, then click an individual special-date chip. Expected description returns to 'Keep gate unlocked'. Actual is 'Keep gate unlockedAdmin will notify the exact collection day.'. The chip handler uses /.\\s*\\[Any of: [^\\]]*\\]\\s*/ behavior (source regex without leading dot) that removes only the bracket block plus whitespace; it leaves the sentence generated by Select all and collapses the newline."
+  "context_for_next_testing_agent": "Fixtures were cleaned up. Browser proof: Select-all produced exactly 'Keep gate unlocked\\n[Any of: 2026-07-28, 2026-08-04, 2026-08-11] Admin will notify the exact collection day.', double-click did not duplicate it, clicking a special date returned notes to 'Keep gate unlocked', and clicking regular grid date 2026-08-01 also returned notes to 'Keep gate unlocked' while Select-all class returned to unselected styling.",
+  "rca_of_the_issue": "Prior defect was divergent cleanup regex in date-chip handlers. The fix centralizes cleanup through _stripAnyOfMarker(text), whose regex removes the full generated marker line including the trailing sentence, and regular grid date buttons now call it too."
 }
