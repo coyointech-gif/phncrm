@@ -404,7 +404,15 @@ export default function ServiceRequestForm() {
               <div className="mt-2 space-y-2">
                 {specialDates.map(r => (
                   <div key={r.id}>
-                    <div className="text-xs font-medium text-[#1A1A1A]">{r.title}</div>
+                    <div className="text-xs font-medium text-[#1A1A1A]">
+                      {r.title}
+                      {(r.special_zones || []).map(sz => (
+                        <span key={sz.id}
+                              className="ml-1.5 inline-flex items-center gap-0.5 text-[9px] uppercase tracking-[0.1em] bg-[#F0EDF7] border border-[#3B2C7F]/25 text-[#3B2C7F] px-1.5 py-0.5 rounded">
+                          ◆ {sz.name}
+                        </span>
+                      ))}
+                    </div>
                     {r.notes && <div className="text-[11px] text-[#5C5A55]">{r.notes}</div>}
                     <div className="flex flex-wrap gap-1.5 mt-1">
                       {r.dates.slice(0, 8).map(d => (

@@ -31,12 +31,25 @@ export default function CustomerDetail() {
   const [data, setData] = useState(null);
   const [tab, setTab] = useState("overview");
   const [editOpen, setEditOpen] = useState(false);
+  const [specialZones, setSpecialZones] = useState([]);
+  const [specialDates, setSpecialDates] = useState([]);
 
   const load = async () => {
     try { const r = await api.get(`/customers/${id}/profile`); setData(r.data); }
     catch (e) { toast.error(formatApiError(e)); }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
+  useEffect(() => {
+    load();
+    // Load the customer's special-health-zone memberships + any upcoming
+    // matching special-collection dates so we can show a chip badge.
+    api.get(`/customers/${id}/special-zones`)
+      .then(r => setSpecialZones(r.data?.zones || []))
+      .catch(() => setSpecialZones([]));
+    api.get(`/customers/${id}/special-collection-dates`)
+      .then(r => setSpecialDates(r.data?.rules || []))
+      .catch(() => setSpecialDates([]));
+    /* eslint-disable-next-line */
+  }, [id]);
 
   const verify = async (decision) => {
     try {
@@ -107,6 +120,34 @@ export default function CustomerDetail() {
           }`}>
             <Icon size={11} weight="fill" /> {c.status}
           </div>
+
+          {/* Special Health Zone membership + upcoming special collection */}
+          {(specialZones.length > 0 || specialDates.length > 0) && (
+            <div className="mt-4 border-t border-[#E5E2D9] pt-3" data-testid="cd-special-zones">
+              {specialZones.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {specialZones.map(sz => (
+                    <span key={sz.id}
+                          data-testid={`cd-sz-${sz.id}`}
+                          className="inline-flex items-center gap-1 bg-[#F0EDF7] border border-[#3B2C7F]/25 text-[#3B2C7F] px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.1em]">
+                      <span className="text-[#3B2C7F]">◆</span> {sz.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {specialDates.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Upcoming Special Collections</div>
+                  {specialDates.slice(0, 3).map(r => (
+                    <div key={r.id} className="text-[11px] text-[#1A1A1A]" data-testid={`cd-scd-${r.id}`}>
+                      <span className="font-medium">{r.title}</span>
+                      <span className="ml-1 text-[#2D5A27] font-mono">→ {r.dates[0]}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="mt-6 space-y-3 text-sm">
             <InfoRow icon={Phone} label="Phone" value={c.phone} />

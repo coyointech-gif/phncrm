@@ -1,0 +1,41 @@
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhZTI2MWIzYS1jYmM3LTRlNWItYWVlOS1jYjk1MzU5OGQzZTIiLCJlbWFpbCI6ImhlbGxvLnJlYWN0ZG1AZ21haWwuY29tIiwicm9sZSI6InN1cGVyYWRtaW4iLCJ0ZW5hbnRfaWQiOiJ0ZW5hbnRfcmVzY2lnb19kZWZhdWx0IiwidHlwZSI6ImFjY2VzcyIsImV4cCI6MTc4NTAzMTQ2MX0.P1SloHBaFAfSoTWBsUDUl0XV0AEZXyjOrR-iBnOGIEY",
+  "api": "https://rescigo-master-panel.preview.emergentagent.com/api",
+  "customer": {
+    "id": "8769131f-db26-4a8c-b8e3-564634ef5e17",
+    "name": "manju nath s ",
+    "zone_id": "95034042-75c2-481c-acd4-42900a086e89"
+  },
+  "group": {
+    "id": "8da39dc1-1c8f-4cfb-a8fe-93b407102d59",
+    "tenant_id": "tenant_rescigo_default",
+    "name": "TEST_UI_North_Belt",
+    "notes": "Customer and SR banner browser fixture",
+    "zone_ids": [
+      "95034042-75c2-481c-acd4-42900a086e89"
+    ],
+    "created_by": "ae261b3a-cbc7-4e5b-aee9-cb953598d3e2",
+    "created_at": "2026-07-25T14:07:10.861750+00:00"
+  },
+  "rule": {
+    "id": "368b1b16-1d7b-493b-8425-fd7eea36b9f8",
+    "tenant_id": "tenant_rescigo_default",
+    "title": "TEST_UI_Upcoming_Collection",
+    "notes": "",
+    "district_ids": [],
+    "lsgd_ids": [],
+    "zone_ids": [],
+    "special_zone_ids": [
+      "8da39dc1-1c8f-4cfb-a8fe-93b407102d59"
+    ],
+    "all_districts": false,
+    "all_lsgds": false,
+    "all_zones": false,
+    "dates": [
+      "2026-08-03"
+    ],
+    "is_active": true,
+    "created_by": "ae261b3a-cbc7-4e5b-aee9-cb953598d3e2",
+    "created_at": "2026-07-25T14:07:10.977164+00:00"
+  }
+}

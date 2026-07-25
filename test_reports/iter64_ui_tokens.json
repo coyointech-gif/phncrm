@@ -1,0 +1,10 @@
+{
+  "super_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhZTI2MWIzYS1jYmM3LTRlNWItYWVlOS1jYjk1MzU5OGQzZTIiLCJlbWFpbCI6ImhlbGxvLnJlYWN0ZG1AZ21haWwuY29tIiwicm9sZSI6InN1cGVyYWRtaW4iLCJ0ZW5hbnRfaWQiOiJ0ZW5hbnRfcmVzY2lnb19kZWZhdWx0IiwidHlwZSI6ImFjY2VzcyIsImV4cCI6MTc4NTAzMTQ2MX0.P1SloHBaFAfSoTWBsUDUl0XV0AEZXyjOrR-iBnOGIEY",
+  "manager_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhMGM2MzJjMi0xNGRmLTRjODMtOGVlYy0yNjFjMmJkMDAxOWQiLCJlbWFpbCI6Im1hbmFnZXJAcmVzY2lnby5oZWFsdGgiLCJyb2xlIjoibWFuYWdlciIsInRlbmFudF9pZCI6InRlbmFudF9yZXNjaWdvX2RlZmF1bHQiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzg1MDMxNDYxfQ.csIpdrxHE2pxbXZ62i4I94ChxlSjdQ8VG-x0iZBLJFc",
+  "reduced": [
+    "operations.*",
+    "customers.*",
+    "crm.*"
+  ],
+  "api": "https://rescigo-master-panel.preview.emergentagent.com/api"
+}

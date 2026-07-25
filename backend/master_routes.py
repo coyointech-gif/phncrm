@@ -791,6 +791,112 @@ async def delete_drop(did: str,
 
 
 # ============================================================
+# Special Health Zones — named groups of health zones that can
+# be reused inside Special Collection Dates and shown as chips
+# on Customer Detail / SR create surfaces.
+# ============================================================
+class SpecialHealthZoneIn(BaseModel):
+    name: str = Field(min_length=1, max_length=140)
+    notes: Optional[str] = Field(default="", max_length=1000)
+    zone_ids: List[str] = []
+
+
+@router.post("/special-health-zones")
+async def create_special_health_zone(body: SpecialHealthZoneIn,
+                                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    if not body.zone_ids:
+        raise HTTPException(400, "Pick at least one health zone")
+    doc = {
+        "id": new_id(),
+        "tenant_id": user["tenant_id"],
+        "name": body.name.strip(),
+        "notes": (body.notes or "").strip(),
+        "zone_ids": list(body.zone_ids),
+        "created_by": user["id"],
+        "created_at": now_iso(),
+    }
+    await db.special_health_zones.insert_one(doc)
+    await audit(user["tenant_id"], user["id"], "master.special_zone.create", doc["id"])
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/special-health-zones")
+async def list_special_health_zones(user: dict = Depends(get_current_user)):
+    rows = await db.special_health_zones.find(
+        {"tenant_id": user["tenant_id"]}, {"_id": 0},
+    ).sort("created_at", -1).to_list(2000)
+    return rows
+
+
+@router.put("/special-health-zones/{szid}")
+async def update_special_health_zone(szid: str, body: SpecialHealthZoneIn,
+                                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    if not body.zone_ids:
+        raise HTTPException(400, "Pick at least one health zone")
+    res = await db.special_health_zones.update_one(
+        {"id": szid, "tenant_id": user["tenant_id"]},
+        {"$set": {"name": body.name.strip(), "notes": (body.notes or "").strip(),
+                    "zone_ids": list(body.zone_ids),
+                    "updated_at": now_iso(), "updated_by": user["id"]}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Not found")
+    await audit(user["tenant_id"], user["id"], "master.special_zone.update", szid)
+    return {"success": True}
+
+
+@router.delete("/special-health-zones/{szid}")
+async def delete_special_health_zone(szid: str,
+                                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    # Guard: reject if this special zone is referenced by any special date.
+    ref = await db.special_collection_dates.count_documents(
+        {"tenant_id": user["tenant_id"], "special_zone_ids": szid},
+    )
+    if ref > 0:
+        raise HTTPException(409, f"Special zone is used by {ref} collection date(s). Remove those first.")
+    res = await db.special_health_zones.delete_one(
+        {"id": szid, "tenant_id": user["tenant_id"]},
+    )
+    if res.deleted_count == 0:
+        raise HTTPException(404, "Not found")
+    await audit(user["tenant_id"], user["id"], "master.special_zone.delete", szid)
+    return {"success": True}
+
+
+async def _resolve_special_zone_ids(tid: str, special_zone_ids: List[str]) -> set:
+    """Given a list of special-health-zone ids, return the flat set of the
+    concrete `zone_ids` they cover."""
+    if not special_zone_ids:
+        return set()
+    docs = await db.special_health_zones.find(
+        {"tenant_id": tid, "id": {"$in": special_zone_ids}},
+        {"_id": 0, "zone_ids": 1},
+    ).to_list(500)
+    out: set = set()
+    for d in docs:
+        for z in d.get("zone_ids", []):
+            out.add(z)
+    return out
+
+
+async def get_customer_special_zones(tid: str, customer_id: str) -> List[dict]:
+    """Return the special-health-zones this customer belongs to (their
+    `zone_id` is in the group's `zone_ids`)."""
+    cust = await db.customers.find_one(
+        {"id": customer_id, "tenant_id": tid},
+        {"_id": 0, "zone_id": 1},
+    )
+    if not cust or not cust.get("zone_id"):
+        return []
+    rows = await db.special_health_zones.find(
+        {"tenant_id": tid, "zone_ids": cust["zone_id"]},
+        {"_id": 0, "id": 1, "name": 1, "notes": 1},
+    ).to_list(200)
+    return rows
+
+
+# ============================================================
 # Special Collection Dates — ad-hoc / seasonal service drives
 # scoped by district, LSGD, health-zone or "all" wildcards.
 # Surfaces in customer dashboard + staff SR scheduling flow.
@@ -803,6 +909,10 @@ class SpecialCollectionDateIn(BaseModel):
     district_ids: List[str] = []
     lsgd_ids: List[str] = []
     zone_ids: List[str] = []
+    # New: named Special Health Zone groupings. Server-side they are
+    # expanded into their child `zone_ids` at match time so customers
+    # sitting in any of the group's zones will match.
+    special_zone_ids: List[str] = []
     all_districts: bool = False
     all_lsgds: bool = False
     all_zones: bool = False
@@ -841,9 +951,10 @@ def _expand_special_dates(body: SpecialCollectionDateIn) -> List[str]:
 
 def _validate_special_targets(body: SpecialCollectionDateIn):
     has_target = (body.all_districts or body.all_lsgds or body.all_zones
-                  or body.district_ids or body.lsgd_ids or body.zone_ids)
+                  or body.district_ids or body.lsgd_ids or body.zone_ids
+                  or body.special_zone_ids)
     if not has_target:
-        raise HTTPException(400, "Pick at least one district / LSGD / zone (or tick 'select all').")
+        raise HTTPException(400, "Pick at least one district / LSGD / zone / special-zone (or tick 'select all').")
 
 
 @router.post("/special-collection-dates")
@@ -861,6 +972,7 @@ async def create_special_date(body: SpecialCollectionDateIn,
         "district_ids":  [] if body.all_districts else list(body.district_ids),
         "lsgd_ids":      [] if body.all_lsgds     else list(body.lsgd_ids),
         "zone_ids":      [] if body.all_zones     else list(body.zone_ids),
+        "special_zone_ids": [] if body.all_zones  else list(body.special_zone_ids),
         "all_districts": bool(body.all_districts),
         "all_lsgds":     bool(body.all_lsgds),
         "all_zones":     bool(body.all_zones),
@@ -905,6 +1017,7 @@ async def update_special_date(sid: str, body: SpecialCollectionDateIn,
             "district_ids":  [] if body.all_districts else list(body.district_ids),
             "lsgd_ids":      [] if body.all_lsgds     else list(body.lsgd_ids),
             "zone_ids":      [] if body.all_zones     else list(body.zone_ids),
+            "special_zone_ids": [] if body.all_zones  else list(body.special_zone_ids),
             "all_districts": bool(body.all_districts),
             "all_lsgds":     bool(body.all_lsgds),
             "all_zones":     bool(body.all_zones),
@@ -933,21 +1046,36 @@ async def delete_special_date(sid: str,
 
 
 # ---------- Shared helper: find rules that match a customer's location ----------
-def _matches_customer(rule: dict, customer: dict) -> bool:
+def _matches_customer(rule: dict, customer: dict,
+                       special_zone_map: Optional[dict] = None) -> bool:
     """Return True when this special-collection rule applies to the given
     customer.  A rule matches when EVERY targeting axis it has configured
     is satisfied — targeting axes with no selection are ignored, and
-    axes with `all_*` flag match automatically."""
+    axes with `all_*` flag match automatically.  The Zones axis is the
+    UNION of the raw `zone_ids` and every child zone contained in any of
+    the rule's `special_zone_ids` (expanded via `special_zone_map`)."""
     ok_d = rule.get("all_districts") or (
         not rule.get("district_ids")
         or customer.get("district_id") in rule.get("district_ids", []))
     ok_l = rule.get("all_lsgds") or (
         not rule.get("lsgd_ids")
         or customer.get("lsgd_id") in rule.get("lsgd_ids", []))
+    # Build the effective zone set = raw zones ∪ expanded special zones
+    raw_zones = list(rule.get("zone_ids") or [])
+    for szid in rule.get("special_zone_ids") or []:
+        raw_zones.extend((special_zone_map or {}).get(szid, []))
     ok_z = rule.get("all_zones") or (
-        not rule.get("zone_ids")
-        or customer.get("zone_id") in rule.get("zone_ids", []))
+        not raw_zones or customer.get("zone_id") in raw_zones)
     return bool(ok_d and ok_l and ok_z)
+
+
+async def _load_special_zone_map(tid: str) -> dict:
+    """Return `{special_zone_id: [zone_id, ...]}` for the tenant.  Used to
+    resolve `special_zone_ids` at match-time."""
+    docs = await db.special_health_zones.find(
+        {"tenant_id": tid}, {"_id": 0, "id": 1, "zone_ids": 1},
+    ).to_list(2000)
+    return {d["id"]: list(d.get("zone_ids") or []) for d in docs}
 
 
 async def get_customer_special_dates(tid: str, customer_id: str,
@@ -961,21 +1089,34 @@ async def get_customer_special_dates(tid: str, customer_id: str,
     rules = await db.special_collection_dates.find(
         {"tenant_id": tid, "is_active": {"$ne": False}}, {"_id": 0},
     ).to_list(2000)
+    sz_map = await _load_special_zone_map(tid)
+    # Build a lookup for special-zone metadata (name) so we can annotate
+    # each returned rule with the group name(s) that caused the match.
+    sz_meta = await db.special_health_zones.find(
+        {"tenant_id": tid}, {"_id": 0, "id": 1, "name": 1},
+    ).to_list(2000)
+    sz_name_map = {d["id"]: d.get("name", "") for d in sz_meta}
     from datetime import date
     today = date.today().isoformat()
     out = []
     for r in rules:
-        if not _matches_customer(r, cust):
+        if not _matches_customer(r, cust, sz_map):
             continue
         dates = r.get("dates", [])
         if upcoming_only:
             dates = [d for d in dates if d >= today]
         if not dates:
             continue
+        # Which special zones actually matched this customer?
+        matched_sz = []
+        cust_zone = cust.get("zone_id")
+        for szid in r.get("special_zone_ids") or []:
+            if cust_zone and cust_zone in (sz_map.get(szid) or []):
+                matched_sz.append({"id": szid, "name": sz_name_map.get(szid, "")})
         out.append({
             "id": r["id"], "title": r["title"], "notes": r.get("notes", ""),
             "dates": dates,
+            "special_zones": matched_sz,
         })
-    # Sort by earliest date first
     out.sort(key=lambda r: r["dates"][0] if r["dates"] else "9999")
     return out

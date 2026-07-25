@@ -1142,6 +1142,16 @@ async def customer_special_collection_dates(cid: str,
     return {"rules": rows}
 
 
+@router.get("/customers/{cid}/special-zones")
+async def customer_special_zones(cid: str,
+                                    user: dict = Depends(get_current_user)):
+    """Which named special-health-zone groups this customer belongs to.
+    Used for chip display on the customer detail page."""
+    from master_routes import get_customer_special_zones
+    zones = await get_customer_special_zones(user["tenant_id"], cid)
+    return {"zones": zones}
+
+
 
 
 @router.post("/customers/{cid}/notes")

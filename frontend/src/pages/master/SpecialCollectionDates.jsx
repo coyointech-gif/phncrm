@@ -19,6 +19,7 @@ const EMPTY_FORM = {
   district_ids: [],
   lsgd_ids: [],
   zone_ids: [],
+  special_zone_ids: [],
   all_districts: false,
   all_lsgds: false,
   all_zones: false,
@@ -28,23 +29,31 @@ const EMPTY_FORM = {
   is_active: true,
 };
 
+const EMPTY_SZ = { id: null, name: "", notes: "", zone_ids: [] };
+
 export default function SpecialCollectionDates() {
   const [items, setItems] = useState([]);
   const [zones, setZones] = useState([]);
   const [locations, setLocations] = useState([]);
+  const [specialZones, setSpecialZones] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [drawer, setDrawer] = useState(false);
   const [dateInput, setDateInput] = useState("");
   const [busy, setBusy] = useState(false);
+  // Special-Health-Zone side-panel state
+  const [szForm, setSzForm] = useState(EMPTY_SZ);
+  const [szDrawer, setSzDrawer] = useState(false);
+  const [szBusy, setSzBusy] = useState(false);
 
   const load = async () => {
     try {
-      const [s, z, l] = await Promise.all([
+      const [s, z, l, sz] = await Promise.all([
         api.get("/special-collection-dates"),
         api.get("/zones"),
         api.get("/locations"),
+        api.get("/special-health-zones"),
       ]);
-      setItems(s.data); setZones(z.data); setLocations(l.data);
+      setItems(s.data); setZones(z.data); setLocations(l.data); setSpecialZones(sz.data);
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); }, []);
@@ -73,6 +82,7 @@ export default function SpecialCollectionDates() {
       district_ids: row.district_ids || [],
       lsgd_ids: row.lsgd_ids || [],
       zone_ids: row.zone_ids || [],
+      special_zone_ids: row.special_zone_ids || [],
       all_districts: !!row.all_districts,
       all_lsgds: !!row.all_lsgds,
       all_zones: !!row.all_zones,
@@ -85,6 +95,46 @@ export default function SpecialCollectionDates() {
     setDrawer(true);
   };
   const close = () => setDrawer(false);
+
+  // ------- Special Health Zone drawer handlers -------
+  const openNewSz = () => { setSzForm(EMPTY_SZ); setSzDrawer(true); };
+  const openEditSz = (row) => {
+    setSzForm({ id: row.id, name: row.name || "", notes: row.notes || "",
+                 zone_ids: row.zone_ids || [] });
+    setSzDrawer(true);
+  };
+  const closeSz = () => setSzDrawer(false);
+  const toggleSzZone = (id) => {
+    setSzForm(f => {
+      const cur = new Set(f.zone_ids);
+      if (cur.has(id)) cur.delete(id); else cur.add(id);
+      return { ...f, zone_ids: Array.from(cur) };
+    });
+  };
+  const submitSz = async () => {
+    if (!szForm.name.trim()) { toast.error("Group name is required"); return; }
+    if (szForm.zone_ids.length === 0) { toast.error("Pick at least one health zone"); return; }
+    setSzBusy(true);
+    try {
+      const payload = { name: szForm.name, notes: szForm.notes, zone_ids: szForm.zone_ids };
+      if (szForm.id) {
+        await api.put(`/special-health-zones/${szForm.id}`, payload);
+        toast.success("Group updated");
+      } else {
+        await api.post("/special-health-zones", payload);
+        toast.success("Group created");
+      }
+      closeSz(); load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setSzBusy(false);
+  };
+  const deleteSz = async (row) => {
+    if (!window.confirm(`Delete special zone "${row.name}"?`)) return;
+    try {
+      await api.delete(`/special-health-zones/${row.id}`);
+      toast.success("Deleted"); load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
 
   const toggleId = (field, id) => {
     setForm(f => {
@@ -106,8 +156,9 @@ export default function SpecialCollectionDates() {
   const submit = async () => {
     if (!form.title.trim()) { toast.error("Title is required"); return; }
     const anyTarget = form.all_districts || form.all_lsgds || form.all_zones
-      || form.district_ids.length || form.lsgd_ids.length || form.zone_ids.length;
-    if (!anyTarget) { toast.error("Pick at least one district / LSGD / zone"); return; }
+      || form.district_ids.length || form.lsgd_ids.length || form.zone_ids.length
+      || form.special_zone_ids.length;
+    if (!anyTarget) { toast.error("Pick at least one district / LSGD / zone / special-zone"); return; }
     if (form.dates.length === 0 && !(form.range_start && form.range_end)) {
       toast.error("Add at least one date (or a range)");
       return;
@@ -140,6 +191,7 @@ export default function SpecialCollectionDates() {
   const districtName = (id) => districts.find(d => d.id === id)?.name || id;
   const lsgdName = (id) => locations.find(l => l.id === id)?.name || id;
   const zoneName = (id) => zones.find(z => z.id === id)?.name || id;
+  const szName = (id) => specialZones.find(s => s.id === id)?.name || id;
 
   return (
     <AppShell>
@@ -159,6 +211,42 @@ export default function SpecialCollectionDates() {
                   className="inline-flex items-center gap-2 h-10 px-4 rounded-md bg-[#2D5A27] text-white text-sm font-medium hover:bg-[#3A7033]">
             <Plus weight="bold" /> New Special Date
           </button>
+        </div>
+
+        {/* Special Health Zones — named zone groups reusable in the picker */}
+        <div className="border border-[#E5E2D9] rounded-lg bg-white p-4" data-testid="sz-panel">
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div>
+              <div className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55] font-semibold">Special Health Zones</div>
+              <div className="text-xs text-[#8A8780] mt-0.5 max-w-xl">
+                Reusable named groups of health zones (e.g. "North Belt", "Coastal Ward Cluster")
+                so you can target multiple zones in one click when creating a special date.
+              </div>
+            </div>
+            <button data-testid="new-sz-btn" onClick={openNewSz}
+                    className="inline-flex items-center gap-1 h-8 px-3 border border-[#2D5A27] text-[#2D5A27] rounded-md text-xs hover:bg-[#EDF7EA]">
+              <Plus weight="bold" size={12} /> New Group
+            </button>
+          </div>
+          {specialZones.length === 0 ? (
+            <div className="mt-3 text-[11px] text-[#8A8780]">No special health zones yet.</div>
+          ) : (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {specialZones.map(sz => (
+                <div key={sz.id} data-testid={`sz-row-${sz.id}`}
+                     className="inline-flex items-center gap-1 bg-[#EDF7EA] border border-[#2D5A27]/25 text-[#1A3317] px-2 py-1 rounded text-xs">
+                  <span className="font-medium">{sz.name}</span>
+                  <span className="text-[10px] text-[#5C5A55]">· {sz.zone_ids?.length || 0} zones</span>
+                  <button onClick={() => openEditSz(sz)} className="ml-1 text-[#2D5A27] hover:opacity-70">
+                    <PencilSimple size={12} />
+                  </button>
+                  <button onClick={() => deleteSz(sz)} className="text-[#8A2C2C] hover:opacity-70">
+                    <Trash size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="grid gap-3">
@@ -190,6 +278,9 @@ export default function SpecialCollectionDates() {
                         (r.lsgd_ids || []).map(id => <Chip key={id}>{lsgdName(id)}</Chip>)}
                       {r.all_zones ? <Chip color="green">All Zones</Chip> :
                         (r.zone_ids || []).map(id => <Chip key={id} color="green">{zoneName(id)}</Chip>)}
+                      {(r.special_zone_ids || []).map(id => (
+                        <Chip key={id} color="purple">◆ {szName(id)}</Chip>
+                      ))}
                     </div>
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       {upcoming.slice(0, 12).map(d => (
@@ -275,6 +366,33 @@ export default function SpecialCollectionDates() {
                 }))}
               />
 
+              {/* Special Health Zone picker — named zone groups. Selecting
+                  a group expands into every zone inside it at match time. */}
+              {specialZones.length > 0 && !form.all_zones && (
+                <div>
+                  <div className="text-[11px] uppercase tracking-[0.15em] text-[#5C5A55] mb-1.5">
+                    Special Health Zones ({specialZones.length})
+                  </div>
+                  <div data-testid="scd-special-zones" className="max-h-40 overflow-y-auto border border-[#3B2C7F]/25 rounded-md p-2 bg-[#FAF9FE]">
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-1">
+                      {specialZones.map(sz => (
+                        <label key={sz.id}
+                                data-testid={`scd-sz-${sz.id}`}
+                                className="inline-flex items-center gap-1.5 px-2 py-1 rounded hover:bg-[#EDE8F7] cursor-pointer">
+                          <input type="checkbox"
+                                  checked={form.special_zone_ids.includes(sz.id)}
+                                  onChange={() => toggleId("special_zone_ids", sz.id)} />
+                          <span className="text-xs text-[#1A1A1A] truncate">
+                            <span className="text-[#3B2C7F]">◆</span> {sz.name}
+                            <span className="text-[10px] text-[#8A8780] ml-1">·{sz.zone_ids?.length || 0}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <SectionHeading icon={<Calendar size={14} />} text="Collection dates" />
 
               <div>
@@ -336,6 +454,58 @@ export default function SpecialCollectionDates() {
             </div>
           </Drawer>
         )}
+
+        {szDrawer && (
+          <Drawer onClose={closeSz} title={szForm.id ? "Edit Special Health Zone" : "New Special Health Zone"}>
+            <div className="space-y-4">
+              <FieldRow label="Group name *">
+                <input data-testid="sz-name" value={szForm.name}
+                       onChange={e => setSzForm(f => ({...f, name: e.target.value}))}
+                       maxLength={140}
+                       placeholder="North Belt · Coastal Cluster · Special Ward Group…"
+                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white" />
+              </FieldRow>
+              <FieldRow label="Notes (optional)">
+                <textarea data-testid="sz-notes" value={szForm.notes}
+                          onChange={e => setSzForm(f => ({...f, notes: e.target.value}))}
+                          rows={2} maxLength={1000}
+                          className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md bg-white" />
+              </FieldRow>
+              <div>
+                <div className="text-[11px] uppercase tracking-[0.15em] text-[#5C5A55] mb-1.5">
+                  Health Zones ({zones.length})
+                </div>
+                <div data-testid="sz-zones" className="max-h-56 overflow-y-auto border border-[#E5E2D9] rounded-md p-2 bg-[#FAFAF7]">
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-1">
+                    {zones.length === 0 && (
+                      <div className="col-span-full text-[11px] text-[#8A8780] py-2 px-1">No health zones exist yet</div>
+                    )}
+                    {zones.map(z => (
+                      <label key={z.id} className="inline-flex items-center gap-1.5 px-2 py-1 rounded hover:bg-[#EDF7EA] cursor-pointer">
+                        <input type="checkbox" checked={szForm.zone_ids.includes(z.id)}
+                               onChange={() => toggleSzZone(z.id)} />
+                        <span className="text-xs text-[#1A1A1A] truncate">{z.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div className="text-[10px] text-[#8A8780] mt-1">
+                  {szForm.zone_ids.length} zone{szForm.zone_ids.length === 1 ? "" : "s"} selected
+                </div>
+              </div>
+            </div>
+            <div className="mt-6 flex gap-2 justify-end pt-4 border-t border-[#E5E2D9]">
+              <button onClick={closeSz}
+                      className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm hover:bg-[#F7F6F2]">
+                Cancel
+              </button>
+              <button data-testid="sz-save" disabled={szBusy} onClick={submitSz}
+                      className="h-10 px-5 bg-[#2D5A27] text-white rounded-md text-sm font-medium hover:bg-[#3A7033] disabled:opacity-50">
+                {szBusy ? "Saving…" : (szForm.id ? "Save changes" : "Create group")}
+              </button>
+            </div>
+          </Drawer>
+        )}
       </div>
     </AppShell>
   );
@@ -345,6 +515,8 @@ export default function SpecialCollectionDates() {
 const Chip = ({ color, children }) => {
   const cls = color === "green"
     ? "bg-[#EDF7EA] text-[#1A3317] border-[#2D5A27]/25"
+    : color === "purple"
+    ? "bg-[#F0EDF7] text-[#3B2C7F] border-[#3B2C7F]/25"
     : "bg-[#F7F6F2] text-[#5C5A55] border-[#E5E2D9]";
   return (
     <span className={`inline-flex items-center px-1.5 py-0.5 border rounded text-[10px] uppercase tracking-[0.1em] ${cls}`}>
