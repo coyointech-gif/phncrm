@@ -6,6 +6,35 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 108 (2026-02) — Grievance SLA auto-escalation
+
+**Backend** (`crm_routes.py::list_tickets`):
+- Grievance tickets (`source == "other"`) that stay unactioned for **≥ 48h**
+  are auto-promoted from any lower priority to `priority = "high"`.
+- Escalation is idempotent — a `sla_escalated_at` ISO timestamp marker is
+  stamped on the ticket so subsequent list refreshes never re-trigger.
+- Critical: `updated_at` is intentionally **NOT** touched. That keeps the
+  CRM blink-red timer honest (it's driven by `hours_since_activity`), so
+  an escalated ticket keeps pulsing red until an agent actually replies.
+- Audit event `crm.ticket.sla_escalate` records the escalated ticket IDs.
+- Only grievance tickets escalate; other `source` values (call/email/etc.)
+  keep their operator-assigned priority unchanged.
+
+**Frontend** (`pages/crm/Tickets.jsx`):
+- New maroon `SLA` chip renders next to the priority pill whenever
+  `sla_escalated_at` is present, with a hover tooltip showing the
+  escalation timestamp. `data-testid="tkt-sla-badge-{id}"`.
+
+**Verified** via a scripted 3-ticket fixture (stale grievance, fresh
+grievance, stale non-grievance): only the stale grievance escalates,
+`updated_at` unchanged, second list call is a no-op.
+
+**Scope note**: The user deferred the other two grievance enhancements
+(auto-ack email via Resend, and voice-note recording) to a later
+iteration. Integration playbooks for Resend + Emergent object storage
+were retrieved and are ready for a future pass.
+
+
 ### Iter 104 (2026-07-24) — Attendance boundaries in Staff Activity PDF report
 
 **Backend** (`workforce_routes.py`):

@@ -356,6 +356,15 @@ function Row({ t, zebra, canEdit, onStatus }) {
         <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${PRI_COLOR[t.priority]}`}>
           {t.priority}
         </span>
+        {t.sla_escalated_at && (
+          <span
+            className="ml-1 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] rounded bg-[#8A2C2C] text-white"
+            data-testid={`tkt-sla-badge-${t.id}`}
+            title={`Auto-escalated after 48h inactivity on ${String(t.sla_escalated_at).replace('T',' ').slice(0,16)}`}
+          >
+            SLA
+          </span>
+        )}
       </td>
       <td className="px-4 py-3">
         <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${ST_COLOR[t.status]}`}>

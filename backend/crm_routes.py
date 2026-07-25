@@ -509,6 +509,12 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
     # was written out-of-order). The CRM list uses this to blink tickets
     # that haven't seen action in >24h and aren't closed yet.
     now = datetime.now(timezone.utc)
+    # Iter 108 — Grievance SLA: auto-escalate priority to "high" when a
+    # grievance ticket (source=other) has been unactioned for 48h. We do
+    # NOT touch `updated_at` — that would reset the blink-red timer and
+    # hide the SLA breach from CRM agents. A separate `sla_escalated_at`
+    # marker keeps the escalation idempotent across list refreshes.
+    escalate_ids: list[str] = []
     for r in rows:
         latest = None
         for key in ("updated_at", "created_at"):
@@ -523,9 +529,32 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
                 continue
         if latest:
             delta = (now - latest).total_seconds()
-            r["hours_since_activity"] = round(delta / 3600, 1)
+            hrs = round(delta / 3600, 1)
+            r["hours_since_activity"] = hrs
+            if (
+                r.get("source") == "other"
+                and r.get("status") in ("open", "in_progress")
+                and r.get("priority") != "high"
+                and not r.get("sla_escalated_at")
+                and hrs >= 48
+            ):
+                r["priority"] = "high"
+                r["sla_escalated_at"] = now.isoformat()
+                escalate_ids.append(r["id"])
         else:
             r["hours_since_activity"] = None
+    if escalate_ids:
+        await db.tickets.update_many(
+            {"tenant_id": user["tenant_id"], "id": {"$in": escalate_ids}},
+            {"$set": {"priority": "high", "sla_escalated_at": now.isoformat()}},
+        )
+        try:
+            await audit(
+                user["tenant_id"], user["id"], "crm.ticket.sla_escalate",
+                ",".join(escalate_ids[:20]),
+            )
+        except Exception:
+            pass
     return rows
 
 
