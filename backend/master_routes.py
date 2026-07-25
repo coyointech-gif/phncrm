@@ -810,9 +810,14 @@ class ScheduleHolidayIn(BaseModel):
 def _validate_holiday(body: ScheduleHolidayIn):
     if not body.dates:
         raise HTTPException(400, "Pick at least one holiday date")
+    from datetime import date as _date
     for d in body.dates:
-        if not (isinstance(d, str) and len(d) == 10 and d[4] == "-" and d[7] == "-"):
-            raise HTTPException(400, f"Invalid date: {d} (expected YYYY-MM-DD)")
+        if not isinstance(d, str):
+            raise HTTPException(400, f"Invalid date: {d}")
+        try:
+            _date.fromisoformat(d)
+        except ValueError:
+            raise HTTPException(400, f"Invalid calendar date: {d} (expected YYYY-MM-DD)")
     has_target = (body.all_scope or body.district_ids or body.lsgd_ids or body.zone_ids)
     if not has_target:
         raise HTTPException(400, "Pick a target scope (all-tenant or districts/LSGDs/zones).")

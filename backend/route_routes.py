@@ -288,9 +288,29 @@ async def _next_job_no(tid: str) -> str:
 @router.post("/routes/jobs")
 async def create_job(body: RouteJobIn,
                       user: dict = Depends(require_roles(*_MANAGE))):
-    """Create a DRAFT route job with optimized stops (unassigned)."""
+    """Create a DRAFT route job with optimized stops (unassigned).
+
+    Any customer whose zone/LSGD/district falls on a holiday for the
+    `scheduled_date` is dropped from the stop list — routes should not
+    plan pickups on a no-service day. If the entire input becomes empty
+    we return a 400 so the operator can pick another date."""
     tid = user["tenant_id"]
-    stops = await _load_customer_stops(tid, body.customer_ids)
+    # Prefilter customer_ids against holidays for the scheduled date.
+    from master_routes import is_customer_holiday
+    filtered_ids: list = []
+    skipped: list = []
+    for cid in body.customer_ids:
+        if await is_customer_holiday(tid, cid, body.scheduled_date):
+            skipped.append(cid)
+        else:
+            filtered_ids.append(cid)
+    if not filtered_ids:
+        raise HTTPException(
+            400,
+            f"All selected customers are on a holiday for {body.scheduled_date}. "
+            "Pick a different date or remove the holiday.",
+        )
+    stops = await _load_customer_stops(tid, filtered_ids)
     end = body.end or body.start
     result = await _apply_engine(body.engine, body.start, end, stops)
     ordered = []
@@ -315,6 +335,7 @@ async def create_job(body: RouteJobIn,
         "stop_count": len(ordered),
         "distance_km": result["distance_km"],
         "duration_min": result["duration_min"],
+        "skipped_holiday_customer_ids": skipped,
         "status": "draft",
         "locked": False,
         "assigned_staff_id": None, "assigned_staff_name": None,
@@ -330,7 +351,8 @@ async def create_job(body: RouteJobIn,
     await db.route_jobs.insert_one(doc)
     doc.pop("_id", None)
     await audit(tid, user["id"], "route_job.create", doc["id"],
-                meta={"stops": len(ordered), "engine": body.engine})
+                meta={"stops": len(ordered), "engine": body.engine,
+                       "skipped_holiday": len(skipped)})
     return doc
 
 
