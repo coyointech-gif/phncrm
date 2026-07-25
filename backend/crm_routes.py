@@ -503,7 +503,83 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
         if date_from: date_q["$gte"] = date_from
         if date_to:   date_q["$lte"] = f"{date_to}T23:59:59.999+00:00"
         q["created_at"] = date_q
-    return await db.tickets.find(q, {"_id": 0}).sort("created_at", -1).to_list(100000)
+    rows = await db.tickets.find(q, {"_id": 0}).sort("created_at", -1).to_list(100000)
+    # Attach a derived `hours_since_activity` — how long since the ticket
+    # last moved (updated_at || created_at).  The CRM list uses this to
+    # blink tickets that haven't seen action in >24h and aren't closed yet.
+    now = datetime.now(timezone.utc)
+    for r in rows:
+        ts_str = r.get("updated_at") or r.get("created_at") or ""
+        try:
+            ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+            delta = (now - ts).total_seconds()
+            r["hours_since_activity"] = round(delta / 3600, 1)
+        except (ValueError, AttributeError):
+            r["hours_since_activity"] = None
+    return rows
+
+
+# ============= CUSTOMER-APP GRIEVANCE (source=other) =============
+from customer_app_routes import get_current_customer  # noqa: E402
+
+
+class GrievanceIn(BaseModel):
+    issue: str = Field(min_length=3, max_length=2000)
+    mood: str = "normal"
+    tags: List[str] = Field(default_factory=list)
+
+
+@router.post("/me/grievance")
+async def submit_grievance(body: GrievanceIn,
+                             cust: dict = Depends(get_current_customer)):
+    """Customer-scoped ticket creation for grievances. Autofills customer
+    identity from the JWT, forces source=other, defaults status=open and
+    priority=medium. Assignment is left blank so admins can triage."""
+    if body.mood not in TICKET_MOODS:
+        raise HTTPException(400, f"Invalid mood. Must be one of {TICKET_MOODS}")
+    c = await db.customers.find_one(
+        {"id": cust["id"], "tenant_id": cust["tenant_id"]},
+        {"_id": 0, "name": 1, "phone": 1, "email": 1},
+    )
+    if not c:
+        raise HTTPException(404, "Customer not found")
+    tags = [t.strip() for t in (body.tags or []) if t and t.strip()][:10]
+    issue_text = body.issue.strip()
+    if tags:
+        issue_text = f"[{', '.join(tags)}] {issue_text}"
+    seq_doc = await db.ticket_sequence.find_one_and_update(
+        {"tenant_id": cust["tenant_id"]},
+        {"$inc": {"seq": 1}},
+        upsert=True, return_document=True,
+    )
+    seq = seq_doc.get("seq", 1)
+    doc = {
+        "id": new_id(), "tenant_id": cust["tenant_id"],
+        "ticket_no": f"TKT-{seq:06d}",
+        "customer_id": cust["id"],
+        "customer_name": c.get("name"),
+        "phone": c.get("phone"),
+        "email": c.get("email"),
+        "issue": issue_text,
+        "priority": "medium",
+        "status": "open",
+        "source": "other",
+        "mood": body.mood,
+        "tags": tags,
+        "chat_conversation_id": None,
+        "assigned_to": [],
+        "assigned_to_names": [],
+        "is_walkin": False,
+        "channel": "customer_app_grievance",
+        "created_by": cust["id"],
+        "created_by_name": c.get("name") or "Customer",
+        "created_at": now_iso(),
+        "assigned_at": None,
+    }
+    await db.tickets.insert_one(doc)
+    await audit(cust["tenant_id"], cust["id"], "crm.grievance.create", doc["ticket_no"])
+    doc.pop("_id", None)
+    return {"success": True, "ticket_no": doc["ticket_no"], "id": doc["id"]}
 
 
 # ============= TICKET EXPORT =============

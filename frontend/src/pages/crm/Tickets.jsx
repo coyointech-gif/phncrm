@@ -262,12 +262,13 @@ export default function Tickets() {
               <th className="px-4 py-3">Issue</th>
               <th className="px-4 py-3">Priority</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Pending</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 && (
-              <tr><td colSpan={8} className="px-6 py-14 text-center text-[#8A8780]">
+              <tr><td colSpan={9} className="px-6 py-14 text-center text-[#8A8780]">
                 <Ticket size={26} className="inline-block mb-3 opacity-40"/><br/>No tickets.
               </td></tr>
             )}
@@ -360,6 +361,34 @@ function Row({ t, zebra, canEdit, onStatus }) {
         <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${ST_COLOR[t.status]}`}>
           {t.status}
         </span>
+      </td>
+      <td className="px-4 py-3">
+        {(() => {
+          const h = t.hours_since_activity;
+          if (h == null) return <span className="text-[11px] text-[#8A8780]">—</span>;
+          const closed = ["closed", "resolved"].includes(t.status);
+          const stale = !closed && h >= 24;
+          const label = h < 1
+            ? `${Math.max(0, Math.round(h * 60))}m`
+            : h < 24
+            ? `${Math.round(h)}h`
+            : `${Math.floor(h / 24)}d ${Math.round(h % 24)}h`;
+          const cls = closed
+            ? "text-[#8A8780]"
+            : stale
+            ? "text-[#8A2C2C] font-semibold tkt-blink"
+            : h >= 8
+            ? "text-[#7A5A11] font-medium"
+            : "text-[#5C5A55]";
+          return (
+            <span className={`text-[11px] font-mono ${cls}`}
+                  data-testid={`tkt-pending-${t.id}`}
+                  title={`Last activity ${(t.updated_at || t.created_at || "").replace("T", " ").slice(0, 16)}`}>
+              {stale && <span className="mr-1">●</span>}
+              {label}
+            </span>
+          );
+        })()}
       </td>
       <td className="px-4 py-3 text-right text-xs whitespace-nowrap">
         {/* WhatsApp / email quick send */}

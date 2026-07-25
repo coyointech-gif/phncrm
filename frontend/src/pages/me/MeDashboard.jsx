@@ -2,10 +2,23 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Leaf, CurrencyInr, Package, Certificate, Calendar,
-  ArrowRight, Warning, MapPin, ShoppingBag, Plus,
+  ArrowRight, Warning, MapPin, ShoppingBag, Plus, X,
 } from "@phosphor-icons/react";
 import { custApi } from "../../lib/customerApi";
 import { toast } from "sonner";
+
+const MOODS = [
+  { key: "normal",    label: "Fine",       emoji: "🙂" },
+  { key: "cool",      label: "Neutral",    emoji: "😐" },
+  { key: "angry",     label: "Frustrated", emoji: "😠" },
+  { key: "very_bad",  label: "Very upset", emoji: "😡" },
+];
+
+const ISSUE_TAGS = [
+  "Missed pickup", "Late collection", "Bag damage", "Staff behaviour",
+  "Wrong charge", "App issue", "Health concern", "Odour / hygiene",
+  "Route problem", "Other",
+];
 
 export default function MeDashboard() {
   const [s, setS] = useState(null);
@@ -220,6 +233,9 @@ export default function MeDashboard() {
         <StatCard icon={Certificate} label="Certificates" value={s.certificates} />
         <StatCard icon={CurrencyInr} label="Open tickets" value={s.open_tickets} />
       </div>
+
+      {/* Grievance quick-launch — customer-scoped ticket flow */}
+      <GrievanceLauncher />
 
       {/* 9b. Special Collection Days — surfaces only when this customer's
               zone has an upcoming ad-hoc drive scheduled by the admin. */}
@@ -689,3 +705,128 @@ const StatCard = ({ icon: Icon, label, value }) => (
     <div className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] leading-tight">{label}</div>
   </div>
 );
+
+function GrievanceLauncher() {
+  const [open, setOpen] = useState(false);
+  const [mood, setMood] = useState("normal");
+  const [tags, setTags] = useState([]);
+  const [issue, setIssue] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const toggleTag = (t) =>
+    setTags(cur => cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t]);
+
+  const reset = () => { setMood("normal"); setTags([]); setIssue(""); };
+  const submit = async () => {
+    if (!issue.trim() || issue.trim().length < 3) {
+      toast.error("Please describe your grievance"); return;
+    }
+    setBusy(true);
+    try {
+      const r = await custApi.post("/me/grievance", {
+        issue: issue.trim(), mood, tags,
+      });
+      toast.success(`Grievance submitted · ${r.data.ticket_no || "Thanks"}`);
+      reset(); setOpen(false);
+    } catch (e) {
+      toast.error(e?.response?.data?.detail || "Failed to submit");
+    }
+    setBusy(false);
+  };
+
+  return (
+    <>
+      <button data-testid="me-grievance-btn" onClick={() => setOpen(true)}
+              className="w-full rounded-xl border-2 border-dashed border-[#C25D38]/40 bg-[#FFF6F2] hover:bg-[#FEE7DC] p-4 text-left transition-colors">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-full bg-[#C25D38]/15 text-[#C25D38] flex items-center justify-center text-xl">
+            <Warning size={22} weight="fill" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-sm font-semibold text-[#1A1A1A]">Submit a grievance</div>
+            <div className="text-[11px] text-[#5C5A55]">Tell us what went wrong — we'll open a ticket right away.</div>
+          </div>
+          <ArrowRight size={16} className="text-[#C25D38]" />
+        </div>
+      </button>
+
+      {open && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-2 sm:p-4"
+             onClick={() => setOpen(false)}>
+          <div onClick={e => e.stopPropagation()}
+               className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto"
+               data-testid="me-grievance-drawer">
+            <div className="px-5 py-4 border-b border-[#E5E2D9] flex items-center justify-between">
+              <div>
+                <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">Rescigo Support</div>
+                <div className="font-heading text-lg text-[#1A1A1A]">Submit a grievance</div>
+              </div>
+              <button onClick={() => setOpen(false)}
+                      data-testid="me-grievance-close"
+                      className="text-[#8A8780] hover:text-[#1A1A1A]"><X size={22} /></button>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {/* Mood — labelled 'How you feel?' only in the customer app */}
+              <div>
+                <div className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55] mb-2">
+                  How you feel?
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {MOODS.map(m => (
+                    <button key={m.key}
+                            data-testid={`gm-mood-${m.key}`}
+                            onClick={() => setMood(m.key)}
+                            className={`p-2.5 rounded-md border text-center transition-colors ${mood === m.key ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                      <div className="text-2xl leading-none">{m.emoji}</div>
+                      <div className="text-[10px] mt-1">{m.label}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55] mb-2">
+                  What's the issue about? (tap any that apply)
+                </div>
+                <div className="flex flex-wrap gap-1.5" data-testid="gm-tags">
+                  {ISSUE_TAGS.map(t => (
+                    <button key={t} onClick={() => toggleTag(t)}
+                            data-testid={`gm-tag-${t.replace(/\s+/g,"-").toLowerCase()}`}
+                            className={`text-xs px-2.5 h-8 rounded-full border transition-colors ${tags.includes(t) ? "bg-[#3B2C7F] text-white border-[#3B2C7F]" : "bg-white border-[#E5E2D9] text-[#5C5A55] hover:bg-[#F7F6F2]"}`}>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55] block mb-1.5">
+                  Describe the issue *
+                </label>
+                <textarea data-testid="gm-issue"
+                          value={issue} onChange={e => setIssue(e.target.value)}
+                          rows={5} maxLength={2000}
+                          placeholder="Please share what happened — date, location, what you'd like resolved…"
+                          className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md bg-white text-sm" />
+                <div className="text-[10px] text-[#8A8780] mt-1 text-right">{issue.length}/2000</div>
+              </div>
+            </div>
+
+            <div className="px-5 py-4 border-t border-[#E5E2D9] flex gap-2 justify-end">
+              <button onClick={() => setOpen(false)}
+                      className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm hover:bg-[#F7F6F2]">
+                Cancel
+              </button>
+              <button data-testid="gm-submit" disabled={busy} onClick={submit}
+                      className="h-10 px-5 bg-[#C25D38] hover:bg-[#A54C2C] text-white rounded-md text-sm font-medium disabled:opacity-50">
+                {busy ? "Submitting…" : "Submit grievance"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+

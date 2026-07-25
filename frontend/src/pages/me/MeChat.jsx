@@ -109,7 +109,6 @@ export default function MeChat() {
                 : `Office ${meta?.office_start}–${meta?.office_end}, bot always on`}
             </div>
           </div>
-          <MeChatDownload/>
         </div>
       </div>
 

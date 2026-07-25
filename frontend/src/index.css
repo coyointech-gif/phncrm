@@ -121,3 +121,14 @@ code {
 ::-webkit-scrollbar-track { background: #F7F6F2; }
 ::-webkit-scrollbar-thumb { background: #D4D2CA; border-radius: 6px; }
 ::-webkit-scrollbar-thumb:hover { background: #A8A69E; }
+
+
+/* CRM Tickets — stale-ticket blink used when hours_since_activity ≥ 24h
+   and the ticket is neither resolved nor closed. Kept subtle so operators
+   are drawn to it without being annoyed. */
+@keyframes tkt-blink-kf {
+  0%, 45%   { opacity: 1;   }
+  50%, 95%  { opacity: 0.35; }
+  100%      { opacity: 1;   }
+}
+.tkt-blink { animation: tkt-blink-kf 1.4s ease-in-out infinite; }

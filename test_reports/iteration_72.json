@@ -1,0 +1,56 @@
+{
+  "summary": "Iter 72 tested via public APIs, Mongo persistence checks, and authenticated customer/admin browser flows. Grievance happy path, forced fields, tag preservation, source filter, update activity reset, customer drawer, chat-download removal, CRM Pending formatting/blink, and CRM Customer mood label passed. Two backend contract defects remain: short issue returns 422 rather than required 400, and hours_since_activity uses updated_at precedence rather than max(updated_at, created_at). Focused backend result: 4/6 passed; requested frontend flows passed.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "/api/me/grievance",
+        "issue": "issue shorter than 3 characters is rejected by Pydantic with HTTP 422, but the specified API contract requires HTTP 400. Reproduced with issue='x'.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "/api/tickets",
+        "issue": "hours_since_activity is derived from updated_at || created_at instead of max(updated_at, created_at). A row with created_at 2h ago and updated_at 40h ago reports 40.0h, contrary to the required max timestamp behavior; this can falsely blink active tickets when timestamps are inconsistent.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_grievance.py",
+    "/app/test_reports/pytest/iter72_grievance_final.xml",
+    "/app/test_reports/pytest/iter72_regression_pass.xml"
+  ],
+  "action_items": [
+    "Make /api/me/grievance return 400 for issue length <3, either with endpoint-level validation or a route-specific validation-error mapping.",
+    "Compute hours_since_activity from the later valid timestamp among updated_at and created_at, rather than choosing updated_at whenever present.",
+    "Address the unrelated holiday regression separately: combined run had 1/40 failure in test_scope_matrix_and_recurring_helper because an existing broad holiday caused outside_result=True; focused SR special-date/chat regression was 33/33 passing.",
+    "Fix the two react/no-unescaped-entities lint errors in MeDashboard.jsx grievance copy."
+  ],
+  "critical_code_review_comments": [
+    "crm_routes.py list_tickets lines 512-516 implement updated_at-or-created_at precedence, despite the requested max(updated_at, created_at) contract.",
+    "GrievanceIn uses Field(min_length=3), so FastAPI emits its default 422 before endpoint code can return the requested 400.",
+    "MeChatDownload and DownloadSimple/customer export dependencies remain as dead code/imports in MeChat.jsx. This does not expose the button, but should be removed or moved to the staff CRM surface to reduce dead customer-bundle code.",
+    "MeDashboard.jsx is over 800 lines and should be split into focused dashboard, bag-request, and grievance components.",
+    "Optional auth checklist remains noncompliant from code review: server CORS is wildcard with allow_credentials=False rather than explicit origins with credentials."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_grievance.py",
+    "/app/test_reports/iter72_prepare_ui.py",
+    "/app/test_reports/iter72_ui_state.json",
+    "/app/test_reports/iteration_72.json"
+  ],
+  "success_rate": {
+    "backend": "66.7% focused (4/6); 100% focused regression subset (33/33)",
+    "frontend": "100% of requested Iter 72 browser assertions"
+  },
+  "seed_data_creation": "Created transient TEST_UI_ITER72 stale-open (25h), stale-resolved (49h), and fresh-open (30m) tickets plus one grievance submitted through the customer drawer. All browser fixtures and focused pytest grievance tickets were cleaned from Mongo.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Re-run /app/backend/tests/test_grievance.py after fixes; expected 6/6. Customer browser verified launcher order/style, drawer heading, absent assign/priority, POST+ticket toast, and absent chat download. Admin browser verified Pending column, 30m, 1d 1h with tkt-blink/dot, 2d 1h resolved without blink, and Customer mood. Browser fixture state file remains but its ticket rows are cleaned; run iter72_prepare_ui.py to recreate.",
+  "rca_of_the_issue": "Short-issue mismatch is caused by framework validation occurring before the route handler (default 422). Activity-age mismatch is caused by `r.get('updated_at') or r.get('created_at')`, which chooses by field presence instead of parsing both and taking the later datetime. Regression suite note: the holiday helper failure appears data-dependent from an existing tenant-wide/broad holiday fixture, while SR special-date and chat regressions passed independently."
+}
