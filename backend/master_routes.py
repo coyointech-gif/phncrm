@@ -791,6 +791,192 @@ async def delete_drop(did: str,
 
 
 # ============================================================
+# Schedule Holidays — dates on which no service request can be
+# raised.  Scope can be tenant-wide OR restricted to specific
+# districts / LSGDs / health zones.  Recurring flag makes the
+# entry match every subsequent year using only month-day.
+# ============================================================
+class ScheduleHolidayIn(BaseModel):
+    name: str = Field(min_length=1, max_length=140)
+    notes: Optional[str] = Field(default="", max_length=500)
+    dates: List[str] = []            # ISO YYYY-MM-DD
+    all_scope: bool = False          # applies tenant-wide
+    district_ids: List[str] = []
+    lsgd_ids: List[str] = []
+    zone_ids: List[str] = []
+    recurring: bool = False          # if True, match m-d every year
+
+
+def _validate_holiday(body: ScheduleHolidayIn):
+    if not body.dates:
+        raise HTTPException(400, "Pick at least one holiday date")
+    for d in body.dates:
+        if not (isinstance(d, str) and len(d) == 10 and d[4] == "-" and d[7] == "-"):
+            raise HTTPException(400, f"Invalid date: {d} (expected YYYY-MM-DD)")
+    has_target = (body.all_scope or body.district_ids or body.lsgd_ids or body.zone_ids)
+    if not has_target:
+        raise HTTPException(400, "Pick a target scope (all-tenant or districts/LSGDs/zones).")
+
+
+@router.post("/holidays")
+async def create_holiday(body: ScheduleHolidayIn,
+                          user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    _validate_holiday(body)
+    doc = {
+        "id": new_id(),
+        "tenant_id": user["tenant_id"],
+        "name": body.name.strip(),
+        "notes": (body.notes or "").strip(),
+        "dates": sorted(set(body.dates)),
+        "all_scope": bool(body.all_scope),
+        "district_ids": [] if body.all_scope else list(body.district_ids),
+        "lsgd_ids":     [] if body.all_scope else list(body.lsgd_ids),
+        "zone_ids":     [] if body.all_scope else list(body.zone_ids),
+        "recurring": bool(body.recurring),
+        "created_by": user["id"],
+        "created_at": now_iso(),
+    }
+    await db.schedule_holidays.insert_one(doc)
+    await audit(user["tenant_id"], user["id"], "master.holiday.create", doc["id"])
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/holidays")
+async def list_holidays(user: dict = Depends(get_current_user)):
+    rows = await db.schedule_holidays.find(
+        {"tenant_id": user["tenant_id"]}, {"_id": 0},
+    ).sort("created_at", -1).to_list(2000)
+    return rows
+
+
+@router.put("/holidays/{hid}")
+async def update_holiday(hid: str, body: ScheduleHolidayIn,
+                          user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    _validate_holiday(body)
+    res = await db.schedule_holidays.update_one(
+        {"id": hid, "tenant_id": user["tenant_id"]},
+        {"$set": {
+            "name": body.name.strip(),
+            "notes": (body.notes or "").strip(),
+            "dates": sorted(set(body.dates)),
+            "all_scope": bool(body.all_scope),
+            "district_ids": [] if body.all_scope else list(body.district_ids),
+            "lsgd_ids":     [] if body.all_scope else list(body.lsgd_ids),
+            "zone_ids":     [] if body.all_scope else list(body.zone_ids),
+            "recurring": bool(body.recurring),
+            "updated_at": now_iso(),
+            "updated_by": user["id"],
+        }},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Not found")
+    await audit(user["tenant_id"], user["id"], "master.holiday.update", hid)
+    return {"success": True}
+
+
+@router.delete("/holidays/{hid}")
+async def delete_holiday(hid: str,
+                          user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    res = await db.schedule_holidays.delete_one(
+        {"id": hid, "tenant_id": user["tenant_id"]},
+    )
+    if res.deleted_count == 0:
+        raise HTTPException(404, "Not found")
+    await audit(user["tenant_id"], user["id"], "master.holiday.delete", hid)
+    return {"success": True}
+
+
+def _holiday_matches_customer(h: dict, customer: dict) -> bool:
+    """A holiday applies to this customer when:
+      - all_scope=True, OR
+      - customer's district_id is in h.district_ids, OR
+      - customer's lsgd_id is in h.lsgd_ids, OR
+      - customer's zone_id is in h.zone_ids"""
+    if h.get("all_scope"):
+        return True
+    if customer.get("district_id") and customer["district_id"] in (h.get("district_ids") or []):
+        return True
+    if customer.get("lsgd_id") and customer["lsgd_id"] in (h.get("lsgd_ids") or []):
+        return True
+    if customer.get("zone_id") and customer["zone_id"] in (h.get("zone_ids") or []):
+        return True
+    return False
+
+
+def _iso_matches_holiday_dates(iso_date: str, holiday_dates: List[str],
+                                 recurring: bool) -> bool:
+    if iso_date in holiday_dates:
+        return True
+    if recurring and len(iso_date) == 10:
+        md = iso_date[5:]  # 'MM-DD'
+        for hd in holiday_dates:
+            if len(hd) == 10 and hd[5:] == md:
+                return True
+    return False
+
+
+async def get_holiday_dates_for_customer(tid: str, customer: dict,
+                                            from_iso: Optional[str] = None,
+                                            to_iso: Optional[str] = None) -> set:
+    """Return the set of ISO dates in [from_iso, to_iso] that are holidays
+    for this customer (based on their district/lsgd/zone). If bounds are
+    omitted, returns all discrete dates from every matching holiday
+    (recurring entries are NOT expanded here — use `is_customer_holiday`
+    for that)."""
+    holidays = await db.schedule_holidays.find(
+        {"tenant_id": tid}, {"_id": 0},
+    ).to_list(2000)
+    out: set = set()
+    from datetime import date, timedelta
+    if from_iso and to_iso:
+        try:
+            start = date.fromisoformat(from_iso)
+            end = date.fromisoformat(to_iso)
+            cur = start
+            while cur <= end:
+                iso = cur.isoformat()
+                for h in holidays:
+                    if not _holiday_matches_customer(h, customer):
+                        continue
+                    if _iso_matches_holiday_dates(iso, h.get("dates") or [],
+                                                    h.get("recurring", False)):
+                        out.add(iso)
+                        break
+                cur += timedelta(days=1)
+        except ValueError:
+            pass
+    else:
+        for h in holidays:
+            if not _holiday_matches_customer(h, customer):
+                continue
+            for d in h.get("dates") or []:
+                out.add(d)
+    return out
+
+
+async def is_customer_holiday(tid: str, customer_id: str, iso_date: str) -> bool:
+    cust = await db.customers.find_one(
+        {"id": customer_id, "tenant_id": tid},
+        {"_id": 0, "district_id": 1, "lsgd_id": 1, "zone_id": 1},
+    )
+    if not cust:
+        return False
+    holidays = await db.schedule_holidays.find(
+        {"tenant_id": tid}, {"_id": 0, "dates": 1, "recurring": 1,
+                              "all_scope": 1, "district_ids": 1,
+                              "lsgd_ids": 1, "zone_ids": 1},
+    ).to_list(2000)
+    for h in holidays:
+        if not _holiday_matches_customer(h, cust):
+            continue
+        if _iso_matches_holiday_dates(iso_date, h.get("dates") or [],
+                                        h.get("recurring", False)):
+            return True
+    return False
+
+
+# ============================================================
 # Special Health Zones — named groups of health zones that can
 # be reused inside Special Collection Dates and shown as chips
 # on Customer Detail / SR create surfaces.

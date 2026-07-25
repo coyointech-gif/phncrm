@@ -66,6 +66,14 @@ async def me_create(body: CustomerRequestIn,
                 "Cannot compute next collection date — no health-zone schedule mapped. "
                 "Please contact support.",
             )
+        # Holiday block — reject if the customer picked (or we auto-picked)
+        # a date that falls on a holiday scoped to their zone/LSGD/district.
+        from master_routes import is_customer_holiday
+        if await is_customer_holiday(tid, c["id"], preferred_date):
+            raise HTTPException(
+                400,
+                f"{preferred_date} is a holiday for your area. Please pick a different date.",
+            )
 
     # Auto-attach the priority-mapped extra charge, if one exists.
     auto_charge = await db.extra_charges.find_one(
@@ -167,14 +175,23 @@ async def me_next_dates(c: dict = Depends(get_current_customer)):
     if not sched_days:
         return {"dates": [], "warning": "Zone has no schedule"}
     today = _utcnow().date()
+    # Fetch holidays for a 60-day window so we can filter candidates.
+    from master_routes import get_holiday_dates_for_customer
+    from_iso = today.isoformat()
+    to_iso = (today + timedelta(days=60)).isoformat()
+    holidays = await get_holiday_dates_for_customer(tid, c, from_iso, to_iso)
     dates = []
     for i in range(1, 30):
         candidate = today + timedelta(days=i)
         if _matches_today(candidate.weekday(), sched_days):
-            dates.append(candidate.isoformat())
+            iso = candidate.isoformat()
+            if iso in holidays:
+                continue
+            dates.append(iso)
             if len(dates) >= 5:
                 break
-    return {"dates": dates, "schedule_days": sorted(sched_days)}
+    return {"dates": dates, "schedule_days": sorted(sched_days),
+              "holidays": sorted(holidays)}
 
 
 @router.get("/me/extra-charges")

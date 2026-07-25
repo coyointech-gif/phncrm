@@ -386,6 +386,18 @@ async def create_request(body: ServiceRequestIn,
                 "Cannot compute collection date — customer zone has no schedule.")
         preferred_date = next_date
 
+    # Holiday block — reject if the picked/auto-picked date is a holiday
+    # for this customer's zone/LSGD/district. Superadmin/admin can bypass
+    # by passing `override_date=true` (reusing the existing override lever).
+    if preferred_date and not (body.override_date and user["role"] in (ROLE_SUPERADMIN, ROLE_ADMIN)):
+        from master_routes import is_customer_holiday
+        if await is_customer_holiday(tid, body.customer_id, preferred_date):
+            raise HTTPException(
+                400,
+                f"{preferred_date} is a holiday for this customer's area. "
+                "Pick a different date, or admin can pass override_date=true to force.",
+            )
+
     cfg = await _sla_cfg(tid)
     now = _utcnow()
     resp_due = now + timedelta(hours=cfg["response_sla_hours"])
@@ -1477,11 +1489,18 @@ async def autofill(cid: str, user: dict = Depends(get_current_user)):
                 sched_days.add(_norm_day(d))
     next_dates: list = []
     today = _utcnow().date()
+    from master_routes import get_holiday_dates_for_customer
+    from_iso = today.isoformat()
+    to_iso = (today + timedelta(days=60)).isoformat()
+    holidays = await get_holiday_dates_for_customer(tid, c, from_iso, to_iso)
     if sched_days:
         for i in range(1, 30):
             cand = today + timedelta(days=i)
             if _matches_today(cand.weekday(), sched_days):
-                next_dates.append(cand.isoformat())
+                iso = cand.isoformat()
+                if iso in holidays:
+                    continue
+                next_dates.append(iso)
                 if len(next_dates) >= 5:
                     break
     # Drop-mode dates from the customer's default drop point (respects
@@ -1527,6 +1546,7 @@ async def autofill(cid: str, user: dict = Depends(get_current_user)):
         "drop_dates": drop_dates,
         "drop_location": drop_location,
         "collection_days": sorted(sched_days),
+        "holidays": sorted(holidays),
         "package_id": c.get("package_id"),
         "status": c.get("status"),
     }
