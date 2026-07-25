@@ -764,7 +764,7 @@ export function TicketFormModal({ form, setForm, lookup, setLookup, users, onClo
   );
 }
 
-// -------- Edit Ticket Modal (Iter 109) --------
+// -------- Edit Ticket Modal (Iter 109 · timeline Iter 110) --------
 // Open, review and edit any ticket: change priority, status, multi-assignees,
 // the issue text, and add a resolution note. Read-only customer identity
 // panel keeps context; only the fields the operator changed are PUT.
@@ -777,6 +777,17 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
     Array.isArray(ticket.assigned_to) ? [...ticket.assigned_to] : []
   );
   const [saving, setSaving] = useState(false);
+  const [activity, setActivity] = useState(null);
+
+  // Fetch the activity log + timing summary each time the modal opens
+  // (or after a save happens — bumping `saving` back to false triggers).
+  useEffect(() => {
+    let alive = true;
+    api.get(`/tickets/${ticket.id}/activity`)
+      .then(r => { if (alive) setActivity(r.data); })
+      .catch(() => { if (alive) setActivity(null); });
+    return () => { alive = false; };
+  }, [ticket.id, saving]);
 
   const toggle = (uid) => {
     setAssigned(prev => prev.includes(uid) ? prev.filter(x => x !== uid) : [...prev, uid]);
@@ -828,6 +839,11 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
             {(ticket.source || "").replace(/_/g," ")} · mood: {ticket.mood || "normal"}
           </div>
         </div>
+
+        {/* Iter 110 — SLA / Timing chips */}
+        {activity?.timing && (
+          <TimingChips t={activity.timing}/>
+        )}
 
         <form onSubmit={submit} className="space-y-4" data-testid="edit-ticket-form">
           {/* Priority */}
@@ -938,6 +954,11 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
                        className="w-full min-h-[70px] p-3 border border-[#E5E2D9] rounded-md text-sm"/>
           </div>
 
+          {/* Iter 110 — Activity timeline (read-only) */}
+          {activity?.activity && (
+            <ActivityTimeline entries={activity.activity}/>
+          )}
+
           <div className="flex items-center gap-2 pt-1">
             <button type="button" onClick={onClose}
                     data-testid="edit-tkt-cancel"
@@ -951,6 +972,122 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+// -------- Timing chips (Iter 110) --------
+function TimingChips({ t }) {
+  const chips = [];
+  if (t.response_label) {
+    chips.push({ key: "resp", label: `First response · ${t.response_label}`,
+                  bg: "bg-[#F0F7EE] text-[#1A3317] border-[#B5D5AC]" });
+  } else if (!t.is_resolved) {
+    chips.push({ key: "resp", label: "Awaiting first response",
+                  bg: "bg-[#F9E4B7] text-[#7A5A11] border-[#F0DDB2]" });
+  }
+  if (t.resolution_label && t.is_resolved) {
+    chips.push({ key: "resl", label: `Resolved in ${t.resolution_label}`,
+                  bg: "bg-[#D4E0D1] text-[#1A3317] border-[#2D5A27]" });
+  }
+  if (t.delayed_label) {
+    const bg = t.is_resolved
+      ? "bg-[#E5E2D9] text-[#5C5A55] border-[#E5E2D9]"
+      : (t.delayed_seconds >= 24*3600
+          ? "bg-[#F4C7B9] text-[#7A2E18] border-[#EFC7B6]"
+          : "bg-[#F0EFEA] text-[#5C5A55] border-[#E5E2D9]");
+    chips.push({ key: "delay",
+      label: t.is_resolved ? `Total ${t.delayed_label}` : `Open for ${t.delayed_label}`,
+      bg });
+  }
+  if (t.assignee_idle_label) {
+    chips.push({ key: "idle",
+      label: `Assignee idle · ${t.assignee_idle_label}`,
+      bg: "bg-[#F4C7B9] text-[#7A2E18] border-[#EFC7B6]" });
+  }
+  if (chips.length === 0) return null;
+  return (
+    <div className="mb-4 flex flex-wrap gap-1.5" data-testid="edit-tkt-timing">
+      {chips.map(c => (
+        <span key={c.key}
+              data-testid={`edit-tkt-timing-${c.key}`}
+              className={`text-[10px] px-2 py-1 rounded-full border font-medium ${c.bg}`}>
+          {c.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// -------- Activity Timeline (Iter 110) --------
+const KIND_META = {
+  create:          { color: "bg-[#2D5A27]",  label: "Created" },
+  status:          { color: "bg-[#1F3A57]",  label: "Status" },
+  priority:        { color: "bg-[#7A5A11]",  label: "Priority" },
+  assignee_add:    { color: "bg-[#1A3317]",  label: "Assigned" },
+  assignee_remove: { color: "bg-[#8A8780]",  label: "Unassigned" },
+  sla_escalate:    { color: "bg-[#8A2C2C]",  label: "SLA" },
+  issue:           { color: "bg-[#5C5A55]",  label: "Edited" },
+  resolution:      { color: "bg-[#1A3317]",  label: "Resolution" },
+};
+function ActivityTimeline({ entries }) {
+  if (!entries || entries.length === 0) {
+    return (
+      <div className="border-t border-[#E5E2D9] pt-3">
+        <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">
+          Activity timeline
+        </div>
+        <div className="text-[11px] text-[#8A8780] italic">No activity yet.</div>
+      </div>
+    );
+  }
+  return (
+    <div className="border-t border-[#E5E2D9] pt-3">
+      <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">
+        Activity timeline
+        <span className="ml-1 text-[9px] normal-case text-[#8A8780]">
+          · {entries.length} event(s)
+        </span>
+      </div>
+      <ol className="relative border-l-2 border-[#E5E2D9] ml-2 space-y-2 max-h-64 overflow-y-auto pr-2"
+          data-testid="edit-tkt-timeline">
+        {entries.map((a, i) => {
+          const meta = KIND_META[a.kind] || { color: "bg-[#5C5A55]", label: a.kind };
+          return (
+            <li key={i}
+                data-testid={`edit-tkt-timeline-${i}`}
+                className="ml-3 relative">
+              <span className={`absolute -left-[17px] top-1 w-2.5 h-2.5 rounded-full border-2 border-white ${meta.color}`}/>
+              <div className="text-[11px] flex flex-wrap items-baseline gap-x-1.5">
+                <span className="text-[9px] uppercase tracking-[0.14em] font-semibold text-[#5C5A55]">
+                  {meta.label}
+                </span>
+                {a.from != null && a.to != null && (
+                  <span className="text-[#1A1A1A]">
+                    <span className="text-[#8A8780] line-through">{a.from}</span>
+                    <span className="mx-1">→</span>
+                    <span className="font-semibold">{a.to}</span>
+                  </span>
+                )}
+                {a.from == null && a.to != null && (
+                  <span className="text-[#1A1A1A] font-semibold">{a.to}</span>
+                )}
+                {a.from != null && a.to == null && a.kind === "assignee_remove" && (
+                  <span className="text-[#5C5A55]">Removed <strong>{a.from}</strong></span>
+                )}
+                {a.note && (
+                  <span className="text-[#5C5A55] italic">· {a.note}</span>
+                )}
+              </div>
+              <div className="text-[10px] text-[#8A8780] font-mono">
+                {String(a.at || "").replace("T"," ").slice(0,16)}
+                <span className="mx-1">·</span>
+                by <span className="text-[#5C5A55]">{a.by_name || "system"}</span>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

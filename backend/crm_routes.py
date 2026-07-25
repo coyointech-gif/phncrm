@@ -462,6 +462,24 @@ async def create_ticket(body: TicketIn,
         "created_at": now_iso(),
         # Iter 99 — bell timestamp for the assignees' notification poll
         "assigned_at": now_iso() if body.assigned_to else None,
+        # Iter 110 — seed activity log so the edit-modal timeline has a
+        # starting point. Assignee-add entries are pushed one per initial
+        # assignee so the timeline reads like a story.
+        "activity_log": [
+            {"at": now_iso(), "by": user["id"],
+             "by_name": user.get("name") or user.get("email"),
+             "kind": "create",
+             "from": None, "to": None,
+             "note": f"Created · priority {body.priority} · status {body.status}"},
+            *[
+                {"at": now_iso(), "by": user["id"],
+                 "by_name": user.get("name") or user.get("email"),
+                 "kind": "assignee_add",
+                 "from": None,
+                 "to": assigned_names[i] if i < len(assigned_names) else uid}
+                for i, uid in enumerate(body.assigned_to or [])
+            ],
+        ],
     }
     await db.tickets.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "crm.ticket.create", doc["ticket_no"])
@@ -549,7 +567,18 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
     if escalate_ids:
         await db.tickets.update_many(
             {"tenant_id": user["tenant_id"], "id": {"$in": escalate_ids}},
-            {"$set": {"priority": "high", "sla_escalated_at": now.isoformat()}},
+            {
+                "$set": {"priority": "high", "sla_escalated_at": now.isoformat()},
+                "$push": {"activity_log": {
+                    "at": now.isoformat(),
+                    "by": "system",
+                    "by_name": "SLA auto-escalation",
+                    "kind": "sla_escalate",
+                    "from": "medium",
+                    "to": "high",
+                    "note": "Grievance unactioned for 48h+",
+                }},
+            },
         )
         try:
             await audit(
@@ -789,31 +818,170 @@ async def update_ticket(tid: str, body: TicketUpdateIn,
         if len(issue) > 2000:
             raise HTTPException(400, "Issue is too long (max 2000 characters)")
         update["issue"] = issue
+    # Iter 110 — load the current doc first so we can compute deltas for
+    # the activity-log timeline (status/priority/assignee changes).
+    current = await db.tickets.find_one(
+        {"id": tid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not current:
+        raise HTTPException(404, "Not found")
+    now = now_iso()
+    actor = user.get("name") or user.get("email") or user["id"]
+    activity: list[dict] = []
+    cur_names = {u["id"]: u.get("name") or "—" for u in (
+        await db.users.find(
+            {"tenant_id": user["tenant_id"]},
+            {"_id": 0, "id": 1, "name": 1},
+        ).to_list(2000)
+    )}
     # Iter 109 — when the assignee list changes, refresh the cached names
     # (used by the CRM row chips and the assignee bell notification)
     if "assigned_to" in update:
         assigned_ids: list[str] = update["assigned_to"] or []
+        prev_ids: list[str] = current.get("assigned_to") or []
+        added = [uid for uid in assigned_ids if uid not in prev_ids]
+        removed = [uid for uid in prev_ids if uid not in assigned_ids]
         if assigned_ids:
-            urows = await db.users.find(
-                {"tenant_id": user["tenant_id"], "id": {"$in": assigned_ids}},
-                {"_id": 0, "id": 1, "name": 1, "email": 1},
-            ).to_list(200)
-            umap = {u["id"]: u for u in urows}
             update["assigned_to_names"] = [
-                (umap.get(uid) or {}).get("name", "—") for uid in assigned_ids
+                cur_names.get(uid, "—") for uid in assigned_ids
             ]
-            update["assigned_at"] = now_iso()
+            # Only bump `assigned_at` (the bell trigger) when NEW assignees
+            # were actually added — removing someone should not ring the
+            # bell for the remaining assignees.
+            if added:
+                update["assigned_at"] = now
         else:
             update["assigned_to_names"] = []
             update["assigned_at"] = None
+        for uid in added:
+            activity.append({"at": now, "by": user["id"], "by_name": actor,
+                              "kind": "assignee_add", "from": None,
+                              "to": cur_names.get(uid, uid)})
+        for uid in removed:
+            activity.append({"at": now, "by": user["id"], "by_name": actor,
+                              "kind": "assignee_remove",
+                              "from": cur_names.get(uid, uid), "to": None})
+    if "status" in update and update["status"] != current.get("status"):
+        activity.append({"at": now, "by": user["id"], "by_name": actor,
+                          "kind": "status",
+                          "from": current.get("status"),
+                          "to": update["status"]})
+        # Iter 110 — first response time: mark when the ticket first moves
+        # away from `open`. Never overwritten once set.
+        if not current.get("first_response_at") and current.get("status") == "open":
+            update["first_response_at"] = now
+    if "priority" in update and update["priority"] != current.get("priority"):
+        activity.append({"at": now, "by": user["id"], "by_name": actor,
+                          "kind": "priority",
+                          "from": current.get("priority"),
+                          "to": update["priority"]})
+    if "issue" in update and update["issue"] != (current.get("issue") or ""):
+        activity.append({"at": now, "by": user["id"], "by_name": actor,
+                          "kind": "issue", "from": None, "to": None,
+                          "note": "Issue text edited"})
+    if "resolution" in update and update["resolution"] != (current.get("resolution") or ""):
+        activity.append({"at": now, "by": user["id"], "by_name": actor,
+                          "kind": "resolution", "from": None, "to": None,
+                          "note": (update["resolution"] or "")[:120]})
     if update.get("status") in ("resolved", "closed"):
-        update[f"{update['status']}_at"] = now_iso()
-    update["updated_at"] = now_iso()
+        update[f"{update['status']}_at"] = now
+    update["updated_at"] = now
+    ops: dict = {"$set": update}
+    if activity:
+        ops["$push"] = {"activity_log": {"$each": activity}}
     res = await db.tickets.update_one(
-        {"id": tid, "tenant_id": user["tenant_id"]},
-        {"$set": update},
+        {"id": tid, "tenant_id": user["tenant_id"]}, ops,
     )
     if res.matched_count == 0:
         raise HTTPException(404, "Not found")
     await audit(user["tenant_id"], user["id"], "crm.ticket.update", tid, meta=update)
     return {"success": True}
+
+
+# ============= ACTIVITY LOG & TIMING (Iter 110) =============
+def _parse_iso(v):
+    if not v:
+        return None
+    try:
+        return datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        return None
+
+
+def _fmt_duration(seconds: Optional[float]) -> Optional[str]:
+    """Human-friendly '2h 14m' / '3d 4h' / '45s' string."""
+    if seconds is None or seconds < 0:
+        return None
+    s = int(seconds)
+    if s < 60:
+        return f"{s}s"
+    m, sec = divmod(s, 60)
+    if m < 60:
+        return f"{m}m"
+    h, m = divmod(m, 60)
+    if h < 24:
+        return f"{h}h {m}m" if m else f"{h}h"
+    d, h = divmod(h, 24)
+    return f"{d}d {h}h" if h else f"{d}d"
+
+
+@router.get("/tickets/{tid}/activity")
+async def ticket_activity(tid: str, user: dict = Depends(get_current_user)):
+    """Return the ticket's activity timeline plus computed timing SLAs
+    (response time, resolution time, current delay). Used by the CRM
+    edit-modal timeline pane."""
+    doc = await db.tickets.find_one(
+        {"id": tid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not doc:
+        raise HTTPException(404, "Not found")
+    now = datetime.now(timezone.utc)
+    created = _parse_iso(doc.get("created_at"))
+    first_resp = _parse_iso(doc.get("first_response_at"))
+    resolved = _parse_iso(doc.get("resolved_at")) or _parse_iso(doc.get("closed_at"))
+    assigned = _parse_iso(doc.get("assigned_at"))
+
+    response_seconds = (
+        (first_resp - created).total_seconds()
+        if first_resp and created else None
+    )
+    resolution_seconds = (
+        (resolved - created).total_seconds()
+        if resolved and created else None
+    )
+    # "Delayed time" = time still open. If resolved, this is the total
+    # lifetime; if open, this is how long the customer is waiting.
+    ref_end = resolved or now
+    delayed_seconds = (
+        (ref_end - created).total_seconds() if created else None
+    )
+    # Assignee dormancy — how long since the last assignment change and
+    # still no response. Useful to spot idle queues.
+    assignee_idle_seconds = None
+    if assigned and not first_resp and doc.get("status") in ("open", "in_progress"):
+        assignee_idle_seconds = (now - assigned).total_seconds()
+
+    log = doc.get("activity_log") or []
+    # Return most-recent first so the frontend can render top-down.
+    log = list(reversed(log))
+    return {
+        "ticket_id": doc["id"],
+        "ticket_no": doc.get("ticket_no"),
+        "activity": log,
+        "timing": {
+            "created_at": doc.get("created_at"),
+            "first_response_at": doc.get("first_response_at"),
+            "resolved_at": doc.get("resolved_at") or doc.get("closed_at"),
+            "assigned_at": doc.get("assigned_at"),
+            "response_seconds": response_seconds,
+            "response_label": _fmt_duration(response_seconds),
+            "resolution_seconds": resolution_seconds,
+            "resolution_label": _fmt_duration(resolution_seconds),
+            "delayed_seconds": delayed_seconds,
+            "delayed_label": _fmt_duration(delayed_seconds),
+            "assignee_idle_seconds": assignee_idle_seconds,
+            "assignee_idle_label": _fmt_duration(assignee_idle_seconds),
+            "is_resolved": bool(resolved),
+        },
+        "current_assignees": doc.get("assigned_to_names") or [],
+    }

@@ -6,6 +6,59 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 110 (2026-02) — Ticket Activity Log · Timing SLAs · Reassign bell
+
+**Backend** (`crm_routes.py`):
+- Every ticket now carries an `activity_log[]` on the document. Each
+  entry: `{at, by, by_name, kind, from, to, note?}` with `kind ∈
+  {create, status, priority, assignee_add, assignee_remove, issue,
+  resolution, sla_escalate}`.
+- `POST /tickets` seeds the log with a `create` entry plus one
+  `assignee_add` per initial assignee, so the timeline reads like a
+  story from the very first save.
+- `PUT /tickets/{tid}` loads the current doc, diffs against the incoming
+  patch and `$push`es one entry per changed field. On the first
+  transition away from `open`, it stamps `first_response_at` (never
+  overwritten). Removing an assignee no longer bumps `assigned_at` —
+  only *adding* a new assignee does, so the bell only rings for people
+  who just got the ticket.
+- `list_tickets` (SLA auto-escalate path) also `$push`es a
+  `{kind: "sla_escalate", from: "medium", to: "high"}` entry with the
+  system as the actor, so agents can see why the priority jumped.
+- **New endpoint** `GET /tickets/{tid}/activity` — returns the log
+  (most-recent first) plus a computed `timing` block:
+  `response_seconds / response_label`, `resolution_seconds /
+  resolution_label`, `delayed_seconds / delayed_label` (total lifetime
+  or how long it's been open), and `assignee_idle_seconds` (dormancy
+  since the last assignment change when nobody's responded yet). All
+  duration labels are pre-formatted (`2h 14m`, `3d 4h`, `45s`) so the
+  frontend just prints them.
+
+**Frontend** (`pages/crm/Tickets.jsx`):
+- New `TimingChips` inside the EditTicketModal renders First-response,
+  Resolved-in / Open-for, and Assignee-idle pills — with red styling
+  when the ticket has been open >24h or the assignee has been idle.
+- New `ActivityTimeline` renders a vertical rail of events (most-recent
+  first) with kind-coloured dots — green for creates, navy for status,
+  amber for priority, maroon for SLA auto-escalation, grey for
+  unassignments. Uses fake struck-through-then-arrow formatting for
+  `from → to` deltas.
+- Timeline & timing are re-fetched every time the modal opens or a save
+  completes, so the operator instantly sees their own edit appear.
+
+**Reassignment bell**: existing `TicketBell` component already polls on
+`assigned_at`. The `PUT /tickets/{tid}` handler now only bumps
+`assigned_at` when a *newly added* assignee joins the list, giving the
+bell a clean, ring-only-when-there's-actually-new-work signal.
+
+**Test IDs**: `edit-tkt-timing`, `edit-tkt-timing-{resp|resl|delay|idle}`,
+`edit-tkt-timeline`, `edit-tkt-timeline-{i}`.
+
+**Verified** end-to-end via Motor script — created ticket, backdated
+`created_at` 3h, ran priority change → status change → reassignment →
+resolution + close; timeline returned all 8 entries in reverse order,
+`response_label` and `resolution_label` both correctly showed `3h`.
+
 ### Iter 109 (2026-02) — CRM Complaint Tickets: open, edit, assign, priority
 
 **Backend** (`crm_routes.py`):
