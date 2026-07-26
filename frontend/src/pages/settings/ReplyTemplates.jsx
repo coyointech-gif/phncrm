@@ -1,0 +1,262 @@
+/**
+ * Reply Templates — /settings/reply-templates  (Iter 113)
+ *
+ * Admin CRUD for canned chat/ticket replies. Every staff member sees
+ * these templates as chips in the CRM chat composer + the CRM Tickets
+ * modal so they can reply in one tap.
+ */
+import React, { useEffect, useMemo, useState } from "react";
+import AppShell from "../../components/layout/AppShell";
+import { api, formatApiError } from "../../lib/api";
+import { toast } from "sonner";
+import { useAuth } from "../../lib/auth";
+import {
+  Plus, X, PencilSimple, Trash, FloppyDisk, ChatCircle,
+  MagnifyingGlass, Tag,
+} from "@phosphor-icons/react";
+
+export default function ReplyTemplates() {
+  const { can } = useAuth();
+  const canEdit = can(["superadmin", "admin", "manager"]);
+  const [items, setItems] = useState([]);
+  const [tags, setTags] = useState([]);
+  const [tag, setTag] = useState("");
+  const [q, setQ] = useState("");
+  const [editing, setEditing] = useState(null); // null | {} (new) | template
+
+  const load = async () => {
+    const [tpls, tg] = await Promise.all([
+      api.get(`/reply-templates${tag ? `?tag=${encodeURIComponent(tag)}` : ""}`),
+      api.get("/reply-templates/tags"),
+    ]);
+    setItems(tpls.data);
+    setTags(tg.data);
+  };
+  useEffect(() => { load(); }, [tag]);
+
+  const filtered = useMemo(() => {
+    const qq = q.trim().toLowerCase();
+    if (!qq) return items;
+    return items.filter(t =>
+      t.title.toLowerCase().includes(qq) ||
+      t.body.toLowerCase().includes(qq) ||
+      (t.tags || []).some(tg => tg.includes(qq))
+    );
+  }, [items, q]);
+
+  const remove = async (id) => {
+    if (!window.confirm("Remove this template? Staff will no longer see it in the picker.")) return;
+    try { await api.delete(`/reply-templates/${id}`); toast.success("Removed"); load(); }
+    catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  return (
+    <AppShell title="Reply Templates" subtitle="Settings · CRM"
+      actions={canEdit && (
+        <button data-testid="rt-new"
+                onClick={() => setEditing({ title: "", body: "", tags: [] })}
+                className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+          <Plus size={14} weight="bold"/>New template
+        </button>
+      )}
+    >
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-4 mb-4 flex flex-wrap gap-3 items-end">
+        <div className="flex-1 min-w-[220px]">
+          <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1">Search</label>
+          <div className="relative">
+            <MagnifyingGlass size={13} className="absolute left-2.5 top-2.5 text-[#8A8780]"/>
+            <input value={q} onChange={e => setQ(e.target.value)}
+                    placeholder="Title, body or tag"
+                    data-testid="rt-search"
+                    className="w-full h-9 pl-8 pr-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          </div>
+        </div>
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1">Tag filter</label>
+          <div className="flex gap-1 flex-wrap max-w-[540px]">
+            <button data-testid="rt-tag-all"
+                    onClick={() => setTag("")}
+                    className={`h-8 px-2 rounded-full text-[11px] font-medium border ${
+                      tag === "" ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                                  : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:border-[#B7B3A6]"
+                    }`}>All</button>
+            {tags.map(t => (
+              <button key={t.tag}
+                      data-testid={`rt-tag-${t.tag}`}
+                      onClick={() => setTag(t.tag)}
+                      className={`h-8 px-2.5 rounded-full text-[11px] font-medium border inline-flex items-center gap-1 ${
+                        tag === t.tag ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                                       : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:border-[#B7B3A6]"
+                      }`}>
+                <Tag size={10} weight={tag === t.tag ? "fill" : "regular"}/>
+                {t.tag}
+                <span className="opacity-60">({t.count})</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
+        <table className="w-full text-sm" data-testid="rt-table">
+          <thead>
+            <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
+              <th className="px-4 py-3">Title</th>
+              <th className="px-4 py-3">Body</th>
+              <th className="px-4 py-3">Tags</th>
+              <th className="px-4 py-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.length === 0 && (
+              <tr><td colSpan={4} className="px-6 py-14 text-center text-[#8A8780]">
+                <ChatCircle size={26} className="inline-block mb-3 opacity-40"/><br/>
+                No templates yet. {canEdit && "Click \u201cNew template\u201d to create your first canned reply."}
+              </td></tr>
+            )}
+            {filtered.map((t, i) => (
+              <tr key={t.id} data-testid={`rt-row-${t.id}`}
+                  className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
+                <td className="px-4 py-3 font-medium text-[#1A1A1A] whitespace-nowrap">{t.title}</td>
+                <td className="px-4 py-3 text-[#5C5A55] max-w-md">
+                  <div className="line-clamp-2 whitespace-pre-wrap text-[13px]">{t.body}</div>
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-1">
+                    {(t.tags || []).map(tg => (
+                      <span key={tg} className="text-[9px] uppercase tracking-[0.1em] font-semibold px-1.5 py-0.5 rounded bg-[#F0F7EE] text-[#1A3317] border border-[#B5D5AC]">
+                        {tg}
+                      </span>
+                    ))}
+                  </div>
+                </td>
+                <td className="px-4 py-3 text-right whitespace-nowrap">
+                  {canEdit && (
+                    <>
+                      <button onClick={() => setEditing(t)}
+                              data-testid={`rt-edit-${t.id}`}
+                              title="Edit template"
+                              className="inline-flex items-center justify-center w-7 h-7 rounded hover:bg-[#F0EFEA] text-[#5C5A55] mr-1">
+                        <PencilSimple size={14} weight="bold"/>
+                      </button>
+                      <button onClick={() => remove(t.id)}
+                              data-testid={`rt-del-${t.id}`}
+                              title="Remove template"
+                              className="inline-flex items-center justify-center w-7 h-7 rounded hover:bg-[#F4C7B9]/50 text-[#7A2E18]">
+                        <Trash size={14} weight="bold"/>
+                      </button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {editing && (
+        <EditModal
+          template={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); load(); }}
+        />
+      )}
+    </AppShell>
+  );
+}
+
+function EditModal({ template, onClose, onSaved }) {
+  const isNew = !template.id;
+  const [title, setTitle] = useState(template.title || "");
+  const [body, setBody] = useState(template.body || "");
+  const [tagInput, setTagInput] = useState("");
+  const [tags, setTags] = useState(template.tags || []);
+  const [saving, setSaving] = useState(false);
+
+  const addTag = () => {
+    const t = (tagInput || "").trim().toLowerCase();
+    if (!t) return;
+    if (tags.includes(t)) { setTagInput(""); return; }
+    setTags(prev => [...prev, t]);
+    setTagInput("");
+  };
+  const removeTag = (t) => setTags(prev => prev.filter(x => x !== t));
+
+  const save = async (e) => {
+    e.preventDefault();
+    if (title.trim().length < 2) return toast.error("Title too short");
+    if (body.trim().length < 2) return toast.error("Body too short");
+    setSaving(true);
+    try {
+      if (isNew) {
+        await api.post("/reply-templates", { title, body, tags });
+        toast.success("Template created");
+      } else {
+        await api.put(`/reply-templates/${template.id}`, { title, body, tags });
+        toast.success("Template updated");
+      }
+      onSaved();
+    } catch (err) { toast.error(formatApiError(err)); }
+    finally { setSaving(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+         onClick={onClose}
+         data-testid="rt-modal">
+      <div className="bg-white rounded-md w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto"
+           onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <div className="font-heading text-lg">{isNew ? "New template" : "Edit template"}</div>
+          <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"
+                  data-testid="rt-modal-close"><X size={16}/></button>
+        </div>
+        <form onSubmit={save} className="space-y-4">
+          <div>
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1">Title</label>
+            <input value={title} onChange={e => setTitle(e.target.value)} required
+                    placeholder="e.g. Missed pickup apology"
+                    data-testid="rt-title"
+                    className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          </div>
+          <div>
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1">Body</label>
+            <textarea value={body} onChange={e => setBody(e.target.value)} required
+                       placeholder="Type the canned reply here. Use plain text — line breaks preserved."
+                       data-testid="rt-body"
+                       className="w-full min-h-[140px] p-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          </div>
+          <div>
+            <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1">
+              Tags <span className="text-[9px] normal-case text-[#8A8780]">press Enter or comma to add</span>
+            </label>
+            <div className="flex flex-wrap gap-1 mb-2" data-testid="rt-tags">
+              {tags.map(t => (
+                <span key={t} className="inline-flex items-center gap-1 text-[10px] uppercase tracking-[0.1em] font-semibold px-2 py-0.5 rounded bg-[#F0F7EE] text-[#1A3317] border border-[#B5D5AC]">
+                  {t}
+                  <button type="button" onClick={() => removeTag(t)}
+                          data-testid={`rt-tag-remove-${t}`}
+                          className="text-[#7A2E18] hover:text-[#5A2013]"><X size={9} weight="bold"/></button>
+                </span>
+              ))}
+            </div>
+            <input value={tagInput}
+                    onChange={e => setTagInput(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTag(); }
+                    }}
+                    onBlur={addTag}
+                    placeholder="billing, pickup, bag…"
+                    data-testid="rt-tag-input"
+                    className="w-full h-9 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          </div>
+          <button type="submit" disabled={saving}
+                  data-testid="rt-save"
+                  className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+            <FloppyDisk size={14} weight="fill"/>{saving ? "Saving…" : (isNew ? "Create template" : "Save changes")}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

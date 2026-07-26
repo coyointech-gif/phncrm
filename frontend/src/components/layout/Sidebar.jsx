@@ -206,6 +206,7 @@ const MODULES = [
       { to: "/settings/printer", label: "Bluetooth Printer", icon: Printer, perm: "settings.printer", roles: null },
       { to: "/settings/scale", label: "Weight Scale", icon: Scales, perm: "settings.scale", roles: null },
       { to: "/settings/chat-bot", label: "Chat Bot · Rigo", icon: ChatsCircle, perm: "settings.chat_bot", roles: null },
+      { to: "/settings/reply-templates", label: "Reply Templates", icon: ChatsCircle, perm: "settings.reply_templates", roles: null },
       { to: "/admin/otp-settings", label: "OTP Settings", icon: ShieldCheck, perm: "settings.otp" },
       { to: "/admin/data-sync", label: "Data Sync (Prod ⇄ Builder)", icon: ShieldCheck, perm: "settings.data_sync" },
     ],

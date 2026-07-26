@@ -25,11 +25,26 @@ function getToken() {
 export default function TicketBell() {
   const [count, setCount] = useState(0);
   const [muted, setMuted] = useState(() => localStorage.getItem(MUTE_KEY) === "1");
+  const [notifPerm, setNotifPerm] = useState(() =>
+    typeof window !== "undefined" && "Notification" in window
+      ? Notification.permission
+      : "unsupported"
+  );
   const lastCountRef = useRef(0);
   const lastAssignedAtRef = useRef(null);
   const firstTickRef = useRef(true);
   const audioRef = useRef(null);
   const navigate = useNavigate();
+
+  // Iter 113 — one-tap enable button; browsers require the request to
+  // originate from a user gesture so it can't be auto-triggered.
+  const requestNotifPermission = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    try {
+      const perm = await Notification.requestPermission();
+      setNotifPerm(perm);
+    } catch { /* silently ignore — Firefox in private throws */ }
+  };
 
   useEffect(() => {
     audioRef.current = new Audio(TASK_MP3);
@@ -76,6 +91,34 @@ export default function TicketBell() {
                 duration: 5000,
               }
             );
+            // Iter 113 — fire a native browser notification so the assignee
+            // sees the ping even when the tab is in the background (or on
+            // another virtual desktop). Silently no-ops if permission has
+            // not been granted yet — user grants via the bell mute button.
+            try {
+              if (typeof window !== "undefined" &&
+                  "Notification" in window &&
+                  Notification.permission === "granted" &&
+                  document.hidden) {
+                const n = new Notification(
+                  `New ticket · ${t.ticket_no}`,
+                  {
+                    body: `${t.customer_name || "Assigned to you"} · ${
+                      (t.issue || "").slice(0, 120) || "Tap to review"}`,
+                    icon: "/favicon.ico",
+                    tag: `ticket-${t.ticket_no}`,
+                    // Reuse a system stack so 5 quick assigns don't spam
+                    // 5 popups — the newest one supersedes.
+                    renotify: false,
+                  }
+                );
+                n.onclick = () => {
+                  window.focus();
+                  navigate("/crm/tickets?tab=assigned");
+                  n.close();
+                };
+              }
+            } catch { /* Notification constructor unsupported in some browsers */ }
           }
         }
 
@@ -121,6 +164,25 @@ export default function TicketBell() {
       >
         {muted ? <BellSlash size={16}/> : <Bell size={16}/>}
       </button>
+      {notifPerm === "default" && (
+        <button
+          onClick={requestNotifPermission}
+          data-testid="topbar-ticket-bell-enable-push"
+          title="Get a browser popup when a ticket is assigned to you"
+          className="text-[10px] uppercase tracking-[0.14em] font-semibold px-2 h-[26px] rounded-md bg-[#F0F7EE] text-[#1A3317] border border-[#B5D5AC] hover:bg-[#DDECD9]"
+        >
+          Enable Push
+        </button>
+      )}
+      {notifPerm === "denied" && (
+        <span
+          data-testid="topbar-ticket-bell-push-denied"
+          title="Browser notifications blocked — enable in site settings"
+          className="text-[10px] uppercase tracking-[0.14em] font-semibold px-2 h-[26px] rounded-md bg-[#F0EFEA] text-[#8A8780] border border-[#E5E2D9] inline-flex items-center"
+        >
+          Push off
+        </span>
+      )}
     </div>
   );
 }

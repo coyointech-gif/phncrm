@@ -154,6 +154,7 @@ import {
 import MeProfile from "./pages/me/MeProfile";
 import MeChat from "./pages/me/MeChat";
 import ChatBotSettings from "./pages/settings/ChatBotSettings";
+import ReplyTemplates from "./pages/settings/ReplyTemplates";
 import PublicChatWidget from "./components/PublicChatWidget";
 import PublicPartner from "./pages/public/PublicPartner";
 import { CustomerAuthProvider } from "./lib/customerAuth";
@@ -437,6 +438,7 @@ function App() {
             <Route path="/crm/tickets" element={<P><Tickets /></P>} />
             <Route path="/crm/chats" element={<P><Chats /></P>} />
             <Route path="/settings/chat-bot" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ChatBotSettings /></P>} />
+            <Route path="/settings/reply-templates" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ReplyTemplates /></P>} />
 
             {/* Module 13 Analytics */}
             <Route path="/analytics" element={<P roles={["superadmin","admin","manager"]}><Analytics /></P>} />

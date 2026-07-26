@@ -8,7 +8,7 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import { toast } from "sonner";
 import {
   PaperPlaneRight, ChatCircle, User, Warning, Circle,
-  DownloadSimple,
+  DownloadSimple, Copy,
 } from "@phosphor-icons/react";
 import { custApi, CUST_API_BASE, CUST_TOKEN_KEY } from "../../lib/customerApi";
 import { RigoAvatar } from "../../components/rigo";
@@ -188,8 +188,14 @@ function Bubble({ m }) {
   }
   const mine = m.sender === "customer";
   const bot  = m.sender === "bot";
+  const copyText = async () => {
+    try {
+      await navigator.clipboard.writeText(m.text || "");
+      toast.success("Copied");
+    } catch { toast.error("Copy blocked by browser"); }
+  };
   return (
-    <div className={`flex ${mine ? "justify-end" : "justify-start"}`}
+    <div className={`flex group ${mine ? "justify-end" : "justify-start"}`}
          data-testid={`me-chat-msg-${m.id}`}>
       {!mine && (
         bot ? (
@@ -200,13 +206,24 @@ function Bubble({ m }) {
           </div>
         )
       )}
-      <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${
+      <div className={`relative max-w-[75%] rounded-2xl px-3 py-2 text-sm ${
         mine
           ? "bg-[#2D5A27] text-white rounded-br-none"
           : bot
             ? "bg-[#F0F7EE] text-[#1A3317] rounded-bl-none border border-[#D4E0D1]"
             : "bg-[#F1F5FA] text-[#15283B] rounded-bl-none border border-[#DDE7F1]"
       }`}>
+        <button type="button"
+                onClick={copyText}
+                data-testid={`me-chat-copy-${m.id}`}
+                title="Copy message"
+                className={`absolute -top-2 ${mine ? "-left-2" : "-right-2"} opacity-0 group-hover:opacity-100 transition-opacity h-6 w-6 rounded-full border shadow-sm inline-flex items-center justify-center ${
+                  mine
+                    ? "bg-white text-[#2D5A27] border-[#D4E0D1] hover:bg-[#F0F7EE]"
+                    : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"
+                }`}>
+          <Copy size={12} weight="bold"/>
+        </button>
         {!mine && (
           <div className={`text-[10px] uppercase tracking-[0.12em] mb-0.5 ${
             bot ? "text-[#2D5A27]" : "text-[#1F3A57]"

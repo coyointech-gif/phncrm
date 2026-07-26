@@ -187,6 +187,7 @@ MODULES_CATALOG = [
         {"key": "settings.printer",            "label": "Bluetooth Printer"},
         {"key": "settings.scale",              "label": "Weight Scale"},
         {"key": "settings.chat_bot",           "label": "Chat Bot · Rigo"},
+        {"key": "settings.reply_templates",    "label": "Reply Templates"},
         {"key": "settings.otp",                "label": "OTP Settings"},
         {"key": "settings.data_sync",          "label": "Data Sync (Prod ⇄ Builder)"},
         {"key": "settings.audit_logs",         "label": "Audit Logs"},

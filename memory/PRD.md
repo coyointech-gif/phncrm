@@ -6,6 +6,57 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 113 (2026-02) — Per-assignee browser push · Copy · Reply Templates
+
+**Browser Push** (`components/layout/TicketBell.jsx`):
+- On every new ticket assignment detected by the 10-second poll, the
+  bell now fires a native `Notification(…)` popup — in addition to the
+  existing audio + Sonner toast. The popup is OS-level, so an assignee
+  sees the ping even when the tab is in the background.
+- Uses `document.hidden` gate so we don't double up with the in-app
+  toast when the tab IS visible.
+- `renotify: false` + a `tag: ticket-{no}` grouping key so 5 quick
+  assigns collapse into a single re-styled popup rather than spam.
+- Notification permission is asked via a small "Enable Push" chip that
+  appears next to the mute bell when permission is `default`; a "Push
+  off" pill shows when the user has explicitly denied. Test IDs:
+  `topbar-ticket-bell-enable-push`, `topbar-ticket-bell-push-denied`.
+
+**Reply Templates** (canned replies with tags):
+- New backend module `reply_templates_routes.py` — CRUD on a
+  `reply_templates` collection (`{id, tenant_id, title, body, tags[],
+  is_active, created_by, created_at, updated_at}`).
+  Endpoints under `/api/reply-templates`:
+    * `GET /` (with optional `?tag=` and `?include_inactive=`)
+    * `GET /tags` — distinct tag list with counts (uses `$unwind` +
+      `$group` aggregation)
+    * `POST /`, `PUT /{id}`, `DELETE /{id}` — admin/manager only
+  Delete is soft (flips `is_active`) so historical usage data stays.
+- New permission key `settings.reply_templates` (custom_roles_routes.py)
+  so tenant-admins can grant/revoke access via Roles UI.
+- New settings page `/settings/reply-templates` — full CRUD with tag
+  filter chips, search, and an inline modal editor with a
+  press-Enter-to-add tag input.
+
+**Composer Picker** in CRM Chats (`pages/crm/Chats.jsx`):
+- Small popover next to the send button (icon: `ChatText`) opens a
+  searchable template list with tag-filter chips. Clicking a template
+  fills the composer; if the composer already has text, the template
+  is appended after a blank line so agents can stack replies.
+- Test IDs: `chat-templates-btn`, `chat-templates-popover`,
+  `chat-templates-search`, `chat-templates-tag-{tag}`,
+  `chat-template-pick-{id}`.
+
+**Copy-message button**:
+- Every message bubble in CRM Chats AND MeChat now shows a small
+  clipboard button on hover (test IDs `chat-copy-{id}` and
+  `me-chat-copy-{id}`). Uses `navigator.clipboard.writeText` with a
+  Sonner success/failure toast.
+
+**Verified** with a Motor fixture: created two tagged templates,
+listed by tag, updated one, checked tag-aggregation counts,
+soft-deleted one and confirmed `include_inactive` toggles visibility.
+
 ### Iter 112 (2026-02) — Chat auto-scroll + URL linkify (all 3 surfaces)
 
 **New shared util** (`lib/linkify.jsx`):
