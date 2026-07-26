@@ -6,6 +6,58 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 116 (2026-02) — Urgent-row blink · In-modal chat · Open ticket from profile
+
+**1. Row-level urgency blink** (`pages/crm/Tickets.jsx` + `index.css`):
+- Any ticket with `mood ∈ {angry, very_bad}` OR `priority === "high"`
+  that is still open (`status ∉ {resolved, closed}`) now **pulses its
+  entire row** — background alternates between `#FDECEC` ↔ `#F9C5C5`,
+  with a maroon 3 px inset stripe on the left. The pulse stops the
+  moment the ticket is closed/resolved.
+- New CSS class `.tkt-blink-row` — 1.6 s keyframe, easy on the eye but
+  impossible to miss.
+- Mirrored inside the **Customer Detail → Complaints tab** so the same
+  pulse fires there too.
+
+**2. In-modal reply thread** (`EditTicketModal`):
+- New `ReplyPane` shows the ticket's staff-reply history (past replies
+  rendered as green bubbles), a composer textarea, and the reply
+  template picker (see below). Ctrl/Cmd+Enter sends.
+- **Backend** — new endpoints in `crm_routes.py`:
+  * `GET /tickets/{tid}/replies` — oldest-first list
+  * `POST /tickets/{tid}/reply` — stores in the `ticket_replies`
+    collection, appends a `kind: "reply"` entry to the ticket's
+    activity log, stamps `first_response_at` on the first outgoing
+    reply, and best-effort bumps `use_count` when `template_id` is
+    passed.
+
+**3. Shared `TemplatePicker`** (`components/TemplatePicker.jsx`):
+- Extracted the existing Chats.jsx picker into a shared component to
+  avoid circular imports between Chats.jsx and Tickets.jsx. Now used
+  by both the CRM chat composer AND the ticket-modal reply pane.
+- The Tickets modal's `insertTemplate()` runs the template body
+  through `substituteTokens()` with `{customer_name, phone, email,
+  ticket_no, agent_name}` context from the current ticket + user.
+
+**4. Open ticket from customer profile** (`pages/customers/CustomerDetail.jsx`):
+- Complaints tab now shows an **"Open"** button on every ticket that
+  opens the full `EditTicketModal` (imported from Tickets.jsx). Agents
+  can edit priority/status/assignees + send replies without leaving
+  the customer profile page.
+- Loads `/auth/users` for the assignee dropdown; save wires to
+  `PUT /tickets/{id}` and refreshes the profile on success.
+- Tickets in the Complaints tab now also show the customer's mood
+  chip when non-normal and the priority level, matching the CRM row.
+
+**Test IDs**: `tkt-blink-row` (CSS), `edit-tkt-reply-pane`,
+`edit-tkt-reply-list`, `edit-tkt-reply-{id}`, `edit-tkt-reply-input`,
+`edit-tkt-reply-send`, `complaint-open-{id}`, `complaint-item-{id}`.
+
+**Verified** via Motor: two replies posted → `first_response_at`
+correctly stamped only on the first → 2 rows returned in order →
+empty body rejected by Pydantic → template-linked reply bumped the
+template's `use_count` + `last_used_at`.
+
 ### Iter 115 (2026-02) — Voice grievance: record · play · download · 7-day TTL
 
 **Backend** (`voice_grievance_routes.py`):

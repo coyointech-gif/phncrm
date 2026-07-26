@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
+import { substituteTokens } from "../../lib/templateTokens";
+import { TemplatePicker } from "../../components/TemplatePicker";
 import {
   Plus, X, Ticket, CheckCircle, Phone, WhatsappLogo, EnvelopeSimple,
   MagnifyingGlass, DownloadSimple, FileCsv, FilePdf, Smiley,
@@ -340,8 +342,14 @@ function Row({ t, zebra, canEdit, onStatus, onEdit }) {
   const src  = SOURCES.find(s => s.key === t.source) || SOURCES[0];
   const SrcIcon = src.icon;
   const MoodIcon = mood.icon;
+  // Iter 116 — row-level urgency blink: angry/very-bad mood OR high
+  // priority AND still open. Stops the moment the ticket is closed.
+  const hot = t.status !== "closed" && t.status !== "resolved" && (
+    t.mood === "angry" || t.mood === "very_bad" || t.priority === "high"
+  );
   return (
-    <tr className={zebra ? "bg-white" : "bg-[#FAFAF7]"} data-testid={`tkt-row-${t.id}`}>
+    <tr className={`${zebra ? "bg-white" : "bg-[#FAFAF7]"} ${hot ? "tkt-blink-row" : ""}`}
+        data-testid={`tkt-row-${t.id}`}>
       <td className="px-4 py-3 font-mono font-medium">
         {canEdit ? (
           <button type="button"
@@ -781,6 +789,12 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
   const [activity, setActivity] = useState(null);
   // Iter 115 — voice grievance metadata (null=loading, {has_voice:false}=none)
   const [voice, setVoice] = useState(null);
+  // Iter 116 — reply thread state
+  const [replies, setReplies] = useState([]);
+  const [replyDraft, setReplyDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const { user: currentUser } = useAuth();
+  const replyRef = useRef(null);
 
   // Fetch the activity log + timing summary each time the modal opens
   // (or after a save happens — bumping `saving` back to false triggers).
@@ -792,8 +806,38 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
     api.get(`/tickets/${ticket.id}/voice/meta`)
       .then(r => { if (alive) setVoice(r.data); })
       .catch(() => { if (alive) setVoice({ has_voice: false }); });
+    api.get(`/tickets/${ticket.id}/replies`)
+      .then(r => { if (alive) setReplies(r.data); })
+      .catch(() => { if (alive) setReplies([]); });
     return () => { alive = false; };
   }, [ticket.id, saving]);
+
+  const sendReply = async () => {
+    const txt = replyDraft.trim();
+    if (!txt || sending) return;
+    setSending(true);
+    try {
+      const r = await api.post(`/tickets/${ticket.id}/reply`, { body: txt });
+      setReplies(prev => [...prev, r.data]);
+      setReplyDraft("");
+      toast.success("Reply sent");
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setSending(false); }
+  };
+
+  const insertTemplate = (tpl) => {
+    const ctx = {
+      customer_name:  ticket.customer_name,
+      customer_phone: ticket.phone,
+      customer_email: ticket.email,
+      ticket_no:      ticket.ticket_no,
+      agent_name:     currentUser?.name || currentUser?.email,
+    };
+    const filled = substituteTokens(tpl.body, ctx);
+    setReplyDraft(prev => prev && prev.trim() ? `${prev.trim()}\n\n${filled}` : filled);
+    requestAnimationFrame(() => replyRef.current?.focus());
+    api.post(`/reply-templates/${tpl.id}/use`).catch(() => {});
+  };
 
   const toggle = (uid) => {
     setAssigned(prev => prev.includes(uid) ? prev.filter(x => x !== uid) : [...prev, uid]);
@@ -970,6 +1014,16 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
             <ActivityTimeline entries={activity.activity}/>
           )}
 
+          {/* Iter 116 — In-modal reply thread */}
+          <ReplyPane
+            replies={replies}
+            draft={replyDraft}
+            setDraft={setReplyDraft}
+            onSend={sendReply}
+            sending={sending}
+            onTemplate={insertTemplate}
+            inputRef={replyRef}/>
+
           <div className="flex items-center gap-2 pt-1">
             <button type="button" onClick={onClose}
                     data-testid="edit-tkt-cancel"
@@ -982,6 +1036,57 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+// -------- Reply Pane (Iter 116) --------
+// In-modal chat: history of past staff replies + composer with the
+// reply-template picker. Sends to `POST /tickets/{tid}/reply` which
+// also appends an entry to the ticket's activity timeline.
+function ReplyPane({ replies, draft, setDraft, onSend, sending, onTemplate, inputRef }) {
+  return (
+    <div className="border-t border-[#E5E2D9] pt-3" data-testid="edit-tkt-reply-pane">
+      <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">
+        Reply to customer
+        <span className="ml-1 text-[9px] normal-case text-[#8A8780]">
+          · {replies.length} sent
+        </span>
+      </div>
+      {replies.length > 0 && (
+        <div className="max-h-56 overflow-y-auto space-y-1.5 mb-2 pr-1"
+             data-testid="edit-tkt-reply-list">
+          {replies.map(r => (
+            <div key={r.id} className="flex justify-end"
+                 data-testid={`edit-tkt-reply-${r.id}`}>
+              <div className="max-w-[85%] rounded-2xl rounded-br-none bg-[#2D5A27] text-white px-3 py-1.5 text-[13px]">
+                <div className="whitespace-pre-wrap leading-snug">{r.body}</div>
+                <div className="text-[9px] mt-0.5 text-white/70">
+                  {r.author_name || "Staff"} · {new Date(r.created_at).toLocaleString()}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex items-end gap-2">
+        <textarea
+          ref={inputRef}
+          value={draft}
+          onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onSend(); } }}
+          placeholder="Write a reply to the customer… (Ctrl/Cmd+Enter to send)"
+          rows={2}
+          data-testid="edit-tkt-reply-input"
+          className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none focus:border-[#2D5A27] outline-none"
+        />
+        <TemplatePicker onPick={onTemplate}/>
+        <button type="button" onClick={onSend} disabled={sending || !draft.trim()}
+                data-testid="edit-tkt-reply-send"
+                className="h-10 px-4 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium flex items-center gap-2 shrink-0">
+          {sending ? "Sending…" : "Send"}
+        </button>
       </div>
     </div>
   );

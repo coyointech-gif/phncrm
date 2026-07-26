@@ -7,8 +7,10 @@ import {
   MapPin, Phone, Envelope, User, House, ArrowLeft, CheckCircle, XCircle, Clock,
   Receipt, Package, ChatsCircle, Warning, Note, Pulse, ShieldCheck, Leaf,
   Truck, IdentificationCard, PencilSimple, Plus, Trash, Coins, Handshake, ArrowSquareOut,
+  Ticket as TicketIcon,
 } from "@phosphor-icons/react";
 import CustomerForm from "./CustomerForm";
+import { EditTicketModal } from "../crm/Tickets";
 
 const STATUS_ICON = { approved: CheckCircle, pending: Clock, rejected: XCircle };
 
@@ -33,6 +35,23 @@ export default function CustomerDetail() {
   const [editOpen, setEditOpen] = useState(false);
   const [specialZones, setSpecialZones] = useState([]);
   const [specialDates, setSpecialDates] = useState([]);
+  // Iter 116 — open a ticket directly from the Complaints tab
+  const [openTicket, setOpenTicket] = useState(null);
+  const [users, setUsers] = useState([]);
+
+  useEffect(() => {
+    api.get("/auth/users").then(r => setUsers(r.data || [])).catch(() => setUsers([]));
+  }, []);
+
+  const saveTicketEdit = async (patch) => {
+    if (!openTicket) return;
+    try {
+      await api.put(`/tickets/${openTicket.id}`, patch);
+      toast.success("Ticket updated");
+      setOpenTicket(null);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
 
   const load = async () => {
     try { const r = await api.get(`/customers/${id}/profile`); setData(r.data); }
@@ -48,7 +67,6 @@ export default function CustomerDetail() {
     api.get(`/customers/${id}/special-collection-dates`)
       .then(r => setSpecialDates(r.data?.rules || []))
       .catch(() => setSpecialDates([]));
-    /* eslint-disable-next-line */
   }, [id]);
 
   const verify = async (decision) => {
@@ -241,7 +259,7 @@ export default function CustomerDetail() {
             {tab === "waste" && <WasteTab waste={data.waste} />}
             {tab === "payments" && <PaymentsTab payments={data.payments} />}
             {tab === "qr" && <QrTab bags={data.qr_bags} customerId={c.id} />}
-            {tab === "complaints" && <ComplaintsTab tickets={data.complaints} />}
+            {tab === "complaints" && <ComplaintsTab tickets={data.complaints} onOpen={setOpenTicket} />}
             {tab === "risk" && <RiskTab risk={data.risk} />}
             {tab === "rewards" && <RewardsTab customerId={id} />}
             {tab === "comms" && <CommsTab items={data.communications} />}
@@ -255,6 +273,16 @@ export default function CustomerDetail() {
           initial={c}
           onClose={() => setEditOpen(false)}
           onSaved={() => { setEditOpen(false); load(); }}
+        />
+      )}
+
+      {/* Iter 116 — inline ticket edit + reply modal from Complaints tab */}
+      {openTicket && (
+        <EditTicketModal
+          ticket={openTicket}
+          users={users}
+          onClose={() => setOpenTicket(null)}
+          onSave={saveTicketEdit}
         />
       )}
     </AppShell>
@@ -678,24 +706,50 @@ const KpiSmall = ({ label, value, tone = "#1A1A1A" }) => (
 );
 
 
-const ComplaintsTab = ({ tickets }) => (
+const ComplaintsTab = ({ tickets, onOpen }) => (
   tickets.length === 0 ? <Empty icon={ChatsCircle} text="No complaints or tickets." /> : (
     <div className="space-y-2" data-testid="complaint-list">
-      {tickets.map((t) => (
-        <div key={t.id} className="border border-[#E5E2D9] rounded-md p-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-mono text-sm font-medium">{t.ticket_no}</span>
-            <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${
-              t.status === "resolved" ? "bg-[#D4E0D1]" :
-              t.status === "in_progress" ? "bg-[#F9E4B7]" :
-              t.status === "closed" ? "bg-[#E5E2D9]" : "bg-[#F4C7B9]"
-            }`}>{t.status}</span>
-            <span className="text-[10px] text-[#8A8780]">{t.priority}</span>
-            <span className="text-[10px] text-[#8A8780] ml-auto">{new Date(t.created_at).toLocaleDateString()}</span>
+      {tickets.map((t) => {
+        // Iter 116 — mirror the CRM row blink policy: angry/very-bad
+        // mood OR high priority AND still open → pulse the card so
+        // support can act fast even from the customer profile.
+        const hot = t.status !== "closed" && t.status !== "resolved" && (
+          t.mood === "angry" || t.mood === "very_bad" || t.priority === "high"
+        );
+        return (
+          <div key={t.id}
+               data-testid={`complaint-item-${t.id}`}
+               className={`border border-[#E5E2D9] rounded-md p-3 ${hot ? "tkt-blink-row" : ""}`}>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-mono text-sm font-medium">{t.ticket_no}</span>
+              <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${
+                t.status === "resolved" ? "bg-[#D4E0D1]" :
+                t.status === "in_progress" ? "bg-[#F9E4B7]" :
+                t.status === "closed" ? "bg-[#E5E2D9]" : "bg-[#F4C7B9]"
+              }`}>{t.status}</span>
+              <span className="text-[10px] text-[#8A8780] uppercase tracking-[0.14em]">
+                {t.priority}
+              </span>
+              {t.mood && t.mood !== "normal" && (
+                <span className="text-[10px] font-medium text-[#7A2E18] uppercase tracking-[0.14em]">
+                  {t.mood.replace(/_/g," ")}
+                </span>
+              )}
+              <span className="text-[10px] text-[#8A8780] ml-auto">{new Date(t.created_at).toLocaleDateString()}</span>
+              {onOpen && (
+                <button type="button"
+                        onClick={() => onOpen(t)}
+                        data-testid={`complaint-open-${t.id}`}
+                        title="Open ticket · edit + reply"
+                        className="h-7 px-2 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] text-white text-[10px] uppercase tracking-[0.14em] font-semibold inline-flex items-center gap-1">
+                  <TicketIcon size={11} weight="fill"/>Open
+                </button>
+              )}
+            </div>
+            <div className="text-sm text-[#1A1A1A] mt-1">{t.issue}</div>
           </div>
-          <div className="text-sm text-[#1A1A1A] mt-1">{t.issue}</div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   )
 );

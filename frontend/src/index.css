@@ -132,3 +132,16 @@ code {
   100%      { opacity: 1;   }
 }
 .tkt-blink { animation: tkt-blink-kf 1.4s ease-in-out infinite; }
+
+
+/* Iter 116 — row-level urgency blink for tickets with angry/very-bad
+   customer mood OR high priority. Pulses the background instead of the
+   opacity so the whole row stays legible while still catching the eye. */
+@keyframes tkt-blink-row-kf {
+  0%, 100% { background-color: #FDECEC; }
+  50%      { background-color: #F9C5C5; }
+}
+.tkt-blink-row {
+  animation: tkt-blink-row-kf 1.6s ease-in-out infinite;
+  box-shadow: inset 3px 0 0 #7A2E18;
+}

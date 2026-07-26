@@ -1006,3 +1006,91 @@ async def ticket_activity(tid: str, user: dict = Depends(get_current_user)):
         },
         "current_assignees": doc.get("assigned_to_names") or [],
     }
+
+
+
+# ============= TICKET REPLIES (Iter 116) =============
+# In-modal chat pane: staff sends replies from the ticket edit modal,
+# customer sees them inside their /me app under the linked grievance.
+# Stored in a dedicated `ticket_replies` collection to keep the ticket
+# document itself lightweight and grep-able.
+
+class TicketReplyIn(BaseModel):
+    body: str = Field(min_length=1, max_length=4000)
+    template_id: Optional[str] = None   # for usage-stats bookkeeping
+
+
+@router.get("/tickets/{tid}/replies")
+async def list_ticket_replies(tid: str,
+                                user: dict = Depends(get_current_user)):
+    """Return all staff replies on this ticket, oldest first (chat
+    reading order)."""
+    ticket = await db.tickets.find_one(
+        {"id": tid, "tenant_id": user["tenant_id"]}, {"_id": 0, "id": 1},
+    )
+    if not ticket:
+        raise HTTPException(404, "Not found")
+    rows = await db.ticket_replies.find(
+        {"tenant_id": user["tenant_id"], "ticket_id": tid},
+        {"_id": 0},
+    ).sort("created_at", 1).to_list(500)
+    return rows
+
+
+@router.post("/tickets/{tid}/reply")
+async def post_ticket_reply(tid: str, body: TicketReplyIn,
+                              user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
+    """Staff-side compose. Also appends to the ticket's activity log
+    and bumps first_response_at if this is the first outgoing reply."""
+    ticket = await db.tickets.find_one(
+        {"id": tid, "tenant_id": user["tenant_id"]},
+        {"_id": 0, "id": 1, "status": 1, "first_response_at": 1},
+    )
+    if not ticket:
+        raise HTTPException(404, "Not found")
+    now = now_iso()
+    actor = user.get("name") or user.get("email") or user["id"]
+    reply = {
+        "id": new_id(),
+        "tenant_id": user["tenant_id"],
+        "ticket_id": tid,
+        "author_type": "staff",
+        "author_id": user["id"],
+        "author_name": actor,
+        "body": body.body.strip(),
+        "template_id": body.template_id,
+        "created_at": now,
+    }
+    await db.ticket_replies.insert_one(reply)
+    reply.pop("_id", None)
+
+    # Also mirror into the ticket's activity log so the timeline shows
+    # replies alongside status/priority changes.
+    ticket_updates: dict = {"updated_at": now}
+    if not ticket.get("first_response_at") and ticket.get("status") == "open":
+        ticket_updates["first_response_at"] = now
+    await db.tickets.update_one(
+        {"id": tid, "tenant_id": user["tenant_id"]},
+        {
+            "$set": ticket_updates,
+            "$push": {"activity_log": {
+                "at": now, "by": user["id"], "by_name": actor,
+                "kind": "reply", "from": None, "to": None,
+                "note": (body.body or "")[:160],
+            }},
+        },
+    )
+
+    # Best-effort template usage bump.
+    if body.template_id:
+        try:
+            await db.reply_templates.update_one(
+                {"id": body.template_id, "tenant_id": user["tenant_id"]},
+                {"$inc": {"use_count": 1}, "$set": {"last_used_at": now}},
+            )
+        except Exception:
+            pass
+
+    await audit(user["tenant_id"], user["id"], "crm.ticket.reply", tid,
+                 meta={"len": len(reply["body"])})
+    return reply
