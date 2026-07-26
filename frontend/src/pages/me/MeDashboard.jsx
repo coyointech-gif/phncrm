@@ -5,6 +5,7 @@ import {
   ArrowRight, Warning, MapPin, ShoppingBag, Plus, X,
   Microphone, Stop, Trash, Play,
 } from "@phosphor-icons/react";
+import { ISSUE_TAGS } from "../../lib/grievanceTags";
 import { custApi } from "../../lib/customerApi";
 import { toast } from "sonner";
 
@@ -15,11 +16,7 @@ const MOODS = [
   { key: "very_bad",  label: "Very upset", emoji: "😡" },
 ];
 
-const ISSUE_TAGS = [
-  "Missed pickup", "Late collection", "Bag damage", "Staff behaviour",
-  "Wrong charge", "App issue", "Health concern", "Odour / hygiene",
-  "Route problem", "Other",
-];
+const ISSUE_TAGS_LOCAL = ISSUE_TAGS;  // re-alias for existing map calls
 
 export default function MeDashboard() {
   const [s, setS] = useState(null);
@@ -707,8 +704,8 @@ const StatCard = ({ icon: Icon, label, value }) => (
   </div>
 );
 
-function GrievanceLauncher() {
-  const [open, setOpen] = useState(false);
+export function GrievanceLauncher({ triggerText, initialOpen = false, hideButton = false, onSubmitted }) {
+  const [open, setOpen] = useState(initialOpen);
   const [mood, setMood] = useState("normal");
   const [tags, setTags] = useState([]);
   const [issue, setIssue] = useState("");
@@ -751,6 +748,7 @@ function GrievanceLauncher() {
       });
       toast.success(`Grievance submitted · ${r.data.ticket_no || "Thanks"}`);
       reset(); setOpen(false);
+      if (typeof onSubmitted === "function") onSubmitted();
     } catch (e) {
       toast.error(e?.response?.data?.detail || "Failed to submit");
       setVoiceUploading(false);
@@ -760,19 +758,21 @@ function GrievanceLauncher() {
 
   return (
     <>
-      <button data-testid="me-grievance-btn" onClick={() => setOpen(true)}
-              className="w-full rounded-xl border-2 border-dashed border-[#C25D38]/40 bg-[#FFF6F2] hover:bg-[#FEE7DC] p-4 text-left transition-colors">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-full bg-[#C25D38]/15 text-[#C25D38] flex items-center justify-center text-xl">
-            <Warning size={22} weight="fill" />
+      {!hideButton && (
+        <button data-testid="me-grievance-btn" onClick={() => setOpen(true)}
+                className="w-full rounded-xl border-2 border-dashed border-[#C25D38]/40 bg-[#FFF6F2] hover:bg-[#FEE7DC] p-4 text-left transition-colors">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-full bg-[#C25D38]/15 text-[#C25D38] flex items-center justify-center text-xl">
+              <Warning size={22} weight="fill" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-semibold text-[#1A1A1A]">{triggerText || "Submit a grievance"}</div>
+              <div className="text-[11px] text-[#5C5A55]">Tell us what went wrong — we&apos;ll open a ticket right away.</div>
+            </div>
+            <ArrowRight size={16} className="text-[#C25D38]" />
           </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-sm font-semibold text-[#1A1A1A]">Submit a grievance</div>
-            <div className="text-[11px] text-[#5C5A55]">Tell us what went wrong — we&apos;ll open a ticket right away.</div>
-          </div>
-          <ArrowRight size={16} className="text-[#C25D38]" />
-        </div>
-      </button>
+        </button>
+      )}
 
       {open && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-2 sm:p-4"
@@ -814,7 +814,7 @@ function GrievanceLauncher() {
                   What&apos;s the issue about? (tap any that apply)
                 </div>
                 <div className="flex flex-wrap gap-1.5" data-testid="gm-tags">
-                  {ISSUE_TAGS.map(t => (
+                  {ISSUE_TAGS_LOCAL.map(t => (
                     <button key={t} onClick={() => toggleTag(t)}
                             data-testid={`gm-tag-${t.replace(/\s+/g,"-").toLowerCase()}`}
                             className={`text-xs px-2.5 h-8 rounded-full border transition-colors ${tags.includes(t) ? "bg-[#3B2C7F] text-white border-[#3B2C7F]" : "bg-white border-[#E5E2D9] text-[#5C5A55] hover:bg-[#F7F6F2]"}`}>

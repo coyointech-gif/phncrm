@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { substituteTokens } from "../../lib/templateTokens";
 import { TemplatePicker } from "../../components/TemplatePicker";
+import { ISSUE_TAGS } from "../../lib/grievanceTags";
 import {
   Plus, X, Ticket, CheckCircle, Phone, WhatsappLogo, EnvelopeSimple,
   MagnifyingGlass, DownloadSimple, FileCsv, FilePdf, Smiley,
@@ -64,7 +65,7 @@ export default function Tickets() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [lookup, setLookup] = useState({ state: "idle", customer: null });
-  const [filter, setFilter] = useState({ status: "", source: "", mood: "", q: "" });
+  const [filter, setFilter] = useState({ status: "", source: "", mood: "", tag: "", q: "" });
   const [exportPreset, setExportPreset] = useState("month");
   const [exporting, setExporting] = useState(false);
   // Iter 99 — allow ?tab=assigned deep link (used by the TicketBell toast)
@@ -196,6 +197,16 @@ export default function Tickets() {
       if (filter.status && t.status !== filter.status) return false;
       if (filter.source && t.source !== filter.source) return false;
       if (filter.mood   && t.mood   !== filter.mood)   return false;
+      // Iter 118 — issue-tag filter. Tags are stored on the ticket as
+      // `tags: string[]`; grievance-app submissions populate this list.
+      // As a graceful fallback for older tickets that don't have tags,
+      // do a substring match against the issue text.
+      if (filter.tag) {
+        const tagLower = filter.tag.toLowerCase();
+        const tagArr = (t.tags || []).map(x => String(x).toLowerCase());
+        const inIssue = (t.issue || "").toLowerCase().includes(tagLower);
+        if (!tagArr.includes(tagLower) && !inIssue) return false;
+      }
       if (!q) return true;
       const hay = `${t.ticket_no} ${t.customer_name} ${t.phone} ${t.issue}`.toLowerCase();
       return hay.includes(q);
@@ -266,6 +277,29 @@ export default function Tickets() {
             <FilePdf size={13} weight="fill"/>PDF
           </button>
         </div>
+      </div>
+
+      {/* Iter 118 — Issue tag filter chips (matches customer app tags) */}
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-3 mb-4 flex flex-wrap items-center gap-1.5"
+           data-testid="tkt-issue-tags">
+        <span className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] pr-1">Issue</span>
+        <button onClick={() => setFilter(f => ({ ...f, tag: "" }))}
+                data-testid="tkt-tag-all"
+                className={`h-7 px-2.5 rounded-full text-[11px] font-medium border ${
+                  filter.tag === ""
+                    ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                    : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:border-[#B7B3A6]"
+                }`}>all</button>
+        {ISSUE_TAGS.map(t => (
+          <button key={t}
+                  onClick={() => setFilter(f => ({ ...f, tag: t }))}
+                  data-testid={`tkt-tag-${t.replace(/\s+/g,"-").toLowerCase()}`}
+                  className={`h-7 px-2.5 rounded-full text-[11px] font-medium border ${
+                    filter.tag === t
+                      ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                      : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:border-[#B7B3A6]"
+                  }`}>{t}</button>
+        ))}
       </div>
 
       <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">

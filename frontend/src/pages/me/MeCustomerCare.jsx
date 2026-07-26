@@ -14,6 +14,7 @@ import {
   ChatCircleDots, Ticket, Warning, CheckCircle, Clock, X,
   Info, PaperPlaneTilt, CaretRight, Microphone, ArrowLeft,
 } from "@phosphor-icons/react";
+import { GrievanceLauncher } from "./MeDashboard";
 
 const STATUS_META = {
   open:        { bg: "bg-[#F4C7B9]", fg: "text-[#7A2E18]", label: "open" },
@@ -93,23 +94,11 @@ export default function MeCustomerCare() {
         </div>
       </div>
 
-      {/* Quick action — submit a new grievance */}
-      <Link to="/me"
-            data-testid="me-cc-new-grievance"
-            className="block rounded-md bg-gradient-to-br from-[#C25D38] to-[#8A2C2C] text-white p-4 shadow-sm">
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="text-[10px] uppercase tracking-[0.18em] opacity-80 mb-0.5">
-              Something went wrong?
-            </div>
-            <div className="font-heading text-lg">Submit a grievance</div>
-            <div className="text-[11px] opacity-90 mt-0.5">Voice notes supported · 90 seconds</div>
-          </div>
-          <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
-            <PaperPlaneTilt size={16} weight="fill"/>
-          </div>
-        </div>
-      </Link>
+      {/* Iter 118 — mount the actual grievance launcher inline so the
+          drawer opens directly (was linking to /me and never opening). */}
+      <div data-testid="me-cc-new-grievance">
+        <GrievanceLauncher triggerText="Submit a grievance" onSubmitted={load}/>
+      </div>
 
       {loading && (
         <div className="text-center py-10 text-[#8A8780] text-sm">Loading…</div>
