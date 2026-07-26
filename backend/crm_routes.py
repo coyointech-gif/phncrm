@@ -682,6 +682,77 @@ async def submit_grievance(body: GrievanceIn,
     return {"success": True, "ticket_no": doc["ticket_no"], "id": doc["id"]}
 
 
+# ============= CUSTOMER-FACING TICKET LIST (Iter 117) =============
+# Customers see their own tickets under "Customer Care" in the /me app.
+# Closed/resolved tickets are hidden from this list 10 days after they
+# were closed — the ticket itself stays in the DB so CRM history is
+# intact; only the customer's view is trimmed for smooth app performance.
+CLIENT_HIDE_AFTER_DAYS = 10
+
+
+def _is_hidden_for_client(t: dict) -> bool:
+    """A closed/resolved ticket is hidden from the customer app once
+    `resolved_at` (or `closed_at`) is more than N days in the past."""
+    if t.get("status") not in ("closed", "resolved"):
+        return False
+    ref = t.get("resolved_at") or t.get("closed_at") or t.get("updated_at")
+    if not ref:
+        return False
+    try:
+        dt = datetime.fromisoformat(str(ref).replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        return False
+    age_days = (datetime.now(timezone.utc) - dt).days
+    return age_days >= CLIENT_HIDE_AFTER_DAYS
+
+
+@router.get("/me/tickets")
+async def me_list_tickets(cust: dict = Depends(get_current_customer)):
+    """Customer-side list of their own tickets. Trims tickets that were
+    closed >= 10 days ago so the app stays snappy. Includes a shallow
+    `replies_count` per ticket so the UI can hint "3 messages from us"."""
+    rows = await db.tickets.find(
+        {"tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
+        {"_id": 0},
+    ).sort("created_at", -1).to_list(500)
+    visible = [t for t in rows if not _is_hidden_for_client(t)]
+    ticket_ids = [t["id"] for t in visible]
+    counts: dict = {}
+    if ticket_ids:
+        pipeline = [
+            {"$match": {"tenant_id": cust["tenant_id"],
+                        "ticket_id": {"$in": ticket_ids}}},
+            {"$group": {"_id": "$ticket_id", "count": {"$sum": 1}}},
+        ]
+        for row in await db.ticket_replies.aggregate(pipeline).to_list(500):
+            counts[row["_id"]] = row["count"]
+    for t in visible:
+        t["replies_count"] = counts.get(t["id"], 0)
+    return {
+        "hide_after_days": CLIENT_HIDE_AFTER_DAYS,
+        "tickets": visible,
+    }
+
+
+@router.get("/me/tickets/{tid}")
+async def me_ticket_detail(tid: str, cust: dict = Depends(get_current_customer)):
+    """Ticket + staff reply thread for the customer. Voice metadata is
+    included when present so the customer can hear back their own note.
+    Same 10-day auto-hide policy — the API returns 404 to keep the
+    customer's mental model consistent with the list view."""
+    ticket = await db.tickets.find_one(
+        {"id": tid, "tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
+        {"_id": 0},
+    )
+    if not ticket or _is_hidden_for_client(ticket):
+        raise HTTPException(404, "Not found")
+    replies = await db.ticket_replies.find(
+        {"tenant_id": cust["tenant_id"], "ticket_id": tid},
+        {"_id": 0},
+    ).sort("created_at", 1).to_list(500)
+    return {"ticket": ticket, "replies": replies}
+
+
 # ============= TICKET EXPORT =============
 def _preset_range(preset: str):
     """Iter 89 — map a preset keyword to (from, to) ISO-date strings.

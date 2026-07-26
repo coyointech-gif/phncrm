@@ -3,6 +3,7 @@ import { NavLink, Outlet, Navigate, Link, useNavigate } from "react-router-dom";
 import {
   House, Calendar, Truck, Receipt, Certificate, PaperPlaneTilt, Coins,
   User, ShoppingBag, Package, SignOut, CaretRight, ChatCircleDots,
+  Ticket,
 } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
 import { RIGO_AVATAR_URL } from "../../components/rigo";
@@ -19,6 +20,7 @@ const BOTTOM_TABS = [
 const PROFILE_MENU = [
   { to: "/me/profile", label: "Profile", icon: User, note: "Your account & address" },
   { to: "/me/chat", label: "Chat · Rigo", icon: ChatCircleDots, note: "Ask Rigo or our office team" },
+  { to: "/me/customer-care", label: "Customer Care", icon: Ticket, note: "Your tickets & our replies" },
   { to: "/me/dues", label: "Dues", icon: Receipt, note: "Invoices & payments" },
   { to: "/me/orders", label: "Orders", icon: Package, note: "Product purchases" },
   { to: "/me/bookings", label: "Bookings", icon: Calendar, note: "Health & service bookings" },

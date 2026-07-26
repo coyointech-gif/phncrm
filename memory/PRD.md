@@ -6,6 +6,51 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 117 (2026-02) — Customer-app "Customer Care" page
+
+**Backend** (`crm_routes.py`):
+- 2 new customer-side endpoints:
+  * `GET /me/tickets` — returns the customer's tickets. Uses
+    `_is_hidden_for_client(...)` to trim any closed/resolved ticket
+    older than 10 days (from `resolved_at` or `closed_at`). Response
+    includes `hide_after_days: 10` so the UI can render the policy
+    banner without hardcoding.
+  * `GET /me/tickets/{tid}` — returns the ticket + its full staff
+    reply thread. Same 10-day auto-hide rule (returns 404 on hidden).
+- Aggregation-backed `replies_count` per ticket so the list card shows
+  "2 replies from us" without an N+1 fetch.
+- **Ticket data stays in the DB forever** — only the customer's view
+  is trimmed. CRM agents continue to see the full history.
+
+**Frontend** (`pages/me/MeCustomerCare.jsx` + `MeLayout.jsx` + `App.js`):
+- New route `/me/customer-care` and menu entry ("Customer Care", Ticket
+  icon) in the profile-avatar dropdown.
+- Landing view: grouped by "Active" and "Resolved / closed" sections,
+  each ticket rendered as a tappable card showing ticket_no, status
+  chip, priority (if high), mood chip (if angry/very-bad/bad/good),
+  a mic badge when a voice note is attached, `replies_count` from
+  our team, and the customer's blink-red pulse when the mood/priority
+  is hot (mirrors the CRM row policy).
+- **Notice banner** at the top: *"Dear customer, your closed tickets
+  are automatically removed from this app after 10 days for smooth
+  app performance. They remain safely with our support team should
+  you need to reference them later."*
+- **Detail view** (opened by tapping any card): shows the issue text,
+  status/priority/resolution date, an optional "Our resolution" panel,
+  and the full staff reply thread (bubbles styled to match the CRM
+  agent side). Back button returns to the list without a route change.
+- Prominent "Submit a grievance" CTA links back to the dashboard's
+  grievance flow.
+
+**Test IDs**: `me-customer-care`, `me-cc-notice`, `me-cc-new-grievance`,
+`me-cc-ticket-{id}`, `me-cc-detail`, `me-cc-detail-back`,
+`me-cc-reply-list`, `me-cc-reply-{id}`.
+
+**Verified** via Motor: 3-ticket fixture (1 open + reply=2, 1 recently
+resolved 2 d, 1 old resolved 12 d) — list returned 2 (old was hidden),
+detail returned 2 replies on the open one, and detail for the hidden
+ticket returned 404 as expected.
+
 ### Iter 116 (2026-02) — Urgent-row blink · In-modal chat · Open ticket from profile
 
 **1. Row-level urgency blink** (`pages/crm/Tickets.jsx` + `index.css`):

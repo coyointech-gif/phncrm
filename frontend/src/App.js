@@ -153,6 +153,7 @@ import {
 } from "./pages/me/MeHealth";
 import MeProfile from "./pages/me/MeProfile";
 import MeChat from "./pages/me/MeChat";
+import MeCustomerCare from "./pages/me/MeCustomerCare";
 import ChatBotSettings from "./pages/settings/ChatBotSettings";
 import ReplyTemplates from "./pages/settings/ReplyTemplates";
 import PublicChatWidget from "./components/PublicChatWidget";
@@ -251,6 +252,7 @@ function App() {
                 <Route path="affiliate" element={<MeAffiliate />} />
                 <Route path="profile" element={<MeProfile />} />
                 <Route path="chat" element={<MeChat />} />
+                <Route path="customer-care" element={<MeCustomerCare />} />
                 <Route path="certificates" element={<MeCertificates />} />
                 <Route path="services" element={<MeServicesHub />} />
                 <Route path="services/partner/:id" element={<MePartnerDetail />} />
