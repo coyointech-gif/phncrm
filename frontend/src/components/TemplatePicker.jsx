@@ -11,7 +11,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ChatText } from "@phosphor-icons/react";
-import { api } from "../../lib/api";
+import { api } from "../lib/api";
 
 export function TemplatePicker({ onPick, align = "right" }) {
   const [open, setOpen] = useState(false);
