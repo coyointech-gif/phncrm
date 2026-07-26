@@ -17,8 +17,10 @@ import {
 } from "@phosphor-icons/react";
 import { RigoAvatar } from "../../components/rigo";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../../lib/auth";
 import { TicketFormModal, emptyForm } from "./Tickets";
 import { linkify } from "../../lib/linkify";
+import { substituteTokens } from "../../lib/templateTokens";
 
 const POLL_MS = 5000;
 const STATUS_TABS = [
@@ -214,6 +216,7 @@ function ChatPane({ cid, onClose, onDirty }) {
   const lastAtRef = useRef(null);
   const inputRef = useRef(null);
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const loadInitial = useCallback(async () => {
     const [cData, m] = await Promise.all([
@@ -508,11 +511,22 @@ function ChatPane({ cid, onClose, onDirty }) {
             className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none focus:border-[#2D5A27] outline-none"
           />
           <TemplatePicker onPick={(t) => {
-            // Iter 113 — fill draft with the template body. If the composer
-            // already has typed text, append separated by a blank line so
-            // agents can chain multiple templates without losing context.
-            setDraft(prev => prev && prev.trim() ? `${prev.trim()}\n\n${t.body}` : t.body);
+            // Iter 114 — substitute personalisation tokens using the
+            // current chat/ticket context, then record usage on the
+            // template so admins see which canned replies are earning
+            // their keep.
+            const ctx = {
+              customer_name:  conv.customer_name,
+              customer_phone: conv.customer_phone,
+              customer_email: conv.customer_email,
+              ticket_no:      tasks[0]?.ticket_no,
+              agent_name:     user?.name || user?.email,
+            };
+            const filled = substituteTokens(t.body, ctx);
+            setDraft(prev => prev && prev.trim() ? `${prev.trim()}\n\n${filled}` : filled);
             requestAnimationFrame(() => inputRef.current?.focus());
+            // fire-and-forget usage bump — never block the composer on it
+            api.post(`/reply-templates/${t.id}/use`).catch(() => {});
           }}/>
           <button onClick={send} disabled={sending || !draft.trim()}
                   data-testid="chat-send"

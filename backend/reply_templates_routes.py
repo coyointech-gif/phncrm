@@ -90,6 +90,9 @@ async def create_template(body: TemplateIn,
         "body": body.body.strip(),
         "tags": _clean_tags(body.tags),
         "is_active": True,
+        # Iter 114 — usage counters seed to zero; incremented by /use endpoint
+        "use_count": 0,
+        "last_used_at": None,
         "created_at": now_iso(),
         "updated_at": now_iso(),
         "created_by": user["id"],
@@ -139,4 +142,23 @@ async def delete_template(tid: str,
     if res.matched_count == 0:
         raise HTTPException(404, "Not found")
     await audit(user["tenant_id"], user["id"], "reply_template.delete", tid)
+    return {"success": True}
+
+
+@router.post("/reply-templates/{tid}/use")
+async def mark_template_used(tid: str,
+                               user: dict = Depends(get_current_user)):
+    """Iter 114 — bump the template's usage counter and stamp
+    `last_used_at`. Called by the composer picker every time a staff
+    member selects a template. Any authenticated staff role can call
+    this (usage tracking is not privileged)."""
+    res = await db.reply_templates.update_one(
+        {"id": tid, "tenant_id": user["tenant_id"], "is_active": True},
+        {
+            "$inc": {"use_count": 1},
+            "$set": {"last_used_at": now_iso()},
+        },
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Not found")
     return {"success": True}

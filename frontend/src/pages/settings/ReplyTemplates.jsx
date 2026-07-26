@@ -12,8 +12,9 @@ import { toast } from "sonner";
 import { useAuth } from "../../lib/auth";
 import {
   Plus, X, PencilSimple, Trash, FloppyDisk, ChatCircle,
-  MagnifyingGlass, Tag,
+  MagnifyingGlass, Tag, ChartBar,
 } from "@phosphor-icons/react";
+import { TEMPLATE_TOKENS } from "../../lib/templateTokens";
 
 export default function ReplyTemplates() {
   const { can } = useAuth();
@@ -104,12 +105,13 @@ export default function ReplyTemplates() {
               <th className="px-4 py-3">Title</th>
               <th className="px-4 py-3">Body</th>
               <th className="px-4 py-3">Tags</th>
+              <th className="px-4 py-3">Uses</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 && (
-              <tr><td colSpan={4} className="px-6 py-14 text-center text-[#8A8780]">
+              <tr><td colSpan={5} className="px-6 py-14 text-center text-[#8A8780]">
                 <ChatCircle size={26} className="inline-block mb-3 opacity-40"/><br/>
                 No templates yet. {canEdit && "Click \u201cNew template\u201d to create your first canned reply."}
               </td></tr>
@@ -129,6 +131,10 @@ export default function ReplyTemplates() {
                       </span>
                     ))}
                   </div>
+                </td>
+                <td className="px-4 py-3 whitespace-nowrap"
+                    data-testid={`rt-usage-${t.id}`}>
+                  <UsageChip count={t.use_count || 0} last={t.last_used_at}/>
                 </td>
                 <td className="px-4 py-3 text-right whitespace-nowrap">
                   {canEdit && (
@@ -162,6 +168,32 @@ export default function ReplyTemplates() {
         />
       )}
     </AppShell>
+  );
+}
+
+function UsageChip({ count, last }) {
+  if (!count) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-[#F0EFEA] text-[#8A8780] border border-[#E5E2D9]">
+        Never used
+      </span>
+    );
+  }
+  const heat = count >= 20 ? "bg-[#F4C7B9] text-[#7A2E18] border-[#EFC7B6]"
+             : count >= 5  ? "bg-[#F9E4B7] text-[#7A5A11] border-[#F0DDB2]"
+             :               "bg-[#F0F7EE] text-[#1A3317] border-[#B5D5AC]";
+  const lastLabel = last
+    ? new Date(last).toLocaleDateString(undefined, { day: "2-digit", month: "short" })
+    : null;
+  return (
+    <span
+      title={last ? `Last used ${new Date(last).toLocaleString()}` : "Used at least once"}
+      className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${heat}`}
+    >
+      <ChartBar size={10} weight="fill"/>
+      {count}
+      {lastLabel && <span className="opacity-70">· {lastLabel}</span>}
+    </span>
   );
 }
 
@@ -225,6 +257,27 @@ function EditModal({ template, onClose, onSaved }) {
                        placeholder="Type the canned reply here. Use plain text — line breaks preserved."
                        data-testid="rt-body"
                        className="w-full min-h-[140px] p-3 border border-[#E5E2D9] rounded-md text-sm"/>
+            {/* Iter 114 — token cheat-sheet with tap-to-insert */}
+            <div className="mt-2 p-2 bg-[#F7F6F2] border border-[#E5E2D9] rounded-md">
+              <div className="text-[10px] uppercase tracking-[0.16em] text-[#5C5A55] mb-1">
+                Personalisation tokens · tap to insert at cursor
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {TEMPLATE_TOKENS.map(t => (
+                  <button key={t.key} type="button"
+                          data-testid={`rt-token-${t.key}`}
+                          onClick={() => setBody(prev => `${prev}{${t.key}}`)}
+                          title={`Example: ${t.example}`}
+                          className="text-[10px] font-mono px-2 py-0.5 rounded bg-white hover:bg-[#F0F7EE] border border-[#D4E0D1] text-[#1A3317]">
+                    {"{" + t.key + "}"}
+                  </button>
+                ))}
+              </div>
+              <div className="text-[10px] text-[#8A8780] mt-1">
+                On send, tokens are replaced with values from the chat.
+                Unknown tokens fall back to <em>&quot;there&quot;</em>, <em>&quot;team&quot;</em> etc.
+              </div>
+            </div>
           </div>
           <div>
             <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-1">

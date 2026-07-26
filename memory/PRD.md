@@ -6,6 +6,51 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 114 (2026-02) — Template variables + usage stats
+
+**Personalisation tokens** (`lib/templateTokens.js`):
+- New shared helper `substituteTokens(body, ctx)` that swaps
+  `{customer_name}`, `{customer_phone}`, `{customer_email}`,
+  `{ticket_no}`, `{agent_name}`, `{tenant}`, and `{today}` inside a
+  canned reply with values from the current chat / ticket context.
+- Unknown tokens are left intact (`{foo_bar}` stays literal) — protects
+  against typos silently swallowing content.
+- Missing context values fall back to sensible neutral placeholders
+  (`there`, `team`, `—`) rather than blank strings.
+
+**Composer wiring** (`pages/crm/Chats.jsx`):
+- When a staff member picks a template, the picker now:
+  1. Builds a context object from `conv.customer_name / phone / email`,
+     `tasks[0]?.ticket_no`, and the logged-in `user.name`.
+  2. Runs the template body through `substituteTokens(...)` before
+     dropping it into the composer.
+  3. Fires-and-forgets `POST /reply-templates/{id}/use` so the
+     usage counter increments (never blocks the compose flow).
+
+**Usage stats** (`backend/reply_templates_routes.py`):
+- `create_template` now seeds `use_count: 0` and `last_used_at: null`.
+- New endpoint `POST /reply-templates/{id}/use` — atomic `$inc`
+  + `last_used_at` stamp, guarded by tenant + `is_active` scope.
+  Any authenticated staff role can call it.
+
+**Settings UI** (`pages/settings/ReplyTemplates.jsx`):
+- New **Uses** column in the CRUD table with a `UsageChip`:
+  * Zero → gray "Never used" pill (surface dead templates)
+  * 1-4 → green pill
+  * 5-19 → amber pill
+  * 20+ → maroon "hot template" pill
+  Chip also shows the last-used date and full timestamp on hover.
+- New **Personalisation tokens** panel in the create/edit modal — a
+  tap-to-insert chip cheat-sheet listing all supported tokens with
+  hover examples (`{customer_name}` → example "Manju S."). Clicking a
+  chip appends the token at the end of the body textarea.
+- Test IDs: `rt-usage-{id}`, `rt-token-{key}`.
+
+**Verified** via Motor + node fixture: 3 back-to-back `mark_template_used`
+calls incremented `use_count` to 3 and updated `last_used_at`; unknown
+template returned 404; token substitution correctly handled full
+context, empty context (fallbacks), and unknown tokens.
+
 ### Iter 113 (2026-02) — Per-assignee browser push · Copy · Reply Templates
 
 **Browser Push** (`components/layout/TicketBell.jsx`):
