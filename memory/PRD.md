@@ -6,6 +6,44 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 119 (2026-02) — Emergency alarm siren for customer-created tickets
+
+**Backend** (`crm_routes.py`):
+- New endpoint `GET /api/tickets/customer-created/poll` — returns
+  `{open_customer_created, latest: {...}}` for any ticket originating
+  from customer surfaces (`source ∈ {other, chat, whatsapp, email}`)
+  and still `open` or `in_progress`. Sorted by `created_at desc` so
+  the newest incoming ticket is always the trigger.
+
+**Frontend** (`components/layout/CustomerTicketAlarm.jsx`):
+- New topbar widget rendered next to `TicketBell`. Polls the new
+  endpoint every 10 s and, when the newest `ticket_no` changes,
+  synthesizes an **urgent two-tone siren** via the Web Audio API
+  (880 Hz ↔ 523 Hz alternating for ~1.8 s, capped at 0.35 gain).
+  Web Audio synthesis is used so the alarm doesn't depend on an
+  external mp3 asset and works offline.
+- Also fires a red Sonner toast `🚨 New customer ticket · TKT-…`
+  with an "Open" action that jumps straight into `/crm/tickets`.
+- Fires a native browser `Notification(...)` when the tab is
+  backgrounded (respects the existing permission granted via the
+  TicketBell "Enable Push" chip).
+- Mute state is **shared** with `TicketBell` — both widgets read/write
+  the same `rescigo.ticket_bell.muted` key, and a `storage` event
+  listener keeps them in sync across tabs.
+- Small **Test** button next to the icon plays the siren once for
+  demo / verification.
+
+**New icon** (`components/layout/SirenIcon.jsx`):
+- Custom inline SVG siren — kept as a mini component so we don't
+  drag in an extra icon set.
+
+**Test IDs**: `topbar-customer-alarm`, `topbar-customer-alarm-count`,
+`topbar-customer-alarm-test`.
+
+**Verified**: backend Motor call returned the newest source=other
+grievance ticket + count; endpoint returns 401 without auth as
+expected; frontend lints clean.
+
 ### Iter 118 (2026-02) — Grievance CTA fix · Shared issue tags · CRM tag filter
 
 **Bug fix** — Customer Care page grievance drawer wasn't opening. The

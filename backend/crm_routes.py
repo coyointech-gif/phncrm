@@ -407,6 +407,36 @@ async def tickets_assigned_poll(user: dict = Depends(get_current_user)):
     }
 
 
+@router.get("/tickets/customer-created/poll")
+async def tickets_customer_created_poll(user: dict = Depends(get_current_user)):
+    """Iter 119 — tenant-wide alarm feed for staff. Returns the newest
+    ticket that originated from the customer surfaces (grievance from
+    /me, chat handoff, WhatsApp, email) and is still open. The topbar
+    CustomerTicketAlarm polls this and rings an urgent siren when a
+    NEW customer ticket appears — so office staff know instantly, even
+    before a manager assigns it."""
+    tid = user["tenant_id"]
+    # Customer-originated sources: `other` covers grievance-from-app,
+    # `chat` covers Rigo handoffs, WhatsApp + email are inbound too.
+    q = {
+        "tenant_id": tid,
+        "source": {"$in": ["other", "chat", "whatsapp", "email"]},
+        "status": {"$in": ["open", "in_progress"]},
+    }
+    total_open = await db.tickets.count_documents(q)
+    latest = await db.tickets.find_one(
+        q,
+        {"_id": 0, "id": 1, "ticket_no": 1, "issue": 1, "created_at": 1,
+         "priority": 1, "mood": 1, "source": 1, "customer_name": 1,
+         "phone": 1, "voice_id": 1},
+        sort=[("created_at", -1)],
+    )
+    return {
+        "open_customer_created": total_open,
+        "latest": latest,
+    }
+
+
 @router.post("/tickets")
 async def create_ticket(body: TicketIn,
                          user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
