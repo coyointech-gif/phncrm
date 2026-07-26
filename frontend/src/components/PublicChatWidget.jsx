@@ -22,6 +22,7 @@ import {
   UserPlus, User, ChatCircleText,
 } from "@phosphor-icons/react";
 import { RIGO_AVATAR_URL, RigoAvatar } from "./rigo";
+import { linkify } from "../lib/linkify";
 
 const API = process.env.REACT_APP_BACKEND_URL + "/api";
 const POLL_MS = 4000;
@@ -480,9 +481,16 @@ function AskRigoStep({ cfg, goto }) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const scrollRef = useRef(null);
+  const endRef = useRef(null);
 
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    // Iter 112 — robust auto-scroll: double-RAF sentinel-based jump
+    const jump = () => {
+      if (endRef.current) endRef.current.scrollIntoView({ block: "end", behavior: "smooth" });
+      else if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    };
+    requestAnimationFrame(jump);
+    requestAnimationFrame(() => requestAnimationFrame(jump));
   }, [msgs]);
 
   const send = async () => {
@@ -515,7 +523,7 @@ function AskRigoStep({ cfg, goto }) {
                     <span className="px-1 rounded text-[9px] uppercase tracking-[0.1em] font-semibold bg-[#F0F7EE] text-[#2D5A27]">Bot</span>
                   </div>
                   <div className="rounded-2xl rounded-bl-none bg-white border border-[#E5E2D9] px-3 py-2 text-sm whitespace-pre-wrap">
-                    {m.text}
+                    {linkify(m.text)}
                   </div>
                   {m.escalate && (
                     <button onClick={() => goto("welcome")}
@@ -528,7 +536,7 @@ function AskRigoStep({ cfg, goto }) {
               </div>
             : <div key={i} className="flex justify-end" data-testid="ask-rigo-msg-user">
                 <div className="max-w-[80%] rounded-2xl rounded-br-none bg-[#C25D38] text-white px-3 py-2 text-sm">
-                  {m.text}
+                  {linkify(m.text)}
                 </div>
               </div>
         ))}
@@ -537,6 +545,7 @@ function AskRigoStep({ cfg, goto }) {
             <span className="w-2 h-2 rounded-full bg-[#C25D38] animate-bounce"/>Rigo is typing…
           </div>
         )}
+        <div ref={endRef} data-testid="ask-rigo-end"/>
       </div>
       <div className="border-t border-[#E5E2D9] p-3 flex items-end gap-2 bg-white">
         <input value={draft} onChange={e => setDraft(e.target.value)}
@@ -563,6 +572,7 @@ function LiveChatStep({ step, setStep, session, ctx }) {
   const [busy, setBusy] = useState(false);
   const [waited, setWaited] = useState(0);       // seconds
   const scrollRef = useRef(null);
+  const endRef = useRef(null);
   const sinceRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -600,7 +610,13 @@ function LiveChatStep({ step, setStep, session, ctx }) {
   useEffect(() => { poll(); const id = setInterval(poll, POLL_MS); return () => clearInterval(id); }, [poll]);
 
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    // Iter 112 — robust auto-scroll: double-RAF sentinel-based jump
+    const jump = () => {
+      if (endRef.current) endRef.current.scrollIntoView({ block: "end", behavior: "smooth" });
+      else if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    };
+    requestAnimationFrame(jump);
+    requestAnimationFrame(() => requestAnimationFrame(jump));
   }, [messages, status]);
 
   useEffect(() => {
@@ -675,6 +691,7 @@ function LiveChatStep({ step, setStep, session, ctx }) {
             Leave chat and get a call-back
           </button>
         )}
+        <div ref={endRef} data-testid="live-messages-end"/>
       </div>
 
       {/* Composer — always available so visitor can add context while queued */}
@@ -700,7 +717,7 @@ function MsgBubble({ m }) {
   if (m.sender === "system") {
     return (
       <div className="text-center text-[10px] text-[#8A8780] italic">
-        {m.text}
+        {linkify(m.text)}
       </div>
     );
   }
@@ -709,7 +726,7 @@ function MsgBubble({ m }) {
     return (
       <div className="flex justify-end">
         <div className="max-w-[80%] rounded-2xl rounded-br-none bg-[#C25D38] text-white px-3 py-2 text-sm">
-          {m.text}
+          {linkify(m.text)}
         </div>
       </div>
     );
@@ -731,7 +748,7 @@ function MsgBubble({ m }) {
           }`}>{m.sender === "bot" ? "Bot" : "Team"}</span>
         </div>
         <div className="rounded-2xl rounded-bl-none bg-white border border-[#E5E2D9] px-3 py-2 text-sm whitespace-pre-wrap">
-          {m.text}
+          {linkify(m.text)}
         </div>
       </div>
     </div>

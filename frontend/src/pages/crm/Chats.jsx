@@ -18,6 +18,7 @@ import {
 import { RigoAvatar } from "../../components/rigo";
 import { useNavigate } from "react-router-dom";
 import { TicketFormModal, emptyForm } from "./Tickets";
+import { linkify } from "../../lib/linkify";
 
 const POLL_MS = 5000;
 const STATUS_TABS = [
@@ -209,6 +210,7 @@ function ChatPane({ cid, onClose, onDirty }) {
   const [showLeadModal, setShowLeadModal] = useState(false);
   const [showConvertModal, setShowConvertModal] = useState(false);
   const scrollRef = useRef(null);
+  const endRef = useRef(null);
   const lastAtRef = useRef(null);
   const inputRef = useRef(null);
   const navigate = useNavigate();
@@ -247,7 +249,18 @@ function ChatPane({ cid, onClose, onDirty }) {
     return () => clearInterval(t);
   }, [poll]);
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    // Iter 112 — robust auto-scroll to bottom using a sentinel div, with
+    // double-RAF to also catch late-arriving fonts/images that resize
+    // bubbles after paint.
+    const jump = () => {
+      if (endRef.current) {
+        endRef.current.scrollIntoView({ block: "end", behavior: "smooth" });
+      } else if (scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }
+    };
+    requestAnimationFrame(jump);
+    requestAnimationFrame(() => requestAnimationFrame(jump));
   }, [msgs]);
 
   const send = async () => {
@@ -437,7 +450,7 @@ function ChatPane({ cid, onClose, onDirty }) {
                     {historyMsgs[h.id].map(m => (
                       <div key={m.id} className="text-[10px]">
                         <span className="font-semibold text-[#2D5A27]">{m.sender_name}:</span>
-                        <span className="ml-1 text-[#1A1A1A]">{m.text}</span>
+                        <span className="ml-1 text-[#1A1A1A]">{linkify(m.text)}</span>
                         <span className="ml-1 text-[#8A8780]">({new Date(m.created_at).toLocaleString()})</span>
                       </div>
                     ))}
@@ -454,6 +467,8 @@ function ChatPane({ cid, onClose, onDirty }) {
            className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2 bg-[#FAFAF7] chat-scroll"
            data-testid="chat-messages">
         {msgs.map(m => <StaffBubble key={m.id} m={m}/>)}
+        {/* Bottom sentinel for auto-scroll (Iter 112) */}
+        <div ref={endRef} data-testid="chat-messages-end"/>
       </div>
 
       {/* Composer — ALWAYS visible, never hidden after send */}
@@ -533,7 +548,7 @@ function StaffBubble({ m }) {
   if (m.sender === "system") {
     return (
       <div className="flex justify-center">
-        <div className="text-[11px] italic text-[#8A8780] text-center max-w-[80%]">{m.text}</div>
+        <div className="text-[11px] italic text-[#8A8780] text-center max-w-[80%]">{linkify(m.text)}</div>
       </div>
     );
   }
@@ -554,7 +569,7 @@ function StaffBubble({ m }) {
           {bot && <RigoAvatar size={12} ring={false} className="inline-block align-middle mr-0.5"/>}
           {m.sender_name} · {m.sender}
         </div>
-        <div className="whitespace-pre-wrap leading-snug">{m.text}</div>
+        <div className="whitespace-pre-wrap leading-snug">{linkify(m.text)}</div>
         <div className={`text-[9px] mt-0.5 opacity-70 ${mineLike ? "text-white" : "text-[#5C5A55]"}`}>
           {new Date(m.created_at).toLocaleString()}
         </div>

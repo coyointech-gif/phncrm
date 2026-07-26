@@ -12,6 +12,7 @@ import {
 } from "@phosphor-icons/react";
 import { custApi, CUST_API_BASE, CUST_TOKEN_KEY } from "../../lib/customerApi";
 import { RigoAvatar } from "../../components/rigo";
+import { linkify } from "../../lib/linkify";
 
 const POLL_MS = 4000;
 
@@ -22,6 +23,7 @@ export default function MeChat() {
   const [sending, setSending] = useState(false);
   const [showRetention, setShowRetention] = useState(true);
   const scrollRef = useRef(null);
+  const endRef = useRef(null);
   const lastAtRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -59,11 +61,21 @@ export default function MeChat() {
     return () => clearInterval(t);
   }, [poll]);
 
-  // Auto-scroll to bottom on new messages
+  // Iter 112 — Auto-scroll to bottom on new messages. Uses a bottom-anchor
+  // sentinel with scrollIntoView so it also works when bubbles have images
+  // or wrap onto multiple lines that resize after paint. requestAnimationFrame
+  // waits for the browser to commit the layout before we scroll.
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
+    const jump = () => {
+      if (endRef.current) {
+        endRef.current.scrollIntoView({ block: "end", behavior: "smooth" });
+      } else if (scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }
+    };
+    requestAnimationFrame(jump);
+    // Second RAF handles late-arriving fonts/images
+    requestAnimationFrame(() => requestAnimationFrame(jump));
   }, [msgs]);
 
   const send = async () => {
@@ -135,6 +147,8 @@ export default function MeChat() {
           </div>
         )}
         {msgs.map(m => <Bubble key={m.id} m={m}/>)}
+        {/* Bottom sentinel for auto-scroll (Iter 112) */}
+        <div ref={endRef} data-testid="me-chat-end"/>
       </div>
 
       {/* Composer — always visible, auto-focus after send */}
@@ -167,7 +181,7 @@ function Bubble({ m }) {
     return (
       <div className="flex justify-center" data-testid={`me-chat-msg-${m.id}`}>
         <div className="text-[11px] italic text-[#8A8780] text-center max-w-[80%]">
-          {m.text}
+          {linkify(m.text)}
         </div>
       </div>
     );
@@ -200,7 +214,7 @@ function Bubble({ m }) {
             {m.sender_name}
           </div>
         )}
-        <div className="whitespace-pre-wrap leading-snug">{m.text}</div>
+        <div className="whitespace-pre-wrap leading-snug">{linkify(m.text)}</div>
         <div className={`text-[9px] mt-0.5 opacity-60 ${mine ? "text-white/70" : "text-[#5C5A55]"}`}>
           {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
         </div>

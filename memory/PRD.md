@@ -6,6 +6,46 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 112 (2026-02) — Chat auto-scroll + URL linkify (all 3 surfaces)
+
+**New shared util** (`lib/linkify.jsx`):
+- Regex-based helper that scans message text and converts URLs into
+  clickable `<a target="_blank" rel="noreferrer noopener">` elements.
+- Handles http(s)://, `www.…`, and bare domains with common TLDs
+  (com/net/org/io/in/co/gov/edu/app/dev/xyz/me/ai/tech/store/info/health).
+- Strips trailing punctuation so `visit rescigo.in.` renders as anchor
+  + `.` rather than a broken link. Verified via node regex fixture.
+
+**Chat auto-scroll — 3 surfaces updated**:
+- `pages/me/MeChat.jsx` (Customer app · Rigo chat)
+- `pages/crm/Chats.jsx` (CRM Staff chat inbox)
+- `components/PublicChatWidget.jsx` — both `AskRigoStep` and `LiveChatStep`
+
+Each surface now:
+1. Renders a bottom-anchor `<div ref={endRef}/>` sentinel after the
+   last message.
+2. Uses a double-`requestAnimationFrame` + `scrollIntoView({block:"end"})`
+   so the scroll fires after the browser paints the new bubbles —
+   fixes the "won't scroll if bubble has an image or the font is still
+   loading" race that plagued the old `scrollTop = scrollHeight` code.
+3. Composer/typing input stays permanently visible below the list.
+4. Every bubble (bot, user, system, staff) renders through
+   `linkify(m.text)` so URLs are clickable in every direction.
+
+**Test IDs added**: `me-chat-end`, `chat-messages-end`, `ask-rigo-end`,
+`live-messages-end`.
+
+### Iter 111 (2026-02) — Freeze Topbar (and Sidebar)
+
+- `AppShell` now uses inner-scroll: outer shell is
+  `h-screen overflow-hidden`, `<main>` becomes the scroll container.
+- Topbar and Sidebar sit outside that scroll region and stay pinned on
+  every admin page. Print styles preserved via `print:h-auto` and
+  `print:overflow-visible`.
+- All existing in-page sticky elements (modal headers, table headers,
+  sticky asides) still work — they now attach to `<main>` as their
+  scroll ancestor, which is actually more reliable than body-scroll.
+
 ### Iter 110 (2026-02) — Ticket Activity Log · Timing SLAs · Reassign bell
 
 **Backend** (`crm_routes.py`):
