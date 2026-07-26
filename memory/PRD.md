@@ -6,6 +6,54 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 118 (2026-02) — Grievance CTA fix · Shared issue tags · CRM tag filter
+
+**Bug fix** — Customer Care page grievance drawer wasn't opening. The
+CTA linked to `/me` (dashboard route) so the drawer state never got a
+chance to flip. **Root cause**: no shared open-state between the CTA
+and the drawer, and no auto-open param on `/me`. **Fix**: exported
+`GrievanceLauncher` from `MeDashboard.jsx` and mounted it inline on the
+`MeCustomerCare` page — tapping the CTA now sets local `open=true`
+without a route change. `onSubmitted={load}` refreshes the Active
+tickets list the moment the customer submits.
+
+**New shared file** — `/app/frontend/src/lib/grievanceTags.js`:
+```js
+export const ISSUE_TAGS = [
+  "Need collection", "Need bill", "No pickup until further notice",
+  "Emergency collection required", "Collection scheduled next week",
+  "Bag delivery pending", "Complaint about staff",
+];
+```
+Both the customer-app grievance form AND the CRM tickets filter now
+import from this file, preventing label drift.
+
+**Customer-app grievance form** (`MeDashboard.jsx > GrievanceLauncher`):
+- Replaced the old 10-tag list (Missed pickup, Late collection, etc.)
+  with the 7-tag canonical list. Each renders as a togglable chip
+  under "What's the issue about? (tap any that apply)". Chip test IDs
+  remain `gm-tag-<slug>`.
+- New props on `GrievanceLauncher`: `triggerText`, `initialOpen`,
+  `hideButton`, `onSubmitted` — enables reuse across the dashboard
+  and Customer Care surfaces.
+
+**Staff CRM Tickets filter** (`pages/crm/Tickets.jsx`):
+- New `filter.tag` state + issue-tag chip row above the table
+  (test IDs `tkt-issue-tags`, `tkt-tag-all`, `tkt-tag-<slug>`).
+- Filter matches either the ticket's `tags[]` (exact) OR — for
+  legacy tickets that pre-date the shared tag list — falls back to
+  a substring match against `issue`. This means older grievances
+  filed with "Bag delivery pending" in free-text still get caught.
+
+**Verified end-to-end by testing_agent (iteration_73.json)**:
+- Backend focused regression: **11/11 passed**
+- Frontend Customer Care E2E: drawer opens on Customer Care, exact 7
+  tags present, chip toggle works, submission refreshes Active list
+  immediately.
+- Frontend CRM tag filter E2E: tag-array match, issue-substring
+  fallback, and "all" clear-filter all work.
+- No feature bugs, no regressions.
+
 ### Iter 117 (2026-02) — Customer-app "Customer Care" page
 
 **Backend** (`crm_routes.py`):
