@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Leaf, CurrencyInr, Package, Certificate, Calendar,
   ArrowRight, Warning, MapPin, ShoppingBag, Plus, X,
+  Microphone, Stop, Trash, Play,
 } from "@phosphor-icons/react";
 import { custApi } from "../../lib/customerApi";
 import { toast } from "sonner";
@@ -712,24 +713,47 @@ function GrievanceLauncher() {
   const [tags, setTags] = useState([]);
   const [issue, setIssue] = useState("");
   const [busy, setBusy] = useState(false);
+  // Iter 115 — voice grievance state
+  const [voiceBlob, setVoiceBlob] = useState(null);
+  const [voiceId, setVoiceId] = useState(null);
+  const [voiceUploading, setVoiceUploading] = useState(false);
 
   const toggleTag = (t) =>
     setTags(cur => cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t]);
 
-  const reset = () => { setMood("normal"); setTags([]); setIssue(""); };
+  const reset = () => {
+    setMood("normal"); setTags([]); setIssue("");
+    setVoiceBlob(null); setVoiceId(null); setVoiceUploading(false);
+  };
   const submit = async () => {
     if (!issue.trim() || issue.trim().length < 3) {
       toast.error("Please describe your grievance"); return;
     }
     setBusy(true);
     try {
+      // If a voice blob is captured but not yet uploaded, upload now.
+      let vid = voiceId;
+      if (voiceBlob && !vid) {
+        setVoiceUploading(true);
+        const fd = new FormData();
+        fd.append("file", voiceBlob, "grievance-voice.webm");
+        // Let axios set the multipart boundary automatically —
+        // manually setting Content-Type strips the boundary and
+        // FastAPI rejects the upload.
+        const up = await custApi.post("/me/grievance/voice", fd);
+        vid = up.data.voice_id;
+        setVoiceId(vid);
+        setVoiceUploading(false);
+      }
       const r = await custApi.post("/me/grievance", {
         issue: issue.trim(), mood, tags,
+        voice_id: vid || null,
       });
       toast.success(`Grievance submitted · ${r.data.ticket_no || "Thanks"}`);
       reset(); setOpen(false);
     } catch (e) {
       toast.error(e?.response?.data?.detail || "Failed to submit");
+      setVoiceUploading(false);
     }
     setBusy(false);
   };
@@ -744,7 +768,7 @@ function GrievanceLauncher() {
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-sm font-semibold text-[#1A1A1A]">Submit a grievance</div>
-            <div className="text-[11px] text-[#5C5A55]">Tell us what went wrong — we'll open a ticket right away.</div>
+            <div className="text-[11px] text-[#5C5A55]">Tell us what went wrong — we&apos;ll open a ticket right away.</div>
           </div>
           <ArrowRight size={16} className="text-[#C25D38]" />
         </div>
@@ -787,7 +811,7 @@ function GrievanceLauncher() {
 
               <div>
                 <div className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55] mb-2">
-                  What's the issue about? (tap any that apply)
+                  What&apos;s the issue about? (tap any that apply)
                 </div>
                 <div className="flex flex-wrap gap-1.5" data-testid="gm-tags">
                   {ISSUE_TAGS.map(t => (
@@ -811,6 +835,19 @@ function GrievanceLauncher() {
                           className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md bg-white text-sm" />
                 <div className="text-[10px] text-[#8A8780] mt-1 text-right">{issue.length}/2000</div>
               </div>
+
+              {/* Iter 115 — Voice grievance */}
+              <div>
+                <label className="text-[11px] uppercase tracking-[0.18em] text-[#5C5A55] block mb-1.5">
+                  Add a voice note <span className="text-[9px] normal-case text-[#8A8780]">optional · auto-deletes in 7 days</span>
+                </label>
+                <VoiceRecorder
+                  blob={voiceBlob}
+                  onCapture={setVoiceBlob}
+                  onClear={() => { setVoiceBlob(null); setVoiceId(null); }}
+                  uploading={voiceUploading}
+                />
+              </div>
             </div>
 
             <div className="px-5 py-4 border-t border-[#E5E2D9] flex gap-2 justify-end">
@@ -830,3 +867,133 @@ function GrievanceLauncher() {
   );
 }
 
+
+
+// -------- Voice Recorder (Iter 115) --------
+// Wraps browser MediaRecorder API. Enforces a 90-second cap so customers
+// don't accidentally record a saga; the timer flashes when close to
+// the ceiling. Emits a captured Blob upward for the parent to upload.
+const MAX_VOICE_SECS = 90;
+function VoiceRecorder({ blob, onCapture, onClear, uploading }) {
+  const [recording, setRecording] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [error, setError] = useState(null);
+  const recRef = useRef(null);
+  const chunksRef = useRef([]);
+  const timerRef = useRef(null);
+  const streamRef = useRef(null);
+
+  useEffect(() => () => {
+    // Cleanup on unmount — close the mic stream if the user closed the
+    // drawer mid-recording.
+    if (recRef.current && recRef.current.state !== "inactive") {
+      try { recRef.current.stop(); } catch { /* noop */ }
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(t => t.stop());
+    }
+    if (timerRef.current) clearInterval(timerRef.current);
+  }, []);
+
+  const start = async () => {
+    setError(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setError("Voice recording is not supported on this browser."); return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+        ? "audio/webm;codecs=opus"
+        : (MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "");
+      const rec = mime ? new MediaRecorder(stream, { mimeType: mime })
+                        : new MediaRecorder(stream);
+      chunksRef.current = [];
+      rec.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
+      rec.onstop = () => {
+        const b = new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" });
+        onCapture(b);
+        stream.getTracks().forEach(t => t.stop());
+        streamRef.current = null;
+      };
+      rec.start();
+      recRef.current = rec;
+      setRecording(true);
+      setSeconds(0);
+      timerRef.current = setInterval(() => {
+        setSeconds(s => {
+          const next = s + 1;
+          if (next >= MAX_VOICE_SECS) stop();
+          return next;
+        });
+      }, 1000);
+    } catch (e) {
+      setError("Microphone permission was denied. Enable it in your browser settings.");
+    }
+  };
+
+  const stop = () => {
+    if (recRef.current && recRef.current.state !== "inactive") {
+      try { recRef.current.stop(); } catch { /* noop */ }
+    }
+    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
+    setRecording(false);
+  };
+
+  const clearRec = () => { onClear(); setSeconds(0); setError(null); };
+
+  const blobUrl = blob && !recording ? URL.createObjectURL(blob) : null;
+  useEffect(() => () => { if (blobUrl) URL.revokeObjectURL(blobUrl); }, [blobUrl]);
+
+  return (
+    <div className="border border-[#E5E2D9] rounded-lg p-3 bg-[#FAFAF7]"
+         data-testid="gm-voice-recorder">
+      {!blob && !recording && (
+        <button type="button" onClick={start}
+                data-testid="gm-voice-start"
+                className="w-full h-11 rounded-md bg-white border-2 border-dashed border-[#C25D38]/50 text-[#C25D38] hover:bg-[#FFF6F2] inline-flex items-center justify-center gap-2 text-sm font-medium">
+          <Microphone size={16} weight="fill"/>Record voice note
+        </button>
+      )}
+      {recording && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-[#C25D38]">
+            <span className="relative flex h-3 w-3">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#C25D38] opacity-75"/>
+              <span className="relative inline-flex rounded-full h-3 w-3 bg-[#C25D38]"/>
+            </span>
+            <span className="text-sm font-mono">
+              {String(Math.floor(seconds/60)).padStart(2,"0")}:{String(seconds%60).padStart(2,"0")}
+              <span className="text-[10px] text-[#8A8780] ml-1">/ {String(Math.floor(MAX_VOICE_SECS/60))}:{String(MAX_VOICE_SECS%60).padStart(2,"0")}</span>
+            </span>
+          </div>
+          <button type="button" onClick={stop}
+                  data-testid="gm-voice-stop"
+                  className="h-9 px-3 rounded-md bg-[#C25D38] hover:bg-[#A54C2C] text-white text-sm font-medium inline-flex items-center gap-1.5">
+            <Stop size={13} weight="fill"/>Stop
+          </button>
+        </div>
+      )}
+      {blob && !recording && (
+        <div className="flex items-center gap-2">
+          <audio controls src={blobUrl} data-testid="gm-voice-playback"
+                  className="flex-1 min-w-0 h-10"/>
+          <button type="button" onClick={clearRec} disabled={uploading}
+                  data-testid="gm-voice-clear"
+                  title="Discard and re-record"
+                  className="h-9 w-9 rounded-md border border-[#E5E2D9] hover:bg-[#F7F6F2] text-[#7A2E18] flex items-center justify-center disabled:opacity-50">
+            <Trash size={14} weight="bold"/>
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="mt-2 text-[11px] text-[#7A2E18]" data-testid="gm-voice-error">
+          {error}
+        </div>
+      )}
+      {uploading && (
+        <div className="mt-2 text-[11px] text-[#5C5A55]">Uploading voice note…</div>
+      )}
+    </div>
+  );
+}

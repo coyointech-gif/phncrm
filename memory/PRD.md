@@ -6,6 +6,66 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 115 (2026-02) — Voice grievance: record · play · download · 7-day TTL
+
+**Backend** (`voice_grievance_routes.py`):
+- New `voice_notes` collection: `{id, tenant_id, customer_id, ticket_id,
+  content_type, filename, size, data_b64, plays, downloads, created_at,
+  expires_at}`. **MongoDB TTL index** on `expires_at` (`expireAfterSeconds: 0`)
+  auto-purges records exactly 7 days after upload — no cron needed.
+- **3 endpoints under `/api`**:
+  * `POST /me/grievance/voice` (customer) — multipart upload, returns
+    `voice_id` + expiry. Validates MIME (webm/ogg/mp3/mp4/aac/wav) and
+    caps at 3 MB (413 on breach).
+  * `GET /tickets/{tid}/voice` (staff) — streams audio inline, with
+    `?download=1` forcing an attachment disposition (`Content-Disposition:
+    attachment; filename="grievance_voice_TKT-000123.webm"`). Increments
+    `plays` or `downloads` counter on every hit.
+  * `GET /tickets/{tid}/voice/meta` (staff) — lightweight metadata so
+    the CRM UI can render the player badge without pulling the full blob.
+- `POST /me/grievance` extended with an optional `voice_id`. On submit,
+  links a matching customer-owned voice note to the new ticket and
+  stamps `voice_expires_at` on the ticket document for UI display.
+- Index setup registered as `ensure_voice_indexes()` and invoked at
+  server startup alongside chat indexes.
+
+**Customer app** (`pages/me/MeDashboard.jsx`):
+- New `VoiceRecorder` component wraps `MediaRecorder` — records opus
+  in webm, hard-caps at 90 seconds (auto-stops), shows a live pulsing
+  red dot + mm:ss / mm:ss timer while recording, plays back the
+  captured blob in a native `<audio controls>`, and lets the customer
+  discard + re-record. Handles denied mic permission with a friendly
+  inline error. Cleans up the MediaStream on unmount.
+- `GrievanceLauncher.submit()` now: if a blob is captured but not yet
+  uploaded, POST it to `/me/grievance/voice`, then include the returned
+  `voice_id` in the grievance body — one continuous "Submit" click.
+
+**CRM Tickets** (`pages/crm/Tickets.jsx`):
+- New `VoicePlayer` pane inside `EditTicketModal`. Renders only when
+  `/tickets/{tid}/voice/meta` reports `has_voice: true`. Two-step UX:
+  1. Initial view shows a "Play voice note" primary button + a
+     "Download" secondary, plus a **days-left** TTL badge and a small
+     `plays / downloads` counter for admins.
+  2. On play, fetches the audio via authed `fetch()` → converts to a
+     blob URL → renders in a native `<audio controls autoPlay>`. This
+     avoids the `<audio src>` header limitation (browsers can't attach
+     `Authorization` to media src).
+- Download uses the same endpoint with `?download=1` and reads the
+  server's `Content-Disposition` filename for the anchor download.
+
+**Test IDs**: `gm-voice-recorder`, `gm-voice-start`, `gm-voice-stop`,
+`gm-voice-playback`, `gm-voice-clear`, `gm-voice-error`,
+`edit-tkt-voice`, `edit-tkt-voice-load`, `edit-tkt-voice-download`,
+`edit-tkt-voice-audio`, `edit-tkt-voice-ttl`, `edit-tkt-voice-stats`.
+
+**Verified** end-to-end via Motor+FastAPI script: upload 8KB fake webm
+→ submit grievance with voice_id → ticket linked with `voice_id` +
+`voice_expires_at` → meta returned correctly → play stream returned
+8004 bytes with `audio/webm` MIME → download returned proper
+Content-Disposition → play/download counters incremented on each hit
+→ 3 MB rejected with 413 → simulated expiry returned 410 Gone → TTL
+index confirmed with `expireAfterSeconds: 0`.
+
 ### Iter 114 (2026-02) — Template variables + usage stats
 
 **Personalisation tokens** (`lib/templateTokens.js`):

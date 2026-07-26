@@ -8,6 +8,7 @@ import {
   Plus, X, Ticket, CheckCircle, Phone, WhatsappLogo, EnvelopeSimple,
   MagnifyingGlass, DownloadSimple, FileCsv, FilePdf, Smiley,
   SmileyMeh, SmileyAngry, SmileyXEyes, User, Truck, PencilSimple,
+  Microphone,
 } from "@phosphor-icons/react";
 
 const STATUS_ALL = ["open", "in_progress", "resolved", "closed"];
@@ -778,6 +779,8 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
   );
   const [saving, setSaving] = useState(false);
   const [activity, setActivity] = useState(null);
+  // Iter 115 — voice grievance metadata (null=loading, {has_voice:false}=none)
+  const [voice, setVoice] = useState(null);
 
   // Fetch the activity log + timing summary each time the modal opens
   // (or after a save happens — bumping `saving` back to false triggers).
@@ -786,6 +789,9 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
     api.get(`/tickets/${ticket.id}/activity`)
       .then(r => { if (alive) setActivity(r.data); })
       .catch(() => { if (alive) setActivity(null); });
+    api.get(`/tickets/${ticket.id}/voice/meta`)
+      .then(r => { if (alive) setVoice(r.data); })
+      .catch(() => { if (alive) setVoice({ has_voice: false }); });
     return () => { alive = false; };
   }, [ticket.id, saving]);
 
@@ -843,6 +849,11 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
         {/* Iter 110 — SLA / Timing chips */}
         {activity?.timing && (
           <TimingChips t={activity.timing}/>
+        )}
+
+        {/* Iter 115 — Voice grievance player + download */}
+        {voice?.has_voice && (
+          <VoicePlayer ticketId={ticket.id} meta={voice}/>
         )}
 
         <form onSubmit={submit} className="space-y-4" data-testid="edit-ticket-form">
@@ -972,6 +983,131 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+// -------- Voice grievance player (Iter 115) --------
+// Streams the customer's voice note through an authed backend proxy
+// (browsers can't attach an Authorization header to <audio src>, so we
+// fetch as blob → objectURL). Also offers a one-click download that
+// hits the same endpoint with `?download=1`. Auto-expiry badge shows
+// how many days are left before Mongo's TTL sweep purges the file.
+function VoicePlayer({ ticketId, meta }) {
+  const [blobUrl, setBlobUrl] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const fetchAudio = async () => {
+    setLoading(true); setError(null);
+    try {
+      const token = localStorage.getItem("rescigo_token") || "";
+      const r = await fetch(`${API_BASE}/tickets/${ticketId}/voice`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!r.ok) throw new Error(`Voice fetch failed (${r.status})`);
+      const b = await r.blob();
+      const url = URL.createObjectURL(b);
+      setBlobUrl(url);
+    } catch (e) {
+      setError(e?.message || "Could not load voice");
+      toast.error(e?.message || "Could not load voice");
+    } finally { setLoading(false); }
+  };
+
+  const download = async () => {
+    setDownloading(true);
+    try {
+      const token = localStorage.getItem("rescigo_token") || "";
+      const r = await fetch(`${API_BASE}/tickets/${ticketId}/voice?download=1`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!r.ok) throw new Error(`Download failed (${r.status})`);
+      const b = await r.blob();
+      const url = URL.createObjectURL(b);
+      const a = document.createElement("a");
+      const cd = r.headers.get("Content-Disposition") || "";
+      const m = cd.match(/filename="?([^"]+)"?/);
+      a.href = url;
+      a.download = m ? m[1] : `grievance_voice_${ticketId}.webm`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Voice note downloaded");
+    } catch (e) { toast.error(e?.message || "Download failed"); }
+    finally { setDownloading(false); }
+  };
+
+  useEffect(() => () => { if (blobUrl) URL.revokeObjectURL(blobUrl); }, [blobUrl]);
+
+  // Days-left label for the auto-delete badge
+  const daysLeft = (() => {
+    if (!meta?.expires_at) return null;
+    const ms = new Date(meta.expires_at).getTime() - Date.now();
+    if (ms <= 0) return "expiring soon";
+    const d = Math.floor(ms / (24 * 3600 * 1000));
+    const h = Math.floor((ms % (24 * 3600 * 1000)) / (3600 * 1000));
+    if (d >= 1) return `${d}d ${h}h left`;
+    return `${h}h left`;
+  })();
+
+  return (
+    <div className="mb-4 p-3 rounded-md border border-[#D4E0D1] bg-[#F0F7EE]"
+         data-testid="edit-tkt-voice">
+      <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center gap-2">
+          <Microphone size={14} weight="fill" className="text-[#2D5A27]"/>
+          <span className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#1A3317]">
+            Voice grievance
+          </span>
+          {daysLeft && (
+            <span
+              className="text-[9px] uppercase tracking-[0.14em] font-semibold px-1.5 py-0.5 rounded bg-white text-[#5C5A55] border border-[#E5E2D9]"
+              title={`Auto-deletes on ${new Date(meta.expires_at).toLocaleString()}`}
+              data-testid="edit-tkt-voice-ttl">
+              {daysLeft}
+            </span>
+          )}
+        </div>
+        <div className="text-[10px] text-[#5C5A55]"
+             data-testid="edit-tkt-voice-stats">
+          {meta.plays || 0} play(s) · {meta.downloads || 0} download(s)
+        </div>
+      </div>
+      {!blobUrl ? (
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={fetchAudio} disabled={loading}
+                  data-testid="edit-tkt-voice-load"
+                  className="h-9 px-3 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5">
+            <Microphone size={12} weight="fill"/>
+            {loading ? "Loading…" : "Play voice note"}
+          </button>
+          <button type="button" onClick={download} disabled={downloading}
+                  data-testid="edit-tkt-voice-download"
+                  className="h-9 px-3 rounded-md bg-white border border-[#D4E0D1] hover:bg-[#DDECD9] text-[#1A3317] text-xs font-semibold inline-flex items-center gap-1.5">
+            <DownloadSimple size={12} weight="bold"/>
+            {downloading ? "…" : "Download"}
+          </button>
+          <span className="text-[10px] text-[#5C5A55]">
+            {Math.round((meta.size || 0)/1024)} KB
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <audio controls src={blobUrl}
+                  data-testid="edit-tkt-voice-audio"
+                  className="flex-1 min-w-0 h-10" autoPlay/>
+          <button type="button" onClick={download} disabled={downloading}
+                  data-testid="edit-tkt-voice-download"
+                  title="Download audio"
+                  className="h-9 w-9 rounded-md bg-white border border-[#D4E0D1] hover:bg-[#DDECD9] text-[#1A3317] flex items-center justify-center">
+            <DownloadSimple size={14} weight="bold"/>
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="mt-1 text-[10px] text-[#7A2E18]">{error}</div>
+      )}
     </div>
   );
 }

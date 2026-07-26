@@ -601,6 +601,9 @@ class GrievanceIn(BaseModel):
     issue: str
     mood: str = "normal"
     tags: List[str] = Field(default_factory=list)
+    # Iter 115 — optional voice note (uploaded separately via
+    # /me/grievance/voice, then linked here by its returned voice_id).
+    voice_id: Optional[str] = None
 
 
 @router.post("/me/grievance")
@@ -655,6 +658,24 @@ async def submit_grievance(body: GrievanceIn,
         "created_at": now_iso(),
         "assigned_at": None,
     }
+    # Iter 115 — link a pre-uploaded voice note to the new ticket. We
+    # only accept a voice_id that belongs to THIS customer within THIS
+    # tenant, and that hasn't already been linked to another ticket.
+    if body.voice_id:
+        voice = await db.voice_notes.find_one(
+            {"id": body.voice_id,
+             "tenant_id": cust["tenant_id"],
+             "customer_id": cust["id"]},
+            {"_id": 0, "id": 1, "ticket_id": 1, "expires_at": 1},
+        )
+        if voice and not voice.get("ticket_id"):
+            doc["voice_id"] = body.voice_id
+            doc["voice_expires_at"] = voice.get("expires_at").isoformat() \
+                if voice.get("expires_at") else None
+            await db.voice_notes.update_one(
+                {"id": body.voice_id},
+                {"$set": {"ticket_id": doc["id"]}},
+            )
     await db.tickets.insert_one(doc)
     await audit(cust["tenant_id"], cust["id"], "crm.grievance.create", doc["ticket_no"])
     doc.pop("_id", None)
