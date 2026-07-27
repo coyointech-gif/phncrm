@@ -11,7 +11,7 @@ import {
   Plus, X, Ticket, CheckCircle, Phone, WhatsappLogo, EnvelopeSimple,
   MagnifyingGlass, DownloadSimple, FileCsv, FilePdf, Smiley,
   SmileyMeh, SmileyAngry, SmileyXEyes, User, Truck, PencilSimple,
-  Microphone,
+  Microphone, Warning, Trash,
 } from "@phosphor-icons/react";
 
 const STATUS_ALL = ["open", "in_progress", "resolved", "closed"];
@@ -76,6 +76,11 @@ export default function Tickets() {
   const [users, setUsers] = useState([]);
   // Iter 109 — edit-ticket modal state (open with { ticket }, close with null)
   const [editing, setEditing] = useState(null);
+  // Iter 120 — bulk-delete-closed (superadmin only)
+  const isSuperadmin = user?.role === "superadmin";
+  const [purgeMode, setPurgeMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [purgeModalOpen, setPurgeModalOpen] = useState(false);
 
   const load = async () => {
     if (tab === "assigned") {
@@ -162,6 +167,23 @@ export default function Tickets() {
       await api.put(`/tickets/${editing.ticket.id}`, patch);
       toast.success("Ticket updated");
       setEditing(null);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  // Iter 120 — bulk-delete-closed with password confirmation.
+  const confirmPurge = async (password) => {
+    try {
+      const r = await api.post("/tickets/bulk-delete", {
+        ticket_ids: selectedIds,
+        password,
+      });
+      const msg = `Deleted ${r.data.deleted}. ${r.data.skipped?.length
+        ? `Skipped ${r.data.skipped.length} (not closed).` : ""}`;
+      toast.success(msg);
+      setPurgeModalOpen(false);
+      setSelectedIds([]);
+      setPurgeMode(false);
       load();
     } catch (e) { toast.error(formatApiError(e)); }
   };
@@ -279,6 +301,58 @@ export default function Tickets() {
         </div>
       </div>
 
+      {/* Iter 120 — Superadmin bulk-delete-closed action ribbon */}
+      {isSuperadmin && (
+        <div className="bg-[#FDECEC] border border-[#EFC7B6] rounded-md p-3 mb-4 flex flex-wrap items-center gap-2"
+             data-testid="tkt-purge-ribbon">
+          <div className="text-[10px] uppercase tracking-[0.16em] font-semibold text-[#7A2E18]">
+            Superadmin · Purge closed tickets
+          </div>
+          {!purgeMode ? (
+            <button onClick={() => { setPurgeMode(true); setSelectedIds([]); }}
+                    data-testid="tkt-purge-enable"
+                    className="h-8 px-3 rounded-md bg-[#7A2E18] hover:bg-[#5A2013] text-white text-[11px] font-semibold ml-auto">
+              Enable select mode
+            </button>
+          ) : (
+            <>
+              <span className="text-[10px] text-[#5C5A55]">
+                {selectedIds.length} selected · only closed / resolved tickets are eligible
+              </span>
+              <div className="flex items-center gap-2 ml-auto">
+                <button onClick={() => {
+                          // select every visible closed/resolved ticket
+                          const eligible = filtered
+                            .filter(t => t.status === "closed" || t.status === "resolved")
+                            .map(t => t.id);
+                          setSelectedIds(eligible);
+                        }}
+                        data-testid="tkt-purge-select-all-closed"
+                        className="h-8 px-3 rounded-md bg-white border border-[#E5E2D9] text-[11px] font-semibold hover:bg-[#F7F6F2]">
+                  Select all closed
+                </button>
+                <button onClick={() => setSelectedIds([])}
+                        data-testid="tkt-purge-clear"
+                        className="h-8 px-3 rounded-md bg-white border border-[#E5E2D9] text-[11px] font-semibold hover:bg-[#F7F6F2]">
+                  Clear
+                </button>
+                <button onClick={() => setPurgeModalOpen(true)}
+                        disabled={selectedIds.length === 0}
+                        data-testid="tkt-purge-open-modal"
+                        className="h-8 px-3 rounded-md bg-[#7A2E18] hover:bg-[#5A2013] disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11px] font-semibold inline-flex items-center gap-1">
+                  Delete {selectedIds.length || ""} …
+                </button>
+                <button onClick={() => { setPurgeMode(false); setSelectedIds([]); }}
+                        data-testid="tkt-purge-exit"
+                        className="h-8 px-3 rounded-md bg-white border border-[#E5E2D9] text-[11px] font-semibold hover:bg-[#F7F6F2]">
+                  Exit
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Iter 118 — Issue tag filter chips (matches customer app tags) */}
       <div className="bg-white border border-[#E5E2D9] rounded-md p-3 mb-4 flex flex-wrap items-center gap-1.5"
            data-testid="tkt-issue-tags">
@@ -326,7 +400,11 @@ export default function Tickets() {
             {filtered.map((t, i) => (
               <Row key={t.id} t={t} zebra={i % 2 === 0} canEdit={canEdit}
                     onStatus={updateStatus}
-                    onEdit={() => setEditing({ ticket: t })}/>
+                    onEdit={() => setEditing({ ticket: t })}
+                    purgeMode={purgeMode && isSuperadmin}
+                    selected={selectedIds.includes(t.id)}
+                    onToggleSelect={() => setSelectedIds(prev =>
+                      prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}/>
             ))}
           </tbody>
         </table>
@@ -350,12 +428,87 @@ export default function Tickets() {
           onSave={saveEdit}
         />
       )}
+
+      {purgeModalOpen && (
+        <PurgeConfirmModal
+          count={selectedIds.length}
+          onCancel={() => setPurgeModalOpen(false)}
+          onConfirm={confirmPurge}
+        />
+      )}
     </AppShell>
   );
 }
 
+// -------- Purge Confirm Modal (Iter 120) --------
+// Superadmin-only. Requires typing the CURRENT admin password to
+// authorize the destructive bulk delete — the same password used to
+// sign in. Any error from the backend surfaces inline so failed attempts
+// don't leave the user guessing what went wrong.
+function PurgeConfirmModal({ count, onCancel, onConfirm }) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!password) return;
+    setBusy(true);
+    try { await onConfirm(password); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+         onClick={onCancel}
+         data-testid="tkt-purge-modal">
+      <div className="bg-white rounded-md w-full max-w-md p-6"
+           onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2 mb-3">
+          <Warning size={22} weight="fill" className="text-[#7A2E18]"/>
+          <div className="font-heading text-lg text-[#7A2E18]">
+            Delete {count} closed ticket(s)?
+          </div>
+        </div>
+        <p className="text-sm text-[#5C5A55] mb-4">
+          This will <strong>permanently remove</strong> the selected closed
+          / resolved tickets along with all their replies and voice notes.
+          Only tickets already in a closed or resolved state will be
+          deleted; open tickets in the selection are skipped.
+        </p>
+        <form onSubmit={submit} className="space-y-3">
+          <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block">
+            Confirm your password
+          </label>
+          <input type="password"
+                 value={password}
+                 onChange={e => setPassword(e.target.value)}
+                 autoFocus
+                 required
+                 placeholder="Superadmin password"
+                 data-testid="tkt-purge-password"
+                 className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          <div className="flex gap-2 pt-1">
+            <button type="button" onClick={onCancel}
+                    disabled={busy}
+                    data-testid="tkt-purge-cancel"
+                    className="h-11 px-4 border border-[#E5E2D9] rounded-md text-sm hover:bg-[#F7F6F2]">
+              Cancel
+            </button>
+            <button type="submit" disabled={busy || !password}
+                    data-testid="tkt-purge-confirm"
+                    className="flex-1 h-11 bg-[#7A2E18] hover:bg-[#5A2013] disabled:opacity-60 text-white rounded-md text-sm font-semibold inline-flex items-center justify-center gap-2">
+              <Trash size={14} weight="bold"/>
+              {busy ? "Deleting…" : `Delete ${count} ticket(s)`}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 // -------- Row (with WhatsApp / Email quick-actions) --------
-function Row({ t, zebra, canEdit, onStatus, onEdit }) {
+function Row({ t, zebra, canEdit, onStatus, onEdit,
+                purgeMode, selected, onToggleSelect }) {
   const navigate = useNavigate();
   const digits = (t.phone || "").replace(/\D+/g, "");
   const waNo = digits.length === 10 ? `91${digits}` : digits;
@@ -385,6 +538,14 @@ function Row({ t, zebra, canEdit, onStatus, onEdit }) {
     <tr className={`${zebra ? "bg-white" : "bg-[#FAFAF7]"} ${hot ? "tkt-blink-row" : ""}`}
         data-testid={`tkt-row-${t.id}`}>
       <td className="px-4 py-3 font-mono font-medium">
+        {purgeMode && (t.status === "closed" || t.status === "resolved") && (
+          <input type="checkbox"
+                 checked={!!selected}
+                 onChange={() => onToggleSelect && onToggleSelect()}
+                 onClick={(e) => e.stopPropagation()}
+                 data-testid={`tkt-purge-check-${t.id}`}
+                 className="mr-2 align-middle accent-[#7A2E18]"/>
+        )}
         {canEdit ? (
           <button type="button"
                   onClick={() => onEdit && onEdit()}

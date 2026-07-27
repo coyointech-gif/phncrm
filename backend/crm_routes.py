@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from typing import Optional, List
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
+    verify_password,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
     ROLE_OFFICE, ROLE_OFFICE_NEW,
 )
@@ -1195,3 +1196,89 @@ async def post_ticket_reply(tid: str, body: TicketReplyIn,
     await audit(user["tenant_id"], user["id"], "crm.ticket.reply", tid,
                  meta={"len": len(reply["body"])})
     return reply
+
+
+# ============= BULK DELETE CLOSED TICKETS (Iter 120) =============
+# Superadmin-only, password-confirmed hard-delete. Also purges every
+# child record (replies, voice notes) so we don't leak orphaned rows.
+
+class BulkDeleteTicketsIn(BaseModel):
+    ticket_ids: List[str]
+    password: str
+
+
+@router.post("/tickets/bulk-delete")
+async def bulk_delete_closed_tickets(body: BulkDeleteTicketsIn,
+                                        user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
+    """Superadmin-only hard-delete for closed/resolved tickets. Requires
+    the caller's password as a second-factor before touching anything.
+    Returns per-ticket outcomes so the UI can show which rows were
+    skipped (e.g. still open, wrong tenant, or already gone)."""
+    if not body.ticket_ids:
+        raise HTTPException(400, "No ticket_ids provided")
+    if len(body.ticket_ids) > 500:
+        raise HTTPException(400, "Cannot delete more than 500 tickets per request")
+
+    # Re-fetch the user WITH password_hash — get_current_user strips it.
+    me = await db.users.find_one(
+        {"id": user["id"], "tenant_id": user["tenant_id"]},
+        {"_id": 0, "password_hash": 1, "role": 1},
+    )
+    if not me or not me.get("password_hash"):
+        raise HTTPException(401, "Account has no password set — cannot verify")
+    if not verify_password(body.password, me["password_hash"]):
+        # Small audit signal for security review.
+        await audit(user["tenant_id"], user["id"],
+                     "crm.ticket.bulk_delete.wrong_password",
+                     ",".join(body.ticket_ids[:10]))
+        raise HTTPException(401, "Password verification failed")
+
+    # Fetch the requested tickets belonging to THIS tenant. Only those
+    # already in a closed/resolved state are eligible — open tickets are
+    # never destroyed by this endpoint even if their id is passed in.
+    rows = await db.tickets.find(
+        {"id": {"$in": body.ticket_ids}, "tenant_id": user["tenant_id"]},
+        {"_id": 0, "id": 1, "status": 1, "ticket_no": 1, "voice_id": 1},
+    ).to_list(600)
+    by_id = {r["id"]: r for r in rows}
+
+    to_delete_ids: list[str] = []
+    skipped: list[dict] = []
+    for tid in body.ticket_ids:
+        row = by_id.get(tid)
+        if not row:
+            skipped.append({"id": tid, "reason": "not_found"})
+            continue
+        if row.get("status") not in ("closed", "resolved"):
+            skipped.append({"id": tid, "reason": "not_closed",
+                             "ticket_no": row.get("ticket_no")})
+            continue
+        to_delete_ids.append(tid)
+
+    deleted_voice_ids: list[str] = [
+        by_id[t].get("voice_id") for t in to_delete_ids if by_id[t].get("voice_id")
+    ]
+
+    if to_delete_ids:
+        await db.tickets.delete_many(
+            {"id": {"$in": to_delete_ids},
+             "tenant_id": user["tenant_id"]},
+        )
+        # Cascade — replies + voice attachments for these tickets go too.
+        await db.ticket_replies.delete_many(
+            {"tenant_id": user["tenant_id"], "ticket_id": {"$in": to_delete_ids}},
+        )
+        if deleted_voice_ids:
+            await db.voice_notes.delete_many(
+                {"tenant_id": user["tenant_id"], "id": {"$in": deleted_voice_ids}},
+            )
+
+    await audit(user["tenant_id"], user["id"], "crm.ticket.bulk_delete",
+                 ",".join(to_delete_ids[:20]),
+                 meta={"deleted": len(to_delete_ids), "skipped": len(skipped)})
+    return {
+        "deleted": len(to_delete_ids),
+        "deleted_ids": to_delete_ids,
+        "skipped": skipped,
+    }
+

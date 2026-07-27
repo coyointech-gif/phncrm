@@ -6,6 +6,58 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 120 (2026-02) — Superadmin bulk-delete closed tickets (password-gated)
+
+**Backend** (`crm_routes.py`):
+- New endpoint `POST /api/tickets/bulk-delete` — **superadmin only**
+  (`require_roles(ROLE_SUPERADMIN)`). Body: `{ticket_ids: List[str],
+  password: str}`.
+- Steps:
+  1. Cap at 500 ids per request; empty ids → 400.
+  2. Re-fetch the caller **with** `password_hash` (default
+     `get_current_user` strips it), then verify with the existing
+     bcrypt `verify_password` helper. Wrong password → 401 + audit
+     event `crm.ticket.bulk_delete.wrong_password`.
+  3. Query the requested tickets scoped to the caller's tenant. Only
+     tickets with `status ∈ {closed, resolved}` are eligible; open
+     tickets in the selection are returned in `skipped[]` with reason
+     `not_closed`. Unknown ids return `reason: not_found`.
+  4. **Cascade delete**: eligible tickets are hard-deleted, plus their
+     `ticket_replies` rows and any linked `voice_notes` (by `voice_id`).
+- Response: `{deleted, deleted_ids, skipped}` so the UI can show a
+  precise summary.
+- Audit event `crm.ticket.bulk_delete` records the deleted ids (first
+  20) and counts.
+
+**Frontend** (`pages/crm/Tickets.jsx`):
+- **Superadmin-only ribbon** above the tickets table (`tkt-purge-ribbon`)
+  — invisible to every other role. Toggle "Enable select mode" flips
+  the table into a **selectable** state where every closed / resolved
+  row shows a maroon checkbox in its Ticket cell (`tkt-purge-check-{id}`).
+  Open tickets stay uncheckable, so bad ids can't even be selected.
+- Ribbon shows the live selected count + three action buttons:
+  * **Select all closed** — grabs every visible closed/resolved
+    ticket in one click (respects the current filter chips).
+  * **Clear** — empties the selection.
+  * **Delete N …** — opens the confirmation modal (disabled when the
+    selection is empty).
+- **`PurgeConfirmModal`** — asks for the current password with a
+  destructive maroon "Delete N ticket(s)" button. Password is sent to
+  the endpoint; success flips off select mode and reloads the list.
+  Toast summarises `Deleted N. Skipped M (not closed).`
+- New icons in the import list: `Warning`, `Trash`.
+
+**Test IDs**: `tkt-purge-ribbon`, `tkt-purge-enable`,
+`tkt-purge-select-all-closed`, `tkt-purge-clear`,
+`tkt-purge-open-modal`, `tkt-purge-exit`, `tkt-purge-check-{id}`,
+`tkt-purge-modal`, `tkt-purge-password`, `tkt-purge-cancel`,
+`tkt-purge-confirm`.
+
+**Verified** via Motor: seeded 1 closed + 1 resolved + 1 open ticket
+plus a reply on the closed one; wrong password → 401; correct password
+returned `deleted:2, skipped:1 (not_closed)`; open ticket survived;
+child reply cascade-deleted.
+
 ### Iter 119 (2026-02) — Emergency alarm siren for customer-created tickets
 
 **Backend** (`crm_routes.py`):
