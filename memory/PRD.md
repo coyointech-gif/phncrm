@@ -6,6 +6,66 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 121 (2026-02) — Purge Archive · Auto-PDF · Audit Log Viewer
+
+**1. Archive instead of hard-delete** (`crm_routes.py`):
+- `bulk_delete_closed_tickets` no longer destroys tickets. It now:
+  1. Snapshots the full ticket rows + every linked reply.
+  2. Inserts a document into a new `tickets_archive` collection with
+     `{id, tenant_id, ticket, replies, archived_at, archived_by,
+     archived_by_name, expires_at}` where `expires_at = now + 30 days`.
+  3. Only THEN removes the tickets, replies and voice_notes from the
+     live collections.
+- **MongoDB TTL index** on `tickets_archive.expires_at`
+  (`expireAfterSeconds: 0`) reaps 30-day-old archives automatically.
+  Registered via `ensure_archive_indexes()` at startup.
+
+**2. Archive management endpoints**:
+- `GET /tickets/archive` (superadmin) — lists archived tickets freshest
+  first with `days_left`, `replies_count`, archiver name.
+- `POST /tickets/archive/{aid}/restore` (superadmin) — moves the
+  archived ticket + its replies back to live and deletes the archive
+  row. Idempotent.
+- `GET /tickets/archive/pdf?ids=` (superadmin) — reportlab-built PDF
+  with a top-level summary table + per-ticket detail pages (issue,
+  resolution, mood/status/priority chip, full reply thread). Used as
+  the *download-then-delete* record.
+
+**3. Auto-PDF on purge** (`pages/crm/Tickets.jsx`):
+- After a successful bulk-delete, the confirm modal now triggers an
+  authed `fetch` to `/tickets/archive/pdf?ids=...` and force-downloads
+  the file. Failures are silent — tickets are already archived so the
+  paper record is best-effort.
+
+**4. Archive page** — `/crm/tickets/archive` (`TicketsArchive.jsx`):
+- Table with search, per-row **Restore** button (green) and a global
+  **PDF · All** action. Days-left pill turns red when ≤ 3 days remain.
+- Superadmin-only route.
+
+**5. Audit log viewer** — `/admin/audit/ticket-purges`
+  (`AuditTicketPurges.jsx`):
+- Backend: `GET /admin/audit/ticket-purges?limit=200` surfaces every
+  `crm.ticket.bulk_delete` (success), `crm.ticket.bulk_delete.wrong_password`
+  (failed attempt) and `crm.ticket.archive_restore` event, with actor
+  name/email resolved server-side.
+- UI: three summary counters (Bulk deletes, Wrong-password attempts,
+  Restores), a search box, and a table with When / Action pill /
+  Actor / Target ids / Meta (deleted+skipped counts).
+
+**6. Purge ribbon links** — the superadmin ribbon on Tickets now
+carries "View archive →" and "Audit log →" underlined links.
+
+**Test IDs added**: `ta-notice`, `ta-search`, `ta-table`, `ta-row-{id}`,
+`ta-days-{id}`, `ta-restore-{id}`, `ta-download-all`, `apurge-counters`,
+`apurge-search`, `apurge-table`, `apurge-row-{i}`,
+`tkt-archive-link`, `tkt-audit-link`.
+
+**Verified end-to-end via Motor**: 2 closed tickets + 1 reply archived
+successfully; PDF generated 3.6 KB; restore moved ticket + reply back
+to live collections and cleared the archive row; audit-log query
+returned all 3 event kinds in chronological order; TTL index confirmed
+present; `days_left` reports "29" as expected.
+
 ### Iter 120 (2026-02) — Superadmin bulk-delete closed tickets (password-gated)
 
 **Backend** (`crm_routes.py`):

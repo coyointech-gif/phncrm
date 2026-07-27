@@ -181,6 +181,28 @@ export default function Tickets() {
       const msg = `Deleted ${r.data.deleted}. ${r.data.skipped?.length
         ? `Skipped ${r.data.skipped.length} (not closed).` : ""}`;
       toast.success(msg);
+      // Iter 121 — auto-download the PDF snapshot of what we just archived
+      if (r.data.deleted_ids?.length) {
+        try {
+          const token = localStorage.getItem("rescigo_token") || "";
+          const ids = r.data.deleted_ids.join(",");
+          const pdfResp = await fetch(
+            `${API_BASE}/tickets/archive/pdf?ids=${encodeURIComponent(ids)}`,
+            { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+          );
+          if (pdfResp.ok) {
+            const blob = await pdfResp.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            const cd = pdfResp.headers.get("Content-Disposition") || "";
+            const m = cd.match(/filename="?([^"]+)"?/);
+            a.href = url;
+            a.download = m ? m[1] : `ticket_purge_${Date.now()}.pdf`;
+            document.body.appendChild(a); a.click(); a.remove();
+            URL.revokeObjectURL(url);
+          }
+        } catch { /* PDF is best-effort — tickets are already archived */ }
+      }
       setPurgeModalOpen(false);
       setSelectedIds([]);
       setPurgeMode(false);
@@ -308,6 +330,16 @@ export default function Tickets() {
           <div className="text-[10px] uppercase tracking-[0.16em] font-semibold text-[#7A2E18]">
             Superadmin · Purge closed tickets
           </div>
+          <a href="/crm/tickets/archive"
+             data-testid="tkt-archive-link"
+             className="text-[10px] uppercase tracking-[0.14em] font-semibold text-[#5C5A55] hover:text-[#1A1A1A] underline underline-offset-2">
+            View archive →
+          </a>
+          <a href="/admin/audit/ticket-purges"
+             data-testid="tkt-audit-link"
+             className="text-[10px] uppercase tracking-[0.14em] font-semibold text-[#5C5A55] hover:text-[#1A1A1A] underline underline-offset-2">
+            Audit log →
+          </a>
           {!purgeMode ? (
             <button onClick={() => { setPurgeMode(true); setSelectedIds([]); }}
                     data-testid="tkt-purge-enable"

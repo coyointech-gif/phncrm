@@ -1,7 +1,7 @@
 """Module 4: CRM & Lead Management — leads pipeline, follow-ups, tickets."""
 import csv
 import io
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -1260,6 +1260,40 @@ async def bulk_delete_closed_tickets(body: BulkDeleteTicketsIn,
     ]
 
     if to_delete_ids:
+        # Iter 121 — Snapshot the full ticket rows (incl. voice_id) BEFORE
+        # moving them to the archive, then also snapshot each ticket's
+        # replies so a future "restore" can rebuild the full thread.
+        full_rows = await db.tickets.find(
+            {"id": {"$in": to_delete_ids},
+             "tenant_id": user["tenant_id"]},
+            {"_id": 0},
+        ).to_list(len(to_delete_ids))
+        replies_map: dict = {}
+        reply_rows = await db.ticket_replies.find(
+            {"tenant_id": user["tenant_id"], "ticket_id": {"$in": to_delete_ids}},
+            {"_id": 0},
+        ).to_list(5000)
+        for r in reply_rows:
+            replies_map.setdefault(r["ticket_id"], []).append(r)
+        archive_expiry = datetime.now(timezone.utc) + timedelta(days=30)
+        archive_docs = []
+        for t in full_rows:
+            archive_docs.append({
+                # We reuse the original ticket id as the archive id so
+                # restore lookups can round-trip on a single field.
+                "id": t["id"],
+                "tenant_id": user["tenant_id"],
+                "ticket": t,
+                "replies": replies_map.get(t["id"], []),
+                "archived_at": now_iso(),
+                "archived_by": user["id"],
+                "archived_by_name": user.get("name") or user.get("email"),
+                # datetime object → MongoDB TTL index reaps automatically
+                # 30 days after archive; no cron needed.
+                "expires_at": archive_expiry,
+            })
+        if archive_docs:
+            await db.tickets_archive.insert_many(archive_docs)
         await db.tickets.delete_many(
             {"id": {"$in": to_delete_ids},
              "tenant_id": user["tenant_id"]},
@@ -1280,5 +1314,273 @@ async def bulk_delete_closed_tickets(body: BulkDeleteTicketsIn,
         "deleted": len(to_delete_ids),
         "deleted_ids": to_delete_ids,
         "skipped": skipped,
+        # Iter 121 — reference for the client-triggered PDF download; the
+        # client passes these ids to GET /tickets/archive/pdf.
+        "archive_expires_at": (
+            datetime.now(timezone.utc) + timedelta(days=30)
+        ).isoformat() if to_delete_ids else None,
     }
+
+
+# ============= TICKETS ARCHIVE (Iter 121) =============
+# 30-day soft-delete pool for bulk-purged tickets. Archived rows carry
+# a copy of the original ticket + its full reply thread so a restore is
+# a pure round-trip. A MongoDB TTL index on `expires_at` auto-purges
+# past-due rows so operators don't need to sweep manually.
+
+async def ensure_archive_indexes():
+    """Idempotent index setup — safe to call every startup."""
+    try:
+        await db.tickets_archive.create_index("id", unique=True)
+        await db.tickets_archive.create_index("tenant_id")
+        await db.tickets_archive.create_index(
+            "expires_at", expireAfterSeconds=0, name="tickets_archive_ttl",
+        )
+    except Exception:
+        pass
+
+
+def _days_left(expires_at) -> Optional[int]:
+    """Number of whole days until the archive TTL kicks in."""
+    if not expires_at:
+        return None
+    try:
+        if isinstance(expires_at, str):
+            dt = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        else:
+            dt = expires_at
+        # Motor returns Mongo BSON datetimes as tzinfo-naive UTC. Force
+        # tz-awareness so the subtraction below doesn't blow up.
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = dt - datetime.now(timezone.utc)
+        return max(delta.days, 0)
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
+@router.get("/tickets/archive")
+async def list_archived_tickets(user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
+    """List all archived tickets for this tenant, freshest first."""
+    rows = await db.tickets_archive.find(
+        {"tenant_id": user["tenant_id"]},
+        {"_id": 0},
+    ).sort("archived_at", -1).to_list(2000)
+    out = []
+    for r in rows:
+        t = r.get("ticket") or {}
+        out.append({
+            "id": r["id"],
+            "ticket_no": t.get("ticket_no"),
+            "customer_name": t.get("customer_name"),
+            "phone": t.get("phone"),
+            "issue": t.get("issue"),
+            "status": t.get("status"),
+            "priority": t.get("priority"),
+            "mood": t.get("mood"),
+            "source": t.get("source"),
+            "created_at": t.get("created_at"),
+            "resolved_at": t.get("resolved_at") or t.get("closed_at"),
+            "archived_at": r.get("archived_at"),
+            "archived_by_name": r.get("archived_by_name"),
+            "expires_at": r.get("expires_at").isoformat()
+                if hasattr(r.get("expires_at"), "isoformat")
+                else r.get("expires_at"),
+            "days_left": _days_left(r.get("expires_at")),
+            "replies_count": len(r.get("replies") or []),
+        })
+    return out
+
+
+@router.post("/tickets/archive/{aid}/restore")
+async def restore_archived_ticket(aid: str,
+                                    user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
+    """Restore an archived ticket + its replies back to the live
+    collections. Idempotent: no-op if the live ticket already exists."""
+    arch = await db.tickets_archive.find_one(
+        {"id": aid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not arch:
+        raise HTTPException(404, "Not in archive")
+    live = await db.tickets.find_one(
+        {"id": aid, "tenant_id": user["tenant_id"]}, {"_id": 0, "id": 1},
+    )
+    if not live:
+        ticket_doc = arch.get("ticket") or {}
+        ticket_doc = {k: v for k, v in ticket_doc.items() if k != "_id"}
+        # updated_at bumps so restored tickets sort above older live ones.
+        ticket_doc["updated_at"] = now_iso()
+        await db.tickets.insert_one(ticket_doc)
+        replies = arch.get("replies") or []
+        if replies:
+            clean = [{k: v for k, v in r.items() if k != "_id"} for r in replies]
+            await db.ticket_replies.insert_many(clean)
+    await db.tickets_archive.delete_one({"id": aid, "tenant_id": user["tenant_id"]})
+    await audit(user["tenant_id"], user["id"], "crm.ticket.archive_restore", aid)
+    return {"success": True, "ticket_id": aid}
+
+
+@router.get("/tickets/archive/pdf")
+async def download_archive_pdf(ids: Optional[str] = None,
+                                 user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
+    """Build a PDF snapshot of archived tickets. Called by the
+    frontend RIGHT AFTER a successful bulk-delete so superadmins get
+    a paper record of what they purged. `?ids=` is a comma-separated
+    list; missing → all archived rows for the tenant."""
+    from io import BytesIO
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib import colors
+    from reportlab.lib.units import cm
+    from reportlab.platypus import (
+        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak,
+    )
+
+    q = {"tenant_id": user["tenant_id"]}
+    if ids:
+        wanted = [x.strip() for x in ids.split(",") if x.strip()]
+        if wanted:
+            q["id"] = {"$in": wanted}
+    rows = await db.tickets_archive.find(q, {"_id": 0}).sort(
+        "archived_at", -1
+    ).to_list(2000)
+    if not rows:
+        raise HTTPException(404, "Nothing to export")
+
+    buf = BytesIO()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4,
+        leftMargin=1.5 * cm, rightMargin=1.5 * cm,
+        topMargin=1.5 * cm, bottomMargin=1.5 * cm,
+        title="Purged Tickets · Archive",
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "title", parent=styles["Heading1"], fontSize=16,
+        textColor=colors.HexColor("#7A2E18"), spaceAfter=6,
+    )
+    sub_style = ParagraphStyle(
+        "sub", parent=styles["Normal"], fontSize=9,
+        textColor=colors.HexColor("#5C5A55"), spaceAfter=12,
+    )
+    story = [
+        Paragraph("Purged tickets archive", title_style),
+        Paragraph(
+            f"Generated {datetime.now(timezone.utc).strftime('%d %b %Y %H:%M UTC')} · "
+            f"{len(rows)} ticket(s) · Requested by "
+            f"{user.get('name') or user.get('email')}",
+            sub_style,
+        ),
+    ]
+
+    header = ["Ticket #", "Customer", "Phone", "Status", "Priority",
+              "Filed", "Closed", "Archived"]
+    table_data = [header]
+    for r in rows:
+        t = r.get("ticket") or {}
+        table_data.append([
+            t.get("ticket_no") or "—",
+            (t.get("customer_name") or "—")[:26],
+            t.get("phone") or "—",
+            t.get("status") or "—",
+            t.get("priority") or "—",
+            (t.get("created_at") or "")[:10],
+            (t.get("resolved_at") or t.get("closed_at") or "")[:10],
+            (r.get("archived_at") or "")[:10],
+        ])
+    tbl = Table(table_data, repeatRows=1, hAlign="LEFT",
+                 colWidths=[2.0*cm, 3.3*cm, 2.3*cm, 1.9*cm, 1.6*cm,
+                            2.0*cm, 2.0*cm, 2.0*cm])
+    tbl.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F0EFEA")),
+        ("TEXTCOLOR",  (0, 0), (-1, 0), colors.HexColor("#5C5A55")),
+        ("FONTNAME",   (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTSIZE",   (0, 0), (-1, -1), 8),
+        ("ALIGN",      (0, 0), (-1, -1), "LEFT"),
+        ("VALIGN",     (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW",  (0, 0), (-1, 0), 0.5, colors.HexColor("#B7B3A6")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+            [colors.white, colors.HexColor("#FAFAF7")]),
+        ("BOX",        (0, 0), (-1, -1), 0.5, colors.HexColor("#E5E2D9")),
+    ]))
+    story.append(tbl)
+
+    # Per-ticket detail pages so the issue + reply thread survive in
+    # PDF form even after the TTL sweeps the archive.
+    for r in rows:
+        t = r.get("ticket") or {}
+        story.append(PageBreak())
+        story.append(Paragraph(
+            f"<b>{t.get('ticket_no', '—')}</b> · {t.get('customer_name', 'Walk-in')}",
+            title_style,
+        ))
+        story.append(Paragraph(
+            f"Status <b>{t.get('status', '—')}</b> · Priority "
+            f"<b>{t.get('priority', '—')}</b> · Mood "
+            f"<b>{t.get('mood', 'normal')}</b> · Source "
+            f"<b>{t.get('source', '—')}</b>",
+            sub_style,
+        ))
+        story.append(Paragraph(f"<b>Issue:</b> {t.get('issue', '')}",
+                                styles["Normal"]))
+        if t.get("resolution"):
+            story.append(Spacer(1, 6))
+            story.append(Paragraph(f"<b>Resolution:</b> {t.get('resolution')}",
+                                    styles["Normal"]))
+        replies = r.get("replies") or []
+        if replies:
+            story.append(Spacer(1, 8))
+            story.append(Paragraph(f"<b>Replies ({len(replies)})</b>",
+                                    styles["Normal"]))
+            for rep in replies:
+                story.append(Paragraph(
+                    f"<font size=8 color='#5C5A55'>{rep.get('author_name') or 'Staff'} · "
+                    f"{(rep.get('created_at') or '')[:16]}</font><br/>"
+                    f"{rep.get('body', '')}",
+                    styles["Normal"],
+                ))
+                story.append(Spacer(1, 4))
+
+    doc.build(story)
+    from fastapi.responses import Response
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition":
+                f'attachment; filename="ticket_purge_{datetime.now(timezone.utc).strftime("%Y%m%d_%H%M")}.pdf"',
+        },
+    )
+
+
+# ============= AUDIT LOG · BULK-DELETE EVENTS (Iter 121) =============
+@router.get("/admin/audit/ticket-purges")
+async def audit_ticket_purges(limit: int = 200,
+                                 user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
+    """Surface every `crm.ticket.bulk_delete` audit event so ownership
+    of destructive actions stays traceable. Also includes the
+    `wrong_password` attempts for security review."""
+    q = {
+        "tenant_id": user["tenant_id"],
+        "action": {"$in": [
+            "crm.ticket.bulk_delete",
+            "crm.ticket.bulk_delete.wrong_password",
+            "crm.ticket.archive_restore",
+        ]},
+    }
+    rows = await db.audit_logs.find(q, {"_id": 0}).sort("at", -1).to_list(max(50, min(limit, 1000)))
+    # Attach the actor's name for nice rendering. One-shot dedup lookup.
+    user_ids = list({r.get("user_id") for r in rows if r.get("user_id")})
+    umap: dict = {}
+    if user_ids:
+        for u in await db.users.find(
+            {"id": {"$in": user_ids}, "tenant_id": user["tenant_id"]},
+            {"_id": 0, "id": 1, "name": 1, "email": 1},
+        ).to_list(500):
+            umap[u["id"]] = u
+    for r in rows:
+        actor = umap.get(r.get("user_id"))
+        r["actor_name"]  = actor.get("name")  if actor else None
+        r["actor_email"] = actor.get("email") if actor else None
+    return rows
 

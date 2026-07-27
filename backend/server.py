@@ -22,7 +22,7 @@ from disposal_routes import router as disposal_router  # noqa: E402
 from live_routes import router as live_router  # noqa: E402
 from fraud_routes import router as fraud_router, start_background as fraud_start  # noqa: E402
 from finance_routes import router as finance_router  # noqa: E402
-from crm_routes import router as crm_router  # noqa: E402
+from crm_routes import router as crm_router, ensure_archive_indexes  # noqa: E402
 from reply_templates_routes import router as reply_templates_router  # noqa: E402
 from voice_grievance_routes import router as voice_grievance_router, ensure_voice_indexes  # noqa: E402
 from chat_routes import router as chat_router, ensure_chat_indexes  # noqa: E402
@@ -273,6 +273,7 @@ async def startup_event():
     await create_indexes()
     await ensure_chat_indexes()   # Iter 90 — chat TTL + secondary indexes
     await ensure_voice_indexes()  # Iter 115 — voice_notes TTL (7-day auto-delete)
+    await ensure_archive_indexes()  # Iter 121 — tickets_archive TTL (30-day)
     await careers_seed()
     await agencies_seed()
     fraud_start()

@@ -156,6 +156,8 @@ import MeChat from "./pages/me/MeChat";
 import MeCustomerCare from "./pages/me/MeCustomerCare";
 import ChatBotSettings from "./pages/settings/ChatBotSettings";
 import ReplyTemplates from "./pages/settings/ReplyTemplates";
+import TicketsArchive from "./pages/crm/TicketsArchive";
+import AuditTicketPurges from "./pages/admin/AuditTicketPurges";
 import PublicChatWidget from "./components/PublicChatWidget";
 import PublicPartner from "./pages/public/PublicPartner";
 import { CustomerAuthProvider } from "./lib/customerAuth";
@@ -441,6 +443,8 @@ function App() {
             <Route path="/crm/chats" element={<P><Chats /></P>} />
             <Route path="/settings/chat-bot" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ChatBotSettings /></P>} />
             <Route path="/settings/reply-templates" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ReplyTemplates /></P>} />
+            <Route path="/crm/tickets/archive" element={<P roles={["superadmin"]}><TicketsArchive /></P>} />
+            <Route path="/admin/audit/ticket-purges" element={<P roles={["superadmin"]}><AuditTicketPurges /></P>} />
 
             {/* Module 13 Analytics */}
             <Route path="/analytics" element={<P roles={["superadmin","admin","manager"]}><Analytics /></P>} />
