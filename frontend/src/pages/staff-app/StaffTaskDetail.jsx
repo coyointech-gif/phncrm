@@ -387,6 +387,30 @@ export default function StaffTaskDetail() {
         </div>
       )}
 
+      {/* Iter 132 — Same-day pending bag delivery banner. Shows before
+          the Start button so the staff completes the delivery FIRST. */}
+      {ctx.pending_bag_delivery && status === "pending" && (
+        <button
+          type="button"
+          onClick={() => nav(`/staff-app/deliveries?open=${ctx.pending_bag_delivery.id}`)}
+          data-testid="task-pending-bag-delivery-banner"
+          className="w-full text-left bg-[#F9E4B7] border-2 border-[#C25D38] rounded-md p-3 flex items-center gap-3 hover:bg-[#F4C7B9]">
+          <Package size={22} weight="duotone" className="text-[#7A2E18] flex-shrink-0"/>
+          <div className="flex-1 min-w-0">
+            <div className="text-[13px] font-semibold text-[#7A2E18]">
+              Bag delivery pending for this customer
+            </div>
+            <div className="text-[11px] text-[#5C5A55] mt-0.5">
+              Challan <b className="font-mono">{ctx.pending_bag_delivery.challan_no}</b>
+              {ctx.pending_bag_delivery.bag_count != null && (
+                <> · {ctx.pending_bag_delivery.bag_count} bag{ctx.pending_bag_delivery.bag_count !== 1 ? "s" : ""}</>
+              )} · complete delivery first, then collect
+            </div>
+          </div>
+          <ArrowRight size={14} weight="bold" className="text-[#7A2E18]"/>
+        </button>
+      )}
+
       {/* Start button */}
       {status === "pending" && (
         <button onClick={startTask} disabled={busy} data-testid="task-start"

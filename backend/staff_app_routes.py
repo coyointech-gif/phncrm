@@ -597,6 +597,28 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
             return False
         return True
     tasks = [t for t in tasks if _keep(t)]
+
+    # Iter 132 — same-day pending bag-delivery lookup. If this same staff
+    # has an assigned or out_for_delivery challan for the SAME customer
+    # on the SAME day as the collection task, surface it on the task so
+    # the field staff sees a banner and can complete the delivery first.
+    task_cust_ids = list({t.get("customer_id") for t in tasks if t.get("customer_id")})
+    delivery_by_cid_date: dict = {}
+    if task_cust_ids:
+        async for ch in db.delivery_challans.find(
+            {"tenant_id": tid, "assigned_staff_id": staff["id"],
+              "customer_id": {"$in": task_cust_ids},
+              "status": {"$in": ["assigned", "out_for_delivery"]}},
+            {"_id": 0, "id": 1, "challan_no": 1, "customer_id": 1,
+              "delivery_date": 1, "bag_count": 1,
+              "delivery_pin": 0},
+        ):
+            key = (ch["customer_id"], (ch.get("delivery_date") or "")[:10])
+            # Keep earliest by delivery_date (assigned before out_for_delivery
+            # doesn't matter here — same staff, same customer, same day).
+            if key not in delivery_by_cid_date:
+                delivery_by_cid_date[key] = ch
+
     # Determine the "current" task — the first pending/in_progress task
     # WITHIN today (not backlog) so the route lock stays sane.
     next_active_id = None
@@ -638,6 +660,19 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
                 f"https://www.google.com/maps/dir/?api=1"
                 f"&destination={c['latitude']},{c['longitude']}"
             )
+        # Iter 132 — attach pending bag delivery info (same staff, same
+        # customer, same date) so the task detail can show a banner and
+        # deep-link to the delivery page.
+        pbd = delivery_by_cid_date.get((t.get("customer_id"), t.get("date")))
+        if pbd:
+            t["pending_bag_delivery"] = {
+                "id": pbd["id"],
+                "challan_no": pbd.get("challan_no"),
+                "bag_count": pbd.get("bag_count"),
+                "delivery_date": pbd.get("delivery_date"),
+            }
+        else:
+            t["pending_bag_delivery"] = None
         # Route-locking: only the next active task is unlocked.
         # Backlog tasks (from earlier days) are always unlocked so staff
         # can clear them in any order.
@@ -673,7 +708,26 @@ async def task_detail(tid_: str, staff: dict = Depends(get_current_staff)):
         {"_id": 0, "qr_code": 1, "collected_weight_kg": 1, "collected_at": 1,
          "manual_flag": 1, "status": 1},
     ).sort("collected_at", -1).to_list(100)
-    return {"task": t, "customer": c, "bags": bags}
+    # Iter 132 — same-day pending bag-delivery banner data.
+    pending_bag_delivery = None
+    if t.get("customer_id") and t.get("date"):
+        ch = await db.delivery_challans.find_one(
+            {"tenant_id": tid, "assigned_staff_id": staff["id"],
+              "customer_id": t["customer_id"],
+              "delivery_date": t["date"],
+              "status": {"$in": ["assigned", "out_for_delivery"]}},
+            {"_id": 0, "id": 1, "challan_no": 1, "bag_count": 1,
+              "delivery_date": 1, "status": 1},
+        )
+        if ch:
+            pending_bag_delivery = {
+                "id": ch["id"], "challan_no": ch.get("challan_no"),
+                "bag_count": ch.get("bag_count"),
+                "delivery_date": ch.get("delivery_date"),
+                "status": ch.get("status"),
+            }
+    return {"task": t, "customer": c, "bags": bags,
+             "pending_bag_delivery": pending_bag_delivery}
 
 
 @router.get("/staff-app/tasks/{tid_}/collection-context")
@@ -805,6 +859,25 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
         w = await db.wards.find_one({"id": customer["ward_id"]}, {"_id": 0, "name": 1})
         ward_name = (w or {}).get("name")
 
+    # Iter 132 — same-day pending bag-delivery banner data.
+    pending_bag_delivery = None
+    if t.get("customer_id") and t.get("date"):
+        ch = await db.delivery_challans.find_one(
+            {"tenant_id": tid, "assigned_staff_id": staff["id"],
+              "customer_id": t["customer_id"],
+              "delivery_date": t["date"],
+              "status": {"$in": ["assigned", "out_for_delivery"]}},
+            {"_id": 0, "id": 1, "challan_no": 1, "bag_count": 1,
+              "delivery_date": 1, "status": 1},
+        )
+        if ch:
+            pending_bag_delivery = {
+                "id": ch["id"], "challan_no": ch.get("challan_no"),
+                "bag_count": ch.get("bag_count"),
+                "delivery_date": ch.get("delivery_date"),
+                "status": ch.get("status"),
+            }
+
     return {
         "task": t,
         "customer": (customer or {}) | {"lsgd_name": lsgd_name, "ward_name": ward_name}
@@ -832,6 +905,7 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
         "invoice_verification_required": bool(
             (fs or {}).get("invoice_verification_required", True)
         ),
+        "pending_bag_delivery": pending_bag_delivery,
     }
 
 

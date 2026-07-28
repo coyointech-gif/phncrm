@@ -292,6 +292,15 @@ const Card = ({ t, primary, locked, muted, backlog, upcoming }) => {
               )}
             </div>
           )}
+          {/* Iter 132 — pending bag delivery chip on the task card. */}
+          {t.pending_bag_delivery && (
+            <div data-testid={`task-pending-delivery-${t.id}`}
+                 className="mt-2 inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#7A2E18] bg-[#F4C7B9] border border-[#C25D38] rounded-md px-1.5 py-0.5">
+              <Package size={10} weight="fill"/>
+              Bag delivery pending
+              <span className="font-mono">· {t.pending_bag_delivery.challan_no}</span>
+            </div>
+          )}
           {/* Iter 74 — customer's declared primary waste (D-BMW). Helps
               staff pack the right bags before knocking. */}
           {(t.primary_waste_names || []).length > 0 && (

@@ -34,6 +34,23 @@ export default function StaffDeliveries() {
 
   useEffect(() => { load(); }, [load]);
 
+  // Iter 132 — deep-link ?open=<challan_id> (from StaffTaskDetail banner).
+  // Once the rows are loaded, auto-open the PIN modal for that challan
+  // and highlight it. The URL is scrubbed after use so a refresh doesn't
+  // re-trigger the modal.
+  useEffect(() => {
+    if (!rows.length || typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const openId = sp.get("open");
+    if (!openId) return;
+    const target = rows.find((d) => d.id === openId);
+    if (target) setPinModal(target);
+    // Clean up the URL
+    const url = new URL(window.location.href);
+    url.searchParams.delete("open");
+    window.history.replaceState(null, "", url.pathname);
+  }, [rows]);
+
   const startDelivery = (d) => setPinModal(d);
 
   const today = todayIsoLocal();

@@ -1,0 +1,85 @@
+{
+  "summary": "Tested Iteration 132 backend and frontend against the public preview. Focused backend suite passed 7/13. Core duplicate guard for admins, different-package 409 detail, drop exemption, admin override, completed-SR precedence, null history, HttpOnly login cookie, bcrypt format, and five-failure lockout passed. Four product defects remain: non-admin override bypass, invoice history ignores canonical invoice.date, staff task list returns 500, and pending delivery uses nonexistent bag_count instead of canonical count. Admin pending chips and duplicate toast passed in Playwright; staff detail banner/deep-link/PIN modal passed, but task-list chip is blocked by the 500.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "GET /api/staff-app/tasks",
+        "issue": "Returns 500 whenever pending-delivery lookup executes. MongoDB rejects the projection because it mixes inclusion fields with delivery_pin: 0 (OperationFailure code 31254). This breaks the staff task list and prevents its pending-delivery chip from rendering.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "POST /api/service-requests",
+        "issue": "override_date=true bypasses the duplicate guard for office/non-admin users. The requirement limits force override to admin/superadmin, but the guard only checks not body.override_date and never checks role.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "GET /api/service-requests-autofill/{cid}; GET /api/service-request-helpers/customer-last-service",
+        "issue": "Invoice-only history reads invoice_date or created_at but canonical invoices use date. A seeded invoice with date=21 days ago and created_at=1 day ago reports 1 day pending instead of 21 on both endpoints. Sorting also ignores canonical date."
+      },
+      {
+        "endpoint": "GET /api/staff-app/tasks; GET /api/staff-app/tasks/{id}; GET /api/staff-app/tasks/{id}/collection-context",
+        "issue": "pending_bag_delivery.bag_count is null because delivery challans store canonical count, not bag_count. The list/detail/context fields should map count (or support both). The task-list shape also omits status while detail/context include it, contrary to the same-shape expectation."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "Field-staff task list pending bag-delivery notice",
+        "issue": "The page receives HTTP 500 from GET /api/staff-app/tasks, triggers the React runtime error overlay, and cannot render data-testid=task-pending-delivery-<task_id>.",
+        "affected_selectors": ["[data-testid='staff-tasks']", "[data-testid^='task-pending-delivery-']"]
+      },
+      {
+        "flow": "Pending-delivery bag quantity on task detail",
+        "issue": "Banner and deep-link work, but the banner cannot show bag quantity because backend returns bag_count=null for canonical challans that store count.",
+        "affected_selectors": ["[data-testid='task-pending-bag-delivery-banner']"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter132_service_delivery.py",
+    "/app/test_reports/pytest/iter132_service_delivery_final.xml",
+    "/app/test_reports/pytest/iter132_auth_lockout.xml",
+    "/app/test_reports/pytest/iter132_route_smoke.xml"
+  ],
+  "action_items": [
+    "Fix /staff-app/tasks Mongo projection by removing delivery_pin: 0 from the inclusion projection (it is already excluded when not listed), then retest the task-list chip.",
+    "Allow duplicate override only when override_date=true AND user.role is admin/superadmin; non-admin roles must still receive 409.",
+    "Use canonical invoice date precedence invoice_date or date or created_at, and sort/aggregate consistently on that expression.",
+    "Populate pending delivery quantity from challan.count (optionally fall back to bag_count for compatibility) and return consistent status/shape in list, detail, and collection-context.",
+    "Keep the verified frontend behavior: red 35d picker/autofill chips, duplicate toast with request number, and detail-banner deep-link that auto-opens the correct PIN modal."
+  ],
+  "critical_code_review_comments": [
+    "The duplicate condition `not body.override_date` grants every role in _MANAGE the force path; role authorization must be part of the bypass predicate.",
+    "The new task-list query uses an invalid mixed Mongo projection and causes an uncaught OperationFailure/500.",
+    "Iteration 132 references fields not used by existing writers: invoices are written with date and challans with count, while the new readers expect invoice_date and bag_count.",
+    "staff_app_routes.py exceeds 2,500 lines and combines auth, workforce, task enrichment, delivery, billing, and collection flows; split it into focused routers/services.",
+    "Auth checklist exception persists: server.py uses wildcard CORS with allow_credentials=False instead of explicit origins with credential support."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter132_service_delivery.py",
+    "/app/test_reports/iter132_prepare_ui.py",
+    "/app/test_reports/iter132_prepare_duplicate_ui.py",
+    "/app/test_reports/iter132_prepare_duplicate_home.py",
+    "/app/test_reports/iter132_prepare_duplicate_scheduled.py",
+    "/app/test_reports/iter132_cleanup_ui.py",
+    "/app/test_reports/pytest/iter132_service_delivery.xml",
+    "/app/test_reports/pytest/iter132_service_delivery_final.xml",
+    "/app/test_reports/pytest/iter132_auth_lockout.xml",
+    "/app/test_reports/pytest/iter132_route_smoke.xml",
+    "/app/test_reports/iteration_78.json"
+  ],
+  "success_rate": {
+    "backend": "53.8% (7/13 focused tests passed)",
+    "frontend": "75% (3/4 requested UI flows passed; task-list notice blocked by backend 500)"
+  },
+  "seed_data_creation": "Created isolated TEST_iter132 customers, packages, completed SR/invoice history, staff, tasks, delivery challans, collection schedule, and duplicate SR baselines. Cleanup verified zero TEST_iter132 records in all seeded collections.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run test_iter132_service_delivery.py after fixes. Expected current failures: non-admin override, invoice.date fallback in two tests, /staff-app/tasks 500, and bag_count in detail/context/list. Playwright confirmed admin chips, duplicate toast, staff detail banner, navigation to deliveries, and correct PIN modal. The Iter 131 unauthenticated route smoke passed 2/2.",
+  "rca_of_the_issue": "RCA: (1) duplicate bypass predicate trusts the request flag without role gating; (2) invoice history readers do not follow the finance writer's canonical date field; (3) task-list pending-delivery projection mixes include/exclude fields, which Mongo rejects; (4) new pending-delivery serializers read bag_count while challan writers and StaffDeliveries use count. Frontend task-list failure is downstream of the backend 500, while detail/deep-link functionality itself is valid."
+}

@@ -36,6 +36,7 @@ export default function ServiceRequestForm() {
   }, []);
 
   const [customers, setCustomers] = useState([]);
+  const [lastServiceMap, setLastServiceMap] = useState({});  // Iter 132 — customer_id → {days_since_last_service}
   const [custSearch, setCustSearch] = useState("");
   const [autofill, setAutofill] = useState(null);
   const [specialDates, setSpecialDates] = useState([]);
@@ -70,17 +71,20 @@ export default function ServiceRequestForm() {
   useEffect(() => {
     (async () => {
       try {
-        const [c, cat, ec, alt] = await Promise.all([
+        const [c, cat, ec, alt, ls] = await Promise.all([
           api.get("/customers?limit=1000"),
           api.get("/service-request-helpers/waste-categories"),
           api.get("/charges"),
           api.get("/service-request-helpers/alternate-locations?days=14&service_category_type=drop")
             .catch(() => ({ data: { items: [] } })),
+          api.get("/service-request-helpers/customer-last-service")
+            .catch(() => ({ data: {} })),
         ]);
         setCustomers(c.data);
         setCategories(cat.data || []);
         setExtraCharges(ec.data || []);
         setAltLocations(alt.data?.items || []);
+        setLastServiceMap(ls.data || {});
       } catch (e) { toast.error(formatApiError(e)); }
     })();
     if (isEdit) {
@@ -220,14 +224,34 @@ export default function ServiceRequestForm() {
               {custSearch && (
                 <div className="mt-2 max-h-56 overflow-y-auto border border-[#E5E2D9] rounded-md bg-white">
                   {filteredCustomers.length === 0 && <div className="px-3 py-2 text-xs text-[#8A8780]">No matches</div>}
-                  {filteredCustomers.map(c => (
-                    <button key={c.id} type="button" data-testid={`cust-opt-${c.id}`}
-                            onClick={() => { setForm(f => ({...f, customer_id: c.id})); setCustSearch(""); }}
-                            className="w-full text-left px-3 py-2 text-xs hover:bg-[#F7F6F2] border-b border-[#F7F6F2]">
-                      <div className="font-medium">{c.name} <span className="font-mono text-[#8A8780]">{c.customer_code}</span></div>
-                      <div className="text-[10px] text-[#8A8780]">{c.phone}</div>
-                    </button>
-                  ))}
+                  {filteredCustomers.map(c => {
+                    const ls = lastServiceMap[c.id] || {};
+                    const days = ls.days_since_last_service;
+                    return (
+                      <button key={c.id} type="button" data-testid={`cust-opt-${c.id}`}
+                              onClick={() => { setForm(f => ({...f, customer_id: c.id})); setCustSearch(""); }}
+                              className="w-full text-left px-3 py-2 text-xs hover:bg-[#F7F6F2] border-b border-[#F7F6F2]">
+                        <div className="font-medium flex items-center gap-2">
+                          <span>{c.name}</span>
+                          <span className="font-mono text-[#8A8780]">{c.customer_code}</span>
+                          {days != null && (
+                            <span data-testid={`cust-days-pending-${c.id}`}
+                                  title={ls.last_service_date
+                                    ? `Last service: ${ls.last_service_date}`
+                                    : ls.last_invoice_date
+                                      ? `Last invoice: ${ls.last_invoice_date}` : ""}
+                                  className={`ml-auto text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
+                                    days >= 30 ? "bg-[#F4C7B9] text-[#7A2E18]"
+                                    : days >= 14 ? "bg-[#F9E4B7] text-[#7A5A11]"
+                                    : "bg-[#DDE7F1] text-[#1F3A57]"}`}>
+                              ({days}d pending)
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-[#8A8780]">{c.phone}</div>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </>
@@ -236,8 +260,22 @@ export default function ServiceRequestForm() {
             <div className="bg-[#D4E0D1]/30 border border-[#D4E0D1] rounded-md p-4" data-testid="autofill-panel">
               <div className="flex items-start justify-between mb-3">
                 <div>
-                  <div className="font-medium text-[#1A1A1A]">{autofill.name}
-                    <span className="ml-2 font-mono text-xs text-[#5C5A55]">{autofill.customer_code}</span>
+                  <div className="font-medium text-[#1A1A1A] flex items-center gap-2 flex-wrap">
+                    <span>{autofill.name}</span>
+                    <span className="font-mono text-xs text-[#5C5A55]">{autofill.customer_code}</span>
+                    {autofill.days_since_last_service != null && (
+                      <span data-testid="autofill-days-pending"
+                            title={autofill.last_service_date
+                              ? `Last service ${autofill.last_service_date}`
+                              : autofill.last_invoice_date
+                                ? `Last invoice ${autofill.last_invoice_date}` : ""}
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                              autofill.days_since_last_service >= 30 ? "bg-[#F4C7B9] text-[#7A2E18]"
+                              : autofill.days_since_last_service >= 14 ? "bg-[#F9E4B7] text-[#7A5A11]"
+                              : "bg-[#DDE7F1] text-[#1F3A57]"}`}>
+                        ({autofill.days_since_last_service}d pending)
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-[#5C5A55]">{autofill.phone || "—"}</div>
                 </div>

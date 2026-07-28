@@ -11,7 +11,7 @@ Tenant can override via settings.default_response_sla_hours / default_completion
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, date
 from typing import Optional, List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -403,26 +403,31 @@ async def create_request(body: ServiceRequestIn,
     resp_due = now + timedelta(hours=cfg["response_sla_hours"])
     comp_due = now + timedelta(hours=cfg["completion_sla_hours"])
 
-    # Iter 75 — duplicate guard (admin path). Mirrors the customer app:
-    # blocks a second SR for the same customer+package+preferred_date
-    # while an earlier one is still live. Superadmin/admin can force
-    # by using the `override_date` flag (already existed for date-window
-    # overrides; reused here to keep the surface small).
-    if preferred_date and not body.override_date:
+    # Iter 132 — widened duplicate guard. Rule: a customer can't have
+    # more than ONE open waste-collection SR on the same day, regardless
+    # of package. Previously the guard was per (customer, package, date)
+    # which let staff accidentally create two collection SRs for the
+    # same customer under different packages. Drop-mode SRs are exempt
+    # because a customer may drop different waste categories at
+    # different drop points on the same day. Superadmin/admin can still
+    # force via override_date=true.
+    if preferred_date and not body.override_date and not is_drop:
         dup = await db.service_requests.find_one(
             {"tenant_id": tid, "customer_id": body.customer_id,
-              "package_id": body.package_id,
               "preferred_date": preferred_date,
+              "service_category_type": {"$ne": "drop"},
               "status": {"$in": ["NEW", "QUOTED", "APPROVED",
                                   "SCHEDULED", "IN_PROGRESS"]}},
-            {"_id": 0, "request_no": 1, "status": 1},
+            {"_id": 0, "request_no": 1, "status": 1, "package_name": 1},
         )
         if dup:
             raise HTTPException(
                 409,
                 f"Duplicate SR: {dup['request_no']} ({dup['status']}) "
-                f"already covers this customer + package + "
-                f"{preferred_date}. Set override_date=true to force.",
+                f"already has this customer scheduled for a "
+                f"collection on {preferred_date}"
+                + (f" [{dup.get('package_name')}]" if dup.get("package_name") else "")
+                + ". Set override_date=true to force.",
             )
     doc = {
         "id": new_id(), "tenant_id": tid,
@@ -1527,6 +1532,39 @@ async def autofill(cid: str, user: dict = Depends(get_current_user)):
                     drop_dates.append(cand.isoformat())
                     if len(drop_dates) >= 5:
                         break
+    # Iter 132 — "days since last service" for the customer picker chip.
+    # Prefer last COMPLETED SR completion date; fall back to last invoice
+    # date so newly-migrated tenants without SR history still get a signal.
+    last_service_date = None
+    last_completed_sr = await db.service_requests.find_one(
+        {"tenant_id": tid, "customer_id": c["id"], "status": "COMPLETED"},
+        {"_id": 0, "completed_at": 1, "scheduled_date": 1, "preferred_date": 1},
+        sort=[("completed_at", -1)],
+    )
+    if last_completed_sr:
+        raw = (last_completed_sr.get("completed_at")
+                or last_completed_sr.get("scheduled_date")
+                or last_completed_sr.get("preferred_date"))
+        if isinstance(raw, str) and len(raw) >= 10:
+            last_service_date = raw[:10]
+    last_invoice_date = None
+    last_inv = await db.invoices.find_one(
+        {"tenant_id": tid, "customer_id": c["id"]},
+        {"_id": 0, "invoice_date": 1, "created_at": 1},
+        sort=[("invoice_date", -1)],
+    )
+    if last_inv:
+        raw = last_inv.get("invoice_date") or last_inv.get("created_at")
+        if isinstance(raw, str) and len(raw) >= 10:
+            last_invoice_date = raw[:10]
+    ref_iso = last_service_date or last_invoice_date
+    days_since_last_service = None
+    if ref_iso:
+        try:
+            days_since_last_service = (today - date.fromisoformat(ref_iso)).days
+        except (TypeError, ValueError):
+            days_since_last_service = None
+
     return {
         "customer_id": c["id"], "name": c.get("name"),
         "customer_code": c.get("customer_code"),
@@ -1549,7 +1587,66 @@ async def autofill(cid: str, user: dict = Depends(get_current_user)):
         "holidays": sorted(holidays),
         "package_id": c.get("package_id"),
         "status": c.get("status"),
+        "last_service_date": last_service_date,
+        "last_invoice_date": last_invoice_date,
+        "days_since_last_service": days_since_last_service,
     }
+
+
+@router.get("/service-request-helpers/customer-last-service")
+async def customer_last_service_bulk(user: dict = Depends(get_current_user)):
+    """Iter 132 — bulk map of {customer_id: days_since_last_service} for
+    the SR create form's customer picker. Aggregates the max
+    completion date (SR) and invoice date per customer in one call.
+    Kept as a helper so the /customers list stays lean for the many other
+    consumers that don't need this signal."""
+    tid = user["tenant_id"]
+    today = _utcnow().date()
+
+    # Latest COMPLETED SR per customer.
+    sr_pipe = [
+        {"$match": {"tenant_id": tid, "status": "COMPLETED"}},
+        {"$group": {"_id": "$customer_id",
+                     "last_at": {"$max": {"$ifNull": [
+                         "$completed_at",
+                         {"$ifNull": ["$scheduled_date", "$preferred_date"]}]}}}},
+    ]
+    sr_map: dict[str, str] = {}
+    async for r in db.service_requests.aggregate(sr_pipe):
+        raw = r.get("last_at")
+        if isinstance(raw, str) and len(raw) >= 10:
+            sr_map[r["_id"]] = raw[:10]
+
+    # Latest invoice per customer (fallback).
+    inv_pipe = [
+        {"$match": {"tenant_id": tid}},
+        {"$group": {"_id": "$customer_id",
+                     "last_at": {"$max": {"$ifNull": ["$invoice_date", "$created_at"]}}}},
+    ]
+    inv_map: dict[str, str] = {}
+    async for r in db.invoices.aggregate(inv_pipe):
+        raw = r.get("last_at")
+        if isinstance(raw, str) and len(raw) >= 10:
+            inv_map[r["_id"]] = raw[:10]
+
+    out: dict[str, dict] = {}
+    cust_ids = set(sr_map.keys()) | set(inv_map.keys())
+    for cid in cust_ids:
+        last_service = sr_map.get(cid)
+        last_invoice = inv_map.get(cid)
+        ref = last_service or last_invoice
+        days = None
+        if ref:
+            try:
+                days = (today - date.fromisoformat(ref)).days
+            except (TypeError, ValueError):
+                days = None
+        out[cid] = {
+            "last_service_date": last_service,
+            "last_invoice_date": last_invoice,
+            "days_since_last_service": days,
+        }
+    return out
 
 
 @router.get("/service-request-helpers/waste-categories")
