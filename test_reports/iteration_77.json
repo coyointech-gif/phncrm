@@ -1,0 +1,43 @@
+{
+  "summary": "Backend-only retest of the Iteration 131 route fixes completed against the public preview. The original focused suite passed 12/12, then expanded coverage passed 15/15. Default/unfiltered AI suggestion returned 200 against production data, and a seeded boolean vehicle_access customer was included via the flex pool. Invalid staff and invalid vehicle inline assignments returned 404 with no route job, SR, task, or audit side effects. Both one-ID-only variants returned the exact expected 400. Valid inline assignment still created and locked the route, generated one task per stop, and returned sr_summary.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter131_routes.py",
+    "/app/test_reports/pytest/iter131_routes_retest.xml",
+    "/app/test_reports/pytest/iter131_routes_final.xml"
+  ],
+  "action_items": [
+    "No action required for the two Iteration 76 HIGH defects; both fixes are verified.",
+    "Optional follow-up outside this focused request: use explicit CORS origins with credentials if cookie-based cross-origin authentication is required."
+  ],
+  "critical_code_review_comments": [
+    "The requested fixes are correctly placed: assignment entities are tenant-scoped and validated before route/SR/audit writes, while _bucket_for_access safely sends null, boolean, unknown, and other non-string values to the flex pool.",
+    "route_routes.py remains over 1,100 lines and combines optimization, route CRUD, SR mutation, assignment/task creation, WhatsApp, and AI bulk-save concerns; split it into focused service/router modules in a separate refactor.",
+    "AIBulkSaveIn.routes remains List[dict], allowing weakly validated route entries and partial skips with success=true; prefer a typed Pydantic entry model and explicit partial-failure contract.",
+    "Existing auth checklist exception remains unchanged: server.py uses wildcard CORS and allow_credentials=False rather than explicit origins plus credential support."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter131_routes.py",
+    "/app/test_reports/pytest/iter131_routes_retest.xml",
+    "/app/test_reports/pytest/iter131_routes_retest_expanded.xml",
+    "/app/test_reports/pytest/iter131_routes_final.xml",
+    "/app/test_reports/iteration_77.json"
+  ],
+  "success_rate": {
+    "backend": "100% (15/15 expanded focused tests passed; original suite also passed 12/12)",
+    "frontend": "Not tested per request"
+  },
+  "seed_data_creation": "Created isolated TEST_iter131 customers including a boolean vehicle_access record, two open SRs, one field staff member, and one vehicle. Test-created jobs, tasks, route-auto SRs, route audit logs, customers, staff, and vehicle were removed by fixture teardown.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iteration 131 backend route suite is green. Expanded tests now cover invalid staff and vehicle with route/SR/task/audit before-after assertions, both partial assignment variants, real default/unfiltered AI generation, boolean flex inclusion, and happy-path sr_summary. Frontend was intentionally skipped.",
+  "rca_of_the_issue": "Resolved. The previous AI 500 came from calling .lower() on boolean legacy data; the isinstance guard now maps non-strings to flex. The previous orphan route came from validating assignment after persistence; staff and vehicle are now fetched before holiday processing, sequence allocation, route insertion, audit, SR mutation, and task creation. Public-endpoint and direct-database assertions confirm no side effects on either 404 path."
+}

@@ -216,6 +216,7 @@ def route_seed(mongo_db):
         {"tenant_id": TENANT_ID, "stops.customer_id": {"$in": customer_ids}}, {"id": 1}
     )]
     mongo_db.tasks.delete_many({"route_id": {"$in": job_ids}})
+    mongo_db.audit_logs.delete_many({"target": {"$in": job_ids}})
     mongo_db.route_jobs.delete_many({"id": {"$in": job_ids}})
     mongo_db.service_requests.delete_many({
         "tenant_id": TENANT_ID,
@@ -370,6 +371,7 @@ class TestRouteJobCreate:
         assert job["assigned_staff_id"] == route_seed["staff"]["id"]
         assert job["assigned_vehicle_id"] == route_seed["vehicle"]["id"]
         assert len(job["task_ids"]) == job["stop_count"] == 2
+        assert job["sr_summary"] == {"linked": 0, "generated": 0}
         tasks = list(mongo_db.tasks.find({"id": {"$in": job["task_ids"]}}, {"_id": 0}))
         assert len(tasks) == 2
         assert {t["customer_id"] for t in tasks} == set(customer_ids)
@@ -378,13 +380,20 @@ class TestRouteJobCreate:
         assert {t["assigned_vehicle_id"] for t in tasks} == {route_seed["vehicle"]["id"]}
         assert {t["sequence"] for t in tasks} == {1, 2}
 
-    def test_invalid_inline_assignment_does_not_leave_persisted_job(
+    def test_invalid_inline_staff_does_not_leave_any_side_effects(
         self, admin_headers, mongo_db, route_seed
     ):
         customer_id = route_seed["customers"][5]["id"]
-        before = {j["id"] for j in mongo_db.route_jobs.find(
+        before_job_ids = {j["id"] for j in mongo_db.route_jobs.find(
             {"stops.customer_id": customer_id}, {"_id": 0, "id": 1}
         )}
+        before_sr = mongo_db.service_requests.find_one(
+            {"id": route_seed["open_sr"]["id"]}, {"_id": 0}
+        )
+        before_audit = mongo_db.audit_logs.count_documents({
+            "tenant_id": TENANT_ID,
+            "action": {"$in": ["route_job.create", "route_job.assign"]},
+        })
         response = requests.post(
             f"{API}/routes/jobs", headers=admin_headers,
             json=_job_payload(
@@ -395,13 +404,79 @@ class TestRouteJobCreate:
         )
         assert response.status_code == 404, response.text
         assert response.json()["detail"] == "Staff not found"
-        after = {j["id"] for j in mongo_db.route_jobs.find(
+        after_job_ids = {j["id"] for j in mongo_db.route_jobs.find(
             {"stops.customer_id": customer_id}, {"_id": 0, "id": 1}
         )}
-        leaked = after - before
-        for job_id in leaked:
-            mongo_db.route_jobs.delete_one({"id": job_id})
-        assert not leaked, f"Failed create left orphan draft route job(s): {sorted(leaked)}"
+        assert after_job_ids == before_job_ids
+        assert mongo_db.service_requests.find_one(
+            {"id": route_seed["open_sr"]["id"]}, {"_id": 0}
+        ) == before_sr
+        assert mongo_db.audit_logs.count_documents({
+            "tenant_id": TENANT_ID,
+            "action": {"$in": ["route_job.create", "route_job.assign"]},
+        }) == before_audit
+
+    def test_invalid_inline_vehicle_does_not_leave_any_side_effects(
+        self, admin_headers, mongo_db, route_seed
+    ):
+        customer_id = route_seed["customers"][0]["id"]
+        before_job_ids = {j["id"] for j in mongo_db.route_jobs.find(
+            {"stops.customer_id": customer_id}, {"_id": 0, "id": 1}
+        )}
+        before_sr = mongo_db.service_requests.find_one(
+            {"id": route_seed["open_sr"]["id"]}, {"_id": 0}
+        )
+        before_auto_srs = mongo_db.service_requests.count_documents({
+            "customer_id": customer_id, "source": "route_auto",
+        })
+        before_tasks = mongo_db.tasks.count_documents({"customer_id": customer_id})
+        before_audit = mongo_db.audit_logs.count_documents({
+            "tenant_id": TENANT_ID,
+            "action": {"$in": ["route_job.create", "route_job.assign"]},
+        })
+        response = requests.post(
+            f"{API}/routes/jobs", headers=admin_headers,
+            json=_job_payload(
+                route_seed, [customer_id], "link_and_generate",
+                assigned_staff_id=route_seed["staff"]["id"],
+                assigned_vehicle_id=f"TEST_missing_vehicle_{route_seed['run']}",
+            ), timeout=30,
+        )
+        assert response.status_code == 404, response.text
+        assert response.json()["detail"] == "Vehicle not found"
+        after_job_ids = {j["id"] for j in mongo_db.route_jobs.find(
+            {"stops.customer_id": customer_id}, {"_id": 0, "id": 1}
+        )}
+        assert after_job_ids == before_job_ids
+        assert mongo_db.service_requests.find_one(
+            {"id": route_seed["open_sr"]["id"]}, {"_id": 0}
+        ) == before_sr
+        assert mongo_db.service_requests.count_documents({
+            "customer_id": customer_id, "source": "route_auto",
+        }) == before_auto_srs
+        assert mongo_db.tasks.count_documents({"customer_id": customer_id}) == before_tasks
+        assert mongo_db.audit_logs.count_documents({
+            "tenant_id": TENANT_ID,
+            "action": {"$in": ["route_job.create", "route_job.assign"]},
+        }) == before_audit
+
+    @pytest.mark.parametrize("only_field", ["assigned_staff_id", "assigned_vehicle_id"])
+    def test_partial_inline_assignment_requires_both_ids(
+        self, only_field, admin_headers, mongo_db, route_seed
+    ):
+        customer_id = route_seed["customers"][6]["id"]
+        value = route_seed["staff"]["id"] if only_field == "assigned_staff_id" else route_seed["vehicle"]["id"]
+        before = mongo_db.route_jobs.count_documents({"stops.customer_id": customer_id})
+        response = requests.post(
+            f"{API}/routes/jobs", headers=admin_headers,
+            json=_job_payload(route_seed, [customer_id], "none", **{only_field: value}),
+            timeout=30,
+        )
+        assert response.status_code == 400, response.text
+        assert response.json()["detail"] == (
+            "Save & Assign requires both assigned_staff_id and assigned_vehicle_id"
+        )
+        assert mongo_db.route_jobs.count_documents({"stops.customer_id": customer_id}) == before
 
 
 class TestAISuggestRoutes:
@@ -495,11 +570,10 @@ class TestAISuggestRoutes:
         self, admin_headers, route_seed
     ):
         payload = {
-            "lsgd_id": route_seed["lsgd_id"],
             "zone_ids": [],
             "ward_ids": [],
-            "total_count": 8,
-            "vehicle_caps": {"two_wheeler": 4, "four_wheeler": 4, "six_wheeler": 4},
+            "total_count": 300,
+            "vehicle_caps": {"two_wheeler": 100, "four_wheeler": 100, "six_wheeler": 100},
             "scheduled_date": SCHEDULED_DATE,
             "start": {"lat": 9.9, "lng": 76.25},
             "engine": "haversine",
@@ -509,13 +583,32 @@ class TestAISuggestRoutes:
             f"{API}/routes/ai-suggest", headers=admin_headers, json=payload, timeout=30
         )
         assert response.status_code == 200, (
-            "Malformed legacy vehicle_access data crashes AI suggestion instead of "
-            f"being handled as flex/invalid input: {response.status_code} {response.text}"
+            "Malformed legacy vehicle_access data crashes default/unfiltered AI suggestion "
+            f"instead of being handled as flex input: {response.status_code} {response.text}"
         )
         data = response.json()
-        assert data["total_selected"] == 8
+        assert 1 <= data["total_selected"] <= 300
+        assert data["filters"] == {"lsgd_id": None, "zone_ids": [], "ward_ids": []}
+        assert isinstance(data["suggestions"], list) and data["suggestions"]
+        for suggestion in data["suggestions"]:
+            assert suggestion["stop_count"] == len(suggestion["customer_ids"])
+            assert suggestion["stop_count"] == len(suggestion["stops"])
+
+        # The isolated boolean-valued customer must be treated as flex when its
+        # LSGD is selected, proving non-string access is not merely skipped.
+        scoped_payload = {
+            **payload,
+            "lsgd_id": route_seed["lsgd_id"],
+            "total_count": 8,
+            "vehicle_caps": {"two_wheeler": 4, "four_wheeler": 4, "six_wheeler": 4},
+        }
+        scoped = requests.post(
+            f"{API}/routes/ai-suggest", headers=admin_headers, json=scoped_payload, timeout=30
+        )
+        assert scoped.status_code == 200, scoped.text
         selected = {
-            cid for suggestion in data["suggestions"] for cid in suggestion["customer_ids"]
+            cid for suggestion in scoped.json()["suggestions"]
+            for cid in suggestion["customer_ids"]
         }
         assert route_seed["malformed_customer"]["id"] in selected
 

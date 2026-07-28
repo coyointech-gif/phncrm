@@ -388,6 +388,29 @@ async def create_job(body: RouteJobIn,
     plan pickups on a no-service day. If the entire input becomes empty
     we return a 400 so the operator can pick another date."""
     tid = user["tenant_id"]
+
+    # Iter 131 fix — validate inline assignment ids BEFORE any writes so a
+    # bad staff/vehicle id doesn't leave an orphan route job in the DB.
+    assign_staff = None
+    assign_vehicle = None
+    if body.assigned_staff_id or body.assigned_vehicle_id:
+        # Both must be provided together for inline assign to trigger.
+        if not (body.assigned_staff_id and body.assigned_vehicle_id):
+            raise HTTPException(
+                400, "Save & Assign requires both assigned_staff_id and "
+                     "assigned_vehicle_id",
+            )
+        assign_staff = await db.field_staff.find_one(
+            {"id": body.assigned_staff_id, "tenant_id": tid}, {"_id": 0},
+        )
+        if not assign_staff:
+            raise HTTPException(404, "Staff not found")
+        assign_vehicle = await db.vehicles.find_one(
+            {"id": body.assigned_vehicle_id, "tenant_id": tid}, {"_id": 0},
+        )
+        if not assign_vehicle:
+            raise HTTPException(404, "Vehicle not found")
+
     # Prefilter customer_ids against holidays for the scheduled date.
     from master_routes import is_customer_holiday
     filtered_ids: list = []
@@ -558,10 +581,10 @@ async def create_job(body: RouteJobIn,
 
     # Iter 131 — inline Save & Assign. When both staff + vehicle are
     # provided in the create body, we immediately assign & lock so the
-    # UI can skip the second round-trip.
-    if body.assigned_staff_id and body.assigned_vehicle_id:
-        await _assign_and_lock(tid, doc, body.assigned_staff_id,
-                                 body.assigned_vehicle_id, user)
+    # UI can skip the second round-trip. Staff/vehicle were already
+    # validated at the top so this call cannot 404.
+    if assign_staff and assign_vehicle:
+        await _assign_and_lock(tid, doc, assign_staff, assign_vehicle, user)
         # Re-fetch the final state so response has task_ids etc.
         final = await db.route_jobs.find_one({"id": doc["id"]}, {"_id": 0})
         if final:
@@ -582,18 +605,14 @@ async def _next_request_no_for_route(tid: str) -> str:
     return f"SR{y}{(seq or {}).get('seq', 1):05d}"
 
 
-async def _assign_and_lock(tid: str, job: dict, staff_id: str,
-                             vehicle_id: str, user: dict) -> None:
-    """Shared assign path — used by both /assign and inline create+assign."""
-    staff = await db.field_staff.find_one(
-        {"id": staff_id, "tenant_id": tid}, {"_id": 0},
-    )
-    if not staff:
-        raise HTTPException(404, "Staff not found")
-    v = await db.vehicles.find_one({"id": vehicle_id, "tenant_id": tid}, {"_id": 0})
-    if not v:
-        raise HTTPException(404, "Vehicle not found")
-    vehicle_no = v.get("vehicle_no")
+async def _assign_and_lock(tid: str, job: dict, staff: dict,
+                             vehicle: dict, user: dict) -> None:
+    """Shared assign path — used by both /assign and inline create+assign.
+    Both `staff` and `vehicle` must be pre-fetched tenant-scoped documents.
+    """
+    staff_id = staff["id"]
+    vehicle_id = vehicle["id"]
+    vehicle_no = vehicle.get("vehicle_no")
     task_ids: List[str] = []
     for stop in job["stops"]:
         task = {
@@ -949,8 +968,11 @@ class AISuggestIn(BaseModel):
 _VEH_BUCKETS = ("two_wheeler", "four_wheeler", "six_wheeler")
 
 
-def _bucket_for_access(access: Optional[str]) -> Optional[str]:
-    if not access:
+def _bucket_for_access(access) -> Optional[str]:
+    # Iter 131 fix — production data may have `vehicle_access` as a bool
+    # (legacy column reused), so guard against non-string values instead
+    # of crashing with AttributeError on .lower().
+    if not access or not isinstance(access, str):
         return None
     a = access.lower()
     if a == "2_wheeler":
