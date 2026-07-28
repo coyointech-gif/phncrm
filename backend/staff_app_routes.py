@@ -609,9 +609,10 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
             {"tenant_id": tid, "assigned_staff_id": staff["id"],
               "customer_id": {"$in": task_cust_ids},
               "status": {"$in": ["assigned", "out_for_delivery"]}},
+            # Iter 132 fix — inclusion-only projection. Mixing
+            # delivery_pin:0 with inclusion keys made Mongo throw 31254.
             {"_id": 0, "id": 1, "challan_no": 1, "customer_id": 1,
-              "delivery_date": 1, "bag_count": 1,
-              "delivery_pin": 0},
+              "delivery_date": 1, "bag_count": 1, "count": 1, "status": 1},
         ):
             key = (ch["customer_id"], (ch.get("delivery_date") or "")[:10])
             # Keep earliest by delivery_date (assigned before out_for_delivery
@@ -668,8 +669,12 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
             t["pending_bag_delivery"] = {
                 "id": pbd["id"],
                 "challan_no": pbd.get("challan_no"),
-                "bag_count": pbd.get("bag_count"),
+                # Iter 132 fix — canonical challan field is `count`; keep
+                # bag_count fallback for legacy rows.
+                "bag_count": pbd.get("count") if pbd.get("count") is not None
+                             else pbd.get("bag_count"),
                 "delivery_date": pbd.get("delivery_date"),
+                "status": pbd.get("status"),
             }
         else:
             t["pending_bag_delivery"] = None
@@ -716,13 +721,14 @@ async def task_detail(tid_: str, staff: dict = Depends(get_current_staff)):
               "customer_id": t["customer_id"],
               "delivery_date": t["date"],
               "status": {"$in": ["assigned", "out_for_delivery"]}},
-            {"_id": 0, "id": 1, "challan_no": 1, "bag_count": 1,
+            {"_id": 0, "id": 1, "challan_no": 1, "bag_count": 1, "count": 1,
               "delivery_date": 1, "status": 1},
         )
         if ch:
             pending_bag_delivery = {
                 "id": ch["id"], "challan_no": ch.get("challan_no"),
-                "bag_count": ch.get("bag_count"),
+                "bag_count": ch.get("count") if ch.get("count") is not None
+                             else ch.get("bag_count"),
                 "delivery_date": ch.get("delivery_date"),
                 "status": ch.get("status"),
             }
@@ -867,13 +873,14 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
               "customer_id": t["customer_id"],
               "delivery_date": t["date"],
               "status": {"$in": ["assigned", "out_for_delivery"]}},
-            {"_id": 0, "id": 1, "challan_no": 1, "bag_count": 1,
+            {"_id": 0, "id": 1, "challan_no": 1, "bag_count": 1, "count": 1,
               "delivery_date": 1, "status": 1},
         )
         if ch:
             pending_bag_delivery = {
                 "id": ch["id"], "challan_no": ch.get("challan_no"),
-                "bag_count": ch.get("bag_count"),
+                "bag_count": ch.get("count") if ch.get("count") is not None
+                             else ch.get("bag_count"),
                 "delivery_date": ch.get("delivery_date"),
                 "status": ch.get("status"),
             }

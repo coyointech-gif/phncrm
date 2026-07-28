@@ -409,9 +409,12 @@ async def create_request(body: ServiceRequestIn,
     # which let staff accidentally create two collection SRs for the
     # same customer under different packages. Drop-mode SRs are exempt
     # because a customer may drop different waste categories at
-    # different drop points on the same day. Superadmin/admin can still
-    # force via override_date=true.
-    if preferred_date and not body.override_date and not is_drop:
+    # different drop points on the same day.
+    # Iter 132 fix — only admin/superadmin can force via override_date;
+    # office/coordinator/manager cannot bypass the same-day rule.
+    can_force = user.get("role") in ("admin", "superadmin")
+    force_bypass = body.override_date and can_force
+    if preferred_date and not force_bypass and not is_drop:
         dup = await db.service_requests.find_one(
             {"tenant_id": tid, "customer_id": body.customer_id,
               "preferred_date": preferred_date,
@@ -1550,11 +1553,14 @@ async def autofill(cid: str, user: dict = Depends(get_current_user)):
     last_invoice_date = None
     last_inv = await db.invoices.find_one(
         {"tenant_id": tid, "customer_id": c["id"]},
-        {"_id": 0, "invoice_date": 1, "created_at": 1},
-        sort=[("invoice_date", -1)],
+        # Iter 132 fix — canonical invoice date field is `date`; keep
+        # invoice_date / created_at as fallbacks for legacy rows.
+        {"_id": 0, "date": 1, "invoice_date": 1, "created_at": 1},
+        sort=[("date", -1)],
     )
     if last_inv:
-        raw = last_inv.get("invoice_date") or last_inv.get("created_at")
+        raw = (last_inv.get("date") or last_inv.get("invoice_date")
+                or last_inv.get("created_at"))
         if isinstance(raw, str) and len(raw) >= 10:
             last_invoice_date = raw[:10]
     ref_iso = last_service_date or last_invoice_date
@@ -1617,11 +1623,14 @@ async def customer_last_service_bulk(user: dict = Depends(get_current_user)):
         if isinstance(raw, str) and len(raw) >= 10:
             sr_map[r["_id"]] = raw[:10]
 
-    # Latest invoice per customer (fallback).
+    # Latest invoice per customer (fallback). Canonical field is `date`;
+    # legacy rows may have `invoice_date` or only `created_at`.
     inv_pipe = [
         {"$match": {"tenant_id": tid}},
         {"$group": {"_id": "$customer_id",
-                     "last_at": {"$max": {"$ifNull": ["$invoice_date", "$created_at"]}}}},
+                     "last_at": {"$max": {"$ifNull": [
+                         "$date",
+                         {"$ifNull": ["$invoice_date", "$created_at"]}]}}}},
     ]
     inv_map: dict[str, str] = {}
     async for r in db.invoices.aggregate(inv_pipe):

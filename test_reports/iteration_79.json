@@ -1,0 +1,44 @@
+{
+  "summary": "Retested Iteration 132 targeted backend and staff-app regressions on the public preview. All 13 focused pytest cases passed, including staff task list shape/count/status, non-admin duplicate override rejection, admin override success, and canonical invoice date precedence. The full Playwright staff flow passed: task list, pending-delivery chip, detail banner showing 4 bags, and deep-link PIN modal. The requested auth checks passed for bcrypt $2b$, HttpOnly login cookie, five-failure lockout, and seed-admin convergence by code inspection; CORS remains non-compliant with the requested credentialed explicit-origin policy.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "CORS middleware / all API endpoints",
+        "issue": "Preflight returns Access-Control-Allow-Origin: * and server.py configures allow_credentials=False. This does not satisfy the requested explicit-origin + credential support policy. Bearer-token flows work, but cross-origin HttpOnly-cookie requests would not be credentialed."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter132_service_delivery.py",
+    "/app/test_reports/pytest/iter132_retest.xml"
+  ],
+  "action_items": [
+    "Configure CORS with environment-driven explicit allowed origins and allow_credentials=True if browser cookies are intended for authenticated cross-origin calls.",
+    "For complete legacy invoice fallback correctness, sort autofill invoices by a computed date/invoice_date/created_at expression rather than sort=[('date', -1)] alone."
+  ],
+  "critical_code_review_comments": [
+    "The four Iteration 132 fixes are present and verified end-to-end; no target regression remains.",
+    "Autofill reads date then invoice_date then created_at on the selected row, but selects that row by canonical date only. With multiple legacy invoices lacking date, it may not select the newest fallback timestamp; use an aggregation computed sort key as the bulk helper does.",
+    "staff_app_routes.py (2523 lines) and service_requests_routes.py (1824 lines) exceed the 700-line maintainability guideline and should be split into focused routers/services.",
+    "seed.py lines 33-56 correctly update an existing admin password hash when the environment password no longer verifies, while also converging role/status/2FA."
+  ],
+  "updated_files": [
+    "/app/test_reports/pytest/iter132_retest.xml",
+    "/app/test_reports/iteration_79.json"
+  ],
+  "success_rate": {
+    "backend": "100% for requested Iteration 132 suite (13/13); supplemental auth policy 75% (3/4 runtime checks passed)",
+    "frontend": "100% (4/4 requested regression assertions passed)"
+  },
+  "seed_data_creation": "Created isolated TEST_iter132 API and UI fixtures for customers, packages, invoices, SRs, field staff, tasks, and canonical count-based delivery challans; cleanup verified zero remaining targeted UI records.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Iteration 132 target fixes are green. Focused pytest completed 13/13. Playwright verified staff-tasks, task-pending-delivery-<id>, task-pending-bag-delivery-banner with canonical count, and auto-opened staff-delivery-pin-modal. Temporary UI token/state file was removed and seeded UI records were cleaned. Only pre-existing CORS policy and a legacy-only autofill sort edge remain.",
+  "rca_of_the_issue": "The original Iteration 132 failures were fixed at their sources: Mongo projection is inclusion-only; duplicate bypass now gates override_date by admin/superadmin role; invoice readers prioritize canonical date; and pending delivery serializers prioritize challan.count with bag_count fallback and include status. The remaining CORS mismatch is caused by wildcard origins combined with allow_credentials=False in server.py."
+}
