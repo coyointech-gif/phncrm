@@ -71,6 +71,16 @@ class RouteJobIn(BaseModel):
     end: Optional[Point] = None
     engine: Literal["haversine", "google"] = "haversine"
     customer_ids: List[str] = Field(min_length=1, max_length=200)
+    # Iter 131 — inline assignment (Save & Assign path). When both are
+    # provided, the job is created + locked + tasks generated in one call.
+    assigned_staff_id: Optional[str] = None
+    assigned_vehicle_id: Optional[str] = None
+    # SR handling on save:
+    #   "none"                — don't touch SR table
+    #   "link_only"           — link customers' open SRs to the route
+    #   "link_and_generate"   — link open SRs AND auto-create a stub SR
+    #                            for customers without one
+    sr_handling: Literal["none", "link_only", "link_and_generate"] = "link_only"
 
 
 class AssignIn(BaseModel):
@@ -236,6 +246,29 @@ async def all_customers_with_gps(user: dict = Depends(require_roles(*_MANAGE))):
         "service_frequency": 1, "auto_schedule_frequency": 1,
     }
     rows = await db.customers.find(q, projection).to_list(50000)
+
+    # Iter 131 — pre-load "open" service requests for these customers so
+    # the UI can flag them with an SR chip (drives the "SR gets priority"
+    # rule + the auto-generate step at save time).
+    cust_ids = [c["id"] for c in rows if c.get("id")]
+    open_srs: dict[str, dict] = {}
+    if cust_ids:
+        async for sr in db.service_requests.find({
+            "tenant_id": tid,
+            "customer_id": {"$in": cust_ids},
+            "status": {"$in": ["NEW", "QUOTED", "APPROVED", "SCHEDULED", "IN_PROGRESS"]},
+        }, {"_id": 0, "id": 1, "customer_id": 1, "request_no": 1,
+             "priority": 1, "status": 1, "preferred_date": 1}):
+            cid = sr["customer_id"]
+            # Keep the highest-priority / earliest-preferred entry
+            prev = open_srs.get(cid)
+            if not prev:
+                open_srs[cid] = sr
+            else:
+                order = {"URGENT": 4, "HIGH": 3, "NORMAL": 2, "LOW": 1}
+                if order.get(sr.get("priority"), 0) > order.get(prev.get("priority"), 0):
+                    open_srs[cid] = sr
+
     out = []
     for c in rows:
         lat, lng = c.get("latitude"), c.get("longitude")
@@ -252,6 +285,7 @@ async def all_customers_with_gps(user: dict = Depends(require_roles(*_MANAGE))):
         # The Google/Leaflet fitBounds otherwise zooms out to world scale.
         if not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
             continue
+        sr = open_srs.get(c["id"])
         out.append({
             "id": c["id"], "name": c.get("name"),
             "customer_code": c.get("customer_code"),
@@ -266,6 +300,11 @@ async def all_customers_with_gps(user: dict = Depends(require_roles(*_MANAGE))):
             "vehicle_type": c.get("vehicle_type"),
             "service_frequency": c.get("service_frequency")
                 or c.get("auto_schedule_frequency"),
+            "has_open_sr": bool(sr),
+            "open_sr_id": (sr or {}).get("id"),
+            "open_sr_no": (sr or {}).get("request_no"),
+            "open_sr_priority": (sr or {}).get("priority"),
+            "open_sr_status": (sr or {}).get("status"),
         })
     return out
 
@@ -407,7 +446,201 @@ async def create_job(body: RouteJobIn,
     await audit(tid, user["id"], "route_job.create", doc["id"],
                 meta={"stops": len(ordered), "engine": body.engine,
                        "skipped_holiday": len(skipped)})
+
+    # Iter 131 — SR linkage. For every stop, either link an existing open
+    # SR OR (when requested) auto-generate a stub SR pointing back to the
+    # route. The stub SR is intentionally lightweight — it captures who,
+    # where, and when, and is tagged source="route_auto" so ops can tell
+    # it apart from a customer-initiated request.
+    sr_summary = {"linked": 0, "generated": 0}
+    if body.sr_handling != "none":
+        cust_ids_in_route = [s["customer_id"] for s in ordered]
+        open_by_cid: dict = {}
+        if cust_ids_in_route:
+            async for sr in db.service_requests.find({
+                "tenant_id": tid, "customer_id": {"$in": cust_ids_in_route},
+                "status": {"$in": ["NEW", "QUOTED", "APPROVED",
+                                     "SCHEDULED", "IN_PROGRESS"]},
+            }, {"_id": 0, "id": 1, "request_no": 1, "customer_id": 1,
+                 "priority": 1}):
+                # Keep highest priority if a customer somehow has multiple.
+                prev = open_by_cid.get(sr["customer_id"])
+                order = {"URGENT": 4, "HIGH": 3, "NORMAL": 2, "LOW": 1}
+                if not prev or order.get(sr.get("priority"), 0) > order.get(prev.get("priority"), 0):
+                    open_by_cid[sr["customer_id"]] = sr
+
+        stop_patches: dict[str, dict] = {}
+        for stop in ordered:
+            cid = stop["customer_id"]
+            existing = open_by_cid.get(cid)
+            if existing:
+                # Link it
+                await db.service_requests.update_one(
+                    {"id": existing["id"], "tenant_id": tid},
+                    {"$set": {
+                        "route_id": doc["id"],
+                        "route_job_no": doc["job_no"],
+                        "route_seq": stop["seq"],
+                        "scheduled_date": body.scheduled_date,
+                    },
+                     "$push": {"events": {"ts": now_iso(), "type": "linked_to_route",
+                                            "actor": user["id"], "actor_name": user.get("name"),
+                                            "route_job_no": doc["job_no"]}}},
+                )
+                stop_patches[str(stop["seq"])] = {
+                    "sr_request_id": existing["id"],
+                    "sr_request_no": existing["request_no"],
+                    "sr_priority": existing.get("priority") or "NORMAL",
+                }
+                sr_summary["linked"] += 1
+            elif body.sr_handling == "link_and_generate":
+                # Lightweight stub SR — no package, no billing.
+                sr_no = await _next_request_no_for_route(tid)
+                stub = {
+                    "id": new_id(), "tenant_id": tid,
+                    "request_no": sr_no,
+                    "customer_id": cid,
+                    "customer_name": stop.get("customer_name"),
+                    "customer_code": stop.get("customer_code"),
+                    "customer_phone": stop.get("customer_phone"),
+                    "service_category": "route_pickup",
+                    "service_category_type": "home_service",
+                    "waste_category": None,
+                    "package_id": None, "package_name": None,
+                    "priority": "NORMAL",
+                    "preferred_date": body.scheduled_date,
+                    "preferred_slot": None,
+                    "scheduled_date": body.scheduled_date,
+                    "scheduled_slot": None,
+                    "address": stop.get("address"),
+                    "latitude": stop.get("lat"),
+                    "longitude": stop.get("lng"),
+                    "map_url": _gmap_url(stop["lat"], stop["lng"]),
+                    "ward_id": stop.get("ward_id"),
+                    "zone_id": stop.get("zone_id"),
+                    "vehicle_access": stop.get("vehicle_access"),
+                    "status": "SCHEDULED",
+                    "source": "route_auto",
+                    "route_id": doc["id"],
+                    "route_job_no": doc["job_no"],
+                    "route_seq": stop["seq"],
+                    "assigned_staff_id": None, "assigned_staff_name": None,
+                    "assigned_vehicle_id": None, "assigned_vehicle_no": None,
+                    "task_id": None,
+                    "extra_charge_ids": [],
+                    "quote_amount": None,
+                    "responded_at": None,
+                    "response_due_at": None, "completion_due_at": None,
+                    "completed_at": None, "cancelled_at": None,
+                    "created_at": now_iso(),
+                    "created_by": user["id"], "created_by_name": user.get("name"),
+                    "events": [{"ts": now_iso(), "type": "auto_created_from_route",
+                                 "actor": user["id"], "actor_name": user.get("name"),
+                                 "route_job_no": doc["job_no"]}],
+                }
+                await db.service_requests.insert_one(stub)
+                stop_patches[str(stop["seq"])] = {
+                    "sr_request_id": stub["id"],
+                    "sr_request_no": sr_no,
+                    "sr_priority": "NORMAL",
+                }
+                sr_summary["generated"] += 1
+
+        if stop_patches:
+            # Patch stops in-place so the route detail shows SR chips.
+            for s in doc["stops"]:
+                p = stop_patches.get(str(s["seq"]))
+                if p:
+                    s.update(p)
+            await db.route_jobs.update_one({"id": doc["id"]},
+                                              {"$set": {"stops": doc["stops"]}})
+    doc["sr_summary"] = sr_summary
+
+    # Iter 131 — inline Save & Assign. When both staff + vehicle are
+    # provided in the create body, we immediately assign & lock so the
+    # UI can skip the second round-trip.
+    if body.assigned_staff_id and body.assigned_vehicle_id:
+        await _assign_and_lock(tid, doc, body.assigned_staff_id,
+                                 body.assigned_vehicle_id, user)
+        # Re-fetch the final state so response has task_ids etc.
+        final = await db.route_jobs.find_one({"id": doc["id"]}, {"_id": 0})
+        if final:
+            final["sr_summary"] = sr_summary
+            return final
     return doc
+
+
+async def _next_request_no_for_route(tid: str) -> str:
+    """Mirror service_requests_routes._next_request_no — kept local so we
+    don't take on a circular import for one counter bump."""
+    y = datetime.now(timezone.utc).strftime("%y")
+    seq = await db.counters.find_one_and_update(
+        {"_id": f"service_request_{tid}_{y}"},
+        {"$inc": {"seq": 1}},
+        upsert=True, return_document=True,
+    )
+    return f"SR{y}{(seq or {}).get('seq', 1):05d}"
+
+
+async def _assign_and_lock(tid: str, job: dict, staff_id: str,
+                             vehicle_id: str, user: dict) -> None:
+    """Shared assign path — used by both /assign and inline create+assign."""
+    staff = await db.field_staff.find_one(
+        {"id": staff_id, "tenant_id": tid}, {"_id": 0},
+    )
+    if not staff:
+        raise HTTPException(404, "Staff not found")
+    v = await db.vehicles.find_one({"id": vehicle_id, "tenant_id": tid}, {"_id": 0})
+    if not v:
+        raise HTTPException(404, "Vehicle not found")
+    vehicle_no = v.get("vehicle_no")
+    task_ids: List[str] = []
+    for stop in job["stops"]:
+        task = {
+            "id": new_id(), "tenant_id": tid,
+            "customer_id": stop["customer_id"],
+            "customer_name": stop["customer_name"],
+            "latitude": stop["lat"], "longitude": stop["lng"],
+            "ward_id": stop.get("ward_id"), "zone_id": stop.get("zone_id"),
+            "date": job["scheduled_date"], "schedule_id": None,
+            "status": "pending",
+            "assigned_staff_id": staff_id,
+            "assigned_staff_name": staff.get("name"),
+            "assigned_vehicle_id": vehicle_id, "vehicle_no": vehicle_no,
+            "route_id": job["id"], "route_job_no": job["job_no"],
+            "sequence": stop["seq"], "nav_url": stop.get("nav_url"),
+            "sr_request_id": stop.get("sr_request_id"),
+            "sr_request_no": stop.get("sr_request_no"),
+            "sr_priority": stop.get("sr_priority"),
+            "start_time": None, "end_time": None,
+            "created_at": now_iso(), "updated_at": now_iso(),
+            "created_from": "route_job",
+        }
+        await db.tasks.insert_one(task)
+        task_ids.append(task["id"])
+        # Wire the SR back to the created task if one was linked.
+        if stop.get("sr_request_id"):
+            await db.service_requests.update_one(
+                {"id": stop["sr_request_id"], "tenant_id": tid},
+                {"$set": {"task_id": task["id"],
+                          "assigned_staff_id": staff_id,
+                          "assigned_staff_name": staff.get("name"),
+                          "assigned_vehicle_id": vehicle_id,
+                          "assigned_vehicle_no": vehicle_no}},
+            )
+    await db.route_jobs.update_one({"id": job["id"]}, {"$set": {
+        "status": "assigned", "locked": True,
+        "assigned_staff_id": staff_id, "assigned_staff_name": staff.get("name"),
+        "assigned_vehicle_id": vehicle_id, "assigned_vehicle_no": vehicle_no,
+        "assigned_at": now_iso(), "assigned_by": user["id"],
+        "task_ids": task_ids,
+    }, "$push": {"events": {"ts": now_iso(), "type": "assigned",
+                              "actor": user["id"], "actor_name": user.get("name"),
+                              "staff_id": staff_id, "vehicle_id": vehicle_id,
+                              "inline": True}}})
+    await audit(tid, user["id"], "route_job.assign", job["id"],
+                meta={"staff": staff_id, "vehicle": vehicle_id,
+                       "tasks": len(task_ids), "inline": True})
 
 
 @router.get("/routes/jobs")
@@ -675,3 +908,248 @@ async def whatsapp_broadcast(rid: str, body: WhatsAppBroadcastIn,
     await audit(tid, user["id"], "route_job.whatsapp", rid,
                 meta={"sent": len(sent), "skipped": len(skipped)})
     return {"success": True, "sent": sent, "skipped": skipped}
+
+
+# =====================================================================
+# Iter 131 — AI Auto Route Suggestion
+# =====================================================================
+# Given LSGD + optional zones + wards + a target customer count, generate
+# ONE draft route per vehicle class (2W / 4W / 6W). Customers are first
+# bucketed by their own vehicle_access field (respecting the physical
+# access constraints), then the remaining "any-vehicle" pool is spread
+# across the classes to fill the requested stop counts. Nearest-neighbour
+# ordering per bucket keeps the plan drivable.
+#
+# The endpoint is deliberately deterministic (no LLM) so the same inputs
+# always yield the same plan — the "AI" label refers to the constraint-
+# solving + spatial-clustering intelligence, not a language model.
+
+class VehicleCaps(BaseModel):
+    two_wheeler: int = Field(default=15, ge=1, le=100)
+    four_wheeler: int = Field(default=30, ge=1, le=100)
+    six_wheeler: int = Field(default=50, ge=1, le=100)
+
+
+class AISuggestIn(BaseModel):
+    lsgd_id: Optional[str] = None
+    zone_ids: List[str] = Field(default_factory=list)
+    ward_ids: List[str] = Field(default_factory=list)
+    total_count: int = Field(default=30, ge=1, le=300)
+    vehicle_caps: VehicleCaps = Field(default_factory=VehicleCaps)
+    scheduled_date: str  # YYYY-MM-DD
+    start: Point
+    end: Optional[Point] = None
+    engine: Literal["haversine", "google"] = "haversine"
+    prioritize_open_sr: bool = True
+
+
+# Map customer.vehicle_access → suggested vehicle bucket.
+# 2_wheeler-only lanes need the smallest vehicle; 4_wheeler & up can also
+# fit smaller vehicles. "any" is a wildcard — spread it to fill caps.
+_VEH_BUCKETS = ("two_wheeler", "four_wheeler", "six_wheeler")
+
+
+def _bucket_for_access(access: Optional[str]) -> Optional[str]:
+    if not access:
+        return None
+    a = access.lower()
+    if a == "2_wheeler":
+        return "two_wheeler"
+    if a in ("4_wheeler", "3_wheeler"):
+        return "four_wheeler"
+    if a == "6_wheeler_truck":
+        return "six_wheeler"
+    return None  # "any" or unknown → flex pool
+
+
+@router.post("/routes/ai-suggest")
+async def ai_suggest_routes(body: AISuggestIn,
+                             user: dict = Depends(require_roles(*_MANAGE))):
+    """Cluster eligible customers into per-vehicle routes and return a
+    preview. Nothing is persisted here — the caller either accepts each
+    route via /routes/jobs individually or uses /routes/ai-suggest/save
+    to bulk-save them all as drafts.
+    """
+    tid = user["tenant_id"]
+
+    # ---- Load candidate customers with the same query as /routes/all-customers
+    q: dict = {"tenant_id": tid, "status": {"$in": ["active", "approved"]},
+                "latitude": {"$ne": None}, "longitude": {"$ne": None}}
+    if body.lsgd_id:
+        q["lsgd_id"] = body.lsgd_id
+    if body.zone_ids:
+        q["zone_id"] = {"$in": body.zone_ids}
+    if body.ward_ids:
+        q["ward_id"] = {"$in": body.ward_ids}
+    projection = {
+        "_id": 0, "id": 1, "name": 1, "customer_code": 1, "phone": 1,
+        "address": 1, "latitude": 1, "longitude": 1,
+        "ward_id": 1, "zone_id": 1, "lsgd_id": 1,
+        "vehicle_access": 1, "vehicle_type": 1,
+    }
+    rows = await db.customers.find(q, projection).to_list(5000)
+    candidates: list[dict] = []
+    for c in rows:
+        lat, lng = c.get("latitude"), c.get("longitude")
+        if lat is None or lng is None:
+            continue
+        try:
+            lat, lng = float(lat), float(lng)
+        except (TypeError, ValueError):
+            continue
+        if not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
+            continue
+        if lat == 0 and lng == 0:
+            continue
+        c["lat"], c["lng"] = lat, lng
+        candidates.append(c)
+
+    # ---- Prioritize open-SR customers if requested
+    if body.prioritize_open_sr and candidates:
+        cust_ids = [c["id"] for c in candidates]
+        open_srs: dict[str, dict] = {}
+        async for sr in db.service_requests.find({
+            "tenant_id": tid, "customer_id": {"$in": cust_ids},
+            "status": {"$in": ["NEW", "QUOTED", "APPROVED",
+                                 "SCHEDULED", "IN_PROGRESS"]},
+        }, {"_id": 0, "customer_id": 1, "priority": 1}):
+            open_srs[sr["customer_id"]] = sr
+        rank = {"URGENT": 4, "HIGH": 3, "NORMAL": 2, "LOW": 1}
+        candidates.sort(key=lambda c: rank.get(
+            (open_srs.get(c["id"]) or {}).get("priority"), 0), reverse=True)
+
+    # Trim to the target count
+    candidates = candidates[:body.total_count]
+    if not candidates:
+        raise HTTPException(400, "No customers match the given filters.")
+
+    # ---- Bucket by vehicle_access first
+    buckets: dict[str, list] = {k: [] for k in _VEH_BUCKETS}
+    flex: list = []
+    for c in candidates:
+        b = _bucket_for_access(c.get("vehicle_access"))
+        if b:
+            buckets[b].append(c)
+        else:
+            flex.append(c)
+
+    caps = {"two_wheeler": body.vehicle_caps.two_wheeler,
+             "four_wheeler": body.vehicle_caps.four_wheeler,
+             "six_wheeler": body.vehicle_caps.six_wheeler}
+
+    # ---- Fill remaining capacity from the flex pool
+    for name in _VEH_BUCKETS:
+        while flex and len(buckets[name]) < caps[name]:
+            buckets[name].append(flex.pop(0))
+    # Any leftover flex customers get appended to the largest bucket
+    # (6W absorbs overflow).
+    if flex:
+        buckets["six_wheeler"].extend(flex)
+
+    # ---- Trim to caps
+    for name in _VEH_BUCKETS:
+        buckets[name] = buckets[name][:caps[name]]
+
+    # ---- Build per-bucket preview using the requested engine
+    end = body.end or body.start
+    suggestions: list[dict] = []
+    for name in _VEH_BUCKETS:
+        stops_pool = buckets[name]
+        if not stops_pool:
+            continue
+        stops_for_engine = [
+            {"customer_id": c["id"], "customer_name": c.get("name"),
+              "customer_code": c.get("customer_code"),
+              "customer_phone": c.get("phone"),
+              "address": c.get("address") or "",
+              "lat": c["lat"], "lng": c["lng"],
+              "ward_id": c.get("ward_id"), "zone_id": c.get("zone_id"),
+              "vehicle_access": c.get("vehicle_access"),
+              "service_frequency": None}
+            for c in stops_pool
+        ]
+        try:
+            result = await _apply_engine(body.engine, body.start, end, stops_for_engine)
+        except HTTPException as e:
+            # Fallback to haversine if google is misconfigured.
+            if body.engine == "google":
+                result = await _apply_engine("haversine", body.start, end, stops_for_engine)
+            else:
+                raise e
+        ordered = []
+        for i, s in enumerate(result["ordered"], start=1):
+            ordered.append({**s, "seq": i,
+                              "map_url": _gmap_url(s["lat"], s["lng"]),
+                              "nav_url": _nav_url(s["lat"], s["lng"]),
+                              "status": "pending"})
+        suggestions.append({
+            "vehicle_class": name,
+            "vehicle_class_label": name.replace("_", " ").title(),
+            "cap": caps[name],
+            "stop_count": len(ordered),
+            "distance_km": result["distance_km"],
+            "duration_min": result["duration_min"],
+            "stops": ordered,
+            "customer_ids": [s["customer_id"] for s in ordered],
+        })
+
+    return {
+        "engine": body.engine,
+        "scheduled_date": body.scheduled_date,
+        "start": body.start.model_dump(),
+        "end": end.model_dump(),
+        "total_selected": len(candidates),
+        "suggestions": suggestions,
+        "filters": {
+            "lsgd_id": body.lsgd_id, "zone_ids": body.zone_ids,
+            "ward_ids": body.ward_ids,
+        },
+    }
+
+
+class AIBulkSaveIn(BaseModel):
+    scheduled_date: str
+    start: Point
+    end: Optional[Point] = None
+    engine: Literal["haversine", "google"] = "haversine"
+    filters: FilterIn
+    routes: List[dict] = Field(min_length=1, max_length=6)
+    sr_handling: Literal["none", "link_only", "link_and_generate"] = "link_only"
+
+
+@router.post("/routes/ai-suggest/save")
+async def ai_suggest_save(body: AIBulkSaveIn,
+                            user: dict = Depends(require_roles(*_MANAGE))):
+    """Save every suggested route as a draft route job. Assignment is
+    still manual — the ops user picks staff+vehicle per class from the
+    normal route detail page."""
+    tid = user["tenant_id"]
+    saved: list[dict] = []
+    for r in body.routes:
+        cids = r.get("customer_ids") or [s.get("customer_id") for s in r.get("stops", [])]
+        cids = [c for c in cids if c]
+        if not cids:
+            continue
+        job_body = RouteJobIn(
+            name=r.get("name") or f"AI · {r.get('vehicle_class_label') or 'Route'} · {body.scheduled_date}",
+            scheduled_date=body.scheduled_date,
+            filters=body.filters,
+            start=body.start,
+            end=body.end,
+            engine=body.engine,
+            customer_ids=cids,
+            sr_handling=body.sr_handling,
+        )
+        try:
+            doc = await create_job(job_body, user)  # reuse the create path
+            saved.append({
+                "vehicle_class": r.get("vehicle_class"),
+                "job_id": doc["id"],
+                "job_no": doc["job_no"],
+                "stop_count": doc.get("stop_count", len(doc.get("stops") or [])),
+                "sr_summary": doc.get("sr_summary"),
+            })
+        except HTTPException as e:
+            saved.append({"vehicle_class": r.get("vehicle_class"),
+                           "error": e.detail, "status": e.status_code})
+    return {"success": True, "saved": saved}

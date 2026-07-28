@@ -19,6 +19,8 @@ export default function RouteCreate() {
   const [zones, setZones] = useState([]);
   const [wards, setWards] = useState([]);
   const [allCustomers, setAllCustomers] = useState([]);  // default: show ALL with GPS
+  const [staffList, setStaffList] = useState([]);        // active field staff
+  const [vehicleList, setVehicleList] = useState([]);    // active vehicles
   const [loading, setLoading] = useState(false);
 
   // Filters (client-side for default set; server-side when LSGD picked)
@@ -39,6 +41,10 @@ export default function RouteCreate() {
   const [name, setName] = useState("");
   const [preview, setPreview] = useState(null);
   const [creating, setCreating] = useState(false);
+  // Iter 131 — inline Save & Assign fields
+  const [assignStaffId, setAssignStaffId] = useState("");
+  const [assignVehicleId, setAssignVehicleId] = useState("");
+  const [srHandling, setSrHandling] = useState("link_only");
   const [view, setView] = useState("map");   // map | list
   // Iter 130 — allow ops to flip between OSM (Leaflet) and Google Maps.
   // Persist across page loads so power users don't retoggle every time.
@@ -54,6 +60,8 @@ export default function RouteCreate() {
     api.get("/locations?type=lsgd").then(r => setLsgds(r.data || [])).catch(() => {});
     api.get("/zones").then(r => setZones(r.data || [])).catch(() => {});
     api.get("/locations?type=ward").then(r => setWards(r.data || [])).catch(() => {});
+    api.get("/staff?status=active").then(r => setStaffList(r.data || [])).catch(() => {});
+    api.get("/vehicles").then(r => setVehicleList((r.data || []).filter(v => v.status !== "inactive"))).catch(() => {});
     loadAll();
     // eslint-disable-next-line
   }, []);
@@ -73,6 +81,8 @@ export default function RouteCreate() {
         has_gps: true, ward_id: c.ward_id, zone_id: c.zone_id, lsgd_id: c.lsgd_id,
         vehicle_access: c.vehicle_access, vehicle_type: c.vehicle_type,
         service_frequency: c.service_frequency,
+        has_open_sr: !!c.has_open_sr,
+        open_sr_no: c.open_sr_no, open_sr_priority: c.open_sr_priority,
       }));
       setAllCustomers(rows);
     } catch (e) { toast.error(formatApiError(e)); }
@@ -137,19 +147,36 @@ export default function RouteCreate() {
     setLoading(false);
   };
 
-  const createJob = async () => {
+  const createJob = async (withAssign = false) => {
     if (!preview) { toast.error("Optimize route first (rule)"); return; }
+    if (withAssign) {
+      if (!assignStaffId) { toast.error("Pick a staff to Save & Assign"); return; }
+      if (!assignVehicleId) { toast.error("Pick a vehicle to Save & Assign"); return; }
+    }
     setCreating(true);
     try {
       const body = {
-        name: name || null, scheduled_date: scheduledDate, filters,
+        name: name || null, scheduled_date: scheduledDate,
+        filters: {
+          ...filters,
+          service_frequency: filters.service_frequency || null,
+          limit: Math.min(filters.limit, 200),
+        },
         start: { lat: Number(start.lat), lng: Number(start.lng), label: start.label },
         end: useCustomEnd && end.lat && end.lng
           ? { lat: Number(end.lat), lng: Number(end.lng), label: end.label } : null,
         engine, customer_ids: Array.from(picked),
+        sr_handling: srHandling,
+        ...(withAssign ? {
+          assigned_staff_id: assignStaffId,
+          assigned_vehicle_id: assignVehicleId,
+        } : {}),
       };
       const r = await api.post("/routes/jobs", body);
-      toast.success(`Route ${r.data.job_no} created`);
+      const sr = r.data?.sr_summary;
+      const srMsg = sr ? ` · SRs: linked ${sr.linked}, generated ${sr.generated}` : "";
+      const assignedMsg = withAssign ? " (assigned)" : " (draft)";
+      toast.success(`Route ${r.data.job_no} created${assignedMsg}${srMsg}`);
       nav(`/operations/routes/${r.data.id}`);
     } catch (e) { toast.error(formatApiError(e)); }
     setCreating(false);
@@ -293,6 +320,15 @@ export default function RouteCreate() {
                          data-testid={`route-pick-${c.id}`}/>
                   <span className="font-mono text-[10px] text-[#8A8780] w-24 truncate">{c.customer_code}</span>
                   <span className="flex-1 truncate">{c.name}</span>
+                  {c.has_open_sr && (
+                    <span title={`Open SR ${c.open_sr_no || ""} · ${c.open_sr_priority || "NORMAL"}`}
+                          data-testid={`route-sr-badge-${c.id}`}
+                          className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-full ${
+                            c.open_sr_priority === "URGENT" || c.open_sr_priority === "HIGH"
+                              ? "bg-[#F4C7B9] text-[#7A2E18]" : "bg-[#DDE7F1] text-[#1F3A57]"}`}>
+                      SR{c.open_sr_priority && c.open_sr_priority !== "NORMAL" ? ` · ${c.open_sr_priority}` : ""}
+                    </span>
+                  )}
                   <span className="text-xs text-[#5C5A55]">{c.phone}</span>
                 </label>
               ))}
@@ -362,18 +398,78 @@ export default function RouteCreate() {
                        placeholder="e.g., Mon · Kazhakkottam AM run"
                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
               </div>
+
+              {/* Iter 131 — inline staff + vehicle picker for Save & Assign */}
+              <div>
+                <L>Field Staff (for Save &amp; Assign)</L>
+                <select value={assignStaffId} onChange={e => setAssignStaffId(e.target.value)}
+                        data-testid="route-assign-staff"
+                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+                  <option value="">— pick staff —</option>
+                  {staffList.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}{s.phone ? ` · ${s.phone}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <L>Vehicle (for Save &amp; Assign)</L>
+                <select value={assignVehicleId} onChange={e => setAssignVehicleId(e.target.value)}
+                        data-testid="route-assign-vehicle"
+                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+                  <option value="">— pick vehicle —</option>
+                  {vehicleList.map(v => (
+                    <option key={v.id} value={v.id}>
+                      {v.vehicle_no || v.registration_no || v.id}
+                      {v.vehicle_type ? ` · ${v.vehicle_type.replaceAll("_", " ")}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="col-span-2">
+                <L>Service Request handling</L>
+                <div className="flex flex-wrap gap-3 text-xs">
+                  {[
+                    { v: "link_only", label: "Link open SRs (don't auto-generate)" },
+                    { v: "link_and_generate", label: "Link open SRs + auto-generate for others" },
+                    { v: "none", label: "Skip — don't touch SR list" },
+                  ].map(o => (
+                    <label key={o.v} className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input type="radio" name="sr-handling" value={o.v}
+                             checked={srHandling === o.v}
+                             onChange={() => setSrHandling(o.v)}
+                             data-testid={`route-sr-handling-${o.v}`}/>
+                      <span>{o.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
             </div>
 
-            <div className="flex gap-3 mt-5 items-center">
+            <div className="flex gap-3 mt-5 items-center flex-wrap">
               <button onClick={runPreview} disabled={loading || picked.size === 0}
                       data-testid="route-optimize-btn"
                       className="h-11 px-4 bg-white border border-[#2D5A27] text-[#2D5A27] hover:bg-[#EFF3EE] rounded-md text-sm font-medium inline-flex items-center gap-2">
                 <Path size={14}/>Optimize Route
               </button>
-              <button onClick={createJob} disabled={!preview || creating}
+              <button onClick={() => createJob(false)} disabled={!preview || creating}
                       data-testid="route-create-btn" title={preview ? "" : "Optimize first (rule)"}
+                      className="h-11 px-4 bg-white border border-[#2D5A27] text-[#2D5A27] hover:bg-[#EFF3EE] disabled:opacity-60 rounded-md text-sm font-medium inline-flex items-center gap-2">
+                <Truck size={14}/>{creating ? "Saving…" : "Save as Draft"}
+              </button>
+              <button onClick={() => createJob(true)}
+                      disabled={!preview || creating || !assignStaffId || !assignVehicleId}
+                      data-testid="route-save-assign-btn"
+                      title={
+                        !preview ? "Optimize first (rule)"
+                        : !assignStaffId ? "Pick a staff first"
+                        : !assignVehicleId ? "Pick a vehicle first"
+                        : "Save the plan + assign it in one click"
+                      }
                       className="h-11 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
-                <Truck size={14}/>{creating ? "Creating…" : "Create Route Plan"}
+                <Truck size={14}/>{creating ? "Saving…" : "Save & Assign"}
               </button>
               {!preview && picked.size > 0 && (
                 <span className="text-[11px] text-[#C25D38] inline-flex items-center gap-1">

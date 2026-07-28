@@ -1,0 +1,63 @@
+{
+  "summary": "Tested Iteration 131 backend and frontend route-planning additions against the public preview. Backend focused suite: 10/12 passed. Draft creation, all three SR modes, successful inline assignment/task generation, open-SR projection, constrained AI vehicle bucketing, SR prioritization, and bulk draft save passed. Two backend defects remain: invalid inline assignment persists an orphan route job, and unfiltered AI suggestion returns 500 on legacy boolean vehicle_access. Frontend header/actions, SR badge, inline controls, disabled/enabled assignment gate, one-call Save & Assign, AI filters/caps/count/GPS, constrained generation cards, bulk save, and navigation passed after normalizing RouteCreate's default filters.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/routes/ai-suggest",
+        "issue": "Unfiltered/default generation returns 500 when an eligible customer has non-string vehicle_access (production data includes boolean). Backend log: AttributeError: 'bool' object has no attribute 'lower' at _bucket_for_access. This breaks the AI page's default Generate flow unless filters exclude malformed legacy rows.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "POST /api/routes/jobs",
+        "issue": "When both assignment IDs are supplied but staff/vehicle validation fails, the endpoint returns 404 after already inserting/auditing/linking the route. A persisted orphan draft remains despite the failed Save & Assign response.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "AI Auto Route Suggestion default Generate",
+        "issue": "Default unfiltered Generate receives HTTP 500 because malformed production vehicle_access reaches backend _bucket_for_access; filtered generation works.",
+        "affected_selectors": ["[data-testid='ai-generate-btn']"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter131_routes.py",
+    "/app/test_reports/pytest/iter131_routes.xml"
+  ],
+  "action_items": [
+    "Make _bucket_for_access type-safe (normalize only strings; treat null/unknown/non-string as flex or exclude with a controlled validation response), then retest default AI generation against all production customers.",
+    "Make create+assign atomic: validate staff and vehicle before route/SR insertion, or use a transaction/rollback so any assignment failure removes the route, SR patches/stubs, tasks, and audit side effects.",
+    "Preserve the RouteCreate filter normalization added during QA: send empty service_frequency as null and cap persisted FilterIn.limit at 200."
+  ],
+  "critical_code_review_comments": [
+    "create_job inserts and audits the route, performs SR writes, and only then validates assignment entities in _assign_and_lock; this ordering causes partial persistence on a 4xx response.",
+    "_bucket_for_access assumes database vehicle_access is always a string. Public data is not schema-clean, so the AI endpoint needs defensive normalization before calling lower().",
+    "AIBulkSaveIn.routes uses untyped List[dict], permitting arbitrary route shapes and silently skipping empty entries while still returning success=true. Prefer a Pydantic route-entry model and explicit partial-failure semantics.",
+    "route_routes.py is 1,155 lines and now combines customer filtering, optimization engines, CRUD, SR mutation, assignment/task creation, WhatsApp, and AI/bulk-save logic; split it into focused modules/services.",
+    "Auth checklist regression remains: bcrypt/hash, HttpOnly login cookie, and prior five-failure lockout/seed-update checks pass from this and iteration_75 evidence, but server.py still configures wildcard CORS with allow_credentials=False instead of explicit origins plus credentials."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter131_routes.py",
+    "/app/frontend/src/pages/operations/RouteCreate.jsx",
+    "/app/test_reports/iter131_prepare_ui.py",
+    "/app/test_reports/iter131_cleanup_ui.py",
+    "/app/test_reports/iter131_ui_state.json",
+    "/app/test_reports/pytest/iter131_routes.xml",
+    "/app/test_reports/iteration_76.json"
+  ],
+  "success_rate": {
+    "backend": "83.3% (10/12 focused tests passed)",
+    "frontend": "90% (all requested constrained flows passed; default unfiltered AI Generate fails through backend 500)"
+  },
+  "seed_data_creation": "Created isolated TEST_iter131 customers covering 2W/4W/6W/any access, open SRs, staff, vehicle, and temporary LSGD/zone/ward browser fixtures. All test customers, jobs, tasks, generated SRs, staff, vehicles, and location fixtures were removed; verification showed zero TEST_iter131 records remaining in checked collections.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run /app/backend/tests/test_iter131_routes.py after fixes. The intentional failures are invalid assignment atomicity and malformed boolean vehicle_access. For UI, default unfiltered AI Generate reproduced 500; selecting isolated valid LSGD/zone/ward rendered all three cards and saved three drafts. RouteCreate now normalizes filters so default limit=500/service_frequency='' no longer causes 422. Browser fixture helpers are iter131_prepare_ui.py and iter131_cleanup_ui.py.",
+  "rca_of_the_issue": "RCA 1: ai_suggest_routes calls access.lower() without checking type; a production customer stores vehicle_access as boolean, yielding an uncaught AttributeError and plain-text 500. RCA 2: create_job persists route/audit/SR mutations before _assign_and_lock looks up staff and vehicle; a later 404 cannot roll back earlier writes, leaving an orphan draft. RCA 3 (fixed in QA scope): RouteCreate sent UI defaults service_frequency='' and limit=500 into backend FilterIn, which only accepts null/enum and limit<=200; request normalization resolves the integration mismatch."
+}

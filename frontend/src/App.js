@@ -104,6 +104,7 @@ import ServiceRequestDetail from "./pages/operations/ServiceRequestDetail";
 import DailyServiceRequests from "./pages/operations/DailyServiceRequests";
 import RouteJobsList from "./pages/operations/RouteJobsList";
 import RouteCreate from "./pages/operations/RouteCreate";
+import AISuggestRoutes from "./pages/operations/AISuggestRoutes";
 import RouteJobDetail from "./pages/operations/RouteJobDetail";
 import RouteDailyView from "./pages/operations/RouteDailyView";
 import PublicEbill from "./pages/public/PublicEbill";
@@ -335,6 +336,7 @@ function App() {
             <Route path="/operations/routes" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><RouteJobsList /></P>} />
             <Route path="/operations/routes/daily" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><RouteDailyView /></P>} />
             <Route path="/operations/routes/new" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><RouteCreate /></P>} />
+            <Route path="/operations/routes/ai-suggest" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><AISuggestRoutes /></P>} />
             <Route path="/operations/routes/:id" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><RouteJobDetail /></P>} />
             <Route path="/live" element={<P><LiveDashboard /></P>} />
             <Route path="/staff" element={<P><StaffList /></P>} />

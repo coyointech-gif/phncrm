@@ -45,10 +45,17 @@ export default function RouteJobsList() {
   return (
     <AppShell title={title} subtitle={subtitle}
       actions={
-        <button onClick={() => nav("/operations/routes/new")} data-testid="btn-new-route"
-                className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
-          <Plus size={14} weight="bold"/>Create Route Plan
-        </button>
+        <div className="flex gap-2">
+          <button onClick={() => nav("/operations/routes/ai-suggest")}
+                  data-testid="btn-ai-suggest-route"
+                  className="inline-flex items-center gap-2 h-10 px-4 bg-[#C25D38] hover:bg-[#A54C2C] text-white rounded-md text-sm font-medium">
+            <Plus size={14} weight="bold"/>AI Auto-Suggest
+          </button>
+          <button onClick={() => nav("/operations/routes/new")} data-testid="btn-new-route"
+                  className="inline-flex items-center gap-2 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+            <Plus size={14} weight="bold"/>Create Route Plan
+          </button>
+        </div>
       }>
       <div className="flex gap-3 mb-4">
         <input type="date" value={date} onChange={e => setDate(e.target.value)} data-testid="route-filter-date"

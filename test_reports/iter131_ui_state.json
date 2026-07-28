@@ -1,0 +1,25 @@
+{
+  "base_url": "https://rescigo-master-panel.preview.emergentagent.com",
+  "admin_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmOWYzYzNlNy00Zjc4LTQyZGUtOWVlOC05YTk5OTczMjI3OGMiLCJlbWFpbCI6InJlYWN0ZG1zQGdtYWlsLmNvbSIsInJvbGUiOiJhZG1pbiIsInRlbmFudF9pZCI6InRlbmFudF9yZXNjaWdvX2RlZmF1bHQiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzg1MjY1ODgyfQ.Z9THT8u87aTLdBR44bxUkNBJHVZbu7OufHWl0XOPERk",
+  "admin_user": {
+    "id": "f9f3c3e7-4f78-42de-9ee8-9a999732278c",
+    "email": "reactdms@gmail.com",
+    "name": "Admin",
+    "role": "admin",
+    "tenant_id": "tenant_rescigo_default",
+    "permissions": null
+  },
+  "run": "939082cafe",
+  "lsgd_id": "TEST_iter131_ui_lsgd_939082cafe",
+  "zone_id": "TEST_iter131_ui_zone_939082cafe",
+  "ward_id": "TEST_iter131_ui_ward_939082cafe",
+  "customer_ids": [
+    "TEST_iter131_ui_customer_939082cafe_0",
+    "TEST_iter131_ui_customer_939082cafe_1",
+    "TEST_iter131_ui_customer_939082cafe_2",
+    "TEST_iter131_ui_customer_939082cafe_3"
+  ],
+  "sr_id": "TEST_iter131_ui_sr_939082cafe",
+  "staff_id": "TEST_iter131_ui_staff_939082cafe",
+  "vehicle_id": "TEST_iter131_ui_vehicle_939082cafe"
+}
