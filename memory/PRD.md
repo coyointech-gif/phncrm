@@ -5915,3 +5915,27 @@ Backend: `/app/backend/registration_cert_routes.py`
 
 **Verified:** Testing agent 15/15 backend, 90%+ frontend, both HIGH issues from iter 76 fixed.
 
+
+
+---
+
+## Iteration 132 (2026-07-28) — Duplicate SR Block, Days-Pending Chip, Bag-Delivery Cross-Task Banner
+
+**Same-day duplicate SR guard (widened)**
+- POST /api/service-requests now rejects a second open non-drop SR for the same customer + same date, regardless of package.
+- Drop-mode SRs remain exempt (customers may drop different waste categories on the same day).
+- `override_date=true` only bypasses for `admin` / `superadmin` — office / coordinator / manager cannot force.
+
+**"(Nd pending)" chip on SR form**
+- Customer picker rows and the selected-customer autofill card show a colour-coded chip (blue < 14d, amber 14-29d, red ≥30d).
+- Days computed from the last COMPLETED SR, falling back to the last invoice date (canonical `date` field).
+- New helper `GET /api/service-request-helpers/customer-last-service` returns `{customer_id: {last_service_date, last_invoice_date, days_since_last_service}}` in one aggregated round-trip.
+- `GET /api/service-requests-autofill/{cid}` also returns the same three fields for the selected row.
+
+**Same-day Bag Delivery cross-task banner (Field Staff)**
+- `/staff-app/tasks`, `/staff-app/tasks/{id}`, `/staff-app/tasks/{id}/collection-context` all attach a `pending_bag_delivery` object when the same staff has an assigned / out_for_delivery challan for the same customer on the same date.
+- Task list card shows a small "Bag delivery pending · <challan_no>" chip.
+- Task detail shows a big warning banner ABOVE the Start Job button; tapping it deep-links to `/staff-app/deliveries?open=<challan_id>` which auto-opens the PIN modal.
+- Canonical challan field `count` used (with `bag_count` legacy fallback).
+
+**Verified:** iter_79 → 13/13 backend + 4/4 Playwright flows green.
