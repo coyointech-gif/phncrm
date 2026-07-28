@@ -1,0 +1,42 @@
+{
+  "summary": "Retested all three iteration_74 fixes against the public preview. Backend route/map suite passed 9/9 twice: fabricated task 404, another staff's task 403, own task alert creation plus five-minute dedupe, all three Pydantic range validations, and valid all-customer coordinates with Brieuk Cross excluded. Frontend staff map optimization/manual Open/arrival toast/navigation passed. Create Route Plan loaded 197 valid customers after the one-row cleanup, both Google and Leaflet providers worked, and bounds remained local to Kerala.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter130_route_map.py",
+    "/app/test_reports/pytest/iter130_route_map_retest.xml",
+    "/app/test_reports/pytest/iter130_route_map_retest_retry.xml"
+  ],
+  "action_items": [
+    "Optional auth hardening remains outside this fix set: CORS currently responds with wildcard origin and no credential support, so it does not meet the explicit-origin plus allow-credentials checklist."
+  ],
+  "critical_code_review_comments": [
+    "The focused fixes are correctly implemented: route-deviation validates task existence/ownership and constrained inputs; all-customers filters coordinate ranges; StaffTasks supplies TaskMap's onOpenTask callback.",
+    "Route-deviation currently treats assigned_staff_id=None as authorized for every staff. This matches the implementation comment but broadens the stated own-assigned-task boundary; consider rejecting unassigned tasks if alerts should be restricted strictly to assigned work.",
+    "TaskMap and RouteMapGoogle still use deprecated google.maps.Marker; plan migration to AdvancedMarkerElement separately.",
+    "Optional auth checks: admin hash is $2b$ and matches the configured password; successful OTP verification invokes HttpOnly auth cookies; brute-force test produced 401 five times then 429; seed updates an existing admin hash when the configured password changes. CORS checklist did not pass because server.py uses allow_origins=['*'] and allow_credentials=False."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter130_route_map.py",
+    "/app/test_reports/iter130_ui_state.json",
+    "/app/test_reports/pytest/iter130_route_map_retest.xml",
+    "/app/test_reports/pytest/iter130_route_map_retest_retry.xml",
+    "/app/test_reports/iteration_75.json"
+  ],
+  "success_rate": {
+    "backend": "100% (9/9 focused tests passed twice)",
+    "frontend": "100% (staff arrival and route planner regression flows passed)"
+  },
+  "seed_data_creation": "No persistent seed was created. Existing four staff GPS tasks were used; office alerts and temporary other-staff authorization task were cleaned by tests. Admin OTP challenge/email audit rows and a test-only brute-force lockout record were generated.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Public URL from frontend/.env. Staff 9447739059 has four eligible GPS tasks. Route planner now shows 197 customers (previous 198 minus Brieuk Cross after GPS nulling), with bounds lat 8.439389..10.0 and lng 74.996311..77.049122. The first optimized stop depends on simulated starting GPS, so derive the target id from the first staff-map-open-* button rather than assuming API order.",
+  "rca_of_the_issue": "Previous failures were resolved at their boundaries: Pydantic rejects malformed deviation telemetry before endpoint execution; route_deviation now loads the tenant task and rejects missing/differently assigned tasks before alert insertion; invalid customer GPS is both nulled in data and filtered defensively; StaffTasks now passes navigation into TaskMap so arrival and manual Open invoke React Router."
+}

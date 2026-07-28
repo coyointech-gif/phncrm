@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   MapPin, Phone, Truck, CheckCircle, Package, Lock, Lightning, Clock,
   ArrowRight, House, CalendarBlank, CalendarCheck, MapTrifold, ListBullets,
@@ -51,6 +51,7 @@ const Pill = ({ count, tone = "muted" }) => {
 };
 
 export default function StaffTasks() {
+  const nav = useNavigate();
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   // Iter 122 — list ↔ map view toggle. Persist across mounts so a
@@ -117,7 +118,7 @@ export default function StaffTasks() {
       </div>
 
       {view === "map" && !loading && (
-        <TaskMap tasks={tasks}/>
+        <TaskMap tasks={tasks} onOpenTask={(t) => nav(`/staff-app/tasks/${t.id}`)}/>
       )}
 
       {view === "list" && loading && <div className="text-xs text-[#8A8780]">Loading…</div>}

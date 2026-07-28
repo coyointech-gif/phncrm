@@ -241,14 +241,23 @@ async def all_customers_with_gps(user: dict = Depends(require_roles(*_MANAGE))):
         lat, lng = c.get("latitude"), c.get("longitude")
         if lat is None or lng is None:
             continue
+        try:
+            lat = float(lat)
+            lng = float(lng)
+        except (TypeError, ValueError):
+            continue
         if lat == 0 and lng == 0:
+            continue
+        # Iter 130 — guard against malformed seeds (e.g., lat=7684389).
+        # The Google/Leaflet fitBounds otherwise zooms out to world scale.
+        if not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
             continue
         out.append({
             "id": c["id"], "name": c.get("name"),
             "customer_code": c.get("customer_code"),
             "phone": c.get("phone"),
             "address": c.get("address") or "",
-            "lat": float(lat), "lng": float(lng),
+            "lat": lat, "lng": lng,
             "has_gps": True,
             "ward_id": c.get("ward_id"),
             "zone_id": c.get("zone_id"),

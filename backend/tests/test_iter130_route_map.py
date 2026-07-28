@@ -146,6 +146,8 @@ def route_task(mongo_db, staff_login, admin_headers):
 class TestAllCustomers:
     """GPS customer projection and access control."""
 
+    REMOVED_INVALID_CUSTOMER_ID = "4cb780f0-1872-43a6-aca9-ce8232a8b79a"
+
     def test_requires_authentication(self):
         response = requests.get(f"{API}/routes/all-customers", timeout=20)
         assert response.status_code == 401
@@ -163,6 +165,9 @@ class TestAllCustomers:
             "id", "name", "lat", "lng", "ward_id", "zone_id", "lsgd_id",
             "service_frequency", "vehicle_type",
         }
+        assert self.REMOVED_INVALID_CUSTOMER_ID not in {
+            customer["id"] for customer in customers
+        }, "Brieuk Cross with nulled GPS must not be returned"
         for customer in customers:
             assert required.issubset(customer), customer
             assert isinstance(customer["id"], str) and customer["id"]
@@ -281,3 +286,72 @@ class TestRouteDeviation:
             )
         finally:
             mongo_db.office_alerts.delete_many({"task_id": bogus_task})
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [("latitude", 200), ("longitude", 99999), ("distance_km", -5)],
+    )
+    def test_rejects_invalid_coordinate_and_distance_values(
+        self, staff_headers, route_task, field, value
+    ):
+        payload = {
+            "task_id": route_task["id"],
+            "latitude": 10.0,
+            "longitude": 76.0,
+            "distance_km": 1.0,
+            "trend_km": 0.1,
+        }
+        payload[field] = value
+        response = requests.post(
+            f"{API}/staff-app/route-deviation",
+            headers=staff_headers,
+            json=payload,
+            timeout=20,
+        )
+        assert response.status_code == 422, response.text
+        detail = response.json().get("detail")
+        assert isinstance(detail, list) and detail
+        assert any(item.get("loc", [])[-1] == field for item in detail)
+
+    def test_rejects_task_assigned_to_different_staff(
+        self, staff_headers, staff_login, mongo_db
+    ):
+        other_staff = mongo_db.field_staff.find_one(
+            {
+                "tenant_id": TENANT_ID,
+                "id": {"$ne": staff_login["staff"]["id"]},
+            },
+            {"_id": 0, "id": 1},
+        )
+        assert other_staff, "A second staff fixture is required for ownership testing"
+        task_id = f"TEST_other_staff_{uuid.uuid4()}"
+        now = datetime.now(timezone.utc).isoformat()
+        mongo_db.tasks.insert_one({
+            "id": task_id,
+            "tenant_id": TENANT_ID,
+            "customer_name": "TEST_Other staff customer",
+            "assigned_staff_id": other_staff["id"],
+            "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+            "status": "pending",
+            "created_at": now,
+            "updated_at": now,
+        })
+        try:
+            response = requests.post(
+                f"{API}/staff-app/route-deviation",
+                headers=staff_headers,
+                json={
+                    "task_id": task_id,
+                    "latitude": 10.0,
+                    "longitude": 76.0,
+                    "distance_km": 1.0,
+                    "trend_km": 0.1,
+                },
+                timeout=20,
+            )
+            assert response.status_code == 403, response.text
+            assert response.json()["detail"] == "Task not assigned to you"
+            assert mongo_db.office_alerts.count_documents({"task_id": task_id}) == 0
+        finally:
+            mongo_db.office_alerts.delete_many({"task_id": task_id})
+            mongo_db.tasks.delete_one({"id": task_id})

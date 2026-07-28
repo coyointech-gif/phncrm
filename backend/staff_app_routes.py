@@ -304,18 +304,30 @@ async def ping(body: PingIn, staff: dict = Depends(get_current_staff)):
 # a staff drives around a block.
 class RouteDeviationIn(BaseModel):
     task_id: str
-    latitude: float
-    longitude: float
-    distance_km: float  # current straight-line km to the stop
-    trend_km: float     # positive → moving away, negative → getting closer
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    distance_km: float = Field(ge=0, le=20000)
+    trend_km: float  # signed — positive = moving away
 
 
 @router.post("/staff-app/route-deviation")
 async def route_deviation(body: RouteDeviationIn,
                             staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
+    # Auth boundary: the task must exist in this tenant AND be assigned to
+    # the calling staff. Otherwise a compromised device could spam ops with
+    # fake alerts for any random task_id.
+    task = await db.tasks.find_one(
+        {"tenant_id": tid, "id": body.task_id},
+        {"_id": 0, "id": 1, "customer_name": 1, "customer_id": 1,
+         "sr_request_no": 1, "assigned_staff_id": 1, "status": 1},
+    )
+    if not task:
+        raise HTTPException(404, "Task not found")
+    if task.get("assigned_staff_id") not in (staff["id"], None):
+        # None is allowed (unassigned pool) but any other staff owns it.
+        raise HTTPException(403, "Task not assigned to you")
     # De-dupe: one open alert per (staff, task) every 5 min.
-    from datetime import datetime as _dt
     cutoff = (_workforce_utcnow() - timedelta(minutes=5)).isoformat()
     recent = await db.office_alerts.find_one({
         "tenant_id": tid, "type": "route_deviation",
@@ -324,9 +336,6 @@ async def route_deviation(body: RouteDeviationIn,
     })
     if recent:
         return {"success": True, "deduped": True}
-    task = await db.tasks.find_one({"tenant_id": tid, "id": body.task_id},
-                                     {"_id": 0, "customer_name": 1,
-                                      "customer_id": 1, "sr_request_no": 1})
     alert = {
         "id": new_id(),
         "tenant_id": tid,
@@ -335,15 +344,15 @@ async def route_deviation(body: RouteDeviationIn,
         "staff_id": staff["id"],
         "staff_name": staff.get("name"),
         "task_id": body.task_id,
-        "customer_id": (task or {}).get("customer_id"),
-        "customer_name": (task or {}).get("customer_name"),
-        "sr_request_no": (task or {}).get("sr_request_no"),
+        "customer_id": task.get("customer_id"),
+        "customer_name": task.get("customer_name"),
+        "sr_request_no": task.get("sr_request_no"),
         "latitude": body.latitude,
         "longitude": body.longitude,
         "distance_km": round(body.distance_km, 3),
         "trend_km": round(body.trend_km, 3),
         "message": f"{staff.get('name') or 'Field staff'} is moving away from "
-                   f"{((task or {}).get('customer_name') or 'the next stop')} "
+                   f"{(task.get('customer_name') or 'the next stop')} "
                    f"(now ~{body.distance_km:.2f} km, +{body.trend_km:.2f} km).",
         "acknowledged": False,
         "created_at": now_iso(),
