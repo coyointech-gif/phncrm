@@ -5859,3 +5859,59 @@ Backend: `/app/backend/registration_cert_routes.py`
 - Custom template creator (upload background, position elements)
 - Real Resend email send
 
+
+---
+
+## Iteration 130 (2026-07-28) — Field-Staff Route Map & Create Route Plan Fix
+
+**Field-Staff Task Map (`/staff-app/tasks` → Map view)**
+- Auto-fetches staff GPS on mount as the "Start Point" marker
+- Nearest-neighbour route optimizer (haversine) surfaces Straight-line total
+- On-demand Google Directions API load shows Road distance + duration
+- Live GPS tracking (`watchPosition`) while trip is running
+- Auto-opens task detail when within 60m of the customer
+- Deviation alert (toast + `office_alerts` doc via `POST /staff-app/route-deviation`) after 3 consecutive distance-increasing pings
+
+**Backend endpoints added**
+- `GET /api/routes/all-customers` — projection with lat/lng/ward/zone/lsgd/service_frequency/vehicle_type (fixes broken filter)
+- `POST /api/staff-app/route-deviation` — tenant + task-ownership scoped, dedupes within 5 min, `Field(ge=-90/le=90)` GPS validation
+- `GET /api/office-alerts` — read-only feed for ops
+
+**Create Route Plan (`/operations/routes/new`)**
+- Leaflet ↔ Google Maps toggle (default Google, localStorage-persisted)
+- Filter/selection now works — was previously broken because /customers projection stripped lat/lng
+- Cleaned malformed DB seed (customer `4cb780f0` had lng=7684389)
+
+**Verified:** Testing agent 15/15 backend tests pass, frontend 90%+.
+
+---
+
+## Iteration 131 (2026-07-28) — Save & Assign, SR Auto-Link, AI Auto-Suggest Routes
+
+**Create Route Plan — Save & Assign flow**
+- Inline **Field Staff + Vehicle + Date** pickers
+- Two save actions: **Save as Draft** and **Save & Assign** (locks + creates tasks + wires SR links in one call)
+- Service Request handling: `link_only` (default) · `link_and_generate` · `none`
+- SR badge on customer rows for customers with an open SR
+
+**Auto SR handling on save**
+- Existing open SRs (NEW/QUOTED/APPROVED/SCHEDULED/IN_PROGRESS) get linked with `route_id`, `route_job_no`, `route_seq`, `scheduled_date`
+- With `link_and_generate`, customers without an SR get a stub SR (`source="route_auto"`, `status="SCHEDULED"`, no billing)
+- Response includes `sr_summary={linked, generated}`
+
+**AI Auto Route Suggestion — new page `/operations/routes/ai-suggest`**
+- Filters: LSGD, health zones, wards
+- Target count presets: 20 / 30 / 50 / 100 / custom
+- Per-vehicle stop caps (2W / 4W / 6W) — user-configurable
+- Optimizer engine (In-house Haversine or Google Directions)
+- Deterministic clustering: bucket by `customer.vehicle_access` first, then flex-fill from "any"-access pool
+- `POST /api/routes/ai-suggest` returns 1-3 preview cards, `POST /api/routes/ai-suggest/save` bulk-saves as drafts
+
+**Header entry point:** Operations → Route Schedule now has "AI Auto-Suggest" button next to "Create Route Plan"
+
+**Backend hardening**
+- Atomic Save & Assign: staff/vehicle validated BEFORE any DB writes (no orphan route jobs on bad ids)
+- `_bucket_for_access` type-guards non-string `vehicle_access` (legacy boolean data)
+
+**Verified:** Testing agent 15/15 backend, 90%+ frontend, both HIGH issues from iter 76 fixed.
+
