@@ -1,0 +1,88 @@
+{
+  "summary": "Iteration 130 tested the new route-customer, deviation-alert, route-provider, and field-map flows against the public preview. Backend focused tests: 3/5 passed; valid alert creation/listing/de-duplication passed, while GPS validation and task authorization failed. Admin route planner loaded 198 customers; Google/Leaflet toggle, persistence, search, and checkbox selection passed. Staff map auto-location, optimization, straight/road distance, start/stop tracking, and clear passed. Arrival showed the success toast but did not open task detail.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "/api/staff-app/route-deviation",
+        "issue": "Any authenticated field staff can create a route_deviation office alert for a nonexistent or unassigned task_id. The endpoint inserts the alert even when task lookup returns null instead of returning 404/403 and verifying assigned_staff_id.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "/api/routes/all-customers",
+        "issue": "Returns an active GPS customer with longitude 7684389.0, outside [-180,180]. Invalid coordinates are included because the query only excludes null and (0,0); the Google map consequently fitBounds zooms out to a near-world view.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "StaffTasks / TaskMap arrival flow",
+        "issue": "At <=60m, TaskMap displays the 'opening task' toast but does not navigate/open anything because StaffTasks mounts <TaskMap tasks={tasks}/> without the onOpenTask callback. The same omission removes manual Open buttons from the optimized list.",
+        "selector": "[data-testid='staff-tasks-map-view']",
+        "priority": "HIGH"
+      },
+      {
+        "component": "Create Route Plan route registration",
+        "issue": "The review-specified URL /operations/routes/create is not registered and is interpreted as /operations/routes/:id, leaving a Route Job page stuck on Loading after 404s. The actual create page is /operations/routes/new.",
+        "selector": "[data-testid='route-map-provider-toggle']",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Automatic task opening on customer arrival",
+        "issue": "Proximity calculation fires and toast confirms arrival, but parent integration supplies no onOpenTask handler, so URL remains /staff-app/tasks.",
+        "affected_selectors": ["[data-testid='staff-map-start-trip']", "[data-testid='staff-map-order-list']"]
+      },
+      {
+        "flow": "Create Route Plan customer map",
+        "issue": "Customer feed is non-empty (198) and pins render, but one invalid longitude distorts Google fitBounds to a world-scale map.",
+        "affected_selectors": ["[data-testid='route-map-google']"]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "Create Route Plan Google map",
+        "issues": ["Malformed customer longitude produces a near-world-scale initial map instead of a useful local customer view."]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter130_route_map.py",
+    "/app/test_reports/pytest/iter130_route_map_rerun.xml",
+    "/app/test_reports/iter130_prepare_ui.py"
+  ],
+  "action_items": [
+    "Validate route-deviation task exists in the tenant and is assigned to the authenticated staff before de-duplication/insertion; return 404/403 otherwise.",
+    "Filter/validate all-customer coordinates to latitude [-90,90] and longitude [-180,180], and correct the malformed seeded customer coordinate.",
+    "Pass a real onOpenTask navigation callback from StaffTasks to TaskMap so both proximity auto-open and manual Open work.",
+    "Either register /operations/routes/create as an alias/redirect to /operations/routes/new or update the documented/linked route consistently.",
+    "Plan migration from deprecated google.maps.Marker and the February 2026-deprecated DirectionsService to AdvancedMarkerElement and Routes API."
+  ],
+  "critical_code_review_comments": [
+    "route_deviation resolves a task without assigned_staff_id and continues when task is None; this allows fabricated office alerts and should be an authorization boundary.",
+    "RouteDeviationIn lacks geographic ranges and nonnegative/positive semantic constraints; malformed latitude/longitude, negative distance, and non-positive trend are accepted despite the endpoint meaning.",
+    "all_customers_with_gps only filters null and exact (0,0), so numeric but invalid coordinates escape into both API and map rendering.",
+    "TaskMap's arrival feature is internally implemented, but StaffTasks omits the callback required for it to have any external effect.",
+    "Optional auth checks passed for admin password login/OTP, persisted OTP email, bcrypt $2b$ hash, current password match, HttpOnly cookie implementation, lockout and seed password-update code. CORS remains wildcard with credentials disabled, contrary to the optional explicit-origin/credentials checklist but consistent with current Bearer-token architecture."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter130_route_map.py",
+    "/app/test_reports/iter130_prepare_ui.py",
+    "/app/test_reports/iter130_ui_state.json",
+    "/app/test_reports/pytest/iter130_route_map.xml",
+    "/app/test_reports/pytest/iter130_route_map_rerun.xml",
+    "/app/test_reports/iteration_74.json"
+  ],
+  "success_rate": {
+    "backend": "60% (3/5 focused tests passed; core valid create/list/dedupe passed)",
+    "frontend": "83% (10/12 focused assertions/flows passed; arrival open and documented create URL failed)"
+  },
+  "seed_data_creation": "No new task seed was needed because staff sam already had four eligible GPS tasks. Tests created transient office alerts and cleaned them. Admin OTP challenges/email audit rows were generated by real 2FA login.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use public URL from frontend/.env. Real admin 2FA was completed by reading the persisted OTP email subject. Staff OTP used 9447739059. UI route planner is currently /operations/routes/new, not /operations/routes/create. Retest fabricated task rejection, invalid-coordinate exclusion/local map bounds, and staff arrival navigation after fixes.",
+  "rca_of_the_issue": "Route deviation trusts the client-supplied task_id: task lookup omits assignment and a missing task is treated as optional enrichment. all-customers treats non-null coordinates as valid without range validation. TaskMap correctly calls onOpenTask after proximity, but StaffTasks never passes that prop. React routing has only /operations/routes/new plus dynamic /operations/routes/:id, so 'create' is consumed as a route-job id."
+}

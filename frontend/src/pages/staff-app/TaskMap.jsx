@@ -1,24 +1,36 @@
 /**
- * TaskMap — field-staff map view (Iter 122)
+ * TaskMap — field-staff map view (Iter 130)
  *
- * Renders the staff's current position + every pending / in-progress
- * task on a Google Map. Provides a nearest-neighbour route optimizer
- * and one-tap navigation launch per stop. Google Maps JS API is
- * lazy-loaded via a plain <script> tag so we don't pull in a whole
- * npm dependency for one page.
+ * • Auto-locks onto the staff's current GPS (start point marker) and
+ *   watches subsequent positions live via navigator.geolocation.watchPosition.
+ * • Nearest-neighbour route optimizer (haversine) + total straight-line
+ *   distance vs actual route distance from Google Directions API.
+ * • Auto-opens the current task when the staff walks within
+ *   PROXIMITY_M meters of the customer's GPS.
+ * • Fires a route-deviation alert (toast + backend office alarm) when
+ *   distance to the next stop increases over 3 consecutive updates.
+ *
+ * Google Maps JS API is lazy-loaded via a plain <script> tag so we don't
+ * pull in a whole npm dependency for one page.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   MapTrifold, ListBullets, Path, NavigationArrow, MapPin, Truck,
-  ArrowsClockwise, CircleNotch,
+  CircleNotch, Warning,
 } from "@phosphor-icons/react";
+import { staffApi } from "../../lib/staffApi";
 
 const GMAPS_KEY = process.env.REACT_APP_GOOGLE_MAPS_API_KEY;
 
+// Threshold to consider the staff "at" the customer stop → auto-open task.
+const PROXIMITY_M = 60;
+// Trend increases over N pings before we treat it as "moving away".
+const DIVERGE_STREAK = 3;
+// Minimum delta between pings before we bother computing a trend (meters).
+const MOVE_EPSILON_M = 15;
+
 // -------- Google Maps loader --------
-// Loads exactly once per page-lifecycle. Multiple TaskMap mounts share
-// the same promise so we never inject the script twice.
 let _mapsPromise = null;
 function loadGoogleMaps() {
   if (_mapsPromise) return _mapsPromise;
@@ -38,8 +50,6 @@ function loadGoogleMaps() {
 }
 
 // -------- Haversine (km) --------
-// Used both for the nearest-neighbour optimizer and the per-stop ETA
-// preview. Fast enough for 100+ stops without touching the Directions API.
 function haversineKm(a, b) {
   const R = 6371;
   const dLat = ((b.lat - a.lat) * Math.PI) / 180;
@@ -52,9 +62,7 @@ function haversineKm(a, b) {
   return R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
-// Greedy nearest-neighbour tour starting from `start`. Simple, deterministic,
-// good-enough for daily-route lists under ~50 stops — the 15-20% detour vs.
-// a full TSP solver is worth the zero-cost + zero-API-call trade-off.
+// Greedy nearest-neighbour tour starting from `start`. Simple, deterministic.
 function optimizeRoute(start, stops) {
   const remaining = [...stops];
   const ordered = [];
@@ -79,10 +87,18 @@ export default function TaskMap({ tasks, onOpenTask }) {
   const markersRef = useRef([]);
   const polylineRef = useRef(null);
   const staffMarkerRef = useRef(null);
+  const watchIdRef = useRef(null);
+  const lastAutoOpenRef = useRef(null);        // task.id last auto-opened
+  const distanceHistoryRef = useRef([]);       // rolling km list for trend
   const [mapsReady, setMapsReady] = useState(false);
   const [staffPos, setStaffPos] = useState(null);
   const [locating, setLocating] = useState(false);
   const [optimized, setOptimized] = useState(null);
+  const [routeKm, setRouteKm] = useState(null); // Google Directions API result
+  const [routeMin, setRouteMin] = useState(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [tripStarted, setTripStarted] = useState(false);
+  const [liveTrack, setLiveTrack] = useState(false);
 
   // Only consider tasks that (a) have GPS on the customer AND (b) are
   // still actionable — completed / missed / cancelled stops don't belong
@@ -113,6 +129,18 @@ export default function TaskMap({ tasks, onOpenTask }) {
 
   const displayOrder = optimized || eligible;
 
+  // Straight-line total (haversine) — includes leg from staff to stop #1.
+  const straightKm = useMemo(() => {
+    if (!displayOrder.length) return 0;
+    let total = 0;
+    let cursor = staffPos || displayOrder[0];
+    for (const s of displayOrder) {
+      total += haversineKm(cursor, s);
+      cursor = s;
+    }
+    return total;
+  }, [displayOrder, staffPos]);
+
   // -------- Load Maps JS + create map --------
   useEffect(() => {
     let cancelled = false;
@@ -124,8 +152,8 @@ export default function TaskMap({ tasks, onOpenTask }) {
 
   useEffect(() => {
     if (!mapsReady || !mapDivRef.current || mapRef.current) return;
-    // Rough Kerala center as fallback until we know the staff's position.
-    const center = staffPos || (eligible[0] ? { lat: eligible[0].lat, lng: eligible[0].lng } : { lat: 10.0, lng: 76.3 });
+    const center = staffPos
+      || (eligible[0] ? { lat: eligible[0].lat, lng: eligible[0].lng } : { lat: 10.0, lng: 76.3 });
     mapRef.current = new window.google.maps.Map(mapDivRef.current, {
       center, zoom: 13,
       mapTypeControl: false,
@@ -135,7 +163,7 @@ export default function TaskMap({ tasks, onOpenTask }) {
     });
   }, [mapsReady, staffPos, eligible]);
 
-  // -------- Locate the field staff --------
+  // -------- One-shot locate --------
   const locate = useCallback(() => {
     if (!navigator.geolocation) {
       toast.error("Geolocation not supported on this device");
@@ -157,12 +185,78 @@ export default function TaskMap({ tasks, onOpenTask }) {
 
   useEffect(() => { locate(); }, [locate]);
 
-  // -------- Render markers + polyline whenever inputs change --------
+  // -------- Live tracking (only while a trip is started) --------
+  useEffect(() => {
+    if (!liveTrack || !navigator.geolocation) return undefined;
+    const id = navigator.geolocation.watchPosition(
+      pos => {
+        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setStaffPos(p);
+      },
+      err => toast.error(`Live GPS: ${err.message}`),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
+    );
+    watchIdRef.current = id;
+    return () => {
+      navigator.geolocation.clearWatch(id);
+      watchIdRef.current = null;
+    };
+  }, [liveTrack]);
+
+  // -------- Auto-open + deviation detection --------
+  useEffect(() => {
+    if (!tripStarted || !staffPos || !displayOrder.length) return;
+    const next = displayOrder[0];
+    const distKm = haversineKm(staffPos, next);
+    const distM = distKm * 1000;
+
+    // 1) Auto-open when close enough (only fire once per task).
+    if (distM <= PROXIMITY_M && lastAutoOpenRef.current !== next.id) {
+      lastAutoOpenRef.current = next.id;
+      toast.success(`You've arrived at ${next.name} — opening task…`);
+      onOpenTask?.(next.task);
+      distanceHistoryRef.current = [];
+      return;
+    }
+
+    // 2) Trend detection — only when the staff has actually moved.
+    const hist = distanceHistoryRef.current;
+    const last = hist.length ? hist[hist.length - 1] : null;
+    if (last != null && Math.abs(last - distKm) * 1000 < MOVE_EPSILON_M) {
+      return;   // barely moved — ignore
+    }
+    hist.push(distKm);
+    if (hist.length > DIVERGE_STREAK + 1) hist.shift();
+
+    if (hist.length >= DIVERGE_STREAK + 1) {
+      let increasing = true;
+      for (let i = 1; i < hist.length; i++) {
+        if (hist[i] <= hist[i - 1]) { increasing = false; break; }
+      }
+      if (increasing) {
+        const trend = hist[hist.length - 1] - hist[0];
+        toast.warning(
+          `You're heading away from ${next.name} (+${trend.toFixed(2)} km). Ops has been notified.`,
+          { duration: 6000 },
+        );
+        // Backend deviation alert (fire-and-forget)
+        staffApi.post("/staff-app/route-deviation", {
+          task_id: next.id,
+          latitude: staffPos.lat,
+          longitude: staffPos.lng,
+          distance_km: distKm,
+          trend_km: trend,
+        }).catch(() => { /* swallow — non-blocking */ });
+        distanceHistoryRef.current = [];  // reset streak
+      }
+    }
+  }, [staffPos, tripStarted, displayOrder, onOpenTask]);
+
+  // -------- Render markers + polyline --------
   useEffect(() => {
     if (!mapsReady || !mapRef.current) return;
     const G = window.google.maps;
 
-    // Clear previous markers
     markersRef.current.forEach(m => m.setMap(null));
     markersRef.current = [];
     if (polylineRef.current) {
@@ -174,19 +268,18 @@ export default function TaskMap({ tasks, onOpenTask }) {
       staffMarkerRef.current = null;
     }
 
-    // Bounds so all stops + staff fit on load
     const bounds = new G.LatLngBounds();
 
-    // Staff marker
+    // Staff marker (start point)
     if (staffPos) {
       staffMarkerRef.current = new G.Marker({
         position: staffPos,
         map: mapRef.current,
-        title: "You are here",
+        title: tripStarted ? "You are here (live)" : "Start · Your location",
         icon: {
           path: G.SymbolPath.CIRCLE,
-          scale: 10,
-          fillColor: "#1F3A57",
+          scale: tripStarted ? 12 : 10,
+          fillColor: tripStarted ? "#2D5A27" : "#1F3A57",
           fillOpacity: 1,
           strokeColor: "#FFFFFF",
           strokeWeight: 3,
@@ -196,7 +289,6 @@ export default function TaskMap({ tasks, onOpenTask }) {
       bounds.extend(staffPos);
     }
 
-    // Stop markers (numbered by display order)
     displayOrder.forEach((s, i) => {
       const priColor = s.priority === "high"   ? "#7A2E18"
                       : s.priority === "medium" ? "#7A5A11"
@@ -232,7 +324,6 @@ export default function TaskMap({ tasks, onOpenTask }) {
       bounds.extend({ lat: s.lat, lng: s.lng });
     });
 
-    // Polyline connecting the stops (only when an order is set)
     if (displayOrder.length > 1 || (staffPos && displayOrder.length > 0)) {
       const pathPts = [];
       if (staffPos) pathPts.push(staffPos);
@@ -254,9 +345,9 @@ export default function TaskMap({ tasks, onOpenTask }) {
     if (!bounds.isEmpty()) {
       mapRef.current.fitBounds(bounds, 60);
     }
-  }, [mapsReady, staffPos, displayOrder]);
+  }, [mapsReady, staffPos, displayOrder, tripStarted]);
 
-  // -------- Route optimization action --------
+  // -------- Route optimization --------
   const runOptimize = () => {
     if (!staffPos) {
       toast.error("Turn on location first — we optimize from where you are.");
@@ -268,18 +359,66 @@ export default function TaskMap({ tasks, onOpenTask }) {
     }
     const ordered = optimizeRoute(staffPos, eligible);
     setOptimized(ordered);
-    const totalKm = ordered.reduce((acc, s) => acc + (s.leg_km || 0), 0);
-    toast.success(`Route optimized · ${ordered.length} stops · ~${totalKm.toFixed(1)} km`);
+    setRouteKm(null);   // reset — user can pull the road-distance again
+    setRouteMin(null);
+    toast.success(`Route optimized · ${ordered.length} stops`);
   };
 
-  const clearOptimize = () => setOptimized(null);
+  const clearOptimize = () => {
+    setOptimized(null);
+    setRouteKm(null);
+    setRouteMin(null);
+  };
 
-  const totalKm = useMemo(
-    () => (optimized || []).reduce((a, s) => a + (s.leg_km || 0), 0),
-    [optimized],
-  );
+  // -------- Fetch driving distance from Google Directions --------
+  const fetchRouteDistance = useCallback(async () => {
+    if (!staffPos || !displayOrder.length) return;
+    if (!window.google?.maps?.DirectionsService) return;
+    setRouteLoading(true);
+    const svc = new window.google.maps.DirectionsService();
+    // Google Directions caps waypoints at 25 (excluding origin/dest).
+    const stops = displayOrder.slice(0, 25);
+    const dest = stops[stops.length - 1];
+    const waypoints = stops.slice(0, -1).map(s => ({
+      location: { lat: s.lat, lng: s.lng }, stopover: true,
+    }));
+    try {
+      const res = await svc.route({
+        origin: staffPos,
+        destination: { lat: dest.lat, lng: dest.lng },
+        waypoints,
+        travelMode: window.google.maps.TravelMode.DRIVING,
+        optimizeWaypoints: false,
+      });
+      let m = 0, s = 0;
+      (res.routes?.[0]?.legs || []).forEach(l => {
+        m += l.distance?.value || 0;
+        s += l.duration?.value || 0;
+      });
+      setRouteKm(m / 1000);
+      setRouteMin(s / 60);
+    } catch (e) {
+      toast.error(`Directions failed: ${e.message || e}`);
+    }
+    setRouteLoading(false);
+  }, [staffPos, displayOrder]);
 
-  // -------- Open Google Maps navigation to next stop --------
+  const startTrip = () => {
+    if (!staffPos) { toast.error("Turn on location first"); return; }
+    if (!displayOrder.length) { toast.error("No stops to visit"); return; }
+    setTripStarted(true);
+    setLiveTrack(true);
+    distanceHistoryRef.current = [];
+    lastAutoOpenRef.current = null;
+    toast.success("Trip started — live tracking on");
+  };
+
+  const stopTrip = () => {
+    setTripStarted(false);
+    setLiveTrack(false);
+    toast("Trip stopped · live tracking off");
+  };
+
   const navigateTo = (stop) => {
     const url = stop.nav_url ||
       `https://www.google.com/maps/dir/?api=1&destination=${stop.lat},${stop.lng}` +
@@ -287,7 +426,6 @@ export default function TaskMap({ tasks, onOpenTask }) {
     window.open(url, "_blank", "noopener");
   };
 
-  // -------- Render --------
   return (
     <div className="space-y-3" data-testid="staff-tasks-map-view">
       {/* Toolbar */}
@@ -314,6 +452,16 @@ export default function TaskMap({ tasks, onOpenTask }) {
         </button>
         {optimized && (
           <button
+            onClick={fetchRouteDistance}
+            disabled={routeLoading}
+            data-testid="staff-map-route-km"
+            className="h-9 px-3 rounded-md border border-[#2D5A27] text-[#2D5A27] hover:bg-[#EFF3EE] text-[11px] font-semibold inline-flex items-center gap-1 disabled:opacity-60">
+            {routeLoading ? <CircleNotch size={12} className="animate-spin"/> : <Truck size={12}/>}
+            {routeKm != null ? `Road ${routeKm.toFixed(1)} km` : "Load road distance"}
+          </button>
+        )}
+        {optimized && (
+          <button
             onClick={clearOptimize}
             data-testid="staff-map-clear"
             className="h-9 px-2 rounded-md border border-[#E5E2D9] hover:bg-[#F7F6F2] text-[11px] font-semibold text-[#5C5A55]"
@@ -321,12 +469,57 @@ export default function TaskMap({ tasks, onOpenTask }) {
             Reset order
           </button>
         )}
+        {!tripStarted ? (
+          <button
+            onClick={startTrip}
+            disabled={!staffPos || !displayOrder.length}
+            data-testid="staff-map-start-trip"
+            className="h-9 px-3 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1">
+            <NavigationArrow size={12} weight="fill"/>Start trip
+          </button>
+        ) : (
+          <button
+            onClick={stopTrip}
+            data-testid="staff-map-stop-trip"
+            className="h-9 px-3 rounded-md bg-[#7A2E18] hover:bg-[#5C2213] text-white text-[11px] font-semibold inline-flex items-center gap-1">
+            Stop trip
+          </button>
+        )}
         <div className="ml-auto text-[10px] text-[#5C5A55] flex items-center gap-1.5">
           <Truck size={12}/>
           {eligible.length} stop(s)
-          {optimized && ` · ~${totalKm.toFixed(1)} km`}
         </div>
       </div>
+
+      {/* Distance summary */}
+      {displayOrder.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 px-3 py-2 bg-[#FAF8F2] rounded-md border border-[#E5E2D9] text-[11px]"
+             data-testid="staff-map-distance-summary">
+          <div>
+            <span className="text-[#8A8780] uppercase tracking-[0.14em] mr-1">Straight-line</span>
+            <b className="text-[#1F3A57]">{straightKm.toFixed(2)} km</b>
+          </div>
+          <div>
+            <span className="text-[#8A8780] uppercase tracking-[0.14em] mr-1">Road</span>
+            {routeKm != null ? (
+              <>
+                <b className="text-[#2D5A27]">{routeKm.toFixed(2)} km</b>
+                {routeMin != null && (
+                  <span className="text-[#5C5A55] ml-1">· ~{Math.round(routeMin)} min</span>
+                )}
+              </>
+            ) : (
+              <span className="text-[#8A8780]">— tap &ldquo;Load road distance&rdquo;</span>
+            )}
+          </div>
+          {tripStarted && (
+            <div className="ml-auto text-[#2D5A27] font-semibold inline-flex items-center gap-1">
+              <span className="inline-block w-2 h-2 rounded-full bg-[#2D5A27] animate-pulse"/>
+              Live tracking
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Map */}
       <div className="relative w-full rounded-md overflow-hidden border border-[#E5E2D9] bg-[#F0EFEA]"
@@ -339,47 +532,55 @@ export default function TaskMap({ tasks, onOpenTask }) {
         <div ref={mapDivRef} className="w-full h-full"/>
       </div>
 
-      {/* Optimized order preview list — one-tap navigate to each */}
+      {/* Optimized order preview list */}
       {optimized && optimized.length > 0 && (
         <div className="bg-white rounded-md border border-[#E5E2D9]"
              data-testid="staff-map-order-list">
-          <div className="px-3 py-2 border-b border-[#F0EEE6] text-[10px] uppercase tracking-[0.16em] text-[#5C5A55]">
-            Nearest-first order · tap to open Google Maps
+          <div className="px-3 py-2 border-b border-[#F0EEE6] text-[10px] uppercase tracking-[0.16em] text-[#5C5A55] flex items-center gap-2">
+            <span>Nearest-first order · auto-opens on arrival</span>
+            {tripStarted && (
+              <span className="ml-auto inline-flex items-center gap-1 text-[#2D5A27]">
+                <Warning size={10} weight="fill"/>Alert if you head away
+              </span>
+            )}
           </div>
           <ol className="divide-y divide-[#F0EEE6]">
-            {optimized.map((s, i) => (
-              <li key={s.id}
-                  data-testid={`staff-map-stop-${i}`}
-                  className="flex items-center gap-2 px-3 py-2">
-                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-[#C25D38] text-white text-[11px] font-bold flex items-center justify-center">
-                  {i + 1}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[13px] font-medium truncate">{s.name}</div>
-                  <div className="text-[10px] text-[#8A8780] truncate">{s.address}</div>
-                </div>
-                <div className="text-[10px] text-[#5C5A55] whitespace-nowrap">
-                  {s.leg_km != null ? `${s.leg_km.toFixed(1)} km` : ""}
-                </div>
-                {onOpenTask && (
+            {optimized.map((s, i) => {
+              const isNext = tripStarted && i === 0;
+              return (
+                <li key={s.id}
+                    data-testid={`staff-map-stop-${i}`}
+                    className={`flex items-center gap-2 px-3 py-2 ${isNext ? "bg-[#EFF3EE]" : ""}`}>
+                  <span className={`flex-shrink-0 w-6 h-6 rounded-full text-white text-[11px] font-bold flex items-center justify-center ${isNext ? "bg-[#2D5A27]" : "bg-[#C25D38]"}`}>
+                    {i + 1}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[13px] font-medium truncate">{s.name}</div>
+                    <div className="text-[10px] text-[#8A8780] truncate">{s.address}</div>
+                  </div>
+                  <div className="text-[10px] text-[#5C5A55] whitespace-nowrap">
+                    {s.leg_km != null ? `${s.leg_km.toFixed(1)} km` : ""}
+                  </div>
+                  {onOpenTask && (
+                    <button
+                      onClick={() => onOpenTask(s.task)}
+                      data-testid={`staff-map-open-${s.id}`}
+                      title="Open task detail"
+                      className="text-[10px] uppercase tracking-[0.14em] font-semibold text-[#2D5A27] hover:underline">
+                      Open
+                    </button>
+                  )}
                   <button
-                    onClick={() => onOpenTask(s.task)}
-                    data-testid={`staff-map-open-${s.id}`}
-                    title="Open task detail"
-                    className="text-[10px] uppercase tracking-[0.14em] font-semibold text-[#2D5A27] hover:underline">
-                    Open
+                    onClick={() => navigateTo(s)}
+                    data-testid={`staff-map-nav-${s.id}`}
+                    title="Navigate in Google Maps"
+                    className="h-8 w-8 rounded-md bg-[#1F3A57] hover:bg-[#26476A] text-white flex items-center justify-center"
+                  >
+                    <NavigationArrow size={13} weight="fill"/>
                   </button>
-                )}
-                <button
-                  onClick={() => navigateTo(s)}
-                  data-testid={`staff-map-nav-${s.id}`}
-                  title="Navigate in Google Maps"
-                  className="h-8 w-8 rounded-md bg-[#1F3A57] hover:bg-[#26476A] text-white flex items-center justify-center"
-                >
-                  <NavigationArrow size={13} weight="fill"/>
-                </button>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ol>
         </div>
       )}
@@ -394,6 +595,9 @@ export default function TaskMap({ tasks, onOpenTask }) {
         </span>
         <span className="inline-flex items-center gap-1">
           <MapPin size={10} className="text-[#2D5A27]" weight="fill"/> Low / normal
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <MapPin size={10} className="text-[#1F3A57]" weight="fill"/> Your start
         </span>
       </div>
     </div>

@@ -295,6 +295,80 @@ async def ping(body: PingIn, staff: dict = Depends(get_current_staff)):
     return {"success": True}
 
 
+# Iter 130 — Route deviation alarm. Field staff app calls this when the
+# staff is moving AWAY from their next assigned stop (distance to the
+# stop grew across 3+ consecutive GPS pings). The event is logged and a
+# lightweight office notification is dropped into `office_alerts` so the
+# ops dashboard can flash a banner without needing WebSockets. Rate-limit
+# to 1 alert per (staff, task) every 5 minutes so we don't spam ops when
+# a staff drives around a block.
+class RouteDeviationIn(BaseModel):
+    task_id: str
+    latitude: float
+    longitude: float
+    distance_km: float  # current straight-line km to the stop
+    trend_km: float     # positive → moving away, negative → getting closer
+
+
+@router.post("/staff-app/route-deviation")
+async def route_deviation(body: RouteDeviationIn,
+                            staff: dict = Depends(get_current_staff)):
+    tid = staff["tenant_id"]
+    # De-dupe: one open alert per (staff, task) every 5 min.
+    from datetime import datetime as _dt
+    cutoff = (_workforce_utcnow() - timedelta(minutes=5)).isoformat()
+    recent = await db.office_alerts.find_one({
+        "tenant_id": tid, "type": "route_deviation",
+        "staff_id": staff["id"], "task_id": body.task_id,
+        "created_at": {"$gte": cutoff},
+    })
+    if recent:
+        return {"success": True, "deduped": True}
+    task = await db.tasks.find_one({"tenant_id": tid, "id": body.task_id},
+                                     {"_id": 0, "customer_name": 1,
+                                      "customer_id": 1, "sr_request_no": 1})
+    alert = {
+        "id": new_id(),
+        "tenant_id": tid,
+        "type": "route_deviation",
+        "severity": "warning",
+        "staff_id": staff["id"],
+        "staff_name": staff.get("name"),
+        "task_id": body.task_id,
+        "customer_id": (task or {}).get("customer_id"),
+        "customer_name": (task or {}).get("customer_name"),
+        "sr_request_no": (task or {}).get("sr_request_no"),
+        "latitude": body.latitude,
+        "longitude": body.longitude,
+        "distance_km": round(body.distance_km, 3),
+        "trend_km": round(body.trend_km, 3),
+        "message": f"{staff.get('name') or 'Field staff'} is moving away from "
+                   f"{((task or {}).get('customer_name') or 'the next stop')} "
+                   f"(now ~{body.distance_km:.2f} km, +{body.trend_km:.2f} km).",
+        "acknowledged": False,
+        "created_at": now_iso(),
+    }
+    await db.office_alerts.insert_one(alert)
+    await audit(tid, staff["id"], "route_deviation",
+                 f"task={body.task_id} dist={body.distance_km:.2f}km "
+                 f"trend=+{body.trend_km:.2f}km")
+    return {"success": True, "alert_id": alert["id"]}
+
+
+@router.get("/office-alerts")
+async def list_office_alerts(only_open: bool = True,
+                              staff: dict = Depends(get_current_staff)):
+    """Small helper for ops dashboards. Kept under staff-app because
+    field-staff GPS is the only source right now, but the endpoint itself
+    is read-only and safe to expose to the office role too."""
+    q = {"tenant_id": staff["tenant_id"]}
+    if only_open:
+        q["acknowledged"] = False
+    rows = await db.office_alerts.find(q, {"_id": 0}) \
+        .sort("created_at", -1).to_list(200)
+    return rows
+
+
 # Break duration cap (per shift). Configurable via env, default 60 min.
 BREAK_CAP_MS = int(os.environ.get("STAFF_BREAK_CAP_MINUTES", "60")) * 60 * 1000
 

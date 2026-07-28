@@ -8,6 +8,7 @@ import {
   List as ListIcon, MapTrifold,
 } from "@phosphor-icons/react";
 import RouteMap from "../../components/routes/RouteMap";
+import RouteMapGoogle from "../../components/routes/RouteMapGoogle";
 
 const FREQ = ["", "weekly", "bi-weekly", "monthly", "on_demand"];
 const VT = ["any", "2_wheeler", "3_wheeler", "4_wheeler", "6_wheeler_truck"];
@@ -39,6 +40,13 @@ export default function RouteCreate() {
   const [preview, setPreview] = useState(null);
   const [creating, setCreating] = useState(false);
   const [view, setView] = useState("map");   // map | list
+  // Iter 130 — allow ops to flip between OSM (Leaflet) and Google Maps.
+  // Persist across page loads so power users don't retoggle every time.
+  const [mapProvider, setMapProvider] = useState(() =>
+    localStorage.getItem("routeMapProvider") || "google");
+  useEffect(() => {
+    localStorage.setItem("routeMapProvider", mapProvider);
+  }, [mapProvider]);
   const nav = useNavigate();
 
   // Load masters + all customers with GPS on mount
@@ -53,14 +61,15 @@ export default function RouteCreate() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const r = await api.get("/customers");
-      const rows = (r.data || []).filter(c =>
-        (c.status === "active" || c.status === "approved") &&
-        c.latitude != null && c.longitude != null &&
-        !(c.latitude === 0 && c.longitude === 0)
-      ).map(c => ({
+      // Iter 130 — use the dedicated /routes/all-customers endpoint so the
+      // GPS + filter fields (lat/lng, lsgd_id, zone_id, ward_id,
+      // service_frequency, vehicle_type) are always present. The plain
+      // /customers projection strips these, which caused the filter &
+      // selection to silently return an empty list.
+      const r = await api.get("/routes/all-customers");
+      const rows = (r.data || []).map(c => ({
         id: c.id, name: c.name, customer_code: c.customer_code, phone: c.phone,
-        address: c.address || "", lat: c.latitude, lng: c.longitude,
+        address: c.address || "", lat: c.lat, lng: c.lng,
         has_gps: true, ward_id: c.ward_id, zone_id: c.zone_id, lsgd_id: c.lsgd_id,
         vehicle_access: c.vehicle_access, vehicle_type: c.vehicle_type,
         service_frequency: c.service_frequency,
@@ -245,11 +254,35 @@ export default function RouteCreate() {
               Showing <b>{filtered.length}</b> customer{filtered.length !== 1 ? "s" : ""}
               {loading && <span className="ml-2 text-[#8A8780]">loading…</span>}
             </div>
+
+            {/* Iter 130 — Leaflet ↔ Google Maps toggle */}
+            <div className="ml-auto flex items-center gap-2" data-testid="route-map-provider-toggle">
+              <span className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780]">Map</span>
+              <div className="flex">
+                <button
+                  onClick={() => setMapProvider("google")}
+                  data-testid="route-map-provider-google"
+                  className={`h-8 px-2.5 text-[11px] border border-[#E5E2D9] rounded-l-md ${mapProvider === "google" ? "bg-[#1F3A57] text-white border-[#1F3A57]" : "bg-white text-[#5C5A55]"}`}>
+                  Google
+                </button>
+                <button
+                  onClick={() => setMapProvider("leaflet")}
+                  data-testid="route-map-provider-leaflet"
+                  className={`h-8 px-2.5 text-[11px] border border-[#E5E2D9] border-l-0 rounded-r-md ${mapProvider === "leaflet" ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white text-[#5C5A55]"}`}>
+                  Leaflet
+                </button>
+              </div>
+            </div>
           </div>
 
           {view === "map" ? (
-            <RouteMap customers={withSelection} start={startPt} end={endPt}
-                       onPinClick={(c) => togglePick(c.id)} height="520px"/>
+            mapProvider === "google" ? (
+              <RouteMapGoogle customers={withSelection} start={startPt} end={endPt}
+                              onPinClick={(c) => togglePick(c.id)} height="520px"/>
+            ) : (
+              <RouteMap customers={withSelection} start={startPt} end={endPt}
+                        onPinClick={(c) => togglePick(c.id)} height="520px"/>
+            )
           ) : (
             <div className="bg-white border border-[#E5E2D9] rounded-md max-h-[520px] overflow-y-auto" data-testid="route-customer-list">
               {filtered.length === 0 ? (
@@ -358,10 +391,17 @@ export default function RouteCreate() {
                 </div>
                 <div className="text-xs text-[#5C5A55]">{preview.distance_km} km · ~{preview.duration_min} min · {preview.stop_count} stops</div>
               </div>
-              <RouteMap
-                route={preview.stops}
-                start={preview.start} end={preview.end}
-                height="360px"/>
+              {mapProvider === "google" ? (
+                <RouteMapGoogle
+                  route={preview.stops}
+                  start={preview.start} end={preview.end}
+                  height="360px"/>
+              ) : (
+                <RouteMap
+                  route={preview.stops}
+                  start={preview.start} end={preview.end}
+                  height="360px"/>
+              )}
               <ol className="space-y-1">
                 {preview.stops.map(s => (
                   <li key={s.seq} className="flex items-center gap-3 text-sm">

@@ -216,6 +216,51 @@ async def _load_customer_stops(tid: str, customer_ids: List[str]) -> List[dict]:
 
 
 # ----------------------------- Endpoints -----------------------------
+@router.get("/routes/all-customers")
+async def all_customers_with_gps(user: dict = Depends(require_roles(*_MANAGE))):
+    """List every active/approved customer with GPS + the filter-relevant fields.
+
+    Used by the Create Route Plan screen to drive its client-side filter
+    (LSGD, zone, ward, service frequency, vehicle_type). The main
+    `GET /customers` endpoint's projection is optimized for the customer
+    list card and doesn't include lat/lng — hence a dedicated projection here.
+    """
+    tid = user["tenant_id"]
+    q = {"tenant_id": tid, "status": {"$in": ["active", "approved"]},
+         "latitude": {"$ne": None}, "longitude": {"$ne": None}}
+    projection = {
+        "_id": 0, "id": 1, "name": 1, "customer_code": 1, "phone": 1,
+        "address": 1, "latitude": 1, "longitude": 1,
+        "ward_id": 1, "zone_id": 1, "lsgd_id": 1,
+        "vehicle_access": 1, "vehicle_type": 1,
+        "service_frequency": 1, "auto_schedule_frequency": 1,
+    }
+    rows = await db.customers.find(q, projection).to_list(50000)
+    out = []
+    for c in rows:
+        lat, lng = c.get("latitude"), c.get("longitude")
+        if lat is None or lng is None:
+            continue
+        if lat == 0 and lng == 0:
+            continue
+        out.append({
+            "id": c["id"], "name": c.get("name"),
+            "customer_code": c.get("customer_code"),
+            "phone": c.get("phone"),
+            "address": c.get("address") or "",
+            "lat": float(lat), "lng": float(lng),
+            "has_gps": True,
+            "ward_id": c.get("ward_id"),
+            "zone_id": c.get("zone_id"),
+            "lsgd_id": c.get("lsgd_id"),
+            "vehicle_access": c.get("vehicle_access"),
+            "vehicle_type": c.get("vehicle_type"),
+            "service_frequency": c.get("service_frequency")
+                or c.get("auto_schedule_frequency"),
+        })
+    return out
+
+
 @router.post("/routes/filter-customers")
 async def filter_customers(body: FilterIn,
                             user: dict = Depends(require_roles(*_MANAGE))):

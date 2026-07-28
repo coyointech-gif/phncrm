@@ -1,0 +1,51 @@
+{
+  "admin_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmOWYzYzNlNy00Zjc4LTQyZGUtOWVlOC05YTk5OTczMjI3OGMiLCJlbWFpbCI6InJlYWN0ZG1zQGdtYWlsLmNvbSIsInJvbGUiOiJhZG1pbiIsInRlbmFudF9pZCI6InRlbmFudF9yZXNjaWdvX2RlZmF1bHQiLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzg1MjU3ODU0fQ.PG4ZH69WNoxLQy3zhS9hqwz8z8-uW1uyo-6v-JqwHug",
+  "admin_user": {
+    "id": "f9f3c3e7-4f78-42de-9ee8-9a999732278c",
+    "email": "reactdms@gmail.com",
+    "name": "Admin",
+    "role": "admin",
+    "tenant_id": "tenant_rescigo_default"
+  },
+  "staff_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3YTExYzlkNS04YmFhLTQ1NWItODZkNS1kNTEwY2ZlMjFlZTgiLCJwaG9uZSI6Ijk0NDc3MzkwNTkiLCJ0ZW5hbnRfaWQiOiJ0ZW5hbnRfcmVzY2lnb19kZWZhdWx0IiwiZGV2aWNlX2lkIjoiIiwidHlwZSI6InN0YWZmIiwiZXhwIjoxNzg3ODQ3MTU0fQ.E9YWvfoJXHl9eBQY2akqpC_6f5CWwoHKzYlJ4rAtx90",
+  "staff_user": {
+    "id": "7a11c9d5-8baa-455b-86d5-d510cfe21ee8",
+    "name": "sam",
+    "phone": "9447739059",
+    "role": "field_staff",
+    "status": "active",
+    "zone_id": null
+  },
+  "created_task_ids": [],
+  "eligible_tasks": [
+    {
+      "id": "785a6671-7f99-4583-9723-e867a754513e",
+      "latitude": 8.466948488641332,
+      "longitude": 77.0022888251657
+    },
+    {
+      "id": "713cb1f8-dd2d-43e7-8e55-130d94871a15",
+      "latitude": 8.467022,
+      "longitude": 77.00256
+    },
+    {
+      "id": "0222a8a0-f6ef-4058-a759-a4a65c312fa0",
+      "latitude": 8.547998,
+      "longitude": 76.883461
+    },
+    {
+      "id": "5e46dc99-64ec-4902-bc29-dd81a4f8bca3",
+      "latitude": 8.551433,
+      "longitude": 76.916589
+    }
+  ],
+  "invalid_gps": [
+    {
+      "id": "4cb780f0-1872-43a6-aca9-ce8232a8b79a",
+      "latitude": 8.58001,
+      "longitude": 7684389.0,
+      "customer_code": "XX26G0865"
+    }
+  ],
+  "base_url": "https://rescigo-master-panel.preview.emergentagent.com"
+}
