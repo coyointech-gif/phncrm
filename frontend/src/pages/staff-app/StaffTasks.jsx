@@ -2,9 +2,10 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   MapPin, Phone, Truck, CheckCircle, Package, Lock, Lightning, Clock,
-  ArrowRight, House, CalendarBlank, CalendarCheck,
+  ArrowRight, House, CalendarBlank, CalendarCheck, MapTrifold, ListBullets,
 } from "@phosphor-icons/react";
 import { staffApi } from "../../lib/staffApi";
+import TaskMap from "./TaskMap";
 
 const PRIORITY_STYLE = {
   NORMAL: "bg-[#D4E0D1] text-[#1A3317]",
@@ -52,6 +53,15 @@ const Pill = ({ count, tone = "muted" }) => {
 export default function StaffTasks() {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  // Iter 122 — list ↔ map view toggle. Persist across mounts so a
+  // staff who prefers the map doesn't have to re-select every visit.
+  const [view, setView] = useState(() =>
+    localStorage.getItem("rescigo.staff_tasks_view") || "list"
+  );
+  const setViewPersist = (v) => {
+    setView(v);
+    localStorage.setItem("rescigo.staff_tasks_view", v);
+  };
 
   useEffect(() => {
     staffApi.get("/staff-app/tasks")
@@ -75,15 +85,43 @@ export default function StaffTasks() {
 
   return (
     <div className="space-y-5" data-testid="staff-tasks">
-      <div>
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">
-          Today · {todayTasks.length} stop{todayTasks.length === 1 ? "" : "s"}
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">
+            Today · {todayTasks.length} stop{todayTasks.length === 1 ? "" : "s"}
+          </div>
+          <h1 className="font-heading text-xl text-[#1A1A1A]">My route</h1>
         </div>
-        <h1 className="font-heading text-xl text-[#1A1A1A]">My route</h1>
+        {/* Iter 122 — list ↔ map view toggle */}
+        <div className="inline-flex bg-white border border-[#E5E2D9] rounded-md overflow-hidden text-[11px] font-semibold"
+             data-testid="staff-tasks-view-toggle">
+          <button onClick={() => setViewPersist("list")}
+                  data-testid="staff-tasks-view-list"
+                  className={`h-9 px-3 inline-flex items-center gap-1.5 transition-colors ${
+                    view === "list"
+                      ? "bg-[#2D5A27] text-white"
+                      : "text-[#5C5A55] hover:bg-[#F7F6F2]"
+                  }`}>
+            <ListBullets size={13} weight="bold"/>List
+          </button>
+          <button onClick={() => setViewPersist("map")}
+                  data-testid="staff-tasks-view-map"
+                  className={`h-9 px-3 inline-flex items-center gap-1.5 transition-colors ${
+                    view === "map"
+                      ? "bg-[#2D5A27] text-white"
+                      : "text-[#5C5A55] hover:bg-[#F7F6F2]"
+                  }`}>
+            <MapTrifold size={13} weight="bold"/>Map
+          </button>
+        </div>
       </div>
 
-      {loading && <div className="text-xs text-[#8A8780]">Loading…</div>}
-      {!loading && tasks.length === 0 && (
+      {view === "map" && !loading && (
+        <TaskMap tasks={tasks}/>
+      )}
+
+      {view === "list" && loading && <div className="text-xs text-[#8A8780]">Loading…</div>}
+      {view === "list" && !loading && tasks.length === 0 && (
         <div className="bg-white border border-[#E5E2D9] rounded-lg p-8 text-center" data-testid="staff-no-tasks">
           <Truck size={30} className="inline-block mb-3 opacity-40" />
           <div className="text-sm text-[#5C5A55]">No tasks assigned today</div>
@@ -93,7 +131,7 @@ export default function StaffTasks() {
         </div>
       )}
 
-      {backlog.length > 0 && (
+      {view === "list" && backlog.length > 0 && (
         <section data-testid="staff-backlog-tasks">
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#7A2E18] font-semibold mb-2 inline-flex items-center gap-1.5">
             <Clock size={12} weight="fill" />
@@ -109,7 +147,7 @@ export default function StaffTasks() {
         </section>
       )}
 
-      {(current || todayQueue.length > 0) && (
+      {view === "list" && (current || todayQueue.length > 0) && (
         <section data-testid="staff-today-tasks">
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#2D5A27] font-semibold mb-2 inline-flex items-center gap-1.5">
             <CalendarCheck size={12} weight="fill" />
@@ -132,7 +170,7 @@ export default function StaffTasks() {
         </section>
       )}
 
-      {upcoming.length > 0 && (
+      {view === "list" && upcoming.length > 0 && (
         <section data-testid="staff-upcoming-tasks">
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#1F3A57] font-semibold mb-2 inline-flex items-center gap-1.5">
             <CalendarBlank size={12} weight="fill" />
@@ -148,7 +186,7 @@ export default function StaffTasks() {
         </section>
       )}
 
-      {done.length > 0 && (
+      {view === "list" && done.length > 0 && (
         <section data-testid="staff-done-tasks">
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2 inline-flex items-center gap-1.5">
             Completed

@@ -6,6 +6,54 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 122 (2026-02) — Field-staff task map + route optimizer
+
+**New env** — `frontend/.env` now carries
+`REACT_APP_GOOGLE_MAPS_API_KEY=AIzaSyB_-ZGQWK0-ez_xyimcffuJMJRMjAFkgsA`
+(user-provided). Loaded lazily via a plain `<script>` tag from
+`maps.googleapis.com/maps/api/js?...&libraries=geometry` — no npm
+dependency added.
+
+**New component** `pages/staff-app/TaskMap.jsx`:
+- Loads Google Maps JS on demand, memoised into a module-level
+  promise so multiple mounts never re-inject the script.
+- Requests the browser geolocation on mount → renders a navy staff
+  marker with a white halo (`z-index 999`) plus one numbered stop
+  marker per pending / in-progress task with GPS. Marker colour
+  encodes priority (high = maroon, medium = amber, low = green).
+- Draws an orange polyline through the staff → stop1 → stop2 …
+  path with mid-arrow markers so the direction is unambiguous.
+- **Nearest-neighbour optimizer** — pressing "Optimize route" runs a
+  Haversine-based greedy tour starting from the staff position;
+  updates polyline + marker labels; toast shows total km. "Reset
+  order" restores the original API sequence.
+- **One-tap navigation** — each stop in the optimized preview list
+  has a navy compass button that opens `https://www.google.com/maps/dir/…`
+  with the staff origin + stop destination (falls back to the
+  task's own `nav_url` if provided). Also an "Open" link to the
+  underlying task detail if the parent supplies `onOpenTask`.
+- Full-page-fits `fitBounds` on every render so the whole route stays
+  in frame even as new stops are added.
+
+**View toggle** (`StaffTasks.jsx`):
+- List ↔ Map segmented button in the header — selection persists in
+  `localStorage.rescigo.staff_tasks_view`. Test IDs
+  `staff-tasks-view-list`, `staff-tasks-view-map`.
+- Map view mounts `<TaskMap tasks={tasks}/>`; list sections are
+  hidden while in map mode.
+
+**Test IDs** — `staff-tasks-map-view`, `staff-map-locate`,
+`staff-map-optimize`, `staff-map-clear`, `staff-map-order-list`,
+`staff-map-stop-{i}`, `staff-map-nav-{id}`, `staff-map-open-{id}`.
+
+**Design decisions**:
+- Google Directions API is intentionally NOT called (cost + latency);
+  Haversine + geometry lib is good enough for a 15-30 stop route.
+  We can add a "high-accuracy" toggle later that uses the paid API.
+- Only tasks with `customer.latitude && customer.longitude` are
+  eligible; missing-GPS stops stay in the list view where the staff
+  can call the customer to get coordinates.
+
 ### Iter 121 (2026-02) — Purge Archive · Auto-PDF · Audit Log Viewer
 
 **1. Archive instead of hard-delete** (`crm_routes.py`):
