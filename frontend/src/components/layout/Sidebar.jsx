@@ -5,6 +5,7 @@ import {
   Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
   GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer, Scales,
+  Sparkle, Wallet,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -113,6 +114,8 @@ const MODULES = [
       { to: "/operations/routes/new", label: "Route · Create Plan", icon: Path, perm: "operations.routes_new" },
       { to: "/operations/routes?status=draft", label: "Route · Optimized", icon: Path, perm: "operations.routes_optimized" },
       { to: "/operations/routes?status=assigned", label: "Route · Jobs", icon: Path, perm: "operations.routes_jobs" },
+      { to: "/operations/daily-briefing", label: "Daily Briefing", icon: Sparkle, perm: "operations.daily_briefing",
+        roles: ["superadmin", "admin", "manager"] },
       { to: "/live", label: "Live Ops Dashboard", icon: MapTrifold, perm: "operations.live_ops" },
     ],
   },
@@ -153,6 +156,7 @@ const MODULES = [
       { to: "/admin/manual-payments", label: "Manual UPI Verifications", icon: ShieldCheck, perm: "finance.manual_upi",
         roles: ["superadmin", "admin", "manager"] },
       { to: "/finance/emails", label: "Email Log", icon: Envelope, perm: "finance.emails" },
+      { to: "/finance/expenses", label: "Expenses", icon: Wallet, perm: "finance.expenses" },
       { to: "/finance/revenue", label: "Revenue", icon: ChartLine, perm: "finance.revenue" },
       { to: "/finance/rollup", label: "Rollup & CRM", icon: ChartLine, perm: "finance.rollup" },
       { to: "/finance/settings", label: "Finance Settings", icon: Gear, perm: "finance.settings",

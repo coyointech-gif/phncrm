@@ -1,0 +1,66 @@
+{
+  "summary": "Iteration 134 backend and public-URL UI testing completed. All 17 focused Expense, fleet auto-link, dashboard, approval RBAC, and Daily Briefing API tests passed; 3 auth-playbook regression tests also passed. Admin expense CRUD/dashboard/filter/approval UI and admin/manager Daily Briefing flows passed. Two frontend authorization/discoverability defects remain in Expenses, plus the previously known credentialed-CORS gap.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "CORS middleware / all API endpoints",
+        "issue": "Auth playbook remains noncompliant for credentialed CORS: preflight returns Access-Control-Allow-Origin: * and no Access-Control-Allow-Credentials because server.py uses allow_credentials=False. This is a known deferred issue."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Expenses list actions",
+        "issue": "Office users see Approve, Reject, and Delete controls. Clicking Approve reproducibly returns the backend 'Insufficient role' error; Delete is also admin/superadmin-only. Pending approval controls must be limited to superadmin/admin/manager, and Delete to superadmin/admin.",
+        "selector": "[data-testid^='exp-approve-'], [data-testid^='exp-reject-'], [data-testid^='exp-del-']",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Office navigation to Expenses",
+        "issue": "An office user with effective finance.view can open /finance/expenses directly, but the Expenses sidebar link is hidden because Sidebar requires finance.expenses, a key absent from MODULES_CATALOG and built-in office permissions.",
+        "affected_selectors": ["[data-testid='nav--finance-expenses']", "[data-testid='sb-group-toggle-8-risk-finance']"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter134_expenses_briefing.py",
+    "/app/test_reports/pytest/iter134_expenses_briefing.xml",
+    "/app/test_reports/pytest/iter134_auth_playbook.xml",
+    "/app/test_reports/iter134_prepare_ui.py"
+  ],
+  "action_items": [
+    "Gate Expense approval/rejection and delete buttons by the same roles enforced by the backend.",
+    "Add finance.expenses and operations.daily_briefing to the custom-role modules catalog and align sidebar/direct-route permission resolution.",
+    "Confirm whether the default tenant's manager override should intentionally omit finance; it currently blocks manager access to Expenses even though the route role list allows manager.",
+    "Replace wildcard non-credentialed CORS with explicit configured origins plus credential support when the deferred auth/CORS work is scheduled.",
+    "Validate expense_date as a real ISO date rather than an unrestricted string."
+  ],
+  "critical_code_review_comments": [
+    "Expenses.jsx renders approval controls solely from approval_status and delete controls solely from linked_source; it never checks the logged-in role, causing guaranteed 403 actions for office users.",
+    "custom_roles_routes.py omits the two new finance.expenses and operations.daily_briefing submodules, so narrow permissions cannot be granted through the role editor; service_coordinator is also allowed by the Expense route/backend but excluded from the FINANCE sidebar role group.",
+    "ExpenseIn/ExpenseUpdateIn use plain str for expense_date. Malformed dates can be stored and will break lexicographic filters, month substrings, and dashboard accuracy; use datetime.date or an ISO-date validator.",
+    "Expenses.jsx derives today and presets with toISOString() (UTC), while the backend dashboard uses IST. Between 00:00 and 05:30 IST, newly created/filter dates can disagree with dashboard totals.",
+    "daily_briefing_routes.py accepts LLM JSON without validating the seven-key schema or array types; malformed risk_bullets/improvement_bullets can reach .map() in the UI and crash rendering."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter134_expenses_briefing.py",
+    "/app/test_reports/iter134_prepare_ui.py",
+    "/app/test_reports/pytest/iter134_expenses_briefing.xml",
+    "/app/test_reports/pytest/iter134_auth_playbook.xml",
+    "/app/test_reports/iteration_82.json"
+  ],
+  "success_rate": {
+    "backend": "100% Iteration 134 APIs (17/17); auth supplement 3/3 passed, with CORS checked separately and still noncompliant",
+    "frontend": "88% — core admin Expense and admin/manager Daily Briefing flows passed; 2 Expense RBAC/navigation defects reproduced"
+  },
+  "seed_data_creation": "Created an isolated TEST_iter134 API tenant with admin/manager/office users, staff, vehicle, expenses, fuel, maintenance, and daily briefing records; created temporary default-tenant UI users and expenses. Cleanup verified zero matching test users, API tenants, and UI expenses remain.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Focused API suite is /app/backend/tests/test_iter134_expenses_briefing.py and passed 17/17 through the public endpoint. Public Playwright verified all dashboard IDs, presets, filters, create modal, approve transition, seven Daily Briefing sections, regeneration, and window.print. Office direct Expenses access works but its sidebar link is absent and unauthorized action buttons are visible. The default tenant has a pre-existing manager permission override of operations.*, customers.*, crm.* only, so its manager is intentionally/administratively blocked from Expenses but can access Daily Briefing.",
+  "rca_of_the_issue": "Expenses ListView receives no current-user role and unconditionally renders Pending approval buttons plus manual-row delete buttons, while the backend correctly rejects office operations with 403. Separately, Sidebar requires finance.expenses although that permission was not added to MODULES_CATALOG/default grants; broad finance.view permits direct-route entry but cannot satisfy the finer sidebar item check. Daily Briefing backend caching/refresh/history and role enforcement worked as designed."
+}

@@ -16,6 +16,8 @@ from customer_routes import router as customer_router  # noqa: E402
 from dashboard_routes import router as dashboard_router  # noqa: E402
 from staff_routes import router as staff_router  # noqa: E402
 from fleet_routes import router as fleet_router  # noqa: E402
+from expense_routes import router as expense_router  # noqa: E402
+from daily_briefing_routes import router as daily_briefing_router  # noqa: E402
 from operations_routes import router as operations_router  # noqa: E402
 from qr_routes import router as qr_router  # noqa: E402
 from disposal_routes import router as disposal_router  # noqa: E402
@@ -142,6 +144,8 @@ api_router.include_router(dashboard_router)
 api_router.include_router(staff_router)
 api_router.include_router(mobile_auth_router)
 api_router.include_router(fleet_router)
+api_router.include_router(expense_router)
+api_router.include_router(daily_briefing_router)
 api_router.include_router(operations_router)
 api_router.include_router(qr_router)
 api_router.include_router(disposal_router)

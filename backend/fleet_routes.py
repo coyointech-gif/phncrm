@@ -6,6 +6,7 @@ from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
 )
+from expense_routes import sync_fleet_expense, unlink_fleet_expense
 
 router = APIRouter(tags=["fleet"])
 
@@ -155,6 +156,15 @@ async def create_fuel(body: FuelIn,
            **body.model_dump(), "created_at": now_iso()}
     await db.fuel_logs.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "fleet.fuel.create", doc["id"])
+    # Iter 134 — mirror into the Expense module.
+    await sync_fleet_expense(
+        kind="fleet_fuel", source_id=doc["id"],
+        tenant_id=user["tenant_id"],
+        expense_date=body.date, amount=body.amount,
+        vehicle_id=body.vehicle_id,
+        description=f"Fuel — {body.liters}L",
+        created_by=user,
+    )
     doc.pop("_id", None)
     return doc
 
@@ -173,6 +183,9 @@ async def delete_fuel(fid: str,
                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
     await db.fuel_logs.delete_one({"id": fid, "tenant_id": user["tenant_id"]})
     await audit(user["tenant_id"], user["id"], "fleet.fuel.delete", fid)
+    # Iter 134 — drop the linked expense row too.
+    await unlink_fleet_expense(kind="fleet_fuel", source_id=fid,
+                                 tenant_id=user["tenant_id"])
     return {"success": True}
 
 
@@ -184,6 +197,16 @@ async def create_maint(body: MaintenanceIn,
            **body.model_dump(), "created_at": now_iso()}
     await db.maintenance.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "fleet.maintenance.create", doc["id"])
+    # Iter 134 — mirror into Expense (cost > 0 only).
+    if body.cost and body.cost > 0:
+        await sync_fleet_expense(
+            kind="fleet_maintenance", source_id=doc["id"],
+            tenant_id=user["tenant_id"],
+            expense_date=body.service_date, amount=body.cost,
+            vehicle_id=body.vehicle_id,
+            description=body.notes or "Maintenance",
+            created_by=user,
+        )
     doc.pop("_id", None)
     return doc
 
@@ -202,4 +225,6 @@ async def delete_maint(mid: str,
                        user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
     await db.maintenance.delete_one({"id": mid, "tenant_id": user["tenant_id"]})
     await audit(user["tenant_id"], user["id"], "fleet.maintenance.delete", mid)
+    await unlink_fleet_expense(kind="fleet_maintenance", source_id=mid,
+                                 tenant_id=user["tenant_id"])
     return {"success": True}

@@ -128,6 +128,8 @@ import FinanceRollup from "./pages/finance/FinanceRollup";
 import FinanceSettings from "./pages/finance/FinanceSettings";
 import RazorpayPayments from "./pages/finance/RazorpayPayments";
 import EmailLog from "./pages/finance/EmailLog";
+import Expenses from "./pages/finance/Expenses";
+import DailyBriefing from "./pages/operations/DailyBriefing";
 import Leads from "./pages/crm/Leads";
 import ContactSubmissions from "./pages/crm/ContactSubmissions";
 import Tickets from "./pages/crm/Tickets";
@@ -434,6 +436,8 @@ function App() {
             <Route path="/finance/transactions" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><Transactions /></P>} />
             <Route path="/finance/payments" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><RazorpayPayments /></P>} />
             <Route path="/finance/emails" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><EmailLog /></P>} />
+            <Route path="/finance/expenses" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><Expenses /></P>} />
+            <Route path="/operations/daily-briefing" element={<P roles={["superadmin","admin","manager"]}><DailyBriefing /></P>} />
             <Route path="/finance/revenue" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><Revenue /></P>} />
             <Route path="/finance/rollup" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><FinanceRollup /></P>} />
             <Route path="/finance/settings" element={<P roles={["superadmin","admin"]}><FinanceSettings /></P>} />

@@ -145,3 +145,13 @@ code {
   animation: tkt-blink-row-kf 1.6s ease-in-out infinite;
   box-shadow: inset 3px 0 0 #7A2E18;
 }
+
+/* Iter 134 — Daily Briefing print styles */
+@media print {
+  body.printing-briefing .no-print,
+  body.printing-briefing nav,
+  body.printing-briefing aside,
+  body.printing-briefing header { display: none !important; }
+  body.printing-briefing .printable { max-width: 100% !important; }
+  body.printing-briefing { background: white !important; }
+}
