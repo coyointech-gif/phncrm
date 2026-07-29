@@ -97,6 +97,11 @@ def iter133(mongo_db):
             "email": f"{prefix}_office@example.test", "name": "TEST Iter133 Office",
             "role": "office", "status": "active", "active": True,
         },
+        "manager": {
+            "id": f"{prefix}_manager", "tenant_id": tenant_id,
+            "email": f"{prefix}_manager@example.test", "name": "TEST Iter133 Manager",
+            "role": "manager", "status": "active", "active": True,
+        },
     }
     customer = {
         "id": f"{prefix}_customer", "tenant_id": tenant_id,
@@ -225,9 +230,9 @@ class TestAutoAcknowledgement:
         )
         assert response.status_code == 200, response.text
         iter133["tag_template"] = response.json()
-        ticket = _create_admin_ticket(iter133, "admin-tag", tags=["billing"])
-        assert ticket.get("tags") == ["billing"], (
-            "POST /tickets silently discarded the supplied tags, so tag-matched auto-ack cannot work"
+        ticket = _create_admin_ticket(iter133, "admin-tag", tags=["billing", "pickup"])
+        assert ticket.get("tags") == ["billing", "pickup"], (
+            "POST /tickets did not persist the supplied tags"
         )
         replies = _wait_for_reply(
             iter133["headers"]["admin"], ticket["id"],
@@ -235,6 +240,40 @@ class TestAutoAcknowledgement:
         )
         ack = next(row for row in replies if row.get("is_auto_ack") is True)
         assert ack["template_id"] == iter133["tag_template"]["id"]
+
+    def test_admin_ticket_normalizes_and_caps_tags(self, iter133, mongo_db):
+        supplied = [
+            "  Billing ", "billing", "PICKUP", "", " x ", "tag3", "tag4",
+            "tag5", "tag6", "tag7", "tag8", "tag9", "tag10", "tag11",
+        ]
+        expected = [
+            "billing", "pickup", "x", "tag3", "tag4", "tag5", "tag6",
+            "tag7", "tag8", "tag9",
+        ]
+        ticket = _create_admin_ticket(iter133, "normalized-tags", tags=supplied)
+        assert ticket["tags"] == expected
+        stored = mongo_db.tickets.find_one(
+            {"id": ticket["id"], "tenant_id": iter133["tenant_id"]},
+            {"_id": 0, "tags": 1},
+        )
+        assert stored == {"tags": expected}
+
+    def test_admin_ticket_filters_non_string_tags(self, iter133):
+        payload = {
+            "customer_name": "TEST Iter133 Walk-in non-string-tags",
+            "issue": "TEST Iter133 non-string tag filtering",
+            "priority": "medium", "status": "open", "source": "call",
+            "mood": "normal", "assigned_to": [],
+            "tags": ["billing", 42, None, {"bad": "tag"}, "pickup"],
+        }
+        response = requests.post(
+            f"{API}/tickets", headers=iter133["headers"]["admin"],
+            json=payload, timeout=30,
+        )
+        assert response.status_code == 200, response.text
+        ticket = response.json()
+        iter133["tickets"]["non-string-tags"] = ticket
+        assert ticket["tags"] == ["billing", "pickup"]
 
     def test_customer_grievance_prefers_matching_tag_template(self, iter133):
         response = requests.post(
@@ -341,16 +380,50 @@ class TestAIAnalysisAndReply:
         ).json()
         assert refreshed["sent_as_reply"] is True
 
-    def test_non_admin_cannot_approve_ai_reply(self, iter133):
+    def test_non_admin_cannot_approve_ai_reply(self, iter133, mongo_db):
         ticket = iter133["rbac_ticket"]
+        forbidden_bodies = []
+        for role in ("office", "manager"):
+            body = f"TEST {role} must not approve AI reply"
+            forbidden_bodies.append(body)
+            response = requests.post(
+                f"{API}/tickets/{ticket['id']}/ai-approve-reply",
+                headers=iter133["headers"][role], json={"body": body}, timeout=20,
+            )
+            assert response.status_code == 403, (
+                f"{role} approved AI reply: {response.status_code} {response.text}"
+            )
+        analysis = mongo_db.ticket_ai_analysis.find_one(
+            {"ticket_id": ticket["id"], "tenant_id": iter133["tenant_id"]},
+            {"_id": 0, "sent_as_reply": 1},
+        )
+        assert analysis["sent_as_reply"] is False
+        replies = requests.get(
+            f"{API}/tickets/{ticket['id']}/replies",
+            headers=iter133["headers"]["admin"], timeout=20,
+        )
+        assert replies.status_code == 200
+        assert not any(row.get("body") in forbidden_bodies for row in replies.json())
+
+    def test_superadmin_can_approve_ai_reply(self, iter133):
+        ticket = iter133["rbac_ticket"]
+        body = f"TEST superadmin approved {ticket['ticket_no']}"
         response = requests.post(
             f"{API}/tickets/{ticket['id']}/ai-approve-reply",
-            headers=iter133["headers"]["office"],
-            json={"body": "TEST office must not approve AI reply"}, timeout=20,
+            headers=iter133["headers"]["superadmin"], json={"body": body}, timeout=20,
         )
-        assert response.status_code == 403, (
-            f"Office role approved AI reply: {response.status_code} {response.text}"
-        )
+        assert response.status_code == 200, response.text
+        assert response.json()["body"] == body
+        analysis = requests.get(
+            f"{API}/tickets/{ticket['id']}/ai-analysis",
+            headers=iter133["headers"]["superadmin"], timeout=20,
+        ).json()
+        assert analysis["sent_as_reply"] is True
+        replies = requests.get(
+            f"{API}/tickets/{ticket['id']}/replies",
+            headers=iter133["headers"]["superadmin"], timeout=20,
+        ).json()
+        assert any(row["body"] == body for row in replies)
 
     def test_regenerate_queues_and_sets_pending_before_background_result(self, iter133, mongo_db):
         ticket = iter133["rbac_ticket"]

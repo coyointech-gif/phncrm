@@ -1,0 +1,49 @@
+{
+  "summary": "Retested Iteration 133 through the public preview. All 16 focused CRM AI/tag/RBAC API tests passed, including the 11 previously passing regression cases plus tag persistence/normalization/non-string filtering, office+manager denial with no side effects, and admin+superadmin approval. Playwright passed admin, office, and manager suggested-reply visibility flows. Auth supplemental checks passed for bcrypt $2b$, five-failure lockout, OTP login HttpOnly cookie, and seed password convergence by code review. One in-scope validation fix was applied so non-string tag entries are filtered as requested.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "CORS middleware / all API endpoints",
+        "issue": "Deferred out-of-scope known issue: credentialed CORS is not configured; preflight returns Access-Control-Allow-Origin: * and server.py has allow_credentials=False."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter133_crm_ai.py",
+    "/app/test_reports/pytest/iter133_retest_final.xml",
+    "/app/test_reports/pytest/iter133_auth_retest.xml",
+    "/app/test_reports/pytest/iter133_httponly_retest.xml"
+  ],
+  "action_items": [
+    "Address the separately deferred credentialed-CORS policy when that scope is scheduled.",
+    "Consider splitting crm_routes.py and Tickets.jsx; both remain well above the 700-line maintainability guideline."
+  ],
+  "critical_code_review_comments": [
+    "crm_routes.py and Tickets.jsx remain oversized and should be decomposed into focused CRM AI route/service and modal/panel modules.",
+    "The admin New Ticket UI still does not expose tag selection even though the backend now accepts tags; this is not a blocker for the requested backend/API fix but limits tag-matched templates for tickets created manually in the current UI."
+  ],
+  "updated_files": [
+    "/app/backend/crm_routes.py",
+    "/app/backend/tests/test_iter133_crm_ai.py",
+    "/app/test_reports/iter133_prepare_ui.py",
+    "/app/test_reports/pytest/iter133_retest_final.xml",
+    "/app/test_reports/pytest/iter133_auth_retest.xml",
+    "/app/test_reports/pytest/iter133_httponly_retest.xml",
+    "/app/test_reports/iteration_81.json"
+  ],
+  "success_rate": {
+    "backend": "100% (16/16 focused Iteration 133 tests; 3/3 supplemental auth assertions)",
+    "frontend": "100% (admin, office, and manager role-gated suggested-reply flows passed)"
+  },
+  "seed_data_creation": "Created isolated TEST_iter133 tenants, users (admin/superadmin/office/manager), customer, templates, tickets, analyses and replies for API tests, plus temporary default-tenant admin/office/manager UI fixtures. Cleanup verified zero matching test users, tickets, and API tenants remain.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iteration 133 fixes are verified. The focused suite now has 16 tests. Public Playwright confirmed admin sees ai-approve-send/ai-edit/ai-regenerate-inline, while office and manager see ai-suggested-reply-readonly and no action buttons. The known CORS issue remains intentionally deferred.",
+  "rca_of_the_issue": "The two reported HIGH defects are resolved by persisting normalized TicketIn tags before kickoff and protecting ai-approve-reply with the admin/superadmin-only _AI_TOGGLE_ROLES dependency. During retest, Pydantic List[str] initially rejected mixed-type arrays before endpoint filtering; a field_validator(mode='before') now drops non-string entries while retaining the declared List[str] contract."
+}

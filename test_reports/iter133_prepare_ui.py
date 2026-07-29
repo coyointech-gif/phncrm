@@ -24,6 +24,10 @@ if len(sys.argv) > 1 and sys.argv[1] == "cleanup":
         db.ticket_ai_analysis.delete_many({"ticket_id": {"$in": ticket_ids}})
         db.tickets.delete_many({"id": {"$in": ticket_ids}})
         db.reply_templates.delete_many({"title": {"$regex": f"^{prefix}"}})
+        if state.get("office_user_id"):
+            db.users.delete_one({"id": state["office_user_id"]})
+        if state.get("manager_user_id"):
+            db.users.delete_one({"id": state["manager_user_id"]})
         original = state.get("original_setting")
         if original is None:
             db.tenant_settings.delete_one({"tenant_id": state["tenant_id"], "key": "crm_ai_auto_reply"})
@@ -92,5 +96,28 @@ state = {
     "super_token": token(superadmin), "super_user": {k: superadmin.get(k) for k in ("id", "email", "name", "role", "tenant_id", "permissions")},
     "original_setting": setting,
 }
+
+# Retest role-gated read-only suggested-reply UI with an isolated office user.
+office = {
+    "id": f"test_iter133_ui_office_{run}", "tenant_id": tenant_id,
+    "email": f"test_iter133_ui_office_{run}@example.test",
+    "name": "TEST Iter133 UI Office", "role": "office",
+    "status": "active", "active": True, "permissions": [],
+}
+db.users.insert_one(office)
+state["office_user_id"] = office["id"]
+state["office_token"] = token(office)
+state["office_user"] = {k: office.get(k) for k in ("id", "email", "name", "role", "tenant_id", "permissions")}
+
+manager = {
+    "id": f"test_iter133_ui_manager_{run}", "tenant_id": tenant_id,
+    "email": f"test_iter133_ui_manager_{run}@example.test",
+    "name": "TEST Iter133 UI Manager", "role": "manager",
+    "status": "active", "active": True, "permissions": [],
+}
+db.users.insert_one(manager)
+state["manager_user_id"] = manager["id"]
+state["manager_token"] = token(manager)
+state["manager_user"] = {k: manager.get(k) for k in ("id", "email", "name", "role", "tenant_id", "permissions")}
 state_path.write_text(json.dumps(state, default=str))
 print(state_path)

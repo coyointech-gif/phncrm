@@ -1317,7 +1317,8 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
             onRegenerate={regenerateAi}
             regenerating={aiLoading}/>
 
-          {/* Iter 133 — AI suggested reply box (yellow) */}
+          {/* Iter 133 — AI suggested reply box (yellow) — only admin/superadmin
+              can approve/send. Other CRM editors see it read-only. */}
           {aiAnalysis?.status === "ready" &&
            aiAnalysis?.suggested_reply &&
            !aiAnalysis?.sent_as_reply && (
@@ -1335,23 +1336,30 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
                    data-testid="ai-suggested-reply-text">
                 {aiAnalysis.suggested_reply}
               </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={approveAiReply} disabled={sending}
-                        data-testid="ai-approve-send"
-                        className="h-9 px-3 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1">
-                  <CheckCircle size={12} weight="fill"/>Send as reply
-                </button>
-                <button type="button" onClick={editAiReply}
-                        data-testid="ai-edit"
-                        className="h-9 px-3 rounded-md border border-[#7A5A11] text-[#7A5A11] hover:bg-[#F9E4B7] text-[11px] font-semibold">
-                  Edit before sending
-                </button>
-                <button type="button" onClick={regenerateAi} disabled={aiLoading}
-                        data-testid="ai-regenerate-inline"
-                        className="ml-auto h-9 px-3 rounded-md text-[#5C5A55] hover:bg-[#F5EAB0] text-[11px]">
-                  {aiLoading ? "Regenerating…" : "Regenerate"}
-                </button>
-              </div>
+              {["admin", "superadmin"].includes(currentUser?.role) ? (
+                <div className="flex gap-2">
+                  <button type="button" onClick={approveAiReply} disabled={sending}
+                          data-testid="ai-approve-send"
+                          className="h-9 px-3 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1">
+                    <CheckCircle size={12} weight="fill"/>Send as reply
+                  </button>
+                  <button type="button" onClick={editAiReply}
+                          data-testid="ai-edit"
+                          className="h-9 px-3 rounded-md border border-[#7A5A11] text-[#7A5A11] hover:bg-[#F9E4B7] text-[11px] font-semibold">
+                    Edit before sending
+                  </button>
+                  <button type="button" onClick={regenerateAi} disabled={aiLoading}
+                          data-testid="ai-regenerate-inline"
+                          className="ml-auto h-9 px-3 rounded-md text-[#5C5A55] hover:bg-[#F5EAB0] text-[11px]">
+                    {aiLoading ? "Regenerating…" : "Regenerate"}
+                  </button>
+                </div>
+              ) : (
+                <div className="text-[10px] text-[#7A5A11] italic"
+                     data-testid="ai-suggested-reply-readonly">
+                  Only admin / superadmin can approve and send this suggestion.
+                </div>
+              )}
             </div>
           )}
 

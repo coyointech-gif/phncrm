@@ -4,7 +4,7 @@ import io
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
@@ -72,6 +72,17 @@ class TicketIn(BaseModel):
     chat_conversation_id: Optional[str] = None
     # Iter 98 — multi-assignee support (office + field staff user IDs)
     assigned_to: List[str] = Field(default_factory=list)
+    # Iter 133 — tags drive AI auto-ack template matching (and analysis
+    # context). A before-validator drops non-strings so the endpoint can
+    # normalise and persist only clean tag values.
+    tags: List[str] = Field(default_factory=list)
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def filter_non_string_tags(cls, value):
+        if isinstance(value, list):
+            return [tag for tag in value if isinstance(tag, str)]
+        return value
 
 
 class TicketUpdateIn(BaseModel):
@@ -475,6 +486,23 @@ async def create_ticket(body: TicketIn,
             (umap.get(uid) or {}).get("name", "—") for uid in body.assigned_to
         ]
     payload["assigned_to_names"] = assigned_names
+    # Iter 133 — normalise tags (trim, lowercase, dedupe, cap 10) so the
+    # AI template matcher and future filters have a clean input.
+    if payload.get("tags"):
+        cleaned: list[str] = []
+        seen = set()
+        for t in payload["tags"]:
+            if not isinstance(t, str):
+                continue
+            v = t.strip().lower()
+            if v and v not in seen:
+                seen.add(v)
+                cleaned.append(v)
+            if len(cleaned) >= 10:
+                break
+        payload["tags"] = cleaned
+    else:
+        payload["tags"] = []
     # generate ticket number
     seq_doc = await db.ticket_sequence.find_one_and_update(
         {"tenant_id": user["tenant_id"]},
@@ -1620,9 +1648,11 @@ class AIApproveIn(BaseModel):
 
 @router.post("/tickets/{tid}/ai-approve-reply")
 async def approve_ai_reply(tid: str, body: AIApproveIn,
-                             user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
+                             user: dict = Depends(require_roles(*_AI_TOGGLE_ROLES))):
     """Post the AI's suggested reply (optionally edited) as a normal
-    staff reply. Marks the analysis as sent so the yellow box collapses."""
+    staff reply. Marks the analysis as sent so the yellow box collapses.
+    Iter 133 fix — restricted to admin/superadmin to prevent office
+    users from sending customer-facing AI replies."""
     analysis = await db.ticket_ai_analysis.find_one(
         {"ticket_id": tid, "tenant_id": user["tenant_id"]}, {"_id": 0},
     )
