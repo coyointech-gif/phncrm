@@ -20,7 +20,12 @@ if len(sys.argv) > 1 and sys.argv[1] == "cleanup":
         state = json.loads(state_path.read_text())
         prefix = state["prefix"]
         tenant_id = state["tenant_id"]
+        manager_tenant_id = state.get("manager_tenant_id")
         db.expenses.delete_many({"tenant_id": tenant_id, "department": {"$regex": f"^{prefix}"}})
+        if manager_tenant_id:
+            db.expenses.delete_many({"tenant_id": manager_tenant_id})
+            db.audit_logs.delete_many({"tenant_id": manager_tenant_id})
+            db.tenants.delete_many({"id": manager_tenant_id})
         db.audit_logs.delete_many({"tenant_id": tenant_id, "meta.ui_test_prefix": prefix})
         db.users.delete_many({"id": {"$in": state["temp_user_ids"]}})
         original = state.get("original_briefing")
@@ -30,6 +35,15 @@ if len(sys.argv) > 1 and sys.argv[1] == "cleanup":
             )
         else:
             db.daily_briefings.delete_one({"tenant_id": tenant_id, "date": state["today"]})
+        assert db.expenses.count_documents({
+            "tenant_id": tenant_id,
+            "department": {"$regex": f"^{prefix}"},
+        }) == 0
+        assert db.users.count_documents({"id": {"$in": state["temp_user_ids"]}}) == 0
+        if manager_tenant_id:
+            assert db.expenses.count_documents({"tenant_id": manager_tenant_id}) == 0
+            assert db.tenants.count_documents({"id": manager_tenant_id}) == 0
+
         state_path.unlink()
     print("Iter134 UI cleanup complete")
     raise SystemExit(0)
@@ -37,8 +51,16 @@ if len(sys.argv) > 1 and sys.argv[1] == "cleanup":
 run = uuid.uuid4().hex[:8]
 prefix = f"TEST Iter134 UI {run}"
 tenant_id = os.environ["DEFAULT_TENANT_ID"]
+manager_tenant_id = f"test_iter134_ui_manager_tenant_{run}"
 admin = db.users.find_one({"email": os.environ["ADMIN_EMAIL"]}, {"_id": 0})
 assert admin
+
+db.tenants.insert_one({
+    "id": manager_tenant_id,
+    "name": f"{prefix} Manager Tenant",
+    "status": "active",
+    "created_at": datetime.now(timezone.utc).isoformat(),
+})
 
 
 def token(user):
@@ -58,7 +80,7 @@ def token(user):
 
 manager = {
     "id": f"test_iter134_ui_manager_{run}",
-    "tenant_id": tenant_id,
+    "tenant_id": manager_tenant_id,
     "email": f"test_iter134_ui_manager_{run}@example.test",
     "name": "TEST Iter134 UI Manager",
     "role": "manager",
@@ -138,6 +160,18 @@ expenses = [
         "updated_at": now,
     },
 ]
+manager_expense = {
+    **expenses[0],
+    "id": f"test_iter134_ui_manager_pending_{run}",
+    "tenant_id": manager_tenant_id,
+    "department": f"{prefix} Manager Operations",
+    "description": f"{prefix} manager approval expense",
+    "vendor": f"{prefix} Manager Vendor",
+    "created_by": manager["id"],
+    "created_by_name": manager["name"],
+}
+expenses.append(manager_expense)
+
 db.expenses.insert_many(expenses)
 original_briefing = db.daily_briefings.find_one({"tenant_id": tenant_id, "date": today})
 if original_briefing:
@@ -146,9 +180,11 @@ if original_briefing:
 state = {
     "prefix": prefix,
     "tenant_id": tenant_id,
+    "manager_tenant_id": manager_tenant_id,
     "today": today,
     "pending_id": expenses[0]["id"],
     "approved_id": expenses[1]["id"],
+    "manager_pending_id": manager_expense["id"],
     "admin_token": token(admin),
     "manager_token": token(manager),
     "office_token": token(office),

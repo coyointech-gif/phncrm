@@ -275,6 +275,19 @@ async def get_daily_briefing(refresh: bool = Query(default=False),
 
     metrics = await _collect_metrics(tid, today)
     narrative = await _narrate(metrics)
+    # Iter 134 fix — normalise the LLM's JSON so the frontend can .map()
+    # over risk_bullets / improvement_bullets safely.
+    if narrative:
+        for k in ("risk_bullets", "improvement_bullets"):
+            v = narrative.get(k)
+            if not isinstance(v, list):
+                narrative[k] = []
+            else:
+                narrative[k] = [str(x) for x in v if x]
+        for k in ("mission_line", "yesterday_summary", "today_summary",
+                    "finance_line", "recognition_line"):
+            if not isinstance(narrative.get(k), str):
+                narrative[k] = str(narrative.get(k) or "")
     doc = {
         "id": new_id(),
         "tenant_id": tid,

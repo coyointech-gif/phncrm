@@ -148,6 +148,7 @@ MODULES_CATALOG = [
         {"key": "operations.live_ops",             "label": "Live Ops Dashboard"},
         {"key": "operations.qr_inventory",         "label": "QR & Inventory"},
         {"key": "operations.disposal",             "label": "Disposal Center"},
+        {"key": "operations.daily_briefing",       "label": "Daily Briefing (AI)"},
     ]),
     _mod("finance", "Risk & Finance", [
         {"key": "finance.refund", "label": "Issue refunds",   "capability": "advanced"},
@@ -162,6 +163,9 @@ MODULES_CATALOG = [
         {"key": "finance.revenue",           "label": "Revenue"},
         {"key": "finance.rollup",            "label": "Rollup & CRM"},
         {"key": "finance.settings",          "label": "Finance Settings"},
+        {"key": "finance.expenses",          "label": "Expenses"},
+        {"key": "finance.expenses_approve",  "label": "Approve/Reject Expenses",
+          "capability": "advanced"},
     ]),
     _mod("reports", "Insights & Impact", [
         {"key": "reports.export", "label": "Export reports", "capability": "advanced"},

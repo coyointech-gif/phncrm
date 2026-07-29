@@ -279,6 +279,84 @@ class TestExpenseCrudValidationAndApproval:
             f"{API}/expenses/{row['id']}", headers=iter134["headers"]["admin"], timeout=20,
         )
         assert missing.status_code == 404
+    def test_invalid_iso_dates_rejected_and_valid_date_persists(self, iter134):
+        """POST/PUT enforce real YYYY-MM-DD values without corrupting stored rows."""
+        for bad_date in ("2026-13-45", "not-a-date"):
+            response = requests.post(
+                f"{API}/expenses",
+                headers=iter134["headers"]["admin"],
+                json=_expense_payload(
+                    iter134,
+                    f"invalid-date-{bad_date}",
+                    expense_date=bad_date,
+                    vendor=f"TEST Invalid Date {bad_date}",
+                ),
+                timeout=20,
+            )
+            assert response.status_code == 400, response.text
+            assert "expense_date must be YYYY-MM-DD" in response.text
+
+        valid = requests.post(
+            f"{API}/expenses",
+            headers=iter134["headers"]["admin"],
+            json=_expense_payload(
+                iter134,
+                "fixed-valid-date",
+                expense_date="2026-07-28",
+                amount=728.26,
+                vendor=f"{iter134['prefix']} valid date",
+            ),
+            timeout=20,
+        )
+        assert valid.status_code == 200, valid.text
+        valid_row = valid.json()
+        assert valid_row["expense_date"] == "2026-07-28"
+        fetched = requests.get(
+            f"{API}/expenses/{valid_row['id']}",
+            headers=iter134["headers"]["admin"],
+            timeout=20,
+        )
+        assert fetched.status_code == 200
+        assert fetched.json()["expense_date"] == "2026-07-28"
+
+        invalid_update = requests.put(
+            f"{API}/expenses/{valid_row['id']}",
+            headers=iter134["headers"]["admin"],
+            json={"expense_date": "foo"},
+            timeout=20,
+        )
+        assert invalid_update.status_code == 400, invalid_update.text
+        assert "expense_date must be YYYY-MM-DD" in invalid_update.text
+        unchanged = requests.get(
+            f"{API}/expenses/{valid_row['id']}",
+            headers=iter134["headers"]["admin"],
+            timeout=20,
+        ).json()
+        assert unchanged["expense_date"] == "2026-07-28"
+
+    def test_catalog_and_default_role_permissions_include_new_surfaces(self, iter134):
+        """Role editor catalog and built-in office defaults expose new permissions."""
+        catalog_response = requests.get(
+            f"{API}/modules-catalog",
+            headers=iter134["headers"]["admin"],
+            timeout=20,
+        )
+        assert catalog_response.status_code == 200, catalog_response.text
+        modules = {module["key"]: module for module in catalog_response.json()["modules"]}
+        finance_submodules = {sub["key"] for sub in modules["finance"]["submodules"]}
+        operations_submodules = {sub["key"] for sub in modules["operations"]["submodules"]}
+        assert {"finance.expenses", "finance.expenses_approve"}.issubset(finance_submodules)
+        assert "operations.daily_briefing" in operations_submodules
+
+        matrix_response = requests.get(
+            f"{API}/roles/matrix",
+            headers=iter134["headers"]["admin"],
+            timeout=20,
+        )
+        assert matrix_response.status_code == 200, matrix_response.text
+        matrix = matrix_response.json()
+        for role in ("office_staff", "office", "service_coordinator"):
+            assert "finance.expenses" in matrix["defaults"][role]
 
 
 class TestExpenseFiltersAndDashboard:
@@ -509,6 +587,10 @@ class TestDailyBriefing:
             "finance_line", "recognition_line", "improvement_bullets",
         }
         assert narrative_keys.issubset(original["narrative"])
+        assert isinstance(original["narrative"]["risk_bullets"], list)
+        assert isinstance(original["narrative"]["improvement_bullets"], list)
+        for key in narrative_keys - {"risk_bullets", "improvement_bullets"}:
+            assert isinstance(original["narrative"][key], str)
 
         cached = requests.get(
             f"{API}/daily-briefing", headers=iter134["headers"]["manager"], timeout=30,
@@ -542,3 +624,66 @@ class TestDailyBriefing:
                 f"{API}{path}", headers=iter134["headers"]["office"], timeout=20,
             )
             assert response.status_code == 403, (path, response.text)
+
+
+
+class TestDailyBriefingNarrativeNormalization:
+    """Method-level guard for malformed LLM narrative shapes before caching."""
+
+    def test_bogus_llm_shapes_are_normalized_before_cache(self, monkeypatch):
+        import asyncio
+        import sys
+        from types import SimpleNamespace
+
+        sys.path.insert(0, "/app/backend")
+        import daily_briefing_routes as briefing_routes
+
+        class FakeBriefings:
+            def __init__(self):
+                self.saved = None
+
+            async def find_one(self, *_args, **_kwargs):
+                return None
+
+            async def replace_one(self, _query, doc, **_kwargs):
+                self.saved = doc
+
+        fake_briefings = FakeBriefings()
+
+        async def fake_metrics(tenant_id, today):
+            return {"tenant_id": tenant_id, "today": today.isoformat()}
+
+        async def fake_narrative(_metrics):
+            return {
+                "mission_line": 123,
+                "yesterday_summary": None,
+                "today_summary": {"bogus": True},
+                "risk_bullets": "not-an-array",
+                "finance_line": ["wrong"],
+                "recognition_line": False,
+                "improvement_bullets": [1, None, {"action": "fix"}, ""],
+            }
+
+        monkeypatch.setattr(
+            briefing_routes,
+            "db",
+            SimpleNamespace(daily_briefings=fake_briefings),
+        )
+        monkeypatch.setattr(briefing_routes, "_collect_metrics", fake_metrics)
+        monkeypatch.setattr(briefing_routes, "_narrate", fake_narrative)
+
+        result = asyncio.run(
+            briefing_routes.get_daily_briefing(
+                refresh=True,
+                user={"id": "TEST_manager", "tenant_id": "TEST_tenant"},
+            )
+        )
+        narrative = result["narrative"]
+        assert narrative["risk_bullets"] == []
+        assert narrative["improvement_bullets"] == ["1", "{'action': 'fix'}"]
+        for key in (
+            "mission_line", "yesterday_summary", "today_summary",
+            "finance_line", "recognition_line",
+        ):
+            assert isinstance(narrative[key], str)
+        assert fake_briefings.saved["narrative"] == narrative

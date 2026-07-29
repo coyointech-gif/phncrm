@@ -82,6 +82,17 @@ def _validate_enums(exp_type: Optional[str], pay: Optional[str]) -> None:
         raise HTTPException(400, f"Invalid payment_method. Must be one of {PAYMENT_METHODS}")
 
 
+def _validate_date_iso(d: Optional[str]) -> None:
+    """Iter 134 fix — reject malformed dates so lexicographic month filters
+    and dashboard month-substr aggregations stay accurate."""
+    if d is None:
+        return
+    try:
+        date.fromisoformat(d)
+    except (TypeError, ValueError):
+        raise HTTPException(400, f"expense_date must be YYYY-MM-DD (got {d!r})")
+
+
 async def _resolve_names(tid: str, staff_id: Optional[str],
                             vehicle_id: Optional[str]) -> tuple[Optional[str], Optional[str]]:
     staff_name = vehicle_no = None
@@ -104,6 +115,7 @@ async def _resolve_names(tid: str, staff_id: Optional[str],
 async def create_expense(body: ExpenseIn,
                            user: dict = Depends(require_roles(*_MANAGE))):
     _validate_enums(body.expense_type, body.payment_method)
+    _validate_date_iso(body.expense_date)
     tid = user["tenant_id"]
     staff_name, vehicle_no = await _resolve_names(tid, body.staff_id, body.vehicle_id)
 
@@ -209,6 +221,7 @@ async def update_expense(eid: str, body: ExpenseUpdateIn,
                  "Edit the source record in Fleet Management instead.",
         )
     _validate_enums(body.expense_type, body.payment_method)
+    _validate_date_iso(body.expense_date)
     patch = {k: v for k, v in body.model_dump().items() if v is not None}
     if patch.get("staff_id") is not None or patch.get("vehicle_id") is not None:
         staff_name, vehicle_no = await _resolve_names(

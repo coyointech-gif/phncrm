@@ -8,6 +8,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import { toast } from "sonner";
 import {
   Plus, Wallet, Warning, CircleNotch, CheckCircle, X, Truck,
@@ -29,20 +30,28 @@ const fmtInr = (n) =>
   new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 })
     .format(Number(n || 0));
 
-const today = () => new Date().toISOString().slice(0, 10);
+// Iter 134 fix — use IST for date calcs to match backend dashboard,
+// otherwise between 00:00-05:30 IST (18:30-24:00 UTC prev day) the tiles
+// and lists would show different totals.
+const _istDate = () => {
+  const now = new Date();
+  const ist = new Date(now.getTime() + now.getTimezoneOffset() * 60_000 + 5.5 * 3600_000);
+  return ist;
+};
+const today = () => _istDate().toISOString().slice(0, 10);
 const daysAgoIso = (n) => {
-  const d = new Date();
+  const d = _istDate();
   d.setDate(d.getDate() - n);
   return d.toISOString().slice(0, 10);
 };
 const startOfWeek = () => {
-  const d = new Date();
+  const d = _istDate();
   const day = (d.getDay() + 6) % 7; // Mon=0
   d.setDate(d.getDate() - day);
   return d.toISOString().slice(0, 10);
 };
 const startOfMonth = () => {
-  const d = new Date();
+  const d = _istDate();
   d.setDate(1);
   return d.toISOString().slice(0, 10);
 };
@@ -55,6 +64,11 @@ const DATE_PRESETS = [
 ];
 
 export default function Expenses() {
+  const { user } = useAuth();
+  // Iter 134 fix — role-gated action buttons. Backend uses the same
+  // partitioning: approve/reject in _APPROVE, delete in (admin, superadmin).
+  const canApprove = ["superadmin", "admin", "manager"].includes(user?.role);
+  const canDelete  = ["superadmin", "admin"].includes(user?.role);
   const [tab, setTab] = useState("dashboard"); // dashboard | list
   const [dashboard, setDashboard] = useState(null);
   const [loadingDash, setLoadingDash] = useState(false);
@@ -165,6 +179,7 @@ export default function Expenses() {
                    filters={filters} setFilters={setFilters}
                    applyPreset={applyPreset}
                    staff={staff} vehicles={vehicles}
+                   canApprove={canApprove} canDelete={canDelete}
                    onEdit={(r) => { setEditing(r); setModalOpen(true); }}
                    onApprove={approve} onDelete={del}/>
       )}
@@ -278,7 +293,8 @@ const BarPanel = ({ title, data, testid }) => (
 
 // -------------------------- List --------------------------
 function ListView({ rows, loading, filters, setFilters, applyPreset,
-                    staff, vehicles, onEdit, onApprove, onDelete }) {
+                    staff, vehicles, canApprove, canDelete, onEdit,
+                    onApprove, onDelete }) {
   return (
     <div className="space-y-3">
       <div className="bg-white border border-[#E5E2D9] rounded-md p-3 space-y-3">
@@ -375,7 +391,7 @@ function ListView({ rows, loading, filters, setFilters, applyPreset,
                   </span>
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap flex gap-1">
-                  {r.approval_status === "Pending" && (
+                  {r.approval_status === "Pending" && canApprove && (
                     <>
                       <button onClick={() => onApprove(r.id, "Approved")}
                               data-testid={`exp-approve-${r.id}`}
@@ -392,18 +408,18 @@ function ListView({ rows, loading, filters, setFilters, applyPreset,
                     </>
                   )}
                   {!r.linked_source && (
-                    <>
-                      <button onClick={() => onEdit(r)}
-                              data-testid={`exp-edit-${r.id}`}
-                              className="h-7 px-2 rounded border border-[#E5E2D9] text-[10px] text-[#5C5A55]">
-                        <PencilSimple size={10}/>
-                      </button>
-                      <button onClick={() => onDelete(r.id)}
-                              data-testid={`exp-del-${r.id}`}
-                              className="h-7 px-2 rounded border border-[#F4C7B9] text-[#7A2E18] text-[10px]">
-                        <Trash size={10}/>
-                      </button>
-                    </>
+                    <button onClick={() => onEdit(r)}
+                            data-testid={`exp-edit-${r.id}`}
+                            className="h-7 px-2 rounded border border-[#E5E2D9] text-[10px] text-[#5C5A55]">
+                      <PencilSimple size={10}/>
+                    </button>
+                  )}
+                  {!r.linked_source && canDelete && (
+                    <button onClick={() => onDelete(r.id)}
+                            data-testid={`exp-del-${r.id}`}
+                            className="h-7 px-2 rounded border border-[#F4C7B9] text-[#7A2E18] text-[10px]">
+                      <Trash size={10}/>
+                    </button>
                   )}
                 </td>
               </tr>

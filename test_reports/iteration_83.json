@@ -1,0 +1,56 @@
+{
+  "summary": "Retested Iteration 134 through the public URL. All original 17 backend regressions plus 3 new date/catalog/narrative-normalization tests passed (20/20). Office, manager, and admin Expense RBAC flows passed: office navigation/actions are corrected, manager approval succeeds without 403 in an isolated tenant, and admin retains all controls. One review edge remains: the new frontend IST helper still computes the previous date for browsers already in Asia/Kolkata during 00:00-05:30 IST.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "CORS middleware / all API endpoints",
+        "issue": "Known deferred auth-playbook gap remains: public preflight returns Access-Control-Allow-Origin: * and no Access-Control-Allow-Credentials because server.py configures allow_credentials=False."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Expenses IST date helpers",
+        "issue": "_istDate() adds both the browser timezone offset and +05:30 to an epoch that is already UTC-based. With browser timezone Asia/Kolkata at 2026-07-29 00:30 IST, the helper returns 2026-07-28 instead of 2026-07-29, so default dates and Today/Yesterday/Week/Month presets still disagree with backend IST aggregations during the boundary window.",
+        "selector": "[data-testid='exp-date'], [data-testid='filter-date-from'], [data-testid='filter-date-to']",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter134_expenses_briefing.py",
+    "/app/test_reports/pytest/iter134_retest_final.xml",
+    "/app/test_reports/pytest/iter134_retest_auth.xml",
+    "/app/test_reports/pytest/iter134_retest_admin_login_cookie.xml",
+    "/app/test_reports/iter134_prepare_ui.py"
+  ],
+  "action_items": [
+    "Replace Expenses._istDate with timezone-safe Asia/Kolkata formatting/date arithmetic; do not add getTimezoneOffset to the UTC epoch. Retest at 00:30 IST with an Asia/Kolkata browser timezone.",
+    "When deferred auth/CORS work is scheduled, configure explicit allowed origins with credentials enabled instead of wildcard non-credentialed CORS."
+  ],
+  "critical_code_review_comments": [
+    "Expenses.jsx lines 36-40 use now.getTime() + now.getTimezoneOffset() + 05:30. Date.getTime() is already UTC epoch milliseconds; in India getTimezoneOffset() is -330 minutes and cancels the intended +330-minute shift. Prefer Intl.DateTimeFormat with timeZone='Asia/Kolkata' or a correctly tested zoned-date utility."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter134_expenses_briefing.py",
+    "/app/test_reports/iter134_prepare_ui.py",
+    "/app/test_reports/pytest/iter134_retest_initial.xml",
+    "/app/test_reports/pytest/iter134_retest_final.xml",
+    "/app/test_reports/pytest/iter134_retest_auth.xml",
+    "/app/test_reports/pytest/iter134_retest_admin_login_cookie.xml",
+    "/app/test_reports/iteration_83.json"
+  ],
+  "success_rate": {
+    "backend": "100% (20/20 focused Expense, catalog, fleet, Daily Briefing, and malformed-LLM-shape tests; original 17/17 regression preserved)",
+    "frontend": "Role/action flows 100% (office, manager, admin); timezone review edge failed"
+  },
+  "seed_data_creation": "Created isolated TEST_iter134 API tenants/users/expenses and temporary UI records. Manager UI used a separate tenant without the known default-tenant override. Cleanup ran and asserted removal of UI users, expenses, and isolated tenant; API fixture teardown removed its records.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Office direct navigation and sidebar Expenses link pass; office has Edit only on manual rows and no Approve/Reject/Delete. Admin dashboard/create/list and all three controls pass. Manager Approve/Reject and successful 200 approval pass in an isolated tenant; the default tenant still has the acknowledged data-only manager override that shows Access revoked. Backend malformed POST/PUT dates, fixed valid date persistence, module catalog entries, office default grants, live briefing output types, and method-level bogus LLM normalization all pass. Reproduce the remaining date bug with Asia/Kolkata timezone and fixed instant 2026-07-28T19:00:00Z.",
+  "rca_of_the_issue": "Frontend date RCA: JavaScript Date#getTime is timezone-independent UTC epoch time. Adding getTimezoneOffset is an erroneous second conversion. For Asia/Kolkata, -330 minutes plus the explicit +330 minutes yields no shift, so toISOString still returns the prior UTC day between local midnight and 05:30. Backend IST calculation is correct; only the frontend helper remains wrong."
+}
