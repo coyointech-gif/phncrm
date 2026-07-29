@@ -203,6 +203,7 @@ function EditModal({ template, onClose, onSaved }) {
   const [body, setBody] = useState(template.body || "");
   const [tagInput, setTagInput] = useState("");
   const [tags, setTags] = useState(template.tags || []);
+  const [isAutoAck, setIsAutoAck] = useState(!!template.is_auto_ack);  // Iter 133
   const [saving, setSaving] = useState(false);
 
   const addTag = () => {
@@ -221,10 +222,10 @@ function EditModal({ template, onClose, onSaved }) {
     setSaving(true);
     try {
       if (isNew) {
-        await api.post("/reply-templates", { title, body, tags });
+        await api.post("/reply-templates", { title, body, tags, is_auto_ack: isAutoAck });
         toast.success("Template created");
       } else {
-        await api.put(`/reply-templates/${template.id}`, { title, body, tags });
+        await api.put(`/reply-templates/${template.id}`, { title, body, tags, is_auto_ack: isAutoAck });
         toast.success("Template updated");
       }
       onSaved();
@@ -303,6 +304,22 @@ function EditModal({ template, onClose, onSaved }) {
                     data-testid="rt-tag-input"
                     className="w-full h-9 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
           </div>
+          {/* Iter 133 — grievance auto-ack flag. AI service uses this
+              template as the fallback ack when no tag matches. */}
+          <label className="flex items-start gap-2 p-3 rounded-md border border-[#E5E2D9] bg-[#FAF8F2] cursor-pointer">
+            <input type="checkbox" checked={isAutoAck}
+                   onChange={e => setIsAutoAck(e.target.checked)}
+                   data-testid="rt-is-auto-ack"
+                   className="mt-0.5"/>
+            <span>
+              <span className="text-sm font-medium block">Use as grievance auto-acknowledgement</span>
+              <span className="text-[11px] text-[#5C5A55] block">
+                When a new grievance comes in and no tag-matched template exists,
+                Rigo AI will send this template as the first reply so the customer
+                knows they&apos;ve been heard within seconds.
+              </span>
+            </span>
+          </label>
           <button type="submit" disabled={saving}
                   data-testid="rt-save"
                   className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">

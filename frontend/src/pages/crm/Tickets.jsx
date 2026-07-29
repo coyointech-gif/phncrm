@@ -11,7 +11,7 @@ import {
   Plus, X, Ticket, CheckCircle, Phone, WhatsappLogo, EnvelopeSimple,
   MagnifyingGlass, DownloadSimple, FileCsv, FilePdf, Smiley,
   SmileyMeh, SmileyAngry, SmileyXEyes, User, Truck, PencilSimple,
-  Microphone, Warning, Trash,
+  Microphone, Warning, Trash, Robot, Sparkle, CircleNotch, CaretDown, CaretUp,
 } from "@phosphor-icons/react";
 
 const STATUS_ALL = ["open", "in_progress", "resolved", "closed"];
@@ -260,10 +260,13 @@ export default function Tickets() {
   return (
     <AppShell title="Complaint Tickets" subtitle="Module 4 · CRM"
       actions={canEdit && (
-        <button data-testid="btn-new-ticket" onClick={() => setOpen(true)}
-                className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
-          <Plus size={14} weight="bold"/>New ticket
-        </button>
+        <div className="flex items-center gap-2">
+          <AutoReplyToggle/>
+          <button data-testid="btn-new-ticket" onClick={() => setOpen(true)}
+                  className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+            <Plus size={14} weight="bold"/>New ticket
+          </button>
+        </div>
       )}
     >
       {/* Iter 98 — sub-tabs: All Tickets / Assigned to me */}
@@ -1020,6 +1023,10 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
   const [replies, setReplies] = useState([]);
   const [replyDraft, setReplyDraft] = useState("");
   const [sending, setSending] = useState(false);
+  // Iter 133 — AI triage analysis
+  const [aiAnalysis, setAiAnalysis] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [showSuperReport, setShowSuperReport] = useState(false);
   const { user: currentUser } = useAuth();
   const replyRef = useRef(null);
 
@@ -1036,6 +1043,20 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
     api.get(`/tickets/${ticket.id}/replies`)
       .then(r => { if (alive) setReplies(r.data); })
       .catch(() => { if (alive) setReplies([]); });
+    // Iter 133 — poll AI analysis until it's ready (max ~40s of polling)
+    let pollCount = 0;
+    const loadAi = async () => {
+      try {
+        const r = await api.get(`/tickets/${ticket.id}/ai-analysis`);
+        if (!alive) return;
+        setAiAnalysis(r.data);
+        if (r.data?.status !== "ready" && r.data?.status !== "failed" && pollCount < 8) {
+          pollCount += 1;
+          setTimeout(loadAi, 5000);
+        }
+      } catch { /* ignore */ }
+    };
+    loadAi();
     return () => { alive = false; };
   }, [ticket.id, saving]);
 
@@ -1050,6 +1071,52 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
       toast.success("Reply sent");
     } catch (e) { toast.error(formatApiError(e)); }
     finally { setSending(false); }
+  };
+
+  // Iter 133 — one-click send of the AI's suggested reply. If admin
+  // edited the draft (populated it into replyDraft via the "Edit" button)
+  // the current draft is sent, otherwise the raw suggestion.
+  const approveAiReply = async () => {
+    if (sending) return;
+    setSending(true);
+    try {
+      const body = replyDraft.trim() || aiAnalysis?.suggested_reply || "";
+      const r = await api.post(`/tickets/${ticket.id}/ai-approve-reply`, { body });
+      setReplies(prev => [...prev, r.data]);
+      setReplyDraft("");
+      setAiAnalysis(prev => prev ? { ...prev, sent_as_reply: true } : prev);
+      toast.success("AI reply sent");
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setSending(false); }
+  };
+
+  const editAiReply = () => {
+    if (!aiAnalysis?.suggested_reply) return;
+    setReplyDraft(aiAnalysis.suggested_reply);
+    requestAnimationFrame(() => replyRef.current?.focus());
+  };
+
+  const regenerateAi = async () => {
+    if (aiLoading) return;
+    setAiLoading(true);
+    try {
+      await api.post(`/tickets/${ticket.id}/ai-regenerate`);
+      setAiAnalysis(prev => ({ ...(prev || {}), status: "pending" }));
+      toast.success("Regenerating AI analysis…");
+      // Poll again
+      let attempts = 0;
+      const poll = async () => {
+        try {
+          const r = await api.get(`/tickets/${ticket.id}/ai-analysis`);
+          setAiAnalysis(r.data);
+          if (r.data?.status === "ready" || r.data?.status === "failed") return;
+          attempts += 1;
+          if (attempts < 8) setTimeout(poll, 5000);
+        } catch { /* ignore */ }
+      };
+      setTimeout(poll, 5000);
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setAiLoading(false); }
   };
 
   const insertTemplate = (tpl) => {
@@ -1239,6 +1306,53 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
           {/* Iter 110 — Activity timeline (read-only) */}
           {activity?.activity && (
             <ActivityTimeline entries={activity.activity}/>
+          )}
+
+          {/* Iter 133 — AI Analysis panel */}
+          <AIAnalysisPanel
+            analysis={aiAnalysis}
+            isSuperadmin={currentUser?.role === "superadmin"}
+            showSuperReport={showSuperReport}
+            setShowSuperReport={setShowSuperReport}
+            onRegenerate={regenerateAi}
+            regenerating={aiLoading}/>
+
+          {/* Iter 133 — AI suggested reply box (yellow) */}
+          {aiAnalysis?.status === "ready" &&
+           aiAnalysis?.suggested_reply &&
+           !aiAnalysis?.sent_as_reply && (
+            <div className="rounded-md border-2 border-[#F5C518] bg-[#FFF9E3] p-3 space-y-2"
+                 data-testid="ai-suggested-reply-box">
+              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold">
+                <Robot size={12} weight="fill"/>Rigo AI · Suggested reply
+                {aiAnalysis.model && (
+                  <span className="ml-auto normal-case tracking-normal text-[9px] text-[#8A8780] font-normal">
+                    {aiAnalysis.model}
+                  </span>
+                )}
+              </div>
+              <div className="text-[13px] whitespace-pre-wrap leading-snug text-[#1A1A1A]"
+                   data-testid="ai-suggested-reply-text">
+                {aiAnalysis.suggested_reply}
+              </div>
+              <div className="flex gap-2">
+                <button type="button" onClick={approveAiReply} disabled={sending}
+                        data-testid="ai-approve-send"
+                        className="h-9 px-3 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center gap-1">
+                  <CheckCircle size={12} weight="fill"/>Send as reply
+                </button>
+                <button type="button" onClick={editAiReply}
+                        data-testid="ai-edit"
+                        className="h-9 px-3 rounded-md border border-[#7A5A11] text-[#7A5A11] hover:bg-[#F9E4B7] text-[11px] font-semibold">
+                  Edit before sending
+                </button>
+                <button type="button" onClick={regenerateAi} disabled={aiLoading}
+                        data-testid="ai-regenerate-inline"
+                        className="ml-auto h-9 px-3 rounded-md text-[#5C5A55] hover:bg-[#F5EAB0] text-[11px]">
+                  {aiLoading ? "Regenerating…" : "Regenerate"}
+                </button>
+              </div>
+            </div>
           )}
 
           {/* Iter 116 — In-modal reply thread */}
@@ -1645,3 +1759,173 @@ function LookupBanner({ lookup }) {
   }
   return null;
 }
+
+
+// -------- AI Analysis Panel (Iter 133) --------
+// Read-only summary of what Rigo AI figured out about the ticket:
+// priority, tag, sentiment, and an investigation report. Superadmin
+// gets an extra 5W root-cause block. `analysis` may be null (never
+// fetched), {status:"pending"} (queued), {status:"failed"} (LLM error),
+// or a full ready record.
+function AIAnalysisPanel({ analysis, isSuperadmin, showSuperReport,
+                            setShowSuperReport, onRegenerate, regenerating }) {
+  const status = analysis?.status;
+
+  if (!analysis || status === "pending") {
+    return (
+      <div className="rounded-md border border-[#DDE7F1] bg-[#F4F8FC] p-3 text-[12px] text-[#1F3A57] inline-flex items-center gap-2 w-full"
+           data-testid="ai-panel-pending">
+        <CircleNotch size={12} className="animate-spin"/>
+        Rigo AI is investigating this ticket…
+      </div>
+    );
+  }
+
+  if (status === "failed") {
+    return (
+      <div className="rounded-md border border-[#F4C7B9] bg-[#FDECE5] p-3 flex items-center gap-2 text-[12px] text-[#7A2E18]"
+           data-testid="ai-panel-failed">
+        <Warning size={12}/>Rigo AI couldn&apos;t analyse this one.
+        <button type="button" onClick={onRegenerate} disabled={regenerating}
+                data-testid="ai-panel-retry"
+                className="ml-auto h-7 px-2 rounded-md bg-[#7A2E18] hover:bg-[#5A2013] text-white text-[11px]">
+          {regenerating ? "Retrying…" : "Retry"}
+        </button>
+      </div>
+    );
+  }
+
+  const priCls = {
+    high:   "bg-[#F4C7B9] text-[#7A2E18]",
+    medium: "bg-[#F9E4B7] text-[#7A5A11]",
+    low:    "bg-[#DDE7F1] text-[#1F3A57]",
+  }[analysis.priority] || "bg-[#E5E2D9] text-[#5C5A55]";
+  const sentCls = {
+    angry:    "bg-[#F4C7B9] text-[#7A2E18]",
+    upset:    "bg-[#F9E4B7] text-[#7A5A11]",
+    neutral:  "bg-[#E5E2D9] text-[#5C5A55]",
+    positive: "bg-[#D4E0D1] text-[#2D5A27]",
+  }[analysis.sentiment] || "bg-[#E5E2D9]";
+
+  return (
+    <div className="rounded-md border border-[#DDE7F1] bg-[#F4F8FC] p-3 space-y-2"
+         data-testid="ai-panel">
+      <div className="flex items-center gap-2 flex-wrap">
+        <Sparkle size={12} weight="fill" className="text-[#1F3A57]"/>
+        <span className="text-[10px] uppercase tracking-[0.2em] text-[#1F3A57] font-semibold">
+          Rigo AI · Analysis
+        </span>
+        {analysis.priority && (
+          <span className={`text-[9px] font-bold uppercase tracking-[0.14em] px-1.5 py-0.5 rounded ${priCls}`}
+                data-testid="ai-panel-priority">
+            {analysis.priority}
+          </span>
+        )}
+        {analysis.tag && (
+          <span className="text-[9px] uppercase tracking-[0.12em] px-1.5 py-0.5 rounded bg-white border border-[#DDE7F1] text-[#1F3A57] font-mono"
+                data-testid="ai-panel-tag">
+            {analysis.tag}
+          </span>
+        )}
+        {analysis.sentiment && (
+          <span className={`text-[9px] uppercase tracking-[0.12em] px-1.5 py-0.5 rounded ${sentCls}`}
+                data-testid="ai-panel-sentiment">
+            {analysis.sentiment}
+          </span>
+        )}
+        <button type="button" onClick={onRegenerate} disabled={regenerating}
+                data-testid="ai-panel-regenerate"
+                className="ml-auto text-[10px] text-[#1F3A57] hover:underline disabled:opacity-60">
+          {regenerating ? "Regenerating…" : "Regenerate"}
+        </button>
+      </div>
+
+      {analysis.summary && (
+        <div className="text-[13px] text-[#1A1A1A] leading-snug font-medium"
+             data-testid="ai-panel-summary">
+          {analysis.summary}
+        </div>
+      )}
+
+      {analysis.investigation_report && (
+        <div className="rounded-md bg-white border border-[#DDE7F1] p-2 text-[12px] whitespace-pre-wrap leading-snug text-[#1A1A1A]"
+             data-testid="ai-panel-investigation">
+          {analysis.investigation_report}
+        </div>
+      )}
+
+      {isSuperadmin && analysis.superadmin_report && (
+        <>
+          <button type="button"
+                  onClick={() => setShowSuperReport(!showSuperReport)}
+                  data-testid="ai-panel-super-toggle"
+                  className="text-[10px] uppercase tracking-[0.16em] text-[#7A2E18] font-semibold inline-flex items-center gap-1">
+            {showSuperReport ? <CaretUp size={10}/> : <CaretDown size={10}/>}
+            Superadmin · 5W root-cause analysis
+          </button>
+          {showSuperReport && (
+            <div className="rounded-md bg-[#FDECE5] border border-[#F4C7B9] p-2 text-[12px] whitespace-pre-wrap leading-snug text-[#7A2E18] font-mono"
+                 data-testid="ai-panel-super-report">
+              {analysis.superadmin_report}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+
+// -------- Auto-Reply Toggle (Iter 133) --------
+// Sits in the Tickets header. Only admin/superadmin can flip it —
+// managers can still see the state (read-only chip).
+function AutoReplyToggle() {
+  const { user } = useAuth();
+  const canToggle = user?.role === "admin" || user?.role === "superadmin";
+  const [enabled, setEnabled] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.get("/crm-ai-settings")
+      .then(r => setEnabled(!!r.data?.auto_reply_enabled))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const toggle = async () => {
+    if (!canToggle || saving) return;
+    setSaving(true);
+    try {
+      await api.put("/crm-ai-settings", { enabled: !enabled });
+      setEnabled(prev => !prev);
+      toast.success(`AI auto-reply ${!enabled ? "enabled" : "disabled"}`);
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setSaving(false); }
+  };
+
+  if (loading) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      disabled={!canToggle || saving}
+      data-testid="ai-auto-reply-toggle"
+      title={canToggle
+        ? (enabled
+            ? "AI auto-reply is ON — click to disable"
+            : "AI auto-reply is OFF — click to enable")
+        : "Only admin / superadmin can change this"}
+      className={`h-10 px-3 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 border ${
+        enabled
+          ? "bg-[#2D5A27] text-white border-[#2D5A27] hover:bg-[#3A7033]"
+          : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"
+      } ${!canToggle ? "cursor-not-allowed opacity-80" : ""}`}
+    >
+      <Robot size={12} weight={enabled ? "fill" : "regular"}/>
+      AI auto-reply: <b>{enabled ? "ON" : "OFF"}</b>
+    </button>
+  );
+}
+

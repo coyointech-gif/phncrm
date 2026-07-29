@@ -26,6 +26,7 @@ class TemplateIn(BaseModel):
     title: str = Field(min_length=2, max_length=120)
     body: str = Field(min_length=2, max_length=2000)
     tags: List[str] = Field(default_factory=list)
+    is_auto_ack: bool = False  # Iter 133 — mark for grievance auto-ack fallback
 
 
 class TemplateUpdateIn(BaseModel):
@@ -33,6 +34,7 @@ class TemplateUpdateIn(BaseModel):
     body: Optional[str] = None
     tags: Optional[List[str]] = None
     is_active: Optional[bool] = None
+    is_auto_ack: Optional[bool] = None
 
 
 def _clean_tags(tags: Optional[List[str]]) -> List[str]:
@@ -89,6 +91,7 @@ async def create_template(body: TemplateIn,
         "title": body.title.strip(),
         "body": body.body.strip(),
         "tags": _clean_tags(body.tags),
+        "is_auto_ack": bool(body.is_auto_ack),
         "is_active": True,
         # Iter 114 — usage counters seed to zero; incremented by /use endpoint
         "use_count": 0,

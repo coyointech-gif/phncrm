@@ -1,0 +1,62 @@
+{
+  "summary": "Iteration 133 Grievance AI Auto-Triage was tested through the public preview with 13 focused API tests, live Gemini triage, Mongo persistence checks, and Playwright admin/superadmin flows. Final backend result: 11/13 passed. Auto-ack fallback, auto-ack template tokens, customer tag-template precedence, AI analysis, role-filtered superadmin report, null/edited approval, regeneration, settings persistence, and enabled auto-reply passed. Two defects remain: admin POST /tickets discards tags, and office users can invoke ai-approve-reply despite the admin/superadmin requirement. Frontend target flows passed, including toggle, AI chips/reports, yellow suggestion Edit/Send, template checkbox persistence, superadmin 5W report, and ticket A/B isolation.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/tickets",
+        "issue": "Admin ticket input has no tags field. A supplied tags array is silently discarded, so Stage 1 cannot prefer a tag-matched acknowledgement template for admin-created tickets and Stage 2 also receives no admin ticket tags.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "POST /api/tickets/{id}/ai-approve-reply",
+        "issue": "Office role receives 200 and posts/marks an AI suggestion as sent. The endpoint uses _CRM_EDIT_ROLES instead of the documented admin/superadmin-only role set.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "CORS middleware / all API endpoints",
+        "issue": "Credentialed CORS auth policy remains non-compliant: preflight returns Access-Control-Allow-Origin: * with no Access-Control-Allow-Credentials; server.py sets allow_credentials=False."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter133_crm_ai.py",
+    "/app/test_reports/pytest/iter133_crm_ai_final.xml",
+    "/app/test_reports/pytest/iter133_auth_playbook.xml"
+  ],
+  "action_items": [
+    "Add tags: List[str] to TicketIn, validate/normalize it, persist it on admin-created tickets, and expose tag selection in the admin New Ticket form if admin tag-matched auto-ack is required.",
+    "Restrict ai-approve-reply to ROLE_ADMIN and ROLE_SUPERADMIN; also reconcile ai-regenerate and AI panel action visibility with the stated admin/superadmin authorization policy.",
+    "Configure explicit environment-driven CORS origins with allow_credentials=True if HttpOnly-cookie cross-origin authentication is intended."
+  ],
+  "critical_code_review_comments": [
+    "crm_routes.py:60-75 omits tags from TicketIn while crm_ai_service._pick_ack_template explicitly relies on ticket.tags; Pydantic therefore drops tags from POST /tickets before persistence.",
+    "crm_routes.py:1621-1623 protects AI approval with _CRM_EDIT_ROLES, which includes manager, coordinator, office_staff, and office, contradicting the endpoint comment and requested admin/superadmin-only behavior.",
+    "Tickets.jsx renders approve/edit/regenerate controls for every CRM editor; add role-gated controls after backend authorization is corrected so unauthorized roles are not offered actions that must fail.",
+    "crm_routes.py is 1728 lines and Tickets.jsx is 1932 lines, both well above the 700-line maintainability guideline; split AI endpoints/services and AI modal components into focused modules."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter133_crm_ai.py",
+    "/app/test_reports/iter133_prepare_ui.py",
+    "/app/test_reports/pytest/iter133_crm_ai.xml",
+    "/app/test_reports/pytest/iter133_crm_ai_retest.xml",
+    "/app/test_reports/pytest/iter133_crm_ai_final.xml",
+    "/app/test_reports/pytest/iter133_auth_playbook.xml",
+    "/app/test_reports/iteration_80.json"
+  ],
+  "success_rate": {
+    "backend": "84.6% (11/13 Iteration 133 tests passed); supplemental auth checks 3/3 passed",
+    "frontend": "100% of 9 executed target assertions/flows passed"
+  },
+  "seed_data_creation": "Created isolated TEST_iter133 tenants/users/customer/templates/tickets for API tests and two default-tenant TEST Iter133 UI tickets with deterministic scoped analyses. All API/UI records, replies, analyses, templates, settings changes, users, and customers were cleaned; zero targeted records remained.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Re-run /app/backend/tests/test_iter133_crm_ai.py after fixes. Current intentional failures are admin ticket tag persistence/template precedence and office-role AI approval. Live Gemini reached ready in all exercised terminal polls and auto-reply posted correctly when enabled. Playwright passed admin toggle, A/B scoped panels, Edit, Send, superadmin report, and Reply Template checkbox. Auth playbook: bcrypt $2b$ and 5-failure lockout passed; HttpOnly OTP cookie passed in the prior referenced suite and code remains unchanged; seed convergence verified by code inspection; CORS still fails explicit credentialed-origin policy.",
+  "rca_of_the_issue": "Admin tag precedence fails because FastAPI/Pydantic TicketIn has no tags property, so extra input is ignored before doc construction and crm_ai_service sees an empty list. Unauthorized approval occurs because approve_ai_reply depends on require_roles(*_CRM_EDIT_ROLES), a broad ticket-edit tuple, rather than _AI_TOGGLE_ROLES/admin-superadmin authorization."
+}

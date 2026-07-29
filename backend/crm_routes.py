@@ -12,6 +12,7 @@ from core import (
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
     ROLE_OFFICE, ROLE_OFFICE_NEW,
 )
+from crm_ai_service import kickoff as _ai_triage_kickoff, run_ticket_ai_triage
 
 router = APIRouter(tags=["crm"])
 
@@ -515,6 +516,8 @@ async def create_ticket(body: TicketIn,
     await db.tickets.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "crm.ticket.create", doc["ticket_no"])
     doc.pop("_id", None)
+    # Iter 133 — kick off AI triage in the background (auto-ack + analysis).
+    _ai_triage_kickoff(doc["id"], user["tenant_id"])
 
     # Iter 96 — if the ticket was raised FROM a chat conversation, post
     # a system note into that thread so both staff & customer see it.
@@ -710,6 +713,8 @@ async def submit_grievance(body: GrievanceIn,
     await db.tickets.insert_one(doc)
     await audit(cust["tenant_id"], cust["id"], "crm.grievance.create", doc["ticket_no"])
     doc.pop("_id", None)
+    # Iter 133 — kick off AI triage (auto-ack + analysis).
+    _ai_triage_kickoff(doc["id"], cust["tenant_id"])
     return {"success": True, "ticket_no": doc["ticket_no"], "id": doc["id"]}
 
 
@@ -1584,3 +1589,139 @@ async def audit_ticket_purges(limit: int = 200,
         r["actor_email"] = actor.get("email") if actor else None
     return rows
 
+
+
+# =====================================================================
+# Iter 133 — AI Triage endpoints
+# =====================================================================
+# Read-only for most CRM roles; only admin/superadmin can toggle the
+# auto-reply setting or approve/edit the AI's suggested reply.
+_AI_TOGGLE_ROLES = (ROLE_SUPERADMIN, ROLE_ADMIN)
+
+
+@router.get("/tickets/{tid}/ai-analysis")
+async def get_ticket_ai_analysis(tid: str,
+                                   user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
+    """Return the AI triage payload for a ticket. Superadmin gets the
+    extended 5W report; everyone else gets the trimmed version."""
+    row = await db.ticket_ai_analysis.find_one(
+        {"ticket_id": tid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not row:
+        return {"status": "pending", "ticket_id": tid}
+    if user.get("role") != ROLE_SUPERADMIN:
+        row.pop("superadmin_report", None)
+    return row
+
+
+class AIApproveIn(BaseModel):
+    body: Optional[str] = None  # allow admin to edit before sending
+
+
+@router.post("/tickets/{tid}/ai-approve-reply")
+async def approve_ai_reply(tid: str, body: AIApproveIn,
+                             user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
+    """Post the AI's suggested reply (optionally edited) as a normal
+    staff reply. Marks the analysis as sent so the yellow box collapses."""
+    analysis = await db.ticket_ai_analysis.find_one(
+        {"ticket_id": tid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not analysis:
+        raise HTTPException(404, "No AI analysis to approve")
+    text = (body.body or analysis.get("suggested_reply") or "").strip()
+    if not text:
+        raise HTTPException(400, "Reply body is empty")
+    now = now_iso()
+    actor = user.get("name") or user.get("email") or user["id"]
+    reply = {
+        "id": new_id(), "tenant_id": user["tenant_id"], "ticket_id": tid,
+        "author_type": "staff",
+        "author_id": user["id"],
+        "author_name": actor,
+        "body": text,
+        "template_id": None,
+        "from_ai_suggestion": True,
+        "created_at": now,
+    }
+    await db.ticket_replies.insert_one(reply)
+    ticket = await db.tickets.find_one(
+        {"id": tid, "tenant_id": user["tenant_id"]},
+        {"_id": 0, "first_response_at": 1, "status": 1},
+    )
+    patch: dict = {"updated_at": now}
+    if ticket and not ticket.get("first_response_at") \
+            and ticket.get("status") == "open":
+        patch["first_response_at"] = now
+    await db.tickets.update_one(
+        {"id": tid, "tenant_id": user["tenant_id"]},
+        {"$set": patch,
+         "$push": {"activity_log": {
+             "at": now, "by": user["id"], "by_name": actor,
+             "kind": "ai_reply_approved", "from": None, "to": None,
+             "note": text[:160],
+         }}},
+    )
+    await db.ticket_ai_analysis.update_one(
+        {"ticket_id": tid, "tenant_id": user["tenant_id"]},
+        {"$set": {"sent_as_reply": True, "sent_as_reply_at": now,
+                  "sent_by": user["id"], "sent_by_name": actor}},
+    )
+    await audit(user["tenant_id"], user["id"], "crm.ai.approve_reply", tid)
+    reply.pop("_id", None)
+    return reply
+
+
+@router.post("/tickets/{tid}/ai-regenerate")
+async def regenerate_ai_analysis(tid: str,
+                                   user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
+    """Force a fresh AI pass — useful when a first attempt failed or
+    after context changed (new payment, new SR)."""
+    ticket = await db.tickets.find_one(
+        {"id": tid, "tenant_id": user["tenant_id"]}, {"_id": 0, "id": 1},
+    )
+    if not ticket:
+        raise HTTPException(404, "Ticket not found")
+    await db.ticket_ai_analysis.update_one(
+        {"ticket_id": tid, "tenant_id": user["tenant_id"]},
+        {"$set": {"status": "pending", "regen_at": now_iso()}},
+        upsert=True,
+    )
+    import asyncio as _asyncio
+    _asyncio.create_task(run_ticket_ai_triage(tid, user["tenant_id"]))
+    await audit(user["tenant_id"], user["id"], "crm.ai.regenerate", tid)
+    return {"success": True, "status": "queued"}
+
+
+class AIToggleIn(BaseModel):
+    enabled: bool
+
+
+@router.get("/crm-ai-settings")
+async def get_crm_ai_settings(user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
+    """Small settings surface used by the Tickets header toggle."""
+    row = await db.tenant_settings.find_one(
+        {"tenant_id": user["tenant_id"], "key": "crm_ai_auto_reply"},
+        {"_id": 0, "value": 1, "updated_at": 1, "updated_by_name": 1},
+    )
+    return {
+        "auto_reply_enabled": bool(row and row.get("value") is True),
+        "updated_at": (row or {}).get("updated_at"),
+        "updated_by_name": (row or {}).get("updated_by_name"),
+    }
+
+
+@router.put("/crm-ai-settings")
+async def put_crm_ai_settings(body: AIToggleIn,
+                                user: dict = Depends(require_roles(*_AI_TOGGLE_ROLES))):
+    now = now_iso()
+    await db.tenant_settings.update_one(
+        {"tenant_id": user["tenant_id"], "key": "crm_ai_auto_reply"},
+        {"$set": {"value": bool(body.enabled),
+                  "updated_at": now,
+                  "updated_by": user["id"],
+                  "updated_by_name": user.get("name") or user.get("email")}},
+        upsert=True,
+    )
+    await audit(user["tenant_id"], user["id"], "crm.ai.toggle_auto_reply",
+                 meta={"enabled": bool(body.enabled)})
+    return {"success": True, "enabled": bool(body.enabled)}
