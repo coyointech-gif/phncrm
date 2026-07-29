@@ -5939,3 +5939,42 @@ Backend: `/app/backend/registration_cert_routes.py`
 - Canonical challan field `count` used (with `bag_count` legacy fallback).
 
 **Verified:** iter_79 → 13/13 backend + 4/4 Playwright flows green.
+
+---
+
+## Iteration 133 (2026-07-28) — Grievance AI Auto-Triage (Rigo AI)
+
+**Two-stage automatic response for every new ticket**
+
+**Stage 1 · Instant Auto-Ack** (fires within ~1s)
+- Reply template chosen by priority: (a) template whose tags overlap the ticket's tags, (b) template flagged `is_auto_ack=true`, (c) hardcoded polite fallback.
+- Rendered with `{customer_name}` / `{ticket_no}` tokens, posted as `author_type=system, is_auto_ack=true` ticket reply.
+- Ticket doc updated with `first_response_at`, `auto_ack_at`, `auto_ack_template_id`; activity log entry pushed.
+
+**Stage 2 · AI Investigation** (background, ~5-15s)
+- Context compiled: recent SRs, invoices, pending collections, past tickets for the customer.
+- LLM call via Emergent Universal Key → **Gemini 3 Flash Preview** (~40× cheaper than Claude Sonnet 4.5, `CRM_AI_MODEL` env overrides).
+- Strict JSON output stored in `ticket_ai_analysis` collection: `{priority, tag, sentiment, summary, investigation_report, superadmin_report, suggested_reply, model, generated_at, sent_as_reply}`.
+- Ticket doc gets `ai_priority`, `ai_tag`, `ai_sentiment`, `ai_analysis_at` for list-view filters and cards.
+- If tenant setting `crm_ai_auto_reply=true` → suggested reply auto-posted as a system reply immediately.
+
+**Backend surface**
+- `POST /api/tickets` and `POST /api/me/grievance` → both kick off `crm_ai_service.kickoff()` after insertion.
+- `GET /api/tickets/{id}/ai-analysis` → returns analysis; `superadmin_report` only for `role=superadmin`.
+- `POST /api/tickets/{id}/ai-approve-reply` (admin/superadmin) → posts suggestion (with optional edit) as staff reply.
+- `POST /api/tickets/{id}/ai-regenerate` → forces a fresh pass.
+- `GET/PUT /api/crm-ai-settings` → tenant toggle for auto-reply.
+- `POST/PUT /api/reply-templates` → new `is_auto_ack` flag persisted.
+- `TicketIn.tags` now accepted + normalised (trim, lowercase, dedupe, cap 10, non-string filter).
+
+**Frontend surface**
+- Tickets header: `AutoReplyToggle` chip (admin/superadmin can flip; office sees read-only state).
+- Edit ticket modal: new `AIAnalysisPanel` (priority/tag/sentiment chips, summary, investigation report; superadmin sees expandable 5W root-cause block).
+- Yellow "Rigo AI · Suggested reply" box above the reply composer with Send / Edit / Regenerate actions (admin/superadmin only; other CRM editors see a read-only notice).
+- Reply Templates modal: `is_auto_ack` checkbox to mark a template as the default acknowledgement.
+
+**Per-ticket scoping guarantee**
+- Every AI analysis and every auto-reply is keyed by `ticket_id`. Suggested replies are prompted to always mention the `ticket_no` so multi-ticket customers get distinct answers.
+
+**Verified:** iter_81 → 16/16 backend + full Playwright role-gated flows green (admin sees actions, office/manager see read-only notice).
+
