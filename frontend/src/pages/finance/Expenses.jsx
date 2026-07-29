@@ -30,30 +30,27 @@ const fmtInr = (n) =>
   new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 })
     .format(Number(n || 0));
 
-// Iter 134 fix — use IST for date calcs to match backend dashboard,
-// otherwise between 00:00-05:30 IST (18:30-24:00 UTC prev day) the tiles
-// and lists would show different totals.
-const _istDate = () => {
-  const now = new Date();
-  const ist = new Date(now.getTime() + now.getTimezoneOffset() * 60_000 + 5.5 * 3600_000);
-  return ist;
-};
-const today = () => _istDate().toISOString().slice(0, 10);
-const daysAgoIso = (n) => {
-  const d = _istDate();
-  d.setDate(d.getDate() - n);
-  return d.toISOString().slice(0, 10);
-};
+// Iter 134 fix — proper IST date helpers using Intl.DateTimeFormat.
+// The previous implementation double-adjusted (getTimezoneOffset already
+// zeroed out on Asia/Kolkata browsers). This formatter always produces
+// the wall-clock date in Kolkata, regardless of the user's timezone.
+const _KOLKATA_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+});
+const _istIso = (d = new Date()) => _KOLKATA_FMT.format(d);  // "YYYY-MM-DD"
+const today = () => _istIso();
+const daysAgoIso = (n) => _istIso(new Date(Date.now() - n * 86400_000));
 const startOfWeek = () => {
-  const d = _istDate();
-  const day = (d.getDay() + 6) % 7; // Mon=0
-  d.setDate(d.getDate() - day);
+  // Compute Monday-of-week for the *current IST day*.
+  const iso = today();               // YYYY-MM-DD in IST
+  const d = new Date(iso + "T00:00:00Z");  // treat that IST date as UTC midnight
+  const day = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - day);
   return d.toISOString().slice(0, 10);
 };
 const startOfMonth = () => {
-  const d = _istDate();
-  d.setDate(1);
-  return d.toISOString().slice(0, 10);
+  const iso = today();
+  return iso.slice(0, 8) + "01";
 };
 
 const DATE_PRESETS = [

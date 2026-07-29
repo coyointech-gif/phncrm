@@ -5978,3 +5978,31 @@ Backend: `/app/backend/registration_cert_routes.py`
 
 **Verified:** iter_81 → 16/16 backend + full Playwright role-gated flows green (admin sees actions, office/manager see read-only notice).
 
+
+---
+
+## Iteration 134 (2026-07-29) — Expense Module + Daily Briefing (Phase A)
+
+### Expenses (Risk & Finance → Expenses)
+- Full CRUD with 13 fields; approval workflow (Pending/Approved/Rejected) with role gating (Approve/Reject requires superadmin/admin/manager; Delete requires superadmin/admin).
+- Filters: Today · Yesterday · This Week · This Month · Custom Range + Department, Type, Staff, Vehicle, Payment Method, Approval Status.
+- Dashboard tiles + charts (recharts): Today · Week · Month · Pending Approval, Monthly Trend line (6mo), Top 10 highest, By Department / Type / Vehicle / Staff bar panels.
+- **Fleet auto-link**: `POST /api/fuel` and `POST /api/maintenance` (cost>0) now auto-create a matching expense with `linked_source='fleet_fuel|fleet_maintenance'` + `linked_source_id`. Linked rows are read-only from the Expense side; deleting the fleet row deletes the mirror. Idempotent — no duplicates on retry.
+- Server-side date validation (400 on malformed input); IST-safe frontend date helpers via `Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kolkata'})`.
+- Permission catalog: `finance.expenses`, `finance.expenses_approve`. Office/Coordinator get view+create by default.
+
+### Daily Briefing (Operations → Daily Briefing · admin/manager)
+- `GET /api/daily-briefing` returns cached-per-day briefing (per tenant). `?refresh=true` regenerates. `GET /api/daily-briefing/history` returns last 14.
+- 7 sections rendered: Today's Mission · Yesterday's Performance · Today's Schedule · AI Risk Alerts · Finance Snapshot · Team Recognition · Improvement Areas.
+- LLM: **Gemini 3 Flash Preview** via Emergent Universal Key (~40× cheaper than Claude Sonnet 4.5). `BRIEFING_AI_MODEL` env overrides.
+- Server-side narrative shape normalisation (`risk_bullets`/`improvement_bullets` always arrays) so frontend `.map()` is safe.
+- Print PDF via `window.print()` + `@media print` CSS.
+
+### Deferred to Phase B
+- 5:00 PM daily expense reminder popup (needs cron + department-head resolution)
+- Detailed report exports (Daily/Weekly/Monthly/Dept/Vehicle/Staff/vs-Budget) with Excel/PDF/Print
+- Weather alert integration for Risk Alerts section
+- Budget management table + Expense-vs-Budget report
+
+**Verified:** iter_83 → 20/20 backend + all role-gated frontend flows (office/manager/admin) green. IST timezone edge fixed post-review.
+
