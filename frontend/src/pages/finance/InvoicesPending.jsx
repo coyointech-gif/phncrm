@@ -45,6 +45,24 @@ export default function InvoicesPending() {
     return true;
   });
 
+  // Iter 136 fix — SR-pending "edit" was navigating to
+  // /finance/invoices?new=1&sr=<id>, but the Invoices page never read
+  // those query params, so nothing happened. Now we create the draft
+  // in-place (via the same from-request endpoint used by "Create
+  // Invoice") and immediately open the DraftInvoiceEditor so office
+  // staff can adjust weights / charges before finalising.
+  const editPending = async (rid) => {
+    setBusy(b => ({ ...b, [rid]: true }));
+    try {
+      const res = await api.post(`/finance/invoices/from-request/${rid}`);
+      toast.success(`Draft ${res.data.invoice_no} ready to edit`);
+      await load();
+      setTab("drafts");
+      setEditFor(res.data.id);
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(b => ({ ...b, [rid]: false }));
+  };
+
   const generate = async (rid) => {
     if (!window.confirm("Auto-generate the invoice for this completed service request?")) return;
     setBusy(b => ({ ...b, [rid]: true }));
@@ -117,7 +135,7 @@ export default function InvoicesPending() {
           Field-staff drafts
         </TabBtn>
         <TabBtn active={tab === "pending"} onClick={() => setTab("pending")}
-                count={rows.length} testid="ip-tab-pending" Icon={Receipt}>
+                count={rows.length} testid="ip-tab-sr-pending" Icon={Receipt}>
           SR-pending invoices
         </TabBtn>
       </div>
@@ -212,12 +230,13 @@ export default function InvoicesPending() {
                                 className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] mr-1">
                             <ArrowSquareOut size={14}/>
                           </Link>
-                          <Link to={`/finance/invoices?new=1&sr=${r.id}`}
+                          <button onClick={() => editPending(r.id)}
+                                disabled={busy[r.id]}
                                 data-testid={`ip-sr-edit-${r.id}`}
-                                title="Compose invoice with pre-filled service data"
-                                className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] mr-1">
+                                title="Create draft and open editor to adjust weights / charges"
+                                className="h-8 w-8 inline-flex items-center justify-center border border-[#E5E2D9] rounded hover:bg-[#F7F6F2] disabled:opacity-50 mr-1">
                             <PencilSimple size={14}/>
-                          </Link>
+                          </button>
                           <button onClick={() => generate(r.id)} disabled={busy[r.id]}
                                   data-testid={`ip-create-${r.id}`}
                                   className="h-8 px-3 inline-flex items-center gap-1.5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-[11px] font-medium">

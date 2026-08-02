@@ -1,0 +1,80 @@
+{
+  "summary": "Verified both Invoice Pending pencil flows through the public URL and focused APIs. Field-staff draft editing, save-only persistence, close/cancel, audit trail isolation, and non-draft PUT rejection pass. The SR-pending pencil remains functionally broken because from-request creates a normal unpaid invoice rather than a draft; the editor GET returns 400 and auto-closes. Save & approve completes but returns status 'active' instead of the required 'issued'. Focused backend: 4/7 passed; auth playbook subset: 3/3 passed.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/finance/invoices/from-request/{rid}",
+        "issue": "Creates an invoice with payment_status='unpaid' and no status instead of status/payment_status='draft'. The subsequent GET /api/finance/draft-invoices/{id} returns 400 'Invoice is not a draft', and the invoice is absent from GET /api/finance/draft-invoices.",
+        "priority": "CRITICAL"
+      },
+      {
+        "endpoint": "POST /api/finance/draft-invoices/{id}/finalize",
+        "issue": "Finalization returns status='active'; the required Save & approve contract is status='issued'.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "CORS middleware / all API endpoints",
+        "issue": "Auth playbook CORS requirement still fails: preflight returns Access-Control-Allow-Origin: * and no Access-Control-Allow-Credentials instead of explicit credentialed origins."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "SR-pending pencil → create draft → auto-open editor",
+        "issue": "POST succeeds and the ready-to-edit toast appears, but DraftInvoiceEditor immediately receives 400 from its GET and closes; the created invoice does not appear in the Drafts tab.",
+        "affected_selectors": [
+          "[data-testid='ip-sr-edit-<sr_id>']",
+          "[data-testid='draft-editor-modal']",
+          "[data-testid='ip-tab-drafts']"
+        ]
+      },
+      {
+        "flow": "Draft Save & approve",
+        "issue": "The UI finalizes and removes the row, but the API response has status='active', not the required 'issued'.",
+        "affected_selectors": [
+          "[data-testid='draft-save-approve']",
+          "[data-testid='ip-draft-<invoice_id>']"
+        ]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter136_invoice_pending.py",
+    "/app/test_reports/pytest/iter136_invoice_pending.xml",
+    "/app/test_reports/pytest/iter136_auth_playbook.xml",
+    "/app/test_reports/iter136_prepare_ui.py"
+  ],
+  "action_items": [
+    "Change the from-request edit path to create a true draft (status='draft', payment_status='draft') and suppress normal invoice side effects such as customer email until finalization; then ensure it is returned by the draft list and loadable by DraftInvoiceEditor.",
+    "Align draft finalization with the required canonical status='issued' rather than 'active', or update the contract consistently if 'active' is intentionally canonical.",
+    "Configure CORS with explicit allowed origins and allow_credentials=true when the deferred auth hardening is scheduled.",
+    "Retest both pencil flows end to end after backend fixes."
+  ],
+  "critical_code_review_comments": [
+    "create_invoice_from_request reuses create_manual_invoice, whose invoice document has payment_status='unpaid' and no draft status; the frontend labels the result a draft, switches tabs, and opens an editor that correctly rejects it. A dedicated draft creation mode/helper is required rather than only changing the frontend.",
+    "finalize_draft_invoice writes status='active', while the older approve endpoint writes status='issued'; this creates inconsistent terminal invoice statuses across approval paths.",
+    "The SR edit button's requested test id was ip-tab-sr-pending but the component exposed ip-tab-pending; this testability-only mismatch was corrected."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter136_invoice_pending.py",
+    "/app/test_reports/iter136_prepare_ui.py",
+    "/app/frontend/src/pages/finance/InvoicesPending.jsx",
+    "/app/test_reports/pytest/iter136_invoice_pending.xml",
+    "/app/test_reports/pytest/iter136_auth_playbook.xml",
+    "/app/test_reports/iteration_84.json"
+  ],
+  "success_rate": {
+    "backend": "57% target API (4/7); auth playbook subset 100% (3/3)",
+    "frontend": "70% focused checks (7/10); critical SR edit outcome failed"
+  },
+  "seed_data_creation": "Created isolated TEST_iter136 customers, packages, waste types, two draft invoices, one non-draft invoice, and completed SRs in the admin tenant. API and UI fixture cleanup completed; generated from-request invoices and related records were removed.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use the existing focused pytest and UI seeder. Draft pencil opens; distance save returns 200, shows 'Draft updated', closes, and refreshes the total. Close and trail regressions pass. SR pencil POST returns 200 and toast, but GET draft-invoices/{new_id} returns 400 twice in the dev StrictMode preview, the modal closes, and no draft row appears. Auth checks confirmed real password+OTP login with HttpOnly cookies, bcrypt $2b$ hash, and lockout after five failures; seed.py source converges changed admin passwords. CORS remains the known wildcard/non-credentialed gap.",
+  "rca_of_the_issue": "InvoicesPending.editPending correctly calls from-request and opens DraftInvoiceEditor, but finance_routes.create_invoice_from_request delegates to create_manual_invoice. That helper creates a normal unpaid invoice without status='draft', auto-emails as a normal manual invoice, and the SR is immediately back-linked. DraftInvoiceEditor then calls GET /finance/draft-invoices/{id}; its draft guard sees neither status nor payment_status equal to draft and returns 400, causing the editor catch handler to toast the error and call onClose. Separately, finalize_draft_invoice hardcodes status='active', causing the approval status mismatch."
+}

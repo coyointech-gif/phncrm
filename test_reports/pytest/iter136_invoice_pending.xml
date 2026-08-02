@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="3" skipped="0" tests="7" time="1.002" timestamp="2026-08-02T16:47:24.707253+00:00" hostname="agent-env-9c636b93-c34f-4571-a4a9-4001a4f4cb51"><testcase classname="tests.test_iter136_invoice_pending" name="test_pending_and_draft_lists_expose_seeded_rows" time="0.342" /><testcase classname="tests.test_iter136_invoice_pending" name="test_get_and_put_draft_persist_distance_and_notes" time="0.169" /><testcase classname="tests.test_iter136_invoice_pending" name="test_audit_trail_opens_for_draft" time="0.058" /><testcase classname="tests.test_iter136_invoice_pending" name="test_put_rejects_non_draft_invoice" time="0.051" /><testcase classname="tests.test_iter136_invoice_pending" name="test_save_and_approve_flips_status_to_issued" time="0.057"><failure message="AssertionError: assert 'active' == 'issued'&#10;  &#10;  - issued&#10;  + active">tests/test_iter136_invoice_pending.py:312: in test_save_and_approve_flips_status_to_issued
+    assert data["status"] == "issued"
+E   AssertionError: assert 'active' == 'issued'
+E     
+E     - issued
+E     + active</failure></testcase><testcase classname="tests.test_iter136_invoice_pending" name="test_from_request_creates_a_draft_invoice" time="0.059"><failure message="KeyError: 'status'">tests/test_iter136_invoice_pending.py:323: in test_from_request_creates_a_draft_invoice
+    assert data["status"] == "draft"
+           ^^^^^^^^^^^^^^
+E   KeyError: 'status'</failure></testcase><testcase classname="tests.test_iter136_invoice_pending" name="test_from_request_result_can_load_in_draft_editor" time="0.071"><failure message="AssertionError: {&quot;detail&quot;:&quot;Invoice is not a draft&quot;}&#10;assert 400 == 200&#10; +  where 400 = &lt;Response [400]&gt;.status_code">tests/test_iter136_invoice_pending.py:331: in test_from_request_result_can_load_in_draft_editor
+    assert response.status_code == 200, response.text
+E   AssertionError: {"detail":"Invoice is not a draft"}
+E   assert 400 == 200
+E    +  where 400 = &lt;Response [400]&gt;.status_code</failure></testcase></testsuite></testsuites>

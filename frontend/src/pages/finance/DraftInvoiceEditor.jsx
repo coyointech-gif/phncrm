@@ -54,7 +54,7 @@ export default function DraftInvoiceEditor({ invoiceId, onClose, onSaved }) {
       }
     })();
     return () => { alive = false; };
-  }, [invoiceId, onClose]);
+  }, [invoiceId]);
 
   const inv = ctx?.invoice;
   const included = ctx?.included_types || [];
