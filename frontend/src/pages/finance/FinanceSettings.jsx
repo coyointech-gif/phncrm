@@ -178,13 +178,22 @@ export default function FinanceSettings() {
           </div>
 
           <div className="border-t border-[#E5E2D9] pt-5">
-            <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">UPI / QR for printed bills</div>
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-3">
+              Manual UPI · Customer &ldquo;Pay via UPI app&rdquo; button
+            </div>
+            <div className="text-[11px] text-[#8A8780] mb-3 -mt-1.5">
+              Save your business UPI ID here. The customer&apos;s invoice screen
+              shows an <b>Open UPI app to pay</b> button that fires a
+              <code className="mx-1 px-1 py-0.5 bg-[#F5F2EA] rounded font-mono">upi://pay</code>
+              deep link (GPay, PhonePe, Paytm, BHIM…) and pre-fills the amount &amp; note.
+              The saved UPI ID is ALSO printed on PDF invoices next to the optional QR image.
+            </div>
             <div className="grid grid-cols-2 gap-3 mb-3">
               <div>
-                <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">UPI ID</label>
+                <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">UPI ID (VPA)</label>
                 <input value={form.upi_id || ""} data-testid="upi-id"
                        onChange={e => setForm(f => ({ ...f, upi_id: e.target.value }))}
-                       placeholder="rescigo@okhdfcbank"
+                       placeholder="rescigohealth@ibl"
                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
               </div>
               <div>
@@ -195,7 +204,7 @@ export default function FinanceSettings() {
                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
               </div>
             </div>
-            <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">UPI QR image</label>
+            <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1.5">UPI QR image (optional · shown on printed bills only)</label>
             <div className="flex items-start gap-3">
               <div className="w-32 h-32 border-2 border-dashed border-[#E5E2D9] rounded-md flex items-center justify-center bg-white overflow-hidden">
                 {form.upi_qr_image ? (

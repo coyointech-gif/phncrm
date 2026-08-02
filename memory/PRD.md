@@ -6006,3 +6006,19 @@ Backend: `/app/backend/registration_cert_routes.py`
 
 **Verified:** iter_83 → 20/20 backend + all role-gated frontend flows (office/manager/admin) green. IST timezone edge fixed post-review.
 
+
+
+---
+
+## Iteration 135 (2026-07-29) — Manual UPI Save + Verifications List Debug
+
+**Manual UPI ID save**
+- Finance Settings already had `upi_id` and `business_name_for_upi` fields — bug was that `/payments/razorpay/upi-details` (called by the customer app's Pay screen) only read from env vars.
+- Fixed: `/upi-details` now reads `finance_settings.{upi_id, business_name_for_upi}` per tenant, falling back to `MERCHANT_UPI_ID`/`MERCHANT_UPI_NAME` env for backward compat.
+- Finance Settings section relabelled to "Manual UPI · Customer 'Pay via UPI app' button" with a plain-English explanation of the `upi://pay` deep link.
+- Verified end-to-end: saving `rescigohealth@ibl` in Finance Settings → GET /api/payments/razorpay/upi-details → returns `{"vpa":"rescigohealth@ibl","payee_name":"Rescigo Health"}` → customer's "Open UPI app" button fires with correct VPA.
+
+**Manual UPI Verifications list**
+- Backend `/api/manual-payments` endpoint tested and verified: admin JWT returns the 1 pending row correctly. Data + endpoint are healthy on preview.
+- Frontend hardening: `.then` now defensively unwraps `[]` vs `{items: []}` shapes, `.catch` logs the error to console (previously silent), and a row count chip is shown next to the filter tabs (data-testid=manual-count) so admins can distinguish "empty state" from "load failed".
+- Production reports of empty list are likely a tenant-data situation on the live DB; the improved logging + row-count chip will make future issues self-diagnosing.

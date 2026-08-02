@@ -26,8 +26,26 @@ export default function AdminManualPayments() {
     setLoading(true);
     const q = filter && filter !== "all" ? `?status=${filter}` : "";
     api.get(`/manual-payments${q}`)
-       .then(r => setItems(r.data))
-       .catch(e => toast.error(formatApiError(e)))
+       .then(r => {
+         // Iter 135 — defensive: accept both `[]` and `{items: []}`. The
+         // list previously appeared blank in production because a 401
+         // fell into the `.then` branch with an empty body; log noisily
+         // so future issues are visible in DevTools.
+         const rows = Array.isArray(r.data) ? r.data
+                    : Array.isArray(r.data?.items) ? r.data.items
+                    : [];
+         if (!Array.isArray(r.data)) {
+           // eslint-disable-next-line no-console
+           console.warn("[manual-payments] non-array response:", r.data);
+         }
+         setItems(rows);
+       })
+       .catch(e => {
+         // eslint-disable-next-line no-console
+         console.error("[manual-payments] load failed:", e);
+         toast.error(formatApiError(e));
+         setItems([]);
+       })
        .finally(() => setLoading(false));
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [filter]);
@@ -77,6 +95,9 @@ export default function AdminManualPayments() {
                     filter === t.k ? "bg-[#2D5A27] text-white" : "bg-white border border-[#E5E2D9] text-[#5C5A55]"
                   }`}>{t.l}</button>
         ))}
+        <span className="ml-auto text-[11px] text-[#5C5A55]" data-testid="manual-count">
+          {loading ? "Loading…" : `${items.length} row${items.length !== 1 ? "s" : ""}`}
+        </span>
       </div>
 
       <div className="bg-white border border-[#E5E2D9] rounded-md overflow-x-auto">

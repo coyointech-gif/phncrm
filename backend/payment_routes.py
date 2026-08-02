@@ -372,10 +372,23 @@ async def my_manual_payments(customer: dict = Depends(get_current_customer)):
 @router.get("/upi-details")
 async def get_upi_details(customer: dict = Depends(get_current_customer)):
     """Public — customer needs the VPA + name to construct a UPI deep link
-    or paste into any UPI app."""
+    or paste into any UPI app.
+
+    Iter 135 — reads the UPI ID + payee name from tenant `finance_settings`
+    first, falling back to the process-wide env vars for backward
+    compatibility. Saving `upi_id` in Finance Settings now actually
+    reaches the customer's Pay screen.
+    """
+    tid = customer.get("tenant_id")
+    fs = await db.finance_settings.find_one(
+        {"tenant_id": tid},
+        {"_id": 0, "upi_id": 1, "business_name_for_upi": 1},
+    ) if tid else None
     return {
-        "vpa": os.environ.get("MERCHANT_UPI_ID", ""),
-        "payee_name": os.environ.get("MERCHANT_UPI_NAME", "Rescigo Health"),
+        "vpa": (fs or {}).get("upi_id")
+            or os.environ.get("MERCHANT_UPI_ID", ""),
+        "payee_name": (fs or {}).get("business_name_for_upi")
+            or os.environ.get("MERCHANT_UPI_NAME", "Rescigo Health"),
     }
 
 
