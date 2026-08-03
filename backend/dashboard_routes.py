@@ -111,13 +111,52 @@ async def _enrich_actors(rows: list[dict]) -> list[dict]:
     if user_ids:
         async for u in db.users.find(
             {"id": {"$in": user_ids}},
-            {"_id": 0, "id": 1, "name": 1, "email": 1},
+            {"_id": 0, "id": 1, "name": 1, "email": 1, "role": 1},
         ):
-            umap[u["id"]] = u
+            umap[u["id"]] = {**u, "_kind": "user"}
+        # Iter 138 — audit actor rendering used to fall back to the raw
+        # user UUID when the actor wasn't in db.users (customers on
+        # /me, field staff on /staff-app, public-facing endpoints).
+        # Look up the remaining ids in customers + field_staff so the
+        # UI always shows a readable name.
+        missing = [uid for uid in user_ids if uid not in umap]
+        if missing:
+            async for c in db.customers.find(
+                {"id": {"$in": missing}},
+                {"_id": 0, "id": 1, "name": 1, "email": 1, "phone": 1},
+            ):
+                umap[c["id"]] = {
+                    "id": c["id"],
+                    "name": c.get("name") or c.get("phone") or "",
+                    "email": c.get("email") or c.get("phone") or "",
+                    "role": "customer",
+                    "_kind": "customer",
+                }
+            still_missing = [uid for uid in user_ids if uid not in umap]
+            if still_missing:
+                async for fs in db.field_staff.find(
+                    {"id": {"$in": still_missing}},
+                    {"_id": 0, "id": 1, "name": 1, "email": 1, "phone": 1},
+                ):
+                    umap[fs["id"]] = {
+                        "id": fs["id"],
+                        "name": fs.get("name") or fs.get("phone") or "",
+                        "email": fs.get("email") or fs.get("phone") or "",
+                        "role": "field_staff",
+                        "_kind": "field_staff",
+                    }
     for r in rows:
         u = umap.get(r.get("user_id")) or {}
-        r["actor"] = u.get("name") or r.get("user_id")
+        # Special "public" actor for self-register endpoints.
+        raw_uid = r.get("user_id") or ""
+        if not u and raw_uid == "public":
+            r["actor"] = "Public"
+            r["actor_email"] = ""
+            r["actor_role"] = "public"
+            continue
+        r["actor"] = u.get("name") or raw_uid
         r["actor_email"] = u.get("email", "")
+        r["actor_role"] = u.get("role", "")
     return rows
 
 
@@ -163,6 +202,29 @@ async def list_actors(user: dict = Depends(ADMIN_DEP)):
             {"_id": 0, "id": 1, "name": 1, "email": 1, "role": 1},
         ):
             umap[u["id"]] = u
+        # Fall back to customer + field_staff collections (Iter 138)
+        missing = [uid for uid in user_ids if uid not in umap]
+        if missing:
+            async for c in db.customers.find(
+                {"id": {"$in": missing}},
+                {"_id": 0, "id": 1, "name": 1, "email": 1, "phone": 1},
+            ):
+                umap[c["id"]] = {
+                    "name": c.get("name") or c.get("phone") or "",
+                    "email": c.get("email") or c.get("phone") or "",
+                    "role": "customer",
+                }
+            still_missing = [uid for uid in user_ids if uid not in umap]
+            if still_missing:
+                async for fs in db.field_staff.find(
+                    {"id": {"$in": still_missing}},
+                    {"_id": 0, "id": 1, "name": 1, "email": 1, "phone": 1},
+                ):
+                    umap[fs["id"]] = {
+                        "name": fs.get("name") or fs.get("phone") or "",
+                        "email": fs.get("email") or fs.get("phone") or "",
+                        "role": "field_staff",
+                    }
     out = []
     for r in rows:
         uid = r["_id"]

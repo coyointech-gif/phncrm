@@ -210,8 +210,19 @@ async def create_office_staff(body: OfficeStaffIn,
 async def list_office_staff(role: Optional[str] = None, status: Optional[str] = None,
                              include_deleted: bool = False,
                              user: dict = Depends(require_roles(*_MANAGE_ROLES))):
-    role_q = await _office_role_query(user["tenant_id"])
-    q = {"tenant_id": user["tenant_id"], "role": role_q}
+    tid = user["tenant_id"]
+    # Iter 138 — Previously this endpoint filtered to a narrow role
+    # allow-list (`_office_role_query`), which meant staff assigned to
+    # a custom role that was later deactivated, OR staff with role
+    # keys not in the historical set, silently disappeared from the
+    # Staff Management UI even though they could still log in with a
+    # valid JWT. Now we EXCLUDE only customer/field_staff/public and
+    # (unless superadmin) superadmin — so orphaned accounts are always
+    # visible and can be audited/deleted.
+    hidden_roles = ["customer", "field_staff", "public"]
+    if user.get("role") != ROLE_SUPERADMIN:
+        hidden_roles.append(ROLE_SUPERADMIN)
+    q: dict = {"tenant_id": tid, "role": {"$nin": hidden_roles}}
     if role:
         q["role"] = role
     if status:
@@ -224,13 +235,48 @@ async def list_office_staff(role: Optional[str] = None, status: Optional[str] = 
             {"deleted_at": {"$exists": False}},
         ]
     rows = await db.users.find(q, {"_id": 0, "password_hash": 0}).sort("created_at", -1).to_list(2000)
-    # Attach active-session flag
+
+    # Load active custom-role keys so we can flag any user whose role
+    # is a custom role that has since been deactivated (=> hidden from
+    # the tabs / role picker but still valid at auth time).
+    active_custom = set()
+    async for c in db.custom_roles.find(
+        {"tenant_id": tid, "is_active": {"$ne": False}},
+        {"_id": 0, "key": 1},
+    ):
+        if c.get("key"):
+            active_custom.add(c["key"])
+    all_custom = set()
+    async for c in db.custom_roles.find(
+        {"tenant_id": tid}, {"_id": 0, "key": 1},
+    ):
+        if c.get("key"):
+            all_custom.add(c["key"])
+
+    builtin_office_roles = set(ALLOWED_OFFICE_ROLES) | set(EXTRA_ASSIGNABLE_BUILTIN_ROLES)
+    # Attach active-session flag + orphan diagnostics
     for u in rows:
         s = await db.user_duty_sessions.find_one(
-            {"tenant_id": user["tenant_id"], "user_id": u["id"], "end_time": None},
+            {"tenant_id": tid, "user_id": u["id"], "end_time": None},
             {"_id": 0, "status": 1, "start_time": 1},
         )
         u["current_duty"] = s
+        u["is_deleted"] = bool(u.get("deleted_at"))
+        role_key = u.get("role") or ""
+        if role_key in builtin_office_roles:
+            u["role_orphan"] = False
+            u["custom_role_deactivated"] = False
+        elif role_key in active_custom:
+            u["role_orphan"] = False
+            u["custom_role_deactivated"] = False
+        elif role_key in all_custom:
+            # Custom role exists but was deactivated
+            u["role_orphan"] = False
+            u["custom_role_deactivated"] = True
+        else:
+            # Role key doesn't map to anything the admin panel knows about
+            u["role_orphan"] = True
+            u["custom_role_deactivated"] = False
     return rows
 
 
@@ -384,6 +430,67 @@ async def activate(sid: str,
 # ============================================================
 # Bulk delete (superadmin password gate) + email change + password resend
 # ============================================================
+
+
+class HardDeleteIn(BaseModel):
+    password: str
+
+
+@router.post("/office-staff/{sid}/hard-delete")
+async def hard_delete_office_staff(sid: str, body: HardDeleteIn,
+                                     user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
+    """Iter 138 — Permanently purge a single office-staff record.
+    Requires the superadmin's password (re-entered from the UI). Unlike
+    the DELETE endpoint, this bypasses the historical role allow-list
+    so orphaned accounts (custom role deactivated / off-list roles)
+    can also be purged."""
+    await _verify_superadmin_password(user, body.password)
+    if sid == user["id"]:
+        raise HTTPException(400, "You cannot delete your own account.")
+    existing = await db.users.find_one(
+        {"id": sid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not existing:
+        raise HTTPException(404, "Staff not found")
+    # Refuse to purge superadmin / customer / field_staff via this route
+    if existing.get("role") in (ROLE_SUPERADMIN, "customer", "field_staff", "public"):
+        raise HTTPException(400,
+                              f"Cannot hard-delete a {existing.get('role')} via office-staff route.")
+    await _end_active_session(user["tenant_id"], sid, reason="hard-deleted")
+    await db.users.delete_one({"id": sid, "tenant_id": user["tenant_id"]})
+    await audit(user["tenant_id"], user["id"], "office_staff.hard_delete", sid,
+                meta={"email": existing.get("email"), "role": existing.get("role"),
+                       "was_deleted": bool(existing.get("deleted_at"))})
+    return {"success": True, "hard_deleted": True,
+            "email": existing.get("email"), "name": existing.get("name")}
+
+
+@router.get("/office-staff-search")
+async def lookup_office_staff(
+    q: str,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN)),
+):
+    """Iter 138 — Superadmin diagnostic lookup. Given a search string
+    (email fragment, phone, or user id), returns matching users across
+    ALL roles / states within this tenant. Use to trace accounts that
+    can log in but don't appear in the normal Staff Management list."""
+    if not q or len(q) < 3:
+        raise HTTPException(400, "Search query must be at least 3 characters")
+    tid = user["tenant_id"]
+    needle = q.strip()
+    cond = {
+        "tenant_id": tid,
+        "$or": [
+            {"id": needle},
+            {"email": {"$regex": needle, "$options": "i"}},
+            {"phone": {"$regex": needle, "$options": "i"}},
+            {"name": {"$regex": needle, "$options": "i"}},
+        ],
+    }
+    rows = await db.users.find(cond, {"_id": 0, "password_hash": 0}).to_list(50)
+    for r in rows:
+        r["is_deleted"] = bool(r.get("deleted_at"))
+    return {"count": len(rows), "matches": rows}
 
 
 class BulkDeleteIn(BaseModel):
