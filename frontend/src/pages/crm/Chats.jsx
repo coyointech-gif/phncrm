@@ -23,7 +23,7 @@ import { linkify } from "../../lib/linkify";
 import { substituteTokens } from "../../lib/templateTokens";
 import { TemplatePicker } from "../../components/TemplatePicker";
 
-const POLL_MS = 5000;
+const POLL_MS = 2500;   // Iter 138 — faster live-refresh (was 5000)
 const STATUS_TABS = [
   { key: "",        label: "All" },
   { key: "pending", label: "Pending" },
@@ -63,7 +63,11 @@ export default function Chats() {
     <AppShell title="Chats" subtitle="Module 4 · CRM · Customer conversations">
       {/* Toolbar */}
       <div className="flex items-center justify-between mb-3">
-        <div className="text-[11px] uppercase tracking-[0.15em] text-[#8A8780]">
+        <div className="text-[11px] uppercase tracking-[0.15em] text-[#8A8780] inline-flex items-center gap-2">
+          <span className="inline-block w-2 h-2 rounded-full bg-[#2D5A27] chat-live-dot"
+                title="Chats auto-refresh every 2.5 seconds" data-testid="chat-live-dot"/>
+          <span>Live</span>
+          <span className="opacity-50">·</span>
           {conversations.length} conversation{conversations.length === 1 ? "" : "s"}
           {filtered.length !== conversations.length && ` · ${filtered.length} shown`}
         </div>
@@ -113,7 +117,7 @@ export default function Chats() {
               Configure Rigo (bot triggers, hours, retention)
             </a>
           </div>
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto crm-chat-list" data-testid="chat-conv-list">
             {filtered.length === 0 && (
               <div className="text-center text-[#8A8780] text-sm py-10">
                 <ChatCircle size={24} className="inline-block mb-2 opacity-40"/><br/>No conversations yet.

@@ -162,3 +162,46 @@ code {
   0%, 100% { background-color: #EAF5E7; }
   50%      { background-color: #C7E8BE; }
 }
+
+
+/* Iter 138 — CRM Leads: stagnation blink states.
+   Warn = 24–34h in current status (yellow ring + soft flash).
+   Stale = >34h in current status (orange ring + stronger flash). */
+@keyframes leadWarn {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(249, 228, 183, 0.0); background-color: #FFFDF6; }
+  50%      { box-shadow: 0 0 0 4px rgba(249, 228, 183, 0.55); background-color: #FEF6E0; }
+}
+@keyframes leadStale {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(194, 93, 56, 0.0); background-color: #FFF7F4; }
+  50%      { box-shadow: 0 0 0 4px rgba(194, 93, 56, 0.55); background-color: #FDE9E4; }
+}
+.lead-blink-warn  { animation: leadWarn 2s ease-in-out infinite; }
+.lead-blink-stale { animation: leadStale 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .lead-blink-warn, .lead-blink-stale { animation: none; }
+}
+
+
+/* Iter 138 — Force a visible scrollbar on the CRM chat conversation
+   list so staff can see how many convs are hidden below the fold. */
+.crm-chat-list {
+  scrollbar-width: thin;
+  scrollbar-color: #B7B3A8 #FAFAF7;
+}
+.crm-chat-list::-webkit-scrollbar          { width: 10px; }
+.crm-chat-list::-webkit-scrollbar-track    { background: #FAFAF7; }
+.crm-chat-list::-webkit-scrollbar-thumb    {
+  background: #C7C3B7; border-radius: 6px;
+  border: 2px solid #FAFAF7;
+}
+.crm-chat-list::-webkit-scrollbar-thumb:hover { background: #A8A499; }
+
+/* Live-refresh indicator dot — pulses so users trust auto-refresh. */
+@keyframes chatLive {
+  0%, 100% { transform: scale(1);    opacity: 1;   }
+  50%      { transform: scale(1.35); opacity: 0.6; }
+}
+.chat-live-dot { animation: chatLive 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .chat-live-dot { animation: none; }
+}

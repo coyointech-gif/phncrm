@@ -140,9 +140,12 @@ async def update_lead(lid: str, body: LeadIn,
                       user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
     if body.status not in LEAD_STATUSES:
         raise HTTPException(400, "Invalid status")
+    # Iter 138 — always stamp updated_at so the CRM UI can compute
+    # time-in-status and blink stagnant leads.
+    patch = {**body.model_dump(), "updated_at": now_iso()}
     res = await db.leads.update_one(
         {"id": lid, "tenant_id": user["tenant_id"]},
-        {"$set": body.model_dump()},
+        {"$set": patch},
     )
     if res.matched_count == 0:
         raise HTTPException(404, "Not found")

@@ -1,14 +1,53 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { toast } from "sonner";
-import { Plus, X, Phone, Envelope, PencilSimple, Trash } from "@phosphor-icons/react";
+import { Plus, X, Phone, Trash, Clock, Chat, EnvelopeSimple, Globe } from "@phosphor-icons/react";
 
 const STATUSES = ["new", "contacted", "interested", "converted", "lost"];
 const STATUS_COLOR = {
   new: "#D4E0D1", contacted: "#F9E4B7", interested: "#C25D38",
   converted: "#2D5A27", lost: "#8A8780",
+};
+
+// Iter 138 — Friendly source labels + inbound-vs-manual classification.
+// Anything coming from our own surfaces (chat widget, contact form, /me,
+// self-registration) shows a small icon so staff spot warm leads.
+const SOURCE_META = {
+  chat_widget:  { label: "Chat widget",   Icon: Chat,           bg: "bg-[#EEF2FA]", fg: "text-[#0B2B66]" },
+  chat:         { label: "Chat widget",   Icon: Chat,           bg: "bg-[#EEF2FA]", fg: "text-[#0B2B66]" },
+  homepage:     { label: "Contact form",  Icon: EnvelopeSimple, bg: "bg-[#EEF7EC]", fg: "text-[#2D5A27]" },
+  contact_form: { label: "Contact form",  Icon: EnvelopeSimple, bg: "bg-[#EEF7EC]", fg: "text-[#2D5A27]" },
+  website:      { label: "Website",       Icon: Globe,          bg: "bg-[#EEF7EC]", fg: "text-[#2D5A27]" },
+  self_register:{ label: "Customer signup", Icon: Globe,        bg: "bg-[#EEF7EC]", fg: "text-[#2D5A27]" },
+  whatsapp:     { label: "WhatsApp",      Icon: Chat,           bg: "bg-[#E4F5E4]", fg: "text-[#1F5E1F]" },
+  referral:     { label: "Referral",      Icon: null,           bg: "bg-[#F9E4B7]", fg: "text-[#7A5A11]" },
+  "walk-in":    { label: "Walk-in",       Icon: null,           bg: "bg-[#EEEBE2]", fg: "text-[#5C5A55]" },
+  social:       { label: "Social",        Icon: null,           bg: "bg-[#F4E4F4]", fg: "text-[#6B2E6B]" },
+  event:        { label: "Event",         Icon: null,           bg: "bg-[#FDE9E4]", fg: "text-[#7A2E18]" },
+};
+const sourceMeta = (src) => SOURCE_META[src] || {
+  label: src || "manual", Icon: null, bg: "bg-[#EEEBE2]", fg: "text-[#5C5A55]",
+};
+
+// Return {hrs, level} — level: 'ok' | 'warn' | 'stale'
+const stalenessOf = (l, now) => {
+  const anchor = l.updated_at || l.created_at;
+  if (!anchor) return { hrs: 0, level: "ok" };
+  const hrs = (now - new Date(anchor).getTime()) / 3600000;
+  if (hrs >= 34) return { hrs, level: "stale" };
+  if (hrs >= 24) return { hrs, level: "warn" };
+  return { hrs, level: "ok" };
+};
+
+const relativeAgo = (iso) => {
+  if (!iso) return "—";
+  const diff = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
 };
 
 export default function Leads() {
@@ -21,12 +60,25 @@ export default function Leads() {
     name: "", phone: "", email: "", source: "website",
     location: "", notes: "", status: "new",
   });
+  // Ticker so blink states re-evaluate as time passes (30s cadence is
+  // plenty — we're crossing 24h / 34h thresholds).
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
 
   const load = async () => {
     const [l, p] = await Promise.all([api.get("/leads"), api.get("/leads/pipeline")]);
     setLeads(l.data); setPipeline(p.data);
   };
   useEffect(() => { load(); }, []);
+  // Iter 138 — auto-refresh so newly submitted contact-form / chat-widget
+  // leads appear without a manual reload.
+  useEffect(() => {
+    const t = setInterval(load, 20000);
+    return () => clearInterval(t);
+  }, []);
 
   const create = async (e) => {
     e.preventDefault();
@@ -48,6 +100,13 @@ export default function Leads() {
     try { await api.delete(`/leads/${id}`); load(); } catch (e) { toast.error(formatApiError(e)); }
   };
 
+  // Group leads by status once per render
+  const grouped = useMemo(() => {
+    const g = Object.fromEntries(STATUSES.map(s => [s, []]));
+    leads.forEach(l => { if (g[l.status]) g[l.status].push(l); });
+    return g;
+  }, [leads]);
+
   return (
     <AppShell title="Leads Pipeline" subtitle="Module 4 · CRM"
       actions={canEdit &&
@@ -57,12 +116,13 @@ export default function Leads() {
         </button>
       }
     >
+      <StaleLegend/>
       <div className="grid grid-cols-5 gap-4 overflow-x-auto" data-testid="kanban">
         {STATUSES.map(s => {
-          const items = leads.filter(l => l.status === s);
+          const items = grouped[s] || [];
           const total = pipeline.find(p => p.status === s)?.count || 0;
           return (
-            <div key={s} className="bg-white border border-[#E5E2D9] rounded-md flex flex-col min-w-[220px]">
+            <div key={s} className="bg-white border border-[#E5E2D9] rounded-md flex flex-col min-w-[240px]">
               <div className="px-4 py-3 border-b border-[#E5E2D9] flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-sm" style={{ background: STATUS_COLOR[s] }}/>
                 <span className="text-[11px] uppercase tracking-[0.18em] font-medium text-[#1A1A1A]">{s}</span>
@@ -71,19 +131,9 @@ export default function Leads() {
               <div className="p-2 space-y-2 flex-1 min-h-[200px]">
                 {items.length === 0 && <div className="text-xs text-[#8A8780] text-center py-6">—</div>}
                 {items.map(l => (
-                  <div key={l.id} className="border border-[#E5E2D9] rounded-md p-3 hover:bg-[#F7F6F2]" data-testid={`lead-${l.id}`}>
-                    <div className="font-medium text-sm">{l.name}</div>
-                    <div className="text-xs text-[#5C5A55] flex items-center gap-1 mt-0.5"><Phone size={10}/>{l.phone}</div>
-                    <div className="flex gap-2 mt-2 flex-wrap">
-                      {canEdit && STATUSES.filter(x => x !== s).map(nx => (
-                        <button key={nx} onClick={() => move(l.id, nx)}
-                                className="text-[10px] px-2 py-0.5 border border-[#E5E2D9] rounded hover:bg-[#2D5A27] hover:text-white hover:border-[#2D5A27]">
-                          → {nx}
-                        </button>
-                      ))}
-                      {canEdit && <button onClick={() => del(l.id)} className="text-[10px] px-2 py-0.5 text-[#C25D38]"><Trash size={10}/></button>}
-                    </div>
-                  </div>
+                  <LeadCard key={l.id} lead={l} status={s} now={now}
+                             canEdit={canEdit}
+                             onMove={move} onDelete={del}/>
                 ))}
               </div>
             </div>
@@ -123,5 +173,90 @@ export default function Leads() {
         </div>
       )}
     </AppShell>
+  );
+}
+
+function StaleLegend() {
+  return (
+    <div className="mb-3 flex items-center gap-4 text-[11px] text-[#5C5A55]">
+      <div className="uppercase tracking-[0.16em]">Stagnation:</div>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-2.5 h-2.5 rounded-full bg-[#F9E4B7] lead-blink-warn"/>
+        24–34h
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-2.5 h-2.5 rounded-full bg-[#C25D38] lead-blink-stale"/>
+        &gt; 34h in same status
+      </span>
+    </div>
+  );
+}
+
+function LeadCard({ lead, status, canEdit, now, onMove, onDelete }) {
+  const stale = stalenessOf(lead, now);
+  const sm = sourceMeta(lead.source);
+  const SIcon = sm.Icon;
+  // Blink class controls the border animation defined in index.css.
+  const blinkCls =
+    stale.level === "stale" ? "lead-blink-stale ring-2 ring-[#C25D38]" :
+    stale.level === "warn"  ? "lead-blink-warn ring-2 ring-[#F9E4B7]"  : "";
+  return (
+    <div
+      data-testid={`lead-${lead.id}`}
+      data-stale-level={stale.level}
+      className={`border border-[#E5E2D9] rounded-md p-3 bg-white hover:bg-[#F7F6F2] transition-colors ${blinkCls}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="font-medium text-sm">{lead.name}</div>
+        <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] uppercase tracking-[0.14em] whitespace-nowrap ${sm.bg} ${sm.fg}`}
+              title={`Source: ${lead.source || "manual"}`}>
+          {SIcon && <SIcon size={9} weight="bold"/>}
+          {sm.label}
+        </span>
+      </div>
+      <div className="text-xs text-[#5C5A55] flex items-center gap-1 mt-1"><Phone size={10}/>{lead.phone}</div>
+      {lead.notes && (
+        <div className="text-[11px] text-[#7A7770] mt-1 line-clamp-2" title={lead.notes}>
+          {lead.notes}
+        </div>
+      )}
+
+      {/* Timestamps — first contact + time in current status */}
+      <div className="mt-2 pt-2 border-t border-dashed border-[#E5E2D9] space-y-0.5">
+        <div className="text-[10px] text-[#8A8780] flex items-center gap-1">
+          <Clock size={9}/>
+          <span>Recorded {relativeAgo(lead.created_at)}</span>
+          <span className="opacity-60">·</span>
+          <span title={new Date(lead.created_at).toLocaleString()} className="font-mono">
+            {new Date(lead.created_at).toLocaleString([], {
+              month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+            })}
+          </span>
+        </div>
+        <div className={`text-[10px] flex items-center gap-1 ${
+          stale.level === "stale" ? "text-[#7A2E18] font-medium" :
+          stale.level === "warn"  ? "text-[#7A5A11] font-medium" : "text-[#8A8780]"
+        }`}>
+          <Clock size={9}/>
+          {stale.hrs >= 1
+            ? `${Math.floor(stale.hrs)}h in ${status}`
+            : `just moved to ${status}`}
+        </div>
+      </div>
+
+      {canEdit && (
+        <div className="flex gap-2 mt-2 flex-wrap">
+          {STATUSES.filter(x => x !== status).map(nx => (
+            <button key={nx} onClick={() => onMove(lead.id, nx)}
+                    className="text-[10px] px-2 py-0.5 border border-[#E5E2D9] rounded hover:bg-[#2D5A27] hover:text-white hover:border-[#2D5A27]">
+              → {nx}
+            </button>
+          ))}
+          <button onClick={() => onDelete(lead.id)}
+                  className="text-[10px] px-2 py-0.5 text-[#C25D38] ml-auto">
+            <Trash size={10}/>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

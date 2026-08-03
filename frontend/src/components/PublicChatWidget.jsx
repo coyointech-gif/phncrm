@@ -25,7 +25,7 @@ import { RIGO_AVATAR_URL, RigoAvatar } from "./rigo";
 import { linkify } from "../lib/linkify";
 
 const API = process.env.REACT_APP_BACKEND_URL + "/api";
-const POLL_MS = 4000;
+const POLL_MS = 2500;   // Iter 138 — faster live-refresh (was 4000)
 
 const SERVICE_TOPICS = [
   { id: "new_service",   label: "Book a new pickup" },

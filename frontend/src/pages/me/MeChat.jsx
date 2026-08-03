@@ -14,7 +14,7 @@ import { custApi, CUST_API_BASE, CUST_TOKEN_KEY } from "../../lib/customerApi";
 import { RigoAvatar } from "../../components/rigo";
 import { linkify } from "../../lib/linkify";
 
-const POLL_MS = 4000;
+const POLL_MS = 2500;   // Iter 138 — faster live-refresh (was 4000)
 
 export default function MeChat() {
   const [meta, setMeta] = useState(null);
@@ -119,6 +119,11 @@ export default function MeChat() {
               {meta?.in_office_hours
                 ? "Office team online"
                 : `Office ${meta?.office_start}–${meta?.office_end}, bot always on`}
+              <span className="mx-1 opacity-40">·</span>
+              <span data-testid="me-chat-live-dot"
+                    title="Chat auto-refreshes — new replies appear on their own"
+                    className="inline-block w-1.5 h-1.5 rounded-full bg-[#2D5A27] chat-live-dot"/>
+              <span className="text-[10px] uppercase tracking-[0.14em] opacity-70">Live</span>
             </div>
           </div>
         </div>
