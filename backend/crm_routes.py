@@ -1725,6 +1725,56 @@ async def regenerate_ai_analysis(tid: str,
     return {"success": True, "status": "queued"}
 
 
+class AITranslateIn(BaseModel):
+    language: str  # "ml" | "both"
+
+
+@router.post("/tickets/{tid}/ai-translate-reply")
+async def translate_ai_reply(tid: str, body: AITranslateIn,
+                               user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
+    """Iter 138 — Translate the English AI-suggested reply into
+    Malayalam (`language="ml"`) or produce a bilingual English+Malayalam
+    variant (`language="both"`). Cached on the analysis doc so a
+    subsequent request is instant."""
+    lang = (body.language or "").strip().lower()
+    if lang not in ("ml", "both"):
+        raise HTTPException(400, "language must be 'ml' or 'both'")
+    analysis = await db.ticket_ai_analysis.find_one(
+        {"ticket_id": tid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not analysis:
+        raise HTTPException(404, "AI analysis not ready yet")
+    en_text = (analysis.get("suggested_reply") or "").strip()
+    if not en_text:
+        raise HTTPException(400, "No English reply to translate")
+
+    # Return cached if we already have it.
+    cached_ml = (analysis.get("suggested_reply_ml") or "").strip()
+    cached_bi = (analysis.get("suggested_reply_bilingual") or "").strip()
+    if lang == "ml" and cached_ml:
+        return {"language": "ml", "text": cached_ml, "cached": True}
+    if lang == "both" and cached_bi:
+        return {"language": "both", "text": cached_bi, "cached": True}
+
+    # Run the LLM translation.
+    from crm_ai_service import _translate_reply
+    translated = await _translate_reply(en_text, lang)
+    if not translated:
+        raise HTTPException(502, "Translation failed — try regenerate")
+
+    patch = {}
+    if lang == "ml":
+        patch["suggested_reply_ml"] = translated
+    else:
+        patch["suggested_reply_bilingual"] = translated
+    await db.ticket_ai_analysis.update_one(
+        {"ticket_id": tid, "tenant_id": user["tenant_id"]}, {"$set": patch},
+    )
+    await audit(user["tenant_id"], user["id"], "crm.ai.translate_reply", tid,
+                meta={"language": lang})
+    return {"language": lang, "text": translated, "cached": False}
+
+
 class AIToggleIn(BaseModel):
     enabled: bool
 

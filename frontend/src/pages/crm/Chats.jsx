@@ -256,6 +256,35 @@ function ChatPane({ cid, onClose, onDirty }) {
     const t = setInterval(poll, POLL_MS);
     return () => clearInterval(t);
   }, [poll]);
+
+  // Iter 138 — Typing indicator. Poll customer typing state, and POST
+  // our own typing state (throttled to 3s) so the customer sees us
+  // composing.
+  const [custTyping, setCustTyping] = useState({ active: false, name: "" });
+  const typingLastPostRef = useRef(0);
+  useEffect(() => {
+    if (!cid) return;
+    let alive = true;
+    const pollT = async () => {
+      if (document.hidden) return;
+      try {
+        const r = await api.get(`/chat/conversations/${cid}/typing`);
+        if (alive) setCustTyping({
+          active: !!r.data?.customer_typing,
+          name: r.data?.customer_name || "",
+        });
+      } catch { /* ignore */ }
+    };
+    pollT();
+    const iv = setInterval(pollT, POLL_MS);
+    return () => { alive = false; clearInterval(iv); };
+  }, [cid]);
+  const notifyTyping = () => {
+    const now = Date.now();
+    if (now - typingLastPostRef.current < 3000) return;
+    typingLastPostRef.current = now;
+    api.post(`/chat/conversations/${cid}/typing`).catch(() => {});
+  };
   useEffect(() => {
     // Iter 112 — robust auto-scroll to bottom using a sentinel div, with
     // double-RAF to also catch late-arriving fonts/images that resize
@@ -504,10 +533,20 @@ function ChatPane({ cid, onClose, onDirty }) {
             )}
           </div>
         )}
+        {/* Iter 138 — Customer typing indicator */}
+        {custTyping.active && (
+          <div className="flex items-center gap-2 text-[11px] text-[#5C5A55] italic mb-1"
+               data-testid="crm-cust-typing">
+            <span className="typing-dot-pulse inline-flex gap-0.5">
+              <span/><span/><span/>
+            </span>
+            {custTyping.name || "Customer"} is typing…
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <textarea
             ref={inputRef}
-            value={draft} onChange={e => setDraft(e.target.value)}
+            value={draft} onChange={e => { setDraft(e.target.value); if (e.target.value) notifyTyping(); }}
             onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
             placeholder="Reply to customer… (Enter to send)"
             rows={1}

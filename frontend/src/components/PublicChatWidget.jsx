@@ -609,6 +609,37 @@ function LiveChatStep({ step, setStep, session, ctx }) {
 
   useEffect(() => { poll(); const id = setInterval(poll, POLL_MS); return () => clearInterval(id); }, [poll]);
 
+  // Iter 138 — Typing indicator (visitor side). Poll staff-typing every
+  // POLL_MS; notify our own typing on input change (throttled 3s).
+  const [staffTyping, setStaffTyping] = useState({ active: false, name: "" });
+  const typingLastPostRef = useRef(0);
+  useEffect(() => {
+    if (!session?.token) return;
+    let alive = true;
+    const pollT = async () => {
+      try {
+        const r = await fetch(`${API}/public/chat/session/typing?session_token=${session.token}`);
+        if (r.ok) {
+          const d = await r.json();
+          if (alive) setStaffTyping({ active: !!d.staff_typing, name: d.staff_name || "" });
+        }
+      } catch { /* ignore */ }
+    };
+    pollT();
+    const iv = setInterval(pollT, POLL_MS);
+    return () => { alive = false; clearInterval(iv); };
+  }, [session?.token]);
+  const notifyTyping = () => {
+    const now = Date.now();
+    if (now - typingLastPostRef.current < 3000) return;
+    typingLastPostRef.current = now;
+    if (!session?.token) return;
+    fetch(`${API}/public/chat/session/typing`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_token: session.token }),
+    }).catch(() => {});
+  };
+
   useEffect(() => {
     // Iter 112 — robust auto-scroll: double-RAF sentinel-based jump
     const jump = () => {
@@ -684,6 +715,16 @@ function LiveChatStep({ step, setStep, session, ctx }) {
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#FAFAF7]"
            data-testid="live-messages">
         {messages.map(m => <MsgBubble key={m.id} m={m}/>)}
+        {/* Iter 138 — staff typing indicator */}
+        {staffTyping.active && (
+          <div className="flex items-center gap-2 text-[11px] text-[#5C5A55] italic"
+               data-testid="pub-staff-typing">
+            <span className="typing-dot-pulse inline-flex gap-0.5">
+              <span/><span/><span/>
+            </span>
+            {staffTyping.name || "Rescigo Team"} is typing…
+          </div>
+        )}
         {status === "pending" && waited > 60 && (
           <button onClick={leave}
                   data-testid="live-leave-btn"
@@ -696,7 +737,7 @@ function LiveChatStep({ step, setStep, session, ctx }) {
 
       {/* Composer — always available so visitor can add context while queued */}
       <div className="border-t border-[#E5E2D9] p-3 flex items-end gap-2 bg-white">
-        <input value={draft} onChange={e => setDraft(e.target.value)}
+        <input value={draft} onChange={e => { setDraft(e.target.value); if (e.target.value) notifyTyping(); }}
                 ref={inputRef}
                 autoFocus
                 onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); send(); } }}

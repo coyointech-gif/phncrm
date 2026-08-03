@@ -55,11 +55,31 @@ export default function MeChat() {
     } catch (_) { /* ignore transient polling errors */ }
   }, []);
 
+  // Iter 138 — Typing indicator. `staffTyping` shown when staff on the
+  // other end is composing. We also POST our own typing state whenever
+  // the customer types, throttled to once per 3s.
+  const [staffTyping, setStaffTyping] = useState({ active: false, name: "" });
+  const typingLastPostRef = useRef(0);
+  const pollTyping = useCallback(async () => {
+    if (document.hidden) return;
+    try {
+      const r = await custApi.get("/me/chat/typing");
+      setStaffTyping({ active: !!r.data?.staff_typing, name: r.data?.staff_name || "" });
+    } catch { /* ignore */ }
+  }, []);
+  const notifyTyping = useCallback(() => {
+    const now = Date.now();
+    if (now - typingLastPostRef.current < 3000) return;
+    typingLastPostRef.current = now;
+    custApi.post("/me/chat/typing").catch(() => {});
+  }, []);
+
   useEffect(() => { loadInitial(); }, [loadInitial]);
   useEffect(() => {
     const t = setInterval(poll, POLL_MS);
-    return () => clearInterval(t);
-  }, [poll]);
+    const tt = setInterval(pollTyping, POLL_MS);
+    return () => { clearInterval(t); clearInterval(tt); };
+  }, [poll, pollTyping]);
 
   // Iter 112 — Auto-scroll to bottom on new messages. Uses a bottom-anchor
   // sentinel with scrollIntoView so it also works when bubbles have images
@@ -152,6 +172,16 @@ export default function MeChat() {
           </div>
         )}
         {msgs.map(m => <Bubble key={m.id} m={m}/>)}
+        {/* Iter 138 — Staff typing indicator */}
+        {staffTyping.active && (
+          <div className="flex items-center gap-2 text-[11px] text-[#5C5A55] italic"
+               data-testid="me-staff-typing">
+            <span className="typing-dot-pulse inline-flex gap-0.5">
+              <span/><span/><span/>
+            </span>
+            {staffTyping.name || "Rescigo team"} is typing…
+          </div>
+        )}
         {/* Bottom sentinel for auto-scroll (Iter 112) */}
         <div ref={endRef} data-testid="me-chat-end"/>
       </div>
@@ -161,7 +191,7 @@ export default function MeChat() {
         <textarea
           ref={inputRef}
           value={draft}
-          onChange={e => setDraft(e.target.value)}
+          onChange={e => { setDraft(e.target.value); if (e.target.value) notifyTyping(); }}
           onKeyDown={e => {
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
           }}

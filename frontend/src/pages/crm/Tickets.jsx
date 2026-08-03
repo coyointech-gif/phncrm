@@ -81,6 +81,13 @@ export default function Tickets() {
   const [purgeMode, setPurgeMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [purgeModalOpen, setPurgeModalOpen] = useState(false);
+  // Iter 138 — 60s ticker so per-row 24h/34h stagnation blink states
+  // re-evaluate as time passes.
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(t);
+  }, []);
 
   const load = async () => {
     if (tab === "assigned") {
@@ -434,6 +441,7 @@ export default function Tickets() {
             )}
             {filtered.map((t, i) => (
               <Row key={t.id} t={t} zebra={i % 2 === 0} canEdit={canEdit}
+                    now={now}
                     onStatus={updateStatus}
                     onEdit={() => setEditing({ ticket: t })}
                     purgeMode={purgeMode && isSuperadmin}
@@ -542,7 +550,7 @@ function PurgeConfirmModal({ count, onCancel, onConfirm }) {
 }
 
 // -------- Row (with WhatsApp / Email quick-actions) --------
-function Row({ t, zebra, canEdit, onStatus, onEdit,
+function Row({ t, zebra, canEdit, onStatus, onEdit, now,
                 purgeMode, selected, onToggleSelect }) {
   const navigate = useNavigate();
   const digits = (t.phone || "").replace(/\D+/g, "");
@@ -564,14 +572,32 @@ function Row({ t, zebra, canEdit, onStatus, onEdit,
   const src  = SOURCES.find(s => s.key === t.source) || SOURCES[0];
   const SrcIcon = src.icon;
   const MoodIcon = mood.icon;
+  const closed = t.status === "closed" || t.status === "resolved";
   // Iter 116 — row-level urgency blink: angry/very-bad mood OR high
   // priority AND still open. Stops the moment the ticket is closed.
-  const hot = t.status !== "closed" && t.status !== "resolved" && (
+  const hot = !closed && (
     t.mood === "angry" || t.mood === "very_bad" || t.priority === "high"
   );
+  // Iter 138 — stagnation blink for tickets that sit unresolved. Uses
+  // updated_at (falls back to created_at) as the "last touch" anchor.
+  // 24-34h → yellow soft blink, >34h → orange strong blink. Ignored on
+  // hot rows (which already blink red for urgency).
+  let stale = "ok";
+  if (!closed && !hot) {
+    const anchor = t.updated_at || t.created_at;
+    if (anchor) {
+      const hrs = (now - new Date(anchor).getTime()) / 3600000;
+      if (hrs >= 34) stale = "stale";
+      else if (hrs >= 24) stale = "warn";
+    }
+  }
+  const staleCls =
+    stale === "stale" ? "lead-blink-stale" :
+    stale === "warn"  ? "lead-blink-warn"  : "";
   return (
-    <tr className={`${zebra ? "bg-white" : "bg-[#FAFAF7]"} ${hot ? "tkt-blink-row" : ""}`}
-        data-testid={`tkt-row-${t.id}`}>
+    <tr className={`${zebra ? "bg-white" : "bg-[#FAFAF7]"} ${hot ? "tkt-blink-row" : staleCls}`}
+        data-testid={`tkt-row-${t.id}`}
+        data-stale-level={stale}>
       <td className="px-4 py-3 font-mono font-medium">
         {purgeMode && (t.status === "closed" || t.status === "resolved") && (
           <input type="checkbox"
@@ -1027,6 +1053,12 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
   const [aiAnalysis, setAiAnalysis] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [showSuperReport, setShowSuperReport] = useState(false);
+  // Iter 138 — Language variant of the AI-suggested reply. Defaults to
+  // English; Malayalam / bilingual are fetched from the backend on
+  // demand and cached on the analysis doc so subsequent switches are
+  // instant.
+  const [replyLang, setReplyLang] = useState("en");
+  const [replyLangLoading, setReplyLangLoading] = useState(false);
   const { user: currentUser } = useAuth();
   const replyRef = useRef(null);
 
@@ -1080,7 +1112,8 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
     if (sending) return;
     setSending(true);
     try {
-      const body = replyDraft.trim() || aiAnalysis?.suggested_reply || "";
+      const active = activeSuggestedReply();
+      const body = replyDraft.trim() || active || aiAnalysis?.suggested_reply || "";
       const r = await api.post(`/tickets/${ticket.id}/ai-approve-reply`, { body });
       setReplies(prev => [...prev, r.data]);
       setReplyDraft("");
@@ -1091,8 +1124,9 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
   };
 
   const editAiReply = () => {
-    if (!aiAnalysis?.suggested_reply) return;
-    setReplyDraft(aiAnalysis.suggested_reply);
+    const txt = activeSuggestedReply() || aiAnalysis?.suggested_reply;
+    if (!txt) return;
+    setReplyDraft(txt);
     requestAnimationFrame(() => replyRef.current?.focus());
   };
 
@@ -1102,6 +1136,8 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
     try {
       await api.post(`/tickets/${ticket.id}/ai-regenerate`);
       setAiAnalysis(prev => ({ ...(prev || {}), status: "pending" }));
+      // Reset language variants — they're derived from the English text.
+      setReplyLang("en");
       toast.success("Regenerating AI analysis…");
       // Poll again
       let attempts = 0;
@@ -1117,6 +1153,31 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
       setTimeout(poll, 5000);
     } catch (e) { toast.error(formatApiError(e)); }
     finally { setAiLoading(false); }
+  };
+
+  // Iter 138 — Fetch Malayalam / bilingual variant on demand.
+  const switchReplyLang = async (lang) => {
+    if (replyLang === lang || replyLangLoading) return;
+    if (lang === "en") { setReplyLang("en"); return; }
+    // ml or both — check cache first
+    const cached = lang === "ml" ? aiAnalysis?.suggested_reply_ml
+                                  : aiAnalysis?.suggested_reply_bilingual;
+    if (cached) { setReplyLang(lang); return; }
+    setReplyLangLoading(true);
+    try {
+      const r = await api.post(`/tickets/${ticket.id}/ai-translate-reply`,
+                                 { language: lang });
+      const field = lang === "ml" ? "suggested_reply_ml" : "suggested_reply_bilingual";
+      setAiAnalysis(prev => prev ? { ...prev, [field]: r.data.text } : prev);
+      setReplyLang(lang);
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setReplyLangLoading(false); }
+  };
+
+  const activeSuggestedReply = () => {
+    if (replyLang === "ml") return aiAnalysis?.suggested_reply_ml || "";
+    if (replyLang === "both") return aiAnalysis?.suggested_reply_bilingual || "";
+    return aiAnalysis?.suggested_reply || "";
   };
 
   const insertTemplate = (tpl) => {
@@ -1318,24 +1379,50 @@ export function EditTicketModal({ ticket, users, onClose, onSave }) {
             regenerating={aiLoading}/>
 
           {/* Iter 133 — AI suggested reply box (yellow) — only admin/superadmin
-              can approve/send. Other CRM editors see it read-only. */}
+              can approve/send. Other CRM editors see it read-only.
+              Iter 138 — Language selector: EN (default) / ML / Both. */}
           {aiAnalysis?.status === "ready" &&
            aiAnalysis?.suggested_reply &&
            !aiAnalysis?.sent_as_reply && (
             <div className="rounded-md border-2 border-[#F5C518] bg-[#FFF9E3] p-3 space-y-2"
                  data-testid="ai-suggested-reply-box">
-              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold">
+              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold flex-wrap">
                 <Robot size={12} weight="fill"/>Rigo AI · Suggested reply
+                <div className="ml-auto inline-flex rounded-md border border-[#E5C978] overflow-hidden"
+                     data-testid="ai-reply-lang-picker">
+                  {[
+                    { key: "en",   label: "EN" },
+                    { key: "ml",   label: "ML" },
+                    { key: "both", label: "EN+ML" },
+                  ].map(o => (
+                    <button key={o.key} type="button"
+                            onClick={() => switchReplyLang(o.key)}
+                            disabled={replyLangLoading}
+                            data-testid={`ai-reply-lang-${o.key}`}
+                            className={`px-2 py-0.5 text-[10px] tracking-normal ${
+                              replyLang === o.key
+                                ? "bg-[#7A5A11] text-white font-semibold"
+                                : "bg-[#FFF9E3] text-[#7A5A11] hover:bg-[#F9E4B7]"
+                            }`}>
+                      {replyLangLoading && replyLang !== o.key && o.key !== "en" ? "…" : o.label}
+                    </button>
+                  ))}
+                </div>
                 {aiAnalysis.model && (
-                  <span className="ml-auto normal-case tracking-normal text-[9px] text-[#8A8780] font-normal">
+                  <span className="normal-case tracking-normal text-[9px] text-[#8A8780] font-normal">
                     {aiAnalysis.model}
                   </span>
                 )}
               </div>
               <div className="text-[13px] whitespace-pre-wrap leading-snug text-[#1A1A1A]"
                    data-testid="ai-suggested-reply-text">
-                {aiAnalysis.suggested_reply}
+                {activeSuggestedReply() || aiAnalysis.suggested_reply}
               </div>
+              {replyLang !== "en" && !activeSuggestedReply() && (
+                <div className="text-[10px] italic text-[#7A5A11]">
+                  Translating… showing English while we fetch.
+                </div>
+              )}
               {["admin", "superadmin"].includes(currentUser?.role) ? (
                 <div className="flex gap-2">
                   <button type="button" onClick={approveAiReply} disabled={sending}
@@ -1775,6 +1862,125 @@ function LookupBanner({ lookup }) {
 // gets an extra 5W root-cause block. `analysis` may be null (never
 // fetched), {status:"pending"} (queued), {status:"failed"} (LLM error),
 // or a full ready record.
+// -------- AI Analysis: recent SR + Invoice activity snapshot (Iter 138) --------
+// Renders the compact context Rigo pulled about this customer's recent
+// service requests + invoices, so staff see WHO created it, WHO's
+// assigned, vehicle number, and timestamps without leaving the ticket.
+function RecentActivityBlock({ srs, invoices }) {
+  if ((!srs || srs.length === 0) && (!invoices || invoices.length === 0)) {
+    return null;
+  }
+  return (
+    <div className="rounded-md bg-white border border-[#DDE7F1] p-2 text-[12px] leading-snug text-[#1A1A1A]"
+         data-testid="ai-panel-activity">
+      <div className="text-[10px] uppercase tracking-[0.16em] text-[#1F3A57] font-semibold mb-1.5">
+        Recent activity Rigo checked
+      </div>
+      {srs?.length > 0 && (
+        <div className="space-y-1.5 mb-2">
+          <div className="text-[10px] uppercase tracking-[0.12em] text-[#5C5A55]">Service requests</div>
+          {srs.map((sr, i) => (
+            <SrRow key={sr.request_no || i} sr={sr}/>
+          ))}
+        </div>
+      )}
+      {invoices?.length > 0 && (
+        <div className="space-y-1.5">
+          <div className="text-[10px] uppercase tracking-[0.12em] text-[#5C5A55]">Invoices</div>
+          {invoices.map((inv, i) => (
+            <InvRow key={inv.invoice_no || i} inv={inv}/>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SrRow({ sr }) {
+  const created = sr.created_at ? new Date(sr.created_at) : null;
+  const assigned = sr.assigned_at ? new Date(sr.assigned_at) : null;
+  const fmt = (d) => d ? d.toLocaleString([], {
+    day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit",
+  }) : "—";
+  return (
+    <div className="border border-[#EEF2FA] rounded-md px-2 py-1.5 bg-[#F7FAFD]"
+         data-testid={`ai-sr-${sr.request_no || ""}`}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span className="font-mono font-semibold text-[#1F3A57]">{sr.request_no || "SR—"}</span>
+        <span className={`text-[9px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded ${
+          sr.status === "completed" ? "bg-[#D4E0D1] text-[#2D5A27]" :
+          sr.status === "assigned"  ? "bg-[#F9E4B7] text-[#7A5A11]" :
+          "bg-[#E5E2D9] text-[#5C5A55]"
+        }`}>{sr.status || "—"}</span>
+        {sr.priority && sr.priority !== "normal" && (
+          <span className="text-[9px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded bg-[#F4C7B9] text-[#7A2E18]">
+            {sr.priority}
+          </span>
+        )}
+        {sr.service_category && (
+          <span className="text-[10px] text-[#5C5A55]">{sr.service_category}</span>
+        )}
+      </div>
+      <div className="mt-0.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] text-[#4A4740]">
+        <div><span className="text-[#8A8780]">Created:</span> {fmt(created)}</div>
+        <div><span className="text-[#8A8780]">By:</span> {sr.created_by_name || <em className="text-[#8A8780]">system</em>}</div>
+        <div><span className="text-[#8A8780]">Assigned:</span> {fmt(assigned)}</div>
+        <div><span className="text-[#8A8780]">Field staff:</span> {sr.assigned_staff_name || <em className="text-[#8A8780]">unassigned</em>}</div>
+        {sr.vehicle_number && (
+          <div className="col-span-2">
+            <span className="text-[#8A8780]">Vehicle:</span>{" "}
+            <span className="font-mono">{sr.vehicle_number}</span>
+            {sr.vehicle_type && <span className="text-[#8A8780]"> · {sr.vehicle_type}</span>}
+            {sr.route_job_no && <span className="text-[#8A8780]"> · route {sr.route_job_no}</span>}
+          </div>
+        )}
+        {(sr.scheduled_date || sr.completed_at) && (
+          <div className="col-span-2 text-[10px] text-[#8A8780]">
+            {sr.scheduled_date && <>Scheduled {sr.scheduled_date}</>}
+            {sr.completed_at && <> · Completed {fmt(new Date(sr.completed_at))}</>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function InvRow({ inv }) {
+  const amount = inv.grand_total ?? inv.total ?? inv.amount ?? 0;
+  const created = inv.date || inv.invoice_date || inv.created_at;
+  const dt = created ? new Date(created) : null;
+  return (
+    <div className="border border-[#EEF2FA] rounded-md px-2 py-1.5 bg-[#F7FAFD]"
+         data-testid={`ai-inv-${inv.invoice_no || ""}`}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span className="font-mono font-semibold text-[#1F3A57]">{inv.invoice_no || "INV—"}</span>
+        <span className={`text-[9px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded ${
+          inv.payment_status === "paid" ? "bg-[#D4E0D1] text-[#2D5A27]" :
+          (inv.balance_due || 0) > 0    ? "bg-[#F4C7B9] text-[#7A2E18]" :
+          "bg-[#E5E2D9] text-[#5C5A55]"
+        }`}>{inv.payment_status || inv.status || "—"}</span>
+        <span className="ml-auto font-mono text-[11px]">₹{Number(amount).toFixed(2)}</span>
+      </div>
+      <div className="mt-0.5 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] text-[#4A4740]">
+        <div><span className="text-[#8A8780]">Date:</span> {dt ? dt.toLocaleDateString([], { day: "2-digit", month: "short", year: "numeric" }) : "—"}</div>
+        <div><span className="text-[#8A8780]">Created by:</span> {inv.created_by_name || <em className="text-[#8A8780]">system</em>}</div>
+        {(inv.balance_due || 0) > 0 && (
+          <div className="col-span-2 text-[#7A2E18]">
+            Balance due: <span className="font-mono">₹{Number(inv.balance_due).toFixed(2)}</span>
+          </div>
+        )}
+        {inv.field_staff_name && (
+          <div className="col-span-2 text-[10px] text-[#8A8780]">
+            Field staff: {inv.field_staff_name}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+
 function AIAnalysisPanel({ analysis, isSuperadmin, showSuperReport,
                             setShowSuperReport, onRegenerate, regenerating }) {
   const status = analysis?.status;
@@ -1861,6 +2067,13 @@ function AIAnalysisPanel({ analysis, isSuperadmin, showSuperReport,
           {analysis.investigation_report}
         </div>
       )}
+
+      {/* Iter 138 — Recent SR + Invoice activity snapshot. Renders the
+          compact context Rigo used, so staff instantly see who created/
+          assigned the SR, which vehicle, and when — without leaving the
+          ticket modal. */}
+      <RecentActivityBlock srs={analysis.recent_srs || []}
+                            invoices={analysis.recent_invoices || []}/>
 
       {isSuperadmin && analysis.superadmin_report && (
         <>

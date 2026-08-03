@@ -43,8 +43,34 @@ DEFAULT_MODEL = os.environ.get(
 FALLBACK_ACK = (
     "Hi{name}, we've received your grievance"
     "{ticket_no}. Our team is looking into it and will get back to you"
-    " shortly. Thank you for your patience."
+    " shortly. Thank you for your patience.\n\n"
+    "— Ref: {ticket_no_bare} · {ticket_date_ddmmyyyy} {ticket_time_hhmm}"
 )
+
+
+def _ticket_time_tokens(ticket: dict) -> dict:
+    """Iter 138 — expose ticket create timestamp as ddmmyyyy + hh:mm so
+    auto-ack + reply templates can stamp the ref line."""
+    created_at = ticket.get("created_at") or ""
+    dd = mm = yyyy = ""
+    hhmm = ""
+    try:
+        # Parse ISO / RFC3339 timestamps into IST for display.
+        dt = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        # Convert to IST (UTC+5:30) for the ref line — matches receipt behaviour.
+        ist = dt.astimezone(timezone(timedelta(hours=5, minutes=30)))
+        dd = f"{ist.day:02d}"
+        mm = f"{ist.month:02d}"
+        yyyy = f"{ist.year}"
+        hhmm = ist.strftime("%H:%M")
+    except Exception:  # noqa: BLE001
+        pass
+    ticket_no = ticket.get("ticket_no") or ""
+    return {
+        "ticket_no_bare": ticket_no,
+        "ticket_date_ddmmyyyy": f"{dd}/{mm}/{yyyy}" if yyyy else "",
+        "ticket_time_hhmm": hhmm,
+    }
 
 
 # ----------------------------------------------------------------------
@@ -69,14 +95,19 @@ async def _pick_ack_template(tenant_id: str, tags: list[str]) -> Optional[dict]:
 
 
 def _render_ack_body(body: str, ticket: dict) -> str:
-    """Render {customer_name} / {ticket_no} tokens against the ticket
-    doc. Kept trivially small — reply templates already have a rich
-    token engine on the frontend."""
+    """Render {customer_name} / {ticket_no} / date+time tokens against
+    the ticket doc. Kept trivially small — reply templates already have
+    a rich token engine on the frontend."""
     name = ticket.get("customer_name") or ""
+    ticket_no = ticket.get("ticket_no") or ""
+    tokens = _ticket_time_tokens(ticket)
     return (body
             .replace("{customer_name}", name)
             .replace("{name}", name)
-            .replace("{ticket_no}", ticket.get("ticket_no") or "")
+            .replace("{ticket_no}", ticket_no)
+            .replace("{ticket_no_bare}", tokens["ticket_no_bare"])
+            .replace("{ticket_date_ddmmyyyy}", tokens["ticket_date_ddmmyyyy"])
+            .replace("{ticket_time_hhmm}", tokens["ticket_time_hhmm"])
             .replace("{customer_code}", ticket.get("customer_code") or ""))
 
 
@@ -100,11 +131,10 @@ async def post_auto_ack(ticket: dict) -> Optional[dict]:
         template_title = tmpl.get("title")
     else:
         # Hardcoded fallback — friendly, brand-neutral.
-        name = ticket.get("customer_name")
-        body = FALLBACK_ACK.format(
-            name=f" {name}" if name else "",
-            ticket_no=f" ({ticket.get('ticket_no')})" if ticket.get("ticket_no") else "",
-        )
+        # Render via the token engine so ref line (date/time) works too.
+        body = _render_ack_body(FALLBACK_ACK.replace("{name}", " {customer_name}" if ticket.get("customer_name") else "")
+                                               .replace("{ticket_no}", " ({ticket_no})" if ticket.get("ticket_no") else ""),
+                                  ticket)
         template_id = None
         template_title = "system:fallback_ack"
     now = now_iso()
@@ -169,13 +199,22 @@ async def _gather_context(ticket: dict) -> dict:
             {"tenant_id": tid, "customer_id": cid},
             {"_id": 0, "request_no": 1, "status": 1, "service_category": 1,
               "package_name": 1, "priority": 1, "preferred_date": 1,
-              "scheduled_date": 1, "completed_at": 1, "created_at": 1},
+              "scheduled_date": 1, "completed_at": 1, "created_at": 1,
+              # Iter 138 — surface WHO created + WHO's assigned + vehicle
+              "created_by_name": 1, "created_by_id": 1,
+              "assigned_staff_name": 1, "assigned_staff_id": 1,
+              "assigned_at": 1, "vehicle_number": 1, "vehicle_type": 1,
+              "route_job_no": 1},
         ).sort("created_at", -1).to_list(_MAX_SR_HISTORY)
         ctx["recent_invoices"] = await db.invoices.find(
             {"tenant_id": tid, "customer_id": cid},
             {"_id": 0, "invoice_no": 1, "date": 1, "invoice_date": 1,
               "created_at": 1, "amount": 1, "grand_total": 1,
-              "balance_due": 1, "payment_status": 1, "status": 1},
+              "balance_due": 1, "payment_status": 1, "status": 1,
+              # Iter 138 — creator + field-staff who collected
+              "created_by_name": 1, "created_by_id": 1,
+              "field_staff_name": 1, "field_staff_id": 1,
+              "total": 1},
         ).sort("date", -1).to_list(_MAX_INVOICE_HISTORY)
         # Pending collections = tasks in pending/in_progress for future dates
         # OR overdue (backlog) tasks for this customer.
@@ -202,14 +241,14 @@ _PROMPT_SYSTEM = """You are Rigo AI, the customer-care triage agent for Rescigo 
 STRICT RULES:
 - Reply with a SINGLE valid JSON object. No prose outside JSON.
 - Do NOT invent facts. Only use what's in the provided context.
-- `suggested_reply` must be in the customer's likely language (Malayalam-English mix acceptable) and be short, warm, specific to THIS ticket. Never send the same reply to two tickets — mention the ticket_no.
+- `suggested_reply` MUST be in ENGLISH (professional, warm, brand-neutral). Do NOT mix Malayalam unless the ticket body itself is Malayalam — in that case still write the English version here; a translation is generated separately on demand. Be short and specific to THIS ticket — mention the ticket_no.
 - `priority` decision matrix:
     high     → payment stuck > 30d, hygiene/health hazard, VIP tag, angry mood, repeat complaint
     medium   → collection delay 1-7d, billing mistake, missed pickup
     low      → info/status query, general feedback
 - `tag` = short kebab-case category, e.g. missed-collection, over-billing, bag-quality, staff-behaviour, service-info, refund-request, complaint-followup
 - `sentiment` ∈ {angry, upset, neutral, positive}
-- `investigation_report` (max 6 short lines) is admin-visible — plain text.
+- `investigation_report` (max 6 short lines) is admin-visible — plain text. When the context shows an assigned field staff or vehicle for a recent SR, ALWAYS include those details in this report — staff need to see "who did what" without opening the SR page.
 - `superadmin_report` is a strict Root-Cause block using these headers exactly:
     WHOSE MISTAKE:
     HOW:
@@ -316,6 +355,59 @@ async def _get_auto_reply_enabled(tenant_id: str) -> bool:
     return bool(row and row.get("value") is True)
 
 
+async def _translate_reply(english_text: str, language: str) -> Optional[str]:
+    """Iter 138 — Translate an English suggested reply into Malayalam
+    or produce a bilingual (English + Malayalam) variant. Uses the
+    same LLM stack as triage; cheap because it's a single short call."""
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+    except ImportError:
+        log.warning("emergentintegrations not installed — skipping translation")
+        return None
+    api_key = os.environ.get("EMERGENT_LLM_KEY")
+    if not api_key:
+        log.warning("EMERGENT_LLM_KEY not set — skipping translation")
+        return None
+    provider, model = DEFAULT_MODEL.split(":", 1) if ":" in DEFAULT_MODEL \
+        else ("gemini", "gemini-3-flash-preview")
+    if language == "ml":
+        instruction = (
+            "Translate the following English customer-support reply into "
+            "clear, natural Malayalam. Preserve the ticket reference "
+            "number verbatim. Keep the tone warm, professional, and "
+            "brand-neutral. Output ONLY the Malayalam translation — no "
+            "English, no notes, no markdown."
+        )
+    else:  # both
+        instruction = (
+            "Below is an English customer-support reply. Produce a "
+            "bilingual response in this exact format:\n\n"
+            "<English paragraph verbatim>\n\n"
+            "───\n\n"
+            "<Same message in natural Malayalam>\n\n"
+            "Preserve the ticket reference number in both halves. Keep "
+            "the tone warm, professional, and brand-neutral. Output "
+            "ONLY the two paragraphs separated by ───, no headers, no "
+            "markdown."
+        )
+    system_msg = (
+        "You are a translation assistant for a Kerala-based waste-management "
+        "SaaS. You never add commentary — output only what the instructions request."
+    )
+    chat = LlmChat(
+        api_key=api_key,
+        session_id=f"crm-translate-{language}",
+        system_message=system_msg,
+    ).with_model(provider, model)
+    user_msg = UserMessage(text=f"{instruction}\n\nENGLISH:\n{english_text}")
+    try:
+        out = await chat.send_message(user_msg)
+    except Exception as e:  # noqa: BLE001
+        log.warning("CRM AI translation LLM call failed: %s", e)
+        return None
+    return (out or "").strip()
+
+
 async def _post_ai_suggested_reply(ticket: dict, body: str) -> None:
     """When auto-reply is enabled, mirror the suggested reply as a
     system-authored ticket reply so the customer sees it immediately."""
@@ -395,6 +487,15 @@ async def run_ticket_ai_triage(ticket_id: str, tenant_id: str) -> None:
                 (analysis.get("superadmin_report") or "").strip(),
             "suggested_reply":
                 (analysis.get("suggested_reply") or "").strip(),
+            # Iter 138 — reply language variants are generated on demand.
+            "suggested_reply_language": "en",
+            "suggested_reply_ml": "",
+            "suggested_reply_bilingual": "",
+            # Iter 138 — persist compact activity snapshot so the AI
+            # Analysis panel can show "who created / assigned / vehicle"
+            # without a separate lookup.
+            "recent_srs": context.get("recent_srs") or [],
+            "recent_invoices": context.get("recent_invoices") or [],
             "model": analysis.get("_model"),
             "generated_at": now_iso(),
             "sent_as_reply": False,

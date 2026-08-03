@@ -374,6 +374,111 @@ async def conversations_by_phone(phone: str,
     return convs
 
 
+# ─────────────────────────────────────────────────────────────
+# Iter 138 — Typing indicators
+# ─────────────────────────────────────────────────────────────
+# Each side (customer / staff / visitor) POSTs to /typing every couple
+# of seconds while composing. We store `typing_customer_until` and
+# `typing_staff_until` on the conversation doc as ISO strings — the
+# opposite side reads them and shows a subtle "typing…" pill until the
+# timestamp elapses. Ephemeral by design: no separate collection.
+_TYPING_TTL_SECONDS = 6
+
+
+def _typing_until_now(seconds: int = _TYPING_TTL_SECONDS) -> str:
+    from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+    return (_dt.now(_tz.utc) + _td(seconds=seconds)).isoformat().replace("+00:00", "Z")
+
+
+def _typing_active(iso: Optional[str]) -> bool:
+    if not iso:
+        return False
+    try:
+        from datetime import datetime as _dt, timezone as _tz
+        dt = _dt.fromisoformat(iso.replace("Z", "+00:00"))
+        return dt > _dt.now(_tz.utc)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+@router.post("/me/chat/typing")
+async def me_typing(customer: dict = Depends(get_current_customer)):
+    conv = await _get_or_create_conversation(customer["tenant_id"], customer)
+    await db.chat_conversations.update_one(
+        {"id": conv["id"]}, {"$set": {"typing_customer_until": _typing_until_now()}},
+    )
+    return {"success": True}
+
+
+@router.get("/me/chat/typing")
+async def me_typing_state(customer: dict = Depends(get_current_customer)):
+    conv = await _get_or_create_conversation(customer["tenant_id"], customer)
+    return {
+        "staff_typing": _typing_active(conv.get("typing_staff_until")),
+        "staff_name": conv.get("assigned_staff_name") or "Rescigo team",
+    }
+
+
+@router.post("/chat/conversations/{cid}/typing")
+async def staff_typing(cid: str, user: dict = Depends(get_current_user)):
+    r = await db.chat_conversations.update_one(
+        {"id": cid, "tenant_id": user["tenant_id"]},
+        {"$set": {"typing_staff_until": _typing_until_now(),
+                    "typing_staff_name": user.get("name") or "Rescigo team"}},
+    )
+    if r.matched_count == 0:
+        raise HTTPException(404, "Not found")
+    return {"success": True}
+
+
+@router.get("/chat/conversations/{cid}/typing")
+async def staff_typing_state(cid: str, user: dict = Depends(get_current_user)):
+    conv = await db.chat_conversations.find_one(
+        {"id": cid, "tenant_id": user["tenant_id"]},
+        {"_id": 0, "typing_customer_until": 1, "customer_name": 1},
+    )
+    if not conv:
+        raise HTTPException(404, "Not found")
+    return {
+        "customer_typing": _typing_active(conv.get("typing_customer_until")),
+        "customer_name": conv.get("customer_name") or "Customer",
+    }
+
+
+class PubTypingIn(BaseModel):
+    session_token: str
+
+
+@router.post("/public/chat/session/typing")
+async def public_visitor_typing(body: PubTypingIn):
+    conv = await db.chat_conversations.find_one(
+        {"visitor_session_token": body.session_token}, {"_id": 0, "id": 1},
+    )
+    if not conv:
+        raise HTTPException(404, "Session not found")
+    await db.chat_conversations.update_one(
+        {"id": conv["id"]}, {"$set": {"typing_customer_until": _typing_until_now()}},
+    )
+    return {"success": True}
+
+
+@router.get("/public/chat/session/typing")
+async def public_visitor_typing_state(session_token: str):
+    conv = await db.chat_conversations.find_one(
+        {"visitor_session_token": session_token},
+        {"_id": 0, "typing_staff_until": 1, "typing_staff_name": 1,
+          "assigned_staff_name": 1},
+    )
+    if not conv:
+        raise HTTPException(404, "Session not found")
+    return {
+        "staff_typing": _typing_active(conv.get("typing_staff_until")),
+        "staff_name": conv.get("typing_staff_name") or conv.get("assigned_staff_name") or "Rescigo team",
+    }
+
+
+
+
 @router.get("/chat/conversations/{cid}/messages")
 async def staff_list_messages(cid: str, since: Optional[str] = None,
                                 user: dict = Depends(get_current_user)):

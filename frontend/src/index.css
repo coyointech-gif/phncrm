@@ -205,3 +205,23 @@ code {
 @media (prefers-reduced-motion: reduce) {
   .chat-live-dot { animation: none; }
 }
+
+/* Iter 138 — Typing dot pulse animation used in all chat surfaces
+   (staff CRM, /me customer app, public homepage widget). */
+@keyframes typingDot {
+  0%, 60%, 100% { opacity: 0.25; transform: translateY(0); }
+  30%           { opacity: 1;    transform: translateY(-2px); }
+}
+.typing-dot-pulse span {
+  display: inline-block;
+  width: 4px; height: 4px;
+  background: currentColor;
+  border-radius: 50%;
+  animation: typingDot 1.2s ease-in-out infinite;
+}
+.typing-dot-pulse span:nth-child(2) { animation-delay: 0.15s; }
+.typing-dot-pulse span:nth-child(3) { animation-delay: 0.30s; }
+@media (prefers-reduced-motion: reduce) {
+  .typing-dot-pulse span { animation: none; opacity: 0.6; }
+}
+
