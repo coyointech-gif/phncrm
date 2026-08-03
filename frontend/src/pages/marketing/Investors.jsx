@@ -14,7 +14,7 @@ import {
 
 export default function Investors() {
   useEffect(() => {
-    document.title = "Rescigo · Investor Relations";
+    document.title = "Investor Relations · Rescigo Health";
     window.scrollTo(0, 0);
   }, []);
   return (

@@ -13,7 +13,7 @@ import {
 
 export default function SecurityCompliance() {
   useEffect(() => {
-    document.title = "Rescigo · Security & Compliance";
+    document.title = "Security & Compliance · Rescigo Health";
     window.scrollTo(0, 0);
   }, []);
   return (

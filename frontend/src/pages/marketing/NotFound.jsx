@@ -15,7 +15,7 @@ import {
  */
 export default function NotFound() {
   useEffect(() => {
-    document.title = "404 · Rescigo Health";
+    document.title = "Page not found · Rescigo Health";
   }, []);
 
   // Floating waste icons (deterministic positions, framer animations)

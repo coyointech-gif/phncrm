@@ -1,8 +1,19 @@
-import React from "react";
+import React, { useEffect } from "react";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 
+const APP_NAME = "Rescigo Health";
+
 export default function AppShell({ title, subtitle, actions, children }) {
+  // Iter 138 — Browser tab title shows "Page name · App name" so users
+  // can identify tabs when many are open.
+  useEffect(() => {
+    if (!title) return;
+    const prev = document.title;
+    document.title = `${title} · ${APP_NAME}`;
+    return () => { document.title = prev; };
+  }, [title]);
+
   return (
     // Iter 111 — freeze both Sidebar and Topbar by moving page scroll
     // into <main>. Outer container is h-screen + overflow-hidden so the

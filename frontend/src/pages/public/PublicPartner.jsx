@@ -11,7 +11,7 @@ export default function PublicPartner() {
   const [err, setErr] = useState(null);
 
   useEffect(() => {
-    document.title = `Partner Profile · Rescigo Health`;
+    document.title = "Partner Profile · Rescigo Health";
     const apiUrl = process.env.REACT_APP_BACKEND_URL;
     axios.get(`${apiUrl}/api/public/partners/${partnerId}`)
       .then(r => setData(r.data))

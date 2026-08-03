@@ -14,7 +14,7 @@ import {
 
 export default function ForHealthcare() {
   useEffect(() => {
-    document.title = "Rescigo · Biomedical Waste Compliance for Modern Healthcare";
+    document.title = "Biomedical Waste Compliance for Modern Healthcare · Rescigo Health";
     window.scrollTo(0, 0);
   }, []);
   return (

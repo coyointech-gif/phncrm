@@ -18,7 +18,7 @@ const PILLAR_ICONS = [ShieldCheck, Buildings, Lightning];
 export default function AboutUs() {
   const [data, setData] = useState(null);
   useEffect(() => {
-    document.title = "Rescigo · About Us";
+    document.title = "About Us · Rescigo Health";
     window.scrollTo(0, 0);
     axios.get(`${API}/public/about`)
       .then(r => setData(r.data))

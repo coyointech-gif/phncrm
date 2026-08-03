@@ -9,7 +9,7 @@ import { MarketingNav, MarketingFooter, BTN_GREEN } from "./_shared";
  */
 export default function ComingSoon({ pageLabel }) {
   React.useEffect(() => {
-    document.title = `Rescigo · ${pageLabel || "Coming soon"}`;
+    document.title = `${pageLabel || "Coming soon"} · Rescigo Health`;
   }, [pageLabel]);
   return (
     <div className="min-h-screen bg-white" data-testid="page-coming-soon">

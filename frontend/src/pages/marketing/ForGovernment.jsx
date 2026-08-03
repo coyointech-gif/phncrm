@@ -13,7 +13,7 @@ import {
 
 export default function ForGovernment() {
   useEffect(() => {
-    document.title = "Rescigo · Regulatory Intelligence for Waste Governance";
+    document.title = "Regulatory Intelligence for Waste Governance · Rescigo Health";
     window.scrollTo(0, 0);
   }, []);
   return (

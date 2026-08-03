@@ -27,9 +27,9 @@ export default function PublicEbill() {
   // Tab title — never "Emergent"
   useEffect(() => {
     if (bill) {
-      document.title = `${bill.invoice_no} · ${bill.tenant?.name || "Rescigo Health"}`;
+      document.title = `Invoice ${bill.invoice_no} · ${bill.tenant?.name || "Rescigo Health"}`;
     } else {
-      document.title = "Rescigo Health · e-Bill";
+      document.title = "e-Bill · Rescigo Health";
     }
   }, [bill]);
 

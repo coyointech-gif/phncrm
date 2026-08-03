@@ -13,7 +13,7 @@ import {
 
 export default function CSRSustainability() {
   useEffect(() => {
-    document.title = "Rescigo · CSR & Sustainability";
+    document.title = "CSR & Sustainability · Rescigo Health";
     window.scrollTo(0, 0);
   }, []);
   return (

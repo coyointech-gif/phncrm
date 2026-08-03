@@ -13,7 +13,7 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 export default function Contact() {
   useEffect(() => {
-    document.title = "Rescigo · Contact";
+    document.title = "Contact · Rescigo Health";
     window.scrollTo(0, 0);
   }, []);
   const [form, setForm] = useState({

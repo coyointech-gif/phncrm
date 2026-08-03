@@ -130,7 +130,7 @@ export default function SegregationGame() {
   const audioRef = useRef(null);
   const binRefs = useRef({});
 
-  useEffect(() => { document.title = "Segregation Challenge · Rescigo"; }, []);
+  useEffect(() => { document.title = "Segregation Challenge · Rescigo Health"; }, []);
   useEffect(() => { audioRef.current = makeAudio(); }, []);
 
   const sfx = (name) => {
