@@ -1463,7 +1463,7 @@ async def public_register(body: PublicRegisterIn, request: Request):
         pin_raw = body.pin.strip()
         if not (pin_raw.isdigit() and len(pin_raw) == 6):
             raise HTTPException(400, "PIN must be exactly 6 digits")
-        from security import hash_password
+        from core import hash_password
         pin_hash = hash_password(pin_raw)
     duplicate_flag = {
         "hard": False,

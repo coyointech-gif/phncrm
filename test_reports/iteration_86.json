@@ -1,0 +1,47 @@
+{
+  "verdict": "not_fixed",
+  "user_reported_bug": "unable to reset customer login passcode, error coming request failed with status code 500",
+  "summary": "Focused backend verification of the customer PIN/passcode reset flow. No relevant testing skill found. The original HTTP 500 import crash did not reproduce: forgot passcode returned 200 with dev_otp, PIN reset returned 200 and updated pin_hash, login with the reset PIN returned a token, and authenticated /me/pin/set returned 200 and updated pin_hash. However, the public PIN reset endpoint still accepts weak PINs 111111, 123456, and 654321 with 200 instead of rejecting them with 400, so the requested flow is not fully fixed. SMS OTP delivery is MOCKED; this preview test used dev_otp.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/public/customer/login/pin/reset",
+        "issue": "Weak passcodes 111111, 123456, and 654321 are accepted with HTTP 200 and update pin_hash. Expected HTTP 400, consistent with /api/me/pin/set.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/test_reports/test_customer_pin_flow_iter86.py",
+    "/app/test_reports/bug_verification_86.json",
+    "/app/test_reports/iteration_86.json"
+  ],
+  "action_items": [
+    "Add the same weak-PIN validation used by /api/me/pin/set to POST /api/public/customer/login/pin/reset before hashing/updating the PIN.",
+    "Retest forgot -> reset -> login and weak PIN rejection after the change."
+  ],
+  "critical_code_review_comments": [
+    "/app/backend/customer_app_routes.py login_pin_reset validates only digit length before importing hash_password and updating pin_hash; it does not reject predictable patterns like 111111, 123456, or 654321.",
+    "Code inspection confirmed the broken deferred imports were changed from `from security import ...` to `from core import ...` in customer_app_routes.py and customer_routes.py."
+  ],
+  "updated_files": [
+    "/app/test_reports/test_customer_pin_flow_iter86.py",
+    "/app/test_reports/bug_verification_86.json",
+    "/app/test_reports/iteration_86.json"
+  ],
+  "success_rate": {
+    "backend": "80%",
+    "frontend": "not tested - backend only request"
+  },
+  "seed_data_creation": "Created/updated isolated approved QA customer qa-pin-9999979031 / phone 9999979031 in preview MongoDB, with email blank to force dev_otp; final PIN reset to a strong known test PIN. Existing credentials file was read but not modified.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run python3 /app/test_reports/test_customer_pin_flow_iter86.py. Passing evidence from this run: /pin/forgot 200 with dev_otp, /login/pin/reset 200 for strong PIN, pin_hash changed and verifies, /login/pin 200 with token, /me/pin/set 200 and weak /me/pin/set cases 400. Failing evidence: public reset weak PINs returned 200 for 111111, 123456, 654321. No relevant testing skill found; generic auth playbook was consulted per auth-bug rule.",
+  "rca_of_the_issue": "The original 500 was caused by deferred imports from a missing `security` module and is fixed for the tested paths by importing hash_password/verify_password from core. Remaining issue: public PIN reset lacks weak passcode validation, so it accepts predictable passcodes that the authenticated set-PIN endpoint rejects."
+}

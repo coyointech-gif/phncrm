@@ -167,7 +167,7 @@ async def login_pin(body: PinLoginIn, request: Request):
             "code": "no_pin_set",
             "message": "This account was registered before PIN login. Login with OTP once and set a passcode.",
         })
-    from security import verify_password
+    from core import verify_password
     if not verify_password(body.pin, customer["pin_hash"]):
         await audit(tenant_id, customer["id"], "customer.login_pin_failed",
                     meta={"phone": body.phone})
@@ -283,7 +283,7 @@ async def me_pin_set(body: MePinSetIn, cust: dict = Depends(get_current_customer
     # Reject the same trivial-weak patterns the frontend does.
     if new_pin in ("123456", "654321") or len(set(new_pin)) == 1:
         raise HTTPException(400, "Please pick a less predictable passcode")
-    from security import hash_password
+    from core import hash_password
     await db.customers.update_one(
         {"id": cust["id"], "tenant_id": cust["tenant_id"]},
         {"$set": {"pin_hash": hash_password(new_pin), "pin_updated_at": now_iso()}},
@@ -309,7 +309,7 @@ async def login_pin_reset(body: PinSetIn, request: Request):
     new_pin = (body.new_pin or "").strip()
     if not (new_pin.isdigit() and len(new_pin) == 6):
         raise HTTPException(400, "PIN must be exactly 6 digits")
-    from security import hash_password
+    from core import hash_password
     await db.customers.update_one(
         {"id": customer["id"], "tenant_id": tenant_id},
         {"$set": {"pin_hash": hash_password(new_pin), "pin_updated_at": now_iso()}},
