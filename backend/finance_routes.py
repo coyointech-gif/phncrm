@@ -150,6 +150,66 @@ async def set_settings(body: SettingsIn,
     return {"success": True}
 
 
+
+# ─────────────────────────────────────────────────────────────
+# Iter 138 — Invoice PDF branding / layout settings
+# ─────────────────────────────────────────────────────────────
+
+DEFAULT_PDF_SETTINGS = {
+    "header_line1": "",       # e.g. company legal name
+    "header_line2": "",       # e.g. tagline
+    "footer_text": "Thank you for choosing Rescigo Health.",
+    "tax_line": "",           # e.g. "GSTIN: 32ABCDE1234F1Z5"
+    "brand_color": "#2D5A27",
+    "logo_url": "",           # optional; can override tenant logo
+    "signature_text": "",     # e.g. "Authorised Signatory"
+    "show_qr": True,
+    "show_bank_details": False,
+    "bank_details": "",       # multiline
+    "address_line": "",       # e.g. registered office address
+    "contact_line": "",       # e.g. "+91 12345 67890 · billing@rescigo.in"
+}
+
+
+class InvoicePdfSettingsIn(BaseModel):
+    header_line1: Optional[str] = ""
+    header_line2: Optional[str] = ""
+    footer_text: Optional[str] = ""
+    tax_line: Optional[str] = ""
+    brand_color: Optional[str] = "#2D5A27"
+    logo_url: Optional[str] = ""
+    signature_text: Optional[str] = ""
+    show_qr: Optional[bool] = True
+    show_bank_details: Optional[bool] = False
+    bank_details: Optional[str] = ""
+    address_line: Optional[str] = ""
+    contact_line: Optional[str] = ""
+
+
+async def _get_pdf_settings(tenant_id: str) -> dict:
+    doc = await db.invoice_pdf_settings.find_one({"tenant_id": tenant_id}, {"_id": 0})
+    if not doc:
+        return dict(DEFAULT_PDF_SETTINGS)
+    return {k: doc.get(k, v) for k, v in DEFAULT_PDF_SETTINGS.items()}
+
+
+@router.get("/finance/invoice-pdf-settings")
+async def get_invoice_pdf_settings(user: dict = Depends(get_current_user)):
+    return await _get_pdf_settings(user["tenant_id"])
+
+
+@router.put("/finance/invoice-pdf-settings")
+async def set_invoice_pdf_settings(body: InvoicePdfSettingsIn,
+                                     user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    await db.invoice_pdf_settings.update_one(
+        {"tenant_id": user["tenant_id"]},
+        {"$set": {"tenant_id": user["tenant_id"], **body.model_dump()}},
+        upsert=True,
+    )
+    await audit(user["tenant_id"], user["id"], "finance.invoice_pdf_settings.update")
+    return {"success": True}
+
+
 @router.get("/finance/providers")
 async def list_providers(user: dict = Depends(get_current_user)):
     settings = await _get_settings(user["tenant_id"])
@@ -881,11 +941,17 @@ async def get_invoice(iid: str, request: Request,
 
 @router.get("/finance/invoices/{iid}/pdf")
 async def invoice_pdf(iid: str, request: Request, detailed: int = 0,
+                       paper: str = "a4",
                        user: dict = Depends(get_current_user)):
     """Download the invoice PDF. When `detailed=1` (iter 39), the pipeline
     stamps GPS, QR-bag ids, chain-of-custody, and assigned staff onto the
     invoice document before rendering — the pdf_service falls back to the
-    default template if these blocks are absent."""
+    default template if these blocks are absent.
+
+    Iter 138 — `paper=a4|a5|thermal` chooses the layout size."""
+    paper = (paper or "a4").lower()
+    if paper not in ("a4", "a5", "thermal"):
+        raise HTTPException(400, "paper must be one of: a4, a5, thermal")
     inv = await db.invoices.find_one({"id": iid, "tenant_id": user["tenant_id"]}, {"_id": 0})
     if not inv:
         raise HTTPException(404, "Not found")
@@ -971,8 +1037,17 @@ async def invoice_pdf(iid: str, request: Request, detailed: int = 0,
                 b["waste_category"] = b.get("waste_category") or wt.get("category")
                 b["waste_name"] = b.get("waste_name") or wt.get("waste_name") or wt.get("name")
             inv["_qr_bags"] = qr_bags
-    pdf = generate_invoice_pdf(inv, tenant, inv["customer"], verify_url, settings=settings)
+    pdf_cfg = await _get_pdf_settings(user["tenant_id"])
+    if paper == "thermal":
+        from pdf_service import generate_invoice_thermal_pdf
+        pdf = generate_invoice_thermal_pdf(inv, tenant, inv["customer"],
+                                            verify_url, pdf_cfg=pdf_cfg)
+    else:
+        pdf = generate_invoice_pdf(inv, tenant, inv["customer"], verify_url,
+                                    settings=settings, paper=paper, pdf_cfg=pdf_cfg)
     suffix = "-detailed" if detailed else ""
+    if paper != "a4":
+        suffix += f"-{paper}"
     return StreamingResponse(
         io.BytesIO(pdf), media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{inv["invoice_no"]}{suffix}.pdf"'},

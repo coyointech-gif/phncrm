@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -31,20 +31,25 @@ export default function Invoices() {
   };
   useEffect(() => { load(); }, []);
 
-  const pdf = async (inv, detailed = false) => {
+  const pdf = async (inv, detailed = false, paper = "a4") => {
     try {
       const token = localStorage.getItem("rescigo_token");
-      const url = `${API_BASE}/finance/invoices/${inv.id}/pdf${detailed ? "?detailed=1" : ""}`;
+      const qs = new URLSearchParams();
+      if (detailed) qs.set("detailed", "1");
+      if (paper && paper !== "a4") qs.set("paper", paper);
+      const url = `${API_BASE}/finance/invoices/${inv.id}/pdf${qs.toString() ? `?${qs.toString()}` : ""}`;
       const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) throw new Error("Failed");
       const blob = await res.blob();
       const bUrl = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = bUrl;
-      a.download = `${inv.invoice_no}${detailed ? "-detailed" : ""}.pdf`;
+      const suffix = (detailed ? "-detailed" : "") + (paper !== "a4" ? `-${paper}` : "");
+      a.download = `${inv.invoice_no}${suffix}.pdf`;
       a.click();
       URL.revokeObjectURL(bUrl);
-      toast.success(`Downloaded${detailed ? " detailed" : ""} PDF`);
+      const paperLabel = paper === "thermal" ? "thermal receipt" : paper.toUpperCase();
+      toast.success(`Downloaded ${paperLabel}${detailed ? " (detailed)" : ""}`);
     } catch (e) { toast.error("Download failed"); }
   };
 
@@ -190,14 +195,8 @@ export default function Invoices() {
                   </td>
                   <td className="px-6 py-3 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1" data-testid={`inv-actions-${inv.id}`}>
-                      <ActionIcon
-                        title="Download PDF"
-                        testid={`inv-pdf-${inv.id}`}
-                        onClick={() => pdf(inv)}
-                        color="#2D5A27"
-                        bg="hover:bg-[#E8EFE6]"
-                        Icon={Download}
-                      />
+                      {/* Iter 138 — Download menu: choose A4 / A5 / Thermal PDF */}
+                      <DownloadMenu inv={inv} onPick={(paper) => pdf(inv, false, paper)}/>
                       <ActionIcon
                         title="Detailed PDF invoice (GPS · QR bags · chain of custody)"
                         testid={`inv-pdf-detailed-${inv.id}`}
@@ -1366,6 +1365,57 @@ const ML = ({ children }) => (
 
 // Compact icon-only action button for the Invoice row.
 // Always visible; disabled state explains "why not" via tooltip.
+
+// Iter 138 — Download menu with paper-size picker.
+function DownloadMenu({ inv, onPick }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [open]);
+  return (
+    <div className="relative" ref={ref}>
+      <button type="button"
+              onClick={() => setOpen(v => !v)}
+              data-testid={`inv-pdf-${inv.id}`}
+              title="Download invoice PDF (choose paper size)"
+              className="w-8 h-8 inline-flex items-center justify-center rounded hover:bg-[#E8EFE6] text-[#2D5A27]">
+        <Download size={14}/>
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 z-30 w-48 bg-white border border-[#E5E2D9] rounded-md shadow-lg py-1"
+             data-testid={`inv-pdf-menu-${inv.id}`}>
+          <div className="px-3 py-1 text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">
+            Paper size
+          </div>
+          <button onClick={() => { setOpen(false); onPick("a4"); }}
+                  data-testid={`inv-pdf-a4-${inv.id}`}
+                  className="w-full text-left px-3 py-2 text-sm hover:bg-[#F0F7EE] flex items-center gap-2">
+            <span className="w-6 text-[10px] font-mono text-[#8A8780]">A4</span>
+            <span>Standard invoice PDF</span>
+          </button>
+          <button onClick={() => { setOpen(false); onPick("a5"); }}
+                  data-testid={`inv-pdf-a5-${inv.id}`}
+                  className="w-full text-left px-3 py-2 text-sm hover:bg-[#F0F7EE] flex items-center gap-2">
+            <span className="w-6 text-[10px] font-mono text-[#8A8780]">A5</span>
+            <span>Half-sheet A5 PDF</span>
+          </button>
+          <button onClick={() => { setOpen(false); onPick("thermal"); }}
+                  data-testid={`inv-pdf-thermal-${inv.id}`}
+                  className="w-full text-left px-3 py-2 text-sm hover:bg-[#F0F7EE] flex items-center gap-2">
+            <span className="w-6 text-[10px] font-mono text-[#8A8780]">80mm</span>
+            <span>Thermal receipt PDF</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
 function ActionIcon({
   Icon, onClick, title, testid, color = "#5C5A55",
   bg = "hover:bg-[#F0EEE8]", iconWeight, badge, disabled,

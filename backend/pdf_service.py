@@ -69,19 +69,36 @@ def _draw_qr(c, text: str, x: float, y: float, size: float):
 
 
 def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
-                          verify_url: str, settings: Optional[dict] = None) -> bytes:
+                          verify_url: str, settings: Optional[dict] = None,
+                          paper: str = "a4",
+                          pdf_cfg: Optional[dict] = None) -> bytes:
+    """Iter 138 — `paper` selects page size (a4|a5). `pdf_cfg` carries
+    tenant-configured header/footer/tax overrides from
+    /finance/invoice-pdf-settings; missing keys fall back to sensible
+    defaults."""
+    from reportlab.lib.pagesizes import A4, A5
+    page_size = A5 if str(paper).lower() == "a5" else A4
+    pdf_cfg = pdf_cfg or {}
     buf = io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=A4)
-    W, H = A4
+    c = canvas.Canvas(buf, pagesize=page_size)
+    W, H = page_size
 
     # Header band
     c.setFillColor(PRIMARY)
     c.rect(0, H - 3 * cm, W, 3 * cm, fill=1, stroke=0)
     c.setFillColor(white)
     c.setFont("Helvetica-Bold", 20)
-    c.drawString(2 * cm, H - 1.7 * cm, tenant.get("name", "Rescigo Health"))
+    # Iter 138 — Tenant-configured header lines take precedence.
+    header_line1 = (pdf_cfg.get("header_line1") or "").strip() or tenant.get("name", "Rescigo Health")
+    header_line2 = (pdf_cfg.get("header_line2") or "").strip() or "Waste Management & Sustainability Services"
+    c.drawString(2 * cm, H - 1.7 * cm, header_line1)
     c.setFont("Helvetica", 9)
-    c.drawString(2 * cm, H - 2.35 * cm, "Waste Management & Sustainability Services")
+    c.drawString(2 * cm, H - 2.35 * cm, header_line2)
+    # Optional tax line (GSTIN etc.) — small, right below the tagline.
+    tax_line = (pdf_cfg.get("tax_line") or "").strip()
+    if tax_line:
+        c.setFont("Helvetica", 7)
+        c.drawString(2 * cm, H - 2.75 * cm, tax_line)
     c.setFont("Helvetica-Bold", 10)
     c.drawRightString(W - 2 * cm, H - 1.7 * cm, "TAX INVOICE")
     c.setFont("Helvetica", 9)
@@ -353,6 +370,15 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
     c.setFont("Helvetica", 7)
     c.drawString(2 * cm, 0.2 * cm,
                  f"{tenant.get('name', 'Rescigo Health')}  ·  Generated {fmt_dmy_hm(datetime.now(timezone.utc))}")
+    # Iter 138 — Tenant-configured footer line (thank-you / policy note).
+    footer_text = (pdf_cfg.get("footer_text") or "").strip()
+    if footer_text:
+        c.setFont("Helvetica", 7)
+        c.drawCentredString(W / 2, 0.65 * cm, footer_text[:180])
+    contact_line = (pdf_cfg.get("contact_line") or "").strip()
+    if contact_line:
+        c.setFont("Helvetica", 7)
+        c.drawCentredString(W / 2, 1.0 * cm, contact_line[:180])
 
     # ─── Iter 39 · Detailed page (opt-in via invoice['_detailed']) ─────────
     if invoice.get("_detailed"):
@@ -918,3 +944,176 @@ def generate_waste_report_pdf(report: dict, tenant: dict, period: str) -> bytes:
     c.showPage()
     c.save()
     return buf.getvalue()
+
+
+# ─────────────────────────────────────────────────────────────
+# Iter 138 — Thermal receipt (80mm) renderer
+# ─────────────────────────────────────────────────────────────
+# 80mm-wide continuous roll — height grows with content up to a cap.
+# Used for field-staff hand-outs, retail counter printers etc. Uses
+# ReportLab canvas primitives only (no external deps) so it stays
+# consistent with the A4/A5 pipeline.
+
+def generate_invoice_thermal_pdf(invoice: dict, tenant: dict, customer: dict,
+                                    verify_url: str,
+                                    pdf_cfg: Optional[dict] = None) -> bytes:
+    pdf_cfg = pdf_cfg or {}
+    # Thermal roll: 80mm wide, dynamic height (cap at 400mm to keep it a
+    # single PDF page — the printer will feed as needed).
+    from reportlab.lib.units import mm as _mm
+    W = 80 * _mm
+    LM = 3 * _mm         # left margin
+    RM = 3 * _mm         # right margin
+    inner = W - LM - RM
+
+    # Precompute approximate content height so we don't waste paper.
+    charges = [it for it in (invoice.get("items") or [])
+               if (it.get("transaction_type") or "").upper() != "PAY"
+               and not it.get("section_header")
+               and not it.get("package_quota_summary")]
+    pays = [it for it in (invoice.get("items") or [])
+            if (it.get("transaction_type") or "").upper() == "PAY"]
+    line_rows = max(1, len(charges) + len(pays))
+    est = 60 * _mm + (line_rows * 5 * _mm)
+    H = min(400 * _mm, max(140 * _mm, est))
+
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=(W, H))
+    y = H - 4 * _mm
+
+    def line(text, font="Helvetica", size=8, bold=False, right=False, center=False):
+        nonlocal y
+        c.setFont("Helvetica-Bold" if bold else font, size)
+        if center:
+            c.drawCentredString(W / 2, y, text)
+        elif right:
+            c.drawRightString(W - RM, y, text)
+        else:
+            c.drawString(LM, y, text)
+        y -= size * 0.42 * _mm
+
+    def hr(dash=False):
+        nonlocal y
+        y -= 1 * _mm
+        c.setStrokeColorRGB(0.3, 0.3, 0.3)
+        c.setLineWidth(0.4)
+        if dash:
+            c.setDash(1.5, 1.5)
+        else:
+            c.setDash()
+        c.line(LM, y, W - RM, y)
+        c.setDash()
+        y -= 2.5 * _mm
+
+    def gap(mm_val=1.5):
+        nonlocal y
+        y -= mm_val * _mm
+
+    # Header ─────────────────────────────────────
+    header_line1 = (pdf_cfg.get("header_line1") or "").strip() or tenant.get("name", "Rescigo Health")
+    header_line2 = (pdf_cfg.get("header_line2") or "").strip()
+    line(header_line1[:32], size=11, bold=True, center=True)
+    if header_line2:
+        line(header_line2[:40], size=7, center=True)
+    tax_line_txt = (pdf_cfg.get("tax_line") or "").strip()
+    if tax_line_txt:
+        line(tax_line_txt[:40], size=6, center=True)
+    address_line = (pdf_cfg.get("address_line") or "").strip()
+    if address_line:
+        line(address_line[:40], size=6, center=True)
+    hr()
+
+    # Invoice meta
+    line("TAX INVOICE", size=8, bold=True, center=True)
+    gap()
+    line(f"No: {invoice.get('invoice_no', '')}", size=7)
+    inv_date = invoice.get("date") or datetime.now(timezone.utc)
+    line(f"Date: {fmt_dmy(inv_date)}", size=7)
+    if invoice.get("customer", {}).get("name"):
+        line(f"Bill to: {invoice['customer']['name'][:32]}", size=7)
+    if customer.get("phone"):
+        line(f"Phone: {customer['phone']}", size=7)
+    hr(dash=True)
+
+    # Charges table ─────────────────────────────
+    line("Description", size=7, bold=True)
+    gap(0.5)
+    for it in charges:
+        if not it.get("amount"):
+            continue
+        label = (it.get("label") or "").strip()
+        # Wrap long labels across two lines if needed.
+        if len(label) > 34:
+            line(label[:34], size=7)
+            label = label[34:68]
+        if label:
+            line(label, size=7)
+        qty = it.get("qty") or ""
+        rate = it.get("rate")
+        amt = float(it.get("amount") or 0)
+        detail = ""
+        if qty and rate:
+            detail = f"{qty} × ₹{rate}"
+        elif qty:
+            detail = f"{qty}"
+        c.setFont("Helvetica", 7)
+        c.drawString(LM + 2 * _mm, y, detail)
+        c.drawRightString(W - RM, y, f"₹{amt:.2f}")
+        y -= 7 * 0.42 * _mm
+    hr(dash=True)
+
+    # Totals
+    subtotal = float(invoice.get("subtotal") or 0)
+    gst_amount = float(invoice.get("gst_amount") or 0)
+    total = float(invoice.get("total") or 0)
+    balance_due = invoice.get("balance_due", total)
+
+    def kv(k, v, bold=False, size=7):
+        nonlocal y
+        c.setFont("Helvetica-Bold" if bold else "Helvetica", size)
+        c.drawString(LM, y, k)
+        c.drawRightString(W - RM, y, v)
+        y -= size * 0.42 * _mm
+
+    kv("Subtotal", f"₹{subtotal:.2f}")
+    if gst_amount:
+        kv("GST", f"₹{gst_amount:.2f}")
+    if pays:
+        pay_total = sum(abs(float(p.get("amount") or 0)) for p in pays)
+        kv("Payments", f"−₹{pay_total:.2f}")
+    hr()
+    kv("TOTAL DUE", f"₹{float(balance_due or total):.2f}", bold=True, size=9)
+    gap(2)
+
+    # Footer / QR / thanks ─────────────────────
+    if pdf_cfg.get("show_qr", True):
+        try:
+            qr = qrcode.QRCode(version=1, border=1, box_size=3)
+            qr.add_data(verify_url)
+            qr.make(fit=True)
+            img = qr.make_image(fill_color="black", back_color="white")
+            qr_buf = io.BytesIO()
+            img.save(qr_buf, format="PNG")
+            qr_buf.seek(0)
+            from reportlab.lib.utils import ImageReader
+            qr_size = 22 * _mm
+            c.drawImage(ImageReader(qr_buf), (W - qr_size) / 2, y - qr_size,
+                        qr_size, qr_size)
+            y -= (qr_size + 2 * _mm)
+            c.setFont("Helvetica", 6)
+            c.drawCentredString(W / 2, y, "Scan to verify")
+            y -= 3 * _mm
+        except Exception:  # noqa: BLE001
+            pass
+
+    footer_txt = (pdf_cfg.get("footer_text") or "Thank you for your business.").strip()
+    if footer_txt:
+        line(footer_txt[:44], size=7, bold=True, center=True)
+    contact = (pdf_cfg.get("contact_line") or "").strip()
+    if contact:
+        line(contact[:44], size=6, center=True)
+
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+

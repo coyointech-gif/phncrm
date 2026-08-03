@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Gear, Shield, Key, Plus, Trash, Database, Toggle, Warning, Image as ImageIcon } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
-const TABS = ["tenant", "branding", "features", "security", "api-keys", "roles", "backup", "data-reset"];
+const TABS = ["tenant", "branding", "invoice-pdf", "features", "security", "api-keys", "roles", "backup", "data-reset"];
 
 export default function SystemSettings() {
   const [tab, setTab] = useState("tenant");
@@ -23,6 +23,7 @@ export default function SystemSettings() {
       </div>
       {tab === "tenant" && <TenantTab/>}
       {tab === "branding" && <BrandingTab/>}
+      {tab === "invoice-pdf" && <InvoicePdfTab/>}
       {tab === "features" && <FeaturesTab/>}
       {tab === "security" && <SecurityTab/>}
       {tab === "api-keys" && <ApiKeysTab/>}
@@ -60,6 +61,168 @@ function TenantTab() {
     </form>
   );
 }
+
+
+// ─────────────────────────────────────────────────────────────
+// Iter 138 — Invoice PDF settings tab
+// Configures header lines, tax identifier, brand color, footer,
+// bank details etc. that appear on the generated invoice PDF.
+// ─────────────────────────────────────────────────────────────
+function InvoicePdfTab() {
+  const [cfg, setCfg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.get("/finance/invoice-pdf-settings")
+      .then(r => setCfg(r.data))
+      .catch(e => toast.error(formatApiError(e)));
+  }, []);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.put("/finance/invoice-pdf-settings", cfg);
+      toast.success("Invoice PDF settings saved");
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+  const previewPdf = (paper) => {
+    // Fire a demo PDF for the most recent invoice so the user can eyeball
+    // the changes without leaving the settings page. Uses `finance/invoices?limit=1`.
+    api.get("/finance/invoices?limit=1")
+      .then(r => {
+        const first = (r.data || [])[0];
+        if (!first) { toast.error("Save at least one invoice first to preview"); return; }
+        const url = `${process.env.REACT_APP_BACKEND_URL}/api/finance/invoices/${first.id}/pdf?paper=${paper}`;
+        window.open(url, "_blank", "noopener");
+      })
+      .catch(e => toast.error(formatApiError(e)));
+  };
+  if (!cfg) return <div className="text-sm text-[#5C5A55]">Loading…</div>;
+  const set = (k, v) => setCfg(c => ({ ...c, [k]: v }));
+  return (
+    <div className="max-w-3xl space-y-6" data-testid="invoice-pdf-tab">
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4">
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] font-semibold">
+            Header
+          </div>
+          <div className="text-[11px] text-[#8A8780] mt-0.5">
+            Shown at the top of every invoice PDF. Line 1 is the big brand name; line 2 is a small tagline.
+          </div>
+        </div>
+        <Field label="Header line 1 (brand name)">
+          <input value={cfg.header_line1 || ""} onChange={e => set("header_line1", e.target.value)}
+                 data-testid="ip-header1" placeholder="e.g. Rescigo Health Pvt Ltd"
+                 className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md"/>
+        </Field>
+        <Field label="Header line 2 (tagline)">
+          <input value={cfg.header_line2 || ""} onChange={e => set("header_line2", e.target.value)}
+                 data-testid="ip-header2" placeholder="Waste management & sustainability services"
+                 className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md"/>
+        </Field>
+        <Field label="Tax identifier line (GSTIN, PAN…)">
+          <input value={cfg.tax_line || ""} onChange={e => set("tax_line", e.target.value)}
+                 data-testid="ip-tax" placeholder="GSTIN: 32ABCDE1234F1Z5"
+                 className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono"/>
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Registered address">
+            <input value={cfg.address_line || ""} onChange={e => set("address_line", e.target.value)}
+                   data-testid="ip-addr" placeholder="Kochi, Kerala 682001"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md"/>
+          </Field>
+          <Field label="Contact line (footer)">
+            <input value={cfg.contact_line || ""} onChange={e => set("contact_line", e.target.value)}
+                   data-testid="ip-contact" placeholder="+91 12345 67890 · billing@rescigo.in"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md"/>
+          </Field>
+        </div>
+      </div>
+
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-4">
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] font-semibold">
+            Footer & branding
+          </div>
+        </div>
+        <Field label="Footer text (thank-you / policy note)">
+          <textarea value={cfg.footer_text || ""} onChange={e => set("footer_text", e.target.value)}
+                    data-testid="ip-footer" rows={2}
+                    placeholder="Thank you for choosing us."
+                    className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md resize-y"/>
+        </Field>
+        <Field label="Signature label">
+          <input value={cfg.signature_text || ""} onChange={e => set("signature_text", e.target.value)}
+                 data-testid="ip-sig" placeholder="Authorised Signatory"
+                 className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md"/>
+        </Field>
+        <div className="flex items-center gap-4">
+          <label className="inline-flex items-center gap-2 text-sm text-[#1A1A1A]">
+            <input type="checkbox" checked={!!cfg.show_qr}
+                   onChange={e => set("show_qr", e.target.checked)}
+                   data-testid="ip-qr"
+                   className="accent-[#2D5A27]"/>
+            Show verify-QR on invoice
+          </label>
+          <label className="inline-flex items-center gap-2 text-sm text-[#1A1A1A]">
+            <input type="checkbox" checked={!!cfg.show_bank_details}
+                   onChange={e => set("show_bank_details", e.target.checked)}
+                   data-testid="ip-bank-toggle"
+                   className="accent-[#2D5A27]"/>
+            Show bank details on invoice
+          </label>
+        </div>
+        {cfg.show_bank_details && (
+          <Field label="Bank details">
+            <textarea value={cfg.bank_details || ""} onChange={e => set("bank_details", e.target.value)}
+                      data-testid="ip-bank" rows={3}
+                      placeholder="Account: 12345678&#10;IFSC: HDFC0000123&#10;Bank: HDFC · Kochi"
+                      className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md resize-y font-mono text-[13px]"/>
+          </Field>
+        )}
+      </div>
+
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-5 space-y-3">
+        <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] font-semibold">
+          Preview
+        </div>
+        <div className="text-[11px] text-[#8A8780]">
+          Save first, then preview the layout with the latest saved invoice.
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => previewPdf("a4")}
+                  data-testid="ip-preview-a4"
+                  className="h-9 px-4 border border-[#E5E2D9] rounded-md text-xs hover:bg-[#F7F6F2]">A4 preview</button>
+          <button onClick={() => previewPdf("a5")}
+                  data-testid="ip-preview-a5"
+                  className="h-9 px-4 border border-[#E5E2D9] rounded-md text-xs hover:bg-[#F7F6F2]">A5 preview</button>
+          <button onClick={() => previewPdf("thermal")}
+                  data-testid="ip-preview-thermal"
+                  className="h-9 px-4 border border-[#E5E2D9] rounded-md text-xs hover:bg-[#F7F6F2]">Thermal 80mm preview</button>
+        </div>
+      </div>
+
+      <div>
+        <button onClick={save} disabled={busy}
+                data-testid="ip-save"
+                className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+          {busy ? "Saving…" : "Save PDF settings"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, children }) {
+  return (
+    <div>
+      <label className="text-[11px] uppercase tracking-[0.16em] text-[#5C5A55] block mb-1">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
 
 function FeaturesTab() {
   const [flags, setFlags] = useState(null);
