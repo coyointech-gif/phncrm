@@ -100,10 +100,11 @@ export default function Chats() {
       )}
 
       <div className="grid grid-cols-12 gap-4 bg-white border border-[#E5E2D9] rounded-md overflow-hidden"
-           style={{ height: "calc(100vh - 260px)" }}>
-        {/* Left pane */}
-        <div className="col-span-4 border-r border-[#E5E2D9] flex flex-col">
-          <div className="p-3 border-b border-[#E5E2D9] space-y-2">
+           style={{ height: "calc(100vh - 220px)", minHeight: 480 }}>
+        {/* Left pane — search+filters frozen at top, list scrolls below */}
+        <div className="col-span-4 border-r border-[#E5E2D9] flex flex-col min-h-0">
+          <div className="p-3 border-b border-[#E5E2D9] space-y-2 shrink-0 sticky top-0 z-10 bg-white"
+               data-testid="chat-list-header">
             <div className="relative">
               <MagnifyingGlass size={13} className="absolute left-2.5 top-2.5 text-[#8A8780]"/>
               <input value={q} onChange={e => setQ(e.target.value)}
@@ -126,7 +127,8 @@ export default function Chats() {
               Configure Rigo (bot triggers, hours, retention)
             </a>
           </div>
-          <div className="flex-1 overflow-y-auto crm-chat-list relative" data-testid="chat-conv-list"
+          <div className="flex-1 min-h-0 overflow-y-auto crm-chat-list relative"
+               data-testid="chat-conv-list"
                ref={convListRef}>
             {filtered.length === 0 && (
               <div className="text-center text-[#8A8780] text-sm py-10">
@@ -183,7 +185,7 @@ export default function Chats() {
             ))}
           </div>
           {filtered.length > 6 && (
-            <div className="border-t border-[#E5E2D9] px-2 py-1 flex justify-between items-center bg-[#FAFAF7]"
+            <div className="border-t border-[#E5E2D9] px-2 py-1 flex justify-between items-center bg-[#FAFAF7] shrink-0"
                  data-testid="chat-conv-scroll-controls">
               <button type="button" onClick={() => scrollConvs("up")}
                       title="Scroll conversation list up"

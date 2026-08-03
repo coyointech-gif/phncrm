@@ -185,16 +185,20 @@ code {
 /* Iter 138 — Force a visible scrollbar on the CRM chat conversation
    list so staff can see how many convs are hidden below the fold. */
 .crm-chat-list {
-  scrollbar-width: thin;
-  scrollbar-color: #B7B3A8 #FAFAF7;
+  scrollbar-width: auto;
+  scrollbar-color: #8A8780 #F0EEE6;
+  overscroll-behavior: contain;
 }
-.crm-chat-list::-webkit-scrollbar          { width: 10px; }
-.crm-chat-list::-webkit-scrollbar-track    { background: #FAFAF7; }
+.crm-chat-list::-webkit-scrollbar          { width: 12px; }
+.crm-chat-list::-webkit-scrollbar-track    {
+  background: #F0EEE6;
+  border-left: 1px solid #E5E2D9;
+}
 .crm-chat-list::-webkit-scrollbar-thumb    {
-  background: #C7C3B7; border-radius: 6px;
-  border: 2px solid #FAFAF7;
+  background: #A8A499; border-radius: 6px;
+  border: 2px solid #F0EEE6;
 }
-.crm-chat-list::-webkit-scrollbar-thumb:hover { background: #A8A499; }
+.crm-chat-list::-webkit-scrollbar-thumb:hover { background: #7A7770; }
 
 /* Live-refresh indicator dot — pulses so users trust auto-refresh. */
 @keyframes chatLive {
