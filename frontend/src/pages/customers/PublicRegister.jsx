@@ -207,6 +207,67 @@ export default function PublicRegister() {
     grabGps();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
+
+  // Iter 138 — Step 2 (Details) also re-attempts reverse-geocode using
+  // the coordinates locked in Step 1, and auto-selects state / district
+  // / LSGD in the location dropdowns based on the returned admin
+  // names. Fields the user has already typed are NOT overwritten.
+  const [detailsAutoRan, setDetailsAutoRan] = useState(false);
+  useEffect(() => {
+    if (step !== 2 || detailsAutoRan) return;
+    setDetailsAutoRan(true);
+    if (!loc.latitude || !loc.longitude) return;
+    (async () => {
+      try {
+        const g = await reverseGeocode(loc.latitude, loc.longitude);
+        // Utility: find a location row (state/district/lsgd) by fuzzy
+        // name match within its parent scope.
+        const findLoc = (type, needle, parentId = null) => {
+          if (!needle) return null;
+          const nk = needle.toLowerCase().replace(/[^a-z]/g, "");
+          const pool = locations.filter(x =>
+            x.type === type && (parentId ? x.parent_id === parentId : true));
+          // Exact (case-insensitive) match first, then contains.
+          return (
+            pool.find(x => x.name.toLowerCase() === needle.toLowerCase()) ||
+            pool.find(x => x.name.toLowerCase().replace(/[^a-z]/g, "") === nk) ||
+            pool.find(x => x.name.toLowerCase().includes(needle.toLowerCase())) ||
+            null
+          );
+        };
+        const stateRow = findLoc("state", g.state);
+        const districtRow = stateRow
+          ? findLoc("district", g.city || g.state, stateRow.id) ||
+            findLoc("district", g.county, stateRow.id)
+          : null;
+        // LSGD is trickier — try city/town/village first.
+        const lsgdCandidate = g.city || g.neighbourhood;
+        const lsgdRow = districtRow && lsgdCandidate
+          ? findLoc("lsgd", lsgdCandidate, districtRow.id)
+          : null;
+        setDetails(d => ({
+          ...d,
+          address: d.address || [g.road, g.neighbourhood].filter(Boolean).join(", "),
+          landmark: d.landmark || g.neighbourhood || "",
+          house_no: d.house_no || g.house_number || "",
+          state_id: d.state_id || stateRow?.id || "",
+          district_id: d.district_id || districtRow?.id || "",
+          lsgd_id: d.lsgd_id || lsgdRow?.id || "",
+        }));
+        const hit = [
+          stateRow ? "state" : null,
+          districtRow ? "district" : null,
+          lsgdRow ? "LSGD" : null,
+        ].filter(Boolean);
+        if (hit.length) {
+          toast.success(`Auto-selected ${hit.join(", ")} from your location`);
+        }
+      } catch {
+        // Silent — user can still fill manually.
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, locations]);
   const submit = async () => {
     if (!details.lsgd_id) return toast.error("LSGD is required");
     if (!details.ward_id) return toast.error("Ward is required");

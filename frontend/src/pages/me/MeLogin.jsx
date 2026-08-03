@@ -15,12 +15,13 @@ import { useCustAuth } from "../../lib/customerAuth";
 export default function MeLogin() {
   const { customer, loginPin, loginOtp } = useCustAuth();
   const nav = useNavigate();
-  const [mode, setMode] = useState("pin");   // "pin" | "otp"
+  const [mode, setMode] = useState("pin");   // "pin" | "otp" | "forgot"
   const [step, setStep] = useState(1);       // 1 = phone, 2 = code, 3 = set-pin
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [otp, setOtp] = useState("");
   const [devOtp, setDevOtp] = useState("");
+  const [emailHint, setEmailHint] = useState("");
   const [loading, setLoading] = useState(false);
   // Iter 138 — When an OTP login succeeds but the customer has no PIN
   // yet, we route them to a mandatory "Set passcode" step BEFORE the
@@ -107,18 +108,61 @@ export default function MeLogin() {
     setLoading(false);
   };
 
-  const skipPinSet = () => {
-    // "Not now" — customer keeps token, goes to app. Warning: they'll
-    // only be able to log in with OTP until they set one.
-    nav("/me");
-  };
+  const skipPinSet = () => { /* removed — passcode is now mandatory */ };
 
-  const switchToOtp = () => {
-    setMode("otp");
+  const switchToOtp = async () => {
+    // Iter 138 — "Forgot passcode?" fires the email-first reset flow.
+    // Backend sends the OTP to the registered email (SMS fallback).
+    setMode("forgot");
     setPin("");
     setOtp("");
-    setStep(1);
+    setNewPin("");
+    setConfirmPin("");
     setDevOtp("");
+    setLoading(true);
+    try {
+      const r = await custApi.post("/public/customer/pin/forgot", { phone: phone.trim() });
+      setDevOtp(r.data.dev_otp || "");
+      setEmailHint(r.data.email_masked || "");
+      toast.success(
+        r.data.dev_otp
+          ? `Demo OTP: ${r.data.dev_otp}`
+          : r.data.email_masked
+            ? `Reset code sent to ${r.data.email_masked}`
+            : "Reset code sent to your registered contact",
+      );
+      setStep(2);
+    } catch (e) {
+      toast.error(formatErr(e));
+      setMode("pin");
+    }
+    setLoading(false);
+  };
+
+  // Iter 138 — Forgot-passcode submission. Uses the one-shot
+  // /pin/reset endpoint (phone + otp + new_pin → pin_hash updated
+  // server-side). After success we bounce the user back to the PIN
+  // login screen with the phone pre-filled.
+  const submitForgotReset = async (e) => {
+    e.preventDefault();
+    if (otp.length !== 6) { toast.error("Enter 6-digit reset code"); return; }
+    if (newPin.length !== 6) { toast.error("Passcode must be 6 digits"); return; }
+    if (newPin !== confirmPin) { toast.error("Both passcodes must match"); return; }
+    if (/^(\d)\1{5}$/.test(newPin) || newPin === "123456" || newPin === "654321") {
+      toast.error("Please pick a less predictable passcode"); return;
+    }
+    setLoading(true);
+    try {
+      await custApi.post("/public/customer/login/pin/reset", {
+        phone: phone.trim(), otp, new_pin: newPin,
+      });
+      toast.success("Passcode reset — please log in with your new passcode");
+      // Reset back to PIN login with phone pre-filled.
+      setMode("pin");
+      setStep(2);
+      setOtp(""); setNewPin(""); setConfirmPin("");
+    } catch (e) { toast.error(formatErr(e)); }
+    setLoading(false);
   };
 
   return (
@@ -138,11 +182,77 @@ export default function MeLogin() {
             <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mb-2">
               {step === 1 ? "Step 1 · Your phone"
                           : step === 3 ? "Step 3 · Create your passcode"
-                          : (mode === "pin" ? "Step 2 · Enter passcode"
-                                             : "Step 2 · Verify OTP")}
+                          : (mode === "pin"    ? "Step 2 · Enter passcode"
+                              : mode === "forgot" ? "Step 2 · Reset passcode"
+                                                   : "Step 2 · Verify OTP")}
             </div>
 
-            {step === 3 ? (
+            {step === 2 && mode === "forgot" ? (
+              // Iter 138 — Forgot passcode: one-shot form (email OTP + new PIN).
+              <form onSubmit={submitForgotReset} className="space-y-4" data-testid="me-forgot-form">
+                <div className="text-sm text-[#5C5A55]">
+                  Resetting passcode for <span className="font-mono font-medium text-[#1A1A1A]">{phone}</span>
+                  <button type="button" onClick={() => { setMode("pin"); setStep(1); }}
+                          className="ml-2 text-[#2D5A27] text-xs underline">change</button>
+                </div>
+                {devOtp ? (
+                  <div className="p-3 rounded-md bg-[#F9E4B7] border border-[#E5C978] text-center">
+                    <div className="text-[10px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold">
+                      Demo mode · your reset code is
+                    </div>
+                    <div className="mt-1 font-mono text-3xl tracking-[0.4em] text-[#7A5A11] font-bold">{devOtp}</div>
+                  </div>
+                ) : emailHint ? (
+                  <div className="text-[11px] text-[#2D5A27] bg-[#EFF3EE] border border-[#D4E0D1] rounded p-2 text-center">
+                    Reset code emailed to <b>{emailHint}</b>
+                  </div>
+                ) : null}
+                <div>
+                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+                    Reset code (from email)
+                  </label>
+                  <input data-testid="me-forgot-otp"
+                         value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                         inputMode="numeric" maxLength={6} autoFocus placeholder="••••••"
+                         className="w-full h-16 px-4 border-2 border-[#2D5A27] rounded-md font-mono text-3xl tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-[#2D5A27]/40"/>
+                </div>
+                <div>
+                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+                    New passcode
+                  </label>
+                  <input data-testid="me-forgot-new"
+                         type="password" inputMode="numeric" maxLength={6}
+                         value={newPin}
+                         onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                         placeholder="••••••"
+                         className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+                </div>
+                <div>
+                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+                    Confirm new passcode
+                  </label>
+                  <input data-testid="me-forgot-confirm"
+                         type="password" inputMode="numeric" maxLength={6}
+                         value={confirmPin}
+                         onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                         placeholder="••••••"
+                         className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+                  {newPin && confirmPin && newPin !== confirmPin && (
+                    <div className="text-[11px] text-[#C25D38] mt-1">Passcodes don&apos;t match yet</div>
+                  )}
+                </div>
+                <button data-testid="me-forgot-submit"
+                        disabled={loading || otp.length !== 6 || newPin.length !== 6 || newPin !== confirmPin}
+                        type="submit"
+                        className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+                  {loading ? "Resetting…" : "Save new passcode"}
+                </button>
+                <button type="button" onClick={() => { setMode("pin"); setStep(2); }}
+                        className="w-full text-xs text-[#2D5A27] underline">
+                  I remember my passcode — go back
+                </button>
+              </form>
+            ) : step === 3 ? (
               // Iter 138 — Mandatory PIN setup for existing (PIN-less)
               // accounts after their first OTP login.
               <form onSubmit={savePin} className="space-y-4" data-testid="me-set-pin-form">
@@ -193,11 +303,9 @@ export default function MeLogin() {
                 >
                   {loading ? "Saving…" : "Save passcode & continue"} <ArrowRight size={14} weight="bold"/>
                 </button>
-                <button type="button" onClick={skipPinSet}
-                        data-testid="me-skip-pin"
-                        className="w-full text-xs text-[#8A8780] underline">
-                  Not now (you&apos;ll need OTP to log in next time)
-                </button>
+                <div className="text-[10px] text-[#8A8780] text-center">
+                  A passcode is required to continue. It can be reset anytime with an OTP.
+                </div>
               </form>
             ) : step === 1 ? (
               <form onSubmit={submitPhone} className="space-y-4" data-testid="me-login-phone-form">

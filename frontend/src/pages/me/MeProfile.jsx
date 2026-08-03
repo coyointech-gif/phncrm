@@ -126,6 +126,9 @@ export default function MeProfile() {
         </button>
       </div>
 
+      {/* Iter 138 — Security (passcode) */}
+      <SecuritySection phone={me.phone}/>
+
       {/* Iter 73 — Your primary waste (D-BMW) — sits above Personal so
           the customer can update their declared waste in one tap. */}
       <div className="bg-[#EFF3EE] border border-[#D4E0D1] rounded-md p-4"
@@ -397,3 +400,188 @@ const Field = ({ label, icon: I, hint, fullWidth, children }) => (
     <div className="text-sm">{children}</div>
   </div>
 );
+
+
+
+// ─────────────────────────────────────────────────────────────
+// Iter 138 — Security section: set / reset the 6-digit passcode.
+// Two flows:
+//   • Set / change  → uses authenticated POST /me/pin/set
+//   • Forgot        → uses POST /public/customer/pin/forgot (email OTP)
+//                     then POST /public/customer/login/pin/reset
+// ─────────────────────────────────────────────────────────────
+function SecuritySection({ phone }) {
+  const [mode, setMode] = useState("idle");   // idle | set | forgot
+  const [busy, setBusy] = useState(false);
+  const [newPin, setNewPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
+  const [otp, setOtp] = useState("");
+  const [devOtp, setDevOtp] = useState("");
+  const [emailHint, setEmailHint] = useState("");
+
+  const reset = () => {
+    setMode("idle");
+    setNewPin(""); setConfirmPin(""); setOtp("");
+    setDevOtp(""); setEmailHint("");
+  };
+
+  const validatePin = (pin) => {
+    if (pin.length !== 6) return "Passcode must be exactly 6 digits";
+    if (/^(\d)\1{5}$/.test(pin)) return "Please pick a less predictable passcode";
+    if (pin === "123456" || pin === "654321") return "Please pick a less predictable passcode";
+    return null;
+  };
+
+  const savePin = async () => {
+    const err = validatePin(newPin);
+    if (err) return toast.error(err);
+    if (newPin !== confirmPin) return toast.error("Both passcodes must match");
+    setBusy(true);
+    try {
+      await custApi.post("/me/pin/set", { new_pin: newPin });
+      toast.success("Passcode saved");
+      reset();
+    } catch (e) { toast.error(formatErr(e)); }
+    setBusy(false);
+  };
+
+  const startForgot = async () => {
+    if (!phone) return toast.error("Phone number missing on profile");
+    setBusy(true);
+    setMode("forgot");
+    try {
+      const r = await custApi.post("/public/customer/pin/forgot", { phone });
+      setDevOtp(r.data.dev_otp || "");
+      setEmailHint(r.data.email_masked || "");
+      toast.success(
+        r.data.dev_otp
+          ? `Demo OTP: ${r.data.dev_otp}`
+          : r.data.email_masked
+            ? `Reset code sent to ${r.data.email_masked}`
+            : "Reset code sent",
+      );
+    } catch (e) {
+      toast.error(formatErr(e));
+      setMode("idle");
+    }
+    setBusy(false);
+  };
+
+  const submitForgot = async () => {
+    if (otp.length !== 6) return toast.error("Enter the 6-digit reset code");
+    const err = validatePin(newPin);
+    if (err) return toast.error(err);
+    if (newPin !== confirmPin) return toast.error("Both passcodes must match");
+    setBusy(true);
+    try {
+      await custApi.post("/public/customer/login/pin/reset", {
+        phone, otp, new_pin: newPin,
+      });
+      toast.success("Passcode reset");
+      reset();
+    } catch (e) { toast.error(formatErr(e)); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md p-4"
+         data-testid="mp-security-section">
+      <div className="flex items-center justify-between mb-2">
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55] font-semibold">
+            Security · Login passcode
+          </div>
+          <div className="text-[12px] text-[#5C5A55] mt-0.5">
+            Your 6-digit passcode is used to log in. Reset anytime with an OTP sent to your email.
+          </div>
+        </div>
+        {mode === "idle" && (
+          <div className="flex gap-2">
+            <button data-testid="mp-sec-change"
+                    onClick={() => setMode("set")}
+                    className="h-9 px-3 border border-[#E5E2D9] rounded-md text-xs hover:bg-[#F7F6F2]">
+              Change passcode
+            </button>
+            <button data-testid="mp-sec-forgot"
+                    onClick={startForgot}
+                    className="h-9 px-3 bg-[#F9E4B7] hover:bg-[#F0D89A] text-[#7A5A11] rounded-md text-xs font-medium">
+              Forgot / Reset via OTP
+            </button>
+          </div>
+        )}
+      </div>
+
+      {mode === "set" && (
+        <div className="mt-3 p-3 bg-[#FAFAF7] border border-[#E5E2D9] rounded-md space-y-3"
+             data-testid="mp-sec-set-block">
+          <div className="text-[11px] text-[#5C5A55]">
+            Enter a new 6-digit passcode. This will replace your current one immediately.
+          </div>
+          <input type="password" inputMode="numeric" maxLength={6}
+                 value={newPin}
+                 onChange={e => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                 placeholder="••••••"
+                 data-testid="mp-sec-new-pin"
+                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+          <input type="password" inputMode="numeric" maxLength={6}
+                 value={confirmPin}
+                 onChange={e => setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                 placeholder="Confirm"
+                 data-testid="mp-sec-confirm-pin"
+                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+          <div className="flex gap-2">
+            <button onClick={savePin} disabled={busy || newPin.length !== 6 || newPin !== confirmPin}
+                    data-testid="mp-sec-save"
+                    className="flex-1 h-10 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+              {busy ? "Saving…" : "Save passcode"}
+            </button>
+            <button onClick={reset}
+                    className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {mode === "forgot" && (
+        <div className="mt-3 p-3 bg-[#FAFAF7] border border-[#E5E2D9] rounded-md space-y-3"
+             data-testid="mp-sec-forgot-block">
+          {devOtp ? (
+            <div className="p-2 rounded-md bg-[#F9E4B7] border border-[#E5C978] text-center">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold">Demo OTP</div>
+              <div className="mt-1 font-mono text-2xl tracking-[0.4em] text-[#7A5A11] font-bold">{devOtp}</div>
+            </div>
+          ) : emailHint ? (
+            <div className="text-[11px] text-[#2D5A27] bg-[#EFF3EE] border border-[#D4E0D1] rounded p-2 text-center">
+              Reset code sent to <b>{emailHint}</b>
+            </div>
+          ) : null}
+          <input value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                 inputMode="numeric" maxLength={6} placeholder="6-digit reset code"
+                 data-testid="mp-sec-otp"
+                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+          <input type="password" inputMode="numeric" maxLength={6}
+                 value={newPin}
+                 onChange={e => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                 placeholder="New passcode"
+                 data-testid="mp-sec-forgot-new"
+                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+          <input type="password" inputMode="numeric" maxLength={6}
+                 value={confirmPin}
+                 onChange={e => setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                 placeholder="Confirm passcode"
+                 data-testid="mp-sec-forgot-confirm"
+                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+          <div className="flex gap-2">
+            <button onClick={submitForgot}
+                    disabled={busy || otp.length !== 6 || newPin.length !== 6 || newPin !== confirmPin}
+                    data-testid="mp-sec-forgot-submit"
+                    className="flex-1 h-10 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+              {busy ? "Resetting…" : "Reset passcode"}
+            </button>
+            <button onClick={reset}
+                    className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

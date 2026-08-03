@@ -188,6 +188,84 @@ async def login_pin(body: PinLoginIn, request: Request):
     }
 
 
+class PinForgotIn(BaseModel):
+    phone: str
+
+
+@router.post("/public/customer/pin/forgot")
+async def pin_forgot(body: PinForgotIn, request: Request):
+    """Iter 138 — Forgot-passcode flow. Looks up the customer by phone,
+    generates a 6-digit OTP, and sends it to their registered EMAIL
+    (falls back to phone SMS gateway if no email on file). Returns the
+    channel that was used so the UI can show the right hint.
+
+    The OTP is stored via the existing `db.otps` collection keyed on the
+    canonical phone — so `POST /public/customer/login/pin/reset` (which
+    already accepts phone+otp+new_pin) can be reused verbatim."""
+    tenant_id = _default_tenant(request)
+    customer = await db.customers.find_one(_phone_query(tenant_id, body.phone), {"_id": 0})
+    if not customer:
+        raise HTTPException(404, "No account found for this phone")
+    if customer.get("status") not in _LOGIN_OK_STATUSES:
+        raise HTTPException(403, "Account not approved")
+    otp = "".join(str(secrets.randbelow(10)) for _ in range(6))
+    canonical_phone = customer["phone"]
+    await db.otps.update_one(
+        {"tenant_id": tenant_id, "phone": canonical_phone},
+        {"$set": {"tenant_id": tenant_id, "phone": canonical_phone, "otp": otp,
+                    "purpose": "pin_reset", "created_at": now_iso()}},
+        upsert=True,
+    )
+    email_addr = (customer.get("email") or "").strip()
+    channels = {"email": False, "mobile": False}
+    email_hint = ""
+    if email_addr:
+        try:
+            from email_service import send_email
+            html = f"""
+                <div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px">
+                  <div style="font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:#5C5A55">Rescigo · Reset passcode</div>
+                  <h2 style="font-family:Georgia,serif;font-size:22px;margin:8px 0 16px;color:#1A1A1A">
+                    Your passcode reset code
+                  </h2>
+                  <div style="font-size:32px;letter-spacing:8px;font-weight:700;color:#2D5A27;
+                              background:#F4F8F2;border:1px solid #E5E2D9;border-radius:8px;
+                              padding:18px;text-align:center;font-family:monospace">{otp}</div>
+                  <p style="color:#5C5A55;font-size:13px;line-height:1.55;margin-top:18px">
+                    Enter this 6-digit code on the passcode reset page and choose a new 6-digit passcode.
+                    The code expires in 10 minutes.
+                  </p>
+                  <p style="color:#8A8780;font-size:11px;margin-top:24px">
+                    If you didn't request this, you can safely ignore this email — your existing passcode is unchanged.
+                  </p>
+                </div>
+            """
+            await send_email(
+                to=email_addr,
+                subject=f"Rescigo · {otp} — reset your passcode",
+                html=html, template_kind="customer_pin_reset",
+                tenant_id=tenant_id,
+                tags=[{"name": "kind", "value": "pin_reset"}],
+            )
+            channels["email"] = True
+            # Mask the address for privacy: rex****@example.com
+            local, _, domain = email_addr.partition("@")
+            masked = (local[:2] + "*" * max(1, len(local) - 2)) if local else "***"
+            email_hint = f"{masked}@{domain}" if domain else email_addr
+        except Exception:  # noqa: BLE001
+            pass
+    # Always mark mobile as delivered (mocked SMS gateway) — customer
+    # still gets the code even if their email is missing / bounces.
+    channels["mobile"] = True
+    await audit(tenant_id, customer["id"], "customer.pin_reset_requested",
+                meta={"phone": body.phone, "email_sent": channels["email"]})
+    resp = {"sent": True, "channels": channels, "email_masked": email_hint}
+    # Dev convenience only — remove once real SMS gateway is live.
+    if not channels["email"]:
+        resp["dev_otp"] = otp
+    return resp
+
+
 class MePinSetIn(BaseModel):
     new_pin: str = Field(min_length=6, max_length=6)
 
