@@ -332,6 +332,9 @@ async def list_conversations(status: Optional[str] = None,
         q["status"] = status
     convs = await db.chat_conversations.find(q, {"_id": 0}) \
         .sort("last_message_at", -1).to_list(2000)
+    # Iter 138 — enrich each conversation with the customer's live
+    # presence (are they on the /me app right now, and what page?).
+    convs = await _enrich_with_presence(convs, user["tenant_id"])
     if not group_by_phone:
         return convs
     # Group by normalized phone — return the freshest conv per phone
@@ -371,6 +374,121 @@ async def conversations_by_phone(phone: str,
         {"tenant_id": tid, "customer_phone": {"$regex": pattern}},
         {"_id": 0},
     ).sort("last_message_at", -1).to_list(200)
+    return convs
+
+
+# ─────────────────────────────────────────────────────────────
+# Iter 138 — Customer presence (live "active on /me/*" tracking)
+# ─────────────────────────────────────────────────────────────
+# Customer app pages POST a heartbeat every ~30s with the current
+# pathname. We stash `{customer_id, tenant_id, page, active_until}` in
+# `customer_presence`. Staff-side conversation list uses `_enrich_with_
+# presence` to attach a `{active: bool, page: str}` block per customer
+# so agents can see who's live and what they're looking at right now.
+_PRESENCE_TTL_SECONDS = 45
+
+
+def _presence_active_until_now(seconds: int = _PRESENCE_TTL_SECONDS) -> str:
+    from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+    return (_dt.now(_tz.utc) + _td(seconds=seconds)).isoformat().replace("+00:00", "Z")
+
+
+def _presence_active(iso: Optional[str]) -> bool:
+    if not iso:
+        return False
+    try:
+        from datetime import datetime as _dt, timezone as _tz
+        dt = _dt.fromisoformat(iso.replace("Z", "+00:00"))
+        return dt > _dt.now(_tz.utc)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+_PAGE_LABELS = {
+    "/me": "Home",
+    "/me/services": "Services",
+    "/me/requests": "Requests",
+    "/me/dues": "Dues",
+    "/me/invoices": "Invoices",
+    "/me/orders": "Orders",
+    "/me/bookings": "Bookings",
+    "/me/tracking": "Live tracking",
+    "/me/chat": "Chat with Rigo",
+    "/me/customer-care": "Customer Care",
+    "/me/profile": "Profile",
+    "/me/certificates": "Certificates",
+    "/me/affiliate": "Rewards",
+}
+
+
+def _pretty_page(path: str) -> str:
+    if not path:
+        return ""
+    if path in _PAGE_LABELS:
+        return _PAGE_LABELS[path]
+    # Longest prefix match — handles /me/requests/xyz → "Requests"
+    match = ""
+    for k in _PAGE_LABELS:
+        if path.startswith(k) and len(k) > len(match):
+            match = k
+    return _PAGE_LABELS.get(match, path)
+
+
+class PresenceIn(BaseModel):
+    page: Optional[str] = ""
+
+
+@router.post("/me/presence")
+async def me_presence(body: PresenceIn,
+                       customer: dict = Depends(get_current_customer)):
+    """Customer app heartbeat — one row per customer, upserted with a
+    45s TTL. Cheap enough to fire every 30s from every /me page."""
+    tid = customer["tenant_id"]
+    cid = customer["id"]
+    page = (body.page or "").strip()[:200]
+    await db.customer_presence.update_one(
+        {"customer_id": cid, "tenant_id": tid},
+        {"$set": {
+            "customer_id": cid,
+            "tenant_id": tid,
+            "page": page,
+            "page_label": _pretty_page(page),
+            "active_until": _presence_active_until_now(),
+            "updated_at": now_iso(),
+        }},
+        upsert=True,
+    )
+    return {"success": True}
+
+
+async def _enrich_with_presence(convs: list, tenant_id: str) -> list:
+    """Attach a `presence` field to each conversation so the CRM chat
+    list shows "● Active · viewing Invoices" next to online customers."""
+    if not convs:
+        return convs
+    cust_ids = [c.get("customer_id") for c in convs if c.get("customer_id")]
+    if not cust_ids:
+        for c in convs:
+            c["presence"] = {"active": False}
+        return convs
+    pmap: dict = {}
+    async for p in db.customer_presence.find(
+        {"tenant_id": tenant_id, "customer_id": {"$in": cust_ids}},
+        {"_id": 0, "customer_id": 1, "page": 1, "page_label": 1,
+          "active_until": 1, "updated_at": 1},
+    ):
+        pmap[p["customer_id"]] = p
+    for c in convs:
+        p = pmap.get(c.get("customer_id"))
+        if p and _presence_active(p.get("active_until")):
+            c["presence"] = {
+                "active": True,
+                "page": p.get("page") or "",
+                "page_label": p.get("page_label") or "",
+                "since": p.get("updated_at"),
+            }
+        else:
+            c["presence"] = {"active": False}
     return convs
 
 

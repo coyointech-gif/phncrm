@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, Navigate, Link, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, Navigate, Link, useNavigate, useLocation } from "react-router-dom";
 import {
   House, Calendar, Truck, Receipt, Certificate, PaperPlaneTilt, Coins,
   User, ShoppingBag, Package, SignOut, CaretRight, ChatCircleDots,
@@ -34,6 +34,28 @@ export default function MeLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
   const nav = useNavigate();
+  const location = useLocation();
+
+  // Iter 138 — presence heartbeat. Fires on every SPA route change and
+  // every 30s while the tab is visible so staff CRM sees an "Active"
+  // tag and the page the customer is currently viewing.
+  useEffect(() => {
+    if (!customer) return;
+    const beat = () => {
+      if (document.hidden) return;
+      import("../../lib/customerAuth").then(({ custApi }) => {
+        custApi.post("/me/presence", { page: location.pathname }).catch(() => {});
+      });
+    };
+    beat();
+    const iv = setInterval(beat, 30000);
+    const onVis = () => { if (!document.hidden) beat(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(iv);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [customer, location.pathname]);
 
   // Close dropdown on outside click or Escape
   useEffect(() => {

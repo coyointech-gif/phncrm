@@ -14,6 +14,7 @@ import {
   Plus, Ticket, UserCirclePlus, ArrowsClockwise, CheckCircle,
   Phone, WhatsappLogo, EnvelopeSimple, Smiley, Truck,
   SmileyMeh, SmileyAngry, SmileyXEyes, Copy, ChatText,
+  CaretUp, CaretDown,
 } from "@phosphor-icons/react";
 import { RigoAvatar } from "../../components/rigo";
 import { useNavigate } from "react-router-dom";
@@ -39,6 +40,14 @@ export default function Chats() {
   const [activeId, setActiveId] = useState(null);
   const [stats, setStats] = useState(null);
   const [showBulkExport, setShowBulkExport] = useState(false);
+  // Iter 138 — Up/Down scroll buttons for the conv list.
+  const convListRef = useRef(null);
+  const scrollConvs = (dir) => {
+    const el = convListRef.current;
+    if (!el) return;
+    const step = Math.max(120, Math.floor(el.clientHeight * 0.7));
+    el.scrollBy({ top: dir === "up" ? -step : step, behavior: "smooth" });
+  };
 
   const loadConvs = useCallback(async () => {
     const url = status
@@ -117,7 +126,8 @@ export default function Chats() {
               Configure Rigo (bot triggers, hours, retention)
             </a>
           </div>
-          <div className="flex-1 overflow-y-auto crm-chat-list" data-testid="chat-conv-list">
+          <div className="flex-1 overflow-y-auto crm-chat-list relative" data-testid="chat-conv-list"
+               ref={convListRef}>
             {filtered.length === 0 && (
               <div className="text-center text-[#8A8780] text-sm py-10">
                 <ChatCircle size={24} className="inline-block mb-2 opacity-40"/><br/>No conversations yet.
@@ -134,6 +144,14 @@ export default function Chats() {
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium truncate flex items-center gap-1.5">
                       {c.customer_name || "—"}
+                      {c.presence?.active && (
+                        <span data-testid={`chat-presence-${c.id}`}
+                              title={`On the customer app${c.presence.page_label ? " · " + c.presence.page_label : ""}`}
+                              className="inline-flex items-center gap-1 text-[9px] uppercase tracking-[0.14em] font-semibold text-white bg-[#2D5A27] px-1.5 py-0.5 rounded-full">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#B7E3AC] chat-live-dot"/>
+                          Active
+                        </span>
+                      )}
                       {c.history?.length > 0 && (
                         <span title={`${c.history.length} past conversation(s) from this phone`}
                               data-testid={`chat-history-count-${c.id}`}
@@ -145,6 +163,12 @@ export default function Chats() {
                     <div className="text-[11px] text-[#8A8780] truncate">
                       {c.last_message_preview || "…"}
                     </div>
+                    {c.presence?.active && c.presence.page_label && (
+                      <div className="text-[10px] text-[#2D5A27] truncate mt-0.5"
+                           data-testid={`chat-presence-page-${c.id}`}>
+                        Viewing: <span className="font-medium">{c.presence.page_label}</span>
+                      </div>
+                    )}
                   </div>
                   {c.unread_count_staff > 0 && (
                     <span className="bg-[#7A2E18] text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">
@@ -158,6 +182,26 @@ export default function Chats() {
               </button>
             ))}
           </div>
+          {filtered.length > 6 && (
+            <div className="border-t border-[#E5E2D9] px-2 py-1 flex justify-between items-center bg-[#FAFAF7]"
+                 data-testid="chat-conv-scroll-controls">
+              <button type="button" onClick={() => scrollConvs("up")}
+                      title="Scroll conversation list up"
+                      data-testid="chat-conv-scroll-up"
+                      className="h-7 px-2 rounded text-[#5C5A55] hover:bg-white inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.14em]">
+                <CaretUp size={11} weight="bold"/>Up
+              </button>
+              <div className="text-[10px] text-[#8A8780] font-mono">
+                {filtered.length} chats
+              </div>
+              <button type="button" onClick={() => scrollConvs("down")}
+                      title="Scroll conversation list down"
+                      data-testid="chat-conv-scroll-down"
+                      className="h-7 px-2 rounded text-[#5C5A55] hover:bg-white inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.14em]">
+                <CaretDown size={11} weight="bold"/>Down
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Right pane */}
@@ -543,6 +587,23 @@ function ChatPane({ cid, onClose, onDirty }) {
             {custTyping.name || "Customer"} is typing…
           </div>
         )}
+        {/* Iter 138 — Quick templates chip rail. Shows the top 5 most-
+            used templates so agents can drop a canned reply in one click
+            without opening the full picker. */}
+        <QuickTemplatesRail
+          onPick={(t) => {
+            const ctx = {
+              customer_name:  conv.customer_name,
+              customer_phone: conv.customer_phone,
+              customer_email: conv.customer_email,
+              ticket_no:      tasks[0]?.ticket_no,
+              agent_name:     user?.name || user?.email,
+            };
+            const filled = substituteTokens(t.body, ctx);
+            setDraft(prev => prev && prev.trim() ? `${prev.trim()}\n\n${filled}` : filled);
+            requestAnimationFrame(() => inputRef.current?.focus());
+            api.post(`/reply-templates/${t.id}/use`).catch(() => {});
+          }}/>
         <div className="flex items-end gap-2">
           <textarea
             ref={inputRef}
@@ -608,6 +669,54 @@ function ChatPane({ cid, onClose, onDirty }) {
     </>
   );
 }
+
+
+// -------- Iter 138: Quick templates chip rail ---------------------
+// Renders the 5 most-used reply templates as one-click chips right
+// above the composer. Full picker still available for the long tail.
+function QuickTemplatesRail({ onPick }) {
+  const [items, setItems] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api.get("/reply-templates").then(r => {
+      if (!alive) return;
+      const list = (r.data || [])
+        .filter(t => t.is_active !== false && !t.is_auto_ack)
+        .sort((a, b) => (b.use_count || 0) - (a.use_count || 0))
+        .slice(0, 5);
+      setItems(list);
+    }).catch(() => setItems([]));
+    return () => { alive = false; };
+  }, []);
+  if (items === null) return null;
+  if (items.length === 0) {
+    return (
+      <div className="mb-2 text-[10px] text-[#8A8780] italic" data-testid="chat-quick-templates-empty">
+        No reply templates saved yet.{" "}
+        <a href="/settings/reply-templates" className="underline text-[#2D5A27]">Create your first →</a>
+      </div>
+    );
+  }
+  return (
+    <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-1"
+         data-testid="chat-quick-templates">
+      <span className="text-[9px] uppercase tracking-[0.16em] text-[#8A8780] shrink-0 pr-1">
+        Templates
+      </span>
+      {items.map(t => (
+        <button key={t.id} type="button"
+                onClick={() => onPick(t)}
+                data-testid={`chat-quick-template-${t.id}`}
+                title={t.body}
+                className="shrink-0 inline-flex items-center gap-1 h-7 px-2.5 rounded-full border border-[#B5D5AC] bg-[#F0F7EE] hover:bg-[#DBEBD3] text-[#1A3317] text-[11px] font-medium max-w-[240px]">
+          <ChatText size={11} weight="bold" className="shrink-0"/>
+          <span className="truncate">{t.title}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 
 // -------- Template Picker moved to /components/TemplatePicker (Iter 116) --------
 

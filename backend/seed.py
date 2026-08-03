@@ -462,3 +462,12 @@ async def create_indexes():
     await db.notifications.create_index([("tenant_id", 1), ("recipient_type", 1), ("recipient_id", 1), ("read_at", 1)])
     await db.notifications.create_index([("tenant_id", 1), ("service_request_id", 1)])
     await db.notifications.create_index([("tenant_id", 1), ("invoice_id", 1)])
+    # Iter 138 — Customer presence for CRM "Active on app" tag.
+    # active_until is an ISO string, so we can't use a native TTL index.
+    # A single index on (tenant_id, customer_id) is enough — we upsert
+    # by that key and read by customer_id.
+    await db.customer_presence.create_index(
+        [("tenant_id", 1), ("customer_id", 1)], unique=True,
+        name="uniq_customer_presence",
+    )
+
