@@ -104,6 +104,11 @@ class PackageItem(BaseModel):
     name: str = ""
     allowed_quantity: float = Field(ge=0, default=0)
     excess_rate: float = Field(ge=0, default=0)  # charged per unit above allowance
+    # Per-item GST — applied to the excess line billed for THIS item.
+    # Defaults preserve legacy behaviour (0% → falls back to tenant default in
+    # the invoice engine).
+    gst_percent: float = Field(ge=0, default=0)
+    gst_inclusive: bool = False
 
     def model_post_init(self, __context) -> None:
         if self.kind == "waste":

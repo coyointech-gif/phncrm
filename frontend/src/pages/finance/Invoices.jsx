@@ -445,7 +445,7 @@ function InvoiceBuilder({ onClose, onSaved }) {
   const computeLines = (input) => {
     const { packageId: pid, wasteLines: wls = [], productLines: pls = [],
              extraIds: exIds = [] } = input;
-    const out = { items: [], sub: 0, inclusive: 0 };
+    const out = { items: [], sub: 0, inclusive: 0, excess_gst_added: 0, excess_gst_embedded: 0 };
     const pkg = packages.find(p => p.id === pid);
     if (pkg) {
       const amt = Number(pkg.price);
@@ -453,6 +453,8 @@ function InvoiceBuilder({ onClose, onSaved }) {
       out.items.push({
         label: `Package: ${pkg.name}${isIncl ? " (GST incl.)" : ""}`,
         qty: 1, rate: amt, amount: amt,
+        line_gst_percent: Number(pkg.gst_percent) || 0,
+        line_gst_inclusive: isIncl,
       });
       out.sub += amt;
       if (isIncl) out.inclusive += amt;
@@ -504,10 +506,14 @@ function InvoiceBuilder({ onClose, onSaved }) {
         });
         if (excessRate > 0 && overage > 0) {
           const amt = Number((overage * excessRate).toFixed(2));
+          const piPct = Number(pi.gst_percent) || 0;
+          const piIncl = !!pi.gst_inclusive;
           out.items.push({
             label: `Excess: ${pi.category} (${overage} kg × ₹${excessRate}/kg)`,
             qty: `${overage}kg`, rate: excessRate, amount: amt,
             transaction_type: "CHARGE",
+            line_gst_percent: piPct,
+            line_gst_inclusive: piIncl,
           });
           out.sub += amt;
         }
@@ -530,15 +536,13 @@ function InvoiceBuilder({ onClose, onSaved }) {
   };
 
   // live preview
-  const [preview, setPreview] = useState({ subtotal: 0, gst_amount: 0, total: 0, items: [] });
+  const [preview, setPreview] = useState({ subtotal: 0, gst_amount: 0, total: 0, items: [], gst_added: 0, gst_embedded: 0 });
   useEffect(() => {
     if (!settings) return;
     const primary = computeLines({
       packageId, wasteLines, productLines, extraIds,
     });
     let items = [...primary.items];
-    let sub = primary.sub;
-    let inclusive = primary.inclusive;
     extraSegments.forEach(seg => {
       const c = computeLines({
         packageId: seg.package_id,
@@ -557,12 +561,35 @@ function InvoiceBuilder({ onClose, onSaved }) {
         });
         c.items.forEach(it => items.push({ ...it, label: `  ${it.label}` }));
       }
-      sub += c.sub;
-      inclusive += c.inclusive;
     });
-    const taxable = Math.max(0, sub - inclusive);
-    const gst = taxable * Number(settings.gst_rate) / 100;
-    setPreview({ items, subtotal: sub, gst_amount: gst, total: sub + gst });
+    // Per-line GST aggregation — mirror backend _aggregate_gst.
+    const defaultRate = Number(settings.gst_rate) || 0;
+    let sub = 0;
+    let gstAdded = 0;
+    let gstEmbedded = 0;
+    items.forEach(it => {
+      if (it.is_segment_header) return;
+      const amt = Number(it.amount || 0);
+      if (amt === 0) return;
+      sub += amt;
+      const hasMeta = it.line_gst_percent !== undefined;
+      const pct = hasMeta ? Number(it.line_gst_percent) || 0 : defaultRate;
+      const incl = hasMeta ? !!it.line_gst_inclusive : false;
+      if (pct <= 0) return;
+      if (incl) {
+        gstEmbedded += amt - (amt * 100) / (100 + pct);
+      } else {
+        gstAdded += (amt * pct) / 100;
+      }
+    });
+    setPreview({
+      items,
+      subtotal: sub,
+      gst_amount: gstAdded + gstEmbedded,
+      gst_added: gstAdded,
+      gst_embedded: gstEmbedded,
+      total: sub + gstAdded,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [packageId, wasteLines, productLines, extraIds,
        extraSegments,
@@ -1063,7 +1090,22 @@ function InvoiceBuilder({ onClose, onSaved }) {
 
             <div className="border-t border-[#E5E2D9] mt-3 pt-3 text-sm space-y-1">
               <div className="flex justify-between"><span className="text-[#5C5A55]">Net subtotal</span><span className="font-mono">₹{preview.subtotal.toFixed(2)}</span></div>
-              <div className="flex justify-between"><span className="text-[#5C5A55]">GST ({settings?.gst_rate || 0}%)</span><span className="font-mono">₹{preview.gst_amount.toFixed(2)}</span></div>
+              {preview.gst_embedded > 0 && (
+                <div className="flex justify-between text-xs text-[#8A8780]">
+                  <span>↳ GST already included</span>
+                  <span className="font-mono">₹{preview.gst_embedded.toFixed(2)}</span>
+                </div>
+              )}
+              {preview.gst_added > 0 && (
+                <div className="flex justify-between text-xs text-[#5C5A55]">
+                  <span>+ GST on excess / extras</span>
+                  <span className="font-mono">₹{preview.gst_added.toFixed(2)}</span>
+                </div>
+              )}
+              <div className="flex justify-between" data-testid="preview-gst-line">
+                <span className="text-[#5C5A55]">GST total</span>
+                <span className="font-mono">₹{preview.gst_amount.toFixed(2)}</span>
+              </div>
               <div className={`flex justify-between font-heading text-lg pt-1 ${preview.total < 0 ? "text-[#7A2E18]" : "text-[#2D5A27]"}`}>
                 <span>{preview.total < 0 ? "Pay customer" : "Total due"}</span>
                 <span data-testid="preview-total">₹{Math.abs(preview.total).toFixed(2)}</span>

@@ -312,6 +312,12 @@ async def list_customers(status: Optional[str] = None,
         "created_at": 1, "updated_at": 1, "verified_at": 1,
         "haritha_mithram_id": 1, "source": 1, "duplicate_flag": 1,
         "reward_wallet": 1, "hierarchy": 1,
+        # Iter 136 — InvoiceBuilder needs the customer's default plan +
+        # service/staff defaults to drive package auto-select, override
+        # warnings, and prefill. Without these, GET /customers gave the
+        # builder no signal and every customer looked "no package".
+        "package_id": 1, "preferred_service_category": 1,
+        "service_category_id": 1, "assigned_field_staff_id": 1,
     }
 
     sort_field = sort_by if sort_by in {"updated_at", "created_at", "name"} else "updated_at"

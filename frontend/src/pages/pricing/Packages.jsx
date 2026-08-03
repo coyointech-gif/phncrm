@@ -24,7 +24,7 @@ function computeGst(price, pct, inclusive) {
                    : +(p * g / 100).toFixed(2);
 }
 
-const emptyItem = { kind: "waste", ref_id: "", category: "", name: "", allowed_quantity: 0, excess_rate: 0 };
+const emptyItem = { kind: "waste", ref_id: "", category: "", name: "", allowed_quantity: 0, excess_rate: 0, gst_percent: 0, gst_inclusive: false };
 const emptyPkg = {
   name: "", price: 0, gst_percent: 0, gst_inclusive: true,
   service_category_id: "", service_category_type: "home_service",
@@ -131,6 +131,8 @@ export default function Packages() {
           name: x.name,
           allowed_quantity: Number(x.allowed_quantity) || 0,
           excess_rate: Number(x.excess_rate) || 0,
+          gst_percent: Number(x.gst_percent) || 0,
+          gst_inclusive: !!x.gst_inclusive,
         })),
         description: form.description || "",
         status: form.status || "active",
@@ -376,63 +378,101 @@ export default function Packages() {
                 )}
                 <div className="space-y-2" data-testid="pkg-items">
                   {form.items.map((it, i) => (
-                    <div key={it._key || i} className="grid grid-cols-12 gap-2 items-end" data-testid={`pkg-item-${i}`}>
-                      <div className="col-span-3">
-                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">Kind</label>
-                        <select value={it.kind} onChange={(e) => updateItem(i, { kind: e.target.value })}
-                                className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
-                          {KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
-                        </select>
-                      </div>
-                      <div className="col-span-4">
-                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">
-                          {it.kind === "waste" ? "Category" : "Item"}
-                        </label>
-                        {it.kind === "waste" ? (
-                          <select value={it.category || ""} onChange={(e) => updateItem(i, { category: e.target.value })}
-                                  data-testid={`pkg-item-cat-${i}`}
+                    <div key={it._key || i}
+                         className="bg-[#FAFAF7] border border-[#E5E2D9] rounded-md p-2.5 space-y-2"
+                         data-testid={`pkg-item-${i}`}>
+                      <div className="grid grid-cols-12 gap-2 items-end">
+                        <div className="col-span-3">
+                          <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">Kind</label>
+                          <select value={it.kind} onChange={(e) => updateItem(i, { kind: e.target.value })}
                                   className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
-                            <option value="">— select category —</option>
-                            {Array.from(new Set((catalog.waste || []).map(r => r.category))).filter(Boolean).sort().map(cat => {
-                              const count = (catalog.waste || []).filter(r => r.category === cat).length;
-                              return <option key={cat} value={cat}>{cat} · {count} waste type{count === 1 ? "" : "s"}</option>;
-                            })}
+                            {KINDS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
                           </select>
-                        ) : (
-                          <select value={it.ref_id} onChange={(e) => updateItem(i, { ref_id: e.target.value })}
-                                  data-testid={`pkg-item-ref-${i}`}
+                        </div>
+                        <div className="col-span-4">
+                          <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">
+                            {it.kind === "waste" ? "Category" : "Item"}
+                          </label>
+                          {it.kind === "waste" ? (
+                            <select value={it.category || ""} onChange={(e) => updateItem(i, { category: e.target.value })}
+                                    data-testid={`pkg-item-cat-${i}`}
+                                    className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
+                              <option value="">— select category —</option>
+                              {Array.from(new Set((catalog.waste || []).map(r => r.category))).filter(Boolean).sort().map(cat => {
+                                const count = (catalog.waste || []).filter(r => r.category === cat).length;
+                                return <option key={cat} value={cat}>{cat} · {count} waste type{count === 1 ? "" : "s"}</option>;
+                              })}
+                            </select>
+                          ) : (
+                            <select value={it.ref_id} onChange={(e) => updateItem(i, { ref_id: e.target.value })}
+                                    data-testid={`pkg-item-ref-${i}`}
+                                    className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
+                              <option value="">— select —</option>
+                              {(catalog[it.kind] || []).map(r => (
+                                <option key={r.id} value={r.id}>{r.name}</option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                        <div className="col-span-2">
+                          <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">
+                            Allowed {it.kind === "waste" ? "kg" : "qty"}
+                          </label>
+                          <input type="number" step="any" min="0" value={it.allowed_quantity}
+                                 onChange={(e) => updateItem(i, { allowed_quantity: e.target.value })}
+                                 data-testid={`pkg-item-qty-${i}`}
+                                 className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm font-mono" />
+                        </div>
+                        <div className="col-span-2">
+                          <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">Extra/unit</label>
+                          <input type="number" step="any" min="0" value={it.excess_rate}
+                                 onChange={(e) => updateItem(i, { excess_rate: e.target.value })}
+                                 data-testid={`pkg-item-excess-${i}`}
+                                 placeholder="₹"
+                                 className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm font-mono" />
+                        </div>
+                        <div className="col-span-1 flex justify-end">
+                          <button type="button" onClick={() => removeItem(i)}
+                                  data-testid={`pkg-item-del-${i}`}
+                                  className="h-9 px-2 text-[#C25D38] hover:bg-[#C25D38]/8 rounded">
+                            <Trash size={12} />
+                          </button>
+                        </div>
+                      </div>
+                      {/* Per-item GST config — used to tax the "Extra/unit" line */}
+                      <div className="grid grid-cols-12 gap-2 items-end pt-1 border-t border-dashed border-[#E5E2D9]">
+                        <div className="col-span-3 flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] text-[#8A8780]">
+                          <Receipt size={12} color="#2D5A27" />
+                          Extra GST
+                        </div>
+                        <div className="col-span-3">
+                          <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">GST %</label>
+                          <input type="number" step="0.1" min="0" value={it.gst_percent ?? 0}
+                                 onChange={(e) => updateItem(i, { gst_percent: e.target.value })}
+                                 data-testid={`pkg-item-gst-pct-${i}`}
+                                 placeholder="0"
+                                 className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm font-mono" />
+                        </div>
+                        <div className="col-span-5">
+                          <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">GST treatment</label>
+                          <select value={it.gst_inclusive ? "incl" : "excl"}
+                                  onChange={(e) => updateItem(i, { gst_inclusive: e.target.value === "incl" })}
+                                  data-testid={`pkg-item-gst-mode-${i}`}
                                   className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
-                            <option value="">— select —</option>
-                            {(catalog[it.kind] || []).map(r => (
-                              <option key={r.id} value={r.id}>{r.name}</option>
-                            ))}
+                            <option value="excl">Exclusive (add on top)</option>
+                            <option value="incl">Inclusive (built-in)</option>
                           </select>
-                        )}
+                        </div>
+                        <div className="col-span-1" />
                       </div>
-                      <div className="col-span-2">
-                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">
-                          Allowed {it.kind === "waste" ? "kg" : "qty"}
-                        </label>
-                        <input type="number" step="any" min="0" value={it.allowed_quantity}
-                               onChange={(e) => updateItem(i, { allowed_quantity: e.target.value })}
-                               data-testid={`pkg-item-qty-${i}`}
-                               className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm font-mono" />
-                      </div>
-                      <div className="col-span-2">
-                        <label className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] block mb-1">Extra/unit</label>
-                        <input type="number" step="any" min="0" value={it.excess_rate}
-                               onChange={(e) => updateItem(i, { excess_rate: e.target.value })}
-                               data-testid={`pkg-item-excess-${i}`}
-                               placeholder="₹"
-                               className="w-full h-9 px-2 border border-[#E5E2D9] rounded-md text-sm font-mono" />
-                      </div>
-                      <div className="col-span-1 flex justify-end">
-                        <button type="button" onClick={() => removeItem(i)}
-                                data-testid={`pkg-item-del-${i}`}
-                                className="h-9 px-2 text-[#C25D38] hover:bg-[#C25D38]/8 rounded">
-                          <Trash size={12} />
-                        </button>
-                      </div>
+                      {Number(it.excess_rate) > 0 && Number(it.gst_percent) > 0 && (
+                        <div className="text-[10px] font-mono text-[#5C5A55] pl-1">
+                          Extra unit price: ₹{Number(it.excess_rate).toFixed(2)}
+                          {it.gst_inclusive
+                            ? <> · GST/unit ₹{(Number(it.excess_rate) - Number(it.excess_rate) * 100 / (100 + Number(it.gst_percent))).toFixed(2)} (embedded)</>
+                            : <> · GST/unit ₹{(Number(it.excess_rate) * Number(it.gst_percent) / 100).toFixed(2)} (on top → ₹{(Number(it.excess_rate) * (1 + Number(it.gst_percent) / 100)).toFixed(2)})</>}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

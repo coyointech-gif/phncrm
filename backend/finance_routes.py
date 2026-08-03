@@ -197,20 +197,26 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
             raise HTTPException(400, f"Invalid package_id {body.package_id}")
         rate = float(pkg.get("price", 0))
         gst_inclusive = bool(pkg.get("gst_inclusive", True))
+        pkg_gst_pct = float(pkg.get("gst_percent", 0) or 0)
         items.append({
             "label": f"Package: {pkg['name']}"
                      + (" (GST incl.)" if gst_inclusive else ""),
             "qty": 1, "rate": rate, "amount": rate,
             "package_id": pkg["id"],
-            "gst_percent": pkg.get("gst_percent", 0),
+            "gst_percent": pkg_gst_pct,
             "gst_inclusive": gst_inclusive,
+            # Per-line GST metadata — consumed by the aggregator so this
+            # line is taxed at the package's own rate/mode, NOT the
+            # tenant default.
+            "line_gst_percent": pkg_gst_pct,
+            "line_gst_inclusive": gst_inclusive,
         })
         subtotal += rate
         if gst_inclusive:
             inclusive_total += rate
 
     # Build per-category allowance map from the selected package (if any)
-    pkg_allowances: dict = {}  # {category: (allowed_kg, excess_rate)}
+    pkg_allowances: dict = {}  # {category: (allowed_kg, excess_rate, gst_pct, gst_incl)}
     if body.package_id:
         pkg_doc_for_allow = await db.packages.find_one(
             {"id": body.package_id, "tenant_id": tenant_id}, {"_id": 0}
@@ -220,6 +226,8 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
                 pkg_allowances[pi["category"]] = (
                     float(pi.get("allowed_quantity", 0) or 0),
                     float(pi.get("excess_rate", 0) or 0),
+                    float(pi.get("gst_percent", 0) or 0),
+                    bool(pi.get("gst_inclusive", False)),
                 )
     collected_per_category: dict = {}  # category -> kg
 
@@ -273,7 +281,7 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
 
     # Emit a per-category summary (total / allowed / extra) + an excess line
     # when the allowance was exceeded. Runs only when a package is attached.
-    for cat, (allowed, excess_rate) in pkg_allowances.items():
+    for cat, (allowed, excess_rate, pi_gst_pct, pi_gst_incl) in pkg_allowances.items():
         collected = round(collected_per_category.get(cat, 0.0), 3)
         overage = round(max(0.0, collected - allowed), 3)
         # Informational quota line (no amount) — so the invoice "clearly
@@ -294,7 +302,7 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
         })
         if excess_rate > 0 and overage > 0:
             amt = round(overage * excess_rate, 2)
-            items.append({
+            excess_line = {
                 "label": f"Excess: {cat} ({overage:g} kg × Rs {excess_rate:g}/kg)",
                 "qty": f"{overage} kg",
                 "qty_kg": overage,
@@ -303,7 +311,14 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
                 "transaction_type": "CHARGE",
                 "category": cat,
                 "package_excess": True,
-            })
+            }
+            # Attach per-item GST metadata so the aggregator taxes this
+            # excess at the package item's own GST %/treatment, NOT the
+            # tenant default 18%.
+            if pi_gst_pct > 0:
+                excess_line["line_gst_percent"] = pi_gst_pct
+                excess_line["line_gst_inclusive"] = pi_gst_incl
+            items.append(excess_line)
             subtotal += amt
 
     if body.distance_km > 0:
@@ -334,6 +349,91 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
 
     return {"items": items, "subtotal": round(subtotal, 2),
             "inclusive_total": round(inclusive_total, 2)}
+
+
+def _aggregate_gst(items: list, default_gst_rate: float) -> dict:
+    """Per-line GST aggregation.
+
+    Each item may carry `line_gst_percent` and `line_gst_inclusive`.
+    When present, the line is taxed at THAT rate/mode. When absent, the
+    line falls back to the tenant `default_gst_rate` (treated as
+    exclusive — GST added on top). This lets package base + package
+    excess lines use their own configured GST while legacy items
+    (products, extras, distance, ad-hoc waste) keep the previous
+    tenant-default behaviour.
+
+    Returns a breakdown:
+      subtotal            — sum of all line amounts
+      taxable_excl_total  — sum of amounts on lines taxed exclusively
+      inclusive_gross_total — sum of amounts on lines taxed inclusively
+      gst_added           — GST added on top of exclusive lines
+      gst_embedded        — GST already embedded in inclusive line prices
+      gst_amount          — gst_added + gst_embedded (statutory total)
+      total               — subtotal + gst_added (payable)
+      breakdown           — list of {label, base, gst_percent, mode, gst}
+    """
+    subtotal = 0.0
+    taxable_excl = 0.0
+    inclusive_gross = 0.0
+    gst_added = 0.0
+    gst_embedded = 0.0
+    breakdown: list = []
+    for it in items:
+        # Skip informational / header / covered lines (0 amount rows).
+        if it.get("section_header") or it.get("package_quota_summary") \
+                or it.get("package_covered") or it.get("is_segment_header"):
+            continue
+        amt = float(it.get("amount") or 0)
+        if amt == 0:
+            continue
+        subtotal += amt
+
+        has_line_meta = "line_gst_percent" in it
+        if has_line_meta:
+            pct = float(it.get("line_gst_percent") or 0)
+            incl = bool(it.get("line_gst_inclusive", False))
+        else:
+            pct = float(default_gst_rate or 0)
+            incl = False  # legacy default: exclusive add-on
+
+        if pct <= 0:
+            continue
+
+        if incl:
+            embedded = amt - (amt * 100.0 / (100.0 + pct))
+            gst_embedded += embedded
+            inclusive_gross += amt
+            breakdown.append({
+                "label": it.get("label", ""),
+                "base": round(amt - embedded, 2),
+                "gst_percent": pct,
+                "mode": "inclusive",
+                "gst": round(embedded, 2),
+                "line_total": round(amt, 2),
+            })
+        else:
+            added = amt * pct / 100.0
+            gst_added += added
+            taxable_excl += amt
+            breakdown.append({
+                "label": it.get("label", ""),
+                "base": round(amt, 2),
+                "gst_percent": pct,
+                "mode": "exclusive",
+                "gst": round(added, 2),
+                "line_total": round(amt + added, 2),
+            })
+
+    return {
+        "subtotal": round(subtotal, 2),
+        "taxable_excl_total": round(taxable_excl, 2),
+        "inclusive_gross_total": round(inclusive_gross, 2),
+        "gst_added": round(gst_added, 2),
+        "gst_embedded": round(gst_embedded, 2),
+        "gst_amount": round(gst_added + gst_embedded, 2),
+        "total": round(subtotal + gst_added, 2),
+        "breakdown": breakdown,
+    }
 
 
 # ---------------- Invoices ----------------
@@ -497,20 +597,14 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         })
 
     gst_rate = settings["gst_rate"]
-    # Iter 136 fix — GST reporting on invoices with GST-INCLUSIVE package
-    # lines. Previously we set gst_amount = taxable * rate/100 and
-    # excluded the inclusive portion, so a ₹380 package with 18% GST
-    # baked in showed gst_amount=0. The customer-facing bill needs the
-    # FULL GST figure for statutory reporting. Fix: reverse-calculate
-    # the embedded GST on inclusive lines and add it to the applied GST
-    # on the taxable portion. Payable total is unchanged because
-    # inclusive lines already contain the embedded tax.
-    taxable = max(0.0, subtotal - inclusive_total)
-    gst_added = round(taxable * gst_rate / 100, 2)
-    gst_embedded = round(inclusive_total - (inclusive_total * 100 / (100 + gst_rate)), 2) \
-        if gst_rate > 0 else 0.0
-    gst_amount = round(gst_added + gst_embedded, 2)
-    total = round(subtotal + gst_added, 2)
+    # Per-line GST — package base + package excess use their own
+    # configured rate/mode; other lines fall back to the tenant default.
+    _agg = _aggregate_gst(calc["items"], gst_rate)
+    subtotal = _agg["subtotal"]
+    gst_amount = _agg["gst_amount"]
+    gst_added = _agg["gst_added"]
+    gst_embedded = _agg["gst_embedded"]
+    total = _agg["total"]
 
     today_iso_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     primary_staff_name = (seg_label_lookup.get(body.field_staff_id or "")
@@ -533,6 +627,9 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         "subtotal": subtotal,
         "gst_rate": gst_rate,
         "gst_amount": gst_amount,
+        "gst_added": gst_added,
+        "gst_embedded": gst_embedded,
+        "gst_breakdown": _agg["breakdown"],
         "total": total,
         "payment_status": "unpaid",  # unpaid, paid, refunded
         "manual_flag": True,
@@ -1491,10 +1588,20 @@ async def list_pending_invoices(
         {
             "tenant_id": tid,
             "status": "COMPLETED",
-            # Either no invoice generated yet, or explicitly flagged unbilled
-            "$or": [
-                {"invoice_id": {"$exists": False}},
-                {"invoice_id": None},
+            # Iter 136 — hide SRs that already have EITHER a finalised
+            # invoice OR an open draft; opening the SR pencil again now
+            # returns the existing draft instead of spawning a duplicate,
+            # but the pending list should reflect the "already handled"
+            # state so office staff don't accidentally re-touch it.
+            "$and": [
+                {"$or": [
+                    {"invoice_id": {"$exists": False}},
+                    {"invoice_id": None},
+                ]},
+                {"$or": [
+                    {"draft_invoice_id": {"$exists": False}},
+                    {"draft_invoice_id": None},
+                ]},
             ],
         },
         {"_id": 0},
@@ -1752,19 +1859,20 @@ async def preview_draft_invoice(
     )
     calc = await _calc_items(tid, calc_body)
     gst_rate = float(settings["gst_rate"])
-    subtotal = float(calc["subtotal"])
-    inclusive_total = float(calc.get("inclusive_total", 0.0))
-    # Iter 136 fix — mirror the create-path GST split (see line ~500).
-    taxable = max(0.0, subtotal - inclusive_total)
-    gst_added = round(taxable * gst_rate / 100, 2)
-    gst_embedded = round(inclusive_total - (inclusive_total * 100 / (100 + gst_rate)), 2) \
-        if gst_rate > 0 else 0.0
-    gst_amount = round(gst_added + gst_embedded, 2)
-    total = round(subtotal + gst_added, 2)
+    # Iter 137 — per-line GST (see _aggregate_gst) instead of a single
+    # tenant-wide rate. Package base + excess lines are taxed at their
+    # own configured %/mode.
+    _agg = _aggregate_gst(calc["items"], gst_rate)
+    subtotal = _agg["subtotal"]
+    gst_amount = _agg["gst_amount"]
+    total = _agg["total"]
     return {
         "items": calc["items"],
         "subtotal": round(subtotal, 2),
         "gst_amount": gst_amount,
+        "gst_added": _agg["gst_added"],
+        "gst_embedded": _agg["gst_embedded"],
+        "gst_breakdown": _agg["breakdown"],
         "gst_rate": gst_rate,
         "total": total,
         "delta_total": round(total - float(inv.get("total") or 0), 2),
@@ -1798,20 +1906,20 @@ async def edit_draft_invoice(
     )
     calc = await _calc_items(tid, calc_body)
     gst_rate = float(settings["gst_rate"])
-    subtotal = float(calc["subtotal"])
-    inclusive_total = float(calc.get("inclusive_total", 0.0))
-    # Iter 136 fix — mirror the create-path GST split (see line ~500).
-    taxable = max(0.0, subtotal - inclusive_total)
-    gst_added = round(taxable * gst_rate / 100, 2)
-    gst_embedded = round(inclusive_total - (inclusive_total * 100 / (100 + gst_rate)), 2) \
-        if gst_rate > 0 else 0.0
-    gst_amount = round(gst_added + gst_embedded, 2)
-    total = round(subtotal + gst_added, 2)
+    # Iter 137 — per-line GST aggregation. Package base + excess honour
+    # their configured %/mode; other lines use the tenant default.
+    _agg = _aggregate_gst(calc["items"], gst_rate)
+    subtotal = _agg["subtotal"]
+    gst_amount = _agg["gst_amount"]
+    total = _agg["total"]
 
     upd = {
         "items": calc["items"],
         "subtotal": round(subtotal, 2),
         "gst_amount": gst_amount,
+        "gst_added": _agg["gst_added"],
+        "gst_embedded": _agg["gst_embedded"],
+        "gst_breakdown": _agg["breakdown"],
         "total": total,
         "extra_charge_ids": body.extra_charge_ids,
         "distance_km": float(body.distance_km or 0),
@@ -1875,15 +1983,16 @@ async def finalize_draft_invoice(
     }
     if body.items is not None:
         upd["items"] = body.items
-        # Recompute subtotal/gst
-        sub = sum(float(it.get("amount") or 0) for it in body.items
-                  if not it.get("section_header") and not it.get("package_quota_summary"))
+        # Recompute via the shared per-line aggregator so package + excess
+        # GST use their configured rates.
         gst_rate = float(inv.get("gst_rate") or 0)
-        # Rough recompute — preserve inclusive_total estimate
-        gst_amount = round(max(0.0, sub) * gst_rate / 100, 2)
-        upd["subtotal"] = round(sub, 2)
-        upd["gst_amount"] = gst_amount
-        upd["total"] = round(sub + gst_amount, 2)
+        _agg = _aggregate_gst(body.items, gst_rate)
+        upd["subtotal"] = _agg["subtotal"]
+        upd["gst_amount"] = _agg["gst_amount"]
+        upd["gst_added"] = _agg["gst_added"]
+        upd["gst_embedded"] = _agg["gst_embedded"]
+        upd["gst_breakdown"] = _agg["breakdown"]
+        upd["total"] = _agg["total"]
     if body.notes is not None:
         upd["finalize_notes"] = body.notes
     await db.invoices.update_one({"id": iid, "tenant_id": tid}, {"$set": upd})
@@ -1931,6 +2040,17 @@ async def create_invoice_from_request(
         raise HTTPException(400, f"Request must be COMPLETED (currently {sr.get('status')})")
     if sr.get("invoice_id"):
         raise HTTPException(409, "Invoice already generated for this request")
+    # Iter 136 fix — idempotency for the draft-edit flow. Second click
+    # on the same SR pencil should re-open the existing draft instead of
+    # spawning a duplicate.
+    if sr.get("draft_invoice_id"):
+        existing = await db.invoices.find_one(
+            {"id": sr["draft_invoice_id"], "tenant_id": tid,
+              "status": "draft"}, {"_id": 0},
+        )
+        if existing:
+            existing["_reused_existing_draft"] = True
+            return existing
 
     # Build a ManualInvoiceIn-shaped body from the SR
     actuals = sr.get("actuals") or {}

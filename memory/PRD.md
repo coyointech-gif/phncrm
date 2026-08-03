@@ -6,6 +6,52 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 137 (2026-02) — Per-item GST on package Extra/unit
+
+**Problem**: Service & Pricing packages only had a single package-level
+GST rate. When an "Extra/unit" (excess) line was billed, the invoice
+engine taxed it at the tenant default (18%) — ignoring that the extra
+item might have its own GST slab (e.g. 5% or 12%) and treatment
+(inclusive vs exclusive).
+
+**Backend**
+- `pricing_routes.PackageItem`: added `gst_percent` (default 0) and
+  `gst_inclusive` (default False) fields.
+- `finance_routes._calc_items`:
+  - Package base line now carries `line_gst_percent` and
+    `line_gst_inclusive` mirrors so the aggregator can tax it at the
+    package's own rate/mode.
+  - Excess lines now carry the package item's `line_gst_percent` /
+    `line_gst_inclusive` so the extra billed above allowance is taxed
+    with the item's own slab (NOT tenant default).
+- **New helper** `_aggregate_gst(items, default_rate)` — iterates line
+  items and computes `{subtotal, gst_added, gst_embedded, gst_amount,
+  total, breakdown[]}`. Lines with explicit `line_gst_percent` use
+  their own rate; lines without metadata fall back to the tenant
+  default (as exclusive, preserving legacy behaviour).
+- Refactored the 3 GST calc sites — invoice create, draft preview,
+  draft edit, and finalize-with-items — to use the aggregator instead
+  of the flawed `taxable = subtotal - inclusive_total` + tenant-rate
+  formula.
+- Invoices now store `gst_added`, `gst_embedded`, and `gst_breakdown`
+  for statutory reporting.
+
+**Frontend**
+- `Packages.jsx`: item row is now a card with the existing controls
+  (Kind, Item/Category, Allowed, Extra/unit, Delete) PLUS a second
+  sub-row with GST % input + treatment select (Exclusive / Inclusive)
+  labelled "Extra GST". Live preview shows per-unit GST + total-with-tax
+  right below when both extra_rate and gst_percent are set.
+- `Invoices.jsx`: builder preview mirrors the backend aggregator —
+  each package/excess line uses its own rate/mode; the receipt panel
+  now shows the split ("GST already included" for embedded, "+ GST on
+  excess / extras" for added).
+
+**Tests**: `backend/tests/test_iter137_per_line_gst.py` — 7 tests
+covering inclusive/exclusive mixes, legacy fallback to tenant default,
+zero-rate overrides, and breakdown reporting. All PASS.
+
+
 ### Iter 122 (2026-02) — Field-staff task map + route optimizer
 
 **New env** — `frontend/.env` now carries
