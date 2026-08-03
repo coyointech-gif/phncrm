@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { useNavigate, Navigate, Link } from "react-router-dom";
 import { toast } from "sonner";
-import { Leaf, Phone, LockKey, ShieldCheck, ArrowRight, KeyReturn } from "@phosphor-icons/react";
-import { custApi, formatErr } from "../../lib/customerApi";
+import { Leaf, Phone, LockKey, ShieldCheck, ArrowRight, KeyReturn, CheckCircle } from "@phosphor-icons/react";
+import { custApi, formatErr, CUST_TOKEN_KEY, CUST_USER_KEY } from "../../lib/customerApi";
 import { useCustAuth } from "../../lib/customerAuth";
 
 // Iter 138 — MeLogin flow:
@@ -16,12 +16,17 @@ export default function MeLogin() {
   const { customer, loginPin, loginOtp } = useCustAuth();
   const nav = useNavigate();
   const [mode, setMode] = useState("pin");   // "pin" | "otp"
-  const [step, setStep] = useState(1);       // 1 = phone, 2 = code
+  const [step, setStep] = useState(1);       // 1 = phone, 2 = code, 3 = set-pin
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [otp, setOtp] = useState("");
   const [devOtp, setDevOtp] = useState("");
   const [loading, setLoading] = useState(false);
+  // Iter 138 — When an OTP login succeeds but the customer has no PIN
+  // yet, we route them to a mandatory "Set passcode" step BEFORE the
+  // main app. `newPin`/`confirmPin` are the two entry fields.
+  const [newPin, setNewPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
 
   if (customer) return <Navigate to="/me" replace />;
 
@@ -53,12 +58,23 @@ export default function MeLogin() {
       if (mode === "pin") {
         if (pin.length !== 6) throw new Error("Enter 6-digit passcode");
         await loginPin(phone.trim(), pin);
+        toast.success("Welcome back");
+        nav("/me");
       } else {
         if (otp.length !== 6) throw new Error("Enter 6-digit OTP");
-        await loginOtp(phone.trim(), otp.trim());
+        // Returns full response: {token, has_pin, customer}
+        const data = await loginOtp(phone.trim(), otp.trim());
+        if (!data.has_pin) {
+          // Existing customer without a PIN — force them to create one
+          // BEFORE entering the app. Their JWT is already stored (they
+          // ARE logged in) so the /me/pin/set endpoint will accept.
+          toast.success("Verified — please create your 6-digit passcode");
+          setStep(3);
+          return;
+        }
+        toast.success("Welcome back");
+        nav("/me");
       }
-      toast.success("Welcome back");
-      nav("/me");
     } catch (e) {
       const detail = e?.response?.data?.detail;
       // Older account → auto-switch to OTP mode.
@@ -72,6 +88,29 @@ export default function MeLogin() {
       }
     }
     setLoading(false);
+  };
+
+  // Iter 138 — Mandatory PIN setup after first-time OTP login.
+  const savePin = async (e) => {
+    e.preventDefault();
+    if (newPin.length !== 6) { toast.error("Passcode must be exactly 6 digits"); return; }
+    if (newPin !== confirmPin) { toast.error("Both passcodes must match"); return; }
+    if (/^(\d)\1{5}$/.test(newPin) || newPin === "123456" || newPin === "654321") {
+      toast.error("Please pick a less predictable passcode"); return;
+    }
+    setLoading(true);
+    try {
+      await custApi.post("/me/pin/set", { new_pin: newPin });
+      toast.success("Passcode saved — use it to log in next time");
+      nav("/me");
+    } catch (e) { toast.error(formatErr(e)); }
+    setLoading(false);
+  };
+
+  const skipPinSet = () => {
+    // "Not now" — customer keeps token, goes to app. Warning: they'll
+    // only be able to log in with OTP until they set one.
+    nav("/me");
   };
 
   const switchToOtp = () => {
@@ -98,11 +137,69 @@ export default function MeLogin() {
           <div className="bg-white rounded-lg border border-[#E5E2D9] p-6 shadow-sm">
             <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mb-2">
               {step === 1 ? "Step 1 · Your phone"
+                          : step === 3 ? "Step 3 · Create your passcode"
                           : (mode === "pin" ? "Step 2 · Enter passcode"
                                              : "Step 2 · Verify OTP")}
             </div>
 
-            {step === 1 ? (
+            {step === 3 ? (
+              // Iter 138 — Mandatory PIN setup for existing (PIN-less)
+              // accounts after their first OTP login.
+              <form onSubmit={savePin} className="space-y-4" data-testid="me-set-pin-form">
+                <div className="rounded-md border border-[#D4E0D1] bg-[#EFF3EE] p-3 flex items-start gap-2">
+                  <CheckCircle size={16} weight="fill" color="#2D5A27" className="shrink-0 mt-0.5"/>
+                  <div>
+                    <div className="text-[13px] font-medium text-[#1A3317]">Phone verified</div>
+                    <div className="text-[11px] text-[#5C5A55] mt-0.5">
+                      Set a 6-digit passcode so you can log in without OTP next time.
+                      You can reset it anytime via OTP if you forget.
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+                    New passcode
+                  </label>
+                  <input
+                    data-testid="me-new-pin"
+                    type="password" inputMode="numeric" maxLength={6} autoFocus
+                    value={newPin}
+                    onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="••••••"
+                    className="w-full h-16 px-4 border-2 border-[#2D5A27] rounded-md font-mono text-3xl tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-[#2D5A27]/40"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+                    Confirm passcode
+                  </label>
+                  <input
+                    data-testid="me-confirm-pin"
+                    type="password" inputMode="numeric" maxLength={6}
+                    value={confirmPin}
+                    onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="••••••"
+                    className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"
+                  />
+                  {newPin && confirmPin && newPin !== confirmPin && (
+                    <div className="text-[11px] text-[#C25D38] mt-1">Passcodes don&apos;t match yet</div>
+                  )}
+                </div>
+                <button
+                  data-testid="me-save-pin"
+                  disabled={loading || newPin.length !== 6 || newPin !== confirmPin}
+                  type="submit"
+                  className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2"
+                >
+                  {loading ? "Saving…" : "Save passcode & continue"} <ArrowRight size={14} weight="bold"/>
+                </button>
+                <button type="button" onClick={skipPinSet}
+                        data-testid="me-skip-pin"
+                        className="w-full text-xs text-[#8A8780] underline">
+                  Not now (you&apos;ll need OTP to log in next time)
+                </button>
+              </form>
+            ) : step === 1 ? (
               <form onSubmit={submitPhone} className="space-y-4" data-testid="me-login-phone-form">
                 <div className="relative">
                   <Phone size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8780]" />

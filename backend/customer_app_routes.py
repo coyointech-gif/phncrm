@@ -131,6 +131,10 @@ async def login_verify(body: OTPVerifyIn, request: Request):
     await audit(tenant_id, customer["id"], "customer.login", meta={"phone": body.phone})
     return {
         "token": token,
+        # Iter 138 — tell the UI if this account still needs to set a PIN.
+        # If false the client shows an inline "Set passcode" step before
+        # entering the app.
+        "has_pin": bool(customer.get("pin_hash")),
         "customer": {
             "id": customer["id"], "name": customer["name"], "phone": customer["phone"],
             "email": customer.get("email"), "address": customer.get("address", ""),
@@ -182,6 +186,33 @@ async def login_pin(body: PinLoginIn, request: Request):
             "service_frequency": customer.get("service_frequency", "weekly"),
         },
     }
+
+
+class MePinSetIn(BaseModel):
+    new_pin: str = Field(min_length=6, max_length=6)
+
+
+@router.post("/me/pin/set")
+async def me_pin_set(body: MePinSetIn, cust: dict = Depends(get_current_customer)):
+    """Iter 138 — Authenticated PIN set. Used when an existing customer
+    logs in with OTP for the first time after PIN was introduced — the
+    UI asks them to set a passcode before entering the app. Also
+    reusable when the customer wants to change their PIN from within
+    settings."""
+    new_pin = (body.new_pin or "").strip()
+    if not (new_pin.isdigit() and len(new_pin) == 6):
+        raise HTTPException(400, "PIN must be exactly 6 digits")
+    # Reject the same trivial-weak patterns the frontend does.
+    if new_pin in ("123456", "654321") or len(set(new_pin)) == 1:
+        raise HTTPException(400, "Please pick a less predictable passcode")
+    from security import hash_password
+    await db.customers.update_one(
+        {"id": cust["id"], "tenant_id": cust["tenant_id"]},
+        {"$set": {"pin_hash": hash_password(new_pin), "pin_updated_at": now_iso()}},
+    )
+    await audit(cust["tenant_id"], cust["id"], "customer.pin_set",
+                meta={"phone": cust.get("phone")})
+    return {"success": True}
 
 
 @router.post("/public/customer/login/pin/reset")

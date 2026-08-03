@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, Navigate, Link, useNavigate, useLocation } from "react-router-dom";
+import { custApi } from "../../lib/customerApi";
 import {
   House, Calendar, Truck, Receipt, Certificate, PaperPlaneTilt, Coins,
   User, ShoppingBag, Package, SignOut, CaretRight, ChatCircleDots,
@@ -43,9 +44,7 @@ export default function MeLayout() {
     if (!customer) return;
     const beat = () => {
       if (document.hidden) return;
-      import("../../lib/customerAuth").then(({ custApi }) => {
-        custApi.post("/me/presence", { page: location.pathname }).catch(() => {});
-      });
+      custApi.post("/me/presence", { page: location.pathname }).catch(() => {});
     };
     beat();
     const iv = setInterval(beat, 30000);

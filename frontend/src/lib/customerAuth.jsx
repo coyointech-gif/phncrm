@@ -20,7 +20,7 @@ export function CustomerAuthProvider({ children }) {
     localStorage.setItem(CUST_TOKEN_KEY, data.token);
     localStorage.setItem(CUST_USER_KEY, JSON.stringify(data.customer));
     setCustomer(data.customer);
-    return data.customer;
+    return data;
   };
 
   // Iter 138 — kept as `login` for backwards compat but also exposed
