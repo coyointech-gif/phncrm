@@ -1,0 +1,195 @@
+{
+  "api_base": "http://localhost:8001/api",
+  "tenant_id": "tenant_rescigo_default",
+  "phone": "9999979031",
+  "mocked_api": "SMS OTP delivery is MOCKED; dev_otp is returned because test customer email is blank.",
+  "seed_customer_id": "qa-pin-9999979031",
+  "passes": [
+    {
+      "name": "backend health",
+      "evidence": {
+        "status": 200,
+        "body": {
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "name": "seed approved customer with initial PIN hash",
+      "evidence": {
+        "customer_id": "qa-pin-9999979031",
+        "status": "approved",
+        "has_pin_hash": true,
+        "initial_pin_verifies": true
+      }
+    },
+    {
+      "name": "strong reset: forgot passcode returns 200",
+      "evidence": {
+        "status": 200,
+        "body": {
+          "sent": true,
+          "channels": {
+            "email": false,
+            "mobile": true
+          },
+          "email_masked": "",
+          "dev_otp": "859470"
+        },
+        "has_dev_otp": true
+      }
+    },
+    {
+      "name": "public PIN reset with strong PIN returns 200",
+      "evidence": {
+        "status": 200,
+        "body": {
+          "success": true
+        }
+      }
+    },
+    {
+      "name": "public PIN reset updates customer pin_hash to strong PIN",
+      "evidence": {
+        "hash_changed": true,
+        "new_pin_verifies": true
+      }
+    },
+    {
+      "name": "login with reset PIN returns 200 token",
+      "evidence": {
+        "status": 200,
+        "has_token": true,
+        "body_keys": [
+          "token",
+          "customer"
+        ]
+      }
+    },
+    {
+      "name": "authenticated /me/pin/set strong PIN returns 200",
+      "evidence": {
+        "status": 200,
+        "body": {
+          "success": true
+        }
+      }
+    },
+    {
+      "name": "authenticated /me/pin/set updates customer pin_hash to strong PIN",
+      "evidence": {
+        "hash_changed": true,
+        "new_pin_verifies": true
+      }
+    },
+    {
+      "name": "authenticated /me/pin/set rejects weak PIN 111111 with 400 and no hash change",
+      "evidence": {
+        "status": 400,
+        "body": {
+          "detail": "Please pick a less predictable passcode"
+        },
+        "hash_unchanged": true
+      }
+    },
+    {
+      "name": "authenticated /me/pin/set rejects weak PIN 123456 with 400 and no hash change",
+      "evidence": {
+        "status": 400,
+        "body": {
+          "detail": "Please pick a less predictable passcode"
+        },
+        "hash_unchanged": true
+      }
+    },
+    {
+      "name": "authenticated /me/pin/set rejects weak PIN 654321 with 400 and no hash change",
+      "evidence": {
+        "status": 400,
+        "body": {
+          "detail": "Please pick a less predictable passcode"
+        },
+        "hash_unchanged": true
+      }
+    },
+    {
+      "name": "weak reset 111111: forgot passcode returns 200",
+      "evidence": {
+        "status": 200,
+        "body": {
+          "sent": true,
+          "channels": {
+            "email": false,
+            "mobile": true
+          },
+          "email_masked": "",
+          "dev_otp": "581537"
+        },
+        "has_dev_otp": true
+      }
+    },
+    {
+      "name": "public PIN reset rejects weak PIN 111111 with 400 and no hash change",
+      "evidence": {
+        "status": 400,
+        "body": {
+          "detail": "Please pick a less predictable passcode"
+        },
+        "hash_unchanged": true
+      }
+    },
+    {
+      "name": "weak reset 123456: forgot passcode returns 200",
+      "evidence": {
+        "status": 200,
+        "body": {
+          "sent": true,
+          "channels": {
+            "email": false,
+            "mobile": true
+          },
+          "email_masked": "",
+          "dev_otp": "931862"
+        },
+        "has_dev_otp": true
+      }
+    },
+    {
+      "name": "public PIN reset rejects weak PIN 123456 with 400 and no hash change",
+      "evidence": {
+        "status": 400,
+        "body": {
+          "detail": "Please pick a less predictable passcode"
+        },
+        "hash_unchanged": true
+      }
+    },
+    {
+      "name": "weak reset 654321: forgot passcode returns 200",
+      "evidence": {
+        "status": 200,
+        "body": {
+          "sent": true,
+          "channels": {
+            "email": false,
+            "mobile": true
+          },
+          "email_masked": "",
+          "dev_otp": "285936"
+        },
+        "has_dev_otp": true
+      }
+    },
+    {
+      "name": "public PIN reset rejects weak PIN 654321 with 400 and no hash change",
+      "evidence": {
+        "status": 400,
+        "body": {
+          "detail": "Please pick a less predictable passcode"
+        },
+        "hash_unchanged": true
+      }
+    }
+  ],
+  "failures": []
+}

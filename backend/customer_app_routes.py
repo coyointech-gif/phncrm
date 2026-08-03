@@ -309,6 +309,10 @@ async def login_pin_reset(body: PinSetIn, request: Request):
     new_pin = (body.new_pin or "").strip()
     if not (new_pin.isdigit() and len(new_pin) == 6):
         raise HTTPException(400, "PIN must be exactly 6 digits")
+    # Iter 138 — mirror the weak-pattern guard used by /me/pin/set so
+    # neither entry point can bypass password quality.
+    if new_pin in ("123456", "654321") or len(set(new_pin)) == 1:
+        raise HTTPException(400, "Please pick a less predictable passcode")
     from core import hash_password
     await db.customers.update_one(
         {"id": customer["id"], "tenant_id": tenant_id},
