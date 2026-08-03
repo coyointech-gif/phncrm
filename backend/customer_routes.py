@@ -104,6 +104,10 @@ class OTPVerifyIn(BaseModel):
 
 class PublicRegisterIn(CustomerIn):
     otp: str  # must be verified
+    # Iter 138 — 6-digit passcode set at registration time. Real SMS
+    # OTP is used ONLY for registration + password reset; every
+    # subsequent /me/login uses this PIN.
+    pin: Optional[str] = None
 
 
 async def _ensure_unique_phone(tenant_id: str, phone_normalized: Optional[str],
@@ -1447,11 +1451,20 @@ async def public_register(body: PublicRegisterIn, request: Request):
     lsgd_name = await _resolve_lsgd_name(tenant_id, body.lsgd_id)
     customer_code = await generate_customer_code(tenant_id, lsgd_name)
     zone_id = await _require_ward_zone(tenant_id, body.ward_id, body.lsgd_id)
-    payload = body.model_dump(exclude={"otp"})
+    payload = body.model_dump(exclude={"otp", "pin"})
     # Pop the referral inputs — `attach_referral_meta` resolves them into
     # `referred_by_customer_id` / `partner_*` / `registration_source`.
     ref_code = payload.pop("referred_by_code", None)
     partner_id_in = payload.pop("partner_id", None)
+    # Iter 138 — Hash the customer's chosen 6-digit passcode. Login
+    # after registration is PIN-based; OTP is used only for reset flows.
+    pin_hash: Optional[str] = None
+    if body.pin:
+        pin_raw = body.pin.strip()
+        if not (pin_raw.isdigit() and len(pin_raw) == 6):
+            raise HTTPException(400, "PIN must be exactly 6 digits")
+        from security import hash_password
+        pin_hash = hash_password(pin_raw)
     duplicate_flag = {
         "hard": False,
         "soft": soft["matched"],
@@ -1478,6 +1491,8 @@ async def public_register(body: PublicRegisterIn, request: Request):
         "registered_by_id": None,
         "registered_by_name": body.name,
         "duplicate_flag": duplicate_flag,
+        # Iter 138 — customer PIN for post-registration logins.
+        "pin_hash": pin_hash,
     }
     # Attribute referral / partner from URL params (sets registration_source).
     from referral_routes import attach_referral_meta

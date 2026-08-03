@@ -16,13 +16,24 @@ export function CustomerAuthProvider({ children }) {
     setReady(true);
   }, []);
 
-  const login = async (phone, otp) => {
-    const r = await custApi.post("/public/customer/login/verify", { phone, otp });
-    localStorage.setItem(CUST_TOKEN_KEY, r.data.token);
-    localStorage.setItem(CUST_USER_KEY, JSON.stringify(r.data.customer));
-    setCustomer(r.data.customer);
-    return r.data.customer;
+  const _finalize = (data) => {
+    localStorage.setItem(CUST_TOKEN_KEY, data.token);
+    localStorage.setItem(CUST_USER_KEY, JSON.stringify(data.customer));
+    setCustomer(data.customer);
+    return data.customer;
   };
+
+  // Iter 138 — kept as `login` for backwards compat but also exposed
+  // as `loginOtp`. New primary flow is `loginPin`.
+  const loginOtp = async (phone, otp) => {
+    const r = await custApi.post("/public/customer/login/verify", { phone, otp });
+    return _finalize(r.data);
+  };
+  const loginPin = async (phone, pin) => {
+    const r = await custApi.post("/public/customer/login/pin", { phone, pin });
+    return _finalize(r.data);
+  };
+  const login = loginOtp;
 
   const logout = () => {
     localStorage.removeItem(CUST_TOKEN_KEY);
@@ -31,7 +42,7 @@ export function CustomerAuthProvider({ children }) {
   };
 
   return (
-    <CustAuthCtx.Provider value={{ customer, login, logout, ready }}>
+    <CustAuthCtx.Provider value={{ customer, login, loginOtp, loginPin, logout, ready }}>
       {children}
     </CustAuthCtx.Provider>
   );

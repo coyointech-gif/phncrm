@@ -27,6 +27,12 @@ export default function PublicRegister() {
   const [otpVerified, setOtpVerified] = useState(false);
   const [otpChannels, setOtpChannels] = useState({ mobile_enabled: true, email_enabled: false, dual_enabled: false });
   const [emailForOtp, setEmailForOtp] = useState("");
+  // Iter 138 — 6-digit passcode (PIN) captured at registration.
+  // Login after registration uses this PIN; OTP is only for account
+  // creation + PIN reset.
+  const [pin, setPin] = useState("");
+  const [pinConfirm, setPinConfirm] = useState("");
+  const [pinSaved, setPinSaved] = useState(false);
   useEffect(() => {
     api.get("/public/otp-settings").then(r => setOtpChannels(r.data)).catch(() => {});
   }, []);
@@ -135,16 +141,44 @@ export default function PublicRegister() {
     try {
       await api.post("/public/otp/verify", { phone, otp });
       setOtpVerified(true);
-      toast.success("Phone verified");
-      setStep(1);
+      toast.success("Phone verified — now create your passcode");
+      // Stay on step 0; PIN form appears below. Step 1 advance
+      // happens only after PIN is saved.
     } catch (e) { toast.error(formatApiError(e)); }
   };
+
+  // Iter 138 — Save (locally hold) the 6-digit PIN before proceeding.
+  // The PIN is submitted to the backend along with the rest of the
+  // registration on the final Review step.
+  const savePin = () => {
+    if (!/^\d{6}$/.test(pin)) {
+      toast.error("Passcode must be exactly 6 digits"); return;
+    }
+    if (pin !== pinConfirm) {
+      toast.error("Both passcodes must match"); return;
+    }
+    // Reject trivially weak PINs (all same digit / straight sequences).
+    if (/^(\d)\1{5}$/.test(pin) || pin === "123456" || pin === "654321") {
+      toast.error("Please pick a less predictable passcode"); return;
+    }
+    setPinSaved(true);
+    toast.success("Passcode saved — remember it, you'll use it to log in");
+    setStep(1);
+  };
   const [gpsBusy, setGpsBusy] = useState(false);
+  // Iter 138 — Track whether we've successfully fetched a real GPS
+  // fix. The "Continue" button on Step 1 is gated on this: user
+  // MUST allow GPS to proceed. Any failure surfaces an inline
+  // error + "Try again" — no manual override.
+  const [gpsFixed, setGpsFixed] = useState(false);
+  const [gpsError, setGpsError] = useState("");
   const grabGps = async () => {
     setGpsBusy(true);
+    setGpsError("");
     try {
       const pos = await fetchGps();
       setLoc({ latitude: pos.latitude, longitude: pos.longitude });
+      setGpsFixed(true);
       try {
         const g = await reverseGeocode(pos.latitude, pos.longitude);
         setDetails(d => ({
@@ -158,6 +192,7 @@ export default function PublicRegister() {
         toast.success(`Location set${pos.accuracy ? ` · ±${Math.round(pos.accuracy)} m` : ""}`);
       }
     } catch (e) {
+      setGpsError(e.message || "Could not fetch GPS");
       toast.error(e.message || "Could not fetch GPS");
     } finally {
       setGpsBusy(false);
@@ -187,6 +222,7 @@ export default function PublicRegister() {
     try {
       await api.post("/public/register", {
         phone, otp,
+        pin: pin || null,  // Iter 138 — customer passcode for later logins
         name: details.name,
         alternate_phone: details.alternate_phone || null,
         email: details.email || null,
@@ -289,7 +325,8 @@ export default function PublicRegister() {
                 <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Phone</label>
                 <input data-testid="reg-phone" value={phone} onChange={(e) => setPhone(e.target.value)}
                        placeholder="e.g. 9876543210"
-                       className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md font-mono" />
+                       disabled={otpVerified}
+                       className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md font-mono disabled:bg-[#F7F6F2]" />
               </div>
               {(otpChannels.email_enabled || otpChannels.dual_enabled) && (
                 <div>
@@ -299,7 +336,8 @@ export default function PublicRegister() {
                   <input data-testid="reg-email" type="email" value={emailForOtp}
                           onChange={(e) => setEmailForOtp(e.target.value)}
                           placeholder="you@example.com"
-                          className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md" />
+                          disabled={otpVerified}
+                          className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md disabled:bg-[#F7F6F2]" />
                 </div>
               )}
               {!otpSent ? (
@@ -307,23 +345,87 @@ export default function PublicRegister() {
                         className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
                   Send OTP
                 </button>
-              ) : (
+              ) : !otpVerified ? (
                 <>
                   <div>
-                    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">OTP</label>
-                    <input data-testid="reg-otp" value={otp} onChange={(e) => setOtp(e.target.value)}
-                           className="w-full h-11 px-4 border border-[#E5E2D9] rounded-md font-mono tracking-[0.3em] text-center" />
+                    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+                      Enter the 6-digit OTP
+                    </label>
+                    {/* Iter 138 — Bigger OTP input for easier reading on mobile. */}
+                    <input data-testid="reg-otp" value={otp}
+                           onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                           inputMode="numeric" maxLength={6} autoFocus
+                           placeholder="••••••"
+                           className="w-full h-16 px-4 border-2 border-[#2D5A27] rounded-md font-mono text-3xl sm:text-4xl tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-[#2D5A27]/40" />
                     {devOtp ? (
-                      <div className="text-xs text-[#8A8780] mt-1">Dev OTP: <span className="font-mono text-[#1A1A1A]">{devOtp}</span></div>
+                      <div className="mt-2 p-3 rounded-md bg-[#F9E4B7] border border-[#E5C978] text-center">
+                        <div className="text-[10px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold">Demo mode · your OTP is</div>
+                        <div className="mt-1 font-mono text-3xl sm:text-4xl tracking-[0.4em] text-[#7A5A11] font-bold"
+                             data-testid="reg-dev-otp">{devOtp}</div>
+                        <div className="text-[10px] text-[#7A5A11] mt-1 opacity-75">In production this arrives via SMS.</div>
+                      </div>
                     ) : (
-                      <div className="text-xs text-[#8A8780] mt-1">Check the OTP sent to your email.</div>
+                      <div className="text-xs text-[#8A8780] mt-1 text-center">
+                        Check the OTP sent to your phone{otpChannels.email_enabled ? " and email" : ""}.
+                      </div>
                     )}
                   </div>
                   <button data-testid="reg-verify-otp" onClick={verifyOtp}
-                          className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+                          disabled={otp.length !== 6}
+                          className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
                     Verify OTP
                   </button>
                 </>
+              ) : (
+                // Iter 138 — Passcode capture block, shown ONLY after
+                // OTP is verified. User must set a 6-digit PIN before
+                // we move on to the map.
+                <div className="space-y-4 pt-2 border-t border-[#E5E2D9]" data-testid="reg-pin-block">
+                  <div className="flex items-start gap-2 bg-[#EFF3EE] border border-[#D4E0D1] rounded-md p-3">
+                    <CheckCircle size={16} weight="fill" color="#2D5A27" className="shrink-0 mt-0.5"/>
+                    <div>
+                      <div className="text-[13px] font-medium text-[#1A3317]">Phone verified</div>
+                      <div className="text-[11px] text-[#5C5A55] mt-0.5">
+                        Now create a 6-digit passcode — you&apos;ll use it every time you sign in.
+                        OTP is only for creating your account.
+                      </div>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+                      Create passcode (6 digits)
+                    </label>
+                    <input data-testid="reg-pin"
+                           type="tel" inputMode="numeric" maxLength={6} autoFocus
+                           value={pin}
+                           onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                           placeholder="••••••"
+                           className="w-full h-16 px-4 border-2 border-[#2D5A27] rounded-md font-mono text-3xl sm:text-4xl tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-[#2D5A27]/40"/>
+                  </div>
+                  <div>
+                    <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
+                      Confirm passcode
+                    </label>
+                    <input data-testid="reg-pin-confirm"
+                           type="tel" inputMode="numeric" maxLength={6}
+                           value={pinConfirm}
+                           onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                           placeholder="••••••"
+                           className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+                    {pin && pinConfirm && pin !== pinConfirm && (
+                      <div className="text-[11px] text-[#C25D38] mt-1">Passcodes don&apos;t match yet</div>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#5C5A55] leading-relaxed bg-[#F7F6F2] rounded p-2">
+                    <b>Tip:</b> Avoid predictable codes like <code>123456</code> or your birth year.
+                    You can reset it anytime via OTP.
+                  </div>
+                  <button data-testid="reg-save-pin" onClick={savePin}
+                          disabled={pin.length !== 6 || pin !== pinConfirm}
+                          className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                    Save passcode & continue <ArrowRight size={14} weight="bold"/>
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -331,27 +433,76 @@ export default function PublicRegister() {
           {step === 1 && (
             <div className="space-y-4" data-testid="reg-step-loc">
               <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] flex items-center gap-2">
-                <MapPin size={12} /> Tap on the map to place your home
+                <MapPin size={12} /> We need your location to schedule pickups
               </div>
-              <div className="h-64 border border-[#E5E2D9] rounded-md overflow-hidden">
-                <MapContainer center={[loc.latitude, loc.longitude]} zoom={12} style={{ height: "100%", width: "100%" }}>
-                  <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
-                  <Click onPick={(lat, lng) => setLoc({ latitude: lat, longitude: lng })} />
-                  <Recenter lat={loc.latitude} lng={loc.longitude} />
-                  <Marker position={[loc.latitude, loc.longitude]} />
-                </MapContainer>
-              </div>
-              <button type="button" onClick={grabGps} disabled={gpsBusy}
-                      data-testid="pr-gps-btn"
-                      className="h-9 px-4 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-2 disabled:opacity-60 hover:bg-[#F7F6F2]">
-                <Target size={12} /> {gpsBusy ? "Locating…" : "Use my current location"}
-              </button>
-              <div className="flex justify-end">
-                <button onClick={() => setStep(2)}
-                        className="h-11 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
-                  Continue <ArrowRight size={14} weight="bold"/>
-                </button>
-              </div>
+              {/* Iter 138 — GPS gate: user MUST allow location. No
+                  Continue button until we have a real fix. */}
+              {!gpsFixed && !gpsBusy && (
+                <div className="rounded-md border-2 border-[#F5C518] bg-[#FFF9E3] p-4 space-y-3"
+                     data-testid="reg-gps-required">
+                  <div className="flex items-start gap-2">
+                    <Target size={18} weight="fill" color="#7A5A11" className="shrink-0 mt-0.5"/>
+                    <div>
+                      <div className="text-sm font-medium text-[#7A5A11]">
+                        Enable location on your device
+                      </div>
+                      <div className="text-[12px] text-[#7A5A11]/85 mt-1 leading-relaxed">
+                        {gpsError
+                          ? <>Couldn&apos;t get your location. <b>{gpsError}</b> Please turn on location for your browser and try again.</>
+                          : "We use your GPS to auto-fill your address and schedule the right route. Nothing else is captured."}
+                      </div>
+                    </div>
+                  </div>
+                  <button type="button" onClick={grabGps}
+                          data-testid="reg-gps-retry"
+                          className="w-full h-11 bg-[#7A5A11] hover:bg-[#5F4610] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                    <Target size={14}/>{gpsError ? "Try again" : "Allow & fetch my location"}
+                  </button>
+                </div>
+              )}
+              {gpsBusy && (
+                <div className="rounded-md border border-[#E5E2D9] bg-[#F7F6F2] p-6 text-center"
+                     data-testid="reg-gps-busy">
+                  <div className="inline-flex items-center gap-2 text-sm text-[#5C5A55]">
+                    <Target size={16} className="animate-pulse text-[#2D5A27]"/>
+                    Locating you… this can take a few seconds.
+                  </div>
+                </div>
+              )}
+              {gpsFixed && (
+                <>
+                  <div className="rounded-md border border-[#D4E0D1] bg-[#EFF3EE] p-3 flex items-start gap-2"
+                       data-testid="reg-gps-ok">
+                    <CheckCircle size={16} weight="fill" color="#2D5A27" className="shrink-0 mt-0.5"/>
+                    <div className="text-[12px] text-[#1A3317]">
+                      <b>Location captured.</b> Fine-tune by tapping on the map below if needed.
+                      <div className="text-[10px] font-mono text-[#5C5A55] mt-0.5">
+                        {Number(loc.latitude).toFixed(5)}, {Number(loc.longitude).toFixed(5)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="h-64 border border-[#E5E2D9] rounded-md overflow-hidden">
+                    <MapContainer center={[loc.latitude, loc.longitude]} zoom={16} style={{ height: "100%", width: "100%" }}>
+                      <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
+                      <Click onPick={(lat, lng) => setLoc({ latitude: lat, longitude: lng })} />
+                      <Recenter lat={loc.latitude} lng={loc.longitude} />
+                      <Marker position={[loc.latitude, loc.longitude]} />
+                    </MapContainer>
+                  </div>
+                  <button type="button" onClick={grabGps} disabled={gpsBusy}
+                          data-testid="pr-gps-btn"
+                          className="h-9 px-4 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-2 disabled:opacity-60 hover:bg-[#F7F6F2]">
+                    <Target size={12} /> Re-fetch my current location
+                  </button>
+                  <div className="flex justify-end">
+                    <button onClick={() => setStep(2)}
+                            data-testid="reg-loc-continue"
+                            className="h-11 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+                      Continue <ArrowRight size={14} weight="bold"/>
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           )}
 

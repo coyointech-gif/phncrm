@@ -37,6 +37,19 @@ class OTPVerifyIn(BaseModel):
     otp: str
 
 
+# Iter 138 — Customer PIN login (post-registration). OTP is retained
+# only for registration + PIN reset. Everyday login uses PIN.
+class PinLoginIn(BaseModel):
+    phone: str
+    pin: str = Field(min_length=6, max_length=6)
+
+
+class PinSetIn(BaseModel):
+    phone: str
+    otp: str  # must match a verified OTP for this phone (reset flow)
+    new_pin: str = Field(min_length=6, max_length=6)
+
+
 class PickupRequestIn(BaseModel):
     waste_type_ids: list[str] = []
     preferred_date: Optional[str] = None  # YYYY-MM-DD
@@ -127,6 +140,75 @@ async def login_verify(body: OTPVerifyIn, request: Request):
             "service_frequency": customer.get("service_frequency", "weekly"),
         },
     }
+
+
+# ─────────────────────────────────────────────────────────────
+# Iter 138 — PIN-based customer login (post-registration everyday flow)
+# ─────────────────────────────────────────────────────────────
+
+@router.post("/public/customer/login/pin")
+async def login_pin(body: PinLoginIn, request: Request):
+    """Everyday customer login. Uses the 6-digit passcode set during
+    registration. OTP is reserved for account creation + PIN reset."""
+    tenant_id = _default_tenant(request)
+    customer = await db.customers.find_one(_phone_query(tenant_id, body.phone), {"_id": 0})
+    if not customer:
+        raise HTTPException(404, "No account found for this phone")
+    if customer.get("status") not in _LOGIN_OK_STATUSES:
+        raise HTTPException(403, f"Account is {customer.get('status', 'pending')} — please contact support")
+    if not customer.get("pin_hash"):
+        # Older accounts registered before PIN was mandatory — nudge them
+        # through the OTP flow and then set-a-PIN screen.
+        raise HTTPException(409, {
+            "code": "no_pin_set",
+            "message": "This account was registered before PIN login. Login with OTP once and set a passcode.",
+        })
+    from security import verify_password
+    if not verify_password(body.pin, customer["pin_hash"]):
+        await audit(tenant_id, customer["id"], "customer.login_pin_failed",
+                    meta={"phone": body.phone})
+        raise HTTPException(401, "Incorrect passcode")
+    token = create_customer_token(customer["id"], customer["phone"], tenant_id)
+    await audit(tenant_id, customer["id"], "customer.login_pin",
+                meta={"phone": body.phone})
+    return {
+        "token": token,
+        "customer": {
+            "id": customer["id"], "name": customer["name"], "phone": customer["phone"],
+            "email": customer.get("email"), "address": customer.get("address", ""),
+            "zone_id": customer.get("zone_id"), "ward_id": customer.get("ward_id"),
+            "latitude": customer.get("latitude"), "longitude": customer.get("longitude"),
+            "customer_type": customer.get("customer_type", "residential"),
+            "service_frequency": customer.get("service_frequency", "weekly"),
+        },
+    }
+
+
+@router.post("/public/customer/login/pin/reset")
+async def login_pin_reset(body: PinSetIn, request: Request):
+    """Reset the passcode via OTP. Same OTP flow as before —
+    `POST /public/customer/login/otp` sends the code, then this endpoint
+    consumes it and stores a fresh `pin_hash`."""
+    tenant_id = _default_tenant(request)
+    customer = await db.customers.find_one(_phone_query(tenant_id, body.phone), {"_id": 0})
+    if not customer:
+        raise HTTPException(404, "Customer not found")
+    canonical_phone = customer["phone"]
+    doc = await db.otps.find_one({"tenant_id": tenant_id, "phone": canonical_phone}, {"_id": 0})
+    if not doc or doc.get("otp") != body.otp:
+        raise HTTPException(400, "Invalid OTP")
+    new_pin = (body.new_pin or "").strip()
+    if not (new_pin.isdigit() and len(new_pin) == 6):
+        raise HTTPException(400, "PIN must be exactly 6 digits")
+    from security import hash_password
+    await db.customers.update_one(
+        {"id": customer["id"], "tenant_id": tenant_id},
+        {"$set": {"pin_hash": hash_password(new_pin), "pin_updated_at": now_iso()}},
+    )
+    await db.otps.delete_one({"tenant_id": tenant_id, "phone": canonical_phone})
+    await audit(tenant_id, customer["id"], "customer.pin_reset",
+                meta={"phone": body.phone})
+    return {"success": True}
 
 
 # ---------------- Profile ----------------
