@@ -155,3 +155,10 @@ code {
   body.printing-briefing .printable { max-width: 100% !important; }
   body.printing-briefing { background: white !important; }
 }
+
+/* Iter 136 — Manual Invoice Builder: light-green blink when the
+   customer's default package is auto-applied. */
+@keyframes pkgBlink {
+  0%, 100% { background-color: #EAF5E7; }
+  50%      { background-color: #C7E8BE; }
+}

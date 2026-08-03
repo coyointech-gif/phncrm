@@ -22,7 +22,10 @@ def cleanup(state):
         state["draft_save_id"], state["draft_approve_id"], state["sr_id"],
     ]
     generated = list(db.invoices.find(
-        {"tenant_id": tenant_id, "service_request_id": state["sr_id"]},
+        {"tenant_id": tenant_id, "$or": [
+            {"service_request_id": state["sr_id"]},
+            {"customer.name": {"$regex": f"^{state['prefix']}"}},
+        ]},
         {"_id": 0, "id": 1},
     ))
     invoice_ids = [state["draft_save_id"], state["draft_approve_id"]]
@@ -38,9 +41,13 @@ def cleanup(state):
     db.transactions.delete_many({"tenant_id": tenant_id, "invoice_id": {"$in": invoice_ids}})
     db.invoices.delete_many({"tenant_id": tenant_id, "id": {"$in": invoice_ids}})
     db.service_requests.delete_many({"tenant_id": tenant_id, "id": {"$in": ids}})
-    db.packages.delete_one({"tenant_id": tenant_id, "id": state["package_id"]})
+    db.packages.delete_many({"tenant_id": tenant_id, "id": {"$in": [
+        state["package_id"], state.get("alt_package_id"),
+    ]}})
     db.waste_types.delete_one({"tenant_id": tenant_id, "id": state["waste_id"]})
-    db.customers.delete_one({"tenant_id": tenant_id, "id": state["customer_id"]})
+    db.customers.delete_many({"tenant_id": tenant_id, "id": {"$in": [
+        state["customer_id"], state.get("no_pkg_customer_id"),
+    ]}})
 
 
 if len(sys.argv) > 1 and sys.argv[1] == "cleanup":
@@ -62,7 +69,9 @@ assert admin
 tenant_id = admin["tenant_id"]
 now = datetime.now(timezone.utc).isoformat()
 customer_id = f"{prefix}_customer"
+no_pkg_customer_id = f"{prefix}_customer_no_package"
 package_id = f"{prefix}_package"
+alt_package_id = f"{prefix}_package_alt"
 waste_id = f"{prefix}_waste"
 draft_save_id = f"{prefix}_draft_save"
 draft_approve_id = f"{prefix}_draft_approve"
@@ -82,24 +91,42 @@ token = jwt.encode(
     algorithm="HS256",
 )
 
-db.customers.insert_one({
-    "id": customer_id, "tenant_id": tenant_id,
-    "name": f"{prefix} Customer", "phone": f"87{run[:8]}",
-    "address": "QA test address", "package_id": package_id,
-    "status": "approved", "created_at": now,
-})
+db.customers.insert_many([
+    {
+        "id": customer_id, "tenant_id": tenant_id,
+        "name": f"{prefix} Aditi Customer", "phone": "8712345678",
+        "customer_code": f"TEST-CODE-{run.upper()}",
+        "address": "QA test address", "package_id": package_id,
+        "status": "approved", "created_at": now,
+    },
+    {
+        "id": no_pkg_customer_id, "tenant_id": tenant_id,
+        "name": f"{prefix} No Package", "phone": "8612345678",
+        "customer_code": f"TEST-NOPKG-{run.upper()}",
+        "address": "QA test address", "package_id": None,
+        "status": "approved", "created_at": now,
+    },
+])
 db.waste_types.insert_one({
     "id": waste_id, "tenant_id": tenant_id, "category": category,
     "waste_name": f"{prefix} Waste", "customer_rate": 12.0,
     "transaction_type": "CHARGE", "status": "active", "created_at": now,
 })
-db.packages.insert_one({
-    "id": package_id, "tenant_id": tenant_id, "name": f"{prefix} Package",
-    "price": 100.0, "gst_inclusive": True, "gst_percent": 0,
-    "status": "active", "created_at": now,
-    "items": [{"kind": "waste", "category": category,
-               "allowed_quantity": 10.0, "excess_rate": 20.0}],
-})
+db.packages.insert_many([
+    {
+        "id": package_id, "tenant_id": tenant_id, "name": f"{prefix} Package",
+        "price": 100.0, "gst_inclusive": True, "gst_percent": 0,
+        "status": "active", "created_at": now,
+        "items": [{"kind": "waste", "category": category,
+                   "allowed_quantity": 10.0, "excess_rate": 20.0}],
+    },
+    {
+        "id": alt_package_id, "tenant_id": tenant_id,
+        "name": f"{prefix} Alternate Package", "price": 240.0,
+        "gst_inclusive": True, "gst_percent": 18,
+        "status": "active", "created_at": now, "items": [],
+    },
+])
 
 
 def draft(iid, suffix):
@@ -108,7 +135,7 @@ def draft(iid, suffix):
         "invoice_no": f"{prefix.upper()}-{suffix}",
         "customer_id": customer_id,
         "customer": {"id": customer_id, "name": f"{prefix} Customer",
-                     "phone": f"87{run[:8]}", "address": "QA test address"},
+                     "phone": "8712345678", "address": "QA test address"},
         "package_id": package_id,
         "items": [
             {"label": f"Package: {prefix} Package (GST incl.)", "qty": 1,
@@ -133,7 +160,7 @@ db.service_requests.insert_one({
     "id": sr_id, "tenant_id": tenant_id, "request_no": f"{prefix.upper()}-SR",
     "status": "COMPLETED", "customer_id": customer_id,
     "customer_name": f"{prefix} Customer", "customer_code": f"{prefix.upper()}-C",
-    "customer_phone": f"87{run[:8]}", "service_category": "Collection",
+    "customer_phone": "8712345678", "service_category": "Collection",
     "service_category_type": "home_service", "waste_category": category,
     "package_id": package_id, "package_name": f"{prefix} Package",
     "priority": "NORMAL", "completed_at": now,
@@ -146,7 +173,9 @@ db.service_requests.insert_one({
 
 state = {
     "prefix": prefix, "tenant_id": tenant_id, "token": token,
-    "customer_id": customer_id, "package_id": package_id, "waste_id": waste_id,
+    "customer_id": customer_id, "package_id": package_id,
+    "alt_package_id": alt_package_id, "no_pkg_customer_id": no_pkg_customer_id,
+    "waste_id": waste_id,
     "draft_save_id": draft_save_id, "draft_approve_id": draft_approve_id,
     "sr_id": sr_id,
 }

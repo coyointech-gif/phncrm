@@ -1,0 +1,108 @@
+{
+  "summary": "Retested Iteration 136 invoice fixes through the public URL and focused APIs. Both original pencil happy paths now pass: draft Save & approve returns issued/unpaid and moves to the main list; SR pencil creates a draft, switches tabs, and opens the editor. Customer name/phone/code search, no-package messaging, walk-in creation, inclusive-GST create, and draft preview pass. Three product defects remain: the customer list omits package_id so auto-select/blink/override never work, repeated SR pencil clicks create duplicate drafts, and the builder live preview still displays GST ₹0 for inclusive packages. Focused backend 13/16 passed; auth playbook 4/5 passed.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "GET /api/customers?status=approved",
+        "issue": "The optimized customer-list projection omits package_id (also fields used for service-category/staff defaults). InvoiceBuilder therefore treats every selected customer as having no default package; package auto-select/blink and override warnings cannot activate.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "POST /api/finance/invoices/from-request/{rid}",
+        "issue": "Only invoice_id is guarded. After the first call sets draft_invoice_id while invoice_id remains null, a second call returns 200 and creates another draft for the same SR. The pending query also ignores draft_invoice_id, so the same SR and pencil remain actionable. Reproduced in API and UI.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "POST /api/finance/manual-invoices",
+        "issue": "The endpoint explicitly named in the requested GST contract returns 404. The implemented POST /api/finance/invoices path does return subtotal=380, gst_amount=57.97, total=380 and persists correctly."
+      },
+      {
+        "endpoint": "CORS middleware / all API endpoints",
+        "issue": "Auth playbook still fails: preflight returns Access-Control-Allow-Origin: * and no credential allowance instead of an explicit origin with Access-Control-Allow-Credentials: true."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Manual Invoice Builder live total",
+        "issue": "Selecting a ₹240, 18%-GST-inclusive package displays GST (18%) ₹0.00; expected embedded GST ≈ ₹36.61. Backend create/preview correctly report embedded GST, so the pre-submit UI disagrees with the saved invoice.",
+        "selector": "[data-testid='preview-total'] (GST row in the same preview panel)",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Customer default package auto-select and override",
+        "issue": "After selecting a customer whose Mongo document has package_id, inv-package remains empty and inv-package-none-msg appears. Because GET /customers omits package_id, inv-package-auto-chip/blink and inv-package-override-chip/message are unreachable.",
+        "affected_selectors": [
+          "[data-testid='inv-customer-picked']",
+          "[data-testid='inv-package']",
+          "[data-testid='inv-package-auto-chip']",
+          "[data-testid='inv-package-override-chip']",
+          "[data-testid='inv-package-override-msg']"
+        ]
+      },
+      {
+        "flow": "SR-pending pencil after a draft already exists",
+        "issue": "The SR stays in the pending tab; clicking its pencil again creates a second draft and opens a second editor instead of re-opening the existing draft or returning 409.",
+        "affected_selectors": [
+          "[data-testid='ip-tab-sr-pending']",
+          "[data-testid^='ip-sr-edit-']",
+          "[data-testid='draft-editor-modal']"
+        ]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "Manual Invoice Builder",
+        "issues": [
+          "Service date and payment due date use browser-native date inputs rather than the app's shadcn calendar component."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter136_invoice_pending.py",
+    "/app/backend/tests/test_iter136_invoice_flows.py",
+    "/app/backend/tests/test_iter136_auth_playbook.py",
+    "/app/test_reports/pytest/iter136_invoice_pending_retest.xml",
+    "/app/test_reports/pytest/iter136_invoice_flows.xml",
+    "/app/test_reports/pytest/iter136_auth_playbook_retest.xml",
+    "/app/test_reports/iter136_prepare_ui.py"
+  ],
+  "action_items": [
+    "Add package_id (and the other defaults InvoiceBuilder reads) to the GET /customers list projection, then retest auto-select blink and override warnings.",
+    "Make from-request idempotent: reject or return the existing draft when draft_invoice_id exists, exclude draft-linked SRs from pending, and enforce uniqueness to prevent concurrent duplicate drafts.",
+    "Mirror the backend embedded-GST reverse calculation in InvoiceBuilder.compute/live preview so inclusive package GST is visible before submit.",
+    "Add/restore POST /api/finance/manual-invoices if that documented contract is required, or align the requested contract and consumers on POST /api/finance/invoices.",
+    "Configure explicit credentialed CORS origins when auth hardening is scheduled."
+  ],
+  "critical_code_review_comments": [
+    "Invoices.jsx relies on customer.package_id, preferred_service_category/service_category_id, and assigned_field_staff_id, but customer_routes.py's optimized list projection does not expose those fields. This is the direct RCA for bug (4).",
+    "list_pending_invoices filters only invoice_id while create_invoice_from_request also guards only invoice_id; both must account for draft_invoice_id. A database uniqueness constraint on tenant_id + service_request_id is recommended to close the double-click/race window.",
+    "create_invoice_from_request creates a normal manual invoice and post-hoc flips it to draft. This can run issued-invoice side effects before draft status is applied; use a dedicated draft creation path or transaction.",
+    "Invoices.jsx live preview calculates only taxable * tenant GST and omits the embedded inclusive portion, unlike the corrected backend create/edit/preview paths.",
+    "finalize_draft_invoice's optional body.items branch still applies GST to the full subtotal and can double-tax GST-inclusive package items; it does not use the corrected inclusive split."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter136_invoice_flows.py",
+    "/app/backend/tests/test_iter136_auth_playbook.py",
+    "/app/test_reports/iter136_prepare_ui.py",
+    "/app/test_reports/pytest/iter136_invoice_pending_retest.xml",
+    "/app/test_reports/pytest/iter136_invoice_flows.xml",
+    "/app/test_reports/pytest/iter136_auth_playbook_retest.xml",
+    "/app/test_reports/iteration_85.json"
+  ],
+  "success_rate": {
+    "backend": "81% focused invoice API checks (13/16 across regression + new flow suites); auth playbook 80% (4/5)",
+    "frontend": "69% focused UI/integration checks (11/16); both original pencil happy paths pass"
+  },
+  "seed_data_creation": "Created isolated TEST_iter136 customers (with/without package), packages, waste type, draft/issued invoices, completed SRs, generated drafts, and one walk-in invoice. UI and API fixtures were cleaned up after testing.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The old iteration_84 failures are fixed: focused regression is 7/7 and UI verifies issued finalization plus SR draft auto-open. Reuse test_iter136_invoice_flows.py and iter136_prepare_ui.py. Highest-priority retest is customer projection/default package behavior and from-request idempotency/pending removal. GST backend passes through /finance/invoices and draft preview, but UI preview remains zero. Real admin password+OTP login, HttpOnly cookie, bcrypt $2b$, five-failure lockout, and seed convergence pass; only CORS fails.",
+  "rca_of_the_issue": "Package signals fail because customer_routes.list_customers introduced a reduced projection that excludes package_id while InvoiceBuilder derives customerHasPackage exclusively from that list response. Duplicate drafts occur because the SR intentionally keeps invoice_id null until finalization, but both the pending query and from-request guard check only invoice_id and ignore draft_invoice_id. The live GST mismatch is separate: backend now adds reverse-computed gst_embedded, while frontend preview still computes only (subtotal - inclusive) * gst_rate."
+}

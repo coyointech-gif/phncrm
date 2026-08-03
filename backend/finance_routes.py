@@ -497,10 +497,20 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         })
 
     gst_rate = settings["gst_rate"]
-    # Don't double-tax GST-inclusive package lines — exclude them from tenant-level GST
+    # Iter 136 fix — GST reporting on invoices with GST-INCLUSIVE package
+    # lines. Previously we set gst_amount = taxable * rate/100 and
+    # excluded the inclusive portion, so a ₹380 package with 18% GST
+    # baked in showed gst_amount=0. The customer-facing bill needs the
+    # FULL GST figure for statutory reporting. Fix: reverse-calculate
+    # the embedded GST on inclusive lines and add it to the applied GST
+    # on the taxable portion. Payable total is unchanged because
+    # inclusive lines already contain the embedded tax.
     taxable = max(0.0, subtotal - inclusive_total)
-    gst_amount = round(taxable * gst_rate / 100, 2)
-    total = round(subtotal + gst_amount, 2)
+    gst_added = round(taxable * gst_rate / 100, 2)
+    gst_embedded = round(inclusive_total - (inclusive_total * 100 / (100 + gst_rate)), 2) \
+        if gst_rate > 0 else 0.0
+    gst_amount = round(gst_added + gst_embedded, 2)
+    total = round(subtotal + gst_added, 2)
 
     today_iso_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     primary_staff_name = (seg_label_lookup.get(body.field_staff_id or "")
@@ -1744,9 +1754,13 @@ async def preview_draft_invoice(
     gst_rate = float(settings["gst_rate"])
     subtotal = float(calc["subtotal"])
     inclusive_total = float(calc.get("inclusive_total", 0.0))
+    # Iter 136 fix — mirror the create-path GST split (see line ~500).
     taxable = max(0.0, subtotal - inclusive_total)
-    gst_amount = round(taxable * gst_rate / 100, 2)
-    total = round(subtotal + gst_amount, 2)
+    gst_added = round(taxable * gst_rate / 100, 2)
+    gst_embedded = round(inclusive_total - (inclusive_total * 100 / (100 + gst_rate)), 2) \
+        if gst_rate > 0 else 0.0
+    gst_amount = round(gst_added + gst_embedded, 2)
+    total = round(subtotal + gst_added, 2)
     return {
         "items": calc["items"],
         "subtotal": round(subtotal, 2),
@@ -1786,9 +1800,13 @@ async def edit_draft_invoice(
     gst_rate = float(settings["gst_rate"])
     subtotal = float(calc["subtotal"])
     inclusive_total = float(calc.get("inclusive_total", 0.0))
+    # Iter 136 fix — mirror the create-path GST split (see line ~500).
     taxable = max(0.0, subtotal - inclusive_total)
-    gst_amount = round(taxable * gst_rate / 100, 2)
-    total = round(subtotal + gst_amount, 2)
+    gst_added = round(taxable * gst_rate / 100, 2)
+    gst_embedded = round(inclusive_total - (inclusive_total * 100 / (100 + gst_rate)), 2) \
+        if gst_rate > 0 else 0.0
+    gst_amount = round(gst_added + gst_embedded, 2)
+    total = round(subtotal + gst_added, 2)
 
     upd = {
         "items": calc["items"],
@@ -1838,7 +1856,11 @@ async def finalize_draft_invoice(
     base = await _public_base_url_for_tenant(request, tid)
     upd = {
         "payment_status": "unpaid",
-        "status": "active",
+        # Iter 136 fix — canonical terminal status is "issued" (matches
+        # the manual approve path). "active" was inherited from older
+        # POS code and caused list filters to treat finalised drafts as
+        # a separate bucket.
+        "status": "issued",
         "ebill_url": _build_ebill_url(base, inv["invoice_no"]),
         "ebill_base_url": base,
         "finalized_by": user["id"],
@@ -1928,6 +1950,17 @@ async def create_invoice_from_request(
         distance_km=float(actuals.get("distance_km") or 0),
     )
     invoice = await create_manual_invoice(body, request, user)  # reuse existing logic
+    # Iter 136 fix — create_manual_invoice produces an issued/unpaid
+    # invoice; the "edit pending" flow expects a DRAFT that the
+    # DraftInvoiceEditor can load and finalise. Flip it to draft
+    # in-place so both /finance/draft-invoices lists include it and
+    # PUT /finance/draft-invoices/{id} passes its guard.
+    await db.invoices.update_one(
+        {"id": invoice["id"], "tenant_id": tid},
+        {"$set": {"status": "draft", "payment_status": "draft"}},
+    )
+    invoice["status"] = "draft"
+    invoice["payment_status"] = "draft"
     # Stamp source linkage on the invoice + back-link on the request
     await db.invoices.update_one(
         {"id": invoice["id"], "tenant_id": tid},
@@ -1942,11 +1975,15 @@ async def create_invoice_from_request(
     await db.service_requests.update_one(
         {"id": sr["id"], "tenant_id": tid},
         {"$set": {
-            "invoice_id": invoice["id"],
-            "invoice_no": invoice["invoice_no"],
-            "invoiced_at": now_iso(),
-            "invoiced_by": user["id"],
-            "invoiced_by_name": user.get("name") or user.get("email"),
+            # Iter 136 — mark the SR with a draft_invoice_id so the
+            # pending list can filter it out, but keep invoice_id NULL
+            # until the draft is finalised. This lets the office user
+            # abandon the draft without leaving the SR "invoiced".
+            "draft_invoice_id": invoice["id"],
+            "draft_invoice_no": invoice["invoice_no"],
+            "draft_invoiced_at": now_iso(),
+            "draft_invoiced_by": user["id"],
+            "draft_invoiced_by_name": user.get("name") or user.get("email"),
         }},
     )
     await audit(tid, user["id"], "finance.invoice.from_request", invoice["invoice_no"],

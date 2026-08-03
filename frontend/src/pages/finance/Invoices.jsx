@@ -379,6 +379,25 @@ function InvoiceBuilder({ onClose, onSaved }) {
   // "collected" + chain-of-custody-linked on save.
   const [attachQr, setAttachQr] = useState(false);
   const [qrCodesText, setQrCodesText] = useState("");
+  // Iter 136 — customer type-to-search + package auto-apply signals.
+  const [custSearch, setCustSearch] = useState("");
+  const filteredCustomers = React.useMemo(() => {
+    const q = custSearch.trim().toLowerCase();
+    if (!q) return customers.slice(0, 200);  // cap for perf
+    return customers.filter(c =>
+      (c.name || "").toLowerCase().includes(q) ||
+      (c.phone || "").includes(q) ||
+      (c.customer_code || "").toLowerCase().includes(q) ||
+      (c.id || "").includes(q)
+    ).slice(0, 50);
+  }, [customers, custSearch]);
+  const selectedCustomer = React.useMemo(
+    () => customers.find(c => c.id === customerId), [customers, customerId]);
+  const customerHasPackage = !!selectedCustomer?.package_id;
+  const packageBlink = mode === "existing" && customerHasPackage
+                        && packageId === selectedCustomer?.package_id;
+  const packageOverridden = mode === "existing" && customerHasPackage
+                              && packageId && packageId !== selectedCustomer?.package_id;
 
   useEffect(() => {
     Promise.all([
@@ -665,10 +684,56 @@ function InvoiceBuilder({ onClose, onSaved }) {
             ) : (
               <div>
                 <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">Customer</label>
-                <select data-testid="inv-customer" required value={customerId} onChange={e => setCustomerId(e.target.value)}
-                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+                <input
+                  type="text"
+                  value={custSearch}
+                  onChange={e => setCustSearch(e.target.value)}
+                  data-testid="inv-customer-search"
+                  placeholder="Type name, phone, customer ID or code…"
+                  className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm mb-2"/>
+                {customerId ? (
+                  <div className="flex items-center gap-2 h-10 px-3 border border-[#2D5A27] rounded-md bg-[#EFF3EE]"
+                       data-testid="inv-customer-picked">
+                    <span className="text-sm font-medium truncate">
+                      {selectedCustomer?.name || "—"}
+                      <span className="text-[10px] text-[#5C5A55] ml-2 font-mono">
+                        {selectedCustomer?.customer_code} · {selectedCustomer?.phone}
+                      </span>
+                    </span>
+                    <button type="button"
+                            onClick={() => { setCustomerId(""); setCustSearch(""); }}
+                            data-testid="inv-customer-clear"
+                            className="ml-auto text-[11px] text-[#7A2E18] hover:underline">
+                      Change
+                    </button>
+                  </div>
+                ) : custSearch ? (
+                  <div className="border border-[#E5E2D9] rounded-md max-h-60 overflow-y-auto bg-white"
+                       data-testid="inv-customer-suggestions">
+                    {filteredCustomers.length === 0 && (
+                      <div className="p-3 text-[11px] text-[#8A8780] italic">No customers match.</div>
+                    )}
+                    {filteredCustomers.map(c => (
+                      <button key={c.id} type="button"
+                              data-testid={`inv-customer-opt-${c.id}`}
+                              onClick={() => { setCustomerId(c.id); setCustSearch(""); }}
+                              className="w-full text-left px-3 py-2 text-xs hover:bg-[#F7F6F2] border-b border-[#F7F6F2] flex items-center gap-2">
+                        <span className="font-medium truncate flex-1">{c.name}</span>
+                        <span className="font-mono text-[10px] text-[#5C5A55]">{c.customer_code}</span>
+                        <span className="text-[10px] text-[#8A8780]">{c.phone}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[10px] text-[#8A8780] italic">
+                    Start typing to search {customers.length}+ customers.
+                  </div>
+                )}
+                {/* Hidden native select to preserve `required` validation */}
+                <select value={customerId} onChange={() => {}} required
+                        data-testid="inv-customer" className="hidden">
                   <option value="">Select</option>
-                  {customers.map(c => <option key={c.id} value={c.id}>{c.name} · {c.phone}</option>)}
+                  {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </div>
             )}
@@ -693,20 +758,48 @@ function InvoiceBuilder({ onClose, onSaved }) {
             <div>
               <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2 flex items-center gap-2">
                 Package
-                {mode === "existing" && customerId && customers.find((c) => c.id === customerId)?.package_id && (
-                  <span className="text-[10px] text-[#2D5A27] normal-case tracking-normal font-medium">· auto-applied from customer</span>
+                {packageBlink && (
+                  <span data-testid="inv-package-auto-chip"
+                        className="text-[10px] text-[#2D5A27] normal-case tracking-normal font-medium">
+                    · auto-applied from customer
+                  </span>
+                )}
+                {packageOverridden && (
+                  <span data-testid="inv-package-override-chip"
+                        className="text-[10px] text-[#7A2E18] normal-case tracking-normal font-medium">
+                    · overriding customer&apos;s default plan
+                  </span>
                 )}
               </label>
               <select value={packageId} onChange={e => setPackageId(e.target.value)}
                       data-testid="inv-package"
-                      className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+                      className={`w-full h-10 px-3 border rounded-md bg-white transition-colors ${
+                        packageBlink ? "border-[#2D5A27] bg-[#EAF5E7] animate-[pkgBlink_1.4s_ease-in-out_2]"
+                        : packageOverridden ? "border-[#C25D38]"
+                        : "border-[#E5E2D9]"}`}>
                 <option value="">— no package —</option>
                 {packages.map(p => (
                   <option key={p.id} value={p.id}>
                     {p.name} · ₹{Number(p.price).toFixed(0)}{p.gst_percent > 0 ? ` · ${p.gst_percent}% ${p.gst_inclusive ? "incl" : "excl"}` : ""}
+                    {selectedCustomer?.package_id === p.id ? "  ★ customer default" : ""}
                   </option>
                 ))}
               </select>
+              {/* Iter 136 — messaging: no package on customer, or admin overriding it. */}
+              {mode === "existing" && customerId && !customerHasPackage && (
+                <div className="mt-1 text-[11px] text-[#7A5A11] bg-[#FFF8E1] border border-[#F5C518] rounded px-2 py-1"
+                     data-testid="inv-package-none-msg">
+                  This customer has no default package assigned to their profile.
+                  Pick one manually if applicable.
+                </div>
+              )}
+              {packageOverridden && (
+                <div className="mt-1 text-[11px] text-[#7A2E18] bg-[#FDECE5] border border-[#C25D38] rounded px-2 py-1"
+                     data-testid="inv-package-override-msg">
+                  You are choosing a different plan than the customer&apos;s default
+                  (<b>{packages.find(p => p.id === selectedCustomer?.package_id)?.name || "—"}</b>).
+                </div>
+              )}
             </div>
 
             {/* Service date · Due date · Field staff */}
