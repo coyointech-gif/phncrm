@@ -77,6 +77,7 @@ from delivery_routes import (  # noqa: E402
     partner_router as delivery_partner_router,
     customer_router as delivery_customer_router,
 )
+from delivery_pricing_routes import router as delivery_pricing_router  # noqa: E402
 from staff_portal_routes import (  # noqa: E402
     partner_router as staff_portal_partner_router,
     staff_router as staff_portal_staff_router,
@@ -193,6 +194,7 @@ api_router.include_router(commerce_partner_router)
 api_router.include_router(commerce_customer_router)
 api_router.include_router(delivery_partner_router)
 api_router.include_router(delivery_customer_router)
+api_router.include_router(delivery_pricing_router)
 api_router.include_router(staff_portal_partner_router)
 api_router.include_router(staff_portal_staff_router)
 api_router.include_router(health_booking_partner_router)

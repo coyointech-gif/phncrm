@@ -88,15 +88,25 @@ def _ensure_partner_wallet(p: dict) -> dict:
 
 
 async def _public_base_url_from_env() -> str:
-    """Used when generating referral / partner links from non-request contexts.
+    """Canonical customer-facing base URL for referral / partner links.
 
-    Iter 138 — Always returns the canonical customer-facing domain
-    `https://www.rescigo.in` when `PUBLIC_APP_URL` isn't set. This
-    prevents the preview / staging host from leaking into a referral
-    link on production instances that forgot to configure the env var.
+    Iter 138 — Hardened after production reported preview-host URLs
+    leaking into referral links (screenshot: `rescigo-master-panel.
+    emergent.host/register?ref=…` on rescigo.in). We now:
+      1. Prefer `PUBLIC_APP_URL` from env,
+      2. **Reject** any URL that contains a known non-production host
+         fragment (`preview.emergentagent.com`, `emergent.host`,
+         `master-panel`, `localhost`),
+      3. Fall back to the hardcoded canonical `https://www.rescigo.in`.
     """
     import os
-    return (os.environ.get("PUBLIC_APP_URL") or "https://www.rescigo.in").rstrip("/")
+    raw = (os.environ.get("PUBLIC_APP_URL") or "").strip().rstrip("/")
+    if raw:
+        bad = ("preview.emergentagent.com", "emergent.host", "master-panel",
+                "localhost", "127.0.0.1")
+        if not any(b in raw.lower() for b in bad):
+            return raw
+    return "https://www.rescigo.in"
 
 
 # ============================================================

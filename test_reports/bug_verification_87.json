@@ -1,0 +1,44 @@
+{
+  "verdict": "fixed",
+  "user_reported_bug": "in production customer app, in referral, referral link is not production domain. but development app it's showing production domain (screenshot shows: 'Your referral link https://rescigo-master-panel.emergent.host/register?ref=8769131f-db26-4a8c-b8e3-564634ef5e17' on rescigo.in production)",
+  "summary": "No relevant testing skill found. Focused backend verification passed: authenticated customer /api/me/affiliate and /api/me/referral-link both returned https://www.rescigo.in/register?ref=...; admin/manage-role /api/customers/{cid}/referral-link also returned the canonical domain. Repeated the same API checks after temporarily setting PUBLIC_APP_URL to https://rescigo-master-panel.emergent.host and restarting backend; all endpoints still returned www.rescigo.in. Frontend was not browser-tested per backend-only request, but MeAffiliate.jsx code review confirms display/copy/share derive from absUrl(), which rewrites preview/emergent hosts to www.rescigo.in.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/test_reports/test_referral_domain_iter87.py",
+    "/app/test_reports/run_referral_bad_env_iter87.sh",
+    "/app/test_reports/referral_domain_current_iter87.json",
+    "/app/test_reports/referral_domain_bad_env_iter87.json"
+  ],
+  "action_items": [
+    "Optional hardening: mirror backend's full bad-host list in frontend absUrl() by adding 127.0.0.1; current user-reported preview/emergent-host symptom is fixed by backend and frontend preview-host checks."
+  ],
+  "critical_code_review_comments": [
+    "Inspected /app/backend/referral_routes.py: _public_base_url_from_env() rejects preview.emergentagent.com, emergent.host, master-panel, localhost, and 127.0.0.1, then falls back to https://www.rescigo.in; all three referral endpoints call this helper before building links.",
+    "Inspected /app/frontend/src/pages/me/MeAffiliate.jsx: displayed link, Copy, and Share all use absUrl(data.referral_link); absUrl rewrites rescigo-master-panel/emergent.host/preview.emergentagent.com/localhost URLs to https://www.rescigo.in. Frontend runtime/browser flow was not run because review_request specified backend-only testing."
+  ],
+  "updated_files": [
+    "/app/test_reports/test_referral_domain_iter87.py",
+    "/app/test_reports/run_referral_bad_env_iter87.sh",
+    "/app/test_reports/referral_domain_current_iter87.json",
+    "/app/test_reports/referral_domain_bad_env_iter87.json",
+    "/app/test_reports/bug_verification_87.json",
+    "/app/test_reports/iteration_87.json"
+  ],
+  "success_rate": {
+    "backend": "100%",
+    "frontend": "N/A - backend-only request; code review only"
+  },
+  "seed_data_creation": "No seed data created. Used existing seeded customer phone 9019069059 and generated transient OTPs via /api/public/customer/login/otp; minted a short-lived admin JWT for an existing manage-role user for the admin referral endpoint.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Skill lookup was mandatory and returned no matching skills. Tests were run against http://localhost:8001. The bad-env runner temporarily changed /app/backend/.env PUBLIC_APP_URL to https://rescigo-master-panel.emergent.host, restarted backend, verified all referral link endpoints, then restored PUBLIC_APP_URL=\"https://www.rescigo.in\" and restarted backend; backend health is OK afterward.",
+  "rca_of_the_issue": "Original regression was preview host leakage from PUBLIC_APP_URL/request-host-derived base URLs into shareable customer referral links. The implemented mitigation canonicalizes referral link base URL server-side and falls back to https://www.rescigo.in for known non-production host fragments; client-side MeAffiliate has an additional preview-host rewrite before display/copy/share."
+}

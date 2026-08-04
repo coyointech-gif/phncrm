@@ -15,7 +15,24 @@ export default function MeAffiliate() {
   };
   useEffect(() => { load(); }, []);
 
-  const absUrl = (u) => !u ? "" : (u.startsWith("/") ? `https://www.rescigo.in${u}` : u);
+  // Iter 138 — Canonical rewrite. If the backend returns a URL that
+  // still points at the preview / staging host (e.g. because prod
+  // env has an outdated PUBLIC_APP_URL), we rewrite it to the
+  // customer-facing domain here as a last line of defense.
+  const CANON = "https://www.rescigo.in";
+  const BAD_HOSTS = ["rescigo-master-panel", "emergent.host",
+                       "preview.emergentagent.com", "localhost"];
+  const absUrl = (u) => {
+    if (!u) return "";
+    if (u.startsWith("/")) return `${CANON}${u}`;
+    try {
+      const p = new URL(u);
+      if (BAD_HOSTS.some(h => p.hostname.includes(h))) {
+        return `${CANON}${p.pathname}${p.search}${p.hash}`;
+      }
+      return u;
+    } catch { return u; }
+  };
 
   const copyLink = async () => {
     if (!data?.referral_link) return;

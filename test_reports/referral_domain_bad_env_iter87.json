@@ -1,0 +1,74 @@
+{
+  "backend_url": "http://localhost:8001",
+  "checks": [
+    {
+      "name": "backend health",
+      "status": "passed",
+      "value": {
+        "status": "ok"
+      }
+    },
+    {
+      "name": "customer OTP request",
+      "status": "passed",
+      "value": {
+        "dev_otp": "544879",
+        "sent": true
+      }
+    },
+    {
+      "name": "customer OTP verify",
+      "status": "passed",
+      "value": {
+        "customer": {
+          "address": "",
+          "customer_type": "residential",
+          "email": "samanjunath4@gmail.com",
+          "id": "8769131f-db26-4a8c-b8e3-564634ef5e17",
+          "latitude": 8.466948488641332,
+          "longitude": 77.0022888251657,
+          "name": "manju nath s ",
+          "phone": "9019069059",
+          "service_frequency": "weekly",
+          "ward_id": "f1c871a7-c4a8-4bec-a58f-ab3630e0de13",
+          "zone_id": "95034042-75c2-481c-acd4-42900a086e89"
+        },
+        "has_pin": true,
+        "token": "<redacted>"
+      }
+    },
+    {
+      "name": "GET /api/me/referral-link canonical URL",
+      "status": "passed",
+      "value": {
+        "customer_id": "8769131f-db26-4a8c-b8e3-564634ef5e17",
+        "url": "https://www.rescigo.in/register?ref=8769131f-db26-4a8c-b8e3-564634ef5e17"
+      }
+    },
+    {
+      "name": "GET /api/me/affiliate canonical referral_link",
+      "status": "passed",
+      "value": {
+        "customer_id": "8769131f-db26-4a8c-b8e3-564634ef5e17",
+        "referral_link": "https://www.rescigo.in/register?ref=8769131f-db26-4a8c-b8e3-564634ef5e17"
+      }
+    },
+    {
+      "name": "mint admin JWT for existing manage-role user",
+      "status": "passed",
+      "value": "<redacted-jwt>"
+    },
+    {
+      "name": "GET /api/customers/{cid}/referral-link canonical URL",
+      "status": "passed",
+      "value": {
+        "customer_id": "8769131f-db26-4a8c-b8e3-564634ef5e17",
+        "url": "https://www.rescigo.in/register?ref=8769131f-db26-4a8c-b8e3-564634ef5e17"
+      }
+    }
+  ],
+  "failures": [],
+  "label": "bad-public-app-url",
+  "public_app_url_in_env_file": "https://rescigo-master-panel.emergent.host",
+  "status": "passed"
+}
