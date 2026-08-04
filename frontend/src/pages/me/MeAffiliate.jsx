@@ -21,7 +21,8 @@ export default function MeAffiliate() {
   // customer-facing domain here as a last line of defense.
   const CANON = "https://www.rescigo.in";
   const BAD_HOSTS = ["rescigo-master-panel", "emergent.host",
-                       "preview.emergentagent.com", "localhost"];
+                       "preview.emergentagent.com", "localhost",
+                       "127.0.0.1"];
   const absUrl = (u) => {
     if (!u) return "";
     if (u.startsWith("/")) return `${CANON}${u}`;
