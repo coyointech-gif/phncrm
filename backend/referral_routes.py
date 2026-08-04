@@ -88,9 +88,15 @@ def _ensure_partner_wallet(p: dict) -> dict:
 
 
 async def _public_base_url_from_env() -> str:
-    """Used when generating referral / partner links from non-request contexts."""
+    """Used when generating referral / partner links from non-request contexts.
+
+    Iter 138 — Always returns the canonical customer-facing domain
+    `https://www.rescigo.in` when `PUBLIC_APP_URL` isn't set. This
+    prevents the preview / staging host from leaking into a referral
+    link on production instances that forgot to configure the env var.
+    """
     import os
-    return (os.environ.get("PUBLIC_APP_URL") or "").rstrip("/")
+    return (os.environ.get("PUBLIC_APP_URL") or "https://www.rescigo.in").rstrip("/")
 
 
 # ============================================================

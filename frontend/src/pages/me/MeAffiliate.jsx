@@ -15,7 +15,7 @@ export default function MeAffiliate() {
   };
   useEffect(() => { load(); }, []);
 
-  const absUrl = (u) => !u ? "" : (u.startsWith("/") ? `https://rescigo.in${u}` : u);
+  const absUrl = (u) => !u ? "" : (u.startsWith("/") ? `https://www.rescigo.in${u}` : u);
 
   const copyLink = async () => {
     if (!data?.referral_link) return;
