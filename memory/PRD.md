@@ -6,7 +6,42 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
-### Iter 142 (2026-08) — CRM Phone submodule + Android companion scaffold
+### Iter 143 (2026-08) — Missed-Call Auto-Ticket + Overlay source + APK CI
+
+**Missed-Call Auto-Ticket** (`phone_crm_routes.py`)
+- New setting `phone_auto_ticket_enabled` (default true) with
+  GET/PUT `/api/crm/phone/settings`.
+- On `POST /api/crm/phone/sync`, every freshly-inserted row of type
+  `missed` from a matched customer that has no open/pending/in-progress
+  ticket auto-creates a low-priority `TKT-M-*` ticket (category
+  `phone_missed_call`, source `phone_missed_call_auto`,
+  auto_generated=true). Skill-based auto-assign fires immediately if
+  the tenant has that setting on.
+- Idempotent — re-sync of the same `external_id` never double-creates.
+- Sync response now includes `auto_tickets` count; each spawned row on
+  the frontend surfaces a `Ticket open` chip linked to `/crm/tickets`.
+- Frontend toggle `phone-autoticket-toggle` on `/crm/phone` header.
+
+**Incoming Call Overlay (Kotlin source shipped)**
+- `/app/companion-android/native/IncomingCallOverlayService.kt` —
+  foreground service that listens to `PhoneStateListener` and floats
+  a small `WindowManager` widget on `CALL_STATE_RINGING`, fetching
+  `/api/customers?q=<phone>` with the stored JWT.
+- `res/layout/overlay_incoming.xml` + `res/drawable/overlay_bg.xml`.
+- Companion README updated with step-by-step manifest + activity wiring.
+
+**APK CI**
+- `.github/workflows/companion-apk.yml` — on every push to `main`
+  (or manual dispatch) builds a debug APK via Node 20 + JDK 17 +
+  Android SDK and uploads it as a workflow artifact (30-day retention).
+  Perfect for internal-only side-loading — no Play Console required.
+
+**Verified**: `bug_testing_agent` iter143 — 100% backend pass across
+default toggle, sync happy path, idempotency, existing-ticket skip,
+unmatched-phone skip, disabled-setting skip, and non-missed call
+skips. All test data cleaned up.
+
+
 
 **Backend** (`phone_crm_routes.py`):
 - New collection `phone_calls` with idempotent `dedup_key` (upsert).
