@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/overlay_bg"
+    android:padding="14dp"
+    android:elevation="12dp">
+
+    <TextView
+        android:id="@+id/overlay_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="RESCIGO PROFILE"
+        android:textSize="10sp"
+        android:textAllCaps="true"
+        android:letterSpacing="0.18"
+        android:textColor="#8A8780"
+        android:layout_marginBottom="2dp"/>
+
+    <TextView
+        android:id="@+id/overlay_name"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textStyle="bold"
+        android:textSize="16sp"
+        android:textColor="#1A1A1A"/>
+
+    <TextView
+        android:id="@+id/overlay_sub"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textSize="12sp"
+        android:textColor="#5C5A55"
+        android:layout_marginTop="2dp"/>
+</LinearLayout>

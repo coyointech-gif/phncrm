@@ -1,0 +1,50 @@
+name: Build Rescigo Phone Companion APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "companion-android/**"
+      - ".github/workflows/companion-apk.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: companion-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: yarn
+          cache-dependency-path: companion-android/yarn.lock
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+
+      - name: Install JS deps
+        run: yarn install --frozen-lockfile
+
+      - name: Build web assets
+        run: yarn build
+
+      - name: Add Android platform (idempotent)
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+          npx cap sync android
+
+      - name: Assemble debug APK
+        run: cd android && ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rescigo-phone-debug-apk
+          path: companion-android/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30

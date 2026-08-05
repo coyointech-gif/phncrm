@@ -44,6 +44,25 @@ export default function PhoneCRM() {
   const [filter, setFilter] = useState("all"); // all | incoming | outgoing | missed | unmatched
   const [logOpen, setLogOpen] = useState(false);
   const [outcomeFor, setOutcomeFor] = useState(null);
+  const [autoTicketEnabled, setAutoTicketEnabled] = useState(true);
+  const [settingsBusy, setSettingsBusy] = useState(false);
+
+  useEffect(() => {
+    api.get("/crm/phone/settings")
+      .then(r => setAutoTicketEnabled(!!r.data?.auto_ticket_enabled))
+      .catch(() => {});
+  }, []);
+
+  const toggleAutoTicket = async () => {
+    setSettingsBusy(true);
+    try {
+      const next = !autoTicketEnabled;
+      await api.put("/crm/phone/settings", { enabled: next });
+      setAutoTicketEnabled(next);
+      toast.success(`Missed-call auto-ticket ${next ? "enabled" : "disabled"}`);
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setSettingsBusy(false); }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -66,7 +85,19 @@ export default function PhoneCRM() {
       title="Phone CRM"
       subtitle="Call log · missed / attended / callback tracking"
       actions={
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
+          <button onClick={toggleAutoTicket} disabled={settingsBusy}
+                  data-testid="phone-autoticket-toggle"
+                  title={autoTicketEnabled
+                    ? "Missed calls auto-open a CRM ticket — click to disable"
+                    : "Auto-ticket OFF — enable to auto-open a ticket on every missed call"}
+                  className={`h-10 px-3 rounded-md text-[11px] font-semibold border inline-flex items-center gap-1.5 ${
+                    autoTicketEnabled
+                      ? "bg-[#0B2B66] text-white border-[#0B2B66]"
+                      : "bg-white text-[#5C5A55] border-[#E5E2D9]"
+                  }`}>
+            <Warning size={11}/>Auto-ticket: {autoTicketEnabled ? "ON" : "OFF"}
+          </button>
           <button onClick={load} data-testid="phone-refresh"
                   className="h-10 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
             <ArrowClockwise size={12}/>Refresh
@@ -162,6 +193,13 @@ export default function PhoneCRM() {
                             data-testid={`phone-row-outcome-${cid}`}>
                         {c.outcome.replace(/_/g, " ")}
                       </span>
+                    )}
+                    {c.auto_ticket_id && (
+                      <a href={`/crm/tickets?open=${c.auto_ticket_id}`}
+                          data-testid={`phone-row-ticket-${cid}`}
+                          className="text-[9px] uppercase tracking-[0.18em] px-1.5 py-0.5 rounded font-semibold bg-[#F9E4B7] text-[#7A5A11] hover:bg-[#F4CF82] inline-flex items-center gap-0.5">
+                        <Warning size={10}/>Ticket open
+                      </a>
                     )}
                   </div>
                   <div className="text-[11px] text-[#5C5A55] mt-0.5 flex flex-wrap gap-2">

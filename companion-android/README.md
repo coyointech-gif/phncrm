@@ -30,6 +30,48 @@ companion-android/
    when you want to publish. For internal / side-loaded APKs you do not
    need Play at all.
 
+## Incoming-call overlay (Iter 143 — source shipped)
+
+Kotlin source lives in `/app/companion-android/native/`:
+
+- `IncomingCallOverlayService.kt` — foreground service, listens for
+  `PhoneStateListener.CALL_STATE_RINGING`, fetches the caller's Rescigo
+  profile via `GET /api/customers?q=<phone>` and floats a small
+  `WindowManager` widget on top of the dialer.
+- `res/layout/overlay_incoming.xml` — the widget layout (name, phone,
+  customer code).
+- `res/drawable/overlay_bg.xml` — the rounded card background.
+
+Copy these files into `android/app/src/main/kotlin/in/rescigo/phonecrm/`
+and `android/app/src/main/res/…` respectively after `npx cap add android`,
+register the service in `AndroidManifest.xml`:
+
+```xml
+<service android:name=".IncomingCallOverlayService"
+          android:foregroundServiceType="phoneCall"
+          android:exported="false"/>
+```
+
+Then start it from `MainActivity.onCreate`:
+
+```kotlin
+IncomingCallOverlayService.requestOverlayPermission(this)
+IncomingCallOverlayService.start(this)
+```
+
+## Continuous APK builds via GitHub Actions
+
+The repo ships with `.github/workflows/companion-apk.yml`. On every push
+to `main` (or a manual `workflow_dispatch`) it:
+
+1. Installs Node 20 + JDK 17 + Android SDK
+2. Runs `yarn install && yarn build && npx cap sync android`
+3. Runs `./gradlew assembleDebug`
+4. Uploads the resulting APK as a workflow artifact you can download
+   from the GitHub Actions run page (retained 30 days)
+
+No Play Console needed — the APK is for internal side-load only.
+
 ## Build the debug APK (for your own devices)
 
 ```bash

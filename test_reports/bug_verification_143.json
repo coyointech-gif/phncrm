@@ -1,0 +1,33 @@
+{
+  "verdict": "fixed",
+  "user_reported_bug": "Iter 143 \u00b7 Missed-Call Auto-Ticket. When a missed call syncs in from a known customer with no active ticket, a CRM ticket must auto-open. Should never double-open if an open ticket already exists, must be idempotent on re-sync, and must be togglable via /api/crm/phone/settings.",
+  "summary": "No relevant testing skill found. Focused backend verification passed: authenticated as admin, verified /api/crm/phone/settings default/persisted toggle, then exercised /api/crm/phone/sync happy path, idempotent re-sync, existing-open-ticket skip, unmatched-phone skip, disabled-setting skip, and non-missed call skips. MongoDB persistence showed the expected auto ticket fields and cleanup left zero test phone_calls/tickets.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/tests/iter143_missed_call_auto_ticket_verify.py"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [],
+  "updated_files": [
+    "/app/tests/iter143_missed_call_auto_ticket_verify.py",
+    "/app/test_reports/bug_verification_143.json",
+    "/app/test_reports/iteration_143.json"
+  ],
+  "success_rate": {
+    "backend": "100%",
+    "frontend": "not tested (backend-only request)"
+  },
+  "seed_data_creation": "Used existing no-active-ticket customers 59a94cea-2ccd-407f-836d-0c2adac64db0 (phone 123456789) and c1feac92-c641-4368-9015-441029f25e9e (phone 8050162241); created temporary test phone_calls external_id^test-iter143- and one source='phone_missed_call_auto' ticket, then cleaned them up. Restored phone_auto_ticket_enabled setting to its prior absent/default state.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run /app/tests/iter143_missed_call_auto_ticket_verify.py against http://localhost:8001/api. The script patches admin OTP in Mongo, preserves/restores tenant_settings.phone_auto_ticket_enabled, and cleans external_id^test-iter143- phone_calls plus created auto tickets. Last run showed remaining_test_phone_calls=0 and no created ticket remaining.",
+  "rca_of_the_issue": "Verification evidence: GET settings returned default auto_ticket_enabled=true after no row; PUT false persisted; PUT true restored. Missed call type '3' for known no-active-ticket customer returned inserted=1, matched=1, auto_tickets=1 and Mongo ticket had source='phone_missed_call_auto', auto_generated=true, category='phone_missed_call', status='open', and ticket_no prefix 'TKT-M-'. Re-posting same external_id returned inserted=0, updated=1, auto_tickets=0. A second missed call while that ticket was open returned auto_tickets=0 with no second open auto ticket. Unmatched phone, disabled setting, and incoming/outgoing/rejected calls all returned auto_tickets=0."
+}
