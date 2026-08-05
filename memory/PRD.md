@@ -6,6 +6,62 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 138 (2026-02) — Pending Invoice Editor: primary waste tags, SR meta, ad-hoc waste/product picker
+
+**Problem**: Office staff editing a pending (draft) invoice couldn't see
+who serviced the customer, when, on which vehicle, or the customer's
+declared primary waste tag. They also had no way to append an ad-hoc
+waste item (outside the package allowance) or a saleable product to the
+draft before finalising it.
+
+**Backend** (`finance_routes.py`):
+- `GET /finance/draft-invoices/{id}` now additionally returns:
+  * `customer` (id/name/phone/customer_code/address) and
+    `primary_waste_tags[]` — the customer's declared waste tags with
+    resolved `waste_name` + `category` (e.g. Baby Diaper, Adult Diaper).
+  * `sr_meta` — from the linked service request:
+    `field_completed_by_staff_name` (falls back to `assigned_staff_name`),
+    `vehicle_no` (from SR `assigned_vehicle_no` or invoice-level
+    `field_vehicle_no`), `completed_at` (falls back to
+    `service_completed_at`), `scheduled_date`, and `request_no`.
+  * `all_products[]` — active products catalogue (id/name/price/sku/unit).
+  * `all_waste_types[]` — every waste type NOT already covered by the
+    linked package (covered ones remain in `included_types`).
+  * `current_adhoc_waste_lines[]` + `current_product_lines[]` — so the
+    editor can round-trip previously added ad-hoc rows on re-open.
+- `_calc_items` now stamps `product_id` on each product line item so
+  the GET rebuild can reconstruct `current_product_lines` correctly.
+
+**Frontend** (`pages/finance/DraftInvoiceEditor.jsx` — full rewrite):
+- Meta strip inside the customer card:
+  * Primary waste tag chips (`data-testid="draft-primary-tag-{id}"`).
+  * SR meta line with staff (`draft-sr-staff`), completed/scheduled
+    date (`draft-sr-date`), and vehicle no. (`draft-sr-vehicle`),
+    plus request_no when present.
+- New "Added waste items" section (`draft-adhoc-waste`) and "Products"
+  section (`draft-products`) with per-row qty inputs and remove buttons
+  (`draft-adhoc-waste-remove-{i}` / `draft-product-remove-{i}`).
+- Two dashed action buttons `draft-add-waste-btn` and
+  `draft-add-product-btn` open a shared picker overlay
+  (`draft-picker-overlay`) with a search box (`draft-picker-search`)
+  and a scrollable results list — each result appends a new editable
+  row to the draft. Already-added items are hidden from the picker.
+- Live preview + save flow unchanged; the debounced
+  `/finance/draft-invoices/{id}/preview` call now includes ad-hoc
+  waste + product lines in the payload alongside the covered-weight
+  edits.
+
+**Tests**: `backend/tests/test_iter138_draft_invoice_editor.py` — 4 new
+tests (primary tag resolution, SR meta fallback, catalogue projection
+excluding covered categories, ad-hoc + product round-trip through PUT).
+All pass. Iter136 (14 tests) + iter137 (7 tests) regressions clean.
+
+**Verified end-to-end** via `testing_agent` (iter88): 19/19 backend
+tests, admin login with 2FA OTP, editor rendered primary tags + SR
+metadata, add/edit/remove waste + product rows, live total updated in
+~428ms, save persisted everything, reopen rebuilt the persisted rows.
+
+
 ### Iter 137 (2026-02) — Per-item GST on package Extra/unit
 
 **Problem**: Service & Pricing packages only had a single package-level
