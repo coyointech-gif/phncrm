@@ -105,9 +105,11 @@ async def phone_sync(body: PhoneCallSyncIn,
     inserted = 0
     updated = 0
     matched = 0
+    skipped_invalid = 0
     for c in body.calls or []:
         ctype = _TYPE_MAP.get(str(c.type).lower())
         if not ctype:
+            skipped_invalid += 1
             continue
         cust = await _match_customer(tid, c.number)
         if cust:
@@ -146,7 +148,8 @@ async def phone_sync(body: PhoneCallSyncIn,
                  meta={"batch": len(body.calls or []),
                         "inserted": inserted, "updated": updated})
     return {"success": True, "inserted": inserted, "updated": updated,
-            "matched": matched, "total": len(body.calls or [])}
+            "matched": matched, "skipped_invalid": skipped_invalid,
+            "total": len(body.calls or [])}
 
 
 class PhoneCallLogIn(BaseModel):

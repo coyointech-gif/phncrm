@@ -6,7 +6,44 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
-### Iter 140 (2026-02) — Chat AI knowledge base + safety guardrails, Customer list filters, Finance filter fixups
+### Iter 142 (2026-08) — CRM Phone submodule + Android companion scaffold
+
+**Backend** (`phone_crm_routes.py`):
+- New collection `phone_calls` with idempotent `dedup_key` (upsert).
+- `POST /api/crm/phone/sync` — companion Android app posts a batch of
+  call log entries. Every row is normalised (last-10-digit phone) and
+  auto-matched to a Rescigo customer.
+- `POST /api/crm/phone/log` — staff self-logs a call from the web UI.
+- `PATCH /api/crm/phone/calls/{id}` — attach an outcome + notes.
+- `GET /api/crm/phone/calls` — filters: type / outcome / customer_id /
+  number / date range / unmatched_only.
+- `GET /api/crm/phone/summary` — last-N-day counters (total / incoming /
+  outgoing / attended / missed / rejected / called_back /
+  pending_callback / unmatched).
+
+**Frontend** (`/crm/phone`):
+- Responsive React page with a 6-chip summary strip, 5 filter tabs,
+  call feed rows (customer name, type badge, outcome badge, tel: call
+  button, outcome modal), and a "Log a call" modal.
+- Sidebar link `Phone CRM` under CRM group.
+- Sidebar auto-collapses on viewports below 768px so mobile gets full
+  content width.
+
+**Companion Android APK** (out of build here — scaffold shipped for
+local Android Studio build):
+- `/app/companion-android/` — Capacitor + React scaffold, capacitor
+  config, package.json, `src/main.jsx` (login → PIN → sync loop every
+  120s), README with signed-APK build instructions, `plugin-notes.md`
+  with a 40-line Kotlin call-log plugin ready to copy in, plus
+  instructions for the optional incoming-call overlay.
+
+**Verified end-to-end** via `testing_agent` (iter142): all backend
+happy paths (sync/idempotency/match/filters/normalisation/summary/log/
+outcome/404) + admin UI flow passed with no console errors.
+CORS-credentialed + tiny sidebar mobile width limitation deferred as
+pre-existing platform items.
+
+
 
 **Chat AI safety & knowledge (`/settings/chat-bot`)**
 - New collection `chat_ai_knowledge` (200-entry cap) with CRUD at

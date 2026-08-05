@@ -281,7 +281,18 @@ function visibleFor(role, perms) {
 const STORAGE_KEY = "rescigo.sidebar.openGroup";
 
 export default function Sidebar() {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() =>
+    typeof window !== "undefined" && window.innerWidth < 768);
+  // Iter 142 — keep the sidebar collapsed on narrow viewports so mobile
+  // gets the full width for content. On resize past the mobile
+  // breakpoint the user can toggle it back open manually.
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 768) setCollapsed(true);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const location = useLocation();
   const { user } = useAuth();
   const role = user?.role;
