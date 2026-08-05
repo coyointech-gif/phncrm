@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -6,6 +6,8 @@ import { Link } from "react-router-dom";
 import {
   Plus, MagnifyingGlass, MapPin, CheckCircle, XCircle, Clock, Users,
   UploadSimple, Download, File, Warning, Trash, ArrowsClockwise,
+  Funnel, Truck, Package, X, CalendarBlank, Handshake, MapTrifold,
+  CaretDown,
 } from "@phosphor-icons/react";
 import CustomerForm from "./CustomerForm";
 import DuplicateReviewModal from "./DuplicateReviewModal";
@@ -26,6 +28,20 @@ const STATUS_ICON = {
   rejected: XCircle,
 };
 
+const EMPTY_FILTERS = {
+  registered_from: "", registered_to: "",
+  district_id: "", lsgd_id: "", ward_id: "", zone_id: "",
+  registration_source: "",
+  partner_id: "",
+  referred_only: false,
+  vehicle_type: "",
+  missing_gps: false,
+  missing_package: false,
+  service_frequency: "",
+  service_status: "",
+  delayed_days: "",
+};
+
 export default function CustomerList({ filterStatus }) {
   const [items, setItems] = useState([]);
   const [q, setQ] = useState("");
@@ -37,28 +53,96 @@ export default function CustomerList({ filterStatus }) {
   const { user } = useAuth();
   const isSuper = user?.role === "superadmin";
   // Iter 102 — sort + type filter state (server-side)
-  const [sortBy, setSortBy] = useState("updated_at");        // updated_at | created_at | name
+  const [sortBy, setSortBy] = useState("updated_at");        // updated_at | created_at | name | last_serviced
   const [typeFilter, setTypeFilter] = useState("");          // "" | residential | commercial | ...
   const [loading, setLoading] = useState(false);
   const [loadMs, setLoadMs] = useState(null);
+  // Iter 139 — advanced filters
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [summary, setSummary] = useState(null);
+  const [districts, setDistricts] = useState([]);
+  const [lsgds, setLsgds] = useState([]);
+  const [wards, setWards] = useState([]);
+  const [zones, setZones] = useState([]);
+  const [partners, setPartners] = useState([]);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [quickEdit, setQuickEdit] = useState(null); // {mode: "gps"|"package", customer}
+  const [packages, setPackages] = useState([]);
+
+  const paramsQs = useMemo(() => {
+    const p = new URLSearchParams();
+    if (filterStatus) p.set("status", filterStatus);
+    if (q) p.set("q", q);
+    if (sortBy) p.set("sort_by", sortBy);
+    if (typeFilter) p.set("customer_type", typeFilter);
+    Object.entries(filters).forEach(([k, v]) => {
+      if (v === "" || v === false || v == null) return;
+      p.set(k, v === true ? "true" : v);
+    });
+    return p.toString();
+  }, [filterStatus, q, sortBy, typeFilter, filters]);
 
   const load = async () => {
-    const params = new URLSearchParams();
-    if (filterStatus) params.set("status", filterStatus);
-    if (q) params.set("q", q);
-    if (sortBy) params.set("sort_by", sortBy);
-    if (typeFilter) params.set("customer_type", typeFilter);
     setLoading(true);
     const t0 = performance.now();
     try {
-      const r = await api.get(`/customers?${params}`);
+      const r = await api.get(`/customers?${paramsQs}`);
       setItems(r.data);
       setLoadMs(Math.round(performance.now() - t0));
     } catch (e) { toast.error(formatApiError(e)); }
     finally { setLoading(false); }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ },
-    [filterStatus, sortBy, typeFilter]);
+  const loadSummary = async () => {
+    try {
+      const p = new URLSearchParams();
+      if (filterStatus) p.set("status", filterStatus);
+      ["district_id","lsgd_id","ward_id","zone_id"].forEach(k => {
+        if (filters[k]) p.set(k, filters[k]);
+      });
+      const r = await api.get(`/customers/summary?${p.toString()}`);
+      setSummary(r.data);
+    } catch { /* silent */ }
+  };
+  useEffect(() => { load(); }, [paramsQs]); // eslint-disable-line
+  useEffect(() => { loadSummary(); }, [filterStatus, filters.district_id, filters.lsgd_id, filters.ward_id, filters.zone_id]); // eslint-disable-line
+
+  // Cascading location dropdowns + zones + partners + packages catalogues
+  useEffect(() => {
+    api.get("/locations?type=district").then(r => setDistricts(r.data || [])).catch(() => {});
+    api.get("/health-zones").then(r => setZones(r.data || [])).catch(() => setZones([]));
+    api.get("/partners").then(r => setPartners(r.data || [])).catch(() => setPartners([]));
+    api.get("/packages").then(r => setPackages(r.data || [])).catch(() => setPackages([]));
+  }, []);
+  useEffect(() => {
+    if (!filters.district_id) { setLsgds([]); return; }
+    api.get(`/locations?type=lsgd&parent_id=${filters.district_id}`)
+      .then(r => setLsgds(r.data || [])).catch(() => setLsgds([]));
+  }, [filters.district_id]);
+  useEffect(() => {
+    if (!filters.lsgd_id) { setWards([]); return; }
+    api.get(`/locations?type=ward&parent_id=${filters.lsgd_id}`)
+      .then(r => setWards(r.data || [])).catch(() => setWards([]));
+  }, [filters.lsgd_id]);
+
+  const setF = (patch) => setFilters(f => ({ ...f, ...patch }));
+  const activeFilterCount = Object.entries(filters)
+    .filter(([, v]) => v !== "" && v !== false && v != null).length;
+
+  const applyRegPreset = (preset) => {
+    const today = new Date();
+    const iso = (d) => d.toISOString().slice(0, 10);
+    let from = "", to = "";
+    if (preset === "today") { from = to = iso(today); }
+    else if (preset === "month") {
+      from = iso(new Date(today.getFullYear(), today.getMonth(), 1));
+      to = iso(today);
+    } else if (preset === "lastmonth") {
+      const first = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+      const last = new Date(today.getFullYear(), today.getMonth(), 0);
+      from = iso(first); to = iso(last);
+    }
+    setF({ registered_from: from, registered_to: to });
+  };
 
   const verify = async (id, decision) => {
     try {
@@ -120,7 +204,7 @@ export default function CustomerList({ filterStatus }) {
       }
     >
       <div className="bg-white border border-[#E5E2D9] rounded-md">
-        <div className="px-6 py-4 border-b border-[#E5E2D9] flex items-center gap-3">
+        <div className="px-6 py-4 border-b border-[#E5E2D9] flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 max-w-sm">
             <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8780]" />
             <input data-testid="cust-search" value={q} onChange={(e) => setQ(e.target.value)}
@@ -137,6 +221,7 @@ export default function CustomerList({ filterStatus }) {
             <option value="updated_at">Sort · Latest edited</option>
             <option value="created_at">Sort · Latest added</option>
             <option value="name">Sort · Name (A–Z)</option>
+            <option value="last_serviced">Sort · Latest serviced</option>
           </select>
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
                   data-testid="cust-type-filter"
@@ -149,6 +234,28 @@ export default function CustomerList({ filterStatus }) {
             <option value="hospitality">Hospitality</option>
             <option value="government">Government</option>
           </select>
+          {/* Iter 139 — advanced filter drawer toggle */}
+          <button data-testid="cust-advanced-toggle"
+                  onClick={() => setShowAdvanced(v => !v)}
+                  className={`h-10 px-3 rounded-md text-xs inline-flex items-center gap-2 border ${
+                    activeFilterCount > 0
+                      ? "border-[#2D5A27] bg-[#EFF5EC] text-[#1A3317]"
+                      : "border-[#E5E2D9] hover:bg-[#F7F6F2]"
+                  }`}>
+            <Funnel size={12}/>Filters
+            {activeFilterCount > 0 && (
+              <span className="bg-[#2D5A27] text-white rounded-full px-1.5 text-[10px]"
+                    data-testid="cust-active-count">{activeFilterCount}</span>
+            )}
+            <CaretDown size={10}/>
+          </button>
+          {activeFilterCount > 0 && (
+            <button data-testid="cust-reset-filters"
+                    onClick={() => setFilters(EMPTY_FILTERS)}
+                    className="h-10 px-2 text-[11px] text-[#8A8780] hover:text-[#3A3A38]">
+              Reset
+            </button>
+          )}
           <div className="flex-1" />
           <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]"
                data-testid="cust-list-meta">
@@ -160,6 +267,171 @@ export default function CustomerList({ filterStatus }) {
             )}
           </div>
         </div>
+
+        {/* Iter 139 — advanced filter panel */}
+        {showAdvanced && (
+          <div className="px-6 py-4 border-b border-[#E5E2D9] bg-[#FAFAF7] space-y-3"
+               data-testid="cust-advanced-panel">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] inline-flex items-center gap-1">
+                <CalendarBlank size={11}/>Registered
+              </span>
+              <button data-testid="fltr-reg-today" onClick={() => applyRegPreset("today")}
+                      className="h-8 px-2.5 text-[11px] border border-[#E5E2D9] rounded hover:bg-white">Today</button>
+              <button data-testid="fltr-reg-month" onClick={() => applyRegPreset("month")}
+                      className="h-8 px-2.5 text-[11px] border border-[#E5E2D9] rounded hover:bg-white">This month</button>
+              <button data-testid="fltr-reg-lastmonth" onClick={() => applyRegPreset("lastmonth")}
+                      className="h-8 px-2.5 text-[11px] border border-[#E5E2D9] rounded hover:bg-white">Last month</button>
+              <input type="date" value={filters.registered_from}
+                     onChange={e => setF({ registered_from: e.target.value })}
+                     data-testid="fltr-reg-from"
+                     className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded"/>
+              <span className="text-[11px] text-[#8A8780]">→</span>
+              <input type="date" value={filters.registered_to}
+                     onChange={e => setF({ registered_to: e.target.value })}
+                     data-testid="fltr-reg-to"
+                     className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded"/>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] inline-flex items-center gap-1">
+                <MapTrifold size={11}/>Location
+              </span>
+              <select value={filters.district_id}
+                      onChange={e => setF({ district_id: e.target.value, lsgd_id: "", ward_id: "" })}
+                      data-testid="fltr-district"
+                      className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white">
+                <option value="">All districts</option>
+                {districts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+              <select value={filters.lsgd_id} disabled={!filters.district_id}
+                      onChange={e => setF({ lsgd_id: e.target.value, ward_id: "" })}
+                      data-testid="fltr-lsgd"
+                      className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white disabled:opacity-50">
+                <option value="">All LSGDs</option>
+                {lsgds.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+              <select value={filters.ward_id} disabled={!filters.lsgd_id}
+                      onChange={e => setF({ ward_id: e.target.value })}
+                      data-testid="fltr-ward"
+                      className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white disabled:opacity-50">
+                <option value="">All wards</option>
+                {wards.map(d => <option key={d.id} value={d.id}>
+                  {d.ward_no ? `#${d.ward_no} · ${d.name}` : d.name}
+                </option>)}
+              </select>
+              <select value={filters.zone_id}
+                      onChange={e => setF({ zone_id: e.target.value })}
+                      data-testid="fltr-zone"
+                      className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white">
+                <option value="">All health zones</option>
+                {zones.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] inline-flex items-center gap-1">
+                <Handshake size={11}/>Source
+              </span>
+              <select value={filters.registration_source}
+                      onChange={e => setF({ registration_source: e.target.value })}
+                      data-testid="fltr-regsource"
+                      className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white">
+                <option value="">All sources</option>
+                <option value="direct">Direct</option>
+                <option value="affiliate">Referral registrations</option>
+                <option value="partner">Partner referrals</option>
+              </select>
+              <select value={filters.partner_id}
+                      onChange={e => setF({ partner_id: e.target.value })}
+                      data-testid="fltr-partner"
+                      className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white">
+                <option value="">All partners</option>
+                {partners.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <label className="text-[11px] inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" checked={filters.referred_only}
+                       onChange={e => setF({ referred_only: e.target.checked })}
+                       data-testid="fltr-referred-only"
+                       className="accent-[#2D5A27]"/>
+                Referred by any customer
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] inline-flex items-center gap-1">
+                <Truck size={11}/>Access + service
+              </span>
+              <select value={filters.vehicle_type}
+                      onChange={e => setF({ vehicle_type: e.target.value })}
+                      data-testid="fltr-vehicle-type"
+                      className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white">
+                <option value="">Any vehicle access</option>
+                <option value="2_wheeler">2-wheeler</option>
+                <option value="3_wheeler">3-wheeler (auto)</option>
+                <option value="4_wheeler">4-wheeler</option>
+                <option value="6_wheeler_truck">6-wheeler truck</option>
+              </select>
+              <select value={filters.service_frequency}
+                      onChange={e => setF({ service_frequency: e.target.value })}
+                      data-testid="fltr-frequency"
+                      className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white">
+                <option value="">Any pickup schedule</option>
+                <option value="on_demand">On-demand only</option>
+                <option value="weekly">Weekly</option>
+                <option value="bi-weekly">Bi-weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+              <select value={filters.service_status}
+                      onChange={e => setF({ service_status: e.target.value })}
+                      data-testid="fltr-service-status"
+                      className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white">
+                <option value="">All service statuses</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+                <option value="temporarily_unavailable">Temporarily unavailable</option>
+                <option value="stopped">Stopped</option>
+              </select>
+              <select value={filters.delayed_days}
+                      onChange={e => setF({ delayed_days: e.target.value })}
+                      data-testid="fltr-delayed"
+                      className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white">
+                <option value="">Any service age</option>
+                <option value="7">Delayed 7+ days</option>
+                <option value="10">Delayed 10+ days</option>
+                <option value="15">Delayed 15+ days</option>
+                <option value="30">Delayed 30+ days</option>
+                <option value="60">Delayed 60+ days</option>
+              </select>
+              <label className="text-[11px] inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" checked={filters.missing_gps}
+                       onChange={e => setF({ missing_gps: e.target.checked })}
+                       data-testid="fltr-missing-gps"
+                       className="accent-[#2D5A27]"/>
+                Missing GPS
+              </label>
+              <label className="text-[11px] inline-flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" checked={filters.missing_package}
+                       onChange={e => setF({ missing_package: e.target.checked })}
+                       data-testid="fltr-missing-package"
+                       className="accent-[#2D5A27]"/>
+                No package assigned
+              </label>
+            </div>
+          </div>
+        )}
+
+        {/* Iter 139 — summary strip */}
+        {summary && (
+          <div className="px-6 py-3 border-b border-[#E5E2D9] bg-white flex flex-wrap gap-2"
+               data-testid="cust-summary-strip">
+            <SummaryChip label="Total" value={summary.total} testid="csum-total"/>
+            <SummaryChip label="With GPS" value={summary.with_gps} tone="green" testid="csum-with-gps"/>
+            <SummaryChip label="Without GPS" value={summary.without_gps} tone="amber" testid="csum-no-gps"/>
+            <SummaryChip label="Without package" value={summary.without_package} tone="amber" testid="csum-no-pkg"/>
+            <SummaryChip label="Delayed 30d+" value={summary.delayed_30d} tone="red" testid="csum-delayed30"/>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="customers-table">
@@ -237,10 +509,48 @@ export default function CustomerList({ filterStatus }) {
                     </td>
                     <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{c.phone}</td>
                     <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">
-                      <MapPin size={10} className="inline mr-1 text-[#2D5A27]" />
-                      {c.latitude?.toFixed(4)}, {c.longitude?.toFixed(4)}
+                      {c.latitude && c.longitude ? (
+                        <span data-testid={`cust-gps-${c.id}`}>
+                          <MapPin size={10} className="inline mr-1 text-[#2D5A27]" />
+                          {c.latitude?.toFixed(4)}, {c.longitude?.toFixed(4)}
+                        </span>
+                      ) : (
+                        <button onClick={() => setQuickEdit({ mode: "gps", customer: c })}
+                                data-testid={`cust-add-gps-${c.id}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#F4C7B9] text-[#7A2E18] hover:bg-[#EEB09B]">
+                          <MapPin size={10}/>Add GPS
+                        </button>
+                      )}
                     </td>
-                    <td className="px-6 py-3 text-xs">{c.customer_type}</td>
+                    <td className="px-6 py-3 text-xs">
+                      <div>{c.customer_type}</div>
+                      <div className="text-[10px] text-[#8A8780] mt-0.5">
+                        {c.package_name ? (
+                          <span data-testid={`cust-package-${c.id}`}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E4EAF5] text-[#0B2B66] font-semibold">
+                            <Package size={9}/>{c.package_name}
+                          </span>
+                        ) : (
+                          <button onClick={() => setQuickEdit({ mode: "package", customer: c })}
+                                  data-testid={`cust-add-package-${c.id}`}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F9E4B7] text-[#7A5A11] hover:bg-[#F4CF82] font-semibold">
+                            <Package size={9}/>Assign package
+                          </button>
+                        )}
+                      </div>
+                      {c.days_since_service !== undefined && (
+                        <div className={`text-[10px] mt-0.5 ${
+                          c.days_since_service == null ? "text-[#C25D38]"
+                            : c.days_since_service >= 30 ? "text-[#C25D38]"
+                            : c.days_since_service >= 15 ? "text-[#7A5A11]"
+                            : "text-[#8A8780]"
+                        }`} data-testid={`cust-service-age-${c.id}`}>
+                          {c.days_since_service == null
+                            ? "Never serviced"
+                            : `Serviced ${c.days_since_service}d ago`}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-6 py-3 text-xs">
                       {(() => {
                         const missing = !(c.haritha_mithram_id || "").trim()
@@ -312,6 +622,15 @@ export default function CustomerList({ filterStatus }) {
         />
       )}
       {csvOpen && <CsvImportModal onClose={() => setCsvOpen(false)} onDone={load} />}
+      {quickEdit && (
+        <QuickEditModal
+          mode={quickEdit.mode}
+          customer={quickEdit.customer}
+          packages={packages}
+          onClose={() => setQuickEdit(null)}
+          onSaved={() => { setQuickEdit(null); load(); loadSummary(); }}
+        />
+      )}
       {deleteOpen && (
         <BulkDeleteModal
           mode={deleteOpen.mode}
@@ -464,3 +783,127 @@ const CsvImportModal = ({ onClose, onDone }) => {
     </div>
   );
 };
+
+// Iter 139 — small chip used in the customer summary strip
+function SummaryChip({ label, value, tone = "default", testid }) {
+  const bg = tone === "green" ? "bg-[#E8F0E6] text-[#1A3317]"
+          : tone === "amber" ? "bg-[#F9E4B7] text-[#7A5A11]"
+          : tone === "red" ? "bg-[#F4C7B9] text-[#7A2E18]"
+          : "bg-[#F7F6F2] text-[#3A3A38]";
+  return (
+    <div data-testid={testid}
+         className={`${bg} border border-[#E5E2D9] rounded-md px-3 py-1.5 min-w-[110px]`}>
+      <div className="text-[9px] uppercase tracking-[0.2em] opacity-70">{label}</div>
+      <div className="font-heading text-base font-semibold mt-0.5">
+        {value?.toLocaleString?.("en-IN") ?? value ?? "—"}
+      </div>
+    </div>
+  );
+}
+
+// Iter 139 — inline GPS / package quick-edit modal
+function QuickEditModal({ mode, customer, packages, onClose, onSaved }) {
+  const [busy, setBusy] = useState(false);
+  const [lat, setLat] = useState(customer.latitude || "");
+  const [lng, setLng] = useState(customer.longitude || "");
+  const [packageId, setPackageId] = useState(customer.package_id || "");
+
+  const useMyLocation = () => {
+    if (!navigator.geolocation) { toast.error("Geolocation unavailable"); return; }
+    setBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLat(pos.coords.latitude.toFixed(6));
+        setLng(pos.coords.longitude.toFixed(6));
+        setBusy(false);
+      },
+      (err) => { toast.error(err.message || "GPS lookup failed"); setBusy(false); },
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  };
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      if (mode === "gps") {
+        if (!lat || !lng) { toast.error("Latitude and longitude required"); setBusy(false); return; }
+        await api.patch(`/customers/${customer.id}`, {
+          latitude: Number(lat), longitude: Number(lng),
+        });
+      } else {
+        await api.patch(`/customers/${customer.id}`, { package_id: packageId || null });
+      }
+      toast.success("Customer updated");
+      onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+         onClick={onClose} data-testid={`quick-edit-${mode}`}>
+      <div className="bg-white w-full max-w-md rounded-md p-5 space-y-4"
+           onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Quick edit</div>
+            <div className="font-heading text-lg">
+              {mode === "gps" ? "Add GPS coordinates" : "Assign package"}
+            </div>
+            <div className="text-xs text-[#5C5A55] mt-0.5">
+              {customer.name} · {customer.phone}
+            </div>
+          </div>
+          <button onClick={onClose} data-testid="quick-edit-close"
+                  className="p-1 rounded hover:bg-[#F7F6F2]"><X size={14}/></button>
+        </div>
+
+        {mode === "gps" && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-1">Latitude</div>
+                <input value={lat} onChange={e => setLat(e.target.value)} inputMode="decimal"
+                       data-testid="quick-edit-lat"
+                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-1">Longitude</div>
+                <input value={lng} onChange={e => setLng(e.target.value)} inputMode="decimal"
+                       data-testid="quick-edit-lng"
+                       className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
+              </div>
+            </div>
+            <button onClick={useMyLocation} disabled={busy}
+                    data-testid="quick-edit-locate"
+                    className="w-full h-10 border border-[#2D5A27] text-[#2D5A27] rounded-md text-xs inline-flex items-center justify-center gap-2 hover:bg-[#EFF5EC] disabled:opacity-60">
+              <MapPin size={12}/>Use my location
+            </button>
+          </div>
+        )}
+
+        {mode === "package" && (
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-1">Package</div>
+            <select value={packageId} onChange={e => setPackageId(e.target.value)}
+                    data-testid="quick-edit-package-select"
+                    className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white">
+              <option value="">— No package —</option>
+              {packages.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.name} {p.price ? `· ₹${p.price}` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <button onClick={save} disabled={busy} data-testid="quick-edit-save"
+                className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium">
+          {busy ? "Saving…" : "Save"}
+        </button>
+      </div>
+    </div>
+  );
+}
+

@@ -9,7 +9,7 @@ Iter-15 — Duplicate Detection + Verification Queue.
  - Activation only through `POST /customers/{id}/verify` → status "active".
  - Merge endpoint absorbs duplicate into target and marks source "rejected".
 """
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Body
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, EmailStr
 from typing import Optional, List, Literal
@@ -274,10 +274,25 @@ async def list_customers(status: Optional[str] = None,
                           q: Optional[str] = None,
                           ward_id: Optional[str] = None,
                           zone_id: Optional[str] = None,
+                          lsgd_id: Optional[str] = None,
+                          district_id: Optional[str] = None,
                           customer_type: Optional[str] = None,
-                          sort_by: str = "updated_at",   # updated_at | created_at | name
+                          sort_by: str = "updated_at",   # updated_at | created_at | name | last_serviced
+                          # Iter 139 · new filters
+                          registered_from: Optional[str] = None,  # YYYY-MM-DD
+                          registered_to: Optional[str] = None,
+                          registration_source: Optional[str] = None,  # affiliate | partner | direct
+                          partner_id: Optional[str] = None,
+                          referred_only: Optional[bool] = False,  # any referred_by set
+                          vehicle_type: Optional[str] = None,  # 2/3/4/6-wheeler
+                          missing_gps: Optional[bool] = False,
+                          missing_package: Optional[bool] = False,
+                          service_frequency: Optional[str] = None,  # weekly|bi-weekly|monthly|on_demand
+                          service_status: Optional[str] = None,     # active|inactive|…
+                          delayed_days: Optional[int] = None,  # >7/10/15/30/60
                           user: dict = Depends(get_current_user)):
-    query = {"tenant_id": user["tenant_id"]}
+    tid = user["tenant_id"]
+    query: dict = {"tenant_id": tid}
     if status:
         # Allow the caller to use canonical or legacy values interchangeably.
         wanted = {status}
@@ -294,54 +309,96 @@ async def list_customers(status: Optional[str] = None,
         query["ward_id"] = ward_id
     if zone_id:
         query["zone_id"] = zone_id
+    if lsgd_id:
+        query["lsgd_id"] = lsgd_id
+    if district_id:
+        query["district_id"] = district_id
     if customer_type:
         query["customer_type"] = customer_type
-    if q:
+    if registration_source in ("affiliate", "partner", "direct"):
+        query["registration_source"] = registration_source
+    if partner_id:
+        query["partner_id"] = partner_id
+    if referred_only:
+        query["referred_by_customer_id"] = {"$exists": True, "$nin": [None, ""]}
+    if vehicle_type:
+        query["vehicle_type"] = vehicle_type
+    if service_frequency:
         query["$or"] = [
+            {"service_frequency": service_frequency},
+            {"auto_schedule_frequency": service_frequency},
+        ]
+    if service_status:
+        query["service_status"] = service_status
+    if missing_gps:
+        query["$or"] = query.get("$or", []) + [
+            {"latitude": {"$in": [None, 0]}},
+            {"latitude": {"$exists": False}},
+            {"longitude": {"$in": [None, 0]}},
+            {"longitude": {"$exists": False}},
+        ]
+    if missing_package:
+        query["$and"] = query.get("$and", []) + [{"$or": [
+            {"package_id": {"$in": [None, ""]}},
+            {"package_id": {"$exists": False}},
+        ]}]
+    if registered_from or registered_to:
+        rng: dict = {}
+        if registered_from:
+            rng["$gte"] = registered_from
+        if registered_to:
+            # inclusive end of day
+            rng["$lte"] = registered_to + "T23:59:59"
+        query["created_at"] = rng
+    if q:
+        q_or = [
             {"name": {"$regex": q, "$options": "i"}},
             {"phone": {"$regex": q, "$options": "i"}},
             {"customer_code": {"$regex": q, "$options": "i"}},
         ]
-    # Iter 102 — perf fix. The customer collection now has ~2k+ docs;
-    # the default projection returns ONLY the fields the list card
-    # renders. Full doc still available via GET /customers/{id}.
-    # Payload drops from ~5MB → ~500KB. Sort defaults to updated_at
-    # (falling back to created_at) so newly-edited customers surface
-    # first.
+        # If we already used $or above (e.g. missing_gps), merge via $and
+        if "$or" in query:
+            query["$and"] = query.get("$and", []) + [
+                {"$or": query.pop("$or")},
+                {"$or": q_or},
+            ]
+        else:
+            query["$or"] = q_or
+
     projection = {
         "_id": 0, "id": 1, "name": 1, "phone": 1, "email": 1,
         "customer_code": 1, "customer_type": 1, "status": 1,
-        "ward_id": 1, "lsgd_id": 1, "zone_id": 1,
+        "ward_id": 1, "lsgd_id": 1, "district_id": 1, "zone_id": 1,
+        "latitude": 1, "longitude": 1,
         "primary_waste_types": 1, "auto_schedule_frequency": 1,
+        "service_frequency": 1, "service_status": 1,
         "created_at": 1, "updated_at": 1, "verified_at": 1,
         "haritha_mithram_id": 1, "source": 1, "duplicate_flag": 1,
         "reward_wallet": 1, "hierarchy": 1,
-        # Iter 136 — InvoiceBuilder needs the customer's default plan +
-        # service/staff defaults to drive package auto-select, override
-        # warnings, and prefill. Without these, GET /customers gave the
-        # builder no signal and every customer looked "no package".
         "package_id": 1, "preferred_service_category": 1,
         "service_category_id": 1, "assigned_field_staff_id": 1,
+        "registration_source": 1, "referred_by_customer_id": 1,
+        "partner_id": 1, "vehicle_type": 1, "vehicle_access": 1,
     }
 
-    sort_field = sort_by if sort_by in {"updated_at", "created_at", "name"} else "updated_at"
-    # For updated_at, fall back to created_at via a compound sort.
+    sort_field = sort_by if sort_by in {"updated_at", "created_at", "name",
+                                          "last_serviced"} else "updated_at"
     if sort_field == "updated_at":
         sort_spec = [("updated_at", -1), ("created_at", -1)]
     elif sort_field == "created_at":
         sort_spec = [("created_at", -1)]
+    elif sort_field == "last_serviced":
+        sort_spec = [("_last_serviced_sort", -1), ("updated_at", -1)]
     else:
         sort_spec = [("name", 1)]
 
-    rows = await db.customers.find(query, projection).sort(sort_spec).to_list(100000)
+    rows = await db.customers.find(query, projection).to_list(100000)
     for r in rows:
         r["status"] = _canon_status(r.get("status"))
-    # Iter 77 — batch-enrich primary_waste_names so the customer list can
-    # render both waste-type chips and pickup-schedule chip next to each
-    # name (helps ops/admin plan vans + routes at a glance).
-    tid = user["tenant_id"]
+
+    # ── Enrich with last-serviced date, package name, waste-type names ──
     all_pw_ids = {pw for r in rows for pw in (r.get("primary_waste_types") or [])}
-    pw_names = {}
+    pw_names: dict = {}
     if all_pw_ids:
         async for wt in db.waste_types.find(
             {"tenant_id": tid, "id": {"$in": list(all_pw_ids)}},
@@ -349,15 +406,150 @@ async def list_customers(status: Optional[str] = None,
         ):
             pw_names[wt["id"]] = (wt.get("waste_name") or wt.get("name")
                                     or wt.get("subcategory"))
+    pkg_ids = {r["package_id"] for r in rows if r.get("package_id")}
+    pkg_names: dict = {}
+    if pkg_ids:
+        async for p in db.packages.find(
+            {"tenant_id": tid, "id": {"$in": list(pkg_ids)}},
+            {"_id": 0, "id": 1, "name": 1},
+        ):
+            pkg_names[p["id"]] = p.get("name")
+
+    # Last serviced: last completed / scheduled SR date per customer
+    from datetime import date as _date
+    cust_ids = [r["id"] for r in rows]
+    last_serviced: dict = {}
+    if cust_ids:
+        pipeline = [
+            {"$match": {"tenant_id": tid,
+                         "customer_id": {"$in": cust_ids},
+                         "status": {"$in": ["COMPLETED", "completed",
+                                              "IN_PROGRESS", "SCHEDULED"]}}},
+            {"$group": {
+                "_id": "$customer_id",
+                "last_completed_at": {"$max": "$completed_at"},
+                "last_scheduled_date": {"$max": "$scheduled_date"},
+            }},
+        ]
+        async for g in db.service_requests.aggregate(pipeline):
+            last_serviced[g["_id"]] = (
+                g.get("last_completed_at") or g.get("last_scheduled_date")
+            )
+
+    today = _date.today()
     for r in rows:
         r["primary_waste_names"] = [
             pw_names[pw] for pw in (r.get("primary_waste_types") or [])
             if pw in pw_names
         ]
-        # Default auto-schedule to on_demand so the UI can render a chip
-        # unconditionally (opt-in customers get the coloured pill).
         r["auto_schedule_frequency"] = r.get("auto_schedule_frequency") or "on_demand"
+        if r.get("package_id"):
+            r["package_name"] = pkg_names.get(r["package_id"])
+        ls = last_serviced.get(r["id"])
+        r["last_serviced_at"] = ls
+        # days since last service — None = never serviced
+        days_since = None
+        if ls:
+            try:
+                dstr = str(ls)[:10]
+                y, m, dd = dstr.split("-")
+                delta = today - _date(int(y), int(m), int(dd))
+                days_since = delta.days
+            except Exception:
+                days_since = None
+        r["days_since_service"] = days_since
+
+    # `delayed_days`: keep only customers whose last service is >= N days
+    # ago (or who have never been serviced). Applied AFTER enrichment
+    # because the metric is derived from SRs.
+    if delayed_days is not None:
+        try:
+            n = int(delayed_days)
+        except Exception:
+            n = 0
+        rows = [r for r in rows
+                if r.get("days_since_service") is None
+                or (r.get("days_since_service") or 0) >= n]
+
+    # Sort by last_serviced when requested — most recent first, never-serviced last.
+    if sort_field == "last_serviced":
+        rows.sort(
+            key=lambda r: (str(r.get("last_serviced_at") or "1900-01-01")),
+            reverse=True,
+        )
+    else:
+        # Apply the existing sort spec in memory (small collection after filters).
+        key_map = {
+            "updated_at": ("updated_at", True),
+            "created_at": ("created_at", True),
+            "name": ("name", False),
+        }
+        field, desc = key_map.get(sort_field, ("updated_at", True))
+        rows.sort(key=lambda r: (r.get(field) or ""), reverse=desc)
+
     return rows
+
+
+@router.get("/customers/summary")
+async def customer_list_summary(
+    status: Optional[str] = None,
+    ward_id: Optional[str] = None,
+    lsgd_id: Optional[str] = None,
+    district_id: Optional[str] = None,
+    zone_id: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    """Lightweight counts for the customer-list summary strip: total,
+    with_gps, without_gps, without_package, delayed_30d+."""
+    tid = user["tenant_id"]
+    q: dict = {"tenant_id": tid}
+    if status:
+        q["status"] = status
+    if ward_id: q["ward_id"] = ward_id
+    if lsgd_id: q["lsgd_id"] = lsgd_id
+    if district_id: q["district_id"] = district_id
+    if zone_id: q["zone_id"] = zone_id
+
+    total = await db.customers.count_documents(q)
+    no_gps = await db.customers.count_documents({**q, "$or": [
+        {"latitude": {"$in": [None, 0]}},
+        {"latitude": {"$exists": False}},
+        {"longitude": {"$in": [None, 0]}},
+        {"longitude": {"$exists": False}},
+    ]})
+    no_pkg = await db.customers.count_documents({**q, "$or": [
+        {"package_id": {"$in": [None, ""]}},
+        {"package_id": {"$exists": False}},
+    ]})
+
+    # Delayed 30d+ — count customers whose LAST SR is >30d old OR have no SR.
+    from datetime import date as _date, timedelta
+    cutoff = (_date.today() - timedelta(days=30)).isoformat()
+    cust_ids = [c["id"] async for c in db.customers.find(q, {"_id": 0, "id": 1})]
+    if cust_ids:
+        recent = set()
+        async for g in db.service_requests.aggregate([
+            {"$match": {"tenant_id": tid,
+                         "customer_id": {"$in": cust_ids},
+                         "status": {"$in": ["COMPLETED", "completed",
+                                              "SCHEDULED", "IN_PROGRESS"]}}},
+            {"$group": {"_id": "$customer_id",
+                         "last": {"$max": {"$ifNull": ["$completed_at",
+                                                          "$scheduled_date"]}}}},
+        ]):
+            if g.get("last") and str(g["last"])[:10] >= cutoff:
+                recent.add(g["_id"])
+        delayed_30 = len(cust_ids) - len(recent)
+    else:
+        delayed_30 = 0
+
+    return {
+        "total": total,
+        "with_gps": total - no_gps,
+        "without_gps": no_gps,
+        "without_package": no_pkg,
+        "delayed_30d": delayed_30,
+    }
 
 
 # -------- Duplicate validation (runs the same checks as create, no persist) --------
@@ -752,6 +944,47 @@ async def get_customer(cid: str, user: dict = Depends(get_current_user)):
         c["primary_waste_names"] = []
     c["auto_schedule_frequency"] = c.get("auto_schedule_frequency") or "on_demand"
     return c
+
+
+@router.patch("/customers/{cid}")
+async def patch_customer(cid: str, body: dict = Body(...),
+                          user: dict = Depends(require_roles(
+                              ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR))):
+    """Iter 139 — inline quick-edit endpoint for the customer list.
+    Only these fields are patchable via this route:
+    - latitude, longitude (add GPS from the row)
+    - package_id (assign or clear a package)
+    - service_status, service_frequency, auto_schedule_frequency
+    """
+    ALLOWED = {"latitude", "longitude", "package_id", "service_status",
+                "service_frequency", "auto_schedule_frequency"}
+    patch = {k: v for k, v in (body or {}).items() if k in ALLOWED}
+    if not patch:
+        raise HTTPException(400, "No patchable fields provided")
+    tid = user["tenant_id"]
+    existing = await db.customers.find_one(
+        {"id": cid, "tenant_id": tid}, {"_id": 0, "id": 1},
+    )
+    if not existing:
+        raise HTTPException(404, "Not found")
+    if "package_id" in patch and patch["package_id"]:
+        # Validate the package exists in this tenant.
+        p = await db.packages.find_one(
+            {"id": patch["package_id"], "tenant_id": tid}, {"_id": 0, "id": 1},
+        )
+        if not p:
+            raise HTTPException(400, "Invalid package_id")
+    if "latitude" in patch and patch["latitude"] is not None:
+        try: patch["latitude"] = float(patch["latitude"])
+        except Exception: raise HTTPException(400, "latitude must be a number")
+    if "longitude" in patch and patch["longitude"] is not None:
+        try: patch["longitude"] = float(patch["longitude"])
+        except Exception: raise HTTPException(400, "longitude must be a number")
+    patch["updated_at"] = now_iso()
+    await db.customers.update_one({"id": cid, "tenant_id": tid}, {"$set": patch})
+    await audit(tid, user["id"], "customer.patch", cid,
+                 meta={"fields": list(patch.keys())})
+    return {"success": True, "patched": list(patch.keys())}
 
 
 @router.put("/customers/{cid}")

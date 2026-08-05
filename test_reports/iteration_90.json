@@ -1,0 +1,98 @@
+{
+  "summary": "Iteration 139 continuation tested backend customer summary/filter/PATCH contracts, both Iteration 89 regressions, auth playbook, and admin customer-list E2E. The LSGD/ward PDF Customer column and timezone offset 0 fixes now pass. Customer summary, all individual filters, delayed-never-serviced behavior, latest-serviced sorting, valid PATCH persistence/audit, GPS/package quick edits, reset, summary updates, and legacy controls passed. Three backend defects remain (combined filter union, absent package_name on unassigned rows, mixed unknown PATCH fields accepted), plus the frontend zone filter cannot load because it calls a nonexistent endpoint. Existing credentialed CORS failure remains.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "GET /api/customers?service_frequency=weekly&missing_gps=true",
+        "issue": "Combined filters are not intersected: the response returned both the weekly/GPS-present row and the non-weekly/GPS-missing row instead of no rows. service_frequency and missing_gps alternatives are appended into one top-level $or, creating a union.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "PATCH /api/customers/{id}",
+        "issue": "A mixed payload containing one allowed field plus an unrelated field returns 200 and silently applies the allowed field. The whitelist contract should reject any payload containing unknown fields with 400, not only payloads where every field is unknown.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "OPTIONS /api/auth/login",
+        "issue": "CORS still returns Access-Control-Allow-Origin: * without Access-Control-Allow-Credentials: true; explicit credentialed origin policy failed again.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "GET /api/customers",
+        "issue": "Rows without package_id omit package_name entirely instead of carrying package_name: null as required by the enriched-row contract."
+      },
+      {
+        "endpoint": "GET /api/finance/invoices/*.pdf",
+        "issue": "Extracted PDF text still shows missing-glyph squares for the rupee symbol under ReportLab Helvetica."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "CustomerList advanced zone filter",
+        "issue": "The zone catalogue request is GET /api/health-zones, which returns 404 because the backend route is GET /api/zones. fltr-zone therefore contains only 'All health zones' and cannot be turned on.",
+        "selector": "[data-testid='fltr-zone']",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Advanced zone filtering",
+        "issue": "CustomerList.jsx calls nonexistent /health-zones; browser captured the 404 and the seeded zone never appeared.",
+        "affected_selectors": ["fltr-zone", "cust-summary-strip"]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "Customers advanced filters",
+        "issues": [
+          "Registered-from/to use native input[type=date] browser pickers rather than the shared shadcn calendar/date-range component.",
+          "CustomerList.jsx is 910 lines and combines data fetching, filtering, table rendering, CSV, bulk-delete, summary and quick-edit modals; it exceeds the 700-line maintainability threshold."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter139_customer_advanced.py",
+    "/app/backend/tests/test_iter139_finance_chat_ai.py",
+    "/app/test_reports/pytest/iter139_customer_advanced_complete.xml",
+    "/app/test_reports/pytest/iter139_iter89_fixes_final.xml",
+    "/app/test_reports/pytest/iter139_cont_auth_playbook.xml",
+    "/app/test_reports/iter139_customers_prepare_ui.py"
+  ],
+  "action_items": [
+    "Compose service_frequency and missing_gps clauses under $and so advanced filters intersect.",
+    "Reject PATCH whenever body.keys() contains a field outside ALLOWED; also add typed enum/range validation for patch values.",
+    "Always emit package_name (null when unassigned) in every enriched customer row.",
+    "Change CustomerList zone catalogue request from /health-zones to /zones and retest fltr-zone plus summary refresh.",
+    "Configure explicit credentialed CORS origins in server.py.",
+    "Replace native date inputs with the shared calendar component and split CustomerList into focused components/hooks."
+  ],
+  "critical_code_review_comments": [
+    "customer_routes.py lines 327-339 reuse the same top-level $or for service-frequency and missing-GPS alternatives, producing OR across different filter dimensions rather than AND of two OR groups.",
+    "customer_routes.py lines 959-963 discard unknown PATCH keys before validation; therefore a typo/unrelated field is silently ignored whenever another allowed key is present.",
+    "PATCH uses an untyped dict and validates neither latitude/longitude bounds nor service_status/service_frequency enum values, allowing invalid persisted state.",
+    "customer_routes.py lines 446-448 only assign package_name when package_id is truthy, making the response schema inconsistent.",
+    "CustomerList.jsx line 112 calls /health-zones while master_routes.py exposes /zones; the resulting 404 makes the new zone control nonfunctional.",
+    "Browser console repeatedly reported a duplicate React key for catalogue id cfd4f46b-b58f-4f29-a2d5-a98988bd584c; catalogue responses/rendering should be deduplicated to avoid unstable option reconciliation."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter139_customer_advanced.py",
+    "/app/backend/tests/test_iter139_finance_chat_ai.py",
+    "/app/test_reports/iter139_customers_prepare_ui.py",
+    "/app/frontend/src/pages/customers/CustomerList.jsx",
+    "/app/test_reports/iteration_90.json"
+  ],
+  "success_rate": {
+    "backend": "91.1% (41/45: customer suite 34/37, Iteration 89 fixes 3/3, auth playbook 4/5)",
+    "frontend": "95.7% of requested customer-list flows (all exercised flows passed except zone filter catalogue/integration)"
+  },
+  "seed_data_creation": "Created isolated TEST_ITER139_CUSTOMERS API fixtures and TEST_ITER139_CUST_UI browser customers, locations, package, partner and service history. All fixtures, audits and OTP challenges were cleaned after testing.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Retest the three failing cases in test_iter139_customer_advanced.py, test_iter136_auth_playbook.py CORS, and browser fltr-zone after changing /health-zones to /zones. Iteration 89 fixes are green: both location PDF groups expose a Customer column with payer identity, and tz offset 0 is honored. Frontend GPS/package PATCH flows, latest-serviced order, all other advanced controls, reset, summary location update, CSV modal, backfill confirmation and Add customer passed. quick-edit package testids were made unique: modal quick-edit-package and select quick-edit-package-select.",
+  "rca_of_the_issue": "The main list-filter defect is query composition: independent OR predicates are concatenated into one union. PATCH validation filters before checking instead of rejecting unknown input. The zone UI failure is a direct frontend/backend route-name mismatch. The missing package_name is conditional enrichment rather than a stable response schema. CORS remains hard-coded wildcard/non-credentialed in server.py."
+}

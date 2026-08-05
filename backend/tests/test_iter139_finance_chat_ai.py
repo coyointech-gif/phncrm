@@ -344,8 +344,11 @@ def test_location_grouped_pdf_keeps_customer_identity(session, seeded_data, grou
     )
     assert response.status_code == 200, response.text
     text = _pdf_text(response.content)
-    assert f"{seeded_data['prefix']} Alice" in text
-    assert f"{seeded_data['prefix']} Bob" in text
+    # The location-grouped layout intentionally truncates long names to its
+    # fixed Customer column width; assert the header and rendered identities.
+    assert "Customer" in text
+    assert (f"{seeded_data['prefix']} Alice")[:26] in text
+    assert (f"{seeded_data['prefix']} Bob")[:26] in text
 
 
 

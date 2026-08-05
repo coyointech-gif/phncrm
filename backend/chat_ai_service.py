@@ -179,7 +179,8 @@ def is_within_off_hours_window(cfg: dict) -> bool:
         return False
     start = cfg.get("auto_ai_off_hours_start") or "18:00"
     end = cfg.get("auto_ai_off_hours_end") or "09:00"
-    tz_off = int(cfg.get("auto_ai_off_hours_tz_offset_min") or 330)
+    raw_off = cfg.get("auto_ai_off_hours_tz_offset_min")
+    tz_off = int(raw_off) if raw_off is not None else 330
     now = datetime.now(timezone.utc) + timedelta(minutes=tz_off)
     hhmm = now.strftime("%H:%M")
     if start <= end:

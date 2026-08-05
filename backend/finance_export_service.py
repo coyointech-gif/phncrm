@@ -398,13 +398,25 @@ def build_consolidated_pdf(
         c.rect(margin, y - 0.55 * cm, W - 2 * margin, 0.55 * cm, fill=1, stroke=0)
         c.setFillColor(white)
         c.setFont("Helvetica-Bold", 8.5)
-        cols_tbl = [
-            ("Invoice No", 3.4 * cm),
-            ("Service Date", 2.6 * cm),
-            ("Items", 4.8 * cm),
-            ("Amount ₹", 2.2 * cm),
-            ("Status", 2.0 * cm),
-        ]
+        # When grouped by lsgd/ward we surface the customer name so the
+        # payer of each line is visible (otherwise the row is anonymous).
+        if group_by == "customer":
+            cols_tbl = [
+                ("Invoice No", 3.4 * cm),
+                ("Service Date", 2.6 * cm),
+                ("Items", 4.8 * cm),
+                ("Amount ₹", 2.2 * cm),
+                ("Status", 2.0 * cm),
+            ]
+        else:
+            cols_tbl = [
+                ("Invoice No", 2.8 * cm),
+                ("Date", 2.0 * cm),
+                ("Customer", 4.0 * cm),
+                ("Items", 3.2 * cm),
+                ("Amount ₹", 2.0 * cm),
+                ("Status", 1.6 * cm),
+            ]
         xh = margin + 0.2 * cm
         for label, w in cols_tbl:
             c.drawString(xh, y - 0.38 * cm, label)
@@ -442,20 +454,37 @@ def build_consolidated_pdf(
                 (it.get("label") or "").split(":", 1)[-1].strip()
                 for it in items[:3]
                 if not it.get("package_quota_summary") and not it.get("section_header")
-            )[:52]
+            )
+            item_labels = item_labels[:52]
             if not item_labels:
                 item_labels = f"{len(items)} line(s)"
-            row = [
-                inv.get("invoice_no") or "—",
-                _fmt_date(inv.get("date")),
-                item_labels,
-                f"{float(inv.get('total') or 0):,.2f}",
-                (inv.get("payment_status") or "").upper(),
-            ]
+            if group_by == "customer":
+                row = [
+                    inv.get("invoice_no") or "—",
+                    _fmt_date(inv.get("date")),
+                    item_labels,
+                    f"{float(inv.get('total') or 0):,.2f}",
+                    (inv.get("payment_status") or "").upper(),
+                ]
+            else:
+                cust = cust_lookup.get(inv.get("customer_id")) or {}
+                cust_name = (cust.get("name")
+                              or (inv.get("customer") or {}).get("name")
+                              or "Walk-in")[:26]
+                row = [
+                    inv.get("invoice_no") or "—",
+                    _fmt_date(inv.get("date")),
+                    cust_name,
+                    (item_labels[:36] or "—"),
+                    f"{float(inv.get('total') or 0):,.2f}",
+                    (inv.get("payment_status") or "").upper(),
+                ]
+            status_col_idx = len(cols_tbl) - 1
+            amount_col_idx = len(cols_tbl) - 2
             xh = margin + 0.2 * cm
             for j, (label, w) in enumerate(cols_tbl):
                 val = row[j]
-                if j == 4:
+                if j == status_col_idx:
                     st = val.lower()
                     pc = (PAID_GREEN if st == "paid"
                           else UNPAID_AMBER if st == "unpaid" else MUTED)
@@ -467,7 +496,7 @@ def build_consolidated_pdf(
                     c.drawString(xh + 0.12 * cm, y - 0.28 * cm, val)
                     c.setFillColor(black)
                     c.setFont("Helvetica", 8.5)
-                elif j == 3:
+                elif j == amount_col_idx:
                     c.drawRightString(xh + w - 0.2 * cm, y - 0.32 * cm, val)
                 else:
                     c.drawString(xh, y - 0.32 * cm, val)
