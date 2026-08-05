@@ -4,8 +4,9 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Phone, PhoneIncoming, PhoneOutgoing, PhoneX, PhoneSlash, User,
-  ArrowClockwise, Plus, Note, Clock, CheckCircle, Warning,
+  ArrowClockwise, Plus, Note, Clock, CheckCircle, Warning, ChartLineUp,
 } from "@phosphor-icons/react";
+import { Link } from "react-router-dom";
 
 const TYPE_ICON = {
   incoming: PhoneIncoming,
@@ -98,6 +99,10 @@ export default function PhoneCRM() {
                   }`}>
             <Warning size={11}/>Auto-ticket: {autoTicketEnabled ? "ON" : "OFF"}
           </button>
+          <Link to="/crm/phone/report" data-testid="phone-report-link"
+                className="h-10 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+            <ChartLineUp size={12}/>Analytics
+          </Link>
           <button onClick={load} data-testid="phone-refresh"
                   className="h-10 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
             <ArrowClockwise size={12}/>Refresh

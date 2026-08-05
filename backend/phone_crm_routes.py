@@ -458,3 +458,145 @@ async def call_summary(
         "pending_callback": pending_callback,
         "unmatched": unmatched,
     }
+
+
+@router.get("/crm/phone/report")
+async def phone_report(
+    days: int = 7,
+    user: dict = Depends(require_roles(*_STAFF_ROLES)),
+):
+    """Iter 144 · weekly call-analytics report.
+
+    Returns two breakdowns for the given window:
+      - by_staff — missed / attended / outgoing / total per staff member
+      - by_lsgd  — same, grouped by the matched customer's LSGD
+    Plus a per-day series for the header sparkline.
+    """
+    tid = user["tenant_id"]
+    days = max(1, min(days, 90))
+    today = datetime.now(timezone.utc).date()
+    start_day = today - timedelta(days=days - 1)
+    since = datetime(start_day.year, start_day.month, start_day.day,
+                      tzinfo=timezone.utc).isoformat()
+
+    # --- Per-staff aggregation ------------------------------------------
+    staff_agg: dict[str, dict] = {}
+    async for c in db.phone_calls.find(
+        {"tenant_id": tid, "started_at": {"$gte": since}},
+        {"_id": 0, "staff_id": 1, "staff_name": 1, "type": 1,
+         "duration_sec": 1, "outcome": 1, "customer_id": 1},
+    ):
+        sid = c.get("staff_id") or "__none__"
+        row = staff_agg.setdefault(sid, {
+            "staff_id": sid, "staff_name": c.get("staff_name") or "—",
+            "total": 0, "incoming": 0, "outgoing": 0,
+            "attended": 0, "missed": 0, "callback_pending": 0,
+        })
+        row["total"] += 1
+        t = c.get("type")
+        if t == "incoming":
+            row["incoming"] += 1
+            if (c.get("duration_sec") or 0) > 0:
+                row["attended"] += 1
+        elif t == "outgoing":
+            row["outgoing"] += 1
+        elif t == "missed":
+            row["missed"] += 1
+        if c.get("outcome") == "callback_needed":
+            row["callback_pending"] += 1
+
+    by_staff = sorted(staff_agg.values(),
+                       key=lambda r: (-r["total"], r["staff_name"]))
+
+    # --- Per-LSGD aggregation via customer join -------------------------
+    # Pull the phones for matched calls and their customer.lsgd
+    cust_ids = set()
+    async for c in db.phone_calls.find(
+        {"tenant_id": tid, "started_at": {"$gte": since},
+         "customer_id": {"$nin": [None, ""]}},
+        {"_id": 0, "customer_id": 1},
+    ):
+        cust_ids.add(c["customer_id"])
+    cust_map: dict[str, dict] = {}
+    if cust_ids:
+        async for cu in db.customers.find(
+            {"tenant_id": tid, "id": {"$in": list(cust_ids)}},
+            {"_id": 0, "id": 1, "lsgd_id": 1},
+        ):
+            cust_map[cu["id"]] = cu
+    lsgd_ids = list({(c.get("lsgd_id") or "").strip() for c in cust_map.values()
+                     if c.get("lsgd_id")})
+    lsgd_name: dict[str, str] = {}
+    if lsgd_ids:
+        async for loc in db.locations.find(
+            {"tenant_id": tid, "id": {"$in": lsgd_ids}},
+            {"_id": 0, "id": 1, "name": 1},
+        ):
+            lsgd_name[loc["id"]] = loc.get("name") or loc["id"]
+
+    lsgd_agg: dict[str, dict] = {}
+    async for c in db.phone_calls.find(
+        {"tenant_id": tid, "started_at": {"$gte": since}},
+        {"_id": 0, "customer_id": 1, "type": 1, "duration_sec": 1},
+    ):
+        cu = cust_map.get(c.get("customer_id") or "")
+        key = (cu or {}).get("lsgd_id") or "__unmatched__"
+        row = lsgd_agg.setdefault(key, {
+            "lsgd_id": key,
+            "lsgd_name": lsgd_name.get(key) or (
+                "— No customer matched —" if key == "__unmatched__"
+                else "Unknown LSGD"
+            ),
+            "total": 0, "incoming": 0, "outgoing": 0,
+            "attended": 0, "missed": 0,
+        })
+        row["total"] += 1
+        t = c.get("type")
+        if t == "incoming":
+            row["incoming"] += 1
+            if (c.get("duration_sec") or 0) > 0:
+                row["attended"] += 1
+        elif t == "outgoing":
+            row["outgoing"] += 1
+        elif t == "missed":
+            row["missed"] += 1
+
+    by_lsgd = sorted(lsgd_agg.values(),
+                     key=lambda r: (-r["total"], r["lsgd_name"]))
+
+    # --- Daily series --------------------------------------------------
+    daily = {}
+    async for c in db.phone_calls.find(
+        {"tenant_id": tid, "started_at": {"$gte": since}},
+        {"_id": 0, "type": 1, "started_at": 1, "duration_sec": 1},
+    ):
+        day = str(c.get("started_at") or "")[:10]
+        row = daily.setdefault(day, {"day": day, "missed": 0, "attended": 0, "outgoing": 0})
+        t = c.get("type")
+        if t == "missed":
+            row["missed"] += 1
+        elif t == "incoming" and (c.get("duration_sec") or 0) > 0:
+            row["attended"] += 1
+        elif t == "outgoing":
+            row["outgoing"] += 1
+    series: list[dict] = []
+    for i in range(days - 1, -1, -1):
+        d = (today - timedelta(days=i)).isoformat()
+        series.append(daily.get(d, {"day": d, "missed": 0, "attended": 0, "outgoing": 0}))
+
+    total_missed = sum(r["missed"] for r in series)
+    total_attended = sum(r["attended"] for r in series)
+    response_rate = round(
+        (total_attended / (total_attended + total_missed)) * 100, 1,
+    ) if (total_attended + total_missed) else 0.0
+
+    return {
+        "days": days,
+        "since": since,
+        "total_missed": total_missed,
+        "total_attended": total_attended,
+        "response_rate": response_rate,
+        "by_staff": by_staff,
+        "by_lsgd": by_lsgd,
+        "series": series,
+    }

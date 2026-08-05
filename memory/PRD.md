@@ -6,7 +6,18 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
-### Iter 143 (2026-08) — Missed-Call Auto-Ticket + Overlay source + APK CI
+### Iter 144 (2026-08) — Phone Analytics dashboard
+
+- New endpoint `GET /api/crm/phone/report?days=7|14|30` returns
+  `{response_rate, total_attended, total_missed, by_staff[], by_lsgd[],
+  series[]}` — per-staff and per-LSGD breakdowns of incoming / attended
+  / missed / outgoing plus a daily bar-chart series.
+- New page `/crm/phone/report` (linked as "Analytics" button from
+  `/crm/phone` header). Renders headline cards, daily bar chart, and
+  two tables (by staff + by LSGD) with per-row attend % badge that
+  colour-shifts to red under 50% so ops can spot response gaps.
+
+
 
 **Missed-Call Auto-Ticket** (`phone_crm_routes.py`)
 - New setting `phone_auto_ticket_enabled` (default true) with
