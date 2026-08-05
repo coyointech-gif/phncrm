@@ -1,0 +1,11 @@
+# Node
+node_modules/
+
+# Vite build output
+dist/
+
+# Capacitor generated Android project (created by CI via `npx cap add android`)
+android/
+
+# OS
+.DS_Store

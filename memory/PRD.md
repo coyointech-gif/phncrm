@@ -6265,3 +6265,17 @@ Backend: `/app/backend/registration_cert_routes.py`
 - Backend `/api/manual-payments` endpoint tested and verified: admin JWT returns the 1 pending row correctly. Data + endpoint are healthy on preview.
 - Frontend hardening: `.then` now defensively unwraps `[]` vs `{items: []}` shapes, `.catch` logs the error to console (previously silent), and a row count chip is shown next to the filter tabs (data-testid=manual-count) so admins can distinguish "empty state" from "load failed".
 - Production reports of empty list are likely a tenant-data situation on the live DB; the improved logging + row-count chip will make future issues self-diagnosing.
+
+---
+
+## Iteration 143 (2026-02) — GitHub Actions CI Fix for Companion APK
+
+**Fixes applied to `/app/.github/workflows/companion-apk.yml` and `/app/companion-android/`**:
+- Bumped `node-version` `20 → 22` (LTS) and `setup-java@v4 → v5` to clear Node 20 deprecation warnings.
+- Removed invalid dep `capacitor-plugin-call-log@^1.0.0` from `package.json` — package does not exist on npm and was causing `yarn install` to 404 (was only in a commented-out import; native Kotlin overlay is used instead).
+- Committed a fresh `yarn.lock` so caching + `--frozen-lockfile` are viable.
+- Created missing `index.html` at `/app/companion-android/index.html` — Vite entry required for `yarn build`.
+- Added `/app/companion-android/.gitignore` for `node_modules/`, `dist/`, generated `android/`.
+- Re-enabled `cache: yarn` with `cache-dependency-path: companion-android/yarn.lock` in the workflow.
+- Local verification: `yarn install` ✅, `yarn build` ✅ (155 kB bundled).
+- CI verification pending user push.
