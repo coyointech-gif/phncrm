@@ -1,78 +1,48 @@
 {
-  "summary": "Iteration 141 backend and frontend verification completed. Handoff queue list/count/actions, skills normalization, direct and create-time auto-assignment, settings roundtrip, admin 2FA UI, dashboard tiles, queue UI, sidebar badge, ticket toggles/buttons, and AI badges passed. One AI coverage boundary defect, the existing credentialed-CORS failure, and mobile Tickets clipping remain.",
+  "verdict": "not_fixed",
+  "user_reported_bug": "iter141 boundary defect: GET /api/analytics/ai-coverage?days=7 was returning totals based on a rolling now-minus-7-days timestamp while the series contains 7 calendar days, so a message from the partial 8th day was counted in the totals but not in any visible daily bucket. Also the dashboard sparkline sometimes rendered at width(-1)/height(-1).",
+  "summary": "Focused retest only. No relevant testing skill found. Backend AI coverage boundary is fixed: seeded visible 7-day data plus omitted partial-8th-day messages returned totals equal to series sums. Dashboard tile rendered with positive dimensions and showed seeded data, but Recharts still logged width(-1)/height(-1) warnings including the AI tile width(99%)/minHeight(60) warning, so the full user-reported bug is not fixed.",
   "backend_issues": {
-    "critical": [
-      {
-        "endpoint": "GET /api/analytics/ai-coverage?days=7",
-        "issue": "Totals use a rolling now-minus-7-days timestamp while series contains today plus the prior 6 calendar dates. A message on the omitted partial 8th date is counted in total_customer_msgs but absent from all 7 series buckets (reproduced total 5 vs series sum 4).",
-        "priority": "HIGH"
-      },
-      {
-        "endpoint": "OPTIONS /api/auth/login",
-        "issue": "Credentialed CORS playbook still fails: Access-Control-Allow-Origin is '*' and Access-Control-Allow-Credentials is not true instead of returning the explicit preview origin with credentials enabled.",
-        "priority": "HIGH"
-      }
-    ],
+    "critical": [],
     "minor": []
   },
   "frontend_issues": {
     "ui_bugs": [
       {
-        "component": "Dashboard charts",
-        "issue": "Dashboard load repeatedly logs Recharts width(-1)/height(-1) warnings; the AI coverage sparkline area appeared blank during the tested load despite staff-series data.",
+        "component": "Dashboard AI coverage tile",
+        "issue": "With seeded AI coverage data, the sparkline rendered at positive size (container 1009.125x64, SVG 1009x64) but browser console still logged Recharts width(-1)/height(-1) warnings, including the AI tile's width(99%)/minHeight(60) ResponsiveContainer warning.",
         "selector": "[data-testid='ai-coverage-tile'] .recharts-responsive-container",
-        "priority": "LOW"
+        "priority": "HIGH"
       }
     ],
     "integration_issues": [],
-    "design_issues": [
-      {
-        "screen": "CRM Tickets at 390px mobile viewport",
-        "issues": [
-          "The always-expanded 256px sidebar leaves only about 134px for content.",
-          "tickets-table measured 814px inside an 86px parent whose overflow-x is hidden, clipping filters, ticket columns, and actions with no horizontal access."
-        ]
-      }
-    ]
+    "design_issues": []
   },
   "test_report_links": [
-    "/app/backend/tests/test_iter141_ai_handoff_autoassign.py",
-    "/app/test_reports/pytest/iter141_ai_handoff_autoassign.xml",
-    "/app/backend/tests/test_iter136_auth_playbook.py",
-    "/app/test_reports/pytest/iter141_auth_playbook.xml",
-    "/app/test_reports/iter141_prepare_ui.py",
-    "/app/test_reports/iter141_cleanup_ui.py",
-    "/app/test_reports/iter141_prepare_ui_login.py"
+    "/app/test_reports/iter141_bug_backend_seed_and_check.py",
+    "/app/test_reports/iter141_bug_dashboard_check.py"
   ],
   "action_items": [
-    "Align ai-coverage aggregation start with the first returned calendar day (UTC midnight) so each total equals the sum of its 7 visible daily buckets.",
-    "Configure CORSMiddleware from explicit environment-driven origins with allow_credentials=true.",
-    "Make AppShell/sidebar responsive and use an overflow-x-auto table container or mobile ticket-card layout.",
-    "Stabilize Dashboard chart container dimensions before rendering ResponsiveContainer.",
-    "Batch/join handoff customer and latest-message enrichment instead of issuing two queries per conversation."
+    "Fix Dashboard chart mounting/sizing so the AI coverage tile emits no Recharts width(-1)/height(-1) warning when data is present; consider explicit ResponsiveContainer minWidth, delayed render after layout measurement, or a fixed-size wrapper until measured.",
+    "Retest /dashboard console logs after the chart sizing change; backend boundary API can be reused with the provided seed script."
   ],
   "critical_code_review_comments": [
-    "ai_assist_routes.py computes since as now - timedelta(days), but constructs series from calendar dates; this creates a partial eighth-day totals bucket that the response never exposes.",
-    "list_handoff_queue performs an N+1 pattern (one customer query and one message query per conversation), reaching roughly 1001 database operations at limit=500.",
-    "Tickets.jsx is 2231 lines, far beyond the 700-line threshold; split table/row, create/edit modals, AI panel, and toggle components.",
-    "server.py still hard-codes wildcard non-credentialed CORS despite the credentialed auth-cookie playbook.",
-    "POST /crm/tickets/{tid}/auto-assign does not guard against an already-assigned ticket, so a direct API call can overwrite a human assignment even though the UI only exposes Auto-assign for unassigned rows."
+    "ai_assist_routes.py now aligns the aggregation start to UTC midnight of the first visible calendar bucket; runtime API evidence confirmed totals equal visible series sums and partial-8th-day records are excluded.",
+    "Dashboard.jsx wrapper minWidth plus ResponsiveContainer minHeight did not eliminate mount-time Recharts dimension warnings; the console warning mentioning width(99%) and minHeight(60) points at the AI coverage ResponsiveContainer."
   ],
   "updated_files": [
-    "/app/backend/tests/test_iter141_ai_handoff_autoassign.py",
-    "/app/frontend/src/components/layout/Sidebar.jsx",
-    "/app/test_reports/iter141_prepare_ui.py",
-    "/app/test_reports/iter141_cleanup_ui.py",
-    "/app/test_reports/iter141_prepare_ui_login.py",
+    "/app/test_reports/iter141_bug_backend_seed_and_check.py",
+    "/app/test_reports/iter141_bug_dashboard_check.py",
+    "/app/test_reports/bug_verification_141.json",
     "/app/test_reports/iteration_141.json"
   ],
   "success_rate": {
-    "backend": "92.9% Iteration 141 feature suite (13/14); auth playbook 80% (4/5)",
-    "frontend": "100% requested functional E2E checks passed; one mobile responsive design defect found"
+    "backend": "100% (focused AI coverage boundary API check passed)",
+    "frontend": "50% (sparkline positive dimensions/data passed; no Recharts width(-1)/height(-1) warnings failed)"
   },
-  "seed_data_creation": "Created one isolated temporary backend tenant/admin with handoff conversations, messages, customers, analytics messages, settings, and tickets; pytest teardown removed it. Created one flagged conversation/customer and one unassigned ticket in the admin tenant for UI E2E, then removed all fixtures and restored tickets_auto_assign_enabled=true. Existing manager billing/delivery skills were not changed.",
-  "should_call_test_agent_after_fix": true,
-  "should_main_agent_self_test": false,
-  "context_for_next_testing_agent": "Retest the new boundary assertion in test_iter141_ai_handoff_autoassign.py and credentialed CORS. All other 13 Iteration 141 backend checks pass. Frontend admin 2FA, dashboard data testids, populated/empty handoff states, highlight/actions/reactivate removal, sidebar count badge, ticket inline auto-assign, tenant toggle, and fresh-load AI badge passed. Sidebar badge/link testids were normalized from double-leading hyphens to nav-badge-crm-handoff-queue/nav-crm-handoff-queue.",
-  "rca_of_the_issue": "AI coverage mismatch is caused by mixing a rolling 168-hour Mongo match boundary with seven UTC calendar-date output buckets. CORS is caused by allow_origins=['*'] plus allow_credentials=False. Mobile clipping is caused by the fixed-width sidebar and overflow-hidden table wrapper without a responsive fallback."
+  "seed_data_creation": "Created an isolated tenant/user and 8 chat_messages: 5 visible messages across the current 7 calendar buckets and 3 omitted partial-8th-day messages. Backend returned customer=2, ai=1, staff=2 matching visible series sums. Fixtures were cleaned up after testing.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "No relevant testing skill found. To retest, run python /app/test_reports/iter141_bug_backend_seed_and_check.py, then load /dashboard with the generated fixture token using the dashboard Playwright script. In this run, API statuses from the dashboard were [200, 200], tile text showed customer 2 / AI 1 / staff 2 / 33.3%, but Recharts dimension warnings persisted.",
+  "rca_of_the_issue": "The backend defect was addressed by using the first visible UTC calendar day as the match boundary. The remaining frontend failure appears to be a chart layout timing/sizing issue: ResponsiveContainer still mounts before a positive measured size is available, producing width(-1)/height(-1) console warnings even though it later renders at a positive size."
 }

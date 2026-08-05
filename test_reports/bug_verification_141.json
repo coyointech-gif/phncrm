@@ -1,0 +1,48 @@
+{
+  "verdict": "not_fixed",
+  "user_reported_bug": "iter141 boundary defect: GET /api/analytics/ai-coverage?days=7 was returning totals based on a rolling now-minus-7-days timestamp while the series contains 7 calendar days, so a message from the partial 8th day was counted in the totals but not in any visible daily bucket. Also the dashboard sparkline sometimes rendered at width(-1)/height(-1).",
+  "summary": "Focused retest only. No relevant testing skill found. Backend AI coverage boundary is fixed: seeded visible 7-day data plus omitted partial-8th-day messages returned totals equal to series sums. Dashboard tile rendered with positive dimensions and showed seeded data, but Recharts still logged width(-1)/height(-1) warnings including the AI tile width(99%)/minHeight(60) warning, so the full user-reported bug is not fixed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Dashboard AI coverage tile",
+        "issue": "With seeded AI coverage data, the sparkline rendered at positive size (container 1009.125x64, SVG 1009x64) but browser console still logged Recharts width(-1)/height(-1) warnings, including the AI tile's width(99%)/minHeight(60) ResponsiveContainer warning.",
+        "selector": "[data-testid='ai-coverage-tile'] .recharts-responsive-container",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/test_reports/iter141_bug_backend_seed_and_check.py",
+    "/app/test_reports/iter141_bug_dashboard_check.py"
+  ],
+  "action_items": [
+    "Fix Dashboard chart mounting/sizing so the AI coverage tile emits no Recharts width(-1)/height(-1) warning when data is present; consider explicit ResponsiveContainer minWidth, delayed render after layout measurement, or a fixed-size wrapper until measured.",
+    "Retest /dashboard console logs after the chart sizing change; backend boundary API can be reused with the provided seed script."
+  ],
+  "critical_code_review_comments": [
+    "ai_assist_routes.py now aligns the aggregation start to UTC midnight of the first visible calendar bucket; runtime API evidence confirmed totals equal visible series sums and partial-8th-day records are excluded.",
+    "Dashboard.jsx wrapper minWidth plus ResponsiveContainer minHeight did not eliminate mount-time Recharts dimension warnings; the console warning mentioning width(99%) and minHeight(60) points at the AI coverage ResponsiveContainer."
+  ],
+  "updated_files": [
+    "/app/test_reports/iter141_bug_backend_seed_and_check.py",
+    "/app/test_reports/iter141_bug_dashboard_check.py",
+    "/app/test_reports/bug_verification_141.json",
+    "/app/test_reports/iteration_141.json"
+  ],
+  "success_rate": {
+    "backend": "100% (focused AI coverage boundary API check passed)",
+    "frontend": "50% (sparkline positive dimensions/data passed; no Recharts width(-1)/height(-1) warnings failed)"
+  },
+  "seed_data_creation": "Created an isolated tenant/user and 8 chat_messages: 5 visible messages across the current 7 calendar buckets and 3 omitted partial-8th-day messages. Backend returned customer=2, ai=1, staff=2 matching visible series sums. Fixtures were cleaned up after testing.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "No relevant testing skill found. To retest, run python /app/test_reports/iter141_bug_backend_seed_and_check.py, then load /dashboard with the generated fixture token using the dashboard Playwright script. In this run, API statuses from the dashboard were [200, 200], tile text showed customer 2 / AI 1 / staff 2 / 33.3%, but Recharts dimension warnings persisted.",
+  "rca_of_the_issue": "The backend defect was addressed by using the first visible UTC calendar day as the match boundary. The remaining frontend failure appears to be a chart layout timing/sizing issue: ResponsiveContainer still mounts before a positive measured size is available, producing width(-1)/height(-1) console warnings even though it later renders at a positive size."
+}

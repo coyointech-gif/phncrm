@@ -164,7 +164,13 @@ async def ai_coverage(
     staff replies. `resolution_rate` = ai / (ai + staff)."""
     tid = user["tenant_id"]
     days = max(1, min(days, 90))
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    # Align the aggregation start with the beginning of the earliest
+    # calendar bucket in the series so the totals equal the sum of the
+    # visible daily buckets.
+    today = datetime.now(timezone.utc).date()
+    start_day = today - timedelta(days=days - 1)
+    since = datetime(start_day.year, start_day.month, start_day.day,
+                       tzinfo=timezone.utc).isoformat()
 
     # Group per-day + per-role using a single aggregation.
     pipeline = [
@@ -200,7 +206,6 @@ async def ai_coverage(
     resolution_rate = round((ai / (ai + staff)) * 100, 1) if (ai + staff) else 0.0
     # Fill missing days with zeros so the sparkline is continuous.
     series: list[dict] = []
-    today = datetime.now(timezone.utc).date()
     for i in range(days - 1, -1, -1):
         d = (today - timedelta(days=i)).isoformat()
         series.append({
