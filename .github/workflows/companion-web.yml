@@ -1,0 +1,65 @@
+name: Publish Rescigo Phone Web Bundle
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "companion-android/src/**"
+      - "companion-android/index.html"
+      - "companion-android/vite.config.js"
+      - "companion-android/package.json"
+      - "companion-android/yarn.lock"
+  workflow_dispatch:
+
+# Allow the workflow to write the built bundle back into the repo.
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    # Skip when the commit itself was produced by this workflow to
+    # avoid an infinite loop.
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: companion-android }
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: true
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: yarn
+          cache-dependency-path: companion-android/yarn.lock
+
+      - name: Install JS deps
+        run: yarn install --frozen-lockfile
+
+      - name: Build Vite bundle
+        run: yarn build
+
+      - name: Copy dist into backend/static/companion
+        working-directory: .
+        run: |
+          mkdir -p backend/static/companion
+          rm -rf backend/static/companion/*
+          cp -r companion-android/dist/* backend/static/companion/
+
+      - name: Commit the refreshed bundle
+        working-directory: .
+        env:
+          GH_ACTOR: ${{ github.actor }}
+        run: |
+          git config user.name  "rescigo-ci"
+          git config user.email "ci@rescigo.in"
+          if git diff --quiet -- backend/static/companion; then
+            echo "→ Nothing new — bundle unchanged."
+            exit 0
+          fi
+          git add backend/static/companion
+          git commit -m "chore(companion): refresh web bundle [skip ci]"
+          git push

@@ -2,7 +2,12 @@
   "appId": "in.rescigo.phonecrm",
   "appName": "Rescigo Phone",
   "webDir": "dist",
-  "backgroundColor": "#F7F6F2",
+  "backgroundColor": "#0B180A",
+  "server": {
+    "url": "https://rescigo.in/api/companion/",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
   "android": {
     "allowMixedContent": false,
     "captureInput": true

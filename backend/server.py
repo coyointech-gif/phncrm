@@ -225,6 +225,18 @@ app.include_router(api_router)
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 app.mount("/api/media", StaticFiles(directory=str(PUB_MEDIA_DIR)), name="media")
 
+# Iter 147 · Companion-app thin-shell — serve the Rescigo Phone JS bundle
+# from disk at /api/companion/ (under the /api/* prefix so it goes to
+# the FastAPI backend, not the React frontend). Live JS updates now
+# ship on backend redeploy — no APK reinstall.
+COMPANION_DIR = ROOT_DIR / "static" / "companion"
+COMPANION_DIR.mkdir(parents=True, exist_ok=True)
+app.mount(
+    "/api/companion",
+    StaticFiles(directory=str(COMPANION_DIR), html=True),
+    name="companion",
+)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

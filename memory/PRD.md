@@ -6375,3 +6375,30 @@ permissions (`READ_CALL_LOG`, `READ_PHONE_STATE`, `SYSTEM_ALERT_WINDOW`,
 6. **Workflow** (`.github/workflows/companion-apk.yml`):
    Runs `scripts/apply-native.sh` between `cap add android` and
    `cap sync` so the native patches persist across CI rebuilds.
+
+---
+
+## Iteration 147 (2026-02) — Thin-Shell Companion (Live JS Updates)
+
+**Idea:** APK becomes a shell that loads its UI from `https://rescigo.in/api/companion/`. JS updates ship on backend redeploy, no APK reinstall.
+
+**Backend** (`server.py`):
+- Mount `/api/companion` → `backend/static/companion/` (StaticFiles, html=True).
+- Verified via curl: `/api/companion/` returns 200 with the companion HTML, `/api/companion/assets/*.js` serves the bundle. ✅
+
+**Vite config** (`companion-android/vite.config.js`):
+- `base: "/api/companion/"` so emitted `<script src>` and asset URLs are absolute-prefixed under the backend static mount.
+
+**Capacitor** (`capacitor.config.json`):
+- `server.url = "https://rescigo.in/api/companion/"` + `androidScheme=https`. The APK opens directly against this URL on every launch.
+- `webDir: "dist"` kept only because Capacitor CLI requires it during `cap sync`; the local bundle is never loaded at runtime.
+
+**Automation** (`.github/workflows/companion-web.yml`):
+- Triggers on push when JS files change under `companion-android/src/**` / `index.html` / `vite.config.js` / `package.json` / `yarn.lock`.
+- `permissions: contents: write` — the workflow rebuilds the Vite bundle, copies it into `backend/static/companion/`, and commits back to `main` with `[skip ci]` (loop-safe).
+
+**Dev script** (`scripts/publish-companion.sh`): local escape hatch — builds and copies without CI.
+
+**Docs** (`companion-android/UPDATE_FLOW.md`): two-lane update model — JS/CSS via backend redeploy, native via APK rebuild.
+
+**Verified live:** Rescigo Phone login screen renders at `https://rescigo-master-panel.preview.emergentagent.com/api/companion/` (screenshot captured, data-testid=login-form present).
