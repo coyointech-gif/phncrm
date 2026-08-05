@@ -1,0 +1,47 @@
+{
+  "summary": "Draft-invoice editor feature passed end-to-end. The final backend regression run passed 19/19 tests, including exact product stamping/amount/totals and SR fallback coverage. Admin UI login completed through the real password + 8-digit email OTP flow. The pending-invoices editor rendered primary tags and SR metadata, added/edited/removed waste and product rows, updated live totals in 428-429 ms, saved without error, closed, and rebuilt persisted rows after reopening. One separate auth-playbook issue remains: CORS is wildcard/non-credentialed instead of explicit-origin credentialed.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "OPTIONS /api/auth/login",
+        "issue": "CORS preflight returns Access-Control-Allow-Origin: * and does not allow credentials. The required auth policy expects the requesting preview origin echoed explicitly with Access-Control-Allow-Credentials: true.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter136_invoice_pending.py",
+    "/app/backend/tests/test_iter137_per_line_gst.py",
+    "/app/backend/tests/test_iter138_draft_invoice_editor.py",
+    "/app/test_reports/pytest/iter138_draft_invoice_regression_final.xml",
+    "/app/test_reports/pytest/iter138_auth_playbook.xml"
+  ],
+  "action_items": [
+    "Replace wildcard CORS in backend/server.py with explicit origins loaded from environment and enable credentials, then rerun test_iter136_auth_playbook.py."
+  ],
+  "critical_code_review_comments": [
+    "backend/server.py lines 224-230 hard-code allow_origins=[\"*\"] and allow_credentials=False, ignoring the configured CORS_ORIGINS value and preventing the required credentialed-cookie CORS policy.",
+    "Target feature review found no blocking defects: draft GET/PUT calculations are tenant-scoped, product items retain product_id, and MongoDB _id is excluded from responses."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter138_draft_invoice_editor.py",
+    "/app/test_reports/iter138_prepare_ui.py",
+    "/app/test_reports/get_login_otp.py",
+    "/app/test_reports/iteration_88.json"
+  ],
+  "success_rate": {
+    "backend": "95.8% (23/24 including auth playbook; draft-invoice regression 19/19)",
+    "frontend": "100% of executed feature and 2FA flows"
+  },
+  "seed_data_creation": "Created one isolated TEST_iter138_ui draft with customer, package, two waste types, product and completed SR; verified save/re-open persistence and then removed all seeded records. Pytest fixtures also cleaned their isolated data.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The target feature is green. Browser E2E used /finance/invoices-pending (not /finance/pending-invoices). Product 250x2 plus package/waste produced live total Rs 737.20 in the UI; backend fixture asserted product amount Rs 500, subtotal Rs 630, GST Rs 95.40 and total Rs 725.40. Live preview response appeared in 428-429 ms. UI seed was cleaned. Only the auth CORS playbook test failed.",
+  "rca_of_the_issue": "The draft-editor implementation behaved correctly. The unrelated auth-policy failure is caused directly by CORSMiddleware being hard-coded to wildcard origin with credentials disabled; the CORS_ORIGINS environment configuration is not consumed."
+}

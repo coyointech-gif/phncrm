@@ -404,7 +404,10 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
             raise HTTPException(400, f"Invalid product_id {pl.product_id}")
         rate = float(p["price"])
         amt = rate * pl.quantity
-        items.append({"label": p["name"], "qty": pl.quantity, "rate": rate, "amount": amt})
+        items.append({
+            "label": p["name"], "qty": pl.quantity, "rate": rate, "amount": amt,
+            "product_id": p["id"],
+        })
         subtotal += amt
 
     return {"items": items, "subtotal": round(subtotal, 2),
@@ -1849,7 +1852,9 @@ async def get_draft_invoice_for_edit(
     iid: str, user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
 ):
     """Fetch a single draft invoice + all lookups needed by the office
-    edit UI (waste-type catalogue, extra charges, current field bags)."""
+    edit UI (waste-type catalogue, extra charges, current field bags,
+    SR meta such as assigned staff / vehicle / date, and the customer's
+    primary waste tag names)."""
     tid = user["tenant_id"]
     inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
     if not inv:
@@ -1857,33 +1862,49 @@ async def get_draft_invoice_for_edit(
     if inv.get("status") != "draft" and inv.get("payment_status") != "draft":
         raise HTTPException(400, "Invoice is not a draft")
 
-    # Rebuild the initial waste_lines from the invoice's items so the UI can
-    # show the current weights (extracts qty_kg on rows that carry them).
+    # Rebuild waste_lines from items — split into "covered" (package
+    # allowance categories, editable as weight only) and "adhoc" (added
+    # ad-hoc via the picker, editable as a full row).
     current_waste_lines = []
+    current_adhoc_waste_lines = []
+    current_product_lines = []
     for it in inv.get("items", []):
         if it.get("section_header") or it.get("package_quota_summary"):
             continue
         if it.get("waste_type_id") and it.get("qty_kg") is not None:
-            current_waste_lines.append({
+            row = {
                 "waste_type_id": it["waste_type_id"],
                 "quantity_kg": float(it.get("qty_kg") or 0),
                 "transaction_type": it.get("transaction_type") or "CHARGE",
                 "label": it.get("label"),
+                "category": it.get("category"),
+            }
+            if it.get("package_covered"):
+                current_waste_lines.append(row)
+            else:
+                current_adhoc_waste_lines.append(row)
+        elif it.get("product_id"):
+            current_product_lines.append({
+                "product_id": it["product_id"],
+                "quantity": int(it.get("qty") or 1),
+                "label": it.get("label"),
             })
 
-    # Package + waste-type roster for the UI to pre-populate the form
+    # Package + waste-type roster (categories covered by the package) so
+    # the UI can pre-populate the covered-weights table.
     pkg = None
     included_types: list[dict] = []
+    covered_categories: list[str] = []
     if inv.get("package_id"):
         pkg = await db.packages.find_one(
             {"id": inv["package_id"], "tenant_id": tid}, {"_id": 0},
         )
         if pkg and pkg.get("items"):
-            cats = list({it.get("category") for it in pkg["items"]
+            covered_categories = list({it.get("category") for it in pkg["items"]
                             if it.get("kind") == "waste" and it.get("category")})
-            if cats:
+            if covered_categories:
                 async for w in db.waste_types.find(
-                    {"tenant_id": tid, "category": {"$in": cats}},
+                    {"tenant_id": tid, "category": {"$in": covered_categories}},
                     {"_id": 0, "id": 1, "category": 1, "waste_name": 1,
                      "customer_rate": 1, "transaction_type": 1},
                 ):
@@ -1899,14 +1920,122 @@ async def get_draft_invoice_for_edit(
         {"tenant_id": tid, "status": {"$ne": "inactive"}}, {"_id": 0},
     ).to_list(200)
 
+    # Full catalogues so the office UI can append ad-hoc items to the
+    # draft invoice (products + any waste type NOT covered by the package
+    # allowance). Only lightweight fields are projected.
+    all_waste_types: list[dict] = []
+    async for w in db.waste_types.find(
+        {"tenant_id": tid},
+        {"_id": 0, "id": 1, "category": 1, "waste_name": 1,
+         "customer_rate": 1, "transaction_type": 1},
+    ):
+        if w.get("category") in covered_categories:
+            continue  # already in included_types above
+        all_waste_types.append({
+            "waste_type_id": w["id"],
+            "waste_name": w.get("waste_name"),
+            "category": w.get("category"),
+            "customer_rate": float(w.get("customer_rate") or 0),
+            "transaction_type": w.get("transaction_type") or "CHARGE",
+        })
+
+    all_products: list[dict] = []
+    async for p in db.products.find(
+        {"tenant_id": tid, "status": {"$ne": "inactive"}},
+        {"_id": 0, "id": 1, "name": 1, "price": 1, "sku": 1, "unit": 1},
+    ):
+        all_products.append({
+            "id": p["id"],
+            "name": p.get("name"),
+            "price": float(p.get("price") or 0),
+            "sku": p.get("sku"),
+            "unit": p.get("unit"),
+        })
+
+    # Enrich customer with primary waste tag names (e.g. Baby Diaper,
+    # Adult Diaper, Sanitary Pads) so the editor can show the tag chip
+    # row without a second round-trip.
+    customer_meta: dict = {}
+    primary_waste_tags: list[dict] = []
+    if inv.get("customer_id"):
+        cust = await db.customers.find_one(
+            {"id": inv["customer_id"], "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1,
+             "primary_waste_types": 1, "address": 1},
+        )
+        if cust:
+            customer_meta = {
+                "id": cust.get("id"),
+                "name": cust.get("name"),
+                "phone": cust.get("phone"),
+                "customer_code": cust.get("customer_code"),
+                "address": cust.get("address"),
+            }
+            pw_ids = cust.get("primary_waste_types") or []
+            if pw_ids:
+                async for w in db.waste_types.find(
+                    {"tenant_id": tid, "id": {"$in": pw_ids}},
+                    {"_id": 0, "id": 1, "waste_name": 1, "category": 1},
+                ):
+                    primary_waste_tags.append({
+                        "id": w["id"],
+                        "waste_name": w.get("waste_name"),
+                        "category": w.get("category"),
+                    })
+
+    # Service Request context — assigned/completed field staff, vehicle,
+    # scheduled + completed dates. Falls back to invoice-level fields
+    # already on the doc when no SR is linked (e.g. manual invoices).
+    sr_meta: dict = {}
+    if inv.get("service_request_id"):
+        sr = await db.service_requests.find_one(
+            {"id": inv["service_request_id"], "tenant_id": tid},
+            {"_id": 0, "id": 1, "request_no": 1,
+             "assigned_staff_id": 1, "assigned_staff_name": 1,
+             "field_completed_by_staff_id": 1,
+             "field_completed_by_staff_name": 1,
+             "assigned_vehicle_no": 1, "assigned_vehicle_id": 1,
+             "scheduled_date": 1, "scheduled_slot": 1,
+             "completed_at": 1, "created_at": 1},
+        )
+        if sr:
+            sr_meta = {
+                "request_no": sr.get("request_no"),
+                "assigned_staff_name": sr.get("assigned_staff_name"),
+                "field_completed_by_staff_name":
+                    sr.get("field_completed_by_staff_name")
+                    or sr.get("assigned_staff_name"),
+                "vehicle_no": sr.get("assigned_vehicle_no"),
+                "scheduled_date": sr.get("scheduled_date"),
+                "scheduled_slot": sr.get("scheduled_slot"),
+                "completed_at": sr.get("completed_at"),
+            }
+    # Invoice-level fallback (fields stamped when the field-staff app
+    # finalised the visit).
+    if not sr_meta.get("vehicle_no") and inv.get("field_vehicle_no"):
+        sr_meta["vehicle_no"] = inv.get("field_vehicle_no")
+    if not sr_meta.get("field_completed_by_staff_name") \
+            and inv.get("field_completed_by_staff_name"):
+        sr_meta["field_completed_by_staff_name"] = \
+            inv.get("field_completed_by_staff_name")
+    if not sr_meta.get("completed_at") and inv.get("service_completed_at"):
+        sr_meta["completed_at"] = inv.get("service_completed_at")
+
     return {
         "invoice": inv,
+        "customer": customer_meta,
+        "primary_waste_tags": primary_waste_tags,
+        "sr_meta": sr_meta,
         "current_waste_lines": current_waste_lines,
+        "current_adhoc_waste_lines": current_adhoc_waste_lines,
+        "current_product_lines": current_product_lines,
         "current_extra_charge_ids": inv.get("extra_charge_ids") or [],
         "current_distance_km": float(inv.get("distance_km") or 0),
         "package": pkg,
         "included_types": included_types,
         "extra_charges": extras,
+        "all_waste_types": all_waste_types,
+        "all_products": all_products,
     }
 
 
