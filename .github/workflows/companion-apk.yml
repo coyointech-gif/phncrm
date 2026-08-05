@@ -15,12 +15,10 @@ jobs:
       run:
         working-directory: companion-android
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "20"
-          cache: yarn
-          cache-dependency-path: companion-android/yarn.lock
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -28,7 +26,7 @@ jobs:
       - uses: android-actions/setup-android@v3
 
       - name: Install JS deps
-        run: yarn install --frozen-lockfile
+        run: yarn install
 
       - name: Build web assets
         run: yarn build
