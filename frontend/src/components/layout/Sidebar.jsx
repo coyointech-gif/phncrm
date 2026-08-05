@@ -5,7 +5,7 @@ import {
   Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
   GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer, Scales,
-  Sparkle, Wallet,
+  Sparkle, Wallet, Phone,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { api } from "../../lib/api";
@@ -102,6 +102,7 @@ const MODULES = [
       { to: "/crm/tickets", label: "Tickets", icon: ChatsCircle, perm: "crm.tickets" },
       { to: "/crm/chats", label: "Chats · Rigo", icon: ChatsCircle, perm: "crm.chats" },
       { to: "/crm/handoff-queue", label: "AI Handoff Queue", icon: ChatsCircle, perm: "crm.chats", badgeApi: "/crm/handoff-queue/count", badgeTone: "danger" },
+      { to: "/crm/phone", label: "Phone CRM", icon: Phone, perm: "crm.chats" },
     ],
   },
   {

@@ -1,0 +1,13 @@
+{
+  "appId": "in.rescigo.phonecrm",
+  "appName": "Rescigo Phone",
+  "webDir": "dist",
+  "backgroundColor": "#F7F6F2",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  },
+  "plugins": {
+    "Preferences": { "group": "RescigoPhonePrefs" }
+  }
+}

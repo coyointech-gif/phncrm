@@ -1,0 +1,315 @@
+"""Iter 142 · CRM Phone submodule — call log sync + summary + manual log.
+
+Companion Android app reads the phone's CallLog and POSTs batches to
+`/api/crm/phone/sync`. Staff can also self-log calls from the web UI
+via `/api/crm/phone/log`. Every call row is enriched with the matched
+customer (by normalised phone number) so the CRM feed shows the saved
+customer name automatically.
+"""
+from __future__ import annotations
+import hashlib
+import logging
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from core import (
+    db, now_iso, get_current_user, require_roles, audit,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
+    ROLE_OFFICE, ROLE_OFFICE_NEW, ROLE_HR,
+)
+
+log = logging.getLogger("rescigo.crm.phone")
+
+router = APIRouter()
+
+_STAFF_ROLES = (ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
+                ROLE_OFFICE, ROLE_OFFICE_NEW, ROLE_HR)
+
+# Call types coming from Android's CallLog.Calls.TYPE:
+#   1 INCOMING (attended), 2 OUTGOING, 3 MISSED, 4 VOICEMAIL,
+#   5 REJECTED, 6 BLOCKED, 7 ANSWERED_EXTERNALLY
+_TYPE_MAP = {
+    "1": "incoming", "incoming": "incoming",
+    "2": "outgoing", "outgoing": "outgoing",
+    "3": "missed", "missed": "missed",
+    "5": "rejected", "rejected": "rejected",
+    "4": "voicemail", "6": "blocked", "7": "answered_externally",
+}
+
+
+def _normalize_phone(raw: str) -> Optional[str]:
+    if not raw:
+        return None
+    digits = re.sub(r"\D", "", raw)
+    if not digits:
+        return None
+    # Strip common country prefixes to standardise to 10-digit Indian numbers
+    if len(digits) >= 12 and digits.startswith("91"):
+        digits = digits[2:]
+    if len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+class PhoneCallIn(BaseModel):
+    """A single call log entry emitted by the companion app."""
+    external_id: Optional[str] = Field(default=None, max_length=120)
+    number: str = Field(..., min_length=3, max_length=32)
+    type: str = Field(..., description="incoming|outgoing|missed|rejected|voicemail|1..7")
+    started_at: str = Field(..., description="ISO-8601")
+    duration_sec: int = Field(default=0, ge=0)
+    display_name: Optional[str] = Field(default=None, max_length=120)
+    device_id: Optional[str] = Field(default=None, max_length=120)
+
+
+class PhoneCallSyncIn(BaseModel):
+    calls: list[PhoneCallIn] = Field(default_factory=list, max_length=500)
+    device_id: Optional[str] = Field(default=None, max_length=120)
+
+
+def _dedup_key(uid: str, call: PhoneCallIn) -> str:
+    if call.external_id:
+        return f"ext:{uid}:{call.external_id}"
+    seed = f"{uid}|{_normalize_phone(call.number) or call.number}|{call.started_at}|{call.duration_sec}|{call.type}"
+    return "hash:" + hashlib.sha1(seed.encode()).hexdigest()
+
+
+async def _match_customer(tid: str, phone: str) -> Optional[dict]:
+    norm = _normalize_phone(phone)
+    if not norm:
+        return None
+    # customers.phone can be stored raw ("+91 98765…") — match on the
+    # last-10-digit slice.
+    cust = await db.customers.find_one(
+        {"tenant_id": tid,
+         "$or": [
+             {"phone": {"$regex": norm + "$"}},
+             {"phone_normalized": norm},
+         ]},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1},
+    )
+    return cust
+
+
+@router.post("/crm/phone/sync")
+async def phone_sync(body: PhoneCallSyncIn,
+                      user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    """Companion app posts a batch of call log entries. Duplicates are
+    upserted using a per-user dedup key. Returns per-call outcome."""
+    tid = user["tenant_id"]
+    uid = user["id"]
+    inserted = 0
+    updated = 0
+    matched = 0
+    for c in body.calls or []:
+        ctype = _TYPE_MAP.get(str(c.type).lower())
+        if not ctype:
+            continue
+        cust = await _match_customer(tid, c.number)
+        if cust:
+            matched += 1
+        dedup = _dedup_key(uid, c)
+        doc = {
+            "tenant_id": tid,
+            "staff_id": uid,
+            "staff_name": user.get("name") or user.get("email"),
+            "device_id": c.device_id or body.device_id,
+            "dedup_key": dedup,
+            "external_id": c.external_id,
+            "phone_raw": c.number,
+            "phone_normalized": _normalize_phone(c.number),
+            "type": ctype,
+            "started_at": c.started_at,
+            "duration_sec": int(c.duration_sec or 0),
+            "display_name": c.display_name,
+            "customer_id": (cust or {}).get("id"),
+            "customer_name": (cust or {}).get("name"),
+            "customer_code": (cust or {}).get("customer_code"),
+            "source": "companion",
+            "outcome": None,
+            "updated_at": now_iso(),
+        }
+        result = await db.phone_calls.update_one(
+            {"tenant_id": tid, "dedup_key": dedup},
+            {"$set": doc, "$setOnInsert": {"created_at": now_iso()}},
+            upsert=True,
+        )
+        if result.upserted_id:
+            inserted += 1
+        elif result.modified_count:
+            updated += 1
+    await audit(tid, uid, "crm.phone.sync", uid,
+                 meta={"batch": len(body.calls or []),
+                        "inserted": inserted, "updated": updated})
+    return {"success": True, "inserted": inserted, "updated": updated,
+            "matched": matched, "total": len(body.calls or [])}
+
+
+class PhoneCallLogIn(BaseModel):
+    """Manual staff-side call log (used from the web UI when the
+    companion app isn't around)."""
+    number: str = Field(..., min_length=3, max_length=32)
+    type: str = Field(default="outgoing")
+    duration_sec: int = Field(default=0, ge=0)
+    outcome: Optional[str] = Field(default=None,
+        description="attended|missed|callback_needed|voicemail|no_answer")
+    notes: Optional[str] = Field(default=None, max_length=600)
+
+
+@router.post("/crm/phone/log")
+async def phone_manual_log(body: PhoneCallLogIn,
+                            user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    """Staff logs a call outcome manually from the web UI."""
+    tid = user["tenant_id"]
+    ctype = _TYPE_MAP.get(str(body.type).lower(), "outgoing")
+    cust = await _match_customer(tid, body.number)
+    doc = {
+        "tenant_id": tid,
+        "staff_id": user["id"],
+        "staff_name": user.get("name") or user.get("email"),
+        "phone_raw": body.number,
+        "phone_normalized": _normalize_phone(body.number),
+        "type": ctype,
+        "started_at": now_iso(),
+        "duration_sec": int(body.duration_sec or 0),
+        "customer_id": (cust or {}).get("id"),
+        "customer_name": (cust or {}).get("name"),
+        "customer_code": (cust or {}).get("customer_code"),
+        "outcome": body.outcome,
+        "notes": body.notes,
+        "source": "manual",
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    import uuid as _uuid
+    doc["id"] = _uuid.uuid4().hex
+    doc["dedup_key"] = f"manual:{doc['id']}"
+    await db.phone_calls.insert_one(doc)
+    await audit(tid, user["id"], "crm.phone.log", doc["id"],
+                 meta={"outcome": body.outcome, "type": ctype})
+    doc.pop("_id", None)
+    return doc
+
+
+class OutcomeIn(BaseModel):
+    outcome: str = Field(..., description="attended|missed|callback_needed|resolved|no_answer")
+    notes: Optional[str] = Field(default=None, max_length=600)
+
+
+@router.patch("/crm/phone/calls/{cid}")
+async def set_call_outcome(cid: str, body: OutcomeIn,
+                            user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    """Attach an outcome + notes to a specific call row (e.g. after
+    staff rings the customer back)."""
+    tid = user["tenant_id"]
+    r = await db.phone_calls.update_one(
+        {"$or": [{"id": cid}, {"dedup_key": cid}], "tenant_id": tid},
+        {"$set": {"outcome": body.outcome, "notes": body.notes,
+                    "updated_at": now_iso(),
+                    "outcome_by": user["id"],
+                    "outcome_by_name": user.get("name") or user.get("email")}},
+    )
+    if not r.matched_count:
+        raise HTTPException(404, "Call not found")
+    await audit(tid, user["id"], "crm.phone.outcome", cid,
+                 meta={"outcome": body.outcome})
+    return {"success": True}
+
+
+@router.get("/crm/phone/calls")
+async def list_calls(
+    type: Optional[str] = None,          # incoming|outgoing|missed|rejected
+    outcome: Optional[str] = None,
+    customer_id: Optional[str] = None,
+    number: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    unmatched_only: bool = False,
+    limit: int = 200,
+    user: dict = Depends(require_roles(*_STAFF_ROLES)),
+):
+    tid = user["tenant_id"]
+    q: dict = {"tenant_id": tid}
+    if type:
+        q["type"] = type
+    if outcome:
+        q["outcome"] = outcome
+    if customer_id:
+        q["customer_id"] = customer_id
+    if number:
+        q["phone_normalized"] = _normalize_phone(number)
+    if unmatched_only:
+        q["customer_id"] = {"$in": [None, ""]}
+    if date_from or date_to:
+        rng: dict = {}
+        if date_from:
+            rng["$gte"] = date_from
+        if date_to:
+            rng["$lte"] = date_to + "T23:59:59"
+        q["started_at"] = rng
+    rows = await db.phone_calls.find(q, {"_id": 0}) \
+        .sort("started_at", -1).to_list(max(1, min(limit, 1000)))
+    return rows
+
+
+@router.get("/crm/phone/summary")
+async def call_summary(
+    days: int = 7,
+    user: dict = Depends(require_roles(*_STAFF_ROLES)),
+):
+    """Totals for the summary strip. Returns overall + last-N-day
+    breakdowns of incoming / attended / missed / callback."""
+    tid = user["tenant_id"]
+    days = max(1, min(days, 90))
+    today = datetime.now(timezone.utc).date()
+    start_day = today - timedelta(days=days - 1)
+    since = datetime(start_day.year, start_day.month, start_day.day,
+                      tzinfo=timezone.utc).isoformat()
+
+    async def _count(match: dict) -> int:
+        return await db.phone_calls.count_documents({"tenant_id": tid, **match})
+
+    total = await _count({})
+    total_period = await _count({"started_at": {"$gte": since}})
+    incoming = await _count({"type": "incoming",
+                              "started_at": {"$gte": since}})
+    outgoing = await _count({"type": "outgoing",
+                              "started_at": {"$gte": since}})
+    missed = await _count({"type": "missed",
+                            "started_at": {"$gte": since}})
+    rejected = await _count({"type": "rejected",
+                              "started_at": {"$gte": since}})
+    # An "attended" incoming call has a real duration.
+    attended = await db.phone_calls.count_documents({
+        "tenant_id": tid, "type": "incoming",
+        "duration_sec": {"$gt": 0},
+        "started_at": {"$gte": since},
+    })
+    called_back = await _count({"outcome": "attended",
+                                 "type": "outgoing",
+                                 "started_at": {"$gte": since}})
+    pending_callback = await _count({
+        "outcome": "callback_needed",
+        "started_at": {"$gte": since},
+    })
+    unmatched = await _count({
+        "customer_id": {"$in": [None, ""]},
+        "started_at": {"$gte": since},
+    })
+    return {
+        "days": days,
+        "total": total,
+        "total_period": total_period,
+        "incoming": incoming,
+        "outgoing": outgoing,
+        "attended": attended,
+        "missed": missed,
+        "rejected": rejected,
+        "called_back": called_back,
+        "pending_callback": pending_callback,
+        "unmatched": unmatched,
+    }

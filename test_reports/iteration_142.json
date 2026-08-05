@@ -1,0 +1,73 @@
+{
+  "summary": "Tested CRM Phone backend and web UI end to end. All requested happy-path phone API behaviors passed, including idempotent sync, matching, filters, normalization, summary, manual log, outcome audit, and 404. Desktop admin 2FA/UI flow passed with no console errors. Mobile acceptance failed because the fixed desktop sidebar leaves only 119px for Phone CRM at 375px width. Auth CORS playbook and invalid sync-type validation also failed.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "/api/crm/phone/sync",
+        "issue": "Unknown call types are silently skipped but the API returns 200 success and includes the skipped item in total (observed: inserted=0, updated=0, total=1), so the companion can falsely mark an invalid row as processed.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "/api/auth/login (CORS preflight)",
+        "issue": "CORS returns Access-Control-Allow-Origin: * and does not allow credentials; required explicit preview origin plus Access-Control-Allow-Credentials: true check failed.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "AppShell / Sidebar mobile layout",
+        "issue": "At 375x820 the 256px desktop sidebar remains permanently visible, leaving main content width 119px (summary/filter/call-list inner width 71px; chips only 31.5px wide). Phone CRM is severely squeezed and not usable as a mobile-adaptive page, although document-level horizontal overflow is suppressed.",
+        "selector": "[data-testid='sidebar'], [data-testid='main-content']",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Phone CRM at 375x820",
+        "issues": [
+          "Desktop navigation consumes 68% of viewport width instead of collapsing into a mobile drawer.",
+          "Summary technically wraps 2-per-row, but inside a 71px container, making labels wrap into narrow vertical fragments.",
+          "Call rows are only 71px wide and their content/actions are visually clipped and crowded."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter142_phone_crm.py",
+    "/app/test_reports/pytest/iter142_phone_crm.xml",
+    "/app/backend/tests/test_iter136_auth_playbook.py",
+    "/app/test_reports/pytest/iter142_auth_playbook.xml",
+    "/app/test_reports/iter142_cleanup_ui.py"
+  ],
+  "action_items": [
+    "Make AppShell/Sidebar responsive: hide/collapse the 256px sidebar behind a mobile menu and give main content the viewport width at small breakpoints; then retest at 375x820.",
+    "Validate PhoneCallIn.type with an enum or reject unsupported values with 422; do not count skipped calls in total as successfully processed.",
+    "Configure CORS with explicit allowed origins from environment and allow_credentials=true as required by the auth playbook.",
+    "Validate started_at as a timezone-aware datetime instead of an arbitrary string; otherwise malformed values can break newest-first ordering and period summaries."
+  ],
+  "critical_code_review_comments": [
+    "PhoneCRM itself uses responsive grid classes, but AppShell always renders Sidebar at w-64 with no small-screen drawer/breakpoint, which is the root cause of the mobile failure.",
+    "PhoneCallIn.started_at is declared as str, and manual log type falls back to outgoing for every unsupported value; both weaken input validation and can silently corrupt call classification/analytics.",
+    "server.py explicitly configures allow_origins=['*'] and allow_credentials=False, matching the observed CORS playbook failure.",
+    "Added missing data-testid attributes to the Log Call and Outcome modal Cancel buttons; no product behavior was changed."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter142_phone_crm.py",
+    "/app/frontend/src/pages/crm/PhoneCRM.jsx",
+    "/app/test_reports/iter142_cleanup_ui.py",
+    "/app/test_reports/iteration_142.json"
+  ],
+  "success_rate": {
+    "backend": "85.7% (12/14 tests passed overall; requested Phone CRM happy paths 8/8 passed, plus 1 validation edge failed; auth playbook 4/5 passed)",
+    "frontend": "90% of exercised interactions passed; desktop E2E and mobile chips/filters passed, but the required usable mobile layout failed"
+  },
+  "seed_data_creation": "Backend tests created an isolated TEST_ITER142 tenant, admin, matched customer, and call rows; fixture teardown removed them. Desktop UI created one TEST_ITER142_UI manual call in the default tenant and cleanup removed that row plus its two audits.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Retest the 375x820 geometry after responsive shell changes: main visible width should be near the viewport width, summary should remain 2x3, all filter tabs should be actionable, and each call row should fit without clipping. Re-run both iter142 pytest XML suites. Admin 2FA UI login worked by reading the OTP audit through /app/test_reports/get_login_otp.py.",
+  "rca_of_the_issue": "Mobile failure is caused by AppShell unconditionally rendering the sticky w-64 Sidebar; min-w-0 on the content column prevents document overflow but compresses the entire CRM page into the remaining 119px. Sync validation failure is caused by _TYPE_MAP lookup followed by continue while total remains len(body.calls). CORS failure is directly caused by wildcard origins with credentials disabled in server.py."
+}
