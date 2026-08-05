@@ -37,14 +37,31 @@ jobs:
         run: |
           if [ ! -d android ]; then npx cap add android; fi
 
+      # Native call-log/overlay patches — DISABLED until Kotlin build is
+      # green. Set APPLY_NATIVE=1 to re-enable. The thin-shell APK loads
+      # its UI live from https://rescigo.in/api/companion/, so JS-side
+      # features (login, search, tap-to-dial via tel: intent) all work
+      # without any native code.
       - name: Apply Rescigo native patches
+        if: env.APPLY_NATIVE == '1'
+        env:
+          APPLY_NATIVE: ${{ vars.APPLY_NATIVE || '0' }}
         run: ./scripts/apply-native.sh
 
       - name: Capacitor sync
         run: npx cap sync android
 
       - name: Assemble debug APK
-        run: cd android && ./gradlew assembleDebug --no-daemon --stacktrace
+        run: cd android && ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle.log; exit ${PIPESTATUS[0]}
+
+      - name: Upload Gradle log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-log
+          path: companion-android/android/gradle.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

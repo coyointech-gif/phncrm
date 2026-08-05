@@ -263,7 +263,7 @@ function App() {
 }
 
 // ── Home tab ─────────────────────────────────────────────────────
-function HomeTab({ status, onSync, overlayGranted, onEnableOverlay, onStartOverlay, err }) {
+function HomeTab({ status, onSync, overlayGranted: ov, onEnableOverlay, onStartOverlay, err }) {
   return (
     <>
       <div className="card">
@@ -293,24 +293,31 @@ function HomeTab({ status, onSync, overlayGranted, onEnableOverlay, onStartOverl
           Shows the caller&apos;s Rescigo profile floating on top of the dialer
           when the phone rings.
         </div>
-        {overlayGranted === false && (
-          <>
-            <div className="warn small">
-              Permission needed — tap below and enable
-              &ldquo;Draw over other apps&rdquo; for Rescigo Phone.
-            </div>
-            <button className="primary" onClick={onEnableOverlay}
-                     data-testid="enable-overlay">
-              Enable overlay permission
+      {ov === true && (
+            <button className="primary secondary" onClick={onStartOverlay}
+                     data-testid="start-overlay">
+              Start caller-ID service
             </button>
-          </>
-        )}
-        {overlayGranted === true && (
-          <button className="primary secondary" onClick={onStartOverlay}
-                   data-testid="start-overlay">
-            Start caller-ID service
-          </button>
-        )}
+          )}
+          {ov === false && (
+            <>
+              <div className="warn small">
+                Permission needed — tap below and enable
+                &ldquo;Draw over other apps&rdquo; for Rescigo Phone.
+              </div>
+              <button className="primary" onClick={onEnableOverlay}
+                       data-testid="enable-overlay">
+                Enable overlay permission
+              </button>
+            </>
+          )}
+          {ov === null && (
+            <div className="muted small">
+              Caller-ID overlay is available on the full-native build.
+              You&apos;re on the lightweight build for now — everything
+              else works.
+            </div>
+          )}
       </div>
     </>
   );
@@ -340,7 +347,13 @@ function DialTab({ token }) {
 
   const dial = async (num) => {
     setDial(num);
-    await nativeCall("openDialer", { number: num });
+    // Try native plugin first (works in a full-native APK); otherwise
+    // fall back to the `tel:` URL which Android will hand off to the
+    // system dialer even from a plain thin-shell WebView.
+    const r = await nativeCall("openDialer", { number: num });
+    if (!r) {
+      try { window.location.href = `tel:${num}`; } catch { /* ignore */ }
+    }
     setTimeout(() => setDial(""), 800);
   };
 
