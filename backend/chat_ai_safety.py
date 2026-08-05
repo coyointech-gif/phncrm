@@ -20,7 +20,7 @@ log = logging.getLogger("rescigo.chat_ai.safety")
 # is empty. Emails, 6-digit OTPs, common OTP/password mentions,
 # ridiculously long numbers (bank-account / card).
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-_OTP_RE = re.compile(r"\b\d{4,6}\b")
+_OTP_RE = re.compile(r"\b\d{5,6}\b")
 _LONG_DIGITS_RE = re.compile(r"\b\d{10,}\b")
 _PASSWORD_RE = re.compile(r"\b(password|passwd|pwd|pin|otp|cvv)\b", re.IGNORECASE)
 
@@ -74,6 +74,9 @@ async def scan_inbound(text: str, tenant_id: str) -> Optional[dict]:
         return {"reason": "sensitive_data", "matched": "password/otp/pin token"}
     if _EMAIL_RE.search(text):
         return {"reason": "sensitive_data", "matched": "email address"}
+    # Standalone 4-6 digit codes look like OTPs / PIN codes.
+    if _OTP_RE.search(text):
+        return {"reason": "sensitive_data", "matched": "otp-like code"}
     # 10+ consecutive digits looks like a phone / card / bank number
     if _LONG_DIGITS_RE.search(text):
         return {"reason": "sensitive_data", "matched": "long numeric sequence"}
@@ -111,9 +114,9 @@ async def redact_outbound(text: str, tenant_id: str) -> tuple[str, bool]:
             modified = True
         cleaned = new_cleaned
 
-    _sub(_EMAIL_RE, "[email redacted]")
-    _sub(_LONG_DIGITS_RE, "[number redacted]")
-    _sub(_OTP_RE, "[code redacted]")
+    _sub(_EMAIL_RE, "[redacted]")
+    _sub(_LONG_DIGITS_RE, "[redacted]")
+    _sub(_OTP_RE, "[redacted]")
 
     # Custom blocklist — also redact if the AI tries to surface them.
     blocklist = await _tenant_blocklist(tenant_id)
