@@ -109,7 +109,7 @@ export default function CustomerList({ filterStatus }) {
   // Cascading location dropdowns + zones + partners + packages catalogues
   useEffect(() => {
     api.get("/locations?type=district").then(r => setDistricts(r.data || [])).catch(() => {});
-    api.get("/health-zones").then(r => setZones(r.data || [])).catch(() => setZones([]));
+    api.get("/zones").then(r => setZones(r.data || [])).catch(() => setZones([]));
     api.get("/partners").then(r => setPartners(r.data || [])).catch(() => setPartners([]));
     api.get("/packages").then(r => setPackages(r.data || [])).catch(() => setPackages([]));
   }, []);

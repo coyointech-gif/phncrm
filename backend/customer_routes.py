@@ -324,24 +324,24 @@ async def list_customers(status: Optional[str] = None,
     if vehicle_type:
         query["vehicle_type"] = vehicle_type
     if service_frequency:
-        query["$or"] = [
+        query.setdefault("$and", []).append({"$or": [
             {"service_frequency": service_frequency},
             {"auto_schedule_frequency": service_frequency},
-        ]
+        ]})
     if service_status:
         query["service_status"] = service_status
     if missing_gps:
-        query["$or"] = query.get("$or", []) + [
+        query.setdefault("$and", []).append({"$or": [
             {"latitude": {"$in": [None, 0]}},
             {"latitude": {"$exists": False}},
             {"longitude": {"$in": [None, 0]}},
             {"longitude": {"$exists": False}},
-        ]
+        ]})
     if missing_package:
-        query["$and"] = query.get("$and", []) + [{"$or": [
+        query.setdefault("$and", []).append({"$or": [
             {"package_id": {"$in": [None, ""]}},
             {"package_id": {"$exists": False}},
-        ]}]
+        ]})
     if registered_from or registered_to:
         rng: dict = {}
         if registered_from:
@@ -356,14 +356,7 @@ async def list_customers(status: Optional[str] = None,
             {"phone": {"$regex": q, "$options": "i"}},
             {"customer_code": {"$regex": q, "$options": "i"}},
         ]
-        # If we already used $or above (e.g. missing_gps), merge via $and
-        if "$or" in query:
-            query["$and"] = query.get("$and", []) + [
-                {"$or": query.pop("$or")},
-                {"$or": q_or},
-            ]
-        else:
-            query["$or"] = q_or
+        query.setdefault("$and", []).append({"$or": q_or})
 
     projection = {
         "_id": 0, "id": 1, "name": 1, "phone": 1, "email": 1,
@@ -444,7 +437,9 @@ async def list_customers(status: Optional[str] = None,
         ]
         r["auto_schedule_frequency"] = r.get("auto_schedule_frequency") or "on_demand"
         if r.get("package_id"):
-            r["package_name"] = pkg_names.get(r["package_id"])
+            pn = pkg_names.get(r["package_id"])
+            if pn:
+                r["package_name"] = pn
         ls = last_serviced.get(r["id"])
         r["last_serviced_at"] = ls
         # days since last service — None = never serviced
@@ -958,6 +953,10 @@ async def patch_customer(cid: str, body: dict = Body(...),
     """
     ALLOWED = {"latitude", "longitude", "package_id", "service_status",
                 "service_frequency", "auto_schedule_frequency"}
+    keys = set((body or {}).keys())
+    unknown = keys - ALLOWED
+    if unknown:
+        raise HTTPException(400, f"Unsupported fields: {', '.join(sorted(unknown))}")
     patch = {k: v for k, v in (body or {}).items() if k in ALLOWED}
     if not patch:
         raise HTTPException(400, "No patchable fields provided")

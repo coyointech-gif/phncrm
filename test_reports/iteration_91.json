@@ -1,0 +1,82 @@
+{
+  "summary": "Iteration 140 backend and frontend verification completed. Customer combined-filter intersection, ghost package-name removal, strict PATCH rejection, /zones integration, knowledge CRUD/cap/audits, blocklist CRUD, settings persistence, email/hack/PIN/custom-term safety side effects, newest-first events, investigate-mode AI muting, registered guest gating, and UI CRUD/toggle flows passed. Two new safety defects remain: standalone 4-6 digit codes are not scanned inbound, and built-in outbound redactions do not use the required uniform [redacted] marker. The existing credentialed CORS playbook failure also remains.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/me/chat/messages",
+        "issue": "A standalone six-digit code is not blocked. Sending 'the verification code is 123456' returned a normal success response without safety_flag, safety event, handoff, or security side effects.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "chat_ai_safety.redact_outbound",
+        "issue": "Emails, long numbers, and 4-6 digit codes are replaced with [email redacted], [number redacted], and [code redacted] instead of the required uniform [redacted] marker. Only custom terms use [redacted].",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "OPTIONS /api/auth/login",
+        "issue": "Credentialed CORS remains misconfigured: the preflight returns Access-Control-Allow-Origin: * and does not satisfy explicit-origin credentials support.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "CustomerList catalogue options",
+        "issue": "React repeatedly logs duplicate key cfd4f46b-b58f-4f29-a2d5-a98988bd584c while rendering the customer list/advanced filters, risking duplicated or omitted options.",
+        "selector": "[data-testid='cust-advanced-panel'] select option",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Customers advanced filters",
+        "issues": [
+          "Registration date controls still use native input[type=date] browser pickers instead of the shared calendar component.",
+          "CustomerList.jsx remains 910 lines and exceeds the 700-line maintainability threshold."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter140_chat_safety.py",
+    "/app/test_reports/pytest/iter140_chat_safety_final.xml",
+    "/app/backend/tests/test_iter136_auth_playbook.py",
+    "/app/test_reports/pytest/iter140_auth_playbook.xml",
+    "/app/test_reports/iter140_prepare_ui.py",
+    "/app/test_reports/iter140_cleanup_ui.py"
+  ],
+  "action_items": [
+    "Call _OTP_RE from scan_inbound and classify standalone 4-6 digit matches as sensitive_data before AI/rule processing.",
+    "Use the exact [redacted] replacement for built-in outbound email, numeric-sequence, and OTP redaction patterns.",
+    "Configure CORSMiddleware with explicit environment-driven origins and allow_credentials=true.",
+    "Deduplicate customer-list catalogue data by id before mapping options or fix duplicate IDs at the source.",
+    "Expose load failures in the new knowledge, blocklist, and safety-event cards instead of silently rendering an empty state."
+  ],
+  "critical_code_review_comments": [
+    "chat_ai_safety.py defines _OTP_RE but scan_inbound never evaluates it; the regex is only used by redact_outbound, directly causing the six-digit inbound bypass.",
+    "chat_ai_safety.py hard-codes three different built-in replacement labels, contrary to the requested [redacted] contract.",
+    "Knowledge capacity enforcement is count-then-insert without an atomic guard, so concurrent requests can exceed the 200-entry cap.",
+    "ChatBotSettings.jsx silently catches all three new card load failures, making an authorization/server failure indistinguishable from a genuinely empty knowledge base, blocklist, or event history.",
+    "server.py still hard-codes wildcard non-credentialed CORS despite CORS_ORIGINS being configured.",
+    "PATCH /customers/{id} still accepts untyped dict values without latitude/longitude range checks or service status/frequency enum validation, so whitelisted fields can persist invalid state."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter140_chat_safety.py",
+    "/app/test_reports/iter140_prepare_ui.py",
+    "/app/test_reports/iter140_cleanup_ui.py",
+    "/app/test_reports/iter140_ui_state.json",
+    "/app/test_reports/iteration_91.json"
+  ],
+  "success_rate": {
+    "backend": "85.7% overall (18/21: Iteration 140 suite 14/16; auth playbook 4/5)",
+    "frontend": "100% of executed requested flows after correcting one test-token typo"
+  },
+  "seed_data_creation": "Created isolated TEST_ITER140 customers, package, KB-cap rows, knowledge/blocklist records, customer conversation/messages/safety events, and one TEST_ITER140 UI zone. All synthetic customers, security flags, chat data, KB/blocklist records, cap rows, and UI zone were removed; bot settings were restored.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Retest the two failing cases in test_iter140_chat_safety.py plus credentialed CORS. All four Iteration 90 regressions are green, including a true three-way missing_gps+missing_package+q intersection and browser request proof that fltr-zone calls /api/zones. Actual Gemini investigate-mode reply succeeded and no rule trigger fired. UI knowledge add/toggle-persist/delete, blocklist add/remove, both master toggle reload persistence, and safety-events card all passed.",
+  "rca_of_the_issue": "The inbound bypass is a missing branch: _OTP_RE exists but scan_inbound only checks password words, email, 10+ digits, hack/spam, URLs, base64, and custom terms. The outbound mismatch is an implementation-contract discrepancy in three replacement literals. CORS remains a separate server middleware configuration defect."
+}

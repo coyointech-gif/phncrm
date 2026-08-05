@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 import os
 import secrets as _secrets_mod
+import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -105,6 +106,9 @@ _DEFAULT_BOT_SETTINGS = {
     "auto_ai_off_hours_end": "09:00",
     "auto_ai_off_hours_tz_offset_min": 330,
     "auto_ai_show_as_ai": False,  # if False AI replies appear as regular team reply
+    # Iter 140 — Chat AI knowledge, gating + investigate mode
+    "auto_ai_registered_only": True,
+    "auto_ai_investigate_mode": False,
     "triggers": [
         {"keywords": ["hi", "hello", "hey", "namaste"],
          "reply": "Hi there! I'm Rigo. What can I help you with today?"},
@@ -300,8 +304,53 @@ async def me_send_message(body: MeChatSend,
         sender_name=customer.get("name") or "Customer",
         text=body.text,
     )
-    # 2. Rule-based bot reply
-    reply = _match_trigger(cfg, body.text)
+
+    # Iter 140 · inbound safety guard — if the message tries to leak
+    # sensitive info, contains hack/spam keywords, or matches the
+    # tenant's custom blocklist, freeze the AI, log a safety event,
+    # send the fixed handoff message, flag the conversation and
+    # (only for known customers) mark their profile inactive so the
+    # senior team can review.
+    from chat_ai_safety import (
+        scan_inbound, log_safety_event, SAFETY_HANDOFF_MESSAGE,
+    )
+    hit = await scan_inbound(body.text, customer["tenant_id"])
+    if hit:
+        await log_safety_event(
+            customer["tenant_id"], conv["id"], customer["id"],
+            hit["reason"], hit.get("matched") or "",
+            direction="inbound",
+        )
+        await _post_bot_message(conv, SAFETY_HANDOFF_MESSAGE, cfg,
+                                  kind=f"safety:{hit['reason']}")
+        await db.chat_conversations.update_one(
+            {"id": conv["id"]},
+            {"$set": {
+                "status": "pending",
+                "safety_flag": True,
+                "safety_reason": hit["reason"],
+                "safety_matched": (hit.get("matched") or "")[:200],
+                "safety_flagged_at": now_iso(),
+                "auto_ai_enabled": False,  # freeze AI on this conversation
+            }},
+        )
+        if customer.get("id"):
+            await db.customers.update_one(
+                {"id": customer["id"], "tenant_id": customer["tenant_id"]},
+                {"$set": {
+                    "service_status": "inactive",
+                    "security_flag_reason": hit["reason"],
+                    "security_flagged_at": now_iso(),
+                    "updated_at": now_iso(),
+                }},
+            )
+        return {"success": True, "message": cust_msg,
+                "safety_flag": hit["reason"]}
+
+    # 2. Rule-based bot reply — muted when investigate mode is ON.
+    reply = None
+    if not cfg.get("auto_ai_investigate_mode"):
+        reply = _match_trigger(cfg, body.text)
     if reply == "__ESCALATE__":
         await db.chat_conversations.update_one(
             {"id": conv["id"]}, {"$set": {"status": "pending"}},
@@ -311,10 +360,9 @@ async def me_send_message(body: MeChatSend,
     elif reply:
         await _post_bot_message(conv, reply, cfg)
     else:
-        # Iter 139 — Auto-AI: if the per-conv toggle is ON, or the
-        # tenant is inside the configured off-hours window, generate a
-        # Gemini-backed English reply. Falls back to the legacy
-        # rule-based fallback / off_hours message on any AI failure.
+        # Iter 139/140 — Auto-AI branch. Runs when investigate_mode is
+        # ON, per-conv toggle is ON, OR we're inside the off-hours
+        # window (subject to the registered-customer gate).
         try:
             from chat_ai_service import should_auto_reply, suggest_reply
         except Exception:
@@ -326,7 +374,8 @@ async def me_send_message(body: MeChatSend,
                 {"id": conv["id"]}, {"_id": 0},
             ) or conv
             do_it, reason = await should_auto_reply(latest, cfg)
-            if do_it and latest.get("status") != "closed":
+            if do_it and latest.get("status") != "closed" \
+                    and not latest.get("safety_flag"):
                 ai_text = await suggest_reply(conv["id"], customer["tenant_id"])
                 if ai_text:
                     show_as_ai = bool(cfg.get("auto_ai_show_as_ai"))
@@ -341,8 +390,10 @@ async def me_send_message(body: MeChatSend,
                         kind=f"auto_ai:{reason}",
                     )
                     did_ai_reply = True
-        if not did_ai_reply and conv.get("status") == "bot":
-            # Legacy behaviour — plain fallback + off_hours autoresponse
+        if not did_ai_reply and conv.get("status") == "bot" \
+                and not cfg.get("auto_ai_investigate_mode"):
+            # Legacy fallback / off-hours autoresponse (only when the
+            # investigate-mode AI has NOT taken over).
             if _is_office_hours(cfg):
                 await _post_bot_message(conv, cfg["fallback"], cfg)
             else:
@@ -738,6 +789,148 @@ async def toggle_auto_ai(cid: str, body: AutoAiToggleIn,
     return {"enabled": bool(body.enabled)}
 
 
+# ─────────────────── Iter 140 · Chat AI Knowledge Base ───────────────────
+_MAX_KB_ENTRIES = 200
+
+
+class KnowledgeIn(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    body: str = Field(..., min_length=1, max_length=4000)
+    tags: List[str] = Field(default_factory=list)
+    active: bool = True
+
+
+@router.get("/chat-ai/knowledge")
+async def list_knowledge(user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    rows = await db.chat_ai_knowledge.find(
+        {"tenant_id": user["tenant_id"]}, {"_id": 0},
+    ).sort("updated_at", -1).to_list(500)
+    return rows
+
+
+@router.post("/chat-ai/knowledge")
+async def create_knowledge(body: KnowledgeIn,
+                            user: dict = Depends(require_roles(
+                                ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    tid = user["tenant_id"]
+    total = await db.chat_ai_knowledge.count_documents({"tenant_id": tid})
+    if total >= _MAX_KB_ENTRIES:
+        raise HTTPException(400, f"Knowledge base is full ({_MAX_KB_ENTRIES} entries).")
+    doc = {
+        "id": str(uuid.uuid4()), "tenant_id": tid,
+        "title": body.title.strip(),
+        "body": body.body.strip(),
+        "tags": [t.strip() for t in body.tags if t.strip()],
+        "active": bool(body.active),
+        "created_at": now_iso(), "updated_at": now_iso(),
+        "created_by": user["id"],
+    }
+    await db.chat_ai_knowledge.insert_one(doc)
+    await audit(tid, user["id"], "chat.kb.create", doc["id"],
+                 meta={"title": doc["title"]})
+    doc.pop("_id", None)
+    return doc
+
+
+@router.put("/chat-ai/knowledge/{kid}")
+async def update_knowledge(kid: str, body: KnowledgeIn,
+                            user: dict = Depends(require_roles(
+                                ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    tid = user["tenant_id"]
+    patch = {
+        "title": body.title.strip(),
+        "body": body.body.strip(),
+        "tags": [t.strip() for t in body.tags if t.strip()],
+        "active": bool(body.active),
+        "updated_at": now_iso(),
+        "updated_by": user["id"],
+    }
+    r = await db.chat_ai_knowledge.update_one(
+        {"id": kid, "tenant_id": tid}, {"$set": patch},
+    )
+    if not r.matched_count:
+        raise HTTPException(404, "Not found")
+    await audit(tid, user["id"], "chat.kb.update", kid)
+    return {"success": True}
+
+
+@router.delete("/chat-ai/knowledge/{kid}")
+async def delete_knowledge(kid: str,
+                            user: dict = Depends(require_roles(
+                                ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    tid = user["tenant_id"]
+    r = await db.chat_ai_knowledge.delete_one({"id": kid, "tenant_id": tid})
+    if not r.deleted_count:
+        raise HTTPException(404, "Not found")
+    await audit(tid, user["id"], "chat.kb.delete", kid)
+    return {"success": True}
+
+
+# ─────────────────── Iter 140 · Sensitive-term blocklist ───────────────────
+class BlockedTermIn(BaseModel):
+    term: str = Field(..., min_length=1, max_length=120)
+    note: Optional[str] = Field(default=None, max_length=300)
+    active: bool = True
+
+
+@router.get("/chat-ai/blocked-terms")
+async def list_blocked_terms(user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    rows = await db.chat_ai_blocked_terms.find(
+        {"tenant_id": user["tenant_id"]}, {"_id": 0},
+    ).sort("created_at", -1).to_list(500)
+    return rows
+
+
+@router.post("/chat-ai/blocked-terms")
+async def add_blocked_term(body: BlockedTermIn,
+                            user: dict = Depends(require_roles(
+                                ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    tid = user["tenant_id"]
+    term = body.term.strip()
+    if not term:
+        raise HTTPException(400, "term required")
+    existing = await db.chat_ai_blocked_terms.find_one(
+        {"tenant_id": tid, "term": term}, {"_id": 0, "id": 1},
+    )
+    if existing:
+        raise HTTPException(400, "Term already exists")
+    doc = {
+        "id": str(uuid.uuid4()), "tenant_id": tid,
+        "term": term, "note": (body.note or "").strip() or None,
+        "active": bool(body.active),
+        "created_at": now_iso(), "created_by": user["id"],
+    }
+    await db.chat_ai_blocked_terms.insert_one(doc)
+    await audit(tid, user["id"], "chat.blocklist.add", doc["id"],
+                 meta={"term": term})
+    doc.pop("_id", None)
+    return doc
+
+
+@router.delete("/chat-ai/blocked-terms/{tid_id}")
+async def remove_blocked_term(tid_id: str,
+                                user: dict = Depends(require_roles(
+                                    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    tid = user["tenant_id"]
+    r = await db.chat_ai_blocked_terms.delete_one(
+        {"id": tid_id, "tenant_id": tid},
+    )
+    if not r.deleted_count:
+        raise HTTPException(404, "Not found")
+    await audit(tid, user["id"], "chat.blocklist.delete", tid_id)
+    return {"success": True}
+
+
+# ─────────────────── Iter 140 · Safety events ───────────────────
+@router.get("/chat-ai/safety-events")
+async def list_safety_events(limit: int = 20,
+                              user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    rows = await db.chat_ai_safety_events.find(
+        {"tenant_id": user["tenant_id"]}, {"_id": 0},
+    ).sort("created_at", -1).to_list(max(1, min(limit, 200)))
+    return rows
+
+
 @router.get("/chat/stats")
 async def chat_stats(user: dict = Depends(get_current_user)):
     """Report tile — quick KPIs for a Chat inbox banner."""
@@ -851,6 +1044,9 @@ class BotSettingsIn(BaseModel):
     auto_ai_off_hours_end: Optional[str] = None        # "HH:MM"
     auto_ai_off_hours_tz_offset_min: Optional[int] = None
     auto_ai_show_as_ai: Optional[bool] = None
+    # Iter 140 — Chat AI knowledge / investigate mode / registered gate
+    auto_ai_registered_only: Optional[bool] = None
+    auto_ai_investigate_mode: Optional[bool] = None
 
 
 @router.get("/chat-bot/settings")

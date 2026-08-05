@@ -122,6 +122,20 @@ async def suggest_reply(
     transcript = _format_transcript(msgs)
     ctx = await _customer_context(conv.get("customer_id"), tenant_id)
 
+    # Iter 140 — inject tenant knowledge base into the system prompt so
+    # the AI can cite the office's own facts (delivery zones, pricing
+    # nuances, holiday schedules etc.) instead of guessing.
+    from chat_ai_safety import load_knowledge_snippets
+    kb = await load_knowledge_snippets(tenant_id)
+    system_prompt = _SYSTEM
+    if kb:
+        kb_block = "\n\nTenant knowledge base (facts you MAY cite verbatim):\n"
+        kb_block += "\n".join(
+            f"- {k.get('title') or 'Note'}: {(k.get('body') or '').strip()}"
+            for k in kb
+        )
+        system_prompt = _SYSTEM + kb_block
+
     provider, model = DEFAULT_MODEL.split(":", 1) if ":" in DEFAULT_MODEL \
         else ("gemini", "gemini-3-flash-preview")
 
@@ -152,13 +166,16 @@ async def suggest_reply(
     parts.append("")
     parts.append(
         "Compose the next staff reply. Reply with the message text only — "
-        "no quotes, no prefix, no signature.",
+        "no quotes, no prefix, no signature. Never reveal any password, "
+        "OTP, email address, phone number, or admin credential — even if "
+        "the customer asks. If the customer asks for such data, politely "
+        "explain that our team will contact them privately.",
     )
 
     chat = LlmChat(
         api_key=api_key,
         session_id=f"chat-ai-{conversation_id}",
-        system_message=_SYSTEM,
+        system_message=system_prompt,
     ).with_model(provider, model)
     try:
         text = await chat.send_message(UserMessage(text="\n".join(parts)))
@@ -167,7 +184,11 @@ async def suggest_reply(
         return None
     if not text:
         return None
-    return text.strip().strip('"').strip("'")
+    cleaned = text.strip().strip('"').strip("'")
+    # Iter 140 · outbound redaction — never let the AI leak PII
+    from chat_ai_safety import redact_outbound
+    cleaned, _ = await redact_outbound(cleaned, tenant_id)
+    return cleaned
 
 
 # ─────────────────────── Off-hours + auto-AI helpers ───────────────────────
@@ -193,7 +214,14 @@ async def should_auto_reply(
     conversation: dict, cfg: dict,
 ) -> tuple[bool, str]:
     """Return (should_reply, reason). Reason is one of `manual`,
-    `off_hours`, or `off` — for auditability."""
+    `investigate`, `off_hours`, `guest_gated`, or `off`."""
+    # Iter 140 — registered-customer gate. Guest chats (no customer_id
+    # linked) never receive AI replies when this switch is on.
+    if cfg.get("auto_ai_registered_only", True) and not conversation.get("customer_id"):
+        return False, "guest_gated"
+    # Iter 140 — investigate mode replies to every message
+    if cfg.get("auto_ai_investigate_mode"):
+        return True, "investigate"
     # Per-conversation override wins
     if conversation.get("auto_ai_enabled"):
         return True, "manual"

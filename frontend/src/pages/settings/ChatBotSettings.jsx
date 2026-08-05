@@ -9,23 +9,84 @@ import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, formatApiError } from "../../lib/api";
 import {
-  Robot, Plus, Trash, FloppyDisk, Clock, ChatCircleDots, Warning, Globe, ToggleLeft, ToggleRight,
+  Robot, Plus, Trash, FloppyDisk, Clock, ChatCircleDots, Warning, Globe,
+  ToggleLeft, ToggleRight, BookOpen, ShieldWarning, MagnifyingGlass, Prohibit,
 } from "@phosphor-icons/react";
 import { RigoAvatar } from "../../components/rigo";
 
 export default function ChatBotSettings() {
   const [cfg, setCfg] = useState(null);
   const [busy, setBusy] = useState(false);
+  // Iter 140 — knowledge base, blocklist, safety events
+  const [kb, setKb] = useState([]);
+  const [blocked, setBlocked] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [kbForm, setKbForm] = useState({ title: "", body: "", tags: "" });
+  const [termInput, setTermInput] = useState("");
 
   const load = async () => {
     const r = await api.get("/chat-bot/settings");
     setCfg(r.data);
   };
-  useEffect(() => { load(); }, []);
+  const loadKb = async () => {
+    try { const r = await api.get("/chat-ai/knowledge"); setKb(r.data || []); }
+    catch { /* silent */ }
+  };
+  const loadBlocked = async () => {
+    try { const r = await api.get("/chat-ai/blocked-terms"); setBlocked(r.data || []); }
+    catch { /* silent */ }
+  };
+  const loadEvents = async () => {
+    try { const r = await api.get("/chat-ai/safety-events?limit=10"); setEvents(r.data || []); }
+    catch { /* silent */ }
+  };
+  useEffect(() => { load(); loadKb(); loadBlocked(); loadEvents(); }, []);
 
   if (!cfg) return <div className="p-8 text-sm text-[#8A8780]">Loading Rigo settings…</div>;
 
   const set = (patch) => setCfg(c => ({ ...c, ...patch }));
+
+  const addKb = async () => {
+    const title = (kbForm.title || "").trim();
+    const body = (kbForm.body || "").trim();
+    if (!title || !body) { toast.error("Title and body required"); return; }
+    try {
+      const tags = kbForm.tags
+        ? kbForm.tags.split(",").map(t => t.trim()).filter(Boolean)
+        : [];
+      await api.post("/chat-ai/knowledge", { title, body, tags });
+      setKbForm({ title: "", body: "", tags: "" });
+      toast.success("Knowledge entry added");
+      loadKb();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const toggleKb = async (row) => {
+    try {
+      await api.put(`/chat-ai/knowledge/${row.id}`, {
+        title: row.title, body: row.body, tags: row.tags || [],
+        active: !row.active,
+      });
+      loadKb();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const deleteKb = async (id) => {
+    if (!confirm("Delete this knowledge entry?")) return;
+    try { await api.delete(`/chat-ai/knowledge/${id}`); loadKb(); }
+    catch (e) { toast.error(formatApiError(e)); }
+  };
+  const addTerm = async () => {
+    const t = termInput.trim();
+    if (!t) return;
+    try {
+      await api.post("/chat-ai/blocked-terms", { term: t });
+      setTermInput(""); loadBlocked();
+      toast.success("Sensitive term added");
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const deleteTerm = async (id) => {
+    try { await api.delete(`/chat-ai/blocked-terms/${id}`); loadBlocked(); }
+    catch (e) { toast.error(formatApiError(e)); }
+  };
 
   const addTrigger = () => set({
     triggers: [...(cfg.triggers || []), { keywords: [], reply: "" }],
@@ -61,6 +122,9 @@ export default function ChatBotSettings() {
         auto_ai_off_hours_end: cfg.auto_ai_off_hours_end,
         auto_ai_off_hours_tz_offset_min: Number(cfg.auto_ai_off_hours_tz_offset_min ?? 330),
         auto_ai_show_as_ai: !!cfg.auto_ai_show_as_ai,
+        // Iter 140 — investigate mode + registered gate
+        auto_ai_investigate_mode: !!cfg.auto_ai_investigate_mode,
+        auto_ai_registered_only: cfg.auto_ai_registered_only !== false,
       });
       toast.success("Rigo settings saved");
       await load();
@@ -221,6 +285,35 @@ export default function ChatBotSettings() {
       <Card>
         <SectionHead icon={Robot} title="AI auto-reply (Rigo AI)"
           sub="When enabled, Gemini drafts an English reply on behalf of your team. Use the composer's ✨ button any time; turn on the after-hours window to have AI answer while your team sleeps."/>
+
+        {/* Iter 140 — master switches: investigate mode + registered gate */}
+        <div className="flex flex-wrap gap-3 items-center">
+          <button type="button"
+                  onClick={() => set({ auto_ai_investigate_mode: !cfg.auto_ai_investigate_mode })}
+                  data-testid="cb-auto-ai-investigate-toggle"
+                  className={`inline-flex items-center gap-2 h-11 px-4 rounded-md text-sm font-medium border-2 transition-colors ${
+                    cfg.auto_ai_investigate_mode
+                      ? "bg-[#DDE7F1] border-[#0B2B66] text-[#0B2B66]"
+                      : "bg-[#EEEBE2] border-[#B7B3A6] text-[#5C5A55]"
+                  }`}>
+            {cfg.auto_ai_investigate_mode
+              ? <><ToggleRight size={18} weight="fill" color="#0B2B66"/>Investigate + auto reply ON (Rigo bot muted)</>
+              : <><ToggleLeft size={18} weight="fill"/>Investigate + auto reply OFF</>}
+          </button>
+          <button type="button"
+                  onClick={() => set({ auto_ai_registered_only: !cfg.auto_ai_registered_only })}
+                  data-testid="cb-auto-ai-registered-toggle"
+                  className={`inline-flex items-center gap-2 h-11 px-4 rounded-md text-sm font-medium border-2 transition-colors ${
+                    cfg.auto_ai_registered_only
+                      ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]"
+                      : "bg-[#EEEBE2] border-[#B7B3A6] text-[#5C5A55]"
+                  }`}>
+            {cfg.auto_ai_registered_only
+              ? <><ToggleRight size={18} weight="fill" color="#2D5A27"/>Only registered customers</>
+              : <><ToggleLeft size={18} weight="fill"/>All chatters (incl. guests)</>}
+          </button>
+        </div>
+
         <div className="flex flex-wrap gap-3 items-center">
           <button type="button"
                   onClick={() => set({ auto_ai_off_hours_enabled: !cfg.auto_ai_off_hours_enabled })}
@@ -272,6 +365,136 @@ export default function ChatBotSettings() {
           Default window is <strong>18:00 → 09:00 IST</strong> (offset 330). Time is evaluated in the tenant&apos;s
           timezone (offset in minutes east of UTC). Per-conversation Auto-AI toggle in the CRM chat header
           always wins over this window.
+        </div>
+      </Card>
+
+      {/* Iter 140 — Knowledge base */}
+      <Card>
+        <SectionHead icon={BookOpen} title="AI knowledge base"
+          sub={`Facts you feed the AI so it can answer accurately. Currently ${kb.length}/200 entries. Toggle off any entry to temporarily exclude it.`}/>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" data-testid="cb-kb-list">
+          {kb.map(row => (
+            <div key={row.id} className="border border-[#E5E2D9] rounded-md p-3 text-xs bg-white"
+                 data-testid={`cb-kb-row-${row.id}`}>
+              <div className="flex items-start gap-2">
+                <div className="flex-1 min-w-0">
+                  <div className={`font-medium truncate ${row.active ? "" : "opacity-50 line-through"}`}>
+                    {row.title}
+                  </div>
+                  <div className="text-[#5C5A55] mt-0.5 line-clamp-3">{row.body}</div>
+                  {row.tags?.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {row.tags.map(t => (
+                        <span key={t} className="px-1.5 py-0.5 rounded bg-[#EFEAD8] text-[#5C4A1E] text-[10px]">
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-col gap-1 shrink-0">
+                  <button onClick={() => toggleKb(row)} data-testid={`cb-kb-toggle-${row.id}`}
+                          className="p-1 rounded hover:bg-[#F7F6F2]">
+                    {row.active
+                      ? <ToggleRight size={16} weight="fill" color="#2D5A27"/>
+                      : <ToggleLeft size={16} weight="fill" color="#8A8780"/>}
+                  </button>
+                  <button onClick={() => deleteKb(row.id)} data-testid={`cb-kb-delete-${row.id}`}
+                          className="p-1 rounded hover:bg-[#F9EDE7] text-[#C25D38]">
+                    <Trash size={13}/>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+          {kb.length === 0 && (
+            <div className="col-span-full text-[11px] text-[#8A8780] italic p-4 text-center bg-[#F7F6F2] rounded">
+              No knowledge entries yet — add the first one below.
+            </div>
+          )}
+        </div>
+        <div className="border-t border-[#E5E2D9] pt-3 mt-2 space-y-2">
+          <input value={kbForm.title} onChange={e => setKbForm({ ...kbForm, title: e.target.value })}
+                 placeholder="Title (e.g. 'Bag delivery times')"
+                 data-testid="cb-kb-title"
+                 className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          <textarea value={kbForm.body} onChange={e => setKbForm({ ...kbForm, body: e.target.value })}
+                     rows={3} placeholder="Facts the AI may cite verbatim…"
+                     data-testid="cb-kb-body"
+                     className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
+          <div className="flex gap-2">
+            <input value={kbForm.tags} onChange={e => setKbForm({ ...kbForm, tags: e.target.value })}
+                   placeholder="tags, comma, separated"
+                   data-testid="cb-kb-tags"
+                   className="flex-1 h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+            <button onClick={addKb} data-testid="cb-kb-add"
+                    className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+              <Plus size={12} weight="bold"/>Add
+            </button>
+          </div>
+        </div>
+      </Card>
+
+      {/* Iter 140 — Sensitive-term blocklist */}
+      <Card>
+        <SectionHead icon={Prohibit} title="Sensitive-word / phrase blocklist"
+          sub="If a customer chat contains any of these terms, Rigo AI STOPS replying, the conversation is flagged for senior staff, and the customer is marked inactive pending review. Add things like admin passwords, other customers' names, internal codenames, or any words the AI must never respond to."/>
+        <div className="flex gap-2">
+          <input value={termInput} onChange={e => setTermInput(e.target.value)}
+                 onKeyDown={e => e.key === "Enter" && addTerm()}
+                 placeholder="e.g. admin_password_123 or 'internal-only'"
+                 data-testid="cb-block-input"
+                 className="flex-1 h-10 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          <button onClick={addTerm} data-testid="cb-block-add"
+                  className="h-10 px-4 border border-[#C25D38] text-[#C25D38] rounded-md text-sm font-medium inline-flex items-center gap-2 hover:bg-[#F9EDE7]">
+            <Plus size={12} weight="bold"/>Block
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-1.5" data-testid="cb-block-list">
+          {blocked.map(row => (
+            <span key={row.id}
+                  data-testid={`cb-block-row-${row.id}`}
+                  className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-[#F4C7B9] text-[#7A2E18] text-[11px]">
+              <ShieldWarning size={10}/>{row.term}
+              <button onClick={() => deleteTerm(row.id)}
+                      data-testid={`cb-block-remove-${row.id}`}
+                      className="ml-0.5 p-0.5 hover:bg-[#EEB09B] rounded-full">
+                <Trash size={10}/>
+              </button>
+            </span>
+          ))}
+          {blocked.length === 0 && (
+            <div className="text-[11px] text-[#8A8780] italic">
+              No custom terms yet. The AI also blocks emails, OTPs, and long numeric sequences by default.
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {/* Iter 140 — Recent safety events */}
+      <Card>
+        <SectionHead icon={ShieldWarning} title="Recent safety events"
+          sub="Last 10 chats where Rigo AI stopped replying because of a security trigger. Investigate + follow up."/>
+        <div className="space-y-1.5" data-testid="cb-events-list">
+          {events.map(ev => (
+            <div key={ev.created_at + (ev.conversation_id || "")}
+                 className="flex items-center gap-2 text-[11px] py-1.5 border-b border-[#F0EDE4] last:border-b-0">
+              <span className="uppercase tracking-[0.18em] px-1.5 py-0.5 rounded bg-[#F4C7B9] text-[#7A2E18] text-[9px] font-semibold">
+                {ev.reason}
+              </span>
+              <span className="flex-1 truncate text-[#3A3A38]">
+                {ev.matched || "—"}
+              </span>
+              <span className="font-mono text-[#8A8780]">
+                {(ev.created_at || "").slice(0, 16).replace("T", " ")}
+              </span>
+            </div>
+          ))}
+          {events.length === 0 && (
+            <div className="text-[11px] text-[#8A8780] italic py-2">
+              No safety events yet — great signal that your setup is healthy.
+            </div>
+          )}
         </div>
       </Card>
 
