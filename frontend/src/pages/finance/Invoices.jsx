@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -7,6 +7,7 @@ import { buildInvoiceReceipt } from "../../lib/receiptBuilder";
 import {
   Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
   Link as LinkIcon, Trash, Warning, WhatsappLogo, Envelope, Database, Printer,
+  Funnel, FileCsv, FilePdf, Users, MagnifyingGlass, CaretDown,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -25,11 +26,115 @@ export default function Invoices() {
   const { user } = useAuth();
   const isSuper = user?.role === "superadmin";
 
+  // Iter 139 — filters + summary + exports
+  const [filters, setFilters] = useState({
+    date_from: "", date_to: "",
+    district_id: "", lsgd_id: "", ward_id: "",
+    payment_status: "", search: "",
+  });
+  const [summary, setSummary] = useState(null);
+  const [districts, setDistricts] = useState([]);
+  const [lsgds, setLsgds] = useState([]);
+  const [wards, setWards] = useState([]);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [consolidatedOpen, setConsolidatedOpen] = useState(false);
+
+  const filterQs = useMemo(() => {
+    const p = new URLSearchParams();
+    Object.entries(filters).forEach(([k, v]) => { if (v) p.set(k, v); });
+    return p.toString();
+  }, [filters]);
+
   const load = async () => {
-    try { const r = await api.get("/finance/invoices"); setItems(r.data); }
-    catch (e) { toast.error(formatApiError(e)); }
+    try {
+      const url = filterQs ? `/finance/invoices?${filterQs}` : "/finance/invoices";
+      const r = await api.get(url);
+      setItems(r.data);
+    } catch (e) { toast.error(formatApiError(e)); }
   };
-  useEffect(() => { load(); }, []);
+  const loadSummary = async () => {
+    try {
+      const url = filterQs ? `/finance/invoices/summary?${filterQs}` : "/finance/invoices/summary";
+      const r = await api.get(url);
+      setSummary(r.data);
+    } catch (e) { /* silent */ }
+  };
+  useEffect(() => { load(); loadSummary(); }, [filterQs]);
+
+  // Cascading location dropdowns
+  useEffect(() => {
+    api.get("/locations?type=district")
+      .then((r) => setDistricts(r.data || []))
+      .catch(() => setDistricts([]));
+  }, []);
+  useEffect(() => {
+    if (!filters.district_id) { setLsgds([]); return; }
+    api.get(`/locations?type=lsgd&parent_id=${filters.district_id}`)
+      .then((r) => setLsgds(r.data || []))
+      .catch(() => setLsgds([]));
+  }, [filters.district_id]);
+  useEffect(() => {
+    if (!filters.lsgd_id) { setWards([]); return; }
+    api.get(`/locations?type=ward&parent_id=${filters.lsgd_id}`)
+      .then((r) => setWards(r.data || []))
+      .catch(() => setWards([]));
+  }, [filters.lsgd_id]);
+
+  const applyPreset = (preset) => {
+    const today = new Date();
+    const iso = (d) => d.toISOString().slice(0, 10);
+    let from = "", to = "";
+    if (preset === "today") { from = to = iso(today); }
+    else if (preset === "month") {
+      from = iso(new Date(today.getFullYear(), today.getMonth(), 1));
+      to = iso(today);
+    } else if (preset === "lastmonth") {
+      const first = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+      const last = new Date(today.getFullYear(), today.getMonth(), 0);
+      from = iso(first); to = iso(last);
+    } else if (preset === "clear") { from = ""; to = ""; }
+    setFilters((f) => ({ ...f, date_from: from, date_to: to }));
+  };
+  const resetFilters = () => setFilters({
+    date_from: "", date_to: "", district_id: "", lsgd_id: "", ward_id: "",
+    payment_status: "", search: "",
+  });
+
+  const downloadAuthed = async (path, filename, errLabel) => {
+    try {
+      const token = localStorage.getItem("rescigo_token");
+      const res = await fetch(`${API_BASE}${path}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const t = await res.text();
+        throw new Error(t || res.statusText);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+      toast.success(`Downloaded ${filename}`);
+    } catch (e) { toast.error(errLabel || "Download failed"); }
+  };
+  const exportList = (fmt) => {
+    const q = filterQs ? `?${filterQs}` : "";
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const filename = `invoices_${stamp}.${fmt}`;
+    downloadAuthed(`/finance/invoices/export.${fmt}${q}`, filename,
+      `${fmt.toUpperCase()} export failed`);
+  };
+  const exportConsolidated = (groupBy) => {
+    const p = new URLSearchParams();
+    Object.entries(filters).forEach(([k, v]) => { if (v) p.set(k, v); });
+    p.set("group_by", groupBy);
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const filename = `consolidated_${groupBy}_${stamp}.pdf`;
+    downloadAuthed(`/finance/invoices/consolidated.pdf?${p.toString()}`, filename,
+      "Consolidated PDF failed");
+    setConsolidatedOpen(false);
+  };
 
   const pdf = async (inv, detailed = false, paper = "a4") => {
     try {
@@ -134,6 +239,36 @@ export default function Invoices() {
               </button>
             </>
           )}
+          <div className="relative">
+            <button data-testid="btn-export-open" onClick={() => setExportOpen(v => !v)}
+                    className="h-10 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-2 hover:bg-[#F7F6F2]">
+              <Download size={13}/>Export <CaretDown size={10}/>
+            </button>
+            {exportOpen && (
+              <div className="absolute right-0 mt-1 w-52 bg-white border border-[#E5E2D9] rounded-md shadow-lg z-30" data-testid="export-menu">
+                <button onClick={() => { setExportOpen(false); exportList("csv"); }}
+                        data-testid="btn-export-csv"
+                        className="w-full text-left px-3 py-2 text-xs hover:bg-[#F7F6F2] inline-flex items-center gap-2">
+                  <FileCsv size={14}/> Export CSV
+                </button>
+                <button onClick={() => { setExportOpen(false); exportList("pdf"); }}
+                        data-testid="btn-export-pdf"
+                        className="w-full text-left px-3 py-2 text-xs hover:bg-[#F7F6F2] inline-flex items-center gap-2 border-t border-[#F0EDE4]">
+                  <FilePdf size={14}/> Export PDF (list)
+                </button>
+                <button onClick={() => { setExportOpen(false); window.print(); }}
+                        data-testid="btn-export-print"
+                        className="w-full text-left px-3 py-2 text-xs hover:bg-[#F7F6F2] inline-flex items-center gap-2 border-t border-[#F0EDE4]">
+                  <Printer size={14}/> Print current view
+                </button>
+              </div>
+            )}
+          </div>
+          <button data-testid="btn-consolidated-open"
+                  onClick={() => setConsolidatedOpen(true)}
+                  className="h-10 px-3 border border-[#0B2B66] text-[#0B2B66] rounded-md text-xs inline-flex items-center gap-2 hover:bg-[#E4EAF5]">
+            <Users size={13}/>Consolidated bills
+          </button>
           <button data-testid="btn-new-invoice" onClick={() => setOpenNew(true)}
                   className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
             <Plus size={14} weight="bold"/>Manual invoice
@@ -141,6 +276,80 @@ export default function Invoices() {
         </div>
       }
     >
+      {/* Iter 139 — Filter bar */}
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-3 mb-3" data-testid="inv-filter-bar">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1 text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">
+            <Funnel size={11}/> Filters
+          </div>
+          {/* Date presets */}
+          <button data-testid="fltr-preset-today" onClick={() => applyPreset("today")}
+                  className="h-8 px-2.5 text-[11px] border border-[#E5E2D9] rounded hover:bg-[#F7F6F2]">Today</button>
+          <button data-testid="fltr-preset-month" onClick={() => applyPreset("month")}
+                  className="h-8 px-2.5 text-[11px] border border-[#E5E2D9] rounded hover:bg-[#F7F6F2]">This month</button>
+          <button data-testid="fltr-preset-lastmonth" onClick={() => applyPreset("lastmonth")}
+                  className="h-8 px-2.5 text-[11px] border border-[#E5E2D9] rounded hover:bg-[#F7F6F2]">Last month</button>
+          <input type="date" data-testid="fltr-date-from" value={filters.date_from}
+                 onChange={(e) => setFilters(f => ({ ...f, date_from: e.target.value }))}
+                 className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded"/>
+          <span className="text-[11px] text-[#8A8780]">→</span>
+          <input type="date" data-testid="fltr-date-to" value={filters.date_to}
+                 onChange={(e) => setFilters(f => ({ ...f, date_to: e.target.value }))}
+                 className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded"/>
+          {/* Location cascade */}
+          <select data-testid="fltr-district" value={filters.district_id}
+                  onChange={(e) => setFilters(f => ({ ...f, district_id: e.target.value, lsgd_id: "", ward_id: "" }))}
+                  className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white">
+            <option value="">All districts</option>
+            {districts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+          <select data-testid="fltr-lsgd" value={filters.lsgd_id} disabled={!filters.district_id}
+                  onChange={(e) => setFilters(f => ({ ...f, lsgd_id: e.target.value, ward_id: "" }))}
+                  className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white disabled:opacity-50">
+            <option value="">All LSGDs</option>
+            {lsgds.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+          <select data-testid="fltr-ward" value={filters.ward_id} disabled={!filters.lsgd_id}
+                  onChange={(e) => setFilters(f => ({ ...f, ward_id: e.target.value }))}
+                  className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white disabled:opacity-50">
+            <option value="">All wards</option>
+            {wards.map(d => <option key={d.id} value={d.id}>
+              {d.ward_no ? `#${d.ward_no} · ${d.name}` : d.name}
+            </option>)}
+          </select>
+          <select data-testid="fltr-status" value={filters.payment_status}
+                  onChange={(e) => setFilters(f => ({ ...f, payment_status: e.target.value }))}
+                  className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white">
+            <option value="">All statuses</option>
+            <option value="paid">Paid</option>
+            <option value="unpaid">Unpaid</option>
+            <option value="refunded">Refunded</option>
+          </select>
+          <div className="relative">
+            <MagnifyingGlass size={11} className="absolute left-2 top-1/2 -translate-y-1/2 text-[#8A8780]"/>
+            <input data-testid="fltr-search" value={filters.search}
+                   onChange={(e) => setFilters(f => ({ ...f, search: e.target.value }))}
+                   placeholder="Invoice / customer / phone"
+                   className="h-8 pl-6 pr-2 text-[11px] border border-[#E5E2D9] rounded w-52"/>
+          </div>
+          <button data-testid="fltr-reset" onClick={resetFilters}
+                  className="h-8 px-2.5 text-[11px] text-[#8A8780] hover:text-[#3A3A38]">
+            Reset
+          </button>
+        </div>
+      </div>
+
+      {/* Iter 139 — Summary strip */}
+      {summary && (
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-3" data-testid="inv-summary-strip">
+          <SummaryChip label="Total bills" value={summary.total} testid="sum-total"/>
+          <SummaryChip label="Paid" value={summary.paid_count} tone="green" testid="sum-paid-count"/>
+          <SummaryChip label="Unpaid" value={summary.unpaid_count} tone="amber" testid="sum-unpaid-count"/>
+          <SummaryChip label="Paid ₹" value={`₹${(summary.paid_amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`} tone="green" testid="sum-paid-amt"/>
+          <SummaryChip label="Unpaid ₹" value={`₹${(summary.unpaid_amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`} tone="amber" testid="sum-unpaid-amt"/>
+        </div>
+      )}
+
       <div className="bg-white border border-[#E5E2D9] rounded-md">
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="invoices-table">
@@ -290,6 +499,14 @@ export default function Invoices() {
 
       {openNew && <InvoiceBuilder onClose={() => setOpenNew(false)} onSaved={load}/>}
       {openPay && <PaymentModal invoice={openPay} onClose={() => setOpenPay(null)} onDone={load}/>}
+      {consolidatedOpen && (
+        <ConsolidatedModal
+          summary={summary}
+          filters={filters}
+          onClose={() => setConsolidatedOpen(false)}
+          onExport={exportConsolidated}
+        />
+      )}
       {deleteOpen && (
         <InvoiceBulkDeleteModal
           mode={deleteOpen.mode}
@@ -306,6 +523,82 @@ export default function Invoices() {
         />
       )}
     </AppShell>
+  );
+}
+
+function SummaryChip({ label, value, tone = "default", testid }) {
+  const bg = tone === "green" ? "bg-[#E8F0E6] text-[#1A3317]"
+          : tone === "amber" ? "bg-[#F9E4B7] text-[#7A5A11]"
+          : "bg-[#F7F6F2] text-[#3A3A38]";
+  return (
+    <div data-testid={testid}
+         className={`${bg} border border-[#E5E2D9] rounded-md px-3 py-2`}>
+      <div className="text-[9px] uppercase tracking-[0.2em] opacity-70">{label}</div>
+      <div className="font-heading text-lg font-semibold mt-0.5">{value ?? "—"}</div>
+    </div>
+  );
+}
+
+function ConsolidatedModal({ summary, filters, onClose, onExport }) {
+  const [groupBy, setGroupBy] = useState("customer");
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try { await onExport(groupBy); } finally { setBusy(false); }
+  };
+  const hasDate = filters.date_from || filters.date_to;
+  const dateLabel = hasDate
+    ? `${filters.date_from || "beginning"} → ${filters.date_to || "today"}`
+    : "All time (no date filter applied)";
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+         onClick={onClose} data-testid="consolidated-modal">
+      <div className="bg-white w-full max-w-md rounded-md p-5 space-y-4"
+           onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Download</div>
+            <div className="font-heading text-lg inline-flex items-center gap-1.5">
+              <Users size={16}/> Consolidated bills PDF
+            </div>
+          </div>
+          <button onClick={onClose} data-testid="consolidated-close"
+                  className="p-1 rounded hover:bg-[#F7F6F2]"><X size={14}/></button>
+        </div>
+
+        <div className="text-[11px] bg-[#F7F6F2] rounded-md p-2.5 space-y-1">
+          <div><span className="text-[#8A8780]">Period:</span> {dateLabel}</div>
+          {summary && (
+            <div><span className="text-[#8A8780]">Scope:</span> {summary.total} invoice(s) · ₹{(summary.grand_amount || 0).toLocaleString("en-IN")}</div>
+          )}
+          <div className="text-[#8A8780] italic">Applies the current filters. Each customer becomes one invoice-styled page.</div>
+        </div>
+
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-1.5">Group by</div>
+          <div className="flex gap-2">
+            {[
+              { v: "customer", l: "Customer" },
+              { v: "lsgd", l: "LSGD" },
+              { v: "ward", l: "Ward" },
+            ].map(o => (
+              <button key={o.v} onClick={() => setGroupBy(o.v)}
+                      data-testid={`consolidated-group-${o.v}`}
+                      className={`flex-1 h-10 border rounded text-xs font-medium ${
+                        groupBy === o.v
+                          ? "border-[#2D5A27] bg-[#EFF5EC] text-[#1A3317]"
+                          : "border-[#E5E2D9] hover:bg-[#F7F6F2]"
+                      }`}>{o.l}</button>
+            ))}
+          </div>
+        </div>
+
+        <button onClick={go} disabled={busy} data-testid="consolidated-download"
+                className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+          <FilePdf size={14}/>{busy ? "Preparing…" : "Download consolidated PDF"}
+        </button>
+      </div>
+    </div>
   );
 }
 

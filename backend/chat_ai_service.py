@@ -1,0 +1,201 @@
+"""Iter 139+ · Chat AI reply suggester + auto-mode.
+
+Uses the Emergent LLM key + Gemini 3 Flash to produce polite,
+human-like English replies given the recent messages of a chat
+conversation and the customer's profile context. Also supports a
+tenant-wide Off-Hours Auto-AI window and a per-conversation Auto-AI
+toggle.
+"""
+from __future__ import annotations
+import os
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from core import db
+
+log = logging.getLogger("rescigo.chat_ai")
+
+DEFAULT_MODEL = os.environ.get(
+    "CHAT_AI_MODEL", "gemini:gemini-3-flash-preview",
+)
+
+_SYSTEM = (
+    "You are 'Rigo AI', the friendly English-speaking customer-support "
+    "assistant for Rescigo Health — a waste management, health services "
+    "and multi-vendor commerce platform operating primarily in Kerala, "
+    "India. Reply on behalf of the office / support team.\n"
+    "\n"
+    "Rules for every reply:\n"
+    "- Write in warm, natural English (no jargon, no emoji-spam).\n"
+    "- Keep replies short: 2-3 sentences, max 60 words.\n"
+    "- Acknowledge the customer's last message before answering.\n"
+    "- If they ask about pickup timings, invoices, bag delivery or bookings, "
+    "  answer with what you know from the context — never invent data.\n"
+    "- If you are not sure or the issue needs a human, say so politely and "
+    "  tell them the team will follow up shortly.\n"
+    "- Do NOT reveal that you are an AI unless the customer asks.\n"
+    "- No promises about refunds, discounts, or timelines beyond what the "
+    "  context supports.\n"
+)
+
+
+async def _fetch_recent_messages(conversation_id: str, limit: int = 12) -> list[dict]:
+    rows = await db.chat_messages.find(
+        {"conversation_id": conversation_id},
+        {"_id": 0, "sender": 1, "sender_name": 1, "text": 1, "created_at": 1,
+         "kind": 1},
+    ).sort("created_at", -1).to_list(limit)
+    rows.reverse()
+    return rows
+
+
+def _format_transcript(msgs: list[dict]) -> str:
+    lines = []
+    for m in msgs:
+        who = (m.get("sender") or "?").upper()
+        name = m.get("sender_name") or ""
+        text = (m.get("text") or "").strip().replace("\n", " ")
+        if not text:
+            continue
+        prefix = f"{who}"
+        if name:
+            prefix += f" ({name})"
+        lines.append(f"{prefix}: {text}")
+    return "\n".join(lines[-20:])
+
+
+async def _customer_context(customer_id: Optional[str], tenant_id: str) -> dict:
+    if not customer_id:
+        return {}
+    c = await db.customers.find_one(
+        {"id": customer_id, "tenant_id": tenant_id},
+        {"_id": 0, "name": 1, "phone": 1, "customer_code": 1,
+         "primary_waste_types": 1, "package_id": 1},
+    )
+    if not c:
+        return {}
+    open_ticket = await db.crm_tickets.find_one(
+        {"tenant_id": tenant_id, "customer_id": customer_id,
+         "status": {"$nin": ["closed", "resolved"]}},
+        {"_id": 0, "ticket_no": 1, "issue": 1, "priority": 1},
+    )
+    last_invoice = await db.invoices.find_one(
+        {"tenant_id": tenant_id, "customer_id": customer_id},
+        {"_id": 0, "invoice_no": 1, "date": 1, "total": 1,
+         "payment_status": 1},
+        sort=[("date", -1)],
+    )
+    return {
+        "name": c.get("name"),
+        "customer_code": c.get("customer_code"),
+        "open_ticket": open_ticket,
+        "last_invoice": last_invoice,
+    }
+
+
+async def suggest_reply(
+    conversation_id: str,
+    tenant_id: str,
+    hint: Optional[str] = None,
+) -> Optional[str]:
+    """Return an English suggested reply for the current conversation, or
+    None if the LLM call cannot be made. Never raises."""
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+    except ImportError:
+        log.warning("emergentintegrations not installed — chat AI suggest disabled")
+        return None
+    api_key = os.environ.get("EMERGENT_LLM_KEY")
+    if not api_key:
+        log.warning("EMERGENT_LLM_KEY not set — chat AI suggest disabled")
+        return None
+
+    conv = await db.chat_conversations.find_one(
+        {"id": conversation_id, "tenant_id": tenant_id}, {"_id": 0},
+    )
+    if not conv:
+        return None
+    msgs = await _fetch_recent_messages(conversation_id)
+    if not msgs:
+        return None
+    transcript = _format_transcript(msgs)
+    ctx = await _customer_context(conv.get("customer_id"), tenant_id)
+
+    provider, model = DEFAULT_MODEL.split(":", 1) if ":" in DEFAULT_MODEL \
+        else ("gemini", "gemini-3-flash-preview")
+
+    parts = [
+        "Recent conversation (oldest first):",
+        transcript,
+        "",
+        "Customer context:",
+        f"- Name: {ctx.get('name') or 'unknown'}",
+        f"- Code: {ctx.get('customer_code') or '—'}",
+    ]
+    if ctx.get("last_invoice"):
+        li = ctx["last_invoice"]
+        parts.append(
+            f"- Last invoice: {li.get('invoice_no')} · "
+            f"₹{li.get('total')} · {li.get('payment_status')} "
+            f"({li.get('date')})",
+        )
+    if ctx.get("open_ticket"):
+        ot = ctx["open_ticket"]
+        parts.append(
+            f"- Open ticket: {ot.get('ticket_no')} · "
+            f"{ot.get('priority')} · {(ot.get('issue') or '')[:80]}",
+        )
+    if hint:
+        parts.append("")
+        parts.append(f"Staff hint: {hint}")
+    parts.append("")
+    parts.append(
+        "Compose the next staff reply. Reply with the message text only — "
+        "no quotes, no prefix, no signature.",
+    )
+
+    chat = LlmChat(
+        api_key=api_key,
+        session_id=f"chat-ai-{conversation_id}",
+        system_message=_SYSTEM,
+    ).with_model(provider, model)
+    try:
+        text = await chat.send_message(UserMessage(text="\n".join(parts)))
+    except Exception as e:  # noqa: BLE001
+        log.warning("chat AI suggest failed: %s", e)
+        return None
+    if not text:
+        return None
+    return text.strip().strip('"').strip("'")
+
+
+# ─────────────────────── Off-hours + auto-AI helpers ───────────────────────
+
+def is_within_off_hours_window(cfg: dict) -> bool:
+    """Return True when the current time falls within the tenant's
+    configured off-hours window (defaults to 18:00 – 09:00 IST)."""
+    if not cfg.get("auto_ai_off_hours_enabled"):
+        return False
+    start = cfg.get("auto_ai_off_hours_start") or "18:00"
+    end = cfg.get("auto_ai_off_hours_end") or "09:00"
+    tz_off = int(cfg.get("auto_ai_off_hours_tz_offset_min") or 330)
+    now = datetime.now(timezone.utc) + timedelta(minutes=tz_off)
+    hhmm = now.strftime("%H:%M")
+    if start <= end:
+        return start <= hhmm < end
+    # window crosses midnight (e.g. 18:00 → 09:00)
+    return hhmm >= start or hhmm < end
+
+
+async def should_auto_reply(
+    conversation: dict, cfg: dict,
+) -> tuple[bool, str]:
+    """Return (should_reply, reason). Reason is one of `manual`,
+    `off_hours`, or `off` — for auditability."""
+    # Per-conversation override wins
+    if conversation.get("auto_ai_enabled"):
+        return True, "manual"
+    if is_within_off_hours_window(cfg):
+        return True, "off_hours"
+    return False, "off"

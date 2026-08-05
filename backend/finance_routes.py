@@ -12,6 +12,9 @@ from core import (
 )
 from payment_providers import get_provider, PROVIDERS
 from pdf_service import generate_invoice_pdf
+from finance_export_service import (
+    build_invoices_csv, build_invoices_list_pdf, build_consolidated_pdf,
+)
 
 router = APIRouter(tags=["finance"])
 
@@ -849,31 +852,379 @@ async def _auto_email_invoice(invoice: dict, request: Request, user: dict) -> No
         )
 
 
-@router.get("/finance/invoices")
-async def list_invoices(request: Request, payment_status: Optional[str] = None,
-                         customer_id: Optional[str] = None,
-                         include_drafts: bool = False,
-                         limit: int = 100000,
-                         user: dict = Depends(get_current_user)):
-    q = {"tenant_id": user["tenant_id"]}
+async def _resolve_customer_ids_for_geo(
+    tid: str,
+    district_id: Optional[str] = None,
+    lsgd_id: Optional[str] = None,
+    ward_id: Optional[str] = None,
+) -> Optional[list[str]]:
+    """Resolve the set of customer_ids in this tenant matching the
+    district/lsgd/ward filter. Returns None when no geo filter is set,
+    or an explicit list (possibly empty) when at least one is set."""
+    if not (district_id or lsgd_id or ward_id):
+        return None
+    q: dict = {"tenant_id": tid}
+    if ward_id:
+        q["ward_id"] = ward_id
+    if lsgd_id:
+        q["lsgd_id"] = lsgd_id
+    if district_id:
+        q["district_id"] = district_id
+    cust_ids = [c["id"] async for c in db.customers.find(q, {"_id": 0, "id": 1})]
+    return cust_ids
+
+
+def _build_invoice_filter_query(
+    tid: str,
+    payment_status: Optional[str] = None,
+    customer_id: Optional[str] = None,
+    include_drafts: bool = False,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    search: Optional[str] = None,
+    customer_ids_scope: Optional[list[str]] = None,
+) -> dict:
+    """Central Mongo query builder for the Invoices list / summary /
+    export endpoints. Keeps the filter semantics consistent everywhere."""
+    q: dict = {"tenant_id": tid}
     if payment_status:
         q["payment_status"] = payment_status
     if customer_id:
         q["customer_id"] = customer_id
-    # Hide draft invoices from the main Invoices list — those belong to
-    # the Finance → Invoice Pending queue until office staff approves
-    # them. Callers that explicitly filter by a draft status, or pass
-    # `include_drafts=true`, still see them.
     if not include_drafts and payment_status != "draft":
         q["status"] = {"$nin": ["draft"]}
         if "payment_status" not in q:
             q["payment_status"] = {"$nin": ["draft"]}
+    if date_from or date_to:
+        # `date` field stores YYYY-MM-DD strings; lexicographic compare works.
+        rng: dict = {}
+        if date_from:
+            rng["$gte"] = date_from
+        if date_to:
+            rng["$lte"] = date_to
+        q["date"] = rng
+    if search:
+        # Match by invoice_no OR customer name/phone (case-insensitive).
+        import re
+        pat = re.escape(search.strip())
+        if pat:
+            q["$or"] = [
+                {"invoice_no": {"$regex": pat, "$options": "i"}},
+                {"customer.name": {"$regex": pat, "$options": "i"}},
+                {"customer.phone": {"$regex": pat, "$options": "i"}},
+            ]
+    if customer_ids_scope is not None:
+        # Empty scope means "no customers matched geo filter" → return no
+        # invoices. Any existing customer_id constraint intersects with it.
+        if not customer_ids_scope:
+            q["customer_id"] = "__none__"  # sentinel that matches nothing
+        elif customer_id and customer_id in customer_ids_scope:
+            pass  # already scoped
+        else:
+            q["customer_id"] = {"$in": customer_ids_scope}
+    return q
+
+
+@router.get("/finance/invoices")
+async def list_invoices(
+    request: Request,
+    payment_status: Optional[str] = None,
+    customer_id: Optional[str] = None,
+    include_drafts: bool = False,
+    date_from: Optional[str] = None,  # YYYY-MM-DD
+    date_to: Optional[str] = None,    # YYYY-MM-DD
+    district_id: Optional[str] = None,
+    lsgd_id: Optional[str] = None,
+    ward_id: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = 100000,
+    user: dict = Depends(get_current_user),
+):
+    tid = user["tenant_id"]
+    geo_scope = await _resolve_customer_ids_for_geo(
+        tid, district_id, lsgd_id, ward_id,
+    )
+    q = _build_invoice_filter_query(
+        tid, payment_status=payment_status, customer_id=customer_id,
+        include_drafts=include_drafts,
+        date_from=date_from, date_to=date_to, search=search,
+        customer_ids_scope=geo_scope,
+    )
     rows = await db.invoices.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
     base = await _public_base_url_for_tenant(request, user["tenant_id"])
     for r in rows:
         # Always recompute on read so a tenant domain change reflects everywhere.
         r["ebill_url"] = _build_ebill_url(base, r["invoice_no"])
     return rows
+
+
+@router.get("/finance/invoices/summary")
+async def invoice_summary(
+    payment_status: Optional[str] = None,
+    customer_id: Optional[str] = None,
+    include_drafts: bool = False,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    district_id: Optional[str] = None,
+    lsgd_id: Optional[str] = None,
+    ward_id: Optional[str] = None,
+    search: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    """Aggregated counts + amounts for the Invoices table strip.
+    Accepts the same filters as `GET /finance/invoices`."""
+    tid = user["tenant_id"]
+    geo_scope = await _resolve_customer_ids_for_geo(
+        tid, district_id, lsgd_id, ward_id,
+    )
+    q = _build_invoice_filter_query(
+        tid, payment_status=payment_status, customer_id=customer_id,
+        include_drafts=include_drafts,
+        date_from=date_from, date_to=date_to, search=search,
+        customer_ids_scope=geo_scope,
+    )
+    pipeline = [
+        {"$match": q},
+        {"$group": {
+            "_id": "$payment_status",
+            "count": {"$sum": 1},
+            "amount": {"$sum": {"$ifNull": ["$total", 0]}},
+        }},
+    ]
+    total = 0
+    paid_count = 0
+    unpaid_count = 0
+    other_count = 0
+    paid_amount = 0.0
+    unpaid_amount = 0.0
+    other_amount = 0.0
+    grand_amount = 0.0
+    async for g in db.invoices.aggregate(pipeline):
+        st = (g.get("_id") or "").lower()
+        cnt = int(g.get("count") or 0)
+        amt = float(g.get("amount") or 0)
+        total += cnt
+        grand_amount += amt
+        if st == "paid":
+            paid_count += cnt
+            paid_amount += amt
+        elif st == "unpaid":
+            unpaid_count += cnt
+            unpaid_amount += amt
+        else:
+            other_count += cnt
+            other_amount += amt
+    return {
+        "total": total,
+        "paid_count": paid_count,
+        "unpaid_count": unpaid_count,
+        "other_count": other_count,
+        "paid_amount": round(paid_amount, 2),
+        "unpaid_amount": round(unpaid_amount, 2),
+        "other_amount": round(other_amount, 2),
+        "grand_amount": round(grand_amount, 2),
+    }
+
+
+async def _fetch_invoices_for_export(
+    tid: str,
+    payment_status: Optional[str],
+    customer_id: Optional[str],
+    include_drafts: bool,
+    date_from: Optional[str],
+    date_to: Optional[str],
+    district_id: Optional[str],
+    lsgd_id: Optional[str],
+    ward_id: Optional[str],
+    search: Optional[str],
+) -> tuple[list[dict], dict]:
+    """Fetch invoices + resolve a customer lookup keyed by customer_id.
+    The lookup contains {id, name, phone, address, ward_id, ward_name,
+    lsgd_id, lsgd_name, district_id} so downstream PDF builders can
+    render invoice headers without further DB round trips."""
+    geo_scope = await _resolve_customer_ids_for_geo(
+        tid, district_id, lsgd_id, ward_id,
+    )
+    q = _build_invoice_filter_query(
+        tid, payment_status=payment_status, customer_id=customer_id,
+        include_drafts=include_drafts,
+        date_from=date_from, date_to=date_to, search=search,
+        customer_ids_scope=geo_scope,
+    )
+    rows = await db.invoices.find(q, {"_id": 0}).sort("date", -1).to_list(100000)
+
+    cust_ids = list({r.get("customer_id") for r in rows if r.get("customer_id")})
+    cust_lookup: dict = {}
+    if cust_ids:
+        async for c in db.customers.find(
+            {"tenant_id": tid, "id": {"$in": cust_ids}},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "address": 1,
+             "ward_id": 1, "lsgd_id": 1, "district_id": 1},
+        ):
+            cust_lookup[c["id"]] = c
+        # Resolve ward/lsgd/district names via master locations
+        loc_ids = set()
+        for c in cust_lookup.values():
+            for k in ("ward_id", "lsgd_id", "district_id"):
+                if c.get(k):
+                    loc_ids.add(c[k])
+        if loc_ids:
+            names: dict = {}
+            async for loc in db.locations.find(
+                {"tenant_id": tid, "id": {"$in": list(loc_ids)}},
+                {"_id": 0, "id": 1, "name": 1, "type": 1, "ward_no": 1},
+            ):
+                label = loc.get("name") or loc["id"]
+                if loc.get("type") == "ward" and loc.get("ward_no"):
+                    label = f"#{loc['ward_no']} · {label}"
+                names[loc["id"]] = label
+            for c in cust_lookup.values():
+                if c.get("ward_id"):
+                    c["ward_name"] = names.get(c["ward_id"])
+                if c.get("lsgd_id"):
+                    c["lsgd_name"] = names.get(c["lsgd_id"])
+                if c.get("district_id"):
+                    c["district_name"] = names.get(c["district_id"])
+    return rows, cust_lookup
+
+
+def _filters_label(date_from, date_to, district_id, lsgd_id, ward_id,
+                    payment_status, search) -> str:
+    parts = []
+    if date_from and date_to:
+        parts.append(f"{date_from} → {date_to}")
+    elif date_from:
+        parts.append(f"from {date_from}")
+    elif date_to:
+        parts.append(f"up to {date_to}")
+    if payment_status:
+        parts.append(payment_status)
+    if district_id:
+        parts.append("district filter")
+    if lsgd_id:
+        parts.append("LSGD filter")
+    if ward_id:
+        parts.append("ward filter")
+    if search:
+        parts.append(f'search "{search}"')
+    return " · ".join(parts)
+
+
+@router.get("/finance/invoices/export.csv")
+async def export_invoices_csv(
+    payment_status: Optional[str] = None,
+    customer_id: Optional[str] = None,
+    include_drafts: bool = False,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    district_id: Optional[str] = None,
+    lsgd_id: Optional[str] = None,
+    ward_id: Optional[str] = None,
+    search: Optional[str] = None,
+    user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
+):
+    rows, _ = await _fetch_invoices_for_export(
+        user["tenant_id"], payment_status, customer_id, include_drafts,
+        date_from, date_to, district_id, lsgd_id, ward_id, search,
+    )
+    data = build_invoices_csv(rows)
+    filename = f"invoices_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
+    return Response(
+        content=data,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/finance/invoices/export.pdf")
+async def export_invoices_pdf(
+    payment_status: Optional[str] = None,
+    customer_id: Optional[str] = None,
+    include_drafts: bool = False,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    district_id: Optional[str] = None,
+    lsgd_id: Optional[str] = None,
+    ward_id: Optional[str] = None,
+    search: Optional[str] = None,
+    user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
+):
+    tid = user["tenant_id"]
+    rows, _ = await _fetch_invoices_for_export(
+        tid, payment_status, customer_id, include_drafts,
+        date_from, date_to, district_id, lsgd_id, ward_id, search,
+    )
+    # Summary
+    total = len(rows)
+    paid_count = sum(1 for r in rows if (r.get("payment_status") or "").lower() == "paid")
+    unpaid_count = sum(1 for r in rows if (r.get("payment_status") or "").lower() == "unpaid")
+    paid_amount = sum(float(r.get("total") or 0) for r in rows
+                       if (r.get("payment_status") or "").lower() == "paid")
+    unpaid_amount = sum(float(r.get("total") or 0) for r in rows
+                         if (r.get("payment_status") or "").lower() == "unpaid")
+    summary = {
+        "total": total, "paid_count": paid_count,
+        "unpaid_count": unpaid_count,
+        "paid_amount": round(paid_amount, 2),
+        "unpaid_amount": round(unpaid_amount, 2),
+    }
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "name": 1})
+    label = _filters_label(date_from, date_to, district_id, lsgd_id, ward_id,
+                            payment_status, search)
+    data = build_invoices_list_pdf(
+        rows,
+        tenant_name=(tenant or {}).get("name") or "Rescigo Health",
+        summary=summary,
+        filters_label=label,
+    )
+    filename = f"invoices_{datetime.now(timezone.utc).strftime('%Y%m%d')}.pdf"
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/finance/invoices/consolidated.pdf")
+async def consolidated_invoices_pdf(
+    payment_status: Optional[str] = None,
+    customer_id: Optional[str] = None,
+    include_drafts: bool = False,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    district_id: Optional[str] = None,
+    lsgd_id: Optional[str] = None,
+    ward_id: Optional[str] = None,
+    search: Optional[str] = None,
+    group_by: str = "customer",  # customer | lsgd | ward
+    user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
+):
+    if group_by not in ("customer", "lsgd", "ward"):
+        raise HTTPException(400, "group_by must be customer/lsgd/ward")
+    tid = user["tenant_id"]
+    rows, cust_lookup = await _fetch_invoices_for_export(
+        tid, payment_status, customer_id, include_drafts,
+        date_from, date_to, district_id, lsgd_id, ward_id, search,
+    )
+    if not rows:
+        raise HTTPException(404, "No invoices match these filters")
+    settings = await _get_settings(tid)
+    tenant = await db.tenants.find_one({"id": tid}, {"_id": 0, "name": 1})
+    data = build_consolidated_pdf(
+        rows,
+        tenant_name=(tenant or {}).get("name") or "Rescigo Health",
+        tenant_settings=settings,
+        cust_lookup=cust_lookup,
+        date_from=date_from, date_to=date_to,
+        group_by=group_by,
+    )
+    filename = (f"consolidated_{group_by}_"
+                 f"{datetime.now(timezone.utc).strftime('%Y%m%d')}.pdf")
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 class InvoiceBulkDeleteIn(BaseModel):

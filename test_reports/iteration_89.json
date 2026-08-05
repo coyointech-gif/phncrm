@@ -1,0 +1,73 @@
+{
+  "summary": "Iteration 139 backend/API and frontend E2E completed. Finance list/summary filters, CSV/list-PDF exports, consolidated download/error contracts, real admin password+OTP auth, AI suggestion/audit, Auto-AI toggle/audit, and AI settings persistence worked. Backend final feature run passed 22/25; failures expose missing customer identity in LSGD/ward PDFs and UTC offset 0 being treated as IST. The auth playbook remained 4/5 because credentialed explicit-origin CORS is still not configured. Frontend feature flows passed, including actual OTP verification, summary updates, all exports/print, CRM AI drafting/toggle, and settings save/reload.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "GET /api/finance/invoices/consolidated.pdf?group_by=lsgd|ward",
+        "issue": "Location-grouped PDFs omit every customer name/phone/address and do not render per-customer invoice blocks/pages. The table only shows invoice number, date, items, amount and status, so recipients cannot identify which customer owns each bill.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "Auto-AI off-hours evaluation",
+        "issue": "auto_ai_off_hours_tz_offset_min=0 is ignored and replaced with 330 (IST), causing UTC-configured tenants to auto-reply in the wrong time window.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "OPTIONS /api/auth/login",
+        "issue": "CORS still returns Access-Control-Allow-Origin: * without Access-Control-Allow-Credentials: true instead of explicit credentialed origins required by the auth playbook.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "GET /api/finance/invoices/export.pdf and /consolidated.pdf",
+        "issue": "PDF text extraction renders the rupee symbol as a missing-glyph square because ReportLab standard Helvetica does not support ₹; amount labels should use an embedded Unicode font or a supported 'Rs.' fallback."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Finance Invoices filter bar",
+        "issues": [
+          "Date range controls use native browser input[type=date] pickers rather than the application's shadcn calendar component, producing browser-dependent UX."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter139_finance_chat_ai.py",
+    "/app/test_reports/pytest/iter139_finance_chat_ai_final.xml",
+    "/app/test_reports/pytest/iter139_auth_playbook.xml",
+    "/app/test_reports/iter139_prepare_ui.py"
+  ],
+  "action_items": [
+    "For consolidated LSGD/ward exports, subgroup invoices by customer and render an invoice-styled customer block/page including customer identity within each location group.",
+    "Change timezone resolution to preserve a valid zero offset, e.g. use 330 only when the field is None/missing rather than `value or 330`.",
+    "Configure CORSMiddleware from explicit environment origins with allow_credentials=true.",
+    "Embed a Unicode-capable PDF font for ₹ or replace it with a supported Rs. label.",
+    "Replace native date inputs with the shared shadcn calendar/range picker for consistent filtering UX."
+  ],
+  "critical_code_review_comments": [
+    "finance_export_service.py groups directly by (lsgd_id/name) or (ward_id/name), then renders one location-level invoice table; there is no nested customer grouping despite the docstring, and cols_tbl has no Customer column.",
+    "chat_ai_service.py line 182 uses int(cfg.get('auto_ai_off_hours_tz_offset_min') or 330), so the valid integer 0 is treated as missing.",
+    "server.py lines 224-230 hard-code wildcard, non-credentialed CORS and do not consume explicit configured origins.",
+    "finance_export_service.py writes ₹ using ReportLab Helvetica, which lacks that glyph and produces missing-glyph squares in extracted/rendered PDF text."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter139_finance_chat_ai.py",
+    "/app/test_reports/iter139_prepare_ui.py",
+    "/app/test_reports/iteration_89.json"
+  ],
+  "success_rate": {
+    "backend": "86.7% overall (26/30: feature suite 22/25; auth playbook 4/5)",
+    "frontend": "100% of executed Iteration 139 E2E flows"
+  },
+  "seed_data_creation": "Created isolated TEST_ITER139 invoices, two geography-scoped customers, locations, and chat conversations/messages for pytest; created a separate UI customer with three invoices and one chat conversation. All records, audit entries, OTP challenge, toggles, and temporary tenant setting changes were cleaned/restored.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Retest the three failing backend cases in test_iter139_finance_chat_ai.py plus test_iter136_auth_playbook.py. Browser E2E was green: deterministic invoice search produced 3 total / 1 paid / 2 unpaid / ₹110 / ₹550; Today changed it to zero; CSV, list PDF and consolidated ward PDF downloaded; print invoked; CRM Auto-AI toggled and Gemini filled a 273-character draft; AI settings saved/reloaded and were restored. EMERGENT_LLM_KEY worked during both backend and UI tests.",
+  "rca_of_the_issue": "The location PDF defect comes from grouping only at the selected location level and rendering a location-level table that excludes customer fields, rather than nesting customer groups. The timezone defect is Python truthiness (`0 or 330`). The CORS defect is a hard-coded wildcard/non-credentialed middleware configuration. The PDF glyph defect is use of WinAnsi Helvetica for a Unicode rupee character."
+}

@@ -14,7 +14,7 @@ import {
   Plus, Ticket, UserCirclePlus, ArrowsClockwise, CheckCircle,
   Phone, WhatsappLogo, EnvelopeSimple, Smiley, Truck,
   SmileyMeh, SmileyAngry, SmileyXEyes, Copy, ChatText,
-  CaretUp, CaretDown,
+  CaretUp, CaretDown, Sparkle, Robot,
 } from "@phosphor-icons/react";
 import { RigoAvatar } from "../../components/rigo";
 import { useNavigate } from "react-router-dom";
@@ -255,6 +255,8 @@ function ChatPane({ cid, onClose, onDirty }) {
   const [msgs, setMsgs] = useState([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [autoAiBusy, setAutoAiBusy] = useState(false);
   const [history, setHistory] = useState(null);   // null | [] | [convs]
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyMsgs, setHistoryMsgs] = useState({}); // conv_id -> messages[]
@@ -363,6 +365,35 @@ function ChatPane({ cid, onClose, onDirty }) {
     }
   };
 
+  // Iter 139 — Ask AI to draft an English reply based on the recent chat
+  const aiSuggest = async () => {
+    if (aiBusy) return;
+    setAiBusy(true);
+    try {
+      const hint = draft.trim() || null;
+      const r = await api.post(`/chat/conversations/${cid}/ai-suggest`,
+                                 hint ? { hint } : {});
+      if (r.data?.reply) {
+        setDraft(r.data.reply);
+        requestAnimationFrame(() => inputRef.current?.focus());
+        toast.success("AI reply drafted — edit and send");
+      }
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setAiBusy(false); }
+  };
+
+  const toggleAutoAi = async () => {
+    if (autoAiBusy) return;
+    setAutoAiBusy(true);
+    try {
+      const next = !conv?.auto_ai_enabled;
+      await api.put(`/chat/conversations/${cid}/auto-ai`, { enabled: next });
+      setConv((c) => c ? { ...c, auto_ai_enabled: next } : c);
+      toast.success(next ? "Auto-AI reply is ON" : "Auto-AI reply is OFF");
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setAutoAiBusy(false); }
+  };
+
   const loadTasks = useCallback(async () => {
     try {
       // Iter 96 — display CRM Tickets linked to this conversation
@@ -434,6 +465,21 @@ function ChatPane({ cid, onClose, onDirty }) {
                 className="p-2 rounded hover:bg-[#F7F6F2] text-[#7A2E18] flex items-center gap-1 text-[11px]">
             <Ticket size={16} weight="fill"/>
             <span className="hidden md:inline">Create Ticket</span>
+        </button>
+        <button onClick={toggleAutoAi} disabled={autoAiBusy}
+                data-testid="chat-auto-ai-toggle"
+                title={conv.auto_ai_enabled
+                  ? "Auto-AI is ON — customer messages get an AI reply automatically. Click to turn off."
+                  : "Auto-AI is OFF — enable to let AI reply to this customer on your behalf."}
+                className={`p-2 rounded flex items-center gap-1 text-[11px] disabled:opacity-60 ${
+                  conv.auto_ai_enabled
+                    ? "bg-[#EFF5EC] text-[#1A3317] hover:bg-[#DDEBD7]"
+                    : "text-[#5C5A55] hover:bg-[#F7F6F2]"
+                }`}>
+          <Robot size={16} weight={conv.auto_ai_enabled ? "fill" : "regular"}/>
+          <span className="hidden md:inline">
+            Auto AI · {conv.auto_ai_enabled ? "ON" : "OFF"}
+          </span>
         </button>
         {conv.customer_id && (
           <button onClick={() => {
@@ -635,6 +681,13 @@ function ChatPane({ cid, onClose, onDirty }) {
             // fire-and-forget usage bump — never block the composer on it
             api.post(`/reply-templates/${t.id}/use`).catch(() => {});
           }}/>
+          <button onClick={aiSuggest} disabled={aiBusy}
+                  data-testid="chat-ai-suggest"
+                  title="Ask AI to draft a reply based on the chat so far"
+                  className="h-10 w-10 rounded-full border border-[#0B2B66] text-[#0B2B66] hover:bg-[#E4EAF5] disabled:opacity-60 flex items-center justify-center shrink-0">
+            <Sparkle size={16} weight={aiBusy ? "regular" : "fill"}
+                     className={aiBusy ? "animate-pulse" : ""}/>
+          </button>
           <button onClick={send} disabled={sending || !draft.trim()}
                   data-testid="chat-send"
                   className="h-10 w-10 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white flex items-center justify-center shrink-0">

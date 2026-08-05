@@ -55,6 +55,12 @@ export default function ChatBotSettings() {
         public_greeting: cfg.public_greeting,
         public_register_url: cfg.public_register_url,
         public_register_cta: cfg.public_register_cta,
+        // Iter 139 — Chat AI auto-reply
+        auto_ai_off_hours_enabled: !!cfg.auto_ai_off_hours_enabled,
+        auto_ai_off_hours_start: cfg.auto_ai_off_hours_start,
+        auto_ai_off_hours_end: cfg.auto_ai_off_hours_end,
+        auto_ai_off_hours_tz_offset_min: Number(cfg.auto_ai_off_hours_tz_offset_min ?? 330),
+        auto_ai_show_as_ai: !!cfg.auto_ai_show_as_ai,
       });
       toast.success("Rigo settings saved");
       await load();
@@ -208,6 +214,64 @@ export default function ChatBotSettings() {
           The public widget uses the same trigger table below, but it's <strong>stateless</strong> —
           nothing is stored in the database. When Rigo can't answer or the visitor types
           "human", the widget shows the register button that links to the URL above.
+        </div>
+      </Card>
+
+      {/* Iter 139 — Auto-AI chat replies */}
+      <Card>
+        <SectionHead icon={Robot} title="AI auto-reply (Rigo AI)"
+          sub="When enabled, Gemini drafts an English reply on behalf of your team. Use the composer's ✨ button any time; turn on the after-hours window to have AI answer while your team sleeps."/>
+        <div className="flex flex-wrap gap-3 items-center">
+          <button type="button"
+                  onClick={() => set({ auto_ai_off_hours_enabled: !cfg.auto_ai_off_hours_enabled })}
+                  data-testid="cb-auto-ai-off-hours-toggle"
+                  className={`inline-flex items-center gap-2 h-11 px-4 rounded-md text-sm font-medium border-2 transition-colors ${
+                    cfg.auto_ai_off_hours_enabled
+                      ? "bg-[#D4E0D1] border-[#2D5A27] text-[#1A3317]"
+                      : "bg-[#EEEBE2] border-[#B7B3A6] text-[#5C5A55]"
+                  }`}>
+            {cfg.auto_ai_off_hours_enabled
+              ? <><ToggleRight size={18} weight="fill" color="#2D5A27"/>After-hours auto AI ON</>
+              : <><ToggleLeft size={18} weight="fill"/>After-hours auto AI OFF</>}
+          </button>
+          <button type="button"
+                  onClick={() => set({ auto_ai_show_as_ai: !cfg.auto_ai_show_as_ai })}
+                  data-testid="cb-auto-ai-show-toggle"
+                  className={`inline-flex items-center gap-2 h-11 px-4 rounded-md text-sm font-medium border-2 transition-colors ${
+                    cfg.auto_ai_show_as_ai
+                      ? "bg-[#DDE7F1] border-[#0B2B66] text-[#0B2B66]"
+                      : "bg-[#EEEBE2] border-[#B7B3A6] text-[#5C5A55]"
+                  }`}>
+            {cfg.auto_ai_show_as_ai
+              ? <><ToggleRight size={18} weight="fill" color="#0B2B66"/>Show as &quot;Rigo AI&quot;</>
+              : <><ToggleLeft size={18} weight="fill"/>Silent (appears as team reply)</>}
+          </button>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+          <Field label="After-hours start (24h)">
+            <input type="time" value={cfg.auto_ai_off_hours_start || "18:00"}
+                   onChange={e => set({ auto_ai_off_hours_start: e.target.value })}
+                   data-testid="cb-auto-ai-start"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono"/>
+          </Field>
+          <Field label="After-hours end (24h)">
+            <input type="time" value={cfg.auto_ai_off_hours_end || "09:00"}
+                   onChange={e => set({ auto_ai_off_hours_end: e.target.value })}
+                   data-testid="cb-auto-ai-end"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono"/>
+          </Field>
+          <Field label="Timezone offset (minutes)">
+            <input type="number" step="15"
+                   value={cfg.auto_ai_off_hours_tz_offset_min ?? 330}
+                   onChange={e => set({ auto_ai_off_hours_tz_offset_min: e.target.value })}
+                   data-testid="cb-auto-ai-tz"
+                   className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md font-mono"/>
+          </Field>
+        </div>
+        <div className="text-[11px] text-[#5C5A55] bg-[#F7F6F2] rounded p-2 mt-1">
+          Default window is <strong>18:00 → 09:00 IST</strong> (offset 330). Time is evaluated in the tenant&apos;s
+          timezone (offset in minutes east of UTC). Per-conversation Auto-AI toggle in the CRM chat header
+          always wins over this window.
         </div>
       </Card>
 

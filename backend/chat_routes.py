@@ -99,6 +99,12 @@ _DEFAULT_BOT_SETTINGS = {
         f"For your privacy, chat messages are automatically deleted after "
         f"{RETENTION_DAYS} days."
     ),
+    # Iter 139 — Chat AI settings
+    "auto_ai_off_hours_enabled": False,
+    "auto_ai_off_hours_start": "18:00",
+    "auto_ai_off_hours_end": "09:00",
+    "auto_ai_off_hours_tz_offset_min": 330,
+    "auto_ai_show_as_ai": False,  # if False AI replies appear as regular team reply
     "triggers": [
         {"keywords": ["hi", "hello", "hey", "namaste"],
          "reply": "Hi there! I'm Rigo. What can I help you with today?"},
@@ -304,14 +310,44 @@ async def me_send_message(body: MeChatSend,
                                   kind="escalation")
     elif reply:
         await _post_bot_message(conv, reply, cfg)
-    elif conv.get("status") == "bot":
-        # No trigger match — if we're outside office hours drop the
-        # auto-away reply, otherwise use the fallback.
-        if _is_office_hours(cfg):
-            await _post_bot_message(conv, cfg["fallback"], cfg)
-        else:
-            await _post_bot_message(conv, cfg["off_hours_message"], cfg,
-                                      kind="off_hours")
+    else:
+        # Iter 139 — Auto-AI: if the per-conv toggle is ON, or the
+        # tenant is inside the configured off-hours window, generate a
+        # Gemini-backed English reply. Falls back to the legacy
+        # rule-based fallback / off_hours message on any AI failure.
+        try:
+            from chat_ai_service import should_auto_reply, suggest_reply
+        except Exception:
+            should_auto_reply = None
+        did_ai_reply = False
+        if should_auto_reply:
+            # Re-read conv to pick up latest auto_ai_enabled flag
+            latest = await db.chat_conversations.find_one(
+                {"id": conv["id"]}, {"_id": 0},
+            ) or conv
+            do_it, reason = await should_auto_reply(latest, cfg)
+            if do_it and latest.get("status") != "closed":
+                ai_text = await suggest_reply(conv["id"], customer["tenant_id"])
+                if ai_text:
+                    show_as_ai = bool(cfg.get("auto_ai_show_as_ai"))
+                    sender_name = (
+                        "Rigo AI" if show_as_ai
+                        else (cfg.get("bot_name") or "Rescigo team")
+                    )
+                    sender = "bot" if show_as_ai else "staff"
+                    await _post_message(
+                        conv, sender=sender, sender_id="ai",
+                        sender_name=sender_name, text=ai_text,
+                        kind=f"auto_ai:{reason}",
+                    )
+                    did_ai_reply = True
+        if not did_ai_reply and conv.get("status") == "bot":
+            # Legacy behaviour — plain fallback + off_hours autoresponse
+            if _is_office_hours(cfg):
+                await _post_bot_message(conv, cfg["fallback"], cfg)
+            else:
+                await _post_bot_message(conv, cfg["off_hours_message"], cfg,
+                                          kind="off_hours")
     # If a human already took over, don't bot-reply.
     return {"success": True, "message": cust_msg}
 
@@ -651,6 +687,57 @@ async def close_conversation(cid: str,
     return {"success": True}
 
 
+# ────────────────── Iter 139 · Chat AI reply suggester + auto-mode ──────────────────
+class AiSuggestIn(BaseModel):
+    hint: Optional[str] = Field(default=None, max_length=500)
+
+
+@router.post("/chat/conversations/{cid}/ai-suggest")
+async def chat_ai_suggest(cid: str, body: AiSuggestIn = None,
+                            user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    """Return a Gemini-generated English reply suggestion for the given
+    conversation, based on the last ~12 messages + customer context.
+    Never writes the message — the staff copy-edits and sends manually."""
+    from chat_ai_service import suggest_reply
+    tid = user["tenant_id"]
+    conv = await db.chat_conversations.find_one(
+        {"id": cid, "tenant_id": tid}, {"_id": 0, "id": 1},
+    )
+    if not conv:
+        raise HTTPException(404, "Not found")
+    hint = (body or AiSuggestIn()).hint
+    text = await suggest_reply(cid, tid, hint=hint)
+    if not text:
+        raise HTTPException(503, "AI service unavailable — try again shortly")
+    await audit(tid, user["id"], "chat.ai_suggest", cid,
+                 meta={"len": len(text)})
+    return {"reply": text}
+
+
+class AutoAiToggleIn(BaseModel):
+    enabled: bool
+
+
+@router.put("/chat/conversations/{cid}/auto-ai")
+async def toggle_auto_ai(cid: str, body: AutoAiToggleIn,
+                          user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    """Per-conversation Auto-AI switch. When enabled, incoming customer
+    messages get an AI reply automatically without waiting for a
+    human."""
+    tid = user["tenant_id"]
+    result = await db.chat_conversations.update_one(
+        {"id": cid, "tenant_id": tid},
+        {"$set": {"auto_ai_enabled": bool(body.enabled),
+                   "auto_ai_updated_by": user["id"],
+                   "auto_ai_updated_at": now_iso()}},
+    )
+    if not result.matched_count:
+        raise HTTPException(404, "Not found")
+    await audit(tid, user["id"], "chat.auto_ai.toggle", cid,
+                 meta={"enabled": bool(body.enabled)})
+    return {"enabled": bool(body.enabled)}
+
+
 @router.get("/chat/stats")
 async def chat_stats(user: dict = Depends(get_current_user)):
     """Report tile — quick KPIs for a Chat inbox banner."""
@@ -758,6 +845,12 @@ class BotSettingsIn(BaseModel):
     public_greeting: Optional[str] = None
     public_register_url: Optional[str] = None
     public_register_cta: Optional[str] = None
+    # Iter 139 — Chat AI reply suggester + auto-mode
+    auto_ai_off_hours_enabled: Optional[bool] = None
+    auto_ai_off_hours_start: Optional[str] = None      # "HH:MM"
+    auto_ai_off_hours_end: Optional[str] = None        # "HH:MM"
+    auto_ai_off_hours_tz_offset_min: Optional[int] = None
+    auto_ai_show_as_ai: Optional[bool] = None
 
 
 @router.get("/chat-bot/settings")
