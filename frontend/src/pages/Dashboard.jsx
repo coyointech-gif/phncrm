@@ -4,11 +4,11 @@ import { api } from "../lib/api";
 import PresenceWidget from "../components/PresenceWidget";
 import {
   Users, MapTrifold, Path, MapPin, UsersThree, Leaf, ShieldCheck,
-  ArrowUpRight, Gauge,
+  ArrowUpRight, Gauge, Robot, ChatCircleDots,
 } from "@phosphor-icons/react";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
-  PieChart, Pie, Cell,
+  PieChart, Pie, Cell, LineChart, Line,
 } from "recharts";
 import { Link } from "react-router-dom";
 
@@ -28,6 +28,8 @@ const CHART_COLORS = ["#2D5A27", "#C25D38", "#8A8780"];
 export default function Dashboard() {
   const [kpi, setKpi] = useState(null);
   const [audit, setAudit] = useState([]);
+  const [aiCoverage, setAiCoverage] = useState(null);
+  const [handoffCount, setHandoffCount] = useState(0);
   const me = (() => {
     try { return JSON.parse(localStorage.getItem("rescigo_user") || "null"); }
     catch { return null; }
@@ -36,6 +38,8 @@ export default function Dashboard() {
   useEffect(() => {
     api.get("/dashboard/kpis").then(r => setKpi(r.data)).catch(() => {});
     api.get("/audit-logs?limit=8").then(r => setAudit(r.data?.rows || [])).catch(() => {});
+    api.get("/analytics/ai-coverage?days=7").then(r => setAiCoverage(r.data)).catch(() => {});
+    api.get("/crm/handoff-queue/count").then(r => setHandoffCount(r.data?.count || 0)).catch(() => {});
   }, []);
 
   const barData = kpi ? [
@@ -85,6 +89,88 @@ export default function Dashboard() {
           );
         })}
       </div>
+
+      {/* Iter 141 — AI Coverage tile + Handoff Queue quick-link */}
+      {(aiCoverage || handoffCount > 0) && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4" data-testid="ai-coverage-row">
+          <div className="md:col-span-2 bg-white border border-[#E5E2D9] rounded-md p-5"
+               data-testid="ai-coverage-tile">
+            <div className="flex items-start justify-between mb-1">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-md bg-[#0B2B66]/10 flex items-center justify-center">
+                  <Robot size={16} weight="fill" className="text-[#0B2B66]"/>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Rigo AI · last 7 days</div>
+                  <div className="font-heading text-lg text-[#1A1A1A]">Auto-reply coverage</div>
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="font-heading text-3xl text-[#0B2B66]"
+                      data-testid="ai-coverage-rate">
+                  {aiCoverage?.resolution_rate ?? 0}%
+                </div>
+                <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Handled by AI</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-3 mt-4">
+              <MiniStat label="Customer msgs" value={aiCoverage?.total_customer_msgs ?? 0} testid="ai-cov-cust"/>
+              <MiniStat label="AI replies" value={aiCoverage?.ai_replies ?? 0} tone="blue" testid="ai-cov-ai"/>
+              <MiniStat label="Staff replies" value={aiCoverage?.staff_replies ?? 0} tone="green" testid="ai-cov-staff"/>
+            </div>
+            {aiCoverage?.series?.length > 0 && (
+              <div className="h-16 mt-3">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={aiCoverage.series} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
+                    <Line type="monotone" dataKey="ai" stroke="#0B2B66" strokeWidth={2} dot={false}/>
+                    <Line type="monotone" dataKey="staff" stroke="#2D5A27" strokeWidth={2} dot={false}/>
+                    <XAxis dataKey="day" hide/>
+                    <Tooltip
+                      contentStyle={{ background: "#FFFFFF", border: "1px solid #E5E2D9",
+                                       borderRadius: 6, fontSize: 11 }}
+                      formatter={(v, k) => [v, k === "ai" ? "AI" : "Staff"]}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+
+          <Link to="/crm/handoff-queue"
+                data-testid="handoff-tile"
+                className={`block bg-white border rounded-md p-5 transition-colors ${
+                  handoffCount > 0
+                    ? "border-[#C25D38] bg-[#F9EDE7] hover:bg-[#F4C7B9]"
+                    : "border-[#E5E2D9] hover:bg-[#F7F6F2]"
+                }`}>
+            <div className="flex items-center gap-2 mb-3">
+              <div className={`w-9 h-9 rounded-md flex items-center justify-center ${
+                handoffCount > 0 ? "bg-[#C25D38]/20" : "bg-[#8A8780]/10"
+              }`}>
+                <ChatCircleDots size={16} weight="fill"
+                                 className={handoffCount > 0 ? "text-[#7A2E18]" : "text-[#5C5A55]"}/>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">Safety flagged</div>
+                <div className="font-heading text-lg text-[#1A1A1A]">Handoff queue</div>
+              </div>
+            </div>
+            <div className="font-heading text-4xl mt-2"
+                 data-testid="handoff-count"
+                 style={{ color: handoffCount > 0 ? "#7A2E18" : "#5C5A55" }}>
+              {handoffCount}
+            </div>
+            <div className="text-[11px] text-[#5C5A55] mt-1">
+              {handoffCount === 0
+                ? "No chats need senior triage right now."
+                : `${handoffCount} chat${handoffCount > 1 ? "s" : ""} awaiting senior triage`}
+            </div>
+            <div className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#7A2E18]">
+              Open queue <ArrowUpRight size={12} weight="bold"/>
+            </div>
+          </Link>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-8">
         <div className="lg:col-span-2 bg-white border border-[#E5E2D9] rounded-md p-6">
@@ -172,3 +258,15 @@ export default function Dashboard() {
     </AppShell>
   );
 }
+
+function MiniStat({ label, value, tone = "default", testid }) {
+  const color = tone === "blue" ? "text-[#0B2B66]"
+             : tone === "green" ? "text-[#1A3317]" : "text-[#3A3A38]";
+  return (
+    <div className="bg-[#F7F6F2] rounded p-2" data-testid={testid}>
+      <div className="text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">{label}</div>
+      <div className={`font-heading text-lg font-semibold ${color}`}>{value?.toLocaleString?.("en-IN") ?? value}</div>
+    </div>
+  );
+}
+

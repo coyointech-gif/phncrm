@@ -8,6 +8,7 @@ import {
   Sparkle, Wallet,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
+import { api } from "../../lib/api";
 
 /* ---------------------------------------------------------------------------
  * Role-based sidebar module map.
@@ -100,6 +101,7 @@ const MODULES = [
       { to: "/crm/contact-submissions", label: "Contact Submissions", icon: ChatsCircle, perm: "crm.contact_submissions" },
       { to: "/crm/tickets", label: "Tickets", icon: ChatsCircle, perm: "crm.tickets" },
       { to: "/crm/chats", label: "Chats · Rigo", icon: ChatsCircle, perm: "crm.chats" },
+      { to: "/crm/handoff-queue", label: "AI Handoff Queue", icon: ChatsCircle, perm: "crm.chats", badgeApi: "/crm/handoff-queue/count", badgeTone: "danger" },
     ],
   },
   {
@@ -399,15 +401,37 @@ export default function Sidebar() {
 
 function SidebarLink({ item, collapsed, pathname }) {
   const itPath = item.to.split("?")[0];
+  const testIdSlug = item.to.replace(/[^a-z0-9]/gi, "-").replace(/^-+|-+$/g, "");
   const active = pathname === itPath || pathname.startsWith(itPath + "/");
   const Icon = item.icon;
+  const [badge, setBadge] = React.useState(null);
+  React.useEffect(() => {
+    if (!item.badgeApi) return;
+    let alive = true;
+    const load = () => api.get(item.badgeApi)
+      .then(r => { if (alive) setBadge(r.data?.count || 0); })
+      .catch(() => {});
+    load();
+    const iv = setInterval(load, 30000);
+    return () => { alive = false; clearInterval(iv); };
+  }, [item.badgeApi]);
   return (
     <NavLink to={item.to} end={false}
-      data-testid={`nav-${item.to.replace(/[^a-z0-9]/gi, "-")}`}
+      data-testid={`nav-${testIdSlug}`}
       className={`sidebar-item ${active ? "active" : ""} ${collapsed ? "justify-center px-0" : ""}`}
       title={collapsed ? item.label : undefined}>
       <Icon size={18} weight={active ? "fill" : "regular"}/>
-      {!collapsed && <span className="truncate">{item.label}</span>}
+      {!collapsed && <span className="truncate flex-1">{item.label}</span>}
+      {!collapsed && badge > 0 && (
+        <span className={`ml-auto px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+          item.badgeTone === "danger"
+            ? "bg-[#C25D38] text-white"
+            : "bg-[#2D5A27] text-white"
+        }`}
+              data-testid={`nav-badge-${testIdSlug}`}>
+          {badge}
+        </span>
+      )}
     </NavLink>
   );
 }

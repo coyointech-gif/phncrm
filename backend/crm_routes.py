@@ -1,6 +1,7 @@
 """Module 4: CRM & Lead Management — leads pipeline, follow-ups, tickets."""
 import csv
 import io
+import logging
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -547,6 +548,46 @@ async def create_ticket(body: TicketIn,
     await db.tickets.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "crm.ticket.create", doc["ticket_no"])
     doc.pop("_id", None)
+
+    # Iter 141 — Skill-based auto-assign when enabled AND ticket was
+    # created unassigned. Runs synchronously so the response already
+    # carries the assignee, but silently ignores any failure so a bad
+    # AI pick can never block ticket creation.
+    if not doc.get("assigned_to"):
+        try:
+            setting = await db.tenant_settings.find_one(
+                {"tenant_id": user["tenant_id"],
+                 "key": "tickets_auto_assign_enabled"},
+                {"_id": 0, "value": 1},
+            )
+            if setting and setting.get("value") is True:
+                from ai_assist_routes import pick_agent_for_ticket
+                pick = await pick_agent_for_ticket(user["tenant_id"], doc)
+                if pick:
+                    await db.tickets.update_one(
+                        {"id": doc["id"], "tenant_id": user["tenant_id"]},
+                        {"$set": {
+                            "assigned_to": [pick["id"]],
+                            "assigned_to_names": [pick["name"]],
+                            "assigned_at": now_iso(),
+                            "auto_assigned": True,
+                            "auto_assign_score": pick["score"],
+                        }, "$push": {"activity_log": {
+                            "at": now_iso(), "by": "system",
+                            "by_name": "AI auto-assign",
+                            "kind": "auto_assign", "to": pick["name"],
+                            "note": f"AI matched with score {pick['score']}",
+                        }}},
+                    )
+                    doc["assigned_to"] = [pick["id"]]
+                    doc["assigned_to_names"] = [pick["name"]]
+                    doc["auto_assigned"] = True
+                    doc["auto_assign_score"] = pick["score"]
+        except Exception as _e:
+            logging.getLogger("rescigo.tickets").warning(
+                "auto-assign failed for ticket %s: %s", doc.get("id"), _e,
+            )
+
     # Iter 133 — kick off AI triage in the background (auto-ack + analysis).
     _ai_triage_kickoff(doc["id"], user["tenant_id"])
 
@@ -1808,3 +1849,36 @@ async def put_crm_ai_settings(body: AIToggleIn,
     await audit(user["tenant_id"], user["id"], "crm.ai.toggle_auto_reply",
                  meta={"enabled": bool(body.enabled)})
     return {"success": True, "enabled": bool(body.enabled)}
+
+
+@router.get("/crm-auto-assign-settings")
+async def get_auto_assign_settings(user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
+    """Iter 141 — tenant-wide toggle: fire skill-based auto-assign the
+    moment a ticket is created."""
+    row = await db.tenant_settings.find_one(
+        {"tenant_id": user["tenant_id"], "key": "tickets_auto_assign_enabled"},
+        {"_id": 0, "value": 1, "updated_at": 1, "updated_by_name": 1},
+    )
+    return {
+        "enabled": bool(row and row.get("value") is True),
+        "updated_at": (row or {}).get("updated_at"),
+        "updated_by_name": (row or {}).get("updated_by_name"),
+    }
+
+
+@router.put("/crm-auto-assign-settings")
+async def put_auto_assign_settings(body: AIToggleIn,
+                                     user: dict = Depends(require_roles(*_AI_TOGGLE_ROLES))):
+    now = now_iso()
+    await db.tenant_settings.update_one(
+        {"tenant_id": user["tenant_id"], "key": "tickets_auto_assign_enabled"},
+        {"$set": {"value": bool(body.enabled),
+                    "updated_at": now,
+                    "updated_by": user["id"],
+                    "updated_by_name": user.get("name") or user.get("email")}},
+        upsert=True,
+    )
+    await audit(user["tenant_id"], user["id"], "crm.tickets.toggle_auto_assign",
+                 meta={"enabled": bool(body.enabled)})
+    return {"success": True, "enabled": bool(body.enabled)}
+

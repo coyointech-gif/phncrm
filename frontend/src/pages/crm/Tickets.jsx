@@ -166,6 +166,16 @@ export default function Tickets() {
     catch (e) { toast.error(formatApiError(e)); }
   };
 
+  // Iter 141 — Skill-based auto-assign
+  const autoAssignTicket = async (id) => {
+    try {
+      const r = await api.post(`/crm/tickets/${id}/auto-assign`);
+      const who = r.data?.assigned_to?.name || "an agent";
+      toast.success(`Assigned to ${who} (AI score ${r.data?.assigned_to?.score})`);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
   // Iter 109 — save edits from the EditTicketModal (priority, status,
   // assignees, issue, resolution). Only sends fields that actually changed.
   const saveEdit = async (patch) => {
@@ -269,6 +279,7 @@ export default function Tickets() {
       actions={canEdit && (
         <div className="flex items-center gap-2">
           <AutoReplyToggle/>
+          <AutoAssignToggle/>
           <button data-testid="btn-new-ticket" onClick={() => setOpen(true)}
                   className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
             <Plus size={14} weight="bold"/>New ticket
@@ -447,7 +458,8 @@ export default function Tickets() {
                     purgeMode={purgeMode && isSuperadmin}
                     selected={selectedIds.includes(t.id)}
                     onToggleSelect={() => setSelectedIds(prev =>
-                      prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}/>
+                      prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}
+                    onAutoAssign={autoAssignTicket}/>
             ))}
           </tbody>
         </table>
@@ -551,7 +563,7 @@ function PurgeConfirmModal({ count, onCancel, onConfirm }) {
 
 // -------- Row (with WhatsApp / Email quick-actions) --------
 function Row({ t, zebra, canEdit, onStatus, onEdit, now,
-                purgeMode, selected, onToggleSelect }) {
+                purgeMode, selected, onToggleSelect, onAutoAssign }) {
   const navigate = useNavigate();
   const digits = (t.phone || "").replace(/\D+/g, "");
   const waNo = digits.length === 10 ? `91${digits}` : digits;
@@ -637,7 +649,7 @@ function Row({ t, zebra, canEdit, onStatus, onEdit, now,
       <td className="px-4 py-3 text-[#5C5A55] max-w-sm">
         <div className="truncate">{t.issue}</div>
         {t.assigned_to_names?.length > 0 && (
-          <div className="mt-1 flex flex-wrap gap-1"
+          <div className="mt-1 flex flex-wrap gap-1 items-center"
                data-testid={`tkt-row-assignees-${t.id}`}>
             {t.assigned_to_names.slice(0, 3).map((n, i) => (
               <span key={i} className="text-[9px] uppercase tracking-[0.1em] font-semibold px-1.5 rounded bg-[#F0F7EE] text-[#1A3317] border border-[#B5D5AC]">
@@ -647,7 +659,21 @@ function Row({ t, zebra, canEdit, onStatus, onEdit, now,
             {t.assigned_to_names.length > 3 && (
               <span className="text-[9px] text-[#8A8780]">+{t.assigned_to_names.length - 3}</span>
             )}
+            {t.auto_assigned && (
+              <span data-testid={`tkt-auto-assigned-${t.id}`}
+                    title={`AI auto-assigned (score ${t.auto_assign_score ?? "?"})`}
+                    className="text-[9px] uppercase tracking-[0.1em] font-semibold px-1.5 rounded bg-[#DDE7F1] text-[#0B2B66] border border-[#0B2B66]/40 inline-flex items-center gap-0.5">
+                <Robot size={9} weight="fill"/>AI
+              </span>
+            )}
           </div>
+        )}
+        {(!t.assigned_to_names || t.assigned_to_names.length === 0) && (
+          <button data-testid={`tkt-auto-assign-${t.id}`}
+                  onClick={(e) => { e.stopPropagation(); onAutoAssign?.(t.id); }}
+                  className="mt-1 inline-flex items-center gap-1 text-[10px] uppercase tracking-[0.16em] font-semibold px-2 py-0.5 rounded bg-[#DDE7F1] text-[#0B2B66] hover:bg-[#C1D2EC]">
+            <Robot size={11} weight="fill"/>Auto-assign
+          </button>
         )}
       </td>
       <td className="px-4 py-3">
@@ -2146,6 +2172,58 @@ function AutoReplyToggle() {
     >
       <Robot size={12} weight={enabled ? "fill" : "regular"}/>
       AI auto-reply: <b>{enabled ? "ON" : "OFF"}</b>
+    </button>
+  );
+}
+
+
+// Iter 141 · Auto-assign toggle — twin of AutoReplyToggle
+function AutoAssignToggle() {
+  const { user } = useAuth();
+  const canToggle = user?.role === "admin" || user?.role === "superadmin";
+  const [enabled, setEnabled] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.get("/crm-auto-assign-settings")
+      .then(r => setEnabled(!!r.data?.enabled))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const toggle = async () => {
+    if (!canToggle || saving) return;
+    setSaving(true);
+    try {
+      await api.put("/crm-auto-assign-settings", { enabled: !enabled });
+      setEnabled(prev => !prev);
+      toast.success(`Auto-assign ${!enabled ? "enabled" : "disabled"}`);
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setSaving(false); }
+  };
+
+  if (loading) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      disabled={!canToggle || saving}
+      data-testid="ai-auto-assign-toggle"
+      title={canToggle
+        ? (enabled
+            ? "New tickets auto-assign by skill — click to disable"
+            : "Auto-assign is OFF — click to enable")
+        : "Only admin / superadmin can change this"}
+      className={`h-10 px-3 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 border ${
+        enabled
+          ? "bg-[#0B2B66] text-white border-[#0B2B66] hover:bg-[#1D3B78]"
+          : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"
+      } ${!canToggle ? "cursor-not-allowed opacity-80" : ""}`}
+    >
+      <Robot size={12} weight={enabled ? "fill" : "regular"}/>
+      Auto-assign: <b>{enabled ? "ON" : "OFF"}</b>
     </button>
   );
 }

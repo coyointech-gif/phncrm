@@ -134,6 +134,7 @@ import Leads from "./pages/crm/Leads";
 import ContactSubmissions from "./pages/crm/ContactSubmissions";
 import Tickets from "./pages/crm/Tickets";
 import Chats from "./pages/crm/Chats";
+import HandoffQueue from "./pages/crm/HandoffQueue";
 import Analytics from "./pages/Analytics";
 import Certificates from "./pages/Certificates";
 import SystemSettings from "./pages/settings/SystemSettings";
@@ -447,6 +448,7 @@ function App() {
             <Route path="/crm/contact-submissions" element={<P roles={["superadmin","admin","manager"]}><ContactSubmissions /></P>} />
             <Route path="/crm/tickets" element={<P><Tickets /></P>} />
             <Route path="/crm/chats" element={<P><Chats /></P>} />
+            <Route path="/crm/handoff-queue" element={<P><HandoffQueue /></P>} />
             <Route path="/settings/chat-bot" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ChatBotSettings /></P>} />
             <Route path="/settings/reply-templates" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ReplyTemplates /></P>} />
             <Route path="/crm/tickets/archive" element={<P roles={["superadmin"]}><TicketsArchive /></P>} />
