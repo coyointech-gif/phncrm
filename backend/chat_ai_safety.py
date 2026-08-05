@@ -17,7 +17,7 @@ log = logging.getLogger("rescigo.chat_ai.safety")
 
 
 # Default sensitive patterns — always applied even if the admin blocklist
-# is empty. Emails, 6-digit OTPs, common OTP/password mentions,
+# is empty. Emails, 5-6 digit OTPs, common OTP/password mentions,
 # ridiculously long numbers (bank-account / card).
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _OTP_RE = re.compile(r"\b\d{5,6}\b")

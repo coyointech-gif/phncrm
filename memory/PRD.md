@@ -6,7 +6,65 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
-### Iter 138 (2026-02) — Pending Invoice Editor: primary waste tags, SR meta, ad-hoc waste/product picker
+### Iter 140 (2026-02) — Chat AI knowledge base + safety guardrails, Customer list filters, Finance filter fixups
+
+**Chat AI safety & knowledge (`/settings/chat-bot`)**
+- New collection `chat_ai_knowledge` (200-entry cap) with CRUD at
+  `/api/chat-ai/knowledge`. Snippets are injected verbatim into the
+  Gemini system prompt so the AI can cite tenant-specific facts.
+- New collection `chat_ai_blocked_terms` with CRUD at
+  `/api/chat-ai/blocked-terms`. Tenant-configurable phrases (e.g. admin
+  passwords, competitor names) that trigger the safety guard.
+- Two new master switches in `/api/chat-bot/settings`:
+  * `auto_ai_investigate_mode` — when ON, AI answers every customer
+    message and the rule-based Rigo bot triggers are muted for that
+    tenant.
+  * `auto_ai_registered_only` (default true) — guests never receive
+    AI replies until they register.
+- Inbound safety guard on `POST /api/me/chat/messages` — emails, bare
+  5-6 digit OTPs, `password/otp/pin/cvv` keywords, hack keywords, spam
+  keywords, ≥3 URLs, base64 blobs and any custom blocklist term ⇒
+  writes a `chat_ai_safety_events` row, posts a fixed safety-handoff
+  message, marks the conversation `safety_flag=true` + `status=pending`,
+  freezes per-conv auto-AI, and marks the customer `service_status =
+  inactive` with `security_flag_reason`. Conversation stays OPEN so a
+  senior human can take over.
+- Outbound redactor on AI replies — emails, 5-6 digit codes, long
+  numeric sequences, and any custom blocklist term are replaced with a
+  uniform `[redacted]` token before the message is stored / delivered.
+- New endpoint `/api/chat-ai/safety-events` (paginated by `limit`).
+- Frontend `/settings/chat-bot`: 3 new cards (Knowledge base, Blocklist,
+  Recent safety events) + 2 new master toggles in the AI card.
+  data-testids: `cb-auto-ai-investigate-toggle`,
+  `cb-auto-ai-registered-toggle`, `cb-kb-*`, `cb-block-*`,
+  `cb-events-list`.
+
+**Customer list · advanced filters (`/customers`)**
+- Extended `GET /api/customers` with `date range, district / lsgd /
+  ward / zone / registration_source / partner_id / referred_only /
+  vehicle_type / service_frequency / service_status / delayed_days /
+  missing_gps / missing_package` filters. All multi-filter clauses are
+  now under a single top-level `$and` so combinations no longer bleed.
+- New `GET /api/customers/summary` — total / with_gps / without_gps /
+  without_package / delayed_30d counts.
+- New `PATCH /api/customers/{id}` (strict field whitelist:
+  `latitude/longitude/package_id/service_status/service_frequency/
+  auto_schedule_frequency`; unknown fields return 400).
+- Frontend `CustomerList.jsx`: filter drawer, summary strip, inline
+  "Add GPS" and "Assign package" quick-edit modals, sort-by "Latest
+  serviced". `package_name` is only included when the package resolves.
+
+**Finance regressions from iter89**
+- Consolidated PDF grouped by LSGD/Ward now surfaces a "Customer"
+  column per invoice row.
+- `is_within_off_hours_window` now honours an explicit tz offset of 0
+  instead of falling back to 330.
+
+**Verified end-to-end** via `testing_agent` (iter91) + focused
+`bug_testing_agent` retest — all backend + frontend acceptance passed;
+synthetic customers & safety events cleaned up during teardown.
+
+
 
 **Problem**: Office staff editing a pending (draft) invoice couldn't see
 who serviced the customer, when, on which vehicle, or the customer's
