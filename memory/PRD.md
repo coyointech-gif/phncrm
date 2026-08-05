@@ -6279,3 +6279,23 @@ Backend: `/app/backend/registration_cert_routes.py`
 - Re-enabled `cache: yarn` with `cache-dependency-path: companion-android/yarn.lock` in the workflow.
 - Local verification: `yarn install` ✅, `yarn build` ✅ (155 kB bundled).
 - CI verification pending user push.
+
+---
+
+## Iteration 144 (2026-02) — Companion App Login Rewrite (Phone + Password + PIN)
+
+**Problem:** Freshly installed APK asked for `Server URL / Email / PIN`, calling a non-existent `/api/mobile-auth/pin-login` endpoint. Real staff auth uses **Phone + Password** for first login, then a 4-digit PIN quick-unlock.
+
+**Fixes in `/app/companion-android/src/main.jsx` + `index.html`**:
+- Rewrote login flow to match backend contract:
+  - First launch → phone + password → `POST /api/mobile-auth/password-login`
+  - Prompt to set a 4-digit PIN → `POST /api/mobile-auth/pin/set`
+  - Next launches → phone remembered, only PIN required → `POST /api/mobile-auth/pin/unlock`
+  - "Sign out" keeps PIN so next open goes straight to PIN screen; "Forget device" wipes everything.
+- Hard-coded `SERVER_URL = https://rescigo.in` (removed the confusing text input).
+- Stable per-device UUID stored in Capacitor Preferences under `device_id`.
+- Robust error extraction — backend messages like `no_password_set` surface directly to the user.
+- Added proper Rescigo-branded dark styling in `index.html` (was unstyled before).
+- Vite build ✅ (159 kB bundle).
+
+**Verified endpoint on production:** `POST /api/mobile-auth/password-login` responds with structured 401 for accounts without a password, exactly as the app now displays.
