@@ -119,8 +119,8 @@ export default function Dashboard() {
               <MiniStat label="Staff replies" value={aiCoverage?.staff_replies ?? 0} tone="green" testid="ai-cov-staff"/>
             </div>
             {aiCoverage?.series?.length > 0 && (
-              <div className="h-16 mt-3" style={{ minWidth: 200 }}>
-                <ResponsiveContainer width="99%" height="100%" minHeight={60}>
+              <div className="mt-3">
+                <ResponsiveContainer width="100%" height={64} minWidth={0} debounce={100}>
                   <LineChart data={aiCoverage.series} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
                     <Line type="monotone" dataKey="ai" stroke="#0B2B66" strokeWidth={2} dot={false}/>
                     <Line type="monotone" dataKey="staff" stroke="#2D5A27" strokeWidth={2} dot={false}/>
