@@ -4,9 +4,7 @@
 # AndroidManifest edits into the freshly-generated `android/`
 # project after `npx cap add android`.
 #
-# CI (see .github/workflows/companion-apk.yml) runs this script
-# from the companion-android directory:
-#
+# CI runs this from the companion-android directory:
 #   ./scripts/apply-native.sh
 # ============================================================
 set -euo pipefail
@@ -14,41 +12,35 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ANDROID="$ROOT/android"
 NATIVE="$ROOT/native"
+SCRIPTS="$ROOT/scripts"
 APP_PKG="in.rescigo.phonecrm"
 
-if [ ! -d "$ANDROID" ]; then
-  echo "!! android/ not found — run 'npx cap add android' first" >&2
-  exit 1
-fi
+log() { printf "  %s\n" "$*"; }
+die() { printf "!! %s\n" "$*" >&2; exit 1; }
 
-echo "→ Rewriting applicationId + namespace to $APP_PKG"
+[ -d "$ANDROID" ] || die "android/ not found — run 'npx cap add android' first"
+[ -d "$NATIVE"  ] || die "native/ folder missing"
+command -v python3 >/dev/null || die "python3 required"
+
+echo "→ Rescigo native patch (target: $APP_PKG)"
+
+# 1. Kotlin sources ------------------------------------------------
 JAVA_DIR="$ANDROID/app/src/main/java/${APP_PKG//./\/}"
 mkdir -p "$JAVA_DIR"
-
-# 1. Set applicationId + namespace in module gradle.
-GRADLE="$ANDROID/app/build.gradle"
-if grep -q "applicationId " "$GRADLE"; then
-  sed -i -E "s|applicationId \"[^\"]+\"|applicationId \"$APP_PKG\"|" "$GRADLE"
-fi
-if grep -q "namespace " "$GRADLE"; then
-  sed -i -E "s|namespace \"[^\"]+\"|namespace \"$APP_PKG\"|" "$GRADLE"
-fi
-
-# 2. Copy plugin + overlay service + patched MainActivity.
-echo "→ Copying Kotlin sources into $JAVA_DIR"
+log "Copying Kotlin sources into $JAVA_DIR"
 cp -f "$NATIVE/RescigoPhonePlugin.kt"          "$JAVA_DIR/"
 cp -f "$NATIVE/IncomingCallOverlayService.kt"  "$JAVA_DIR/"
 cp -f "$NATIVE/MainActivity.kt"                "$JAVA_DIR/MainActivity.kt"
 
-# Remove Capacitor's default template MainActivity (Java or Kotlin) if
-# it lives in a different sub-package; we replace it with ours.
+# Delete Capacitor's default template MainActivity(.java|.kt) if it
+# sits in a different sub-package (we're replacing it with ours).
 find "$ANDROID/app/src/main/java" -name "MainActivity.java" \
-     -not -path "$JAVA_DIR/*" -delete || true
-find "$ANDROID/app/src/main/java" -name "MainActivity.kt"   \
-     -not -path "$JAVA_DIR/*" -delete || true
+     -not -path "$JAVA_DIR/*" -delete 2>/dev/null || true
+find "$ANDROID/app/src/main/java" -name "MainActivity.kt" \
+     -not -path "$JAVA_DIR/*" -delete 2>/dev/null || true
 
-# 3. Copy overlay layout + drawable resources.
-echo "→ Copying overlay resources"
+# 2. Resources -----------------------------------------------------
+log "Copying overlay resources"
 mkdir -p "$ANDROID/app/src/main/res/layout" \
           "$ANDROID/app/src/main/res/drawable"
 cp -f "$NATIVE/res/layout/overlay_incoming.xml" \
@@ -56,41 +48,19 @@ cp -f "$NATIVE/res/layout/overlay_incoming.xml" \
 cp -f "$NATIVE/res/drawable/overlay_bg.xml" \
       "$ANDROID/app/src/main/res/drawable/"
 
-# 4. Patch AndroidManifest.xml — insert permissions/queries/service.
+# 3. AndroidManifest patches --------------------------------------
 MANIFEST="$ANDROID/app/src/main/AndroidManifest.xml"
-if ! grep -q "READ_CALL_LOG" "$MANIFEST"; then
-  echo "→ Injecting Rescigo permissions + service into AndroidManifest.xml"
-  python3 "$NATIVE/../scripts/merge-manifest.py" "$MANIFEST" \
-          "$NATIVE/AndroidManifest.additions.xml"
+[ -f "$MANIFEST" ] || die "AndroidManifest.xml missing at $MANIFEST"
+if grep -q "READ_CALL_LOG" "$MANIFEST"; then
+  log "AndroidManifest already patched — skip"
 else
-  echo "→ AndroidManifest already patched, skipping"
+  log "Injecting permissions + service into AndroidManifest.xml"
+  python3 "$SCRIPTS/merge-manifest.py" \
+          "$MANIFEST" "$NATIVE/AndroidManifest.additions.xml"
 fi
 
-# 5. Ensure Capacitor Kotlin support is enabled in root gradle.
-ROOT_GRADLE="$ANDROID/build.gradle"
-if ! grep -q "kotlin-android" "$ROOT_GRADLE" && \
-   ! grep -q "kotlin-android" "$GRADLE"; then
-  echo "→ Adding Kotlin gradle plugin to app/build.gradle"
-  # Add classpath in root gradle
-  sed -i -E "/classpath 'com.android.tools.build/a\\
-        classpath \"org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.24\"" "$ROOT_GRADLE"
-  # Apply plugin in app gradle
-  sed -i "1a apply plugin: 'kotlin-android'" "$GRADLE"
-fi
+# 4. Gradle patches (Kotlin plugin + OkHttp + core-ktx) -----------
+log "Patching Gradle files"
+python3 "$SCRIPTS/patch-gradle.py" "$ANDROID" "$APP_PKG"
 
-# 6. Add OkHttp (used by IncomingCallOverlayService) if missing.
-if ! grep -q "com.squareup.okhttp3" "$GRADLE"; then
-  echo "→ Adding OkHttp dependency"
-  sed -i -E "/^dependencies\s*\{/a\\
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'" "$GRADLE"
-fi
-
-# 7. Ensure androidx.core Kotlin ext is present (already is via Capacitor,
-#    but pin a safe version for ContextCompat).
-if ! grep -q "androidx.core:core-ktx" "$GRADLE"; then
-  echo "→ Adding androidx.core-ktx dependency"
-  sed -i -E "/^dependencies\s*\{/a\\
-    implementation 'androidx.core:core-ktx:1.13.1'" "$GRADLE"
-fi
-
-echo "✔ Native patch applied."
+echo "✔ Native patch applied successfully."
