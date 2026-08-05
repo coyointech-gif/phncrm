@@ -18,9 +18,13 @@ from pydantic import BaseModel, Field
 
 from core import (
     db, now_iso, get_current_user, require_roles, audit,
+    hash_password, verify_password,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
     ROLE_OFFICE, ROLE_OFFICE_NEW, ROLE_HR,
 )
+from datetime import timedelta as _td
+import jwt as _jwt
+import os as _os
 
 log = logging.getLogger("rescigo.crm.phone")
 
@@ -600,3 +604,238 @@ async def phone_report(
         "by_lsgd": by_lsgd,
         "series": series,
     }
+
+
+# ═════════════════════════════════════════════════════════════════════
+# Iter 145 · Phone CRM companion-app 6-digit passcode
+# ═════════════════════════════════════════════════════════════════════
+#
+# Admin selects a Phone-CRM operator on the web (roles: admin / manager
+# / office / coordinator / hr) and sets a 6-digit passcode stored
+# (bcrypt-hashed) on the user document. The Android companion app
+# authenticates with `identifier (phone OR email) + passcode` and
+# receives an admin-panel `access` JWT so every existing
+# `/api/crm/phone/*` endpoint keeps working unchanged.
+#
+# Rate limit: 5 wrong attempts on the same identifier → 15-min lockout.
+
+_PASSCODE_RE = re.compile(r"^\d{6}$")
+_PASSCODE_ADMIN_ROLES = (ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)
+_PASSCODE_OPERATOR_ROLES = _STAFF_ROLES   # who is *allowed* to have a passcode
+_PASSCODE_MAX_ATTEMPTS = 5
+_PASSCODE_LOCK_MINUTES = 15
+_PASSCODE_TOKEN_DAYS = 30
+
+
+def _issue_passcode_token(user: dict, device_id: str = "") -> str:
+    """Mint an admin-panel `access` JWT with a longer 30-day life so the
+    companion app doesn't have to re-authenticate every 12 hours."""
+    payload = {
+        "sub": user["id"],
+        "email": user.get("email", ""),
+        "role": user.get("role", ""),
+        "tenant_id": user["tenant_id"],
+        "device_id": device_id,
+        "type": "access",
+        "src": "phone_crm_passcode",
+        "exp": datetime.now(timezone.utc) + _td(days=_PASSCODE_TOKEN_DAYS),
+    }
+    return _jwt.encode(payload, _os.environ["JWT_SECRET"], algorithm="HS256")
+
+
+class PasscodeSetIn(BaseModel):
+    staff_id: str = Field(..., min_length=1, max_length=64)
+    passcode: str = Field(..., description="Exactly 6 digits")
+
+
+@router.post("/crm/phone/passcode/set")
+async def phone_passcode_set(
+    body: PasscodeSetIn,
+    user: dict = Depends(require_roles(*_PASSCODE_ADMIN_ROLES)),
+):
+    """Admin sets/updates a Phone-CRM operator's 6-digit passcode."""
+    if not _PASSCODE_RE.match(body.passcode):
+        raise HTTPException(400, "Passcode must be exactly 6 digits")
+    tid = user["tenant_id"]
+    target = await db.users.find_one(
+        {"id": body.staff_id, "tenant_id": tid},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "email": 1, "role": 1},
+    )
+    if not target:
+        raise HTTPException(404, "Staff not found")
+    if target.get("role") not in _PASSCODE_OPERATOR_ROLES:
+        raise HTTPException(400,
+            f"Role '{target.get('role')}' is not allowed to use Phone CRM. "
+            "Allowed: admin / manager / office / coordinator / hr.")
+    now = now_iso()
+    await db.users.update_one(
+        {"id": body.staff_id, "tenant_id": tid},
+        {"$set": {
+            "phone_crm_passcode_hash": hash_password(body.passcode),
+            "phone_crm_passcode_set_at": now,
+            "phone_crm_passcode_set_by": user["id"],
+            "phone_crm_passcode_set_by_name": user.get("name") or user.get("email"),
+            "phone_crm_passcode_failed_attempts": 0,
+            "phone_crm_passcode_locked_until": None,
+        }},
+    )
+    await audit(tid, user["id"], "crm.phone.passcode_set", body.staff_id,
+                meta={"staff_name": target.get("name")})
+    return {"success": True,
+            "staff": {"id": target["id"], "name": target.get("name"),
+                       "phone": target.get("phone"), "email": target.get("email"),
+                       "role": target.get("role")},
+            "set_at": now}
+
+
+class PasscodeClearIn(BaseModel):
+    staff_id: str = Field(..., min_length=1, max_length=64)
+
+
+@router.post("/crm/phone/passcode/clear")
+async def phone_passcode_clear(
+    body: PasscodeClearIn,
+    user: dict = Depends(require_roles(*_PASSCODE_ADMIN_ROLES)),
+):
+    tid = user["tenant_id"]
+    r = await db.users.update_one(
+        {"id": body.staff_id, "tenant_id": tid},
+        {"$unset": {
+            "phone_crm_passcode_hash": "",
+            "phone_crm_passcode_set_at": "",
+            "phone_crm_passcode_set_by": "",
+            "phone_crm_passcode_set_by_name": "",
+            "phone_crm_passcode_failed_attempts": "",
+            "phone_crm_passcode_locked_until": "",
+        }},
+    )
+    if not r.matched_count:
+        raise HTTPException(404, "Staff not found")
+    await audit(tid, user["id"], "crm.phone.passcode_clear", body.staff_id)
+    return {"success": True}
+
+
+@router.get("/crm/phone/passcode/staff")
+async def phone_passcode_staff_list(
+    user: dict = Depends(require_roles(*_PASSCODE_ADMIN_ROLES)),
+):
+    """List all Phone-CRM-capable users with a `has_passcode` flag."""
+    tid = user["tenant_id"]
+    rows = await db.users.find(
+        {"tenant_id": tid,
+         "role": {"$in": list(_PASSCODE_OPERATOR_ROLES)},
+         "$or": [{"active": {"$ne": False}}, {"is_active": {"$ne": False}}]},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "email": 1, "role": 1,
+         "phone_crm_passcode_hash": 1, "phone_crm_passcode_set_at": 1,
+         "phone_crm_passcode_set_by_name": 1},
+    ).sort("name", 1).to_list(2000)
+    out = []
+    for s in rows:
+        out.append({
+            "id": s["id"],
+            "name": s.get("name") or "—",
+            "phone": s.get("phone"),
+            "email": s.get("email"),
+            "role": s.get("role"),
+            "has_passcode": bool(s.get("phone_crm_passcode_hash")),
+            "set_at": s.get("phone_crm_passcode_set_at"),
+            "set_by_name": s.get("phone_crm_passcode_set_by_name"),
+        })
+    return {"staff": out, "total": len(out)}
+
+
+class PasscodeLoginIn(BaseModel):
+    identifier: str = Field(..., min_length=3, max_length=120,
+                             description="Operator phone OR email")
+    passcode: str = Field(..., description="6-digit passcode")
+    device_id: str = Field(default="", max_length=128)
+
+
+def _match_identifier_query(identifier: str) -> dict:
+    ident = identifier.strip()
+    if not ident:
+        return {"_never": True}
+    ors: list[dict] = []
+    if "@" in ident:
+        ors.append({"email": {"$regex": f"^{re.escape(ident)}$",
+                                "$options": "i"}})
+    norm = _normalize_phone(ident)
+    if norm:
+        ors.append({"phone": {"$regex": norm + "$"}})
+    if not ors:
+        return {"_never": True}
+    return {"$or": ors}
+
+
+@router.post("/crm/phone/passcode/login")
+async def phone_passcode_login(body: PasscodeLoginIn):
+    """Public — companion app authenticates with identifier + 6-digit
+    passcode and receives an admin-panel access JWT valid for 30 days."""
+    if not _PASSCODE_RE.match(body.passcode):
+        raise HTTPException(400, "Passcode must be exactly 6 digits")
+    q = _match_identifier_query(body.identifier)
+    if q.get("_never"):
+        raise HTTPException(401, "Invalid credentials")
+    target = await db.users.find_one(q, {"_id": 0})
+    if not target:
+        raise HTTPException(401, "Invalid credentials")
+    if target.get("role") not in _PASSCODE_OPERATOR_ROLES:
+        raise HTTPException(403,
+            "This account is not allowed to use Phone CRM.")
+    pw_hash = target.get("phone_crm_passcode_hash")
+    if not pw_hash:
+        raise HTTPException(401, {
+            "code": "no_passcode_set",
+            "message": "No Phone-CRM passcode set for this operator. "
+                         "Ask your admin to set one from Phone CRM → Passcodes.",
+        })
+    # Lockout check
+    locked_until = target.get("phone_crm_passcode_locked_until")
+    now_dt = datetime.now(timezone.utc)
+    if locked_until:
+        try:
+            lu = datetime.fromisoformat(
+                str(locked_until).replace("Z", "+00:00"))
+            if lu > now_dt:
+                mins = max(1, int((lu - now_dt).total_seconds() // 60) + 1)
+                raise HTTPException(429, {
+                    "code": "locked",
+                    "message": f"Too many wrong attempts. Try again in {mins} min.",
+                })
+        except (ValueError, TypeError):
+            pass
+    if not verify_password(body.passcode, pw_hash):
+        attempts = int(target.get("phone_crm_passcode_failed_attempts") or 0) + 1
+        upd: dict = {"phone_crm_passcode_failed_attempts": attempts}
+        if attempts >= _PASSCODE_MAX_ATTEMPTS:
+            upd["phone_crm_passcode_locked_until"] = (
+                now_dt + timedelta(minutes=_PASSCODE_LOCK_MINUTES)
+            ).isoformat()
+            upd["phone_crm_passcode_failed_attempts"] = 0
+        await db.users.update_one(
+            {"id": target["id"], "tenant_id": target["tenant_id"]},
+            {"$set": upd},
+        )
+        raise HTTPException(401, "Invalid passcode")
+    await db.users.update_one(
+        {"id": target["id"], "tenant_id": target["tenant_id"]},
+        {"$set": {"phone_crm_passcode_failed_attempts": 0,
+                    "phone_crm_passcode_locked_until": None,
+                    "phone_crm_last_login_at": now_iso()}},
+    )
+    token = _issue_passcode_token(target, device_id=body.device_id)
+    await audit(target["tenant_id"], target["id"],
+                 "crm.phone.passcode_login", body.device_id or "",
+                 meta={"identifier": body.identifier})
+    return {
+        "token": token,
+        "user_type": "phone_crm",
+        "user": {
+            "id": target["id"],
+            "name": target.get("name"),
+            "phone": target.get("phone"),
+            "email": target.get("email"),
+            "role": target.get("role"),
+        },
+    }
+

@@ -6299,3 +6299,31 @@ Backend: `/app/backend/registration_cert_routes.py`
 - Vite build ✅ (159 kB bundle).
 
 **Verified endpoint on production:** `POST /api/mobile-auth/password-login` responds with structured 401 for accounts without a password, exactly as the app now displays.
+
+---
+
+## Iteration 145 (2026-02) — Phone CRM 6-digit Passcode + Companion Login Rewrite
+
+**Backend (`/app/backend/phone_crm_routes.py`)**:
+- New endpoints under `/api/crm/phone/passcode/*`:
+  - `POST .../set` (admin/manager/superadmin) — `{staff_id, passcode}` → bcrypt-hashes and stores on `db.users`.
+  - `POST .../clear` — wipes passcode + lockout state.
+  - `GET  .../staff` — lists Phone-CRM-capable users (admin/manager/office/coordinator/hr) with `has_passcode` flag.
+  - `POST .../login` (**public**) — `{identifier, passcode, device_id}` → returns 30-day admin `access` JWT tagged `src=phone_crm_passcode`. Identifier can be phone or email.
+- Rate limit: 5 wrong attempts → 15-minute lockout on the user record.
+- Only roles in `_STAFF_ROLES` (admin/manager/office/coordinator/hr) can hold a passcode.
+
+**Web (`/app/frontend/src/pages/crm/PhonePasscodes.jsx`)**:
+- New route `/crm/phone/passcodes` with modern operator grid, search, filter tabs (All/With passcode/Not set), passcode set/change modal (double-entry + reveal), and confirm-clear modal.
+- Linked from `PhoneCRM.jsx` header via new "Passcodes" button.
+
+**Companion APK (`/app/companion-android/src/main.jsx` + `index.html`)**:
+- Removed the old password + PIN dance. Now: single-screen `identifier + 6-digit passcode` login.
+- Rescigo-branded dark UI: gradient background, blurred glass card, animated splash, stat tiles on sync result.
+- Auto sign-out on 401 (passcode revoked / token expired).
+- `SERVER_URL` hard-coded to `https://rescigo.in`; stable device_id in Capacitor Preferences.
+- Local Vite build ✅ (159 kB bundle).
+
+**Docs**: `/app/PUSH_TO_GITHUB.md` — one-pager on how the "Save to GitHub" flow triggers the APK CI rebuild + troubleshooting matrix.
+
+**Verified**: End-to-end tested via curl on production preview — correct passcode returns JWT, wrong passcode 401, 5-strike lockout returns 429.
