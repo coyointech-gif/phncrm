@@ -6327,3 +6327,51 @@ Backend: `/app/backend/registration_cert_routes.py`
 **Docs**: `/app/PUSH_TO_GITHUB.md` — one-pager on how the "Save to GitHub" flow triggers the APK CI rebuild + troubleshooting matrix.
 
 **Verified**: End-to-end tested via curl on production preview — correct passcode returns JWT, wrong passcode 401, 5-strike lockout returns 429.
+
+---
+
+## Iteration 146 (2026-02) — Companion APK: Native Call Log, Overlay & In-App Dialer
+
+**Diagnosis of "call log not syncing / caller ID not showing":**
+The Capacitor plugin for reading the phone's call log was documented in
+`plugin-notes.md` but never actually written. `IncomingCallOverlayService.kt`
+existed but was never declared in `AndroidManifest.xml`, and no runtime
+permissions (`READ_CALL_LOG`, `READ_PHONE_STATE`, `SYSTEM_ALERT_WINDOW`,
+`FOREGROUND_SERVICE`) were requested.
+
+**Fixes shipped:**
+
+1. **New Capacitor plugin `RescigoPhone`** (`native/RescigoPhonePlugin.kt`):
+   - `list({since,limit})` → reads `CallLog.Calls` cursor (guards `READ_CALL_LOG`)
+   - `saveAuth({base_url,token})` → persists to `RescigoPhonePrefs` so the overlay service can call the backend directly
+   - `startOverlay()` / `requestOverlay()` / `hasOverlayPermission()` — full overlay permission dance
+   - `openDialer({number})` → `ACTION_DIAL` intent
+
+2. **Injection script** (`scripts/apply-native.sh` + `scripts/merge-manifest.py`):
+   Runs in CI after `npx cap add android` to merge our custom
+   Kotlin + AndroidManifest changes into the generated `android/`
+   project. Handles applicationId rewrite, Kotlin plugin classpath,
+   OkHttp + androidx.core-ktx deps.
+
+3. **AndroidManifest additions** (`native/AndroidManifest.additions.xml`):
+   Adds READ_CALL_LOG / READ_PHONE_STATE / SYSTEM_ALERT_WINDOW /
+   FOREGROUND_SERVICE + FOREGROUND_SERVICE_SPECIAL_USE /
+   POST_NOTIFICATIONS, plus `<queries>` for tel: intent visibility on
+   Android 11+, plus the `<service>` declaration for the overlay
+   with `foregroundServiceType="specialUse"`.
+
+4. **Backend** (`phone_crm_routes.py`):
+   - `GET /api/crm/phone/lookup?number=xxx` — resolves a phone number to
+     customer/staff identity + open ticket + invoices-due count.
+   - `GET /api/crm/phone/search?q=xxx&limit=15` — dialer search over
+     customers by name / phone / customer_code.
+
+5. **App UI** (`src/main.jsx` + `index.html`):
+   - Tabbed layout: **Home** (sync + caller-ID toggle), **Dial** (search + tap-to-dial), **Me** (profile + sign out)
+   - Enable/Start overlay flows with permission handoff
+   - Debounced customer search with address + code
+   - Saves JWT to native prefs so the overlay service can identify callers
+
+6. **Workflow** (`.github/workflows/companion-apk.yml`):
+   Runs `scripts/apply-native.sh` between `cap add android` and
+   `cap sync` so the native patches persist across CI rebuilds.

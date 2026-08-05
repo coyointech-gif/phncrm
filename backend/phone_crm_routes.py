@@ -99,6 +99,96 @@ async def _match_customer(tid: str, phone: str) -> Optional[dict]:
     return cust
 
 
+@router.get("/crm/phone/lookup")
+async def phone_lookup(
+    number: str,
+    user: dict = Depends(require_roles(*_STAFF_ROLES)),
+):
+    """Companion overlay + in-app search resolves an incoming/outgoing
+    number to a Rescigo identity (customer, staff, ticket) so the on-
+    screen caller-ID card can show something useful."""
+    tid = user["tenant_id"]
+    norm = _normalize_phone(number)
+    if not norm:
+        return {"number": number, "match": None}
+    cust = await db.customers.find_one(
+        {"tenant_id": tid,
+         "$or": [{"phone": {"$regex": norm + "$"}},
+                 {"phone_normalized": norm}]},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1,
+         "address": 1, "type": 1, "lsgd": 1, "ward": 1},
+    )
+    if cust:
+        # Attach the most recent open ticket / invoice, if any.
+        ticket = await db.crm_tickets.find_one(
+            {"tenant_id": tid, "customer_id": cust["id"],
+             "status": {"$in": ["open", "in_progress", "pending"]}},
+            {"_id": 0, "id": 1, "title": 1, "status": 1, "priority": 1,
+             "created_at": 1},
+            sort=[("created_at", -1)],
+        )
+        due = await db.invoices.count_documents({
+            "tenant_id": tid, "customer_id": cust["id"],
+            "status": {"$in": ["due", "overdue", "unpaid"]},
+        })
+        return {
+            "number": number,
+            "match": {
+                "kind": "customer",
+                "id": cust["id"],
+                "name": cust.get("name") or "Customer",
+                "customer_code": cust.get("customer_code"),
+                "phone": cust.get("phone"),
+                "address": cust.get("address"),
+                "type": cust.get("type"),
+                "lsgd": cust.get("lsgd"),
+                "ward": cust.get("ward"),
+                "open_ticket": ticket,
+                "invoices_due": due,
+            },
+        }
+    # Fallback — is it a Rescigo staff phone?
+    staff = await db.field_staff.find_one(
+        {"tenant_id": tid, "phone": {"$regex": norm + "$"}},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "role": 1},
+    )
+    if staff:
+        return {"number": number,
+                "match": {"kind": "staff", **staff}}
+    return {"number": number, "match": None}
+
+
+@router.get("/crm/phone/search")
+async def phone_search(
+    q: str = "",
+    limit: int = 15,
+    user: dict = Depends(require_roles(*_STAFF_ROLES)),
+):
+    """In-app dialer search — free-text over customers by name / phone /
+    customer_code. Used by the companion app's search screen."""
+    tid = user["tenant_id"]
+    q = (q or "").strip()
+    if len(q) < 2:
+        return {"results": []}
+    limit = max(1, min(int(limit or 15), 50))
+    # Two OR branches — numeric substring on phone, or case-insensitive
+    # regex on name / code.
+    digits = re.sub(r"\D", "", q)
+    ors: list[dict] = [
+        {"name": {"$regex": re.escape(q), "$options": "i"}},
+        {"customer_code": {"$regex": re.escape(q), "$options": "i"}},
+    ]
+    if digits:
+        ors.append({"phone_normalized": {"$regex": digits}})
+        ors.append({"phone": {"$regex": digits}})
+    rows = await db.customers.find(
+        {"tenant_id": tid, "$or": ors},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1,
+         "address": 1, "type": 1},
+    ).sort("name", 1).to_list(limit)
+    return {"results": rows}
+
+
 @router.post("/crm/phone/sync")
 async def phone_sync(body: PhoneCallSyncIn,
                       user: dict = Depends(require_roles(*_STAFF_ROLES))):

@@ -1,0 +1,40 @@
+<!--
+  AndroidManifest additions merged by scripts/apply-native.sh
+  into the generated android/app/src/main/AndroidManifest.xml.
+
+  Everything inside <manifest> goes at manifest level; everything
+  inside <application> is injected right before </application>.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Runtime-guarded permissions -->
+  <uses-permission android:name="android.permission.READ_CALL_LOG"/>
+  <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <!-- Overlay + foreground service -->
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+  <!-- Networking -->
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+
+  <!-- Android 11+ package visibility so ACTION_DIAL resolves -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.DIAL"/>
+      <data android:scheme="tel"/>
+    </intent>
+  </queries>
+
+  <application>
+    <service
+      android:name="in.rescigo.phonecrm.IncomingCallOverlayService"
+      android:enabled="true"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Displays caller ID overlay for Rescigo Phone CRM operators"/>
+    </service>
+  </application>
+</manifest>

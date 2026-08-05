@@ -234,6 +234,122 @@
       }
       .brand { font-size: 16px; letter-spacing: -0.01em; font-weight: 600; }
       @keyframes spin { to { transform: rotate(360deg); } }
+
+      /* ── Tab bar (bottom) ── */
+      .screen { padding-bottom: 90px; }
+      .tabbar {
+        position: fixed; left: 0; right: 0; bottom: 0;
+        display: grid; grid-template-columns: repeat(3, 1fr);
+        background: rgba(11,24,10,0.90);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border-top: 1px solid var(--card-line);
+        padding: 8px 6px calc(8px + env(safe-area-inset-bottom));
+        z-index: 30;
+      }
+      .tab {
+        background: transparent; color: var(--muted);
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        padding: 8px 4px 6px;
+        font-size: 11px; letter-spacing: 0.06em;
+        border-radius: 10px;
+        transition: color 0.15s, background 0.15s;
+      }
+      .tab.active { color: var(--accent); background: rgba(111,191,102,0.10); }
+      .tab-icon { font-size: 22px; line-height: 1; margin-bottom: 3px; }
+
+      /* ── Warn banner ── */
+      .warn {
+        background: rgba(255,193,7,0.08);
+        border: 1px solid rgba(255,193,7,0.30);
+        color: #FFD062;
+        border-radius: 10px;
+        padding: 11px 13px;
+        margin-bottom: 10px;
+        font-size: 13px; line-height: 1.45;
+      }
+      .primary.secondary {
+        background: rgba(111,191,102,0.14);
+        color: var(--accent);
+        border: 1px solid rgba(111,191,102,0.30);
+      }
+      .primary.secondary:hover:not(:disabled) {
+        background: rgba(111,191,102,0.22);
+      }
+
+      /* ── Search ── */
+      .search-box {
+        width: 100%; height: 48px; padding: 0 14px;
+        border-radius: 10px;
+        border: 1px solid var(--card-line);
+        background: rgba(255,255,255,0.05);
+        color: var(--text); font-size: 15px;
+      }
+      .search-box:focus { outline: none;
+        border-color: rgba(111,191,102,0.55);
+        background: rgba(255,255,255,0.08); }
+      .results { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+      .result {
+        display: flex; align-items: center; gap: 12px;
+        background: rgba(255,255,255,0.04);
+        border: 1px solid var(--card-line);
+        border-radius: 10px;
+        padding: 12px 14px;
+        text-align: left; width: 100%;
+        color: var(--text);
+        cursor: pointer;
+        transition: background 0.15s, border-color 0.15s;
+      }
+      .result:hover:not(:disabled) {
+        background: rgba(111,191,102,0.06);
+        border-color: rgba(111,191,102,0.30);
+      }
+      .result:disabled { opacity: 0.5; cursor: default; }
+      .result-body { flex: 1; min-width: 0; }
+      .result-title {
+        font-size: 14px; font-weight: 600;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .result-sub {
+        font-size: 12px; color: var(--muted);
+        margin-top: 2px;
+      }
+      .dot { margin: 0 6px; opacity: 0.4; }
+      .result-addr {
+        font-size: 11px; color: rgba(247,246,242,0.45);
+        margin-top: 3px;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .result-dial {
+        width: 36px; height: 36px; border-radius: 50%;
+        display: grid; place-items: center;
+        background: var(--accent);
+        color: #0B180A;
+        font-size: 18px;
+        transition: transform 0.15s;
+      }
+      .result-dial.on { transform: scale(1.1); }
+
+      /* ── Profile ── */
+      .prof { display: flex; align-items: center; gap: 14px; }
+      .prof-avatar {
+        width: 56px; height: 56px; border-radius: 50%;
+        background: linear-gradient(135deg, #86D67D 0%, #2D5A27 100%);
+        color: #0B180A; font-size: 22px; font-weight: 700;
+        display: grid; place-items: center;
+      }
+      .prof-txt { min-width: 0; }
+      .prof-name { font-size: 16px; font-weight: 600; }
+      .prof-role {
+        display: inline-block; margin-top: 2px;
+        font-size: 10px; text-transform: uppercase; letter-spacing: 0.14em;
+        color: var(--accent);
+        background: rgba(111,191,102,0.10);
+        border: 1px solid rgba(111,191,102,0.30);
+        border-radius: 999px; padding: 2px 8px;
+      }
+      .prof-id { margin-top: 4px; word-break: break-all; }
     </style>
   </head>
   <body>

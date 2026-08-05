@@ -1,134 +1,158 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { Preferences } from "@capacitor/preferences";
+import { registerPlugin } from "@capacitor/core";
+
+// Native bridge — see companion-android/native/RescigoPhonePlugin.kt.
+// On non-Android web (dev previews) this returns a stub whose calls
+// throw, and the JS side degrades gracefully.
+const RescigoPhone = registerPlugin("RescigoPhone");
 
 /**
- * Rescigo Phone — companion app entry (iter 145 · 6-digit passcode).
+ * Rescigo Phone — companion app (iter 146).
  *
- * Auth flow:
- *   • Admin sets a 6-digit passcode per operator from Web · Phone CRM → Passcodes
- *   • App prompts for `Phone or email` + `6-digit passcode`
- *   • POST /api/crm/phone/passcode/login → returns 30-day access JWT
- *
- * The JWT is stored in Capacitor Preferences and re-used across launches
- * until it expires or the user signs out. No per-device PIN dance —
- * the passcode itself is the credential.
+ *   • Login   : phone/email + 6-digit passcode  → 30-day JWT
+ *   • Home    : sync call log, start caller-ID overlay, quick stats
+ *   • Search  : find a customer by name/phone/code and tap-to-dial
  */
 
 const SERVER_URL = "https://rescigo.in";
 const SYNC_MS = 2 * 60 * 1000;
 
-// ── Preferences helpers ──
-async function getPref(k, def = "") {
-  const v = await Preferences.get({ key: k });
-  return v.value ?? def;
-}
-async function setPref(k, v) { await Preferences.set({ key: k, value: String(v) }); }
-async function delPref(k) { await Preferences.remove({ key: k }); }
+// ── Preferences (JS side — WebView localStorage-like) ──────────────
+const P = {
+  async get(k, def = "") { return (await Preferences.get({ key: k })).value ?? def; },
+  async set(k, v)       { await Preferences.set({ key: k, value: String(v) }); },
+  async del(k)          { await Preferences.remove({ key: k }); },
+};
 
 async function getDeviceId() {
-  let id = await getPref("device_id", "");
+  let id = await P.get("device_id", "");
   if (!id) {
     id = "phone-crm-" + Math.random().toString(36).slice(2, 10) +
                           Date.now().toString(36);
-    await setPref("device_id", id);
+    await P.set("device_id", id);
   }
   return id;
 }
 
-// ── API ──
-async function api(path, body, token) {
-  const headers = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${SERVER_URL}${path}`, {
-    method: "POST", headers,
+// ── Native helpers with graceful fallback ─────────────────────────
+async function nativeCall(fn, args, fallback = null) {
+  try { return await RescigoPhone[fn](args || {}); }
+  catch (e) {
+    console.warn(`[RescigoPhone] ${fn} failed:`, e?.message || e);
+    return fallback;
+  }
+}
+
+async function saveAuthNative(token) {
+  return nativeCall("saveAuth", { base_url: SERVER_URL, token });
+}
+
+async function listNativeCalls(sinceMs) {
+  const r = await nativeCall("list", { since: String(sinceMs || 0), limit: 200 });
+  const rows = r?.rows || [];
+  return rows.map((row) => ({
+    external_id: `${row.date}_${row.number}_${row.type}`,
+    number: row.number || "",
+    type: String(row.type),
+    started_at: new Date(row.date).toISOString(),
+    duration_sec: row.duration || 0,
+    display_name: row.name || null,
+  }));
+}
+
+// ── Backend API ───────────────────────────────────────────────────
+async function backend(path, { method = "GET", body, token, params } = {}) {
+  const url = new URL(`${SERVER_URL}${path}`);
+  if (params) Object.entries(params).forEach(([k, v]) =>
+    v != null && url.searchParams.set(k, v));
+  const res = await fetch(url.toString(), {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
   const raw = await res.text();
   let data = null;
   try { data = raw ? JSON.parse(raw) : null; } catch { data = { raw }; }
   if (!res.ok) {
-    const detail = data && data.detail;
-    const msg =
-      (detail && (detail.message || detail)) ||
-      (data && data.message) ||
-      `Request failed (${res.status})`;
-    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+    const d = data && data.detail;
+    const msg = (d && (d.message || d)) || (data && data.message) ||
+                 `Request failed (${res.status})`;
+    const err = new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
 
-async function passcodeLogin({ identifier, passcode, deviceId }) {
-  return api("/api/crm/phone/passcode/login",
-    { identifier, passcode, device_id: deviceId });
-}
+const passcodeLogin = (identifier, passcode, deviceId) =>
+  backend("/api/crm/phone/passcode/login", {
+    method: "POST",
+    body: { identifier, passcode, device_id: deviceId },
+  });
 
-// ── Call-log read (native bridge if present) ──
-async function readNewCalls(sinceMs) {
-  if (typeof window.CallLog !== "undefined") {
-    const rows = await window.CallLog.list({ since: sinceMs || 0, limit: 200 });
-    return rows.map((r) => ({
-      external_id: `${r.date}_${r.number}_${r.type}`,
-      number: r.number,
-      type: String(r.type),
-      started_at: new Date(r.date).toISOString(),
-      duration_sec: r.duration || 0,
-      display_name: r.name || null,
-    }));
-  }
-  return [];
-}
+const doSearch = (q, token) =>
+  backend("/api/crm/phone/search", { params: { q, limit: 20 }, token });
 
 async function syncNow({ token, deviceId }) {
-  const lastMs = Number(await getPref("last_synced_ms", "0")) || 0;
-  const calls = await readNewCalls(lastMs);
+  const lastMs = Number(await P.get("last_synced_ms", "0")) || 0;
+  const calls = await listNativeCalls(lastMs);
   if (calls.length === 0) return { skipped: true };
-  const res = await fetch(`${SERVER_URL}/api/crm/phone/sync`, {
+  const data = await backend("/api/crm/phone/sync", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ device_id: deviceId, calls }),
+    body: { device_id: deviceId, calls },
+    token,
   });
-  if (!res.ok) throw new Error(`Sync failed (${res.status})`);
-  const data = await res.json();
-  await setPref("last_synced_ms", String(Date.now()));
+  await P.set("last_synced_ms", String(Date.now()));
   return data;
 }
 
-// ═════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
 // UI
-// ═════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════
 function App() {
   const [screen, setScreen] = useState("loading");
+  const [tab, setTab]       = useState("home");
   const [ctx, setCtx]       = useState({});
   const [err, setErr]       = useState(null);
   const [busy, setBusy]     = useState(false);
   const [status, setStatus] = useState(null);
+  const [overlayGranted, setOverlayGranted] = useState(null);
+  const bootRef = useRef(false);
 
+  // Boot
   useEffect(() => {
+    if (bootRef.current) return;
+    bootRef.current = true;
     (async () => {
       const deviceId  = await getDeviceId();
-      const token     = await getPref("token");
-      const identifier = await getPref("identifier");
-      const name      = await getPref("name");
-      const role      = await getPref("role");
+      const token     = await P.get("token");
+      const identifier = await P.get("identifier");
+      const name      = await P.get("name");
+      const role      = await P.get("role");
       setCtx({ deviceId, token, identifier, name, role });
-      setScreen(token ? "home" : "login");
+      if (token) {
+        await saveAuthNative(token);
+        const ov = await nativeCall("hasOverlayPermission");
+        setOverlayGranted(ov?.granted ?? null);
+      }
+      setScreen(token ? "app" : "login");
     })();
   }, []);
 
   const doLogin = async (identifier, passcode) => {
     setErr(null); setBusy(true);
     try {
-      const r = await passcodeLogin({
-        identifier, passcode, deviceId: ctx.deviceId,
-      });
-      await setPref("token", r.token);
-      await setPref("identifier", identifier);
-      await setPref("name", r.user?.name || "");
-      await setPref("role", r.user?.role || "");
+      const r = await passcodeLogin(identifier, passcode, ctx.deviceId);
+      await P.set("token", r.token);
+      await P.set("identifier", identifier);
+      await P.set("name", r.user?.name || "");
+      await P.set("role", r.user?.role || "");
+      await saveAuthNative(r.token);
       setCtx((c) => ({
         ...c,
         token: r.token,
@@ -136,10 +160,10 @@ function App() {
         name: r.user?.name || "",
         role: r.user?.role || "",
       }));
-      setScreen("home");
-    } catch (e) {
-      setErr(String(e.message || e));
-    }
+      const ov = await nativeCall("hasOverlayPermission");
+      setOverlayGranted(ov?.granted ?? null);
+      setScreen("app");
+    } catch (e) { setErr(String(e.message || e)); }
     setBusy(false);
   };
 
@@ -150,74 +174,104 @@ function App() {
       const r = await syncNow({ token: ctx.token, deviceId: ctx.deviceId });
       setStatus({ running: false, ok: true, result: r });
     } catch (e) {
-      const msg = String(e.message || e);
-      // 401 → passcode revoked or token expired → drop to login screen
-      if (/401|Not authenticated|Invalid token/i.test(msg)) {
-        await delPref("token");
+      if (e.status === 401) {
+        await P.del("token");
         setCtx((c) => ({ ...c, token: null }));
         setErr("Signed out — please sign in again.");
         setScreen("login");
         return;
       }
-      setStatus({ running: false, ok: false, error: msg });
+      setStatus({ running: false, ok: false, error: String(e.message || e) });
     }
   }, [ctx]);
 
   useEffect(() => {
-    if (screen !== "home") return;
+    if (screen !== "app" || tab !== "home") return;
     doSync();
     const iv = setInterval(doSync, SYNC_MS);
     return () => clearInterval(iv);
-  }, [screen, doSync]);
+  }, [screen, tab, doSync]);
+
+  const enableOverlay = async () => {
+    const r = await nativeCall("requestOverlay");
+    if (r?.granted) {
+      setOverlayGranted(true);
+      await nativeCall("startOverlay");
+    } else {
+      // The system Settings screen will now be open — user grants and returns.
+      setOverlayGranted(false);
+    }
+  };
+  const startOverlay = async () => {
+    const r = await nativeCall("startOverlay");
+    if (r?.started) setOverlayGranted(true);
+    else if (r?.reason === "overlay_permission_missing") enableOverlay();
+  };
 
   const signOut = async () => {
-    await delPref("token");
+    await P.del("token"); await saveAuthNative("");
     setCtx((c) => ({ ...c, token: null }));
     setScreen("login");
   };
 
   const forgetDevice = async () => {
-    await delPref("token"); await delPref("identifier");
-    await delPref("name");  await delPref("role");
+    await P.del("token"); await P.del("identifier");
+    await P.del("name");  await P.del("role");
+    await saveAuthNative("");
     setCtx({ deviceId: ctx.deviceId });
     setScreen("login");
   };
 
+  // ── render ───────────────────────────────────────────────────
   if (screen === "loading") return <Splash/>;
 
-  if (screen === "login")
-    return (
-      <Screen>
-        <Header/>
-        <div className="card">
-          <div className="card-title">Sign in</div>
-          <div className="muted small mb-3">
-            Enter your <b>phone or email</b> and the <b>6-digit passcode</b> your admin gave you.
-          </div>
-          <LoginForm busy={busy} initial={ctx.identifier}
-                       onSubmit={doLogin}/>
-          {err && <div className="err">{err}</div>}
+  if (screen === "login") return (
+    <Screen>
+      <Header/>
+      <div className="card">
+        <div className="card-title">Sign in</div>
+        <div className="muted small mb-3">
+          Enter your <b>phone or email</b> and the <b>6-digit passcode</b> your admin gave you.
         </div>
-        <div className="footer">
-          <a className="footer-link"
-             href="https://rescigo.in" target="_blank" rel="noreferrer">
-            rescigo.in
-          </a>
-        </div>
-      </Screen>
-    );
+        <LoginForm busy={busy} initial={ctx.identifier} onSubmit={doLogin}/>
+        {err && <div className="err">{err}</div>}
+      </div>
+      <div className="footer"><a href="https://rescigo.in" className="footer-link">rescigo.in</a></div>
+    </Screen>
+  );
 
-  // Home
   return (
     <Screen>
       <Header user={ctx.name} role={ctx.role}/>
+
+      {tab === "home" && (
+        <HomeTab
+          status={status}
+          onSync={doSync}
+          overlayGranted={overlayGranted}
+          onEnableOverlay={enableOverlay}
+          onStartOverlay={startOverlay}
+          err={err}
+        />
+      )}
+      {tab === "dial"  && <DialTab token={ctx.token}/>}
+      {tab === "me"    && <MeTab ctx={ctx} onSignOut={signOut} onForget={forgetDevice}/>}
+
+      <TabBar tab={tab} setTab={setTab}/>
+    </Screen>
+  );
+}
+
+// ── Home tab ─────────────────────────────────────────────────────
+function HomeTab({ status, onSync, overlayGranted, onEnableOverlay, onStartOverlay, err }) {
+  return (
+    <>
       <div className="card">
         <div className="card-title">Call log sync</div>
         <div className="muted small mb-3">
-          Your phone&apos;s incoming, outgoing and missed calls are quietly synced
-          to the Rescigo CRM every 2 minutes.
+          Incoming, outgoing and missed calls sync to your Rescigo CRM every 2 minutes.
         </div>
-        <button className="primary" onClick={doSync} disabled={status?.running}
+        <button className="primary" onClick={onSync} disabled={status?.running}
                  data-testid="sync-now">
           {status?.running ? "Syncing…" : "Sync now"}
         </button>
@@ -230,21 +284,139 @@ function App() {
           </div>
         )}
         {status?.error && <div className="err">{status.error}</div>}
+        {err && <div className="err">{err}</div>}
       </div>
 
-      <div className="row">
-        <button className="link" onClick={signOut} data-testid="sign-out">
-          Sign out
-        </button>
-        <button className="link" onClick={forgetDevice} data-testid="forget-device">
-          Switch account
-        </button>
+      <div className="card">
+        <div className="card-title">Caller ID overlay</div>
+        <div className="muted small mb-3">
+          Shows the caller&apos;s Rescigo profile floating on top of the dialer
+          when the phone rings.
+        </div>
+        {overlayGranted === false && (
+          <>
+            <div className="warn small">
+              Permission needed — tap below and enable
+              &ldquo;Draw over other apps&rdquo; for Rescigo Phone.
+            </div>
+            <button className="primary" onClick={onEnableOverlay}
+                     data-testid="enable-overlay">
+              Enable overlay permission
+            </button>
+          </>
+        )}
+        {overlayGranted === true && (
+          <button className="primary secondary" onClick={onStartOverlay}
+                   data-testid="start-overlay">
+            Start caller-ID service
+          </button>
+        )}
       </div>
-    </Screen>
+    </>
   );
 }
 
-// ── UI atoms ─────────────────────────────────────────────────────
+// ── Dial tab (customer search + tap-to-dial) ─────────────────────
+function DialTab({ token }) {
+  const [q, setQ]           = useState("");
+  const [results, setRes]   = useState([]);
+  const [busy, setBusy]     = useState(false);
+  const [dialing, setDial]  = useState("");
+  const tRef = useRef(null);
+
+  useEffect(() => {
+    if (tRef.current) clearTimeout(tRef.current);
+    if (q.trim().length < 2) { setRes([]); return; }
+    setBusy(true);
+    tRef.current = setTimeout(async () => {
+      try {
+        const r = await doSearch(q.trim(), token);
+        setRes(r.results || []);
+      } catch (e) { console.warn(e); setRes([]); }
+      finally { setBusy(false); }
+    }, 300);
+    return () => tRef.current && clearTimeout(tRef.current);
+  }, [q, token]);
+
+  const dial = async (num) => {
+    setDial(num);
+    await nativeCall("openDialer", { number: num });
+    setTimeout(() => setDial(""), 800);
+  };
+
+  return (
+    <div className="card">
+      <div className="card-title">Find customer</div>
+      <div className="muted small mb-3">
+        Search by name, phone, or customer code. Tap to dial.
+      </div>
+      <input
+        value={q} onChange={(e) => setQ(e.target.value)} autoFocus
+        placeholder="e.g. 9447… or Anitha or TH26G…"
+        data-testid="search-input"
+        className="search-box"
+      />
+      {busy && <div className="muted small mt-2">Searching…</div>}
+      {!busy && q.trim().length >= 2 && results.length === 0 && (
+        <div className="muted small mt-2">No customers match.</div>
+      )}
+      <div className="results" data-testid="search-results">
+        {results.map((r) => (
+          <button key={r.id} className="result" data-testid={`result-${r.id}`}
+                   onClick={() => r.phone && dial(r.phone)}
+                   disabled={!r.phone}>
+            <div className="result-body">
+              <div className="result-title">{r.name || "—"}</div>
+              <div className="result-sub">
+                {r.phone || "no phone"}
+                {r.customer_code && <span className="dot">·</span>}
+                {r.customer_code}
+              </div>
+              {r.address && (
+                <div className="result-addr">{r.address}</div>
+              )}
+            </div>
+            <div className={`result-dial ${dialing === r.phone ? "on" : ""}`}>
+              ☎
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Me tab ───────────────────────────────────────────────────────
+function MeTab({ ctx, onSignOut, onForget }) {
+  return (
+    <>
+      <div className="card">
+        <div className="card-title">Signed in</div>
+        <div className="prof">
+          <div className="prof-avatar">
+            {(ctx.name || ctx.identifier || "?").slice(0, 1).toUpperCase()}
+          </div>
+          <div className="prof-txt">
+            <div className="prof-name">{ctx.name || ctx.identifier}</div>
+            <div className="prof-role">{roleLabel(ctx.role)}</div>
+            <div className="prof-id small muted">{ctx.identifier}</div>
+          </div>
+        </div>
+      </div>
+      <div className="card">
+        <div className="card-title">Account</div>
+        <button className="primary secondary mt-2" onClick={onSignOut}
+                 data-testid="sign-out">Sign out</button>
+        <button className="link mt-2" onClick={onForget}
+                 data-testid="forget-device">Switch account</button>
+      </div>
+    </>
+  );
+}
+
+// ── atoms ────────────────────────────────────────────────────────
+function Screen({ children }) { return <div className="screen">{children}</div>; }
+
 function Splash() {
   return (
     <div className="splash">
@@ -306,8 +478,25 @@ function Stat({ label, value, tone }) {
   );
 }
 
-function Screen({ children }) {
-  return <div className="screen">{children}</div>;
+function TabBar({ tab, setTab }) {
+  const items = [
+    { k: "home", l: "Home",   i: "◉" },
+    { k: "dial", l: "Dial",   i: "☎" },
+    { k: "me",   l: "Me",     i: "◔" },
+  ];
+  return (
+    <div className="tabbar" data-testid="tabbar">
+      {items.map((it) => (
+        <button key={it.k}
+                 className={`tab ${tab === it.k ? "active" : ""}`}
+                 onClick={() => setTab(it.k)}
+                 data-testid={`tab-${it.k}`}>
+          <span className="tab-icon">{it.i}</span>
+          <span>{it.l}</span>
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function roleLabel(r) {
@@ -317,7 +506,7 @@ function roleLabel(r) {
     service_coordinator: "Coordinator", coordinator: "Coordinator",
     hr: "HR",
   };
-  return m[r] || r;
+  return m[r] || r || "";
 }
 
 createRoot(document.getElementById("root")).render(<App/>);

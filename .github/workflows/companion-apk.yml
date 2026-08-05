@@ -36,7 +36,12 @@ jobs:
       - name: Add Android platform (idempotent)
         run: |
           if [ ! -d android ]; then npx cap add android; fi
-          npx cap sync android
+
+      - name: Apply Rescigo native patches
+        run: ./scripts/apply-native.sh
+
+      - name: Capacitor sync
+        run: npx cap sync android
 
       - name: Assemble debug APK
         run: cd android && ./gradlew assembleDebug --no-daemon --stacktrace
