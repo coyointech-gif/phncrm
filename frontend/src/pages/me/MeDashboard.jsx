@@ -53,34 +53,148 @@ export default function MeDashboard() {
     ? `${s.impact.co2_kg} kg CO₂ saved`
     : "Start segregating to earn impact";
 
+  const nextPickup = upcoming?.next || upcoming?.rows?.[0] || null;
+  const shortName  = (me?.name || "").split(" ")[0] || "there";
+
   return (
-    <div className="space-y-5" data-testid="me-dashboard">
-      {/* Iter 72 — customer-facing bag-delivery-pending alert removed
-          per user request. The `deliveryAlert` state is still fetched
-          (harmless) so we can re-enable it later without wiring. */}
-
-      {/* Iter 69 — layout re-ordered per user request. Cross-service
-          discovery leads (More from Rescigo), then location context
-          (Health Zone), then pickup activity, bag balance, dues,
-          quick stats, and finally the green-impact hero as a proud
-          summary tail. */}
-
-      {/* 1. More from Rescigo — cross-service hub entrance */}
-      <Link to="/me/services" data-testid="me-more-services"
-            className="group block bg-gradient-to-br from-[#0B2B66] via-[#1A4080] to-[#2D5A27] text-white rounded-xl p-5 relative overflow-hidden hover:shadow-md transition">
-        <div className="absolute -right-8 -top-8 w-44 h-44 rounded-full opacity-10 bg-[#C9A227]"/>
-        <div className="relative flex items-center gap-4">
-          <div className="w-11 h-11 rounded-lg grid place-items-center bg-white/15 backdrop-blur">
-            <ShoppingBag size={18} weight="duotone"/>
+    <div className="font-body" data-testid="me-dashboard">
+      {/* ═══════════════════════════════════════════════════════
+          PRIORITY 1 · Next-pickup hero (dark green gradient card)
+          ═══════════════════════════════════════════════════════ */}
+      <section className="px-5 pt-4">
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F1F0C] via-[#1B3B18] to-[#2D5A27] text-white p-5 shadow-[0_20px_50px_rgba(15,31,12,0.20)]"
+             data-testid="me-next-pickup-hero">
+          <div className="absolute -top-16 -right-12 w-40 h-40 rounded-full bg-[#86D67D]/25 blur-2xl"/>
+          <div className="absolute -bottom-16 -left-16 w-48 h-48 rounded-full bg-[#F97316]/15 blur-2xl"/>
+          <div className="relative">
+            <div className="flex items-center justify-between">
+              <div className="text-[10px] uppercase tracking-[0.22em] text-white/70 font-bold">
+                {nextPickup ? "Next pickup" : "No pickup scheduled"}
+              </div>
+              <div className="text-[10px] uppercase tracking-[0.18em] text-[#86D67D] font-bold inline-flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#86D67D] animate-pulse"/>Active
+              </div>
+            </div>
+            {nextPickup ? (
+              <>
+                <div className="mt-2 font-display font-black text-3xl leading-tight tracking-tight" data-testid="me-next-pickup-date">
+                  {new Date(nextPickup.date || nextPickup).toLocaleDateString("en-IN", { weekday: "long" })}
+                </div>
+                <div className="text-[13px] text-white/80 mt-0.5">
+                  {new Date(nextPickup.date || nextPickup).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
+                  {nextPickup.slot ? ` · ${nextPickup.slot}` : ""}
+                </div>
+              </>
+            ) : (
+              <div className="mt-2 font-display font-bold text-xl leading-tight">
+                Book a pickup or wait for the next cycle
+              </div>
+            )}
+            <div className="mt-4 flex gap-2">
+              <Link to="/me/tracking" data-testid="me-hero-track"
+                    className="flex-1 h-11 rounded-full bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform shadow-[0_10px_25px_rgba(249,115,22,0.35)]">
+                <MapPin size={14} weight="fill"/>Track
+              </Link>
+              <button onClick={() => setReqOpen(true)} data-testid="me-hero-request"
+                      className="flex-1 h-11 rounded-full bg-white/10 backdrop-blur border border-white/20 text-white text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform">
+                <Plus size={14} weight="bold"/>Request
+              </button>
+            </div>
           </div>
-          <div className="flex-1">
-            <div className="text-[10px] uppercase tracking-[0.22em] opacity-80">More from Rescigo</div>
-            <div className="font-heading text-xl leading-tight">Pharmacy · Lab · Doctor · Rental · Ambulance</div>
-            <div className="text-xs opacity-80 mt-1">Browse partners and services available near you.</div>
-          </div>
-          <ArrowRight size={16} weight="bold" className="opacity-80 group-hover:translate-x-1 transition"/>
         </div>
-      </Link>
+      </section>
+
+      {/* ═══════════════════════════════════════════════════════
+          PRIORITY 2 · Big service tiles (bento grid)
+          ═══════════════════════════════════════════════════════ */}
+      <section className="px-5 mt-6" data-testid="me-service-tiles">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="font-display font-black text-lg tracking-tight text-[#0F1F0C]">Explore Rescigo</h2>
+          <Link to="/me/services" className="text-[11px] font-bold text-[#F97316] uppercase tracking-widest">See all</Link>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Link to="/me/services" data-testid="me-tile-waste"
+                className="relative h-40 rounded-2xl overflow-hidden group active:scale-[0.98] transition-transform"
+                style={{
+                  backgroundImage: `url('https://images.pexels.com/photos/34054388/pexels-photo-34054388.jpeg?auto=compress&cs=tinysrgb&w=600')`,
+                  backgroundSize: "cover", backgroundPosition: "center",
+                }}>
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"/>
+            <div className="absolute bottom-0 left-0 p-4 text-white">
+              <div className="text-[10px] uppercase tracking-[0.18em] font-bold text-[#86D67D]">Waste</div>
+              <div className="font-display font-bold text-base leading-tight mt-0.5">Biomedical &amp; more</div>
+            </div>
+          </Link>
+          <Link to="/me/health" data-testid="me-tile-health"
+                className="relative h-40 rounded-2xl overflow-hidden group active:scale-[0.98] transition-transform"
+                style={{
+                  backgroundImage: `url('https://images.unsplash.com/photo-1631815590058-860e4f83c1e8?auto=format&fit=crop&w=600&q=70')`,
+                  backgroundSize: "cover", backgroundPosition: "center",
+                }}>
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"/>
+            <div className="absolute bottom-0 left-0 p-4 text-white">
+              <div className="text-[10px] uppercase tracking-[0.18em] font-bold text-[#FB923C]">Health</div>
+              <div className="font-display font-bold text-base leading-tight mt-0.5">Home nursing, labs</div>
+            </div>
+          </Link>
+          <button onClick={() => setReqOpen(true)} data-testid="me-tile-request"
+                  className="h-24 rounded-2xl bg-white border border-green-900/5 shadow-[0_8px_24px_rgba(15,31,12,0.04)] px-4 flex items-center gap-3 active:scale-[0.98] transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-[#FEE7D5] text-[#F97316] flex items-center justify-center shrink-0">
+              <Plus size={20} weight="bold"/>
+            </div>
+            <div className="text-left">
+              <div className="font-display font-bold text-sm text-[#0F1F0C]">Request pickup</div>
+              <div className="text-[11px] text-[#4B5563]">Special or urgent</div>
+            </div>
+          </button>
+          <Link to="/me/dues" data-testid="me-tile-dues"
+                className="h-24 rounded-2xl bg-white border border-green-900/5 shadow-[0_8px_24px_rgba(15,31,12,0.04)] px-4 flex items-center gap-3 active:scale-[0.98] transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-[#F0F7EF] text-[#2D5A27] flex items-center justify-center shrink-0">
+              <CurrencyInr size={20} weight="bold"/>
+            </div>
+            <div className="text-left">
+              <div className="font-display font-bold text-sm text-[#0F1F0C]">Dues</div>
+              <div className="text-[11px] text-[#4B5563]">Invoices &amp; payments</div>
+            </div>
+          </Link>
+        </div>
+      </section>
+
+      {/* ═══════════════════════════════════════════════════════
+          PRIORITY 3 · Rigo concierge card
+          ═══════════════════════════════════════════════════════ */}
+      <section className="px-5 mt-6" data-testid="me-rigo-concierge">
+        <Link to="/me/chat"
+              className="block rounded-3xl bg-gradient-to-br from-[#FEF3E8] via-[#FEE7D5] to-[#FDD3AB] p-5 relative overflow-hidden active:scale-[0.99] transition-transform border border-orange-100">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-white shadow-md flex items-center justify-center shrink-0 relative">
+              <img src="https://images.pexels.com/photos/6019019/pexels-photo-6019019.jpeg?auto=compress&cs=tinysrgb&w=200"
+                   alt="Rigo" className="w-full h-full object-cover rounded-2xl"/>
+              <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#86D67D] ring-2 ring-white"/>
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.18em] font-bold text-[#EA580C]">Rigo says hi</div>
+              <div className="font-display font-bold text-base text-[#0F1F0C] mt-0.5">
+                Hey {shortName}, need anything?
+              </div>
+              <div className="text-[12px] text-[#4B5563] mt-0.5 line-clamp-1">
+                Book pickups, check dues, or ask a question — I&apos;m here.
+              </div>
+            </div>
+            <ArrowRight size={16} weight="bold" className="text-[#F97316]"/>
+          </div>
+        </Link>
+      </section>
+
+      {/* ── Divider label ── */}
+      <div className="px-5 mt-8 mb-3">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-[#9CA3AF] font-bold">Your account</div>
+      </div>
+
+      <div className="space-y-5 px-5">
+      {/* Iter 72 — bag-delivery-pending alert kept dormant */}
+
+      {/* Health Zone + upcoming below (existing) */}
 
       {/* 2. Your Health Zone + Collection Schedule */}
       {(me || upcoming) && (
@@ -283,6 +397,7 @@ export default function MeDashboard() {
       </div>
 
       {reqOpen && <BagRequestModal onClose={() => setReqOpen(false)} onCreated={() => { setReqOpen(false); loadBags(); }}/>}
+      </div>
     </div>
   );
 }

@@ -166,20 +166,34 @@ export default function MeLogin() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F6F2] flex flex-col" data-testid="me-login">
-      <div className="flex-1 flex items-center justify-center px-5 py-10">
-        <div className="w-full max-w-sm">
-          <div className="flex items-center gap-3 mb-8">
+    <div className="min-h-[100dvh] bg-[#F9FAF9] font-body text-[#0F1F0C] flex flex-col" data-testid="me-login">
+      <div className="mx-auto w-full max-w-[460px] min-h-[100dvh] bg-[#F9FAF9] shadow-[0_0_60px_rgba(15,31,12,0.08)] relative flex flex-col overflow-x-hidden">
+        {/* Hero */}
+        <div className="relative bg-gradient-to-br from-[#0F1F0C] via-[#1B3B18] to-[#2D5A27] text-white pt-10 pb-24 px-5 overflow-hidden">
+          <div className="absolute -top-16 -right-16 w-56 h-56 rounded-full bg-[#86D67D]/20 blur-2xl"/>
+          <div className="absolute -bottom-24 -left-16 w-64 h-64 rounded-full bg-[#F97316]/15 blur-2xl"/>
+          <div className="relative flex items-center gap-3 mb-8">
             <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
-                  className="w-11 h-11 rounded-md object-contain bg-white ring-1 ring-[#E5E2D9] p-1"/>
+                  className="w-11 h-11 rounded-xl object-contain bg-white/95 ring-1 ring-white/30 p-1 shadow-lg"/>
             <div>
-              <div className="text-[10px] uppercase tracking-[0.24em] text-[#8A8780]">Rescigo Health</div>
-              <div className="font-heading text-xl leading-tight text-[#1A1A1A]">My account</div>
+              <div className="text-[10px] uppercase tracking-[0.24em] text-white/70 font-bold">Rescigo</div>
+              <div className="font-display font-bold text-lg leading-tight">Care Assistant</div>
             </div>
           </div>
+          <h1 className="relative font-display font-black text-3xl leading-[1.1] tracking-tight max-w-[280px]">
+            Care that comes home,<br/>
+            <span className="text-[#86D67D]">every week.</span>
+          </h1>
+          <p className="relative mt-3 text-[13px] text-white/75 max-w-[280px] leading-relaxed">
+            Biomedical waste pickup, home nursing and local services — all in one place.
+          </p>
+        </div>
 
-          <div className="bg-white rounded-lg border border-[#E5E2D9] p-6 shadow-sm">
-            <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mb-2">
+        {/* Auth card — pulled up over the hero */}
+        <div className="flex-1 px-5 pb-8 -mt-16 relative z-10">
+          <div className="w-full">
+            <div className="bg-white rounded-3xl border border-green-900/5 p-6 shadow-[0_20px_60px_rgba(15,31,12,0.10)]">
+              <div className="text-[10px] uppercase tracking-[0.20em] text-[#F97316] font-bold mb-2">
               {step === 1 ? "Step 1 · Your phone"
                           : step === 3 ? "Step 3 · Create your passcode"
                           : (mode === "pin"    ? "Step 2 · Enter passcode"
@@ -423,12 +437,18 @@ export default function MeLogin() {
             )}
           </div>
 
-          <div className="mt-6 text-center text-xs text-[#5C5A55]">
+          <div className="mt-6 text-center text-xs text-[#4B5563]">
             Don&apos;t have an account yet?{" "}
-            <Link to="/register" className="text-[#2D5A27] font-medium underline">Sign up</Link>
+            <Link to="/register" className="text-[#F97316] font-bold underline">Sign up free</Link>
+          </div>
+          <div className="mt-4 flex items-center justify-center gap-4 text-[10px] uppercase tracking-widest text-[#9CA3AF] font-bold">
+            <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#86D67D]"/>Trusted</span>
+            <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#F97316]"/>Secure</span>
+            <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#3B82F6]"/>Verified</span>
           </div>
         </div>
       </div>
+    </div>
     </div>
   );
 }
