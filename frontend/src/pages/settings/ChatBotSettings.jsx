@@ -11,6 +11,7 @@ import { api, formatApiError } from "../../lib/api";
 import {
   Robot, Plus, Trash, FloppyDisk, Clock, ChatCircleDots, Warning, Globe,
   ToggleLeft, ToggleRight, BookOpen, ShieldWarning, MagnifyingGlass, Prohibit,
+  UploadSimple, PencilSimple, File as FileIcon, ArrowClockwise,
 } from "@phosphor-icons/react";
 import { RigoAvatar } from "../../components/rigo";
 
@@ -23,6 +24,12 @@ export default function ChatBotSettings() {
   const [events, setEvents] = useState([]);
   const [kbForm, setKbForm] = useState({ title: "", body: "", tags: "" });
   const [termInput, setTermInput] = useState("");
+  // Iter 148 — master knowledge document
+  const [master, setMaster] = useState(null);       // {content, title, updated_at, ...}
+  const [masterDraft, setMasterDraft] = useState("");
+  const [masterTitle, setMasterTitle] = useState("");
+  const [masterBusy, setMasterBusy] = useState(false);
+  const [masterEdit, setMasterEdit] = useState(false);
 
   const load = async () => {
     const r = await api.get("/chat-bot/settings");
@@ -40,11 +47,59 @@ export default function ChatBotSettings() {
     try { const r = await api.get("/chat-ai/safety-events?limit=10"); setEvents(r.data || []); }
     catch { /* silent */ }
   };
-  useEffect(() => { load(); loadKb(); loadBlocked(); loadEvents(); }, []);
+  const loadMaster = async () => {
+    try {
+      const r = await api.get("/chat-ai/master-kb");
+      setMaster(r.data);
+      setMasterDraft(r.data?.content || "");
+      setMasterTitle(r.data?.title || "");
+    } catch { /* silent */ }
+  };
+  useEffect(() => { load(); loadKb(); loadBlocked(); loadEvents(); loadMaster(); }, []);
 
   if (!cfg) return <div className="p-8 text-sm text-[#8A8780]">Loading Rigo settings…</div>;
 
   const set = (patch) => setCfg(c => ({ ...c, ...patch }));
+
+  // ── Iter 148 · Master KB actions ──
+  const uploadMaster = async (file) => {
+    if (!file) return;
+    setMasterBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      if (masterTitle.trim()) fd.append("title", masterTitle.trim());
+      await api.post("/chat-ai/master-kb/upload", fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      toast.success(`Uploaded — ${file.name}`);
+      await loadMaster();
+      setMasterEdit(false);
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setMasterBusy(false); }
+  };
+  const saveMaster = async () => {
+    setMasterBusy(true);
+    try {
+      await api.put("/chat-ai/master-kb",
+        { content: masterDraft, title: masterTitle.trim() || null });
+      toast.success("Knowledge saved");
+      await loadMaster();
+      setMasterEdit(false);
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setMasterBusy(false); }
+  };
+  const clearMaster = async () => {
+    if (!confirm("Delete the master knowledge document?")) return;
+    setMasterBusy(true);
+    try {
+      await api.delete("/chat-ai/master-kb");
+      toast.success("Master knowledge cleared");
+      setMasterDraft(""); setMasterTitle("");
+      await loadMaster();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setMasterBusy(false); }
+  };
 
   const addKb = async () => {
     const title = (kbForm.title || "").trim();
@@ -145,7 +200,7 @@ export default function ChatBotSettings() {
             <p className="text-sm text-[#5C5A55] max-w-2xl">
               Configure keyword triggers, office hours and auto-away messages. Rigo greets
               every customer, handles common questions, and hands off to the office team
-              when someone types "human" or during office hours.
+              when someone types &ldquo;human&rdquo; or during office hours.
             </p>
           </div>
         </div>
@@ -275,9 +330,9 @@ export default function ChatBotSettings() {
           </Field>
         </div>
         <div className="text-[11px] text-[#5C5A55] bg-[#F7F6F2] rounded p-2 mt-1">
-          The public widget uses the same trigger table below, but it's <strong>stateless</strong> —
-          nothing is stored in the database. When Rigo can't answer or the visitor types
-          "human", the widget shows the register button that links to the URL above.
+          The public widget uses the same trigger table below, but it&apos;s <strong>stateless</strong> —
+          nothing is stored in the database. When Rigo can&apos;t answer or the visitor types
+          &ldquo;human&rdquo;, the widget shows the register button that links to the URL above.
         </div>
       </Card>
 
@@ -366,6 +421,107 @@ export default function ChatBotSettings() {
           timezone (offset in minutes east of UTC). Per-conversation Auto-AI toggle in the CRM chat header
           always wins over this window.
         </div>
+      </Card>
+
+      {/* Iter 148 — Master knowledge document */}
+      <Card>
+        <SectionHead icon={FileIcon} title="Master knowledge document"
+          sub="Upload one big document (conversation flow, tone rules, all FAQs) or paste text below. Rigo will follow this on every reply."/>
+        {master && (
+          <div className="rounded-md border border-[#E5E2D9] bg-[#F7F6F2] p-3 mb-3 text-xs"
+               data-testid="cb-master-meta">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-medium text-[#0F1F0C]">
+                {master.title || "Untitled"}
+              </span>
+              <span className="text-[#5C5A55]">
+                {master.size_chars?.toLocaleString?.() || 0} / {master.max_chars?.toLocaleString?.() || 60000} chars
+              </span>
+              {master.source_file && (
+                <span className="text-[#5C5A55] inline-flex items-center gap-1">
+                  <FileIcon size={11}/>{master.source_file}
+                </span>
+              )}
+              {master.updated_at && (
+                <span className="text-[#8A8780]">
+                  updated {new Date(master.updated_at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"})}
+                  {master.updated_by_name && ` · by ${master.updated_by_name}`}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2 mb-3" data-testid="cb-master-actions">
+          <label className="h-9 px-3 rounded-md border border-[#2D5A27] bg-[#2D5A27] text-white text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#3A7033] cursor-pointer">
+            <UploadSimple size={13} weight="bold"/>
+            {masterBusy ? "Uploading…" : "Upload .docx / .pdf / .txt"}
+            <input type="file" className="hidden"
+                    accept=".docx,.pdf,.txt,.md"
+                    disabled={masterBusy}
+                    data-testid="cb-master-upload"
+                    onChange={(e) => uploadMaster(e.target.files?.[0])}/>
+          </label>
+          <button onClick={() => setMasterEdit((v) => !v)}
+                   data-testid="cb-master-toggle-edit"
+                   className="h-9 px-3 rounded-md border border-[#E5E2D9] text-xs inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+            <PencilSimple size={13}/>{masterEdit ? "Hide editor" : "Edit text"}
+          </button>
+          <button onClick={loadMaster}
+                   data-testid="cb-master-refresh"
+                   className="h-9 px-3 rounded-md border border-[#E5E2D9] text-xs inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+            <ArrowClockwise size={13}/>Refresh
+          </button>
+          {master?.content && (
+            <button onClick={clearMaster}
+                     data-testid="cb-master-clear"
+                     className="h-9 px-3 rounded-md border border-[#E5E2D9] text-[#7A2E18] text-xs inline-flex items-center gap-1.5 hover:bg-[#F7EFEC] ml-auto">
+              <Trash size={13}/>Clear
+            </button>
+          )}
+        </div>
+        {masterEdit && (
+          <div className="space-y-2" data-testid="cb-master-editor">
+            <input value={masterTitle}
+                    onChange={(e) => setMasterTitle(e.target.value)}
+                    placeholder="Title (e.g. Rescigo Conversation Flow v2)"
+                    data-testid="cb-master-title-input"
+                    className="w-full h-9 px-3 border border-[#E5E2D9] rounded-md text-sm focus:outline-none focus:border-[#2D5A27]"/>
+            <textarea value={masterDraft}
+                       onChange={(e) => setMasterDraft(e.target.value)}
+                       rows={16}
+                       data-testid="cb-master-textarea"
+                       placeholder="Paste or type the full knowledge document — conversation flow, tone rules, FAQ answers…"
+                       className="w-full p-3 border border-[#E5E2D9] rounded-md text-xs font-mono leading-relaxed focus:outline-none focus:border-[#2D5A27]"/>
+            <div className="flex items-center justify-between text-[11px] text-[#8A8780]">
+              <span>{masterDraft.length.toLocaleString()} / {(master?.max_chars || 60000).toLocaleString()} characters</span>
+              <div className="flex gap-2">
+                <button onClick={() => { setMasterDraft(master?.content || ""); setMasterEdit(false); }}
+                         data-testid="cb-master-cancel"
+                         className="h-8 px-3 rounded-md border border-[#E5E2D9] text-xs hover:bg-[#F7F6F2]">
+                  Cancel
+                </button>
+                <button onClick={saveMaster} disabled={masterBusy}
+                         data-testid="cb-master-save"
+                         className="h-8 px-3 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] text-white text-xs font-medium inline-flex items-center gap-1.5">
+                  <FloppyDisk size={12} weight="bold"/>
+                  {masterBusy ? "Saving…" : "Save knowledge"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {!masterEdit && master?.content && (
+          <div className="border border-[#E5E2D9] rounded-md bg-white p-3 text-xs font-mono leading-relaxed max-h-72 overflow-auto whitespace-pre-wrap text-[#0F1F0C]"
+               data-testid="cb-master-preview">
+            {master.content}
+          </div>
+        )}
+        {!masterEdit && !master?.content && (
+          <div className="border border-dashed border-[#E5E2D9] rounded-md p-6 text-center text-xs text-[#8A8780]"
+               data-testid="cb-master-empty">
+            No master knowledge yet — upload a document or click <b>Edit text</b> to start typing.
+          </div>
+        )}
       </Card>
 
       {/* Iter 140 — Knowledge base */}

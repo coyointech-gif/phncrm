@@ -227,6 +227,15 @@ async def _post_message(conv: dict, sender: str, sender_id: str,
                    "last_message_preview": text[:160]},
          **({"$inc": inc} if inc else {})},
     )
+    # Iter 148 · fire smart-profile extraction in the background whenever
+    # a customer says something. Fully async — never blocks the reply.
+    if sender == "customer" and conv.get("customer_id"):
+        try:
+            from smart_profile_service import schedule_extraction
+            schedule_extraction(db, conv["tenant_id"],
+                                  conv.get("customer_id"), conv["id"])
+        except Exception:  # noqa: BLE001
+            pass
     msg.pop("_id", None)
     return msg
 
@@ -864,6 +873,165 @@ async def delete_knowledge(kid: str,
         raise HTTPException(404, "Not found")
     await audit(tid, user["id"], "chat.kb.delete", kid)
     return {"success": True}
+
+
+# ═════════════════════════════════════════════════════════════════
+# Iter 148 · Master AI Knowledge Document
+# ═════════════════════════════════════════════════════════════════
+#
+# In addition to the per-topic snippets in `chat_ai_knowledge`, admins
+# can upload one BIG knowledge document (docx / pdf / txt / plain text)
+# per tenant that is injected into the AI prompt on every reply.
+#
+# This is the pragmatic path — no chunking, no vector store; the doc
+# is expected to be a few thousand words at most (conversation flow,
+# tone rules, canned responses).
+#
+# Collection: `chat_ai_master_kb` — single doc per tenant.
+
+MASTER_KB_MAX_CHARS = 60_000    # ~15k tokens · comfortable for Gemini
+
+
+class MasterKbSaveIn(BaseModel):
+    content: str = Field(default="", max_length=MASTER_KB_MAX_CHARS + 1)
+    title: Optional[str] = Field(default=None, max_length=200)
+
+
+def _clip_content(text: str) -> str:
+    s = (text or "").strip()
+    if len(s) > MASTER_KB_MAX_CHARS:
+        s = s[:MASTER_KB_MAX_CHARS] + "\n\n… [truncated]"
+    return s
+
+
+@router.get("/chat-ai/master-kb")
+async def get_master_kb(
+    user: dict = Depends(require_roles(*_STAFF_ROLES)),
+):
+    tid = user["tenant_id"]
+    doc = await db.chat_ai_master_kb.find_one({"tenant_id": tid}, {"_id": 0})
+    if not doc:
+        return {"title": None, "content": "", "updated_at": None,
+                 "updated_by_name": None, "source_file": None,
+                 "size_chars": 0, "max_chars": MASTER_KB_MAX_CHARS}
+    return {
+        "title": doc.get("title"),
+        "content": doc.get("content") or "",
+        "updated_at": doc.get("updated_at"),
+        "updated_by_name": doc.get("updated_by_name"),
+        "source_file": doc.get("source_file"),
+        "size_chars": len(doc.get("content") or ""),
+        "max_chars": MASTER_KB_MAX_CHARS,
+    }
+
+
+@router.put("/chat-ai/master-kb")
+async def save_master_kb(
+    body: MasterKbSaveIn,
+    user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    tid = user["tenant_id"]
+    content = _clip_content(body.content)
+    now = now_iso()
+    await db.chat_ai_master_kb.update_one(
+        {"tenant_id": tid},
+        {"$set": {
+            "content": content,
+            "title": (body.title or "").strip() or None,
+            "updated_at": now,
+            "updated_by": user["id"],
+            "updated_by_name": user.get("name") or user.get("email"),
+        }},
+        upsert=True,
+    )
+    await audit(tid, user["id"], "chat.master_kb.save", "",
+                meta={"chars": len(content)})
+    return {"success": True, "size_chars": len(content),
+             "updated_at": now}
+
+
+@router.post("/chat-ai/master-kb/upload")
+async def upload_master_kb(
+    request: Request,
+    user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    """Upload a .docx / .pdf / .txt file, extract plain text and save
+    as the new master KB. Preserves existing `title` if none provided."""
+    from fastapi import UploadFile
+    form = await request.form()
+    upload: UploadFile = form.get("file")  # type: ignore
+    if upload is None or not upload.filename:
+        raise HTTPException(400, "file field is required")
+    filename = upload.filename
+    ext = (filename.rsplit(".", 1)[-1] or "").lower()
+    raw = await upload.read()
+    if len(raw) > 8 * 1024 * 1024:
+        raise HTTPException(400, "File exceeds 8 MB limit")
+
+    text = ""
+    if ext in ("txt", "md", "markdown"):
+        text = raw.decode("utf-8", errors="ignore")
+    elif ext == "docx":
+        try:
+            from docx import Document
+            import io as _io
+            doc = Document(_io.BytesIO(raw))
+            text = "\n".join(p.text for p in doc.paragraphs)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(400, f"Unable to read .docx — {e}")
+    elif ext == "pdf":
+        try:
+            import io as _io
+            from pypdf import PdfReader
+            reader = PdfReader(_io.BytesIO(raw))
+            text = "\n".join((p.extract_text() or "") for p in reader.pages)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(400, f"Unable to read .pdf — {e}")
+    else:
+        raise HTTPException(400,
+            f"Unsupported file type '.{ext}'. Use .docx, .pdf or .txt.")
+
+    text = _clip_content(text)
+    if not text.strip():
+        raise HTTPException(400, "No readable text found in the file")
+
+    tid = user["tenant_id"]
+    now = now_iso()
+    existing = await db.chat_ai_master_kb.find_one(
+        {"tenant_id": tid}, {"_id": 0, "title": 1})
+    title = (form.get("title") or "").strip() or \
+             (existing or {}).get("title") or \
+             filename.rsplit(".", 1)[0]
+    await db.chat_ai_master_kb.update_one(
+        {"tenant_id": tid},
+        {"$set": {
+            "content": text,
+            "title": title,
+            "source_file": filename,
+            "updated_at": now,
+            "updated_by": user["id"],
+            "updated_by_name": user.get("name") or user.get("email"),
+        }},
+        upsert=True,
+    )
+    await audit(tid, user["id"], "chat.master_kb.upload", filename,
+                meta={"chars": len(text)})
+    return {"success": True, "title": title, "source_file": filename,
+             "size_chars": len(text), "updated_at": now}
+
+
+@router.delete("/chat-ai/master-kb")
+async def clear_master_kb(
+    user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    tid = user["tenant_id"]
+    await db.chat_ai_master_kb.delete_one({"tenant_id": tid})
+    await audit(tid, user["id"], "chat.master_kb.clear", "")
+    return {"success": True}
+
 
 
 # ─────────────────── Iter 140 · Sensitive-term blocklist ───────────────────

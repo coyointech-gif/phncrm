@@ -6402,3 +6402,31 @@ permissions (`READ_CALL_LOG`, `READ_PHONE_STATE`, `SYSTEM_ALERT_WINDOW`,
 **Docs** (`companion-android/UPDATE_FLOW.md`): two-lane update model — JS/CSS via backend redeploy, native via APK rebuild.
 
 **Verified live:** Rescigo Phone login screen renders at `https://rescigo-master-panel.preview.emergentagent.com/api/companion/` (screenshot captured, data-testid=login-form present).
+
+---
+
+## Iteration 148 (2026-02) — Master Knowledge Doc + Smart Data Collection
+
+**Master Knowledge Document (`chat_ai_master_kb`):**
+- New collection — one doc per tenant, up to 60 000 chars.
+- Endpoints:
+  - `GET /api/chat-ai/master-kb`
+  - `PUT /api/chat-ai/master-kb` (text edit)
+  - `POST /api/chat-ai/master-kb/upload` (multipart .docx/.pdf/.txt/.md)
+  - `DELETE /api/chat-ai/master-kb`
+- Chat AI service now injects the master doc **and** the per-topic snippets into every reply's system prompt.
+- Web UI: new "Master knowledge document" card at the top of `/settings/chat-bot` — upload file, edit inline, preview, clear.
+- Backend deps: added `python-docx` (via `pip install` + `requirements.txt`), reuses `pypdf` for PDFs.
+
+**Smart Customer Profile (`customer_smart_profile`):**
+- New collection keyed by (tenant_id, customer_id) — silently built by the AI from chat transcripts, survives chat deletion.
+- Schema (nested dict): household, service, baby_care, adult_care, healthcare_interest, customer_preferences — exactly the fields Rescigo asked for.
+- `smart_profile_service.py` — async LLM extractor (Gemini 3 Flash via emergentintegrations). Merges partial extractions (never blanks out existing data). Fire-and-forget from `_post_message` on every customer chat message.
+- Endpoints (`smart_profile_routes.py`):
+  - `GET  /api/crm/customers/{cid}/smart-profile` — admin/manager/superadmin
+  - `PUT  /api/crm/customers/{cid}/smart-profile` — superadmin only (manual edit / override)
+  - `DELETE /api/crm/customers/{cid}/smart-profile` — superadmin only
+  - `POST /api/crm/customers/{cid}/smart-profile/rebuild` — superadmin, immediate re-extract
+- Web UI: new "Smart Data (AI)" tab in `CustomerDetail.jsx`, visible only to admin/manager/superadmin. Rich per-section cards with edit mode, completeness gauge, rebuild button, extraction history log.
+
+**Seed:** Sample conversation flow + tone rules already loaded into `chat_ai_master_kb` for the default tenant so the AI has something to follow until admin uploads their own doc.

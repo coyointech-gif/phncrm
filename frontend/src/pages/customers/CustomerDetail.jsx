@@ -11,11 +11,14 @@ import {
 } from "@phosphor-icons/react";
 import CustomerForm from "./CustomerForm";
 import { EditTicketModal } from "../crm/Tickets";
+import SmartDataTab from "./SmartDataTab";
+import { useAuth } from "../../lib/auth";
 
 const STATUS_ICON = { approved: CheckCircle, pending: Clock, rejected: XCircle };
 
 const TABS = [
   { key: "overview", label: "Overview", icon: User },
+  { key: "smart", label: "Smart Data (AI)", icon: Pulse },
   { key: "timeline", label: "Activity Timeline", icon: Pulse },
   { key: "services", label: "Service History", icon: Truck },
   { key: "waste", label: "Waste Analytics", icon: Leaf },
@@ -27,9 +30,12 @@ const TABS = [
   { key: "comms", label: "Communication Logs", icon: Envelope },
   { key: "notes", label: "Notes & Actions", icon: Note },
 ];
+const SMART_VIEW_ROLES = ["superadmin", "admin", "manager"];
 
 export default function CustomerDetail() {
   const { id } = useParams();
+  const { user } = useAuth();
+  const canSeeSmart = SMART_VIEW_ROLES.includes(user?.role);
   const [data, setData] = useState(null);
   const [tab, setTab] = useState("overview");
   const [editOpen, setEditOpen] = useState(false);
@@ -245,7 +251,7 @@ export default function CustomerDetail() {
         {/* Right — tabs */}
         <div className="lg:col-span-3 bg-white border border-[#E5E2D9] rounded-md">
           <div className="flex overflow-x-auto border-b border-[#E5E2D9]">
-            {TABS.map(t => (
+            {TABS.filter(t => t.key !== "smart" || canSeeSmart).map(t => (
               <button key={t.key} data-testid={`tab-${t.key}`} onClick={() => setTab(t.key)}
                       className={`px-4 py-3 text-xs shrink-0 border-b-2 transition-colors inline-flex items-center gap-1.5 ${tab === t.key ? "border-[#2D5A27] text-[#1A1A1A] font-medium" : "border-transparent text-[#5C5A55] hover:text-[#1A1A1A]"}`}>
                 <t.icon size={13} weight="duotone" /> {t.label}
@@ -254,6 +260,7 @@ export default function CustomerDetail() {
           </div>
           <div className="p-6" data-testid={`tab-content-${tab}`}>
             {tab === "overview" && <OverviewTab c={c} data={data} />}
+            {tab === "smart" && canSeeSmart && <SmartDataTab customerId={id} canEdit={user?.role === "superadmin"}/>}
             {tab === "timeline" && <TimelineTab items={data.activity} />}
             {tab === "services" && <ServicesTab services={data.services} />}
             {tab === "waste" && <WasteTab waste={data.waste} />}

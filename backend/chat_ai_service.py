@@ -128,13 +128,27 @@ async def suggest_reply(
     from chat_ai_safety import load_knowledge_snippets
     kb = await load_knowledge_snippets(tenant_id)
     system_prompt = _SYSTEM
+    # Iter 148 — inject the master knowledge document too (single big
+    # doc uploaded by admin — conversation flow, tone rules, canned FAQs).
+    master = await db.chat_ai_master_kb.find_one(
+        {"tenant_id": tenant_id},
+        {"_id": 0, "content": 1, "title": 1},
+    )
+    if master and (master.get("content") or "").strip():
+        title = master.get("title") or "Master knowledge document"
+        system_prompt = (
+            _SYSTEM +
+            f"\n\n=== {title} (authoritative — follow this style + facts) ===\n" +
+            master["content"].strip() +
+            "\n=== end ===\n"
+        )
     if kb:
         kb_block = "\n\nTenant knowledge base (facts you MAY cite verbatim):\n"
         kb_block += "\n".join(
             f"- {k.get('title') or 'Note'}: {(k.get('body') or '').strip()}"
             for k in kb
         )
-        system_prompt = _SYSTEM + kb_block
+        system_prompt = system_prompt + kb_block
 
     provider, model = DEFAULT_MODEL.split(":", 1) if ":" in DEFAULT_MODEL \
         else ("gemini", "gemini-3-flash-preview")
