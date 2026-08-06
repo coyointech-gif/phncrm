@@ -73,13 +73,41 @@ export default function MeBookings() {
     return bookings.filter(b => b.type === filter);
   }, [bookings, filter]);
 
+  const stats = useMemo(() => {
+    if (!bookings) return { total: 0, upcoming: 0, completed: 0, cancelled: 0, next: null };
+    const upcoming = bookings.filter(b => ["requested","confirmed","in_progress"].includes(b.status));
+    const completed = bookings.filter(b => b.status === "completed");
+    const cancelled = bookings.filter(b => ["cancelled","no_show"].includes(b.status));
+    const next = upcoming[0]?.scheduled_at ? new Date(upcoming[0].scheduled_at) : null;
+    return {
+      total: bookings.length,
+      upcoming: upcoming.length,
+      completed: completed.length,
+      cancelled: cancelled.length,
+      next,
+    };
+  }, [bookings]);
+
   return (
     <div className="font-body" data-testid="me-bookings">
       <MePageTitle
         eyebrow="Rescigo · Bookings"
-        title="Your service bookings"
-        subtitle={<>Doctors, lab tests, ambulance and home-nursing bookings live here. Waste pickups are on <Link to="/me/requests" className="text-[#F97316] font-bold underline">Requests</Link>.</>}
+        title="My Bookings"
+        subtitle={<>Doctors, lab tests, ambulance and home-nursing bookings live here. Waste pickups are on <Link to="/me/requests" className="text-[#DC2626] font-bold underline">Requests</Link>.</>}
       />
+
+      {/* Stat strip — 5 cards */}
+      <MeSection className="mt-1" testid="me-book-stats">
+        <div className="grid grid-cols-5 gap-2">
+          <StatPill tone="slate"  label="Total"     value={stats.total}/>
+          <StatPill tone="orange" label="Upcoming"  value={stats.upcoming}/>
+          <StatPill tone="green"  label="Done"      value={stats.completed}/>
+          <StatPill tone="red"    label="Cancelled" value={stats.cancelled}/>
+          <StatPill tone="blue"   label="Next"
+                    value={stats.next ? stats.next.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—"}
+                    smallValue={!!stats.next}/>
+        </div>
+      </MeSection>
 
       {/* Book more — non-waste service categories */}
       <MeSection testid="me-book-more" className="mt-2">
@@ -94,7 +122,7 @@ export default function MeBookings() {
               </div>
             </div>
             <Link to="/me/services" data-testid="me-book-see-all"
-                  className="text-[11px] font-bold text-[#F97316] uppercase tracking-widest">
+                  className="text-[11px] font-bold text-[#DC2626] uppercase tracking-widest">
               See all
             </Link>
           </div>
@@ -126,7 +154,7 @@ export default function MeBookings() {
                   data-testid={`me-book-filter-${k}`}
                   className={`shrink-0 h-9 px-4 rounded-full text-[11px] uppercase tracking-[0.12em] font-bold transition-colors ${
                     filter === k
-                      ? "bg-[#F97316] text-white shadow-[0_10px_25px_rgba(249,115,22,0.25)]"
+                      ? "bg-[#DC2626] text-white shadow-[0_10px_25px_rgba(220,38,38,0.25)]"
                       : "bg-white border border-green-900/5 text-[#4B5563]"
                   }`}>{lbl}</button>
         ))}
@@ -232,6 +260,25 @@ function BookingCard({ b, onCancel }) {
           </span>
         )}
       </div>
+    </div>
+  );
+}
+
+// ── Stat pill (5-across summary strip) ──────────────────────────
+function StatPill({ label, value, tone = "slate", smallValue }) {
+  const tones = {
+    slate:  "bg-white border-gray-100 text-gray-500",
+    orange: "bg-[#FFEDD5] border-transparent text-[#EA580C]",
+    green:  "bg-[#DCFCE7] border-transparent text-[#15803D]",
+    red:    "bg-[#FEE2E2] border-transparent text-[#DC2626]",
+    blue:   "bg-[#DBEAFE] border-transparent text-[#1D4ED8]",
+  };
+  return (
+    <div className={`rounded-2xl border p-2.5 text-center shadow-[0_4px_12px_rgba(0,0,0,0.03)] ${tones[tone]}`}>
+      <div className={`font-display font-black leading-none ${smallValue ? "text-[13px]" : "text-xl"}`}>
+        {value}
+      </div>
+      <div className="text-[9px] uppercase tracking-widest font-bold mt-1 opacity-80">{label}</div>
     </div>
   );
 }

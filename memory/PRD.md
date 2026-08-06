@@ -6500,3 +6500,32 @@ permissions (`READ_CALL_LOG`, `READ_PHONE_STATE`, `SYSTEM_ALERT_WINDOW`,
 4. Prior iterations' `MeBookings` / `MeDues` / `MeUI` shared primitives already use rounded-2xl + staggered entrance — inherit the new palette via tone maps.
 
 **Verified via screenshot** — `/me/login` at 460×920 renders with red gradient hero, red CTA, elegant floating card, trust cues.
+
+---
+
+## Iteration 152 (2026-02) — Look-Only Polish on Services, Bookings, Login
+
+User provided 5 reference mocks and clarified: **do not change any workflow or number of steps — only apply the visual look** (red palette, cards, stat pills, icons, trust badges). Applied that on the three highest-visibility screens.
+
+**`MeServices.jsx`**:
+- Two-column card grid (mobile-first). Each tile now has:
+  - Top badge (Popular / `N nearby` / Coming soon) in coloured pill
+  - Icon in a red-gradient rounded-2xl block
+  - Bold Outfit title + description
+  - Border-top divider with CTA copy + red arrow
+- 4-icon trust strip (KEIL · Safe · On-time · Eco)
+- Coloured "Let us know" link with underline
+- Staggered entrance via `MeStagger`
+
+**`MeBookings.jsx`**:
+- New **5-stat pill strip** at the top — Total / Upcoming / Done / Cancelled / Next date
+- Colour-toned pills (slate / orange / green / red / blue) with rounded-2xl bg tints
+- Renamed page to "My Bookings" matching reference
+- Retuned every `#F97316` → `#DC2626` throughout the file
+- Booking cards retain existing structure but now sit under the stat strip
+
+**`MeLogin.jsx`**:
+- Added a **4-icon trust footer card** below Sign-up link — 10k+ Customers · 4.8★ Rated · 24×7 Support · KEIL Compliant — in a rounded-2xl white card with soft shadow
+- Kept the trust-dot row (Trusted / Secure / Verified) below the card
+
+Verified via full-page screenshot at 460×950 — red hero, centered floating card, trust strip lands perfectly.

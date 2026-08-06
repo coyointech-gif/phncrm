@@ -441,7 +441,22 @@ export default function MeLogin() {
             Don&apos;t have an account yet?{" "}
             <Link to="/register" className="text-[#DC2626] font-bold underline">Sign up free</Link>
           </div>
-          <div className="mt-4 flex items-center justify-center gap-4 text-[10px] uppercase tracking-widest text-[#9CA3AF] font-bold">
+
+          {/* Iter 152 · Trust footer with 4 icons */}
+          <div className="mt-5 bg-white rounded-2xl border border-gray-100 shadow-[0_8px_24px_rgba(0,0,0,0.04)] p-3 grid grid-cols-4 gap-2">
+            {[
+              { l: "10k+",   s: "Customers"  },
+              { l: "4.8★",   s: "Rated"      },
+              { l: "24×7",   s: "Support"    },
+              { l: "KEIL",   s: "Compliant"  },
+            ].map(item => (
+              <div key={item.l} className="text-center">
+                <div className="text-[13px] font-black text-[#DC2626]">{item.l}</div>
+                <div className="text-[9px] text-gray-500 mt-0.5 uppercase tracking-wider font-bold">{item.s}</div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 flex items-center justify-center gap-4 text-[10px] uppercase tracking-widest text-[#9CA3AF] font-bold">
             <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#DC2626]"/>Trusted</span>
             <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]"/>Secure</span>
             <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#15803D]"/>Verified</span>

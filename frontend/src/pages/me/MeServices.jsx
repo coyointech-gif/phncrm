@@ -40,27 +40,45 @@ export function MeServicesHub() {
   if (!data) return <Skeleton/>;
 
   return (
-    <div className="space-y-5" data-testid="me-services">
-      <header>
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">
-          Rescigo · Services
+    <div className="font-body" data-testid="me-services">
+      <MePageTitle
+        eyebrow="Rescigo · Services"
+        title={<>Everything you need,<br/><span className="text-[#DC2626]">all in one place</span></>}
+        subtitle="Book healthcare, schedule waste pickup, order medicines and more."
+      />
+
+      <MeSection className="mt-2">
+        <MeStagger stagger={35}>
+          <section className="grid grid-cols-2 gap-3">
+            {(data.tiles || []).map((t) => <ServiceTile key={t.key} tile={t}/>)}
+          </section>
+        </MeStagger>
+      </MeSection>
+
+      {/* Trust strip */}
+      <MeSection className="mt-6">
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_8px_24px_rgba(0,0,0,0.04)] p-3 grid grid-cols-4 gap-2 text-center">
+          {[
+            { l: "KEIL",     s: "Compliant"   },
+            { l: "Safe",     s: "Trained pros"},
+            { l: "On-time",  s: "Punctual"    },
+            { l: "Eco",      s: "Responsible" },
+          ].map(item => (
+            <div key={item.l}>
+              <div className="text-[11px] font-bold text-[#DC2626]">{item.l}</div>
+              <div className="text-[9px] text-gray-500 mt-0.5">{item.s}</div>
+            </div>
+          ))}
         </div>
-        <h1 className="font-heading text-3xl text-[#1A1A1A] mt-1">
-          Everything you need <span className="italic text-[#2D5A27]">in one place.</span>
-        </h1>
-        <p className="text-sm text-[#5C5A55] mt-1.5 max-w-xl">
-          From waste pickups to medicine delivery and ambulance — book trusted
-          partners near you, all from one account.
-        </p>
-      </header>
+      </MeSection>
 
-      <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-        {(data.tiles || []).map((t) => <ServiceTile key={t.key} tile={t}/>)}
-      </section>
-
-      <footer className="text-[11px] text-[#8A8780] italic">
-        Don't see a service you need? <Link to="/contact" className="underline">Let us know</Link> — we're constantly adding partners.
-      </footer>
+      <MeSection className="mt-4 mb-6">
+        <div className="text-[11px] text-gray-500 italic text-center">
+          Don&apos;t see a service you need?{" "}
+          <Link to="/contact" className="underline text-[#DC2626] font-semibold">Let us know</Link>{" "}
+          — we&apos;re constantly adding partners.
+        </div>
+      </MeSection>
     </div>
   );
 }
@@ -82,34 +100,36 @@ function ServiceTile({ tile }) {
     <Link to={unavailable ? "#" : to}
           data-testid={`service-tile-${tile.key}`}
           onClick={(e) => unavailable && e.preventDefault()}
-          className={`group bg-white border rounded-xl p-4 transition flex flex-col gap-3 relative overflow-hidden ${
-            unavailable
-              ? "border-[#F0ECE3] opacity-60 cursor-not-allowed"
-              : "border-[#E5E2D9] hover:border-[#2D5A27] hover:shadow-sm"
+          className={`group bg-white border border-gray-100 rounded-2xl p-4 transition-transform active:scale-[0.98] flex flex-col gap-3 shadow-[0_8px_24px_rgba(0,0,0,0.04)] ${
+            unavailable ? "opacity-60 cursor-not-allowed" : ""
           }`}>
-      <div className="absolute -right-4 -top-4 opacity-5 group-hover:opacity-10 transition">
-        <Icon size={80} weight="duotone"/>
-      </div>
-      <div className="w-9 h-9 rounded-md grid place-items-center bg-[#F0F7EE] text-[#2D5A27]">
-        <Icon size={16} weight="duotone"/>
-      </div>
-      <div className="relative">
-        <div className="font-heading text-base text-[#1A1A1A] leading-tight">{tile.label}</div>
-        <div className="text-[11px] text-[#5C5A55] mt-1 leading-snug">{tile.blurb}</div>
-      </div>
-      <div className="flex items-center justify-between mt-auto pt-2 border-t border-[#F0ECE3]">
+      <div className="flex items-center justify-between">
         {isWaste ? (
-          <span className="text-[10px] uppercase tracking-[0.18em] text-[#2D5A27] font-medium">
-            <Sparkle size={9} weight="fill" className="inline mr-1"/> Active
+          <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest font-bold bg-[#FEE2E2] text-[#DC2626] rounded-full px-2 py-1">
+            <Sparkle size={9} weight="fill"/> Popular
           </span>
         ) : count > 0 ? (
-          <span className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
-            {count} partner{count > 1 ? "s" : ""} nearby
+          <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest font-bold bg-[#DCFCE7] text-[#15803D] rounded-full px-2 py-1">
+            <Sparkle size={9} weight="fill"/> {count} nearby
           </span>
         ) : (
-          <span className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">Coming soon</span>
+          <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-widest font-bold bg-gray-100 text-gray-500 rounded-full px-2 py-1">
+            Coming soon
+          </span>
         )}
-        {!unavailable && <ArrowRight size={11} weight="bold" className="text-[#2D5A27] group-hover:translate-x-0.5 transition"/>}
+      </div>
+      <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#FEE2E2] to-[#FFEDED] text-[#DC2626] flex items-center justify-center">
+        <Icon size={28} weight="duotone"/>
+      </div>
+      <div>
+        <div className="font-display font-bold text-[15px] text-[#111827] leading-tight">{tile.label}</div>
+        <div className="text-[11px] text-gray-500 mt-1 leading-snug line-clamp-2">{tile.blurb}</div>
+      </div>
+      <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+        <span className="text-[10px] uppercase tracking-widest text-gray-400 font-bold">
+          {isWaste ? "Book now" : count > 0 ? "Explore" : "Notify me"}
+        </span>
+        {!unavailable && <ArrowRight size={11} weight="bold" className="text-[#DC2626]"/>}
       </div>
     </Link>
   );
