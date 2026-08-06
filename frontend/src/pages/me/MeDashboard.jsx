@@ -4,10 +4,16 @@ import {
   Leaf, CurrencyInr, Package, Certificate, Calendar,
   ArrowRight, Warning, MapPin, ShoppingBag, Plus, X,
   Microphone, Stop, Trash, Play,
+  Truck, Recycle, Heartbeat, Stethoscope, TestTube, PersonSimple,
+  FirstAidKit, Wheelchair, ClipboardText, HandHeart,
+  Bell, MagnifyingGlass, QrCode, User, Wallet, Gift, UsersThree,
+  Pill, HouseSimple, DotsNine, Virus, HandSoap,
 } from "@phosphor-icons/react";
 import { ISSUE_TAGS } from "../../lib/grievanceTags";
 import { custApi } from "../../lib/customerApi";
 import { toast } from "sonner";
+import { RIGO_AVATAR_URL } from "../../components/rigo";
+import { MeStagger } from "./MeUI";
 
 const MOODS = [
   { key: "normal",    label: "Fine",       emoji: "🙂" },
@@ -49,151 +55,269 @@ export default function MeDashboard() {
   if (err) return <div className="text-sm text-[#C25D38]">{err}</div>;
   if (!s) return <div className="text-sm text-[#8A8780]">Loading…</div>;
 
-  const impactStr = s.impact.co2_kg > 0
-    ? `${s.impact.co2_kg} kg CO₂ saved`
-    : "Start segregating to earn impact";
-
   const nextPickup = upcoming?.next || upcoming?.rows?.[0] || null;
   const shortName  = (me?.name || "").split(" ")[0] || "there";
+  const now = new Date();
+  const timeGreet = now.getHours() < 12 ? "Good morning"
+                     : now.getHours() < 17 ? "Good afternoon"
+                     : "Good evening";
+
+  const primaryServices = [
+    { key: "biomedical-waste", label: "Biomedical\nWaste", icon: Virus,        tone: "red",    to: "/me/requests?new=1" },
+    { key: "medicine-order",   label: "Medicine\nOrder",   icon: Pill,         tone: "green",  to: "/me/services/pharmacy" },
+    { key: "health-services",  label: "Health\nServices",  icon: Stethoscope,  tone: "blue",   to: "/me/health" },
+    { key: "rent-equipments",  label: "Rent\nEquipments",  icon: Wheelchair,   tone: "purple", to: "/me/services/rentals" },
+    { key: "buy-bags",         label: "Buy Biohazard\nBags", icon: ShoppingBag, tone: "orange", to: "/me/services?s=bags" },
+    { key: "gloves-supply",    label: "Gloves\nSupply",    icon: HandSoap,     tone: "mint",   to: "/me/services?s=gloves" },
+    { key: "order-supplies",   label: "Order\nSupplies",   icon: Package,      tone: "amber",  to: "/me/orders" },
+    { key: "more",             label: "More\nServices",    icon: DotsNine,     tone: "slate",  to: "/me/services" },
+  ];
+  const svcTones = {
+    red:    "bg-[#FEE2E2] text-[#DC2626]",
+    green:  "bg-[#DCFCE7] text-[#15803D]",
+    blue:   "bg-[#DBEAFE] text-[#1D4ED8]",
+    purple: "bg-[#EDE9FE] text-[#7C3AED]",
+    orange: "bg-[#FFEDD5] text-[#EA580C]",
+    mint:   "bg-[#CCFBF1] text-[#0F766E]",
+    amber:  "bg-[#FEF3C7] text-[#B45309]",
+    slate:  "bg-[#F1F5F9] text-[#334155]",
+  };
 
   return (
-    <div className="font-body" data-testid="me-dashboard">
+    <div className="font-body bg-white" data-testid="me-dashboard">
       {/* ═══════════════════════════════════════════════════════
-          PRIORITY 1 · Next-pickup hero (dark green gradient card)
+          HEADER · brand mark + notif + avatar
           ═══════════════════════════════════════════════════════ */}
-      <section className="px-5 pt-4">
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F1F0C] via-[#1B3B18] to-[#2D5A27] text-white p-5 shadow-[0_20px_50px_rgba(15,31,12,0.20)]"
-             data-testid="me-next-pickup-hero">
-          <div className="absolute -top-16 -right-12 w-40 h-40 rounded-full bg-[#86D67D]/25 blur-2xl"/>
-          <div className="absolute -bottom-16 -left-16 w-48 h-48 rounded-full bg-[#F97316]/15 blur-2xl"/>
-          <div className="relative">
-            <div className="flex items-center justify-between">
-              <div className="text-[10px] uppercase tracking-[0.22em] text-white/70 font-bold">
-                {nextPickup ? "Next pickup" : "No pickup scheduled"}
-              </div>
-              <div className="text-[10px] uppercase tracking-[0.18em] text-[#86D67D] font-bold inline-flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#86D67D] animate-pulse"/>Active
-              </div>
+      <header className="flex items-start justify-between px-5 pt-5 pb-2" data-testid="me-header-brand">
+        <div className="flex items-center gap-2">
+          <div className="w-11 h-11 rounded-2xl bg-white ring-1 ring-red-100 flex items-center justify-center shrink-0 shadow-sm">
+            <img src="/brand/rescigo-mark-128.png" alt="Rescigo" className="w-8 h-8 object-contain"/>
+          </div>
+          <div>
+            <div className="font-display font-black text-[20px] leading-none tracking-tight">
+              <span className="text-[#111827]">rescigo</span>
+              <span className="text-[#DC2626] ml-0.5">health</span>
             </div>
-            {nextPickup ? (
-              <>
-                <div className="mt-2 font-display font-black text-3xl leading-tight tracking-tight" data-testid="me-next-pickup-date">
-                  {new Date(nextPickup.date || nextPickup).toLocaleDateString("en-IN", { weekday: "long" })}
-                </div>
-                <div className="text-[13px] text-white/80 mt-0.5">
-                  {new Date(nextPickup.date || nextPickup).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}
-                  {nextPickup.slot ? ` · ${nextPickup.slot}` : ""}
-                </div>
-              </>
-            ) : (
-              <div className="mt-2 font-display font-bold text-xl leading-tight">
-                Book a pickup or wait for the next cycle
-              </div>
-            )}
-            <div className="mt-4 flex gap-2">
-              <Link to="/me/tracking" data-testid="me-hero-track"
-                    className="flex-1 h-11 rounded-full bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform shadow-[0_10px_25px_rgba(249,115,22,0.35)]">
-                <MapPin size={14} weight="fill"/>Track
-              </Link>
-              <button onClick={() => setReqOpen(true)} data-testid="me-hero-request"
-                      className="flex-1 h-11 rounded-full bg-white/10 backdrop-blur border border-white/20 text-white text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform">
-                <Plus size={14} weight="bold"/>Request
-              </button>
-            </div>
+            <div className="text-[10px] text-gray-400 mt-1 tracking-wide">Health &amp; Waste, Handled Right</div>
           </div>
         </div>
-      </section>
+        <div className="flex items-center gap-2">
+          <Link to="/me/customer-care" data-testid="me-notif"
+                className="relative w-10 h-10 rounded-full bg-white border border-gray-100 flex items-center justify-center active:scale-95 transition-transform">
+            <Bell size={18} weight="duotone" className="text-[#111827]"/>
+            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">3</span>
+          </Link>
+          <Link to="/me/profile" data-testid="me-avatar"
+                className="w-10 h-10 rounded-full bg-gradient-to-br from-[#DC2626] to-[#7F1D1D] text-white font-display font-bold text-sm flex items-center justify-center shadow-md active:scale-95 transition-transform overflow-hidden ring-2 ring-red-100">
+            {(me?.name || "?").trim().split(/\s+/).slice(0,2).map(s => s[0]?.toUpperCase()).join("") || <User size={16}/>}
+          </Link>
+        </div>
+      </header>
 
       {/* ═══════════════════════════════════════════════════════
-          PRIORITY 2 · Big service tiles (bento grid)
+          HERO · greeting + big headline + mascot
           ═══════════════════════════════════════════════════════ */}
-      <section className="px-5 mt-6" data-testid="me-service-tiles">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-display font-black text-lg tracking-tight text-[#0F1F0C]">Explore Rescigo</h2>
-          <Link to="/me/services" className="text-[11px] font-bold text-[#F97316] uppercase tracking-widest">See all</Link>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Link to="/me/services" data-testid="me-tile-waste"
-                className="relative h-40 rounded-2xl overflow-hidden group active:scale-[0.98] transition-transform"
-                style={{
-                  backgroundImage: `url('https://images.pexels.com/photos/34054388/pexels-photo-34054388.jpeg?auto=compress&cs=tinysrgb&w=600')`,
-                  backgroundSize: "cover", backgroundPosition: "center",
-                }}>
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"/>
-            <div className="absolute bottom-0 left-0 p-4 text-white">
-              <div className="text-[10px] uppercase tracking-[0.18em] font-bold text-[#86D67D]">Waste</div>
-              <div className="font-display font-bold text-base leading-tight mt-0.5">Biomedical &amp; more</div>
-            </div>
-          </Link>
-          <Link to="/me/health" data-testid="me-tile-health"
-                className="relative h-40 rounded-2xl overflow-hidden group active:scale-[0.98] transition-transform"
-                style={{
-                  backgroundImage: `url('https://images.unsplash.com/photo-1631815590058-860e4f83c1e8?auto=format&fit=crop&w=600&q=70')`,
-                  backgroundSize: "cover", backgroundPosition: "center",
-                }}>
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent"/>
-            <div className="absolute bottom-0 left-0 p-4 text-white">
-              <div className="text-[10px] uppercase tracking-[0.18em] font-bold text-[#FB923C]">Health</div>
-              <div className="font-display font-bold text-base leading-tight mt-0.5">Home nursing, labs</div>
-            </div>
-          </Link>
-          <button onClick={() => setReqOpen(true)} data-testid="me-tile-request"
-                  className="h-24 rounded-2xl bg-white border border-green-900/5 shadow-[0_8px_24px_rgba(15,31,12,0.04)] px-4 flex items-center gap-3 active:scale-[0.98] transition-transform">
-            <div className="w-10 h-10 rounded-xl bg-[#FEE7D5] text-[#F97316] flex items-center justify-center shrink-0">
-              <Plus size={20} weight="bold"/>
-            </div>
-            <div className="text-left">
-              <div className="font-display font-bold text-sm text-[#0F1F0C]">Request pickup</div>
-              <div className="text-[11px] text-[#4B5563]">Special or urgent</div>
-            </div>
-          </button>
-          <Link to="/me/dues" data-testid="me-tile-dues"
-                className="h-24 rounded-2xl bg-white border border-green-900/5 shadow-[0_8px_24px_rgba(15,31,12,0.04)] px-4 flex items-center gap-3 active:scale-[0.98] transition-transform">
-            <div className="w-10 h-10 rounded-xl bg-[#F0F7EF] text-[#2D5A27] flex items-center justify-center shrink-0">
-              <CurrencyInr size={20} weight="bold"/>
-            </div>
-            <div className="text-left">
-              <div className="font-display font-bold text-sm text-[#0F1F0C]">Dues</div>
-              <div className="text-[11px] text-[#4B5563]">Invoices &amp; payments</div>
-            </div>
-          </Link>
+      <section className="px-5 pt-3 pb-5 relative" data-testid="me-hero">
+        <div className="relative min-h-[180px]">
+          <div className="text-[15px] text-gray-600 mb-2">
+            {timeGreet}, {shortName}! <span className="inline-block">👋</span>
+          </div>
+          <h1 className="font-display font-black text-[26px] leading-[1.15] tracking-tight text-[#111827] max-w-[240px]">
+            We care for health.<br/>
+            You focus on life.
+          </h1>
+          <img
+            src={RIGO_AVATAR_URL}
+            alt="Rigo mascot"
+            className="absolute top-0 right-0 w-[150px] h-[190px] object-contain"
+            style={{ filter: "drop-shadow(0 12px 20px rgba(220,38,38,0.15))" }}
+          />
         </div>
       </section>
 
       {/* ═══════════════════════════════════════════════════════
-          PRIORITY 3 · Rigo concierge card
+          SEARCH
           ═══════════════════════════════════════════════════════ */}
-      <section className="px-5 mt-6" data-testid="me-rigo-concierge">
-        <Link to="/me/chat"
-              className="block rounded-3xl bg-gradient-to-br from-[#FEF3E8] via-[#FEE7D5] to-[#FDD3AB] p-5 relative overflow-hidden active:scale-[0.99] transition-transform border border-orange-100">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-white shadow-md flex items-center justify-center shrink-0 relative">
-              <img src="https://images.pexels.com/photos/6019019/pexels-photo-6019019.jpeg?auto=compress&cs=tinysrgb&w=200"
-                   alt="Rigo" className="w-full h-full object-cover rounded-2xl"/>
-              <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#86D67D] ring-2 ring-white"/>
+      <section className="px-5" data-testid="me-search">
+        <Link to="/me/services" className="block">
+          <div className="flex items-center gap-3 bg-white rounded-2xl border border-gray-100 shadow-[0_4px_20px_rgba(0,0,0,0.04)] px-4 h-14">
+            <MagnifyingGlass size={18} weight="duotone" className="text-gray-400"/>
+            <div className="flex-1 text-[14px] text-gray-400">Search services, medicines, bookings…</div>
+            <div className="w-8 h-8 rounded-lg bg-[#FEE2E2] flex items-center justify-center">
+              <QrCode size={16} weight="duotone" className="text-[#DC2626]"/>
             </div>
+          </div>
+        </Link>
+      </section>
+
+      {/* ═══════════════════════════════════════════════════════
+          PRIMARY SERVICES · 8-tile card
+          ═══════════════════════════════════════════════════════ */}
+      <section className="px-5 mt-4" data-testid="me-primary-services">
+        <div className="bg-white rounded-3xl border border-gray-100 shadow-[0_8px_24px_rgba(0,0,0,0.04)] p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center">
+                <DotsNine size={16} weight="bold"/>
+              </div>
+              <div className="font-display font-bold text-[15px] text-[#111827]">Primary Services</div>
+            </div>
+            <Link to="/me/services" className="text-[12px] font-bold text-[#DC2626] inline-flex items-center gap-1">
+              View all <ArrowRight size={11} weight="bold"/>
+            </Link>
+          </div>
+          <MeStagger stagger={30}>
+            <div className="grid grid-cols-4 gap-3">
+              {primaryServices.map(s => (
+                <Link key={s.key} to={s.to}
+                      data-testid={`primary-${s.key}`}
+                      className="flex flex-col items-center gap-1.5 active:scale-[0.95] transition-transform">
+                  <div className={`w-16 h-16 rounded-2xl flex items-center justify-center ${svcTones[s.tone]}`}>
+                    <s.icon size={26} weight="duotone"/>
+                  </div>
+                  <span className="text-[11px] font-semibold text-[#374151] leading-tight text-center whitespace-pre-line">
+                    {s.label}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </MeStagger>
+        </div>
+      </section>
+
+      {/* ═══════════════════════════════════════════════════════
+          UPCOMING PICKUP
+          ═══════════════════════════════════════════════════════ */}
+      {nextPickup && (
+        <section className="px-5 mt-4" data-testid="me-upcoming-pickup">
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FEE2E2] via-[#FECACA] to-[#FEE2E2] border border-red-100 p-5">
+            <div className="absolute top-0 right-0 opacity-25">
+              <Truck size={128} weight="fill" className="text-[#DC2626]"/>
+            </div>
+            <div className="relative">
+              <span className="inline-block text-[10px] uppercase tracking-widest font-bold bg-[#FFE4E6] text-[#DC2626] rounded-full px-3 py-1">
+                Upcoming pickup
+              </span>
+              <div className="font-display font-black text-lg text-[#111827] mt-3 leading-tight" data-testid="me-pickup-when">
+                {new Date(nextPickup.date || nextPickup).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}
+                {nextPickup.slot && <span className="text-[#DC2626]">, {nextPickup.slot}</span>}
+              </div>
+              <div className="mt-1.5 flex items-center gap-1.5 text-[12px] text-gray-700">
+                <MapPin size={12} weight="fill" className="text-[#DC2626]"/>
+                <span className="truncate">{me?.address || me?.ward || "Your registered address"}</span>
+                <span className="inline-block ml-1 text-[9px] uppercase tracking-widest font-bold bg-white/70 text-[#DC2626] rounded-full px-2 py-0.5">
+                  {me?.customer_type || "Residential"}
+                </span>
+              </div>
+              {nextPickup.driver_name && (
+                <div className="mt-1 flex items-center gap-1.5 text-[12px] text-gray-700">
+                  <User size={12} weight="fill" className="text-[#15803D]"/>
+                  Driver: <span className="font-semibold text-[#15803D]">{nextPickup.driver_name}</span>
+                </div>
+              )}
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <Link to="/me/bookings" data-testid="me-pickup-reschedule"
+                      className="h-11 rounded-full bg-white text-[#111827] text-[13px] font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform border border-gray-100">
+                  <Calendar size={14} weight="duotone"/>Reschedule
+                </Link>
+                <Link to="/me/tracking" data-testid="me-pickup-track"
+                      className="h-11 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[13px] font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform shadow-[0_10px_25px_rgba(220,38,38,0.30)]">
+                  <MapPin size={14} weight="fill"/>Track Pickup
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ═══════════════════════════════════════════════════════
+          WALLET · REWARDS · REFER
+          ═══════════════════════════════════════════════════════ */}
+      <section className="px-5 mt-4" data-testid="me-wallet-strip">
+        <div className="bg-white rounded-3xl border border-gray-100 shadow-[0_8px_24px_rgba(0,0,0,0.04)] p-4 grid grid-cols-3 gap-3">
+          <Link to="/me/dues" data-testid="me-wallet"
+                className="active:scale-[0.98] transition-transform">
+            <div className="flex items-center gap-1.5">
+              <div className="w-7 h-7 rounded-lg bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center">
+                <Wallet size={14} weight="duotone"/>
+              </div>
+              <div className="text-[11px] font-semibold text-[#374151]">Wallet</div>
+            </div>
+            <div className="font-display font-black text-lg text-[#111827] mt-1.5">₹{(s?.wallet ?? 0).toFixed(0)}.00</div>
+            <div className="text-[11px] text-[#DC2626] font-bold mt-1 inline-flex items-center gap-0.5">
+              Add money <ArrowRight size={10} weight="bold"/>
+            </div>
+          </Link>
+          <Link to="/me/affiliate" data-testid="me-rewards"
+                className="active:scale-[0.98] transition-transform border-l border-gray-100 pl-3">
+            <div className="flex items-center gap-1.5">
+              <div className="w-7 h-7 rounded-lg bg-[#FEF3C7] text-[#B45309] flex items-center justify-center">
+                <Gift size={14} weight="duotone"/>
+              </div>
+              <div className="text-[11px] font-semibold text-[#374151]">Rewards</div>
+            </div>
+            <div className="font-display font-black text-lg text-[#111827] mt-1.5">₹{(s?.rewards ?? 0).toFixed(0)}.00</div>
+            <div className="text-[11px] text-[#DC2626] font-bold mt-1 inline-flex items-center gap-0.5">
+              View <ArrowRight size={10} weight="bold"/>
+            </div>
+          </Link>
+          <Link to="/me/affiliate" data-testid="me-refer"
+                className="active:scale-[0.98] transition-transform border-l border-gray-100 pl-3">
+            <div className="flex items-center gap-1.5">
+              <div className="w-7 h-7 rounded-lg bg-[#DCFCE7] text-[#15803D] flex items-center justify-center">
+                <UsersThree size={14} weight="duotone"/>
+              </div>
+              <div className="text-[11px] font-semibold text-[#374151]">Refer</div>
+            </div>
+            <div className="text-[11px] text-gray-500 mt-1.5 leading-tight">Invite friends, earn rewards.</div>
+            <div className="text-[11px] text-[#DC2626] font-bold mt-1 inline-flex items-center gap-0.5">
+              Refer now <ArrowRight size={10} weight="bold"/>
+            </div>
+          </Link>
+        </div>
+      </section>
+
+      {/* ═══════════════════════════════════════════════════════
+          STAY SAFE · biohazard bags red banner
+          ═══════════════════════════════════════════════════════ */}
+      <section className="px-5 mt-4" data-testid="me-stay-safe">
+        <Link to="/me/services?s=bags"
+              className="block relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#DC2626] via-[#B91C1C] to-[#7F1D1D] text-white p-5 shadow-[0_20px_50px_rgba(220,38,38,0.25)] active:scale-[0.99] transition-transform">
+          <div className="absolute -top-12 -right-8 w-40 h-40 rounded-full bg-white/10 blur-2xl"/>
+          <div className="absolute -bottom-16 -left-16 w-48 h-48 rounded-full bg-black/20 blur-2xl"/>
+          <div className="relative flex items-center gap-4">
             <div className="flex-1 min-w-0">
-              <div className="text-[10px] uppercase tracking-[0.18em] font-bold text-[#EA580C]">Rigo says hi</div>
-              <div className="font-display font-bold text-base text-[#0F1F0C] mt-0.5">
-                Hey {shortName}, need anything?
+              <div className="font-display font-black text-[20px] leading-tight">Stay safe. Stay prepared.</div>
+              <div className="text-[12px] text-white/85 mt-1.5 leading-relaxed">
+                Get premium biohazard bags, gloves &amp; safety supplies.
               </div>
-              <div className="text-[12px] text-[#4B5563] mt-0.5 line-clamp-1">
-                Book pickups, check dues, or ask a question — I&apos;m here.
+              <div className="mt-4">
+                <span className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full bg-white text-[#DC2626] text-[13px] font-bold shadow-md">
+                  Shop Now <ArrowRight size={13} weight="bold"/>
+                </span>
               </div>
             </div>
-            <ArrowRight size={16} weight="bold" className="text-[#F97316]"/>
+            <div className="flex items-center gap-1 shrink-0">
+              <div className="w-14 h-14 rounded-2xl bg-[#FEF3C7] flex items-center justify-center rotate-[-8deg]">
+                <Package size={30} weight="duotone" className="text-[#B45309]"/>
+              </div>
+              <div className="w-14 h-14 rounded-2xl bg-[#DBEAFE] flex items-center justify-center rotate-[8deg]">
+                <HandSoap size={30} weight="duotone" className="text-[#1D4ED8]"/>
+              </div>
+            </div>
           </div>
         </Link>
       </section>
 
       {/* ── Divider label ── */}
       <div className="px-5 mt-8 mb-3">
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#9CA3AF] font-bold">Your account</div>
+        <div className="text-[10px] uppercase tracking-[0.22em] text-gray-400 font-bold">Your account</div>
       </div>
 
       <div className="space-y-5 px-5">
       {/* Iter 72 — bag-delivery-pending alert kept dormant */}
 
+      {/* Health Zone + upcoming below (existing) */}
       {/* Health Zone + upcoming below (existing) */}
 
       {/* 2. Your Health Zone + Collection Schedule */}

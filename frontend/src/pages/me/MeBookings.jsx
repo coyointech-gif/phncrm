@@ -11,6 +11,7 @@ import {
   Stethoscope, TestTube, Truck, FirstAid, ArrowRight, Calendar,
   Clock, CheckCircle, XCircle, Phone, Sparkle, MapPin,
 } from "@phosphor-icons/react";
+import { MePageTitle, MeCard, MeSection, MeEmpty, MeButton, MeStagger } from "./MeUI";
 
 const TYPE_META = {
   doctor:       { label: "Doctor consult", Icon: Stethoscope, bg: "bg-[#EEF7EC]", fg: "text-[#2D5A27]" },
@@ -73,85 +74,81 @@ export default function MeBookings() {
   }, [bookings, filter]);
 
   return (
-    <div className="space-y-5" data-testid="me-bookings">
-      <header>
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">
-          Rescigo · Bookings
-        </div>
-        <h1 className="font-heading text-2xl sm:text-3xl text-[#1A1A1A] mt-1">
-          Your service bookings
-        </h1>
-        <p className="text-sm text-[#5C5A55] mt-1 max-w-lg">
-          Doctors, lab tests, ambulance and home-nursing bookings appear here.
-          Waste pickups live on <Link to="/me/requests" className="text-[#2D5A27] underline">Requests</Link>.
-        </p>
-      </header>
+    <div className="font-body" data-testid="me-bookings">
+      <MePageTitle
+        eyebrow="Rescigo · Bookings"
+        title="Your service bookings"
+        subtitle={<>Doctors, lab tests, ambulance and home-nursing bookings live here. Waste pickups are on <Link to="/me/requests" className="text-[#F97316] font-bold underline">Requests</Link>.</>}
+      />
 
       {/* Book more — non-waste service categories */}
-      <div className="bg-white border border-[#E5E2D9] rounded-md p-4">
-        <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-          <div>
-            <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] font-semibold">
-              Book a new service
+      <MeSection testid="me-book-more" className="mt-2">
+        <MeCard padding="p-4">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#9CA3AF] font-bold">
+                Book a new service
+              </div>
+              <div className="text-[11px] text-[#4B5563] mt-0.5">
+                Verified partners near you.
+              </div>
             </div>
-            <div className="text-[11px] text-[#8A8780] mt-0.5">
-              Choose a category to see verified partners near you.
-            </div>
+            <Link to="/me/services" data-testid="me-book-see-all"
+                  className="text-[11px] font-bold text-[#F97316] uppercase tracking-widest">
+              See all
+            </Link>
           </div>
-          <Link to="/me/services"
-                data-testid="me-book-see-all"
-                className="text-xs text-[#2D5A27] inline-flex items-center gap-1 hover:underline">
-            See all services <ArrowRight size={11}/>
-          </Link>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {Object.entries(TYPE_META).map(([key, meta]) => {
-            const Icon = meta.Icon;
-            return (
-              <Link key={key} to={`/me/services/${key}`}
-                    data-testid={`me-book-tile-${key}`}
-                    className={`${meta.bg} border border-[#E5E2D9] rounded-md p-3 hover:shadow-md transition-shadow`}>
-                <Icon size={22} weight="duotone" className={meta.fg}/>
-                <div className={`text-sm font-medium mt-2 ${meta.fg}`}>{meta.label}</div>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
+          <div className="grid grid-cols-2 gap-2">
+            {Object.entries(TYPE_META).map(([key, meta]) => {
+              const Icon = meta.Icon;
+              return (
+                <Link key={key} to={`/me/services/${key}`}
+                      data-testid={`me-book-tile-${key}`}
+                      className="rounded-2xl bg-white border border-green-900/5 p-3 flex items-center gap-3 active:scale-[0.98] transition-transform">
+                  <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${meta.bg}`}>
+                    <Icon size={20} weight="duotone" className={meta.fg}/>
+                  </div>
+                  <div className="font-display font-bold text-[13px] text-[#0F1F0C]">{meta.label}</div>
+                </Link>
+              );
+            })}
+          </div>
+        </MeCard>
+      </MeSection>
 
       {/* Filter chips */}
-      <div className="flex items-center gap-1.5 overflow-x-auto">
+      <div className="px-5 mt-5 flex items-center gap-1.5 overflow-x-auto pb-1">
         {[
           ["all", "All"], ["upcoming", "Upcoming"], ["past", "Past"],
           ["doctor", "Doctor"], ["lab", "Lab"], ["ambulance", "Ambulance"], ["home_nursing", "Nursing"],
         ].map(([k, lbl]) => (
           <button key={k} onClick={() => setFilter(k)}
                   data-testid={`me-book-filter-${k}`}
-                  className={`shrink-0 h-8 px-3 rounded-full text-[11px] uppercase tracking-[0.14em] font-medium ${
+                  className={`shrink-0 h-9 px-4 rounded-full text-[11px] uppercase tracking-[0.12em] font-bold transition-colors ${
                     filter === k
-                      ? "bg-[#2D5A27] text-white"
-                      : "bg-white border border-[#E5E2D9] text-[#5C5A55] hover:bg-[#F7F6F2]"
+                      ? "bg-[#F97316] text-white shadow-[0_10px_25px_rgba(249,115,22,0.25)]"
+                      : "bg-white border border-green-900/5 text-[#4B5563]"
                   }`}>{lbl}</button>
         ))}
       </div>
 
       {/* Bookings list */}
-      {bookings === null ? (
-        <div className="text-center text-[#8A8780] text-sm py-10">Loading…</div>
-      ) : filtered.length === 0 ? (
-        <div className="bg-white border border-dashed border-[#E5E2D9] rounded-md p-10 text-center"
-             data-testid="me-book-empty">
-          <Sparkle size={22} className="mx-auto text-[#8A8780] mb-2"/>
-          <div className="text-sm text-[#1A1A1A]">No bookings yet.</div>
-          <div className="text-[12px] text-[#8A8780] mt-1">
-            Tap a service above to book your first appointment.
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {filtered.map(b => <BookingCard key={b.id} b={b} onCancel={() => cancel(b.id)}/>)}
-        </div>
-      )}
+      <div className="px-5 mt-4">
+        {bookings === null ? (
+          <div className="text-center text-[#9CA3AF] text-sm py-10">Loading…</div>
+        ) : filtered.length === 0 ? (
+          <MeEmpty testid="me-book-empty"
+            icon={Sparkle}
+            title="No bookings yet"
+            subtitle="Tap a service above to book your first appointment."
+            cta={<MeButton to="/me/services" tone="orange" size="md">Browse services</MeButton>}
+          />
+        ) : (
+          <MeStagger className="space-y-2" stagger={40}>
+            {filtered.map(b => <BookingCard key={b.id} b={b} onCancel={() => cancel(b.id)}/>)}
+          </MeStagger>
+        )}
+      </div>
     </div>
   );
 }

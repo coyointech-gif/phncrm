@@ -169,22 +169,22 @@ export default function MeLogin() {
     <div className="min-h-[100dvh] bg-[#F9FAF9] font-body text-[#0F1F0C] flex flex-col" data-testid="me-login">
       <div className="mx-auto w-full max-w-[460px] min-h-[100dvh] bg-[#F9FAF9] shadow-[0_0_60px_rgba(15,31,12,0.08)] relative flex flex-col overflow-x-hidden">
         {/* Hero */}
-        <div className="relative bg-gradient-to-br from-[#0F1F0C] via-[#1B3B18] to-[#2D5A27] text-white pt-10 pb-24 px-5 overflow-hidden">
-          <div className="absolute -top-16 -right-16 w-56 h-56 rounded-full bg-[#86D67D]/20 blur-2xl"/>
-          <div className="absolute -bottom-24 -left-16 w-64 h-64 rounded-full bg-[#F97316]/15 blur-2xl"/>
+        <div className="relative bg-gradient-to-br from-[#DC2626] via-[#B91C1C] to-[#7F1D1D] text-white pt-10 pb-24 px-5 overflow-hidden">
+          <div className="absolute -top-16 -right-16 w-56 h-56 rounded-full bg-white/15 blur-2xl"/>
+          <div className="absolute -bottom-24 -left-16 w-64 h-64 rounded-full bg-black/20 blur-2xl"/>
           <div className="relative flex items-center gap-3 mb-8">
             <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
                   className="w-11 h-11 rounded-xl object-contain bg-white/95 ring-1 ring-white/30 p-1 shadow-lg"/>
             <div>
-              <div className="text-[10px] uppercase tracking-[0.24em] text-white/70 font-bold">Rescigo</div>
-              <div className="font-display font-bold text-lg leading-tight">Care Assistant</div>
+              <div className="text-[10px] uppercase tracking-[0.24em] text-white/80 font-bold">Rescigo</div>
+              <div className="font-display font-bold text-lg leading-tight">Health &amp; Waste, Handled Right</div>
             </div>
           </div>
           <h1 className="relative font-display font-black text-3xl leading-[1.1] tracking-tight max-w-[280px]">
-            Care that comes home,<br/>
-            <span className="text-[#86D67D]">every week.</span>
+            We care for health.<br/>
+            <span className="text-[#FECACA]">You focus on life.</span>
           </h1>
-          <p className="relative mt-3 text-[13px] text-white/75 max-w-[280px] leading-relaxed">
+          <p className="relative mt-3 text-[13px] text-white/85 max-w-[280px] leading-relaxed">
             Biomedical waste pickup, home nursing and local services — all in one place.
           </p>
         </div>
@@ -193,7 +193,7 @@ export default function MeLogin() {
         <div className="flex-1 px-5 pb-8 -mt-16 relative z-10">
           <div className="w-full">
             <div className="bg-white rounded-3xl border border-green-900/5 p-6 shadow-[0_20px_60px_rgba(15,31,12,0.10)]">
-              <div className="text-[10px] uppercase tracking-[0.20em] text-[#F97316] font-bold mb-2">
+              <div className="text-[10px] uppercase tracking-[0.20em] text-[#DC2626] font-bold mb-2">
               {step === 1 ? "Step 1 · Your phone"
                           : step === 3 ? "Step 3 · Create your passcode"
                           : (mode === "pin"    ? "Step 2 · Enter passcode"
@@ -207,7 +207,7 @@ export default function MeLogin() {
                 <div className="text-sm text-[#5C5A55]">
                   Resetting passcode for <span className="font-mono font-medium text-[#1A1A1A]">{phone}</span>
                   <button type="button" onClick={() => { setMode("pin"); setStep(1); }}
-                          className="ml-2 text-[#2D5A27] text-xs underline">change</button>
+                          className="ml-2 text-[#DC2626] text-xs underline">change</button>
                 </div>
                 {devOtp ? (
                   <div className="p-3 rounded-md bg-[#F9E4B7] border border-[#E5C978] text-center">
@@ -217,7 +217,7 @@ export default function MeLogin() {
                     <div className="mt-1 font-mono text-3xl tracking-[0.4em] text-[#7A5A11] font-bold">{devOtp}</div>
                   </div>
                 ) : emailHint ? (
-                  <div className="text-[11px] text-[#2D5A27] bg-[#EFF3EE] border border-[#D4E0D1] rounded p-2 text-center">
+                  <div className="text-[11px] text-[#DC2626] bg-[#EFF3EE] border border-[#D4E0D1] rounded p-2 text-center">
                     Reset code emailed to <b>{emailHint}</b>
                   </div>
                 ) : null}
@@ -228,7 +228,7 @@ export default function MeLogin() {
                   <input data-testid="me-forgot-otp"
                          value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                          inputMode="numeric" maxLength={6} autoFocus placeholder="••••••"
-                         className="w-full h-16 px-4 border-2 border-[#2D5A27] rounded-md font-mono text-3xl tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-[#2D5A27]/40"/>
+                         className="w-full h-16 px-4 border-2 border-[#DC2626] rounded-md font-mono text-3xl tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-[#DC2626]/40"/>
                 </div>
                 <div>
                   <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
@@ -239,7 +239,7 @@ export default function MeLogin() {
                          value={newPin}
                          onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                          placeholder="••••••"
-                         className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+                         className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#DC2626]"/>
                 </div>
                 <div>
                   <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
@@ -250,7 +250,7 @@ export default function MeLogin() {
                          value={confirmPin}
                          onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                          placeholder="••••••"
-                         className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+                         className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#DC2626]"/>
                   {newPin && confirmPin && newPin !== confirmPin && (
                     <div className="text-[11px] text-[#C25D38] mt-1">Passcodes don&apos;t match yet</div>
                   )}
@@ -258,11 +258,11 @@ export default function MeLogin() {
                 <button data-testid="me-forgot-submit"
                         disabled={loading || otp.length !== 6 || newPin.length !== 6 || newPin !== confirmPin}
                         type="submit"
-                        className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+                        className="w-full h-12 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded-md text-sm font-medium">
                   {loading ? "Resetting…" : "Save new passcode"}
                 </button>
                 <button type="button" onClick={() => { setMode("pin"); setStep(2); }}
-                        className="w-full text-xs text-[#2D5A27] underline">
+                        className="w-full text-xs text-[#DC2626] underline">
                   I remember my passcode — go back
                 </button>
               </form>
@@ -290,7 +290,7 @@ export default function MeLogin() {
                     value={newPin}
                     onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     placeholder="••••••"
-                    className="w-full h-16 px-4 border-2 border-[#2D5A27] rounded-md font-mono text-3xl tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-[#2D5A27]/40"
+                    className="w-full h-16 px-4 border-2 border-[#DC2626] rounded-md font-mono text-3xl tracking-[0.5em] text-center focus:outline-none focus:ring-2 focus:ring-[#DC2626]/40"
                   />
                 </div>
                 <div>
@@ -303,7 +303,7 @@ export default function MeLogin() {
                     value={confirmPin}
                     onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     placeholder="••••••"
-                    className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"
+                    className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#DC2626]"
                   />
                   {newPin && confirmPin && newPin !== confirmPin && (
                     <div className="text-[11px] text-[#C25D38] mt-1">Passcodes don&apos;t match yet</div>
@@ -313,7 +313,7 @@ export default function MeLogin() {
                   data-testid="me-save-pin"
                   disabled={loading || newPin.length !== 6 || newPin !== confirmPin}
                   type="submit"
-                  className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2"
+                  className="w-full h-12 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2"
                 >
                   {loading ? "Saving…" : "Save passcode & continue"} <ArrowRight size={14} weight="bold"/>
                 </button>
@@ -339,7 +339,7 @@ export default function MeLogin() {
                   data-testid="me-continue"
                   disabled={loading}
                   type="submit"
-                  className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2"
+                  className="w-full h-12 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2"
                 >
                   {loading ? "Please wait…" : "Continue"} <ArrowRight size={14} weight="bold" />
                 </button>
@@ -353,7 +353,7 @@ export default function MeLogin() {
               <form onSubmit={submitCode} className="space-y-4" data-testid="me-login-pin-form">
                 <div className="text-sm text-[#5C5A55]">
                   Logging in as <span className="font-mono font-medium text-[#1A1A1A]">{phone}</span>
-                  <button type="button" onClick={() => setStep(1)} className="ml-2 text-[#2D5A27] text-xs underline">change</button>
+                  <button type="button" onClick={() => setStep(1)} className="ml-2 text-[#DC2626] text-xs underline">change</button>
                 </div>
                 <div>
                   <label className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] block mb-2">
@@ -370,7 +370,7 @@ export default function MeLogin() {
                       autoFocus
                       inputMode="numeric"
                       maxLength={6}
-                      className="w-full h-16 pl-10 pr-3 border-2 border-[#2D5A27] rounded-md text-center text-3xl font-mono tracking-[0.5em] focus:outline-none focus:ring-2 focus:ring-[#2D5A27]/40"
+                      className="w-full h-16 pl-10 pr-3 border-2 border-[#DC2626] rounded-md text-center text-3xl font-mono tracking-[0.5em] focus:outline-none focus:ring-2 focus:ring-[#DC2626]/40"
                     />
                   </div>
                 </div>
@@ -378,13 +378,13 @@ export default function MeLogin() {
                   data-testid="me-login-pin"
                   disabled={loading || pin.length !== 6}
                   type="submit"
-                  className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium"
+                  className="w-full h-12 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded-md text-sm font-medium"
                 >
                   {loading ? "Verifying…" : "Log in"}
                 </button>
                 <button type="button" onClick={switchToOtp}
                         data-testid="me-forgot-pin"
-                        className="w-full text-xs text-[#2D5A27] underline inline-flex items-center justify-center gap-1">
+                        className="w-full text-xs text-[#DC2626] underline inline-flex items-center justify-center gap-1">
                   <KeyReturn size={12}/>Forgot passcode? Log in with OTP
                 </button>
               </form>
@@ -392,7 +392,7 @@ export default function MeLogin() {
               <form onSubmit={submitCode} className="space-y-4" data-testid="me-login-otp-form">
                 <div className="text-sm text-[#5C5A55]">
                   Code sent to <span className="font-mono font-medium text-[#1A1A1A]">{phone}</span>
-                  <button type="button" onClick={() => setStep(1)} className="ml-2 text-[#2D5A27] text-xs underline">change</button>
+                  <button type="button" onClick={() => setStep(1)} className="ml-2 text-[#DC2626] text-xs underline">change</button>
                 </div>
                 {devOtp && (
                   <div className="p-3 rounded-md bg-[#F9E4B7] border border-[#E5C978] text-center">
@@ -416,7 +416,7 @@ export default function MeLogin() {
                       autoFocus
                       inputMode="numeric"
                       maxLength={6}
-                      className="w-full h-16 pl-10 pr-3 border-2 border-[#2D5A27] rounded-md text-center text-3xl font-mono tracking-[0.5em] focus:outline-none focus:ring-2 focus:ring-[#2D5A27]/40"
+                      className="w-full h-16 pl-10 pr-3 border-2 border-[#DC2626] rounded-md text-center text-3xl font-mono tracking-[0.5em] focus:outline-none focus:ring-2 focus:ring-[#DC2626]/40"
                     />
                   </div>
                 </div>
@@ -424,13 +424,13 @@ export default function MeLogin() {
                   data-testid="me-verify-otp"
                   disabled={loading || otp.length !== 6}
                   type="submit"
-                  className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium"
+                  className="w-full h-12 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded-md text-sm font-medium"
                 >
                   {loading ? "Verifying…" : "Verify & continue"}
                 </button>
                 <button type="button" onClick={() => { setMode("pin"); setStep(2); }}
                         data-testid="me-back-to-pin"
-                        className="w-full text-xs text-[#2D5A27] underline">
+                        className="w-full text-xs text-[#DC2626] underline">
                   I remember my passcode — go back
                 </button>
               </form>
@@ -439,12 +439,12 @@ export default function MeLogin() {
 
           <div className="mt-6 text-center text-xs text-[#4B5563]">
             Don&apos;t have an account yet?{" "}
-            <Link to="/register" className="text-[#F97316] font-bold underline">Sign up free</Link>
+            <Link to="/register" className="text-[#DC2626] font-bold underline">Sign up free</Link>
           </div>
           <div className="mt-4 flex items-center justify-center gap-4 text-[10px] uppercase tracking-widest text-[#9CA3AF] font-bold">
-            <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#86D67D]"/>Trusted</span>
-            <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#F97316]"/>Secure</span>
-            <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#3B82F6]"/>Verified</span>
+            <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#DC2626]"/>Trusted</span>
+            <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]"/>Secure</span>
+            <span className="inline-flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#15803D]"/>Verified</span>
           </div>
         </div>
       </div>

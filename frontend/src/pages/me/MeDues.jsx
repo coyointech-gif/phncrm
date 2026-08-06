@@ -5,6 +5,7 @@ import {
   WhatsappLogo, ArrowRight, CircleNotch, Copy, ShieldCheck, Info,
 } from "@phosphor-icons/react";
 import { custApi, CUST_API_BASE, CUST_TOKEN_KEY, formatErr } from "../../lib/customerApi";
+import { MePageTitle, MeCard, MeSection, MeEmpty, MeStagger } from "./MeUI";
 
 const STATUS_STYLE = {
   paid: "bg-[#D4E0D1] text-[#1A3317]",
@@ -173,61 +174,76 @@ export default function MeDues() {
   };
 
   return (
-    <div className="space-y-5" data-testid="me-dues">
-      <div>
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">Dues</div>
-        <h1 className="font-heading text-xl text-[#1A1A1A]">Invoices & payments</h1>
-      </div>
+    <div className="font-body" data-testid="me-dues">
+      <MePageTitle
+        eyebrow="Rescigo · Dues"
+        title="Invoices & payments"
+        subtitle="Pay in one shot or invoice-by-invoice — UPI, cards, wallet."
+      />
 
       {/* Total owing banner + Pay full amount */}
-      <div className={`rounded-lg p-5 ${totalDue > 0 ? "bg-[#C25D38] text-white" : "bg-[#2D5A27] text-white"}`} data-testid="me-total-due">
-        <div className="text-[10px] uppercase tracking-[0.22em] opacity-80">
-          {totalDue > 0 ? "Total due" : "You're all clear"}
-        </div>
-        <div className="font-heading text-3xl mt-1">₹{totalDue.toFixed(2)}</div>
-        <div className="text-xs opacity-80 mt-1">
-          {totalDue > 0
-            ? `${unpaidItems.length} invoice${unpaidItems.length !== 1 ? "s" : ""} pending. Pay in one shot below or one-by-one.`
-            : "No pending dues at the moment."}
-        </div>
-        {totalDue > 0 && (
-          <button
-            data-testid="btn-pay-full"
-            disabled={payingAll}
-            onClick={() => setChooserOpen("all")}
-            className="mt-4 inline-flex items-center gap-2 h-11 px-5 rounded-full bg-white text-[#C25D38] text-sm font-semibold hover:bg-[#FFF1EB] disabled:opacity-60 shadow-sm">
-            {payingAll ? <CircleNotch size={16} className="animate-spin"/> : <CreditCard size={16} weight="bold"/>}
-            {payingAll ? "Opening…" : `Pay full ₹${totalDue.toFixed(2)}`}
-            <ArrowRight size={14} weight="bold"/>
-          </button>
-        )}
-      </div>
-
-      {pendingTotal > 0 && (
-        <div className="rounded-lg border border-[#E9CBA8] bg-[#FFF7E7] p-4 flex items-start gap-3" data-testid="pending-verif-banner">
-          <ShieldCheck size={18} color="#7A5A18" weight="fill"/>
-          <div className="text-sm text-[#7A5A18]">
-            <div className="font-medium">₹{pendingTotal.toFixed(2)} under UPI verification</div>
-            <div className="text-xs mt-0.5">You submitted a UPI transaction ID; our team usually verifies within 4 working hours.</div>
+      <MeSection className="mt-2">
+        <div className={`rounded-3xl p-5 relative overflow-hidden shadow-[0_20px_50px_rgba(15,31,12,0.14)] ${
+          totalDue > 0
+            ? "bg-gradient-to-br from-[#F97316] via-[#EA580C] to-[#C2410C] text-white"
+            : "bg-gradient-to-br from-[#0F1F0C] via-[#1B3B18] to-[#2D5A27] text-white"
+        }`} data-testid="me-total-due">
+          <div className="absolute -top-14 -right-10 w-40 h-40 rounded-full bg-white/10 blur-2xl"/>
+          <div className="relative">
+            <div className="text-[10px] uppercase tracking-[0.22em] text-white/80 font-bold">
+              {totalDue > 0 ? "Total due" : "You're all clear"}
+            </div>
+            <div className="font-display font-black text-4xl mt-1 tracking-tight">₹{totalDue.toFixed(2)}</div>
+            <div className="text-[12px] text-white/80 mt-1">
+              {totalDue > 0
+                ? `${unpaidItems.length} invoice${unpaidItems.length !== 1 ? "s" : ""} pending — clear it in one tap.`
+                : "No pending dues at the moment."}
+            </div>
+            {totalDue > 0 && (
+              <button
+                data-testid="btn-pay-full"
+                disabled={payingAll}
+                onClick={() => setChooserOpen("all")}
+                className="mt-4 h-12 px-6 rounded-full bg-white text-[#C2410C] text-[13px] font-bold inline-flex items-center gap-2 shadow-md active:scale-[0.97] transition-transform disabled:opacity-60">
+                {payingAll ? <CircleNotch size={16} className="animate-spin"/> : <CreditCard size={16} weight="bold"/>}
+                {payingAll ? "Opening…" : `Pay full ₹${totalDue.toFixed(2)}`}
+                <ArrowRight size={14} weight="bold"/>
+              </button>
+            )}
           </div>
         </div>
+      </MeSection>
+
+      {pendingTotal > 0 && (
+        <MeSection className="mt-4">
+          <div className="rounded-2xl border border-[#FDE68A] bg-[#FEF3C7] p-4 flex items-start gap-3" data-testid="pending-verif-banner">
+            <div className="w-10 h-10 rounded-xl bg-[#FEF3C7] border border-[#FDE68A] flex items-center justify-center shrink-0">
+              <ShieldCheck size={18} color="#B45309" weight="fill"/>
+            </div>
+            <div className="text-[13px] text-[#78350F]">
+              <div className="font-display font-bold">₹{pendingTotal.toFixed(2)} under UPI verification</div>
+              <div className="text-[11px] mt-0.5 text-[#92400E]">You submitted a UPI transaction ID; our team usually verifies within 4 working hours.</div>
+            </div>
+          </div>
+        </MeSection>
       )}
 
-      {loading && <div className="text-xs text-[#8A8780]">Loading…</div>}
+      {loading && <div className="px-5 mt-4 text-xs text-[#9CA3AF]">Loading…</div>}
       {!loading && items.length === 0 && (
-        <div className="bg-white border border-[#E5E2D9] rounded-lg p-8 text-center">
-          <Receipt size={30} className="inline-block mb-3 opacity-40" />
-          <div className="text-sm text-[#5C5A55]">No invoices yet</div>
-        </div>
+        <MeSection className="mt-4">
+          <MeEmpty icon={Receipt} title="No invoices yet"
+                    subtitle="Your invoices will appear here once your first pickup happens."/>
+        </MeSection>
       )}
 
-      <div className="space-y-2" data-testid="me-inv-list">
+      <MeSection className="mt-4">
+      <MeStagger className="space-y-2" stagger={40} testid="me-inv-list">
         {items.map((inv) => (
-          <div key={inv.id} className="bg-white border border-[#E5E2D9] rounded-lg p-4" data-testid={`me-inv-${inv.id}`}>
+          <div key={inv.id} className="bg-white border border-green-900/5 rounded-2xl shadow-[0_8px_24px_rgba(15,31,12,0.04)] p-4" data-testid={`me-inv-${inv.id}`}>
             <div className="flex items-start gap-3">
-              <div className={`w-10 h-10 rounded-md flex items-center justify-center ${inv.payment_status === "paid" ? "bg-[#D4E0D1]" : "bg-[#F4C7B9]/40"}`}>
+              <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${inv.payment_status === "paid" ? "bg-[#D4E0D1]" : "bg-[#FEE7D5]"}`}>
                 {inv.payment_status === "paid"
-                  ? <CheckCircle size={16} color="#2D5A27" weight="fill" />
+                  ? <CheckCircle size={18} color="#2D5A27" weight="fill" />
                   : <Warning size={16} color="#C25D38" weight="fill" />}
               </div>
               <div className="flex-1 min-w-0">
@@ -273,11 +289,12 @@ export default function MeDues() {
             </div>
           </div>
         ))}
-      </div>
+      </MeStagger>
+      </MeSection>
 
       {myManual.length > 0 && (
-        <div>
-          <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780] mt-6 mb-2">My UPI submissions</div>
+        <MeSection className="mt-6">
+          <div className="text-[10px] uppercase tracking-[0.22em] text-[#9CA3AF] font-bold mb-2">My UPI submissions</div>
           <div className="space-y-1.5">
             {myManual.slice(0, 5).map((m) => (
               <div key={m.id} className="bg-white border border-[#E5E2D9] rounded p-3 text-xs flex items-center justify-between">
@@ -295,7 +312,7 @@ export default function MeDues() {
               </div>
             ))}
           </div>
-        </div>
+        </MeSection>
       )}
 
       <div className="text-[11px] text-center text-[#8A8780] pt-2 space-y-1">

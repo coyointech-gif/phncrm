@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { custApi } from "../../lib/customerApi";
 import { openRazorpay } from "../../lib/razorpay";
 import { toast } from "sonner";
+import { MePageTitle, MeSection, MeStagger } from "./MeUI";
 import {
   Leaf, Pill, Wheelchair, FirstAid, Stethoscope, TestTube, Truck, Warning,
   ArrowRight, MagnifyingGlass, MapPin, Clock, Phone, Storefront,

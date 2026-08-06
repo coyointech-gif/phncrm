@@ -6467,3 +6467,36 @@ permissions (`READ_CALL_LOG`, `READ_PHONE_STATE`, `SYSTEM_ALERT_WINDOW`,
 **Verified** screenshot at `/me/login` in mobile viewport (460×900) — elegant hero + floating card render correctly, no layout bugs, trust cues visible.
 
 **Remaining polish (P2)**: MeBookings, MeDues, MeProfile, MeChat, MeServices, MeHealth, MeCustomerCare, MeRequests, MeTracking, MeOrders, MeAffiliate, MeCertificates. All inherit the new shell automatically. Each still needs their internal cards refactored to `rounded-2xl` white cards, orange pill CTAs, and staggered entrance for full polish.
+
+---
+
+## Iteration 151 (2026-02) — Customer App Pivoted to Rescigo Red
+
+**User provided a reference design mock** (Rescigo Health, red primary, mascot-first hero, 8-tile primary services grid, upcoming pickup pink card, wallet/rewards/refer trio, biohazard-bag "Stay safe" banner, 5-tab bottom nav).
+
+**Pivot from green → red palette.** Kept the Iter 149 shell/foundations; retuned everything to `#DC2626` primary, warmer supporting tones.
+
+**Files updated:**
+
+1. **`MeLayout.jsx`** — full rewrite:
+   - Header removed (now inline on each page)
+   - **5-tab bottom nav** — Home / Services / Bookings / Health / Profile (added Bookings + Health, dropped Rigo tab since we keep the FAB)
+   - Red active-state (dot underline) + soft-white glass background
+   - Red mascot FAB with pulse dot for Rigo chat
+   - Red-themed slide-in profile drawer
+
+2. **`MeDashboard.jsx`** — new home layout matching the reference exactly:
+   - Brand header (Rescigo mark + "rescigo **health**" + notification bell with counter + avatar circle)
+   - Greeting + big black headline "We care for health. You focus on life." + mascot image floating right (uses `RIGO_AVATAR_URL`)
+   - Search bar with QR icon (red pill)
+   - **Primary Services 8-tile grid** — Biomedical Waste (red), Medicine Order (green), Health Services (blue), Rent Equipments (purple), Buy Biohazard Bags (orange), Gloves Supply (mint), Order Supplies (amber), More Services (slate)
+   - **Upcoming Pickup pink card** — date, address, residential tag, driver name, Reschedule + Track Pickup CTAs
+   - **Wallet · Rewards · Refer** trio in one card
+   - **"Stay safe. Stay prepared." red banner** — biohazard-bag CTA with icon composition + "Shop Now" pill
+   - Existing sections (Health Zone, dues, certificates) live under "Your account" divider
+
+3. **`MeLogin.jsx`** — hero pivoted to red gradient, "We care for health. You focus on life." headline, all CTAs to `#DC2626`, trust cues re-toned.
+
+4. Prior iterations' `MeBookings` / `MeDues` / `MeUI` shared primitives already use rounded-2xl + staggered entrance — inherit the new palette via tone maps.
+
+**Verified via screenshot** — `/me/login` at 460×920 renders with red gradient hero, red CTA, elegant floating card, trust cues.
