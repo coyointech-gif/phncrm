@@ -1,169 +1,129 @@
 {
-  "theme": "light",
-  "archetype": "Archetype 4 (Swiss & High-Contrast) tailored with Rescigo Identity",
+  "theme": "Light theme optimized for Healthcare Trust & Food-Tech Energy. Warm off-white backgrounds to avoid clinical sterility, high-contrast energetic CTAs.",
   "typography": {
-    "font_families": {
-      "heading": "Outfit, sans-serif",
-      "body": "Inter, sans-serif",
-      "mono": "JetBrains Mono, monospace"
+    "headings": {
+      "family": "Outfit, sans-serif",
+      "weight": "font-bold to font-black",
+      "tracking": "tracking-tight",
+      "usage": "Use for all page titles, hero texts, and card titles. Brings a premium, slightly geometric but human feel."
+    },
+    "body": {
+      "family": "Plus Jakarta Sans, sans-serif",
+      "weight": "font-medium",
+      "tracking": "tracking-normal",
+      "usage": "Use for all body text, labels, and small UI copy. Highly legible and premium."
     },
     "scale": {
-      "h1": "text-5xl sm:text-6xl tracking-tighter leading-none font-medium",
-      "h2": "text-4xl sm:text-5xl tracking-tight leading-none font-medium",
-      "h3": "text-2xl sm:text-3xl tracking-tight leading-snug font-medium",
-      "h4": "text-xl sm:text-2xl tracking-tight leading-snug font-medium",
-      "body": "text-base leading-relaxed text-slate-600",
-      "caption": "text-sm uppercase tracking-[0.2em] font-medium text-slate-500"
+      "h1": "text-3xl sm:text-4xl",
+      "h2": "text-2xl sm:text-3xl",
+      "h3": "text-xl sm:text-2xl",
+      "h4": "text-lg",
+      "body": "text-base sm:text-sm",
+      "small": "text-sm",
+      "tiny": "text-xs uppercase tracking-widest font-bold"
     }
   },
   "colors": {
-    "brand": {
-      "red": "#E63946",
-      "green": "#2D5A27",
-      "green_light": "#E8F0E7",
-      "green_dark": "#1B3B17"
+    "background": {
+      "app": "#F9FAF9",
+      "card": "#FFFFFF",
+      "glass": "rgba(255, 255, 255, 0.85)"
     },
-    "light_mode": {
-      "background": "#FFFFFF",
-      "foreground": "#0A0F0D",
-      "surface": "#FAFAFA",
-      "surface_glass": "rgba(255, 255, 255, 0.7)",
-      "border": "rgba(45, 90, 39, 0.1)",
-      "muted": "#F1F5F9",
-      "muted_foreground": "#64748B"
+    "primary": {
+      "brand": "#2D5A27",
+      "base_dark": "#0F1F0C",
+      "base_light": "#1B3B18",
+      "accent": "#86D67D"
     },
-    "dark_mode": {
-      "background": "#050C07",
-      "foreground": "#F8FAFC",
-      "surface": "#0C170E",
-      "surface_glass": "rgba(12, 23, 14, 0.6)",
-      "border": "rgba(255, 255, 255, 0.1)",
-      "muted": "#152517",
-      "muted_foreground": "#94A3B8"
+    "secondary": {
+      "energy": "#F97316",
+      "energy_light": "#FB923C",
+      "energy_hover": "#EA580C"
+    },
+    "status": {
+      "success": "#16A34A",
+      "warning": "#F59E0B",
+      "error": "#DC2626",
+      "info": "#3B82F6"
+    },
+    "text": {
+      "primary": "#0F1F0C",
+      "secondary": "#4B5563",
+      "muted": "#9CA3AF",
+      "inverse": "#FFFFFF"
+    },
+    "border": {
+      "subtle": "rgba(45, 90, 39, 0.1)"
     }
   },
-  "spacing_and_radius": {
-    "container_padding": "px-6 md:px-12 lg:px-24 py-20 lg:py-32",
-    "section_gap": "gap-20 lg:gap-32",
-    "radius": {
-      "sm": "rounded-md",
-      "md": "rounded-xl",
-      "lg": "rounded-2xl",
-      "full": "rounded-full"
-    },
+  "visual_enhancers": {
+    "glassmorphism": "Used strictly for the sticky header and bottom navigation bar. Class: `backdrop-blur-xl bg-white/85 border-t border-green-900/10`.",
     "shadows": {
-      "glass": "shadow-[0_8px_32px_rgba(45,90,39,0.08)]",
-      "card_hover": "shadow-xl shadow-green-900/10",
-      "button_glow": "shadow-[0_0_20px_rgba(230,57,70,0.3)]"
+      "card": "shadow-[0_8px_30px_rgb(0,0,0,0.04)]",
+      "floating_cta": "shadow-[0_10px_40px_rgba(249,115,22,0.3)]"
+    },
+    "borders": "Soft, 1px borders using `border-green-900/5` to separate white cards on the `#F9FAF9` background. No heavy borders.",
+    "radii": {
+      "cards": "rounded-2xl to rounded-3xl",
+      "buttons": "rounded-full (pill-shape)",
+      "inputs": "rounded-xl"
     }
   },
-  "tailwind_recipes": {
-    "glassmorphism": "bg-white/70 backdrop-blur-xl backdrop-saturate-150 border border-white/40 shadow-sm",
-    "glassmorphism_dark": "bg-black/60 backdrop-blur-2xl backdrop-saturate-150 border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.4)]",
-    "gradient_border": "relative before:absolute before:inset-0 before:p-[1px] before:bg-gradient-to-r before:from-green-500/50 before:to-transparent before:rounded-2xl before:-z-10",
-    "button_primary_red": "bg-[#E63946] text-white hover:bg-red-700 hover:text-white transition-all duration-300 rounded-full px-6 py-3 font-medium flex items-center gap-2 shadow-lg",
-    "button_primary_green": "bg-[#2D5A27] text-white hover:bg-[#1B3B17] hover:text-white transition-all duration-300 rounded-full px-6 py-3 font-medium flex items-center gap-2 shadow-lg",
-    "button_secondary": "bg-white/10 backdrop-blur-md border border-slate-200 text-slate-800 hover:bg-slate-50 transition-all duration-300 rounded-full px-6 py-3 font-medium",
-    "card_hover_lift": "transition-transform duration-300 ease-out hover:-translate-y-2 hover:shadow-xl hover:shadow-green-900/5"
+  "layouts": {
+    "app_shell": "Mobile-first constraint. The main `<App>` wrapper or root must be `<div className=\"mx-auto max-w-[460px] min-h-[100dvh] bg-[#F9FAF9] shadow-2xl relative flex flex-col overflow-x-hidden\">`.",
+    "me_layout": "Top sticky header (`h-16`, greeting + location + notification bell). Scrollable middle content area `flex-1 pb-24`. Fixed sticky bottom navigation `fixed bottom-0 w-full max-w-[460px] h-20 bg-white/90 backdrop-blur-lg border-t border-gray-100 flex items-center justify-around z-50`.",
+    "dashboard_home": {
+      "priority_1": "Next Pickup / Current Status Card: High contrast (solid brand green bg #2D5A27 or #0F1F0C), white text, bright orange CTA. Placed immediately below the header.",
+      "priority_2": "Service Tiles (Bento Grid or Horizontal Scroll): Large image-heavy cards for 'Waste Management', 'Healthcare', 'Local Services'. Use 3D/Hero images. Overlay text with `bg-gradient-to-t from-black/80 to-transparent` (NO flat opacity blankets).",
+      "priority_3": "Rigo Concierge Card: A friendly greeting card with the robot avatar, offering quick help, dues check, or tracking."
+    }
+  },
+  "component_guidelines": {
+    "buttons": "Pill-shaped (`rounded-full`). Primary actions (Pay, Book, Track) use Secondary Energy color (`bg-orange-500 hover:bg-orange-600 text-white`). Secondary actions use Brand Green (`bg-[#2D5A27] text-white`).",
+    "inputs": "For `/me/login` and `/me/profile`, use `rounded-xl`, `bg-white`, `border-gray-200`, `focus:ring-2 focus:ring-orange-500/50`. Do NOT restructure the OTP routing flow, only style the inputs.",
+    "bottom_nav_items": "4 tabs: Home, Services, Chat, Profile. Active state: Bright Green or Orange icon tint with a small indicator dot. Inactive: Gray. Use `@phosphor-icons/react` (weight='duotone' for active, 'regular' for inactive).",
+    "cards": "White background, generous padding (`p-5` or `p-6`), large border-radius (`rounded-3xl`). Use flex-row for compact lists (bookings/orders) and flex-col for big service tiles."
   },
   "motion": {
-    "timings": {
-      "fast": "0.2s",
-      "normal": "0.4s",
-      "slow": "0.8s"
+    "page_transitions": "Framer Motion: Fade in and slide up slightly (`initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}`).",
+    "staggered_lists": "For `/me/bookings` and `/me/services`, stagger the entrance of cards by `0.05s`.",
+    "interactions": "Buttons and list items should have `active:scale-[0.98] transition-transform` for a tactile, app-like feel."
+  },
+  "accessibility": {
+    "contrast": "Ensure text over gradients meets APCA standards. Use text-shadow on hero image text. Never use fully transparent backgrounds behind text.",
+    "touch_targets": "Minimum 48x48px for all buttons and bottom nav items.",
+    "data_testid": "MANDATORY. Add `data-testid` to all interactive elements (e.g., `data-testid=\"login-submit-button\"`, `data-testid=\"bottom-nav-home\"`)."
+  },
+  "image_urls": {
+    "home_health_service": {
+      "url": "https://images.unsplash.com/photo-1631815590058-860e4f83c1e8",
+      "description": "Doctor checking patient's blood pressure. Use for the /me/health tile or Home Dashboard Health hero tile.",
+      "category": "Hero/Service"
     },
-    "easing": {
-      "spring": "cubic-bezier(0.175, 0.885, 0.32, 1.275)",
-      "smooth": "cubic-bezier(0.16, 1, 0.3, 1)"
+    "waste_management_service": {
+      "url": "https://images.pexels.com/photos/34054388/pexels-photo-34054388.jpeg",
+      "description": "Vibrant green recycling bin against a yellow tiled wall. Use for Waste/Recycling service tile.",
+      "category": "Hero/Service"
     },
-    "framer_variants": {
-      "fade_up": {
-        "hidden": { "opacity": 0, "y": 40 },
-        "visible": { "opacity": 1, "y": 0, "transition": { "duration": 0.6, "ease": [0.16, 1, 0.3, 1] } }
-      },
-      "stagger_container": {
-        "hidden": { "opacity": 0 },
-        "visible": { "opacity": 1, "transition": { "staggerChildren": 0.1 } }
-      }
+    "rigo_chatbot_avatar": {
+      "url": "https://images.pexels.com/photos/6019019/pexels-photo-6019019.jpeg",
+      "description": "Friendly white robot with green eyes. Use for 'Rigo says hi' concierge greeting card and /me/chat avatar.",
+      "category": "Avatar/Bot"
     }
   },
-  "components_and_layouts": {
-    "global_nav": {
-      "style": "fixed top-0 w-full z-50 transition-all duration-300 data-[scrolled=true]:bg-white/80 data-[scrolled=true]:backdrop-blur-xl data-[scrolled=true]:border-b data-[scrolled=true]:border-slate-200",
-      "structure": "Logo left, Links center (hidden on mobile), Login CTA cluster right",
-      "links": ["Solutions", "Franchise", "Government", "Impact"]
-    },
-    "hero_section": {
-      "composition": "Centralized high-impact text block fading into a massive interactive 3D/scroll-sequence canvas.",
-      "scroll_animation_sequence": [
-        "Customer books service (Phone UI appears)",
-        "QR bag packed (Bag element scales up, QR code scans with green laser effect)",
-        "Waste enters collection truck (Truck icon traces route on abstract map)",
-        "Route optimized (Nodes connect on map)",
-        "Disposal certified (Certificate badge pops up with checkmark)"
-      ],
-      "ctas": "Primary green (Book Service), Secondary white-glass (Register), Text links (Become Partner, Gov Access)"
-    },
-    "section_a_smart_service": {
-      "layout": "Bento Grid - Tetris Mode. grid-cols-1 md:grid-cols-12 gap-8",
-      "style": "Cards with glassmorphism over subtle green gradient backgrounds."
-    },
-    "section_b_customer_dashboard": {
-      "layout": "Full width dark section. Center aligned text. Huge dashboard mockup container tilted in 3D perspective using Framer Motion (rotateX, rotateY on scroll).",
-      "style": "Dark mode styling to contrast with light homepage."
-    },
-    "section_c_franchise": {
-      "layout": "Split 50/50 layout. Left: Value prop text. Right: Interactive Territory Revenue Calculator card (Glassmorphism on white)."
-    },
-    "section_d_gov_transparency": {
-      "layout": "Wide container with a live-data marquee ticker running across the top. Below, a stylized abstract jurisdiction map visualization.",
-      "style": "Swiss high-contrast. Minimal borders, huge numbers."
-    },
-    "section_e_sustainability": {
-      "layout": "Grid of 4 massive KPI counters (kg diverted, CO2 saved, customers, zones). text-6xl+ numbers with 'count up' animation.",
-      "style": "Earthy green background (#1B3B17) with white text. Red accent dots."
-    },
-    "section_f_referrals": {
-      "layout": "Two equal bento cards side-by-side. One for Customer Affiliate, one for Partner Commission."
-    },
-    "section_g_product_store": {
-      "layout": "Horizontal swiper/carousel of product cards with 'hover to reveal cart button' behavior."
-    },
-    "section_h_testimonials": {
-      "layout": "Masonry or staggered 3-column grid of institutional client quotes."
-    },
-    "section_i_contact": {
-      "layout": "Split layout. Left: Lead capture form persisting to MongoDB. Right: Clean contact info and minimal map."
-    },
-    "admin_entry_split": {
-      "layout": "100vh h-screen flex. Left 50%: Dark green animated ecosystem visual (Network nodes connecting). Right 50%: Pure white/dark minimal form area.",
-      "features": "Security badges, OTP/MFA ready fields, IP session warning, NO demo creds."
-    }
-  },
-  "media_assets": {
-    "logos": {
-      "brand": "https://customer-assets.emergentagent.com/job_rescigo-master-panel/artifacts/y6fhclm4_ChatGPT%20Image%20Apr%2024%2C%202026%2C%2012_33_40%20PM.png"
-    },
-    "backgrounds": {
-      "hero_abstract": "https://images.unsplash.com/photo-1762278804923-37f066f5e834?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1Mjh8MHwxfHNlYXJjaHwyfHxhYnN0cmFjdCUyMGdyZWVuJTIwZGF0YSUyMG5ldHdvcmt8ZW58MHx8fHwxNzc3NDM2MjEyfDA&ixlib=rb-4.1.0&q=85",
-      "admin_dark_ecosystem": "https://images.pexels.com/photos/9951077/pexels-photo-9951077.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
-    },
-    "products": {
-      "supplies_1": "https://images.pexels.com/photos/28727573/pexels-photo-28727573.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-      "supplies_2": "https://images.pexels.com/photos/8670456/pexels-photo-8670456.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
-    },
-    "institutional_buildings": [
-      "https://images.unsplash.com/photo-1760940358966-d1a972bafb19?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDV8MHwxfHNlYXJjaHw0fHxtb2Rlcm4lMjBjb3Jwb3JhdGUlMjBidWlsZGluZyUyMGdsYXNzfGVufDB8fHx8MTc3NzQzNjE5OXww&ixlib=rb-4.1.0&q=85",
-      "https://images.pexels.com/photos/9651393/pexels-photo-9651393.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
-    ]
-  },
-  "testing_attributes": {
-    "instruction": "All interactive and key informational elements MUST include a data-testid attribute in kebab-case, based on role.",
-    "examples": [
-      "data-testid='hero-book-service-btn'",
-      "data-testid='admin-login-submit-btn'",
-      "data-testid='lead-capture-form'",
-      "data-testid='kpi-counter-kg'"
-    ]
-  }
+  "instructions_to_main_agent": [
+    "Files are `.js` (JSX), NOT `.tsx`. Do not use TypeScript syntax.",
+    "Do NOT touch the internal state logic or routing of the `/me/login` OTP and registration flow. Only update the CSS/Tailwind classes to match the premium theme.",
+    "For the bottom navigation, implement a strict mobile-first max-width (`max-w-[460px]`) centered container. Do not let it stretch full-screen on desktop.",
+    "Use `@phosphor-icons/react` for all icons.",
+    "Use `sonner` for toast notifications.",
+    "Ensure all interactive elements have `data-testid` attributes."
+  ],
+  "universal_guidelines_for_main_agent": [
+    "Avoid the generic 'AI slop' aesthetic. Do not use standard centered, boring layouts. Use asymmetry, negative space, and overlapping cards where appropriate.",
+    "Never use `transition: all`. Target specific properties like `transition-colors` or `transition-transform`.",
+    "Never use purely transparent backgrounds where content scrolls under (e.g., header, bottom nav). Use `backdrop-blur-xl bg-white/85`.",
+    "Avoid AI emojis in UI copy (e.g., no 🤖, 💡, 🚀). Use phosphor icons instead.",
+    "DO NOT use placeholder image URLs. Use the ones provided in `image_urls`."
+  ]
 }
