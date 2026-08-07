@@ -9,6 +9,7 @@ import {
   ArrowsClockwise, MagnifyingGlass, House, Star, CurrencyInr,
   Ambulance as AmbulanceIcon, Lightning, FileText, Download,
   Syringe, Pill as PillIcon, Users, Plus, Trash, Bell,
+  Heart, Baby, FirstAid,
 } from "@phosphor-icons/react";
 
 const STATUS_META = {
@@ -60,6 +61,24 @@ export function MeHealthHub() {
               title="Vaccines" blurb="Baby & family schedule"/>
         <Tile to="/me/health/pills" Icon={PillIcon} color="#DC2626"
               title="Pill reminders" blurb="Daily medicines"/>
+      </section>
+
+      {/* Iter 155 Phase 1 — Daily care trackers */}
+      <div className="mt-6 mb-2">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-gray-400 font-bold">
+          Daily Care
+        </div>
+        <div className="text-[12px] text-gray-500 mt-0.5">
+          Log a vital, feed the baby, or call for help — in one tap.
+        </div>
+      </div>
+      <section className="grid grid-cols-3 gap-3" data-testid="me-daily-care">
+        <Tile to="/me/health/vitals" Icon={Heart} color="#DC2626"
+              title="Vitals" blurb="BP · sugar · SpO2"/>
+        <Tile to="/me/health/baby" Icon={Baby} color="#2563EB"
+              title="Baby" blurb="Feed · sleep · diaper"/>
+        <Tile to="/me/health/emergency" Icon={FirstAid} color="#7F1D1D"
+              title="SOS" blurb="One-touch call" red/>
       </section>
 
       <Link to="/me/health/bookings" data-testid="link-my-bookings"

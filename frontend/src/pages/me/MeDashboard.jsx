@@ -151,6 +151,13 @@ export default function MeDashboard() {
       </section>
 
       {/* ═══════════════════════════════════════════════════════
+          Iter 155 Phase 1 — Health-first daily strip
+          Emergency SOS + today's activity + family cards
+          ═══════════════════════════════════════════════════════ */}
+      <HealthDailyStrip/>
+      <FamilyDashboardStrip/>
+
+      {/* ═══════════════════════════════════════════════════════
           PRIMARY SERVICES · 8-tile card
           ═══════════════════════════════════════════════════════ */}
       <section className="px-5 mt-4" data-testid="me-primary-services">
@@ -1234,5 +1241,182 @@ function VoiceRecorder({ blob, onCapture, onClear, uploading }) {
         <div className="mt-2 text-[11px] text-[#5C5A55]">Uploading voice note…</div>
       )}
     </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Iter 155 Phase 1 — Health-first daily strip
+// Shows today's meds count, next vaccine, one-touch SOS
+// ══════════════════════════════════════════════════════════════════
+function HealthDailyStrip() {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    custApi.get("/me/home-dashboard").then(r => setD(r.data)).catch(() => {});
+  }, []);
+  if (!d) return null;
+
+  const familyCount = (d.family || []).length;
+  const medsCount = d.active_pill_count || 0;
+  const nextVac = (d.upcoming_vaccines || [])[0];
+  const primaryEmg = (d.emergency_contacts || []).find(c => c.is_primary) || (d.emergency_contacts || [])[0];
+
+  return (
+    <section className="px-5 mt-4" data-testid="me-health-strip">
+      <div className="flex items-center justify-between mb-2">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-gray-400 font-bold">
+          Today · Care
+        </div>
+        <Link to="/me/health" className="text-[11px] font-bold text-[#DC2626]">
+          Open Health →
+        </Link>
+      </div>
+      <div className="grid grid-cols-4 gap-2">
+        {/* SOS — one-touch ambulance */}
+        <a href={`tel:${primaryEmg?.phone || "108"}`}
+           data-testid="hs-sos"
+           className="rounded-2xl p-3 bg-gradient-to-br from-[#DC2626] to-[#7F1D1D] text-white shadow-[0_10px_25px_rgba(220,38,38,0.30)] active:scale-[0.97] transition-transform">
+          <FirstAidKit size={18} weight="fill" className="mb-1"/>
+          <div className="text-[11px] font-bold leading-tight">SOS</div>
+          <div className="text-[9px] uppercase tracking-widest opacity-90 mt-0.5">{primaryEmg?.phone || "108"}</div>
+        </a>
+        {/* Family count */}
+        <Link to="/me/profile#health-profile" data-testid="hs-family"
+              className="rounded-2xl p-3 bg-[#EDE9FE] border border-[#DDD6FE] active:scale-[0.97] transition-transform">
+          <UsersThree size={18} weight="duotone" className="text-[#7C3AED] mb-1"/>
+          <div className="font-display font-black text-lg text-[#7C3AED] leading-none">{familyCount}</div>
+          <div className="text-[9px] uppercase tracking-widest font-bold text-[#7C3AED] mt-0.5">Family</div>
+        </Link>
+        {/* Meds today */}
+        <Link to="/me/health/pills" data-testid="hs-meds"
+              className="rounded-2xl p-3 bg-[#FEE2E2] border border-red-100 active:scale-[0.97] transition-transform">
+          <Pill size={18} weight="duotone" className="text-[#DC2626] mb-1"/>
+          <div className="font-display font-black text-lg text-[#DC2626] leading-none">{medsCount}</div>
+          <div className="text-[9px] uppercase tracking-widest font-bold text-[#DC2626] mt-0.5">Meds on</div>
+        </Link>
+        {/* Next vaccine */}
+        <Link to="/me/health/vaccines" data-testid="hs-vac"
+              className="rounded-2xl p-3 bg-[#DBEAFE] border border-blue-100 active:scale-[0.97] transition-transform">
+          <Certificate size={18} weight="duotone" className="text-[#1D4ED8] mb-1"/>
+          <div className="font-display font-black text-lg text-[#1D4ED8] leading-none">
+            {nextVac ? "1+" : "0"}
+          </div>
+          <div className="text-[9px] uppercase tracking-widest font-bold text-[#1D4ED8] mt-0.5">Vaccines</div>
+        </Link>
+      </div>
+      {nextVac && (
+        <Link to="/me/health/vaccines" data-testid="hs-next-vac-banner"
+              className="mt-2 block rounded-xl p-3 bg-white border border-blue-100 hover:border-[#1D4ED8]">
+          <div className="flex items-center gap-2">
+            <Certificate size={14} className="text-[#1D4ED8]" weight="fill"/>
+            <div className="flex-1 min-w-0">
+              <div className="text-[12px] font-semibold text-[#111827] truncate">
+                Next vaccine: <span className="text-[#1D4ED8]">{nextVac.vaccine_name}</span>
+              </div>
+              <div className="text-[10px] text-gray-500">Due {nextVac.due_date}</div>
+            </div>
+            <ArrowRight size={12} className="text-gray-400"/>
+          </div>
+        </Link>
+      )}
+    </section>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Iter 155 Phase 1 — Family dashboard strip
+// Per-loved-one card with next action, vitals summary, quick log
+// ══════════════════════════════════════════════════════════════════
+function FamilyDashboardStrip() {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    custApi.get("/me/home-dashboard").then(r => setD(r.data)).catch(() => {});
+  }, []);
+  if (!d || !d.family || d.family.length === 0) {
+    return (
+      <section className="px-5 mt-4" data-testid="me-family-empty">
+        <Link to="/me/profile#health-profile"
+              className="block rounded-2xl p-4 bg-white border-2 border-dashed border-[#DC2626] text-center">
+          <UsersThree size={22} className="mx-auto text-[#DC2626] mb-1" weight="duotone"/>
+          <div className="text-sm font-semibold text-[#111827]">Add your family</div>
+          <div className="text-[11px] text-gray-500 mt-0.5">
+            Track health for parents, kids &amp; pets — all in one place
+          </div>
+        </Link>
+      </section>
+    );
+  }
+
+  const KIND_META = {
+    baby:     { color: "#2563EB", label: "Baby",     go: "/me/health/baby",    action: "Log feed" },
+    elder:    { color: "#DC2626", label: "Elder",    go: "/me/health/vitals",  action: "Log BP" },
+    woman:    { color: "#EC4899", label: "Woman",    go: "/me/health",         action: "Track" },
+    pregnant: { color: "#DB2777", label: "Pregnant", go: "/me/health",         action: "Track" },
+    pet:      { color: "#0F766E", label: "Pet",      go: "/me/health",         action: "Vaccines" },
+    self:     { color: "#7C3AED", label: "Self",     go: "/me/health/vitals",  action: "Log vitals" },
+  };
+
+  return (
+    <section className="px-5 mt-4" data-testid="me-family-strip">
+      <div className="flex items-center justify-between mb-2">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-gray-400 font-bold">
+          My Family · {d.family.length}
+        </div>
+        <Link to="/me/profile#health-profile" className="text-[11px] font-bold text-[#DC2626]">
+          Manage →
+        </Link>
+      </div>
+      <div className="flex gap-2 overflow-x-auto pb-1 -mx-5 px-5" data-testid="me-family-scroll">
+        {d.family.map(lo => {
+          const meta = KIND_META[lo.kind || "self"] || KIND_META.self;
+          const bp = lo.vitals_latest?.bp;
+          const babyToday = lo.baby_today;
+          return (
+            <Link key={lo.id} to={meta.go}
+                  data-testid={`fam-card-${lo.id}`}
+                  className="shrink-0 w-[160px] bg-white rounded-2xl border border-gray-100 p-3 shadow-[0_4px_12px_rgba(0,0,0,0.04)] active:scale-[0.97] transition-transform">
+              <div className="w-10 h-10 rounded-full text-white font-bold text-sm inline-flex items-center justify-center"
+                   style={{ backgroundColor: meta.color }}>
+                {lo.name?.[0]?.toUpperCase() || "?"}
+              </div>
+              <div className="mt-2 font-semibold text-[13px] text-[#111827] truncate">{lo.name}</div>
+              <div className="text-[10px] uppercase tracking-widest font-bold" style={{ color: meta.color }}>
+                {meta.label}{lo.age != null ? ` · ${lo.age}y` : ""}
+              </div>
+              {/* Kind-specific stat */}
+              {lo.kind === "elder" && bp && (
+                <div className="mt-1.5 text-[11px] text-gray-700">
+                  BP <span className="font-mono font-bold">{bp.value_systolic}/{bp.value_diastolic}</span>
+                </div>
+              )}
+              {lo.kind === "baby" && babyToday && (
+                <div className="mt-1.5 text-[11px] text-gray-700">
+                  {babyToday.feed || 0} feeds · {babyToday.diaper || 0} diapers
+                </div>
+              )}
+              {lo.active_pill_count > 0 && (
+                <div className="mt-1 text-[10px] text-[#DC2626] font-bold">
+                  {lo.active_pill_count} med{lo.active_pill_count > 1 ? "s" : ""} active
+                </div>
+              )}
+              {lo.next_vaccine && (
+                <div className="mt-1 text-[10px] text-[#1D4ED8] truncate">
+                  💉 {lo.next_vaccine.vaccine_name}
+                </div>
+              )}
+              <div className="mt-2 text-[10px] font-bold uppercase tracking-widest inline-flex items-center gap-1" style={{ color: meta.color }}>
+                {meta.action} <ArrowRight size={10} weight="bold"/>
+              </div>
+            </Link>
+          );
+        })}
+        {/* Add card */}
+        <Link to="/me/profile#health-profile"
+              data-testid="fam-add"
+              className="shrink-0 w-[120px] bg-white rounded-2xl border-2 border-dashed border-[#DC2626] p-3 flex flex-col items-center justify-center text-center">
+          <Plus size={20} weight="bold" className="text-[#DC2626]"/>
+          <div className="mt-1 text-[11px] font-semibold text-[#DC2626]">Add family</div>
+        </Link>
+      </div>
+    </section>
   );
 }

@@ -6584,3 +6584,30 @@ Verified:
 - Delete on a loved one cascades reminders. Vaccine/pill create endpoints assert ownership of the loved one first.
 
 Verified end-to-end via curl (login → create → list → delete) and Playwright screenshots (Profile, Health hub, Vaccines with reminder added).
+
+---
+
+## Iteration 156 (2026-02) — Phase 1: Health-First Home + Family Care Trackers
+
+### Backend
+- **Care Kind** on loved ones: `self` / `baby` / `elder` / `woman` / `pregnant` / `pet` — each unlocks the right tracker on Home.
+- 3 new collections + 12 new endpoints in `customer_health_profile_routes.py`:
+  - **`customer_vitals`** — BP · Sugar · Oxygen (SpO2) · Weight · Temp · Water (per loved one)
+  - **`customer_baby_events`** — Feed / Sleep / Diaper (with amount_ml, duration_min, diaper_type)
+  - **`customer_emergency_contacts`** — Ambulance / Doctor / Hospital / Poison / Animal / Family / Other
+- New **`/me/home-dashboard`** aggregator: returns family list with per-member `next_vaccine`, `active_pill_count`, latest vitals summary, today's baby stats, and sorted emergency contacts in ONE call.
+
+### Frontend
+- **MeDashboard** now leads with **HealthDailyStrip**: 4-tile row (SOS one-touch, Family count, Meds active, Vaccines due). Includes an inline banner for the next upcoming vaccine.
+- **FamilyDashboardStrip**: horizontal-scroll cards for each loved one showing kind-specific stats (Elder → latest BP; Baby → today's feeds+diapers; universal → active meds + next vaccine) with a contextual quick-action link.
+- **MeProfile** loved-ones form now includes a 6-way **Care Kind** selector (Self / Baby / Elder / Woman / Pregnant / Pet).
+- **MeHealth** hub gains a new **Daily Care** row with 3 tiles: Vitals · Baby · SOS.
+- **New pages** (`MeCare.jsx`):
+  - `/me/health/vitals` — 6-kind tab strip, latest-reading card, quick log form, history list with delete.
+  - `/me/health/baby` — today's tally (feed/sleep/diaper counters), one-tap quick log, expandable "Add with details" form; and a **red pickup CTA** when diaper count ≥ 3 (nudges to book a biohazard pickup — Rescigo differentiator!).
+  - `/me/health/emergency` — big SOS card (tel:108), CRUD contacts with per-row `<a href="tel:...">` call buttons, one-tap "Seed defaults" for 108 & Poison line.
+- Bottom nav still Home / Services / Bookings / Health / Profile.
+
+### Verified end-to-end
+- curl: dashboard aggregator returns full family payload with vitals + emergency + vaccines.
+- Playwright: Home renders family cards for Elder + Baby + Self with correct stats. Vitals shows tab strip. Baby shows today counters + quick-log buttons. Emergency shows big SOS + primary contact row with call button.

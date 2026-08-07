@@ -606,6 +606,15 @@ const RELATIONS = [
   "brother", "sister", "grandfather", "grandmother", "self", "other",
 ];
 const COMMON_DISEASES = ["BP", "Diabetic", "Cardiac", "Asthma", "Thyroid", "Cholesterol"];
+// Iter 155 Phase 1 — Care Kind unlocks the right daily tracker on Health tab.
+const CARE_KINDS = [
+  { v: "self",     l: "Self",     hint: "You" },
+  { v: "baby",     l: "Baby",     hint: "0–5 yr" },
+  { v: "elder",    l: "Elder",    hint: "Parents / grandparents" },
+  { v: "woman",    l: "Woman",    hint: "Menstrual / wellness" },
+  { v: "pregnant", l: "Pregnant", hint: "Pregnancy journey" },
+  { v: "pet",      l: "Pet",      hint: "Dog / cat" },
+];
 
 function HealthProfileSection() {
   const [items, setItems] = useState([]);
@@ -614,7 +623,7 @@ function HealthProfileSection() {
   const [form, setForm] = useState(blankForm());
 
   function blankForm() {
-    return { name: "", age: "", relation: "son", diseases: [], notes: "" };
+    return { name: "", age: "", relation: "son", kind: "self", diseases: [], notes: "" };
   }
 
   const load = async () => {
@@ -639,6 +648,7 @@ function HealthProfileSection() {
       name: row.name || "",
       age: row.age == null ? "" : String(row.age),
       relation: row.relation || "son",
+      kind: row.kind || "self",
       diseases: row.diseases || [],
       notes: row.notes || "",
     });
@@ -652,6 +662,7 @@ function HealthProfileSection() {
       name: form.name.trim(),
       age: form.age === "" ? null : Number(form.age),
       relation: form.relation,
+      kind: form.kind || "self",
       diseases: form.diseases,
       notes: form.notes.trim() || null,
     };
@@ -799,6 +810,26 @@ function EditForm({ form, setForm, toggleDisease, onSave, onCancel }) {
               <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>
             ))}
           </select>
+        </div>
+        <div className="col-span-2">
+          <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Care kind · unlocks tracker</label>
+          <div className="grid grid-cols-3 gap-1.5" data-testid="mp-lo-kind">
+            {CARE_KINDS.map(k => {
+              const on = k.v === (form.kind || "self");
+              return (
+                <button key={k.v} type="button"
+                        data-testid={`mp-lo-kind-${k.v}`}
+                        onClick={() => setForm(s => ({ ...s, kind: k.v }))}
+                        className={`h-11 rounded-md text-xs font-semibold border transition-colors flex flex-col items-center justify-center leading-tight ${
+                          on ? "bg-[#DC2626] text-white border-[#DC2626]"
+                             : "bg-white text-[#1A1A1A] border-[#E5E2D9]"
+                        }`}>
+                  <span>{k.l}</span>
+                  <span className={`text-[9px] font-normal ${on ? "opacity-90" : "opacity-60"}`}>{k.hint}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
       <div>
