@@ -1124,7 +1124,7 @@ async def workforce_performance(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     month: Optional[str] = None,
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
 ):
     """Performance tracking — per-staff activity counts + time totals
     in the same JSON envelope. Powers the /workforce/performance UI."""
@@ -1142,12 +1142,19 @@ async def workforce_performance(
     activity = await _aggregate_activity(tid, start, end)
     time_totals = await _staff_time_totals(tid, start, end)
 
-    # Attendance boundaries (first login / last logout) from audit_logs
+    # Attendance boundaries (first login / last logout) from audit_logs.
+    # Pre-filter at Mongo layer to only pull login/logout actions —
+    # avoids scanning up to 100k unrelated rows into memory.
+    login_action_filter = {"$or": [
+        {"action": {"$in": list(_LOGIN_ACTIONS | _LOGOUT_ACTIONS)}},
+        {"action": {"$regex": r"^mobile_auth\..*\.(password_login|logout)$"}},
+    ]}
     att_logs = await db.audit_logs.find(
         {"tenant_id": tid,
-         "timestamp": {"$gte": start.isoformat(), "$lt": end.isoformat()}},
+         "timestamp": {"$gte": start.isoformat(), "$lt": end.isoformat()},
+         **login_action_filter},
         {"_id": 0, "user_id": 1, "action": 1, "timestamp": 1},
-    ).to_list(100000)
+    ).to_list(length=None)
     attendance = _login_logout_from_logs(att_logs)
 
     # Merge time totals onto rows

@@ -229,3 +229,18 @@ code {
   .typing-dot-pulse span { animation: none; opacity: 0.6; }
 }
 
+
+/* Rigo mascot — gentle waving/bobbing motion on the registration hero */
+@keyframes rigoWave {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50%      { transform: translateY(-6px) rotate(3deg); }
+}
+.rigo-wave {
+  animation: rigoWave 3s ease-in-out infinite;
+  transform-origin: bottom center;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rigo-wave { animation: none; }
+}
+

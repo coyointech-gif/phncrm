@@ -787,6 +787,17 @@ export default function PublicRegister() {
             </div>
           )}
         </div>
+
+        {/* Existing customer login — always visible at bottom */}
+        <div className="px-5 py-6 mt-2">
+          <div className="text-center text-[12px] text-gray-500">
+            Already have an account?{" "}
+            <Link to="/me/login" data-testid="reg-goto-login"
+                  className="font-bold text-[#DC2626] hover:text-[#B91C1C] underline underline-offset-2">
+              Log in here
+            </Link>
+          </div>
+        </div>
       </div>
 
       {/* Duplicate-phone modal */}
@@ -817,6 +828,7 @@ export default function PublicRegister() {
         </div>
       )}
     </div>
+  </div>
   );
 }
 

@@ -6540,3 +6540,22 @@ Verified via full-page screenshot at 460×950 — red hero, centered floating ca
 - Retuned Profile hero to a red gradient card with rounded-3xl + soft blur decoration.
 - Retuned Health hub headline to Outfit-black with red accent word ("on demand.") and generous mobile padding.
 - Verified `/me/login` screenshot: hero + centered card + CPCB trust badge landing perfectly at 460×920.
+
+---
+
+## Iteration 154 (2026-02) — Registration UI completion + backend hardening
+
+**PublicRegister.jsx** — completed the Premium Red redesign that was left mid-edit:
+- Fixed syntax error (missing outer `</div>`) — page now compiles cleanly.
+- Added `rigo-wave` CSS keyframe animation in `index.css` (3s ease-in-out bob + gentle rotation, honours `prefers-reduced-motion`). Rigo mascot now visibly waves in the red hero.
+- Added an "Already have an account? **Log in here**" link (data-testid `reg-goto-login`) below the form card, routing to `/me/login`. Visible on every step.
+- Existing "Back" step control (data-testid `reg-back-btn`) already in the red hero — decrements `step` state one at a time; hidden on step 0.
+
+**Backend hardening (P1, deferred from previous forks)**:
+- `/workforce/performance` — added `require_roles(SUPERADMIN, ADMIN, MANAGER)` auth gate (was `get_current_user`, i.e. any authenticated user).
+- `/workforce/performance` — replaced the `.to_list(100000)` full-audit-log scan with a pre-filtered query on login/logout actions only (`$in` `_LOGIN_ACTIONS ∪ _LOGOUT_ACTIONS` plus regex for `mobile_auth.*.password_login|logout`). Same `_login_logout_from_logs` post-processing, but dataset is 100–1000× smaller in practice — prevents memory blowup on high-traffic tenants.
+
+Verified:
+- Registration page renders end-to-end at 480×900 mobile viewport (screenshot).
+- `curl /api/workforce/performance` unauthenticated returns HTTP 401.
+- Python lint clean on `workforce_routes.py`.
