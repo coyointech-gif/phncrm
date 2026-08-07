@@ -9,7 +9,7 @@ import {
   ArrowsClockwise, MagnifyingGlass, House, Star, CurrencyInr,
   Ambulance as AmbulanceIcon, Lightning, FileText, Download,
   Syringe, Pill as PillIcon, Users, Plus, Trash, Bell,
-  Heart, Baby, FirstAid, Moon,
+  Heart, Baby, FirstAid, Moon, ChartLineUp,
 } from "@phosphor-icons/react";
 
 const STATUS_META = {
@@ -77,8 +77,12 @@ export function MeHealthHub() {
               title="Vitals" blurb="BP · sugar · SpO2"/>
         <Tile to="/me/health/cycle" Icon={Moon} color="#EC4899"
               title="Cycle" blurb="Period · fertility · PMS"/>
+        <Tile to="/me/health/pregnancy" Icon={Baby} color="#BE185D"
+              title="Pregnancy" blurb="Week-by-week · kicks"/>
+        <Tile to="/me/health/growth" Icon={ChartLineUp} color="#2563EB"
+              title="Baby growth" blurb="WHO chart · vaccines"/>
         <Tile to="/me/health/baby" Icon={Baby} color="#2563EB"
-              title="Baby" blurb="Feed · sleep · diaper"/>
+              title="Baby daily" blurb="Feed · sleep · diaper"/>
         <Tile to="/me/health/emergency" Icon={FirstAid} color="#7F1D1D"
               title="SOS" blurb="One-touch call" red/>
       </section>

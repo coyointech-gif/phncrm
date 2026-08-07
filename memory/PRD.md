@@ -6639,3 +6639,37 @@ Verified end-to-end via curl (login → create → list → delete) and Playwrig
 - Home `FamilyDashboardStrip` — Woman/Pregnant cards deep-link to `/me/health/cycle`.
 
 Verified via curl (2 seeded cycles → correct 28-day prediction) + Playwright (ovulation-day phase card rendered with pads counter + sanitary pickup CTA).
+
+---
+
+## Iteration 158 (2026-02) — Phase 3: Pregnancy + Baby Advanced
+
+### Backend (`customer_pregnancy_baby_routes.py` — new file, 8 endpoints)
+- **Loved-one model extended**: `date_of_birth`, `lmp_date`, `due_date`, `blood_group`, `gender` — persisted on create + update.
+- **`GET /me/pregnancy/summary?loved_one_id=...`** — from LMP computes: week, day-in-week, days_to_go, trimester, progress_pct, due_date, baby_size (fruit metaphor 4→42 weeks), baby_length, baby_weight_g (interpolated), weekly_tip.
+- **Kick counter** — `GET/POST/DELETE /me/kicks` (session model: kicks, duration_min, started_at).
+- **Baby growth logs** — `GET/POST/DELETE /me/growth-logs`. GET attaches `age_months`, `weight_pct` and `height_pct` with WHO percentile buckets (low / below-avg / normal / above-avg / high) computed from embedded 0-24mo tables (boys + girls).
+- **`POST /me/vaccine-reminders/seed-india-baby`** — idempotent bulk insert of the full **India IAP schedule** (34 vaccines) into `customer_vaccine_reminders` at correct due-dates from baby's DOB.
+
+### Frontend
+**`MePregnancy.jsx`** at `/me/health/pregnancy` — matches user's pink mockup:
+- Loved-one picker filtered to Pregnant/Woman/Self.
+- Pink-gradient hero with big "N Weeks Pregnant", Trimester + days-to-go, mini-stats (Size / Weight / Due), 50% progress bar, and a big baby-size emoji bubble with `NNcm` badge.
+- Weekly tip card.
+- 4×2 feature grid (Kick Counter · Baby Size · Reminders · Nutrition · Appointments · Weight · Contractions · SOS).
+- **KickPad** modal (also works as Contraction timer): tap-anywhere heart counter, elapsed mm:ss timer, "10 reached ✓" success state, Pause/Resume + Save.
+- Kick log with HEALTHY badge for sessions ≥10 kicks in ≤60min.
+
+**`MeGrowth.jsx`** at `/me/health/growth`:
+- Baby picker (kind=baby).
+- Blue-gradient baby card with initial-avatar, DOB · age-in-months · gender.
+- Latest measurement tiles with **WHO percentile pills** (Low / Below-avg / Normal / Above-avg / High).
+- "Seed IAP schedule" button — one click adds all 34 IAP vaccines to reminders (idempotent).
+- Growth log CRUD with historical measurements + inline percentile chips.
+
+### Wiring
+- MeProfile loved-ones form: added Date-of-Birth + Gender (baby/pet) and LMP date (pregnant) inputs, conditionally rendered by Care Kind.
+- MeHealth hub Daily Care 2×3 grid: added Pregnancy + Baby growth tiles.
+- Home FamilyDashboardStrip: Baby cards now deep-link to `/me/health/growth`, Pregnant cards to `/me/health/pregnancy`.
+
+Verified via curl (week 20 Banana + 34-vaccine IAP seed + WHO normal buckets for a 2-month-old 5.4kg/58cm boy) and Playwright (all pages render, kick counter working with counter incrementing correctly).

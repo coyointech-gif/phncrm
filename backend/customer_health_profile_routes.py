@@ -33,6 +33,11 @@ class LovedOneIn(BaseModel):
     kind: Optional[str] = "self"
     diseases: List[str] = Field(default_factory=list)
     notes: Optional[str] = Field(default=None, max_length=500)
+    date_of_birth: Optional[str] = None   # YYYY-MM-DD (used for babies + growth)
+    lmp_date: Optional[str] = None        # last menstrual period (pregnant kind)
+    due_date: Optional[str] = None        # optional explicit override
+    blood_group: Optional[str] = None
+    gender: Optional[str] = None          # 'male' | 'female' | 'other'
 
 
 class VaccineReminderIn(BaseModel):
@@ -99,6 +104,11 @@ async def create_loved_one(payload: LovedOneIn,
         "kind": (payload.kind or "self").lower() if (payload.kind or "self").lower() in VALID_KINDS else "self",
         "diseases": [d.strip() for d in payload.diseases if d.strip()],
         "notes": (payload.notes or "").strip() or None,
+        "date_of_birth": payload.date_of_birth,
+        "lmp_date": payload.lmp_date,
+        "due_date": payload.due_date,
+        "blood_group": payload.blood_group,
+        "gender": payload.gender,
         "created_at": now_iso(),
         "updated_at": now_iso(),
     }
@@ -120,6 +130,11 @@ async def update_loved_one(lid: str, payload: LovedOneIn,
         "kind": (payload.kind or "self").lower() if (payload.kind or "self").lower() in VALID_KINDS else "self",
         "diseases": [d.strip() for d in payload.diseases if d.strip()],
         "notes": (payload.notes or "").strip() or None,
+        "date_of_birth": payload.date_of_birth,
+        "lmp_date": payload.lmp_date,
+        "due_date": payload.due_date,
+        "blood_group": payload.blood_group,
+        "gender": payload.gender,
         "updated_at": now_iso(),
     }
     r = await db.customer_loved_ones.update_one(

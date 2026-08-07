@@ -623,7 +623,8 @@ function HealthProfileSection() {
   const [form, setForm] = useState(blankForm());
 
   function blankForm() {
-    return { name: "", age: "", relation: "son", kind: "self", diseases: [], notes: "" };
+    return { name: "", age: "", relation: "son", kind: "self", diseases: [], notes: "",
+             date_of_birth: "", lmp_date: "", gender: "" };
   }
 
   const load = async () => {
@@ -651,6 +652,9 @@ function HealthProfileSection() {
       kind: row.kind || "self",
       diseases: row.diseases || [],
       notes: row.notes || "",
+      date_of_birth: row.date_of_birth || "",
+      lmp_date: row.lmp_date || "",
+      gender: row.gender || "",
     });
     setEditing(row.id);
   };
@@ -665,6 +669,9 @@ function HealthProfileSection() {
       kind: form.kind || "self",
       diseases: form.diseases,
       notes: form.notes.trim() || null,
+      date_of_birth: form.date_of_birth || null,
+      lmp_date: form.lmp_date || null,
+      gender: form.gender || null,
     };
     try {
       if (editing === "new") {
@@ -831,6 +838,41 @@ function EditForm({ form, setForm, toggleDisease, onSave, onCancel }) {
             })}
           </div>
         </div>
+        {/* Kind-specific fields */}
+        {(form.kind === "baby" || form.kind === "pet") && (
+          <>
+            <div>
+              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Date of birth</label>
+              <input type="date" value={form.date_of_birth || ""}
+                     onChange={e => setForm(s => ({ ...s, date_of_birth: e.target.value }))}
+                     data-testid="mp-lo-dob"
+                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+            </div>
+            <div>
+              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Gender</label>
+              <select value={form.gender || ""}
+                      onChange={e => setForm(s => ({ ...s, gender: e.target.value }))}
+                      data-testid="mp-lo-gender"
+                      className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
+                <option value="">—</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+          </>
+        )}
+        {form.kind === "pregnant" && (
+          <div className="col-span-2">
+            <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">
+              Last period date (LMP) — used to compute week &amp; due date
+            </label>
+            <input type="date" value={form.lmp_date || ""}
+                   onChange={e => setForm(s => ({ ...s, lmp_date: e.target.value }))}
+                   data-testid="mp-lo-lmp"
+                   className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+          </div>
+        )}
       </div>
       <div>
         <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Any conditions</label>
