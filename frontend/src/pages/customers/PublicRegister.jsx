@@ -4,7 +4,8 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
-import { Leaf, CheckCircle, ArrowRight, MapPin, Target } from "@phosphor-icons/react";
+import { Leaf, CheckCircle, ArrowRight, MapPin, Target, ArrowLeft } from "@phosphor-icons/react";
+import { RIGO_AVATAR_URL } from "../../components/rigo";
 import { fetchGps, reverseGeocode } from "../../lib/gps";
 
 delete L.Icon.Default.prototype._getIconUrl;
@@ -332,54 +333,89 @@ export default function PublicRegister() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F6F2] flex flex-col">
-      <header className="px-6 py-4 bg-white border-b border-[#E5E2D9] flex items-center justify-between">
-        <Link to="/" className="flex items-center gap-2">
-          <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
-                className="w-9 h-9 rounded-md object-contain bg-white ring-1 ring-[#E5E2D9] p-1"/>
-          <div className="font-heading font-semibold">Rescigo Health</div>
-        </Link>
-        <Link to="/me/login" data-testid="link-existing-customer-login" className="text-sm text-[#5C5A55]">Existing customer login</Link>
-      </header>
+    <div className="min-h-[100dvh] bg-white font-body flex flex-col">
+      <div className="mx-auto w-full max-w-[460px] min-h-[100dvh] bg-white shadow-[0_0_60px_rgba(220,38,38,0.06)] relative flex flex-col overflow-x-hidden">
 
-      <div className="flex-1 max-w-2xl mx-auto w-full p-6 sm:p-10">
-        <div className="text-[11px] uppercase tracking-[0.22em] text-[#8A8780] mb-2">Customer self-registration</div>
-        <h1 className="font-heading text-3xl sm:text-4xl leading-none tracking-tight">Join Rescigo.</h1>
-        <p className="text-[#5C5A55] mt-3">Register your household for regular waste collection.</p>
+        {/* Red hero with Rigo mascot */}
+        <div className="relative bg-gradient-to-br from-[#DC2626] via-[#B91C1C] to-[#7F1D1D] text-white pt-8 pb-16 px-5 overflow-hidden">
+          <div className="absolute -top-16 -right-16 w-48 h-48 rounded-full bg-white/15 blur-2xl"/>
+          <div className="absolute -bottom-20 -left-16 w-56 h-56 rounded-full bg-black/25 blur-2xl"/>
 
-        {refLabel && (
-          <div className="mt-5 p-3 rounded-md border border-[#2D5A27] bg-[#EFF3EE] flex items-start gap-3" data-testid="ref-banner">
-            <div className="w-8 h-8 rounded-full bg-[#2D5A27] flex items-center justify-center shrink-0">
-              <Leaf size={14} color="#fff" weight="fill"/>
-            </div>
-            <div className="text-sm flex-1">
-              <div className="font-medium text-[#1A3317]">
-                {refLabel.kind === "partner"
-                  ? <>Welcome via <span className="text-[#2D5A27]">{refLabel.name}</span>{refLabel.type ? ` (${refLabel.type})` : ""} — partner referral</>
-                  : <>Invited by <span className="text-[#2D5A27]">{refLabel.name}</span> — customer referral</>
-                }
+          <div className="relative flex items-center justify-between mb-6">
+            <Link to="/" className="flex items-center gap-2">
+              <img src="/brand/rescigo-mark-128.png" alt="Rescigo"
+                    className="w-10 h-10 rounded-xl bg-white p-1 shadow-md"/>
+              <div className="font-display font-black text-[16px] leading-none">
+                rescigo <span className="text-[#FECACA]">health</span>
               </div>
-              <div className="text-xs text-[#5C5A55] mt-0.5">Your registration will be tagged automatically — no action needed.</div>
-            </div>
+            </Link>
+            {step > 0 && !done && (
+              <button onClick={() => setStep(step - 1)} data-testid="reg-back-btn"
+                      className="text-[11px] font-bold bg-white/15 backdrop-blur border border-white/25 rounded-full px-3 py-1.5 inline-flex items-center gap-1 hover:bg-white/25 transition-colors">
+                <ArrowLeft size={11} weight="bold"/>Back
+              </button>
+            )}
           </div>
-        )}
 
-        {/* Stepper */}
-        <div className="flex items-center gap-3 mt-8 mb-8">
-          {STEPS.map((s, i) => (
-            <React.Fragment key={s}>
-              <div className={`flex items-center gap-2 ${i <= step ? "text-[#1A1A1A]" : "text-[#8A8780]"}`}>
-                <div className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-semibold ${i < step ? "bg-[#2D5A27] border-[#2D5A27] text-white" : i === step ? "border-[#2D5A27] text-[#2D5A27]" : "border-[#E5E2D9]"}`}>
-                  {i < step ? <CheckCircle size={12} weight="fill" /> : i + 1}
-                </div>
-                <span className="text-xs font-medium hidden sm:block">{s}</span>
+          <div className="relative flex items-start gap-3">
+            <div className="flex-1 pt-2">
+              <div className="text-[10px] uppercase tracking-[0.22em] text-white/80 font-bold mb-2">
+                Step {step + 1} of {STEPS.length}
               </div>
-              {i < STEPS.length - 1 && <div className={`flex-1 h-px ${i < step ? "bg-[#2D5A27]" : "bg-[#E5E2D9]"}`} />}
-            </React.Fragment>
-          ))}
+              <h1 className="font-display font-black text-[26px] leading-[1.1] tracking-tight">
+                {step === 0 ? "Let's get started" :
+                 step === 1 ? "Where are you?" :
+                 step === 2 ? "About you" :
+                 "Almost done!"}
+              </h1>
+              <p className="text-[12px] text-white/85 mt-1.5 max-w-[240px] leading-snug">
+                {step === 0 ? "Verify your mobile number to begin." :
+                 step === 1 ? "Confirm your location & pickup area." :
+                 step === 2 ? "Tell us a little about your household." :
+                 "Review & submit — you're done."}
+              </p>
+            </div>
+            <img src={RIGO_AVATAR_URL} alt="Rigo"
+                  className="w-[110px] h-[130px] object-contain rigo-wave"
+                  style={{ filter: "drop-shadow(0 12px 20px rgba(0,0,0,0.25))" }}/>
+          </div>
+
+          {refLabel && (
+            <div className="relative mt-4 p-3 rounded-2xl bg-white/10 backdrop-blur border border-white/20 flex items-start gap-2" data-testid="ref-banner">
+              <Leaf size={14} weight="fill" className="text-[#FECACA] shrink-0 mt-0.5"/>
+              <div className="text-[12px] flex-1">
+                <div className="font-semibold text-white">
+                  {refLabel.kind === "partner"
+                    ? <>Via <span className="text-[#FECACA]">{refLabel.name}</span>{refLabel.type ? ` (${refLabel.type})` : ""}</>
+                    : <>Invited by <span className="text-[#FECACA]">{refLabel.name}</span></>}
+                </div>
+                <div className="text-[11px] text-white/75 mt-0.5">Referral will be tagged automatically.</div>
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="bg-white border border-[#E5E2D9] rounded-md p-6 sm:p-8">
+        {/* Progress bar */}
+        <div className="px-5 -mt-8 relative z-10">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_20px_50px_rgba(220,38,38,0.10)] px-4 py-3">
+            <div className="flex items-center gap-1.5">
+              {STEPS.map((s, i) => (
+                <div key={s} className="flex-1">
+                  <div className={`h-1.5 rounded-full transition-colors ${
+                    i <= step ? "bg-[#DC2626]" : "bg-gray-200"
+                  }`}/>
+                  <div className={`text-[9px] uppercase tracking-widest font-bold mt-1.5 text-center ${
+                    i === step ? "text-[#DC2626]" : i < step ? "text-gray-500" : "text-gray-300"
+                  }`}>{s}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Form card */}
+        <div className="px-5 mt-4 flex-1">
+          <div className="bg-white rounded-3xl border border-gray-100 shadow-[0_8px_24px_rgba(0,0,0,0.04)] p-5">
           {step === 0 && (
             <div className="space-y-4" data-testid="reg-step-otp">
               <div>
