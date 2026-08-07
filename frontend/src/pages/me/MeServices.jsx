@@ -19,7 +19,7 @@ const ICONS = {
 
 const CAT_COLOR = {
   retail: "#0B2B66",
-  health: "#2D5A27",
+  health: "#DC2626",
   delivery: "#C25D38",
 };
 
@@ -59,7 +59,7 @@ export function MeServicesHub() {
       <MeSection className="mt-6">
         <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_8px_24px_rgba(0,0,0,0.04)] p-3 grid grid-cols-4 gap-2 text-center">
           {[
-            { l: "KEIL",     s: "Compliant"   },
+            { l: "CPCB",     s: "Compliant"   },
             { l: "Safe",     s: "Trained pros"},
             { l: "On-time",  s: "Punctual"    },
             { l: "Eco",      s: "Responsible" },
@@ -178,11 +178,11 @@ export function MeServicePartners() {
   };
 
   const TileIcon = ICONS[tile?.icon] || Storefront;
-  const accent = CAT_COLOR[tile?.category] || "#2D5A27";
+  const accent = CAT_COLOR[tile?.category] || "#DC2626";
 
   return (
     <div className="space-y-5" data-testid="me-service-partners">
-      <Link to="/me/services" className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#2D5A27]">
+      <Link to="/me/services" className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#DC2626]">
         <ArrowLeft size={11}/> Back to all services
       </Link>
 
@@ -207,15 +207,15 @@ export function MeServicePartners() {
           <MagnifyingGlass size={13} className="absolute left-3 top-3 text-[#8A8780]"/>
           <input value={q} onChange={(e) => setQ(e.target.value)} data-testid="partner-search"
                   placeholder="Search by partner name or business"
-                  className="w-full h-10 pl-9 pr-3 border border-[#E5E2D9] rounded-md bg-white text-sm outline-none focus:border-[#2D5A27]"/>
+                  className="w-full h-10 pl-9 pr-3 border border-[#E5E2D9] rounded-md bg-white text-sm outline-none focus:border-[#DC2626]"/>
         </div>
         <button type="submit"
-                className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-xs font-medium">
+                className="h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-xs font-medium">
           Search
         </button>
         <button type="button" onClick={requestGps} data-testid="use-location"
                 className={`h-10 px-3 inline-flex items-center gap-1.5 rounded-md text-xs font-medium border ${
-                  gps ? "border-[#2D5A27] text-[#2D5A27] bg-[#F0F7EE]"
+                  gps ? "border-[#DC2626] text-[#DC2626] bg-[#FEE2E2]"
                        : "border-[#E5E2D9] text-[#5C5A55] hover:bg-[#F7F6F2]"
                 }`}>
           <MapPin size={11} weight={gps ? "fill" : "regular"}/>
@@ -242,19 +242,19 @@ function PartnerCard({ p, accent }) {
   return (
     <Link to={`/me/services/partner/${p.id}`}
           data-testid={`partner-card-${p.id}`}
-          className="bg-white border border-[#E5E2D9] rounded-xl p-4 hover:border-[#2D5A27] hover:shadow-sm transition flex flex-col gap-2 group">
+          className="bg-white border border-[#E5E2D9] rounded-xl p-4 hover:border-[#DC2626] hover:shadow-sm transition flex flex-col gap-2 group">
       <div className="flex items-start gap-3">
         <div className="w-10 h-10 rounded-md grid place-items-center text-white flex-none"
               style={{ background: accent }}>
           <Storefront size={14} weight="duotone"/>
         </div>
         <div className="flex-1 min-w-0">
-          <div className="font-heading text-base text-[#1A1A1A] truncate group-hover:text-[#2D5A27]">{p.name}</div>
+          <div className="font-heading text-base text-[#1A1A1A] truncate group-hover:text-[#DC2626]">{p.name}</div>
           {p.business_name && <div className="text-[11px] text-[#5C5A55] truncate">{p.business_name}</div>}
         </div>
         {p.distance_km != null && (
           <span className={`text-[10px] uppercase tracking-[0.15em] font-mono px-1.5 py-0.5 rounded ${
-            p.in_radius ? "bg-[#D4E0D1] text-[#1A3317]" : "bg-[#F4C7B9] text-[#7A2E18]"
+            p.in_radius ? "bg-[#FEE2E2] text-[#7F1D1D]" : "bg-[#F4C7B9] text-[#7A2E18]"
           }`}>
             {p.distance_km} km
           </span>
@@ -274,7 +274,7 @@ function PartnerCard({ p, accent }) {
           </div>
         )}
         <div className="flex items-center gap-1.5">
-          <Sparkle size={10} className={isOpenToday ? "text-[#2D5A27]" : "text-[#8A8780]"}/>
+          <Sparkle size={10} className={isOpenToday ? "text-[#DC2626]" : "text-[#8A8780]"}/>
           <span>{isOpenToday ? "Open today" : "Closed today"}</span>
         </div>
       </div>
@@ -282,7 +282,7 @@ function PartnerCard({ p, accent }) {
         <span className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
           {prettyLabel(p.service_mode)}
         </span>
-        <span className="inline-flex items-center gap-1 text-[11px] text-[#2D5A27] group-hover:translate-x-0.5 transition">
+        <span className="inline-flex items-center gap-1 text-[11px] text-[#DC2626] group-hover:translate-x-0.5 transition">
           View <ArrowRight size={11} weight="bold"/>
         </span>
       </div>
@@ -311,11 +311,11 @@ export function MePartnerDetail() {
 
   if (err) return <Empty msg={err}/>;
   if (!p) return <Skeleton/>;
-  const accent = CAT_COLOR[p.category] || "#2D5A27";
+  const accent = CAT_COLOR[p.category] || "#DC2626";
 
   return (
     <div className="space-y-5" data-testid="me-partner-detail">
-      <Link to={`/me/services/${p.subcategory}`} className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#2D5A27]">
+      <Link to={`/me/services/${p.subcategory}`} className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#DC2626]">
         <ArrowLeft size={11}/> Back to {prettyLabel(p.subcategory)} partners
       </Link>
 
@@ -350,7 +350,7 @@ export function MePartnerDetail() {
             <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">Catalog</div>
             <h2 className="font-heading text-xl text-[#1A1A1A]">Available now</h2>
           </div>
-          <Link to="/me/orders" className="text-xs text-[#2D5A27] hover:underline inline-flex items-center gap-1">
+          <Link to="/me/orders" className="text-xs text-[#DC2626] hover:underline inline-flex items-center gap-1">
             My orders <ArrowRight size={10} weight="bold"/>
           </Link>
         </div>
@@ -379,7 +379,7 @@ export function MePartnerDetail() {
 function ProductCard({ prod, accent, onOrder }) {
   const isRental = prod.type === "rental";
   return (
-    <div className="bg-white border border-[#E5E2D9] rounded-xl p-4 hover:border-[#2D5A27] transition flex flex-col gap-2"
+    <div className="bg-white border border-[#E5E2D9] rounded-xl p-4 hover:border-[#DC2626] transition flex flex-col gap-2"
           data-testid={`product-card-${prod.id}`}>
       <div className="flex items-start gap-3">
         <div className="w-10 h-10 rounded-md grid place-items-center text-white flex-none" style={{ background: accent }}>
@@ -390,7 +390,7 @@ function ProductCard({ prod, accent, onOrder }) {
           {prod.description && <div className="text-[11px] text-[#5C5A55] line-clamp-2">{prod.description}</div>}
         </div>
         <span className={`text-[9px] uppercase tracking-[0.15em] px-1.5 py-0.5 rounded ${
-          isRental ? "bg-[#F4C7B9] text-[#7A2E18]" : "bg-[#D4E0D1] text-[#1A3317]"
+          isRental ? "bg-[#F4C7B9] text-[#7A2E18]" : "bg-[#FEE2E2] text-[#7F1D1D]"
         }`}>{prod.type}</span>
       </div>
       <div className="text-xs text-[#1A1A1A] font-mono">
@@ -409,7 +409,7 @@ function ProductCard({ prod, accent, onOrder }) {
         </span>
         <button onClick={onOrder} data-testid={`order-${prod.id}`}
                  disabled={prod.stock === 0}
-                 className="inline-flex items-center gap-1 text-xs h-8 px-3 rounded bg-[#2D5A27] hover:bg-[#3A7033] text-white disabled:opacity-50 disabled:cursor-not-allowed">
+                 className="inline-flex items-center gap-1 text-xs h-8 px-3 rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white disabled:opacity-50 disabled:cursor-not-allowed">
           {isRental ? "Rent now" : "Order"} <ArrowRight size={10} weight="bold"/>
         </button>
       </div>
@@ -580,7 +580,7 @@ function CheckoutModal({ product, partner, onClose }) {
         </div>
 
         <button onClick={submit} disabled={busy} data-testid="ckt-submit"
-                 className="w-full h-11 rounded bg-[#2D5A27] hover:bg-[#3A7033] text-white text-sm font-medium disabled:opacity-60">
+                 className="w-full h-11 rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-medium disabled:opacity-60">
           {busy
             ? (payment === "online" ? "Launching checkout…" : "Placing order…")
             : (payment === "online" ? `Pay ₹${grand.toFixed(2)} securely` : "Place order")}
@@ -599,11 +599,11 @@ function PaymentOption({ on, onClick, title, sub, badge, testid }) {
   return (
     <button type="button" onClick={onClick} data-testid={testid}
              className={`text-left p-3 rounded border transition relative ${
-               on ? "border-[#2D5A27] bg-[#F0F7EE]"
-                  : "border-[#E5E2D9] bg-white hover:border-[#2D5A27]"
+               on ? "border-[#DC2626] bg-[#FEE2E2]"
+                  : "border-[#E5E2D9] bg-white hover:border-[#DC2626]"
              }`}>
       {badge && (
-        <span className="absolute -top-2 right-2 px-1.5 py-0.5 text-[8px] uppercase tracking-[0.15em] rounded bg-[#2D5A27] text-white">
+        <span className="absolute -top-2 right-2 px-1.5 py-0.5 text-[8px] uppercase tracking-[0.15em] rounded bg-[#DC2626] text-white">
           {badge}
         </span>
       )}

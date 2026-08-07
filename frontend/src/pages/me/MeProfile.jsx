@@ -88,16 +88,23 @@ export default function MeProfile() {
   if (!me) return <div className="p-8 text-center text-sm text-[#5C5A55]" data-testid="mp-loading">Loading…</div>;
 
   return (
-    <div className="space-y-4 pb-4" data-testid="me-profile">
+    <div className="font-body px-4 py-4 space-y-4 pb-4" data-testid="me-profile">
       {/* Hero card */}
-      <div className="bg-gradient-to-br from-[#2D5A27] to-[#3F7A37] text-white rounded-md p-5">
-        <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] opacity-80">
-          <User size={11} weight="fill"/> My Profile
-        </div>
-        <h1 className="font-heading text-2xl mt-1">{me.name}</h1>
-        <div className="text-xs opacity-90 mt-1 inline-flex items-center gap-2">
-          <span className="font-mono">{me.customer_code || "—"}</span>
-          {me.status === "active" && <span className="inline-flex items-center gap-1 bg-white/15 rounded px-1.5 py-0.5"><CheckCircle size={10} weight="fill"/>{me.status}</span>}
+      <div className="bg-gradient-to-br from-[#DC2626] to-[#7F1D1D] text-white rounded-3xl p-5 shadow-[0_20px_50px_rgba(220,38,38,0.20)] relative overflow-hidden">
+        <div className="absolute -top-12 -right-8 w-40 h-40 rounded-full bg-white/10 blur-2xl"/>
+        <div className="relative">
+          <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] opacity-90 font-bold">
+            <User size={11} weight="fill"/> My Profile
+          </div>
+          <h1 className="font-display font-black text-2xl mt-1 tracking-tight">{me.name}</h1>
+          <div className="text-xs opacity-90 mt-1 inline-flex items-center gap-2">
+            <span className="font-mono">{me.customer_code || "—"}</span>
+            {me.status === "active" && (
+              <span className="inline-flex items-center gap-1 bg-white/15 rounded-full px-2 py-0.5">
+                <CheckCircle size={10} weight="fill"/>{me.status}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -105,13 +112,13 @@ export default function MeProfile() {
       <div className="flex items-center gap-2">
         {!editing ? (
           <button onClick={() => setEditing(true)} data-testid="mp-edit"
-                  className="h-10 px-3 inline-flex items-center gap-2 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+                  className="h-10 px-3 inline-flex items-center gap-2 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-sm font-medium">
             <PencilSimple size={14}/>Edit profile
           </button>
         ) : (
           <>
             <button onClick={save} disabled={busy} data-testid="mp-save"
-                    className="h-10 px-3 inline-flex items-center gap-2 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+                    className="h-10 px-3 inline-flex items-center gap-2 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded-md text-sm font-medium">
               <FloppyDisk size={14}/>{busy ? "Saving…" : "Save"}
             </button>
             <button onClick={() => { setEditing(false); load(); }} data-testid="mp-cancel"
@@ -131,9 +138,9 @@ export default function MeProfile() {
 
       {/* Iter 73 — Your primary waste (D-BMW) — sits above Personal so
           the customer can update their declared waste in one tap. */}
-      <div className="bg-[#EFF3EE] border border-[#D4E0D1] rounded-md p-4"
+      <div className="bg-[#EFF3EE] border border-[#FEE2E2] rounded-md p-4"
             data-testid="mp-primary-waste-section">
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#2D5A27] font-semibold">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-[#DC2626] font-semibold">
           Your primary waste
         </div>
         <div className="text-[12px] text-[#5C5A55] mt-0.5">
@@ -158,15 +165,15 @@ export default function MeProfile() {
                       aria-pressed={on}
                       className={`h-9 px-3 rounded-full border text-xs font-medium transition-colors ${
                         on
-                          ? "bg-[#2D5A27] text-white border-[#2D5A27]"
-                          : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:border-[#2D5A27]"
+                          ? "bg-[#DC2626] text-white border-[#DC2626]"
+                          : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:border-[#DC2626]"
                       }`}>
                 {on ? "✓ " : ""}{o.name}
               </button>
             ) : (
               <span key={o.id}
                     data-testid={`mp-primary-waste-chip-${o.id}`}
-                    className="h-9 px-3 inline-flex items-center rounded-full bg-white border border-[#D4E0D1] text-xs text-[#2D5A27] font-medium">
+                    className="h-9 px-3 inline-flex items-center rounded-full bg-white border border-[#FEE2E2] text-xs text-[#DC2626] font-medium">
                 ✓ {o.name}
               </span>
             );
@@ -175,7 +182,7 @@ export default function MeProfile() {
             <button type="button"
                     onClick={() => setEditing(true)}
                     data-testid="mp-primary-waste-add"
-                    className="h-9 px-3 rounded-full border border-dashed border-[#2D5A27] text-xs text-[#2D5A27] font-medium hover:bg-white">
+                    className="h-9 px-3 rounded-full border border-dashed border-[#DC2626] text-xs text-[#DC2626] font-medium hover:bg-white">
               + Add your primary waste
             </button>
           )}
@@ -253,13 +260,13 @@ export default function MeProfile() {
                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
               </div>
               <button onClick={useGps} type="button" data-testid="mp-gps"
-                      className="text-xs text-[#2D5A27] hover:underline inline-flex items-center gap-1">
+                      className="text-xs text-[#DC2626] hover:underline inline-flex items-center gap-1">
                 <MapPin size={12}/>Use my current location
               </button>
             </div>
           ) : (me.latitude && me.longitude
               ? <a href={`https://www.google.com/maps?q=${me.latitude},${me.longitude}`}
-                    target="_blank" rel="noopener" className="text-[#2D5A27] hover:underline font-mono text-xs inline-flex items-center gap-1">
+                    target="_blank" rel="noopener" className="text-[#DC2626] hover:underline font-mono text-xs inline-flex items-center gap-1">
                   {Number(me.latitude).toFixed(5)}, {Number(me.longitude).toFixed(5)} <ArrowSquareOut size={11}/>
                 </a>
               : "—")}
@@ -274,7 +281,7 @@ export default function MeProfile() {
         <Field label="Ward"><span>{me.ward_name || "—"}</span></Field>
         <Field label="Health zone">
           {me.zone_name ? (
-            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#D4E0D1] text-[#2D5A27]">
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] uppercase tracking-[0.18em] bg-[#FEE2E2] text-[#DC2626]">
               {me.zone_name}
             </span>
           ) : <span className="text-[10px] text-[#7A2E18] bg-[#F4C7B9] px-2 py-0.5 rounded uppercase tracking-wider">No zone mapped</span>}
@@ -332,7 +339,7 @@ export default function MeProfile() {
         </Field>
         <Field label="Service status">
           <span className={`text-[10px] px-2 py-0.5 rounded uppercase tracking-wider ${
-            me.service_status === "active" ? "bg-[#D4E0D1] text-[#2D5A27]" :
+            me.service_status === "active" ? "bg-[#FEE2E2] text-[#DC2626]" :
             me.service_status === "stopped" ? "bg-[#F4C7B9] text-[#7A2E18]" :
             "bg-[#F9E4B7] text-[#7A5A11]"
           }`}>{(me.service_status || "active").replace(/_/g, " ")}</span>
@@ -342,7 +349,7 @@ export default function MeProfile() {
             <label className="inline-flex items-center gap-2">
               <input type="checkbox" checked={form.vehicle_access}
                      onChange={e => setForm(s => ({ ...s, vehicle_access: e.target.checked }))}
-                     data-testid="mp-veh-acc" className="accent-[#2D5A27]"/>
+                     data-testid="mp-veh-acc" className="accent-[#DC2626]"/>
               <span className="text-sm">Yes, vehicle can reach my address</span>
             </label>
           ) : (me.vehicle_access ? "Yes" : "No")}
@@ -381,7 +388,7 @@ export default function MeProfile() {
 const Section = ({ title, subtitle, icon: I, children }) => (
   <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
     <div className="px-4 py-2.5 border-b border-[#E5E2D9] flex items-center gap-2">
-      {I && <I size={13} className="text-[#2D5A27]"/>}
+      {I && <I size={13} className="text-[#DC2626]"/>}
       <div>
         <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">{title}</div>
         {subtitle && <div className="text-[10px] text-[#8A8780]">{subtitle}</div>}
@@ -522,17 +529,17 @@ function SecuritySection({ phone }) {
                  onChange={e => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                  placeholder="••••••"
                  data-testid="mp-sec-new-pin"
-                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#DC2626]"/>
           <input type="password" inputMode="numeric" maxLength={6}
                  value={confirmPin}
                  onChange={e => setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                  placeholder="Confirm"
                  data-testid="mp-sec-confirm-pin"
-                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#DC2626]"/>
           <div className="flex gap-2">
             <button onClick={savePin} disabled={busy || newPin.length !== 6 || newPin !== confirmPin}
                     data-testid="mp-sec-save"
-                    className="flex-1 h-10 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+                    className="flex-1 h-10 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded-md text-sm font-medium">
               {busy ? "Saving…" : "Save passcode"}
             </button>
             <button onClick={reset}
@@ -550,31 +557,31 @@ function SecuritySection({ phone }) {
               <div className="mt-1 font-mono text-2xl tracking-[0.4em] text-[#7A5A11] font-bold">{devOtp}</div>
             </div>
           ) : emailHint ? (
-            <div className="text-[11px] text-[#2D5A27] bg-[#EFF3EE] border border-[#D4E0D1] rounded p-2 text-center">
+            <div className="text-[11px] text-[#DC2626] bg-[#EFF3EE] border border-[#FEE2E2] rounded p-2 text-center">
               Reset code sent to <b>{emailHint}</b>
             </div>
           ) : null}
           <input value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
                  inputMode="numeric" maxLength={6} placeholder="6-digit reset code"
                  data-testid="mp-sec-otp"
-                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#DC2626]"/>
           <input type="password" inputMode="numeric" maxLength={6}
                  value={newPin}
                  onChange={e => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                  placeholder="New passcode"
                  data-testid="mp-sec-forgot-new"
-                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#DC2626]"/>
           <input type="password" inputMode="numeric" maxLength={6}
                  value={confirmPin}
                  onChange={e => setConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                  placeholder="Confirm passcode"
                  data-testid="mp-sec-forgot-confirm"
-                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#2D5A27]"/>
+                 className="w-full h-14 px-4 border border-[#E5E2D9] rounded-md font-mono text-2xl tracking-[0.4em] text-center focus:outline-none focus:border-[#DC2626]"/>
           <div className="flex gap-2">
             <button onClick={submitForgot}
                     disabled={busy || otp.length !== 6 || newPin.length !== 6 || newPin !== confirmPin}
                     data-testid="mp-sec-forgot-submit"
-                    className="flex-1 h-10 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
+                    className="flex-1 h-10 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded-md text-sm font-medium">
               {busy ? "Resetting…" : "Reset passcode"}
             </button>
             <button onClick={reset}

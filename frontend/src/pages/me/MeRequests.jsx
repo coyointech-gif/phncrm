@@ -11,16 +11,16 @@ import {
 
 const STATE_STYLE = {
   NEW: "bg-[#F9E4B7] text-[#7A5A11]",
-  QUOTED: "bg-[#D4E0D1] text-[#1A3317]",
+  QUOTED: "bg-[#FEE2E2] text-[#7F1D1D]",
   APPROVED: "bg-[#C8E6C9] text-[#1B5E20]",
   REJECTED: "bg-[#F4C7B9] text-[#7A2E18]",
   SCHEDULED: "bg-[#BBDEFB] text-[#0D47A1]",
   IN_PROGRESS: "bg-[#F9E4B7] text-[#7A5A11]",
-  COMPLETED: "bg-[#2D5A27] text-white",
+  COMPLETED: "bg-[#DC2626] text-white",
   CANCELLED: "bg-[#E5E2D9] text-[#5C5A55]",
 };
 const PRIORITY_STYLE = {
-  NORMAL: "bg-[#D4E0D1] text-[#2D5A27]",
+  NORMAL: "bg-[#FEE2E2] text-[#DC2626]",
   HIGH: "bg-[#F9E4B7] text-[#7A5A11]",
   URGENT: "bg-[#F4C7B9] text-[#7A2E18]",
   EMERGENCY: "bg-[#F4C7B9] text-[#7A2E18]",
@@ -155,7 +155,7 @@ export default function MeRequests() {
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchEnd}
-      className="space-y-4 relative touch-pan-y"
+      className="space-y-4 relative touch-pan-y px-4 py-4"
       style={{ transform: pull ? `translateY(${pull}px)` : undefined,
                 transition: refreshing || pull === 0 ? "transform 240ms ease" : "none" }}
       data-testid="me-requests">
@@ -169,7 +169,7 @@ export default function MeRequests() {
             <ArrowsClockwise
               size={14}
               weight={refreshing ? "bold" : "regular"}
-              className={refreshing ? "animate-spin text-[#2D5A27]" : "text-[#5C5A55]"}
+              className={refreshing ? "animate-spin text-[#DC2626]" : "text-[#5C5A55]"}
               style={{ transform: refreshing ? undefined : `rotate(${ptrProgress * 320}deg)` }}
             />
           </div>
@@ -182,14 +182,14 @@ export default function MeRequests() {
           <div className="font-heading text-2xl">My requests</div>
         </div>
         <button onClick={() => setOpen(true)} data-testid="mr-new"
-                className="h-10 px-3 inline-flex items-center gap-2 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium">
+                className="h-10 px-3 inline-flex items-center gap-2 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-sm font-medium">
           <Plus size={14}/>New Request
         </button>
       </div>
 
       {/* ---------- ACTIVE ---------- */}
       <section data-testid="mr-active-section">
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#2D5A27] font-semibold mb-2 flex items-center gap-1.5">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-[#DC2626] font-semibold mb-2 flex items-center gap-1.5">
           <Clock size={11} weight="fill"/>Active · {activeCount}
         </div>
         {activeCount === 0 ? (
@@ -238,16 +238,16 @@ export default function MeRequests() {
 
 const SrRow = ({ r }) => (
   <Link to={`/me/tracking/${r.id}`}
-        className="block bg-white border border-[#E5E2D9] rounded-md p-4 hover:border-[#2D5A27] transition-colors"
+        className="block bg-white border border-[#E5E2D9] rounded-md p-4 hover:border-[#DC2626] transition-colors"
         data-testid={`mr-sr-${r.id}`}>
     <div className="flex items-start gap-3">
-      <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center shrink-0">
-        <Truck size={16} color="#2D5A27" weight="fill"/>
+      <div className="w-10 h-10 rounded-md bg-[#FEE2E2] flex items-center justify-center shrink-0">
+        <Truck size={16} color="#DC2626" weight="fill"/>
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]">Service</span>
-          <span className="font-mono text-[11px] text-[#2D5A27]"
+          <span className="font-mono text-[11px] text-[#DC2626]"
                 data-testid={`mr-sr-no-${r.id}`}>{r.request_no}</span>
           <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${STATE_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status}</span>
           {r.priority && r.priority !== "NORMAL" && (
@@ -265,7 +265,7 @@ const SrRow = ({ r }) => (
           {r.scheduled_date && r.scheduled_date !== r.preferred_date && <> · scheduled <strong>{r.scheduled_date}</strong></>}
         </div>
         {r.quote_amount && (
-          <div className="text-xs text-[#2D5A27] mt-0.5">
+          <div className="text-xs text-[#DC2626] mt-0.5">
             <CurrencyInr size={11} className="inline"/>{r.quote_amount}
           </div>
         )}
@@ -360,7 +360,7 @@ const BagRow = ({ r }) => {
             {needsPay && (
               <a href={r.payment_link_url} target="_blank" rel="noopener noreferrer"
                   data-testid={`mr-bag-pay-${r.id}`}
-                  className="inline-flex items-center gap-1 h-8 px-3 rounded bg-[#2D5A27] hover:bg-[#3A7033] text-white text-xs font-medium">
+                  className="inline-flex items-center gap-1 h-8 px-3 rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-medium">
                 <CurrencyInr size={11}/>Pay now
               </a>
             )}
@@ -518,8 +518,8 @@ function CreateRequestWizard({ onClose, onCreated }) {
             <div className="space-y-4" data-testid="mr-step-type">
               {/* Default Zone Panel */}
               {zoneSnap && (zoneSnap.zone_name || zoneSnap.lsgd_name) && (
-                <div className="border-2 border-[#2D5A27] bg-[#EFF3EE] rounded-md p-4" data-testid="mr-default-zone">
-                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#2D5A27] mb-1">Your Default Service Area</div>
+                <div className="border-2 border-[#DC2626] bg-[#EFF3EE] rounded-md p-4" data-testid="mr-default-zone">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#DC2626] mb-1">Your Default Service Area</div>
                   <div className="font-heading text-base text-[#1A1A1A]">
                     {zoneSnap.zone_name || zoneSnap.lsgd_name}
                   </div>
@@ -544,7 +544,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                           <div className="text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">Home Service Dates</div>
                           <div className="flex flex-wrap gap-1 mt-0.5">
                             {zoneSnap.home_service_dates.slice(0, 3).map(d => (
-                              <span key={d} className="text-[10px] font-mono px-2 py-0.5 bg-white border border-[#D4E0D1] rounded text-[#2D5A27]">
+                              <span key={d} className="text-[10px] font-mono px-2 py-0.5 bg-white border border-[#FEE2E2] rounded text-[#DC2626]">
                                 {new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                               </span>
                             ))}
@@ -556,7 +556,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                           <div className="text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">Drop Dates</div>
                           <div className="flex flex-wrap gap-1 mt-0.5">
                             {zoneSnap.drop_dates.slice(0, 3).map(d => (
-                              <span key={d} className="text-[10px] font-mono px-2 py-0.5 bg-white border border-[#D4E0D1] rounded text-[#2D5A27]">
+                              <span key={d} className="text-[10px] font-mono px-2 py-0.5 bg-white border border-[#FEE2E2] rounded text-[#DC2626]">
                                 {new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                               </span>
                             ))}
@@ -576,8 +576,8 @@ function CreateRequestWizard({ onClose, onCreated }) {
                 ].map(opt => (
                   <button key={opt.v} onClick={() => setF(s => ({ ...s, service_category_type: opt.v }))}
                           data-testid={`mr-type-${opt.v}`}
-                          className={`w-full text-left p-4 rounded-md border transition flex items-center gap-3 ${f.service_category_type === opt.v ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
-                    <opt.I size={22} weight={f.service_category_type === opt.v ? "fill" : "regular"} className={f.service_category_type === opt.v ? "text-[#2D5A27]" : "text-[#5C5A55]"}/>
+                          className={`w-full text-left p-4 rounded-md border transition flex items-center gap-3 ${f.service_category_type === opt.v ? "border-[#DC2626] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                    <opt.I size={22} weight={f.service_category_type === opt.v ? "fill" : "regular"} className={f.service_category_type === opt.v ? "text-[#DC2626]" : "text-[#5C5A55]"}/>
                     <div className="flex-1">
                       <div className="text-sm font-medium">{opt.l}</div>
                       <div className="text-[11px] text-[#5C5A55]">{opt.d}</div>
@@ -598,7 +598,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                       <div key={`${al.drop_location_id}-${al.date}`}
                            className="flex items-center gap-2 px-2 py-1.5 bg-white border border-[#E5E2D9] rounded text-[11px]"
                            data-testid={`mr-alt-${i}`}>
-                        <Calendar size={11} className="text-[#2D5A27] shrink-0"/>
+                        <Calendar size={11} className="text-[#DC2626] shrink-0"/>
                         <span className="font-mono text-[#1A1A1A] shrink-0">
                           {new Date(al.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                         </span>
@@ -627,7 +627,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                 return (
                   <button key={opt.v} onClick={() => setF(s => ({ ...s, priority: opt.v }))}
                           data-testid={`mr-prio-${opt.v}`}
-                          className={`w-full text-left p-4 rounded-md border transition ${f.priority === opt.v ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                          className={`w-full text-left p-4 rounded-md border transition ${f.priority === opt.v ? "border-[#DC2626] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                     <div className="flex items-center gap-2">
                       <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${PRIORITY_STYLE[opt.v]}`}>{opt.l}</span>
                       {charge && <span className="ml-auto text-[11px] font-mono text-[#7A2E18]">+₹{Number(charge.amount).toFixed(0)}</span>}
@@ -656,7 +656,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                     <button key={c.category}
                             onClick={() => setF(s => ({ ...s, waste_category: c.category, package_id: "" }))}
                             data-testid={`mr-cat-${c.category}`}
-                            className={`px-3 py-1.5 rounded-md text-xs border transition inline-flex items-center gap-1.5 ${f.waste_category === c.category ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                            className={`px-3 py-1.5 rounded-md text-xs border transition inline-flex items-center gap-1.5 ${f.waste_category === c.category ? "bg-[#DC2626] text-white border-[#DC2626]" : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                       <Recycle size={11}/>{c.category}<span className="opacity-60">· {c.types.length}</span>
                     </button>
                   ))}
@@ -676,9 +676,9 @@ function CreateRequestWizard({ onClose, onCreated }) {
                         {packages.map(p => (
                           <button key={p.id} onClick={() => setF(s => ({ ...s, package_id: p.id }))}
                                   data-testid={`mr-pkg-${p.id}`}
-                                  className={`w-full text-left p-3 border rounded-md transition ${f.package_id === p.id ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                                  className={`w-full text-left p-3 border rounded-md transition ${f.package_id === p.id ? "border-[#DC2626] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                             <div className="flex items-center gap-2">
-                              <PackageI size={14} className="text-[#2D5A27]" weight={f.package_id === p.id ? "fill" : "regular"}/>
+                              <PackageI size={14} className="text-[#DC2626]" weight={f.package_id === p.id ? "fill" : "regular"}/>
                               <span className="text-sm font-medium flex-1 truncate">{p.name}</span>
                               <span className="font-mono text-sm text-[#1A1A1A]">₹{Number(p.price).toFixed(0)}</span>
                             </div>
@@ -707,7 +707,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                   <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2 flex items-center gap-2">
                     <span>Service date</span>
                     {isDrop && zoneSnap?.default_drop_location?.schedule_type && (
-                      <span className="px-2 py-0.5 bg-[#D4E0D1] text-[#2D5A27] rounded text-[9px] tracking-[0.15em]">
+                      <span className="px-2 py-0.5 bg-[#FEE2E2] text-[#DC2626] rounded text-[9px] tracking-[0.15em]">
                         {zoneSnap.default_drop_location.schedule_type === "alternate_week" ? "Alternate Week" : "Weekly"}
                       </span>
                     )}
@@ -736,7 +736,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                                         description: _stripAnyOfMarker(s.description),
                                       }))}
                                       data-testid={`mr-date-${d}`}
-                                      className={`p-2.5 border rounded-md text-sm flex items-center gap-2 ${f.preferred_date === d ? "border-[#2D5A27] bg-[#EFF3EE] text-[#2D5A27]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                                      className={`p-2.5 border rounded-md text-sm flex items-center gap-2 ${f.preferred_date === d ? "border-[#DC2626] bg-[#EFF3EE] text-[#DC2626]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                                 <Calendar size={12}/>{new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
                               </button>
                             ))}
@@ -838,9 +838,9 @@ function CreateRequestWizard({ onClose, onCreated }) {
 
               {/* FULL BILL */}
               {bill && (
-                <div className="bg-white border-2 border-[#2D5A27] rounded-md p-4" data-testid="mr-bill">
+                <div className="bg-white border-2 border-[#DC2626] rounded-md p-4" data-testid="mr-bill">
                   <div className="flex items-center gap-2 mb-2">
-                    <CurrencyInr size={14} weight="fill" color="#2D5A27"/>
+                    <CurrencyInr size={14} weight="fill" color="#DC2626"/>
                     <div className="font-heading text-sm">Bill Summary</div>
                   </div>
                   <div className="space-y-1 text-xs">
@@ -859,7 +859,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                     ))}
                     <div className="border-t border-[#E5E2D9] pt-1.5 mt-1.5 flex justify-between font-semibold text-sm">
                       <span>Total</span>
-                      <span className="font-mono text-[#2D5A27]" data-testid="mr-bill-total">₹{bill.total.toFixed(2)}</span>
+                      <span className="font-mono text-[#DC2626]" data-testid="mr-bill-total">₹{bill.total.toFixed(2)}</span>
                     </div>
                   </div>
                 </div>
@@ -873,12 +873,12 @@ function CreateRequestWizard({ onClose, onCreated }) {
           <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] self-center">Step {isDrop && step >= 3 ? step - 1 : step} / {totalSteps}</div>
           {step < 4 ? (
             <button onClick={goNext} disabled={!canNext} data-testid="mr-next"
-                    className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+                    className="h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
               Continue<ArrowRight size={14}/>
             </button>
           ) : (
             <button onClick={submit} disabled={busy} data-testid="mr-submit"
-                    className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
+                    className="h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
               <CheckCircle size={14} weight="bold"/>{busy ? "Submitting…" : `Confirm · ₹${(bill?.total || 0).toFixed(0)}`}
             </button>
           )}

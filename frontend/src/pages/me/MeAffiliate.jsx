@@ -64,9 +64,9 @@ export default function MeAffiliate() {
   const link = absUrl(data.referral_link);
 
   return (
-    <div className="space-y-5" data-testid="me-affiliate">
+    <div className="space-y-5 px-4 py-4" data-testid="me-affiliate">
       {/* Hero — wallet */}
-      <div className="bg-gradient-to-br from-[#2D5A27] to-[#3F7A37] rounded-xl p-5 text-white shadow-sm">
+      <div className="bg-gradient-to-br from-[#DC2626] to-[#3F7A37] rounded-xl p-5 text-white shadow-sm">
         <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] opacity-80">
           <Wallet size={12} weight="fill"/> My Reward Wallet
         </div>
@@ -95,16 +95,16 @@ export default function MeAffiliate() {
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button onClick={copyLink} data-testid="ma-copy"
-                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-md border border-[#2D5A27] text-[#2D5A27] text-sm font-medium hover:bg-[#EFF3EE]">
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-md border border-[#DC2626] text-[#DC2626] text-sm font-medium hover:bg-[#EFF3EE]">
             <Copy size={14}/> Copy
           </button>
           <button onClick={shareLink} data-testid="ma-share"
-                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#2D5A27] text-white text-sm font-medium hover:bg-[#3A7033]">
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#DC2626] text-white text-sm font-medium hover:bg-[#B91C1C]">
             <ShareNetwork size={14}/> Share
           </button>
         </div>
         <div className="mt-3 text-[11px] text-[#8A8780] leading-relaxed">
-          Share this link. You'll earn <span className="font-medium text-[#2D5A27]">{(data.reward_pct*100).toFixed(0)}%</span>
+          Share this link. You'll earn <span className="font-medium text-[#DC2626]">{(data.reward_pct*100).toFixed(0)}%</span>
           {" "}cash-back when a referred customer pays for their first package. Payouts are processed manually by our team once your balance crosses ₹{data.payout_min}.
         </div>
       </div>
@@ -118,7 +118,7 @@ export default function MeAffiliate() {
           {k:"ledger",l:"Ledger",i:Receipt},
         ].map(t=>(
           <button key={t.k} onClick={()=>setTab(t.k)} data-testid={`ma-tab-${t.k}`}
-                  className={`flex-1 h-10 text-[11px] uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors ${tab===t.k?"bg-[#2D5A27] text-white":"text-[#5C5A55] hover:bg-[#F7F6F2]"}`}>
+                  className={`flex-1 h-10 text-[11px] uppercase tracking-wider inline-flex items-center justify-center gap-1.5 transition-colors ${tab===t.k?"bg-[#DC2626] text-white":"text-[#5C5A55] hover:bg-[#F7F6F2]"}`}>
             <t.i size={12} weight={tab===t.k?"fill":"regular"}/>{t.l}
           </button>
         ))}
@@ -140,7 +140,7 @@ export default function MeAffiliate() {
           {data.referrals.map(r=>(
             <Row key={r.id}
                   primary={`+ ₹${Number(r.reward_amount).toFixed(2)}`}
-                  primaryClass="text-[#2D5A27] font-semibold"
+                  primaryClass="text-[#DC2626] font-semibold"
                   secondary={`${r.referred_customer_name} · ${r.invoice_no}`}
                   meta={r.rewarded_at ? new Date(r.rewarded_at).toLocaleDateString() : ""}/>
           ))}
@@ -161,7 +161,7 @@ export default function MeAffiliate() {
           {data.ledger.map(l=>(
             <Row key={l.id}
                   primary={`${l.type === "credit" ? "+" : "−"} ₹${Number(l.amount).toFixed(2)}`}
-                  primaryClass={l.type === "credit" ? "text-[#2D5A27] font-semibold" : "text-[#7A2E18] font-semibold"}
+                  primaryClass={l.type === "credit" ? "text-[#DC2626] font-semibold" : "text-[#7A2E18] font-semibold"}
                   secondary={l.source.replace(/_/g," ")}
                   meta={l.ts ? new Date(l.ts).toLocaleDateString() : ""}/>
           ))}
@@ -195,7 +195,7 @@ const Row = ({ primary, primaryClass, secondary, meta, badge }) => (
     </div>
     {badge && (
       <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${
-        badge === "active" || badge === "approved" ? "bg-[#D4E0D1] text-[#1A3317]" :
+        badge === "active" || badge === "approved" ? "bg-[#FEE2E2] text-[#7F1D1D]" :
         "bg-[#F9E4B7] text-[#7A5A11]"
       }`}>{badge}</span>
     )}

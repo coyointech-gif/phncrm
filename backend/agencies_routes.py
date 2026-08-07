@@ -3,7 +3,7 @@
 Two related collections:
   - `collection_agencies` — who picks up waste (Rescigo, Franchise Partner,
                              Municipality, NGO, Private Agency etc.)
-  - `disposal_agencies`   — where waste ends up (KEIL, IMAGE CBWTF,
+  - `disposal_agencies`   — where waste ends up (CBWTF facilities,
                              Maridi Eco Industries, etc.)
 
 Both are tagged with state + district so registration certificates can
@@ -128,14 +128,14 @@ async def seed_defaults():
     if await db.disposal_agencies.count_documents({"tenant_id": tid}) > 0:
         return
     disposals = [
-        {"name": "KEIL — Kerala Enviro Infrastructure Ltd",
-         "kind": "disposal", "state": "Kerala", "district": "Palakkad",
-         "address": "Ambalappara, Palakkad",
-         "license_no": "SPCB/KL/CBWTF/012", "phone": "+91 484 265 0233"},
         {"name": "IMAGE CBWTF",
          "kind": "disposal", "state": "Kerala", "district": "Thiruvananthapuram",
          "address": "IMAGE Building, Vellayambalam, Trivandrum",
          "license_no": "SPCB/KL/CBWTF/008"},
+        {"name": "Palakkad CBWTF",
+         "kind": "disposal", "state": "Kerala", "district": "Palakkad",
+         "address": "Ambalappara, Palakkad",
+         "license_no": "SPCB/KL/CBWTF/012"},
         {"name": "Maridi Eco Industries",
          "kind": "disposal", "state": "Karnataka", "district": "Bengaluru Rural",
          "address": "Anekal, Bengaluru",

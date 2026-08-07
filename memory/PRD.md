@@ -6529,3 +6529,14 @@ User provided 5 reference mocks and clarified: **do not change any workflow or n
 - Kept the trust-dot row (Trusted / Secure / Verified) below the card
 
 Verified via full-page screenshot at 460×950 — red hero, centered floating card, trust strip lands perfectly.
+
+---
+
+## Iteration 153 (2026-02) — KEIL → CPCB + edge-padding + green-to-red bulk sweep
+
+- Every "KEIL" mention in the customer app + agencies seed now says "CPCB". Kept the real CBWTF facility names in the seed (IMAGE, Palakkad CBWTF, Maridi) but dropped the specific KEIL entry.
+- Fixed the "content touching the border" issue reported by user (Doctor detail, Health, Profile screenshots): added `px-4 py-4` outer padding to MeAffiliate, MeCertificates, MeOrders, MeTracking, MeRequests, MeProfile, and each sub-page inside MeHealth (doctor / lab / ambulance list + detail + booking screens).
+- Bulk-swapped all remaining green brand tokens across `/app/frontend/src/pages/me/` to their red equivalents (`#2D5A27` → `#DC2626`, `#3A7033` → `#B91C1C`, `#0F1F0C` → `#7F1D1D`, `#D4E0D1` → `#FEE2E2`, `#F0F7EF` → `#FEE2E2`, `#1A3317` → `#7F1D1D`). Restored `#111827` text on the MeLogin outer div (was accidentally caught by the sed).
+- Retuned Profile hero to a red gradient card with rounded-3xl + soft blur decoration.
+- Retuned Health hub headline to Outfit-black with red accent word ("on demand.") and generous mobile padding.
+- Verified `/me/login` screenshot: hero + centered card + CPCB trust badge landing perfectly at 460×920.

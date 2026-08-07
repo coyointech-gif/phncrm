@@ -14,7 +14,7 @@ import {
 import { MePageTitle, MeCard, MeSection, MeEmpty, MeButton, MeStagger } from "./MeUI";
 
 const TYPE_META = {
-  doctor:       { label: "Doctor consult", Icon: Stethoscope, bg: "bg-[#EEF7EC]", fg: "text-[#2D5A27]" },
+  doctor:       { label: "Doctor consult", Icon: Stethoscope, bg: "bg-[#EEF7EC]", fg: "text-[#DC2626]" },
   lab:          { label: "Lab test",       Icon: TestTube,    bg: "bg-[#EEF2FA]", fg: "text-[#0B2B66]" },
   ambulance:    { label: "Ambulance",      Icon: Truck,       bg: "bg-[#FDE9E4]", fg: "text-[#7A2E18]" },
   home_nursing: { label: "Home nursing",   Icon: FirstAid,    bg: "bg-[#F9E4B7]", fg: "text-[#7A5A11]" },
@@ -22,9 +22,9 @@ const TYPE_META = {
 
 const STATUS_TONE = {
   requested:  { label: "Awaiting confirmation", tone: "text-[#7A5A11] bg-[#F9E4B7]" },
-  confirmed:  { label: "Confirmed",              tone: "text-[#1A3317] bg-[#D4E0D1]" },
+  confirmed:  { label: "Confirmed",              tone: "text-[#7F1D1D] bg-[#FEE2E2]" },
   in_progress:{ label: "In progress",            tone: "text-[#0B2B66] bg-[#DDE7F1]" },
-  completed:  { label: "Completed",              tone: "text-[#1A3317] bg-[#D4E0D1]" },
+  completed:  { label: "Completed",              tone: "text-[#7F1D1D] bg-[#FEE2E2]" },
   cancelled:  { label: "Cancelled",              tone: "text-[#7A2E18] bg-[#F4C7B9]" },
   no_show:    { label: "No show",                tone: "text-[#7A2E18] bg-[#F4C7B9]" },
 };
@@ -136,7 +136,7 @@ export default function MeBookings() {
                   <div className={`w-11 h-11 rounded-xl flex items-center justify-center ${meta.bg}`}>
                     <Icon size={20} weight="duotone" className={meta.fg}/>
                   </div>
-                  <div className="font-display font-bold text-[13px] text-[#0F1F0C]">{meta.label}</div>
+                  <div className="font-display font-bold text-[13px] text-[#7F1D1D]">{meta.label}</div>
                 </Link>
               );
             })}
@@ -222,7 +222,7 @@ function BookingCard({ b, onCancel }) {
             {b.partner_phone && (
               <div className="inline-flex items-center gap-1">
                 <Phone size={11}/>
-                <a href={`tel:${b.partner_phone}`} className="text-[#2D5A27]">{b.partner_phone}</a>
+                <a href={`tel:${b.partner_phone}`} className="text-[#DC2626]">{b.partner_phone}</a>
               </div>
             )}
           </div>
@@ -233,7 +233,7 @@ function BookingCard({ b, onCancel }) {
               {b.payment_status && (
                 <span className={`ml-2 text-[10px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded ${
                   b.payment_status === "paid"
-                    ? "bg-[#D4E0D1] text-[#1A3317]"
+                    ? "bg-[#FEE2E2] text-[#7F1D1D]"
                     : "bg-[#F4C7B9] text-[#7A2E18]"
                 }`}>{b.payment_status}</span>
               )}
@@ -244,7 +244,7 @@ function BookingCard({ b, onCancel }) {
       <div className="flex items-center gap-2 mt-3 flex-wrap">
         <Link to={`/me/services/${b.type}/booking/${b.id}`}
               data-testid={`me-book-view-${b.id}`}
-              className="h-8 px-3 text-[11px] font-medium bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md inline-flex items-center gap-1">
+              className="h-8 px-3 text-[11px] font-medium bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md inline-flex items-center gap-1">
           View details <ArrowRight size={11}/>
         </Link>
         {canCancel && (
@@ -255,8 +255,8 @@ function BookingCard({ b, onCancel }) {
           </button>
         )}
         {b.status === "completed" && (
-          <span className="inline-flex items-center gap-1 text-[11px] text-[#1A3317]">
-            <CheckCircle size={11} weight="fill" color="#2D5A27"/>Completed
+          <span className="inline-flex items-center gap-1 text-[11px] text-[#7F1D1D]">
+            <CheckCircle size={11} weight="fill" color="#DC2626"/>Completed
           </span>
         )}
       </div>

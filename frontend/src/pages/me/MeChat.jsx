@@ -127,22 +127,22 @@ export default function MeChat() {
     <div className="flex flex-col h-[calc(100vh-110px)] bg-white"
          data-testid="me-chat">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-[#E5E2D9] bg-[#F0F7EE]">
+      <div className="px-4 py-3 border-b border-[#E5E2D9] bg-[#FEE2E2]">
         <div className="flex items-center gap-3">
           <RigoAvatar size={40} />
           <div className="flex-1 min-w-0">
             <div className="font-heading text-base leading-tight">
               {meta?.bot_name || "Rigo"}
             </div>
-            <div className="text-[11px] text-[#2D5A27] inline-flex items-center gap-1">
-              <Circle size={7} weight="fill" className={meta?.in_office_hours ? "text-[#2D5A27]" : "text-[#8A8780]"}/>
+            <div className="text-[11px] text-[#DC2626] inline-flex items-center gap-1">
+              <Circle size={7} weight="fill" className={meta?.in_office_hours ? "text-[#DC2626]" : "text-[#8A8780]"}/>
               {meta?.in_office_hours
                 ? "Office team online"
                 : `Office ${meta?.office_start}–${meta?.office_end}, bot always on`}
               <span className="mx-1 opacity-40">·</span>
               <span data-testid="me-chat-live-dot"
                     title="Chat auto-refreshes — new replies appear on their own"
-                    className="inline-block w-1.5 h-1.5 rounded-full bg-[#2D5A27] chat-live-dot"/>
+                    className="inline-block w-1.5 h-1.5 rounded-full bg-[#DC2626] chat-live-dot"/>
               <span className="text-[10px] uppercase tracking-[0.14em] opacity-70">Live</span>
             </div>
           </div>
@@ -199,11 +199,11 @@ export default function MeChat() {
           rows={1}
           autoFocus
           data-testid="me-chat-input"
-          className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none focus:border-[#2D5A27] outline-none"
+          className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none focus:border-[#DC2626] outline-none"
         />
         <button onClick={send} disabled={sending || !draft.trim()}
                 data-testid="me-chat-send"
-                className="h-10 w-10 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white flex items-center justify-center shrink-0">
+                className="h-10 w-10 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60 text-white flex items-center justify-center shrink-0">
           <PaperPlaneRight size={16} weight="fill"/>
         </button>
       </div>
@@ -243,9 +243,9 @@ function Bubble({ m }) {
       )}
       <div className={`relative max-w-[75%] rounded-2xl px-3 py-2 text-sm ${
         mine
-          ? "bg-[#2D5A27] text-white rounded-br-none"
+          ? "bg-[#DC2626] text-white rounded-br-none"
           : bot
-            ? "bg-[#F0F7EE] text-[#1A3317] rounded-bl-none border border-[#D4E0D1]"
+            ? "bg-[#FEE2E2] text-[#7F1D1D] rounded-bl-none border border-[#FEE2E2]"
             : "bg-[#F1F5FA] text-[#15283B] rounded-bl-none border border-[#DDE7F1]"
       }`}>
         <button type="button"
@@ -254,14 +254,14 @@ function Bubble({ m }) {
                 title="Copy message"
                 className={`absolute -top-2 ${mine ? "-left-2" : "-right-2"} opacity-0 group-hover:opacity-100 transition-opacity h-6 w-6 rounded-full border shadow-sm inline-flex items-center justify-center ${
                   mine
-                    ? "bg-white text-[#2D5A27] border-[#D4E0D1] hover:bg-[#F0F7EE]"
+                    ? "bg-white text-[#DC2626] border-[#FEE2E2] hover:bg-[#FEE2E2]"
                     : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"
                 }`}>
           <Copy size={12} weight="bold"/>
         </button>
         {!mine && (
           <div className={`text-[10px] uppercase tracking-[0.12em] mb-0.5 ${
-            bot ? "text-[#2D5A27]" : "text-[#1F3A57]"
+            bot ? "text-[#DC2626]" : "text-[#1F3A57]"
           }`}>
             {m.sender_name}
           </div>
@@ -313,7 +313,7 @@ function MeChatDownload() {
       <button onClick={() => setOpen(v => !v)}
               data-testid="me-chat-download-btn"
               title="Download my chat history"
-              className="p-2 rounded-full hover:bg-white text-[#2D5A27] transition-colors">
+              className="p-2 rounded-full hover:bg-white text-[#DC2626] transition-colors">
         <DownloadSimple size={18} weight="fill"/>
       </button>
       {open && (
@@ -322,13 +322,13 @@ function MeChatDownload() {
              data-testid="me-chat-download-menu">
           <button onClick={() => download("txt")} disabled={busy}
                   data-testid="me-chat-download-txt"
-                  className="w-full text-left px-3 py-2.5 hover:bg-[#F0F7EE] text-sm text-[#1A1A1A] disabled:opacity-60">
+                  className="w-full text-left px-3 py-2.5 hover:bg-[#FEE2E2] text-sm text-[#1A1A1A] disabled:opacity-60">
             <div className="font-medium">Download all — TXT</div>
             <div className="text-[10px] text-[#8A8780]">Readable transcript</div>
           </button>
           <button onClick={() => download("csv")} disabled={busy}
                   data-testid="me-chat-download-csv"
-                  className="w-full text-left px-3 py-2.5 border-t border-[#F0EEE6] hover:bg-[#F0F7EE] text-sm text-[#1A1A1A] disabled:opacity-60">
+                  className="w-full text-left px-3 py-2.5 border-t border-[#F0EEE6] hover:bg-[#FEE2E2] text-sm text-[#1A1A1A] disabled:opacity-60">
             <div className="font-medium">Download all — CSV</div>
             <div className="text-[10px] text-[#8A8780]">For Excel / Sheets</div>
           </button>

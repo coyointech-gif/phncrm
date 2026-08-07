@@ -11,9 +11,9 @@ import {
 
 const STATUS_META = {
   placed:      { label: "Placed",      Icon: Clock,       color: "#0B2B66" },
-  confirmed:   { label: "Confirmed",   Icon: CheckCircle, color: "#2D5A27" },
+  confirmed:   { label: "Confirmed",   Icon: CheckCircle, color: "#DC2626" },
   in_progress: { label: "On the way",  Icon: Truck,       color: "#C9A227" },
-  delivered:   { label: "Delivered",   Icon: Package,     color: "#1A3317" },
+  delivered:   { label: "Delivered",   Icon: Package,     color: "#7F1D1D" },
   cancelled:   { label: "Cancelled",   Icon: XCircle,     color: "#7A2E18" },
 };
 
@@ -66,13 +66,13 @@ export default function MeOrders() {
   }
 
   return (
-    <div className="space-y-5" data-testid="me-orders">
+    <div className="space-y-5 px-4 py-4" data-testid="me-orders">
       <header className="flex items-center justify-between">
         <div>
           <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">My orders</div>
           <h1 className="font-heading text-2xl text-[#1A1A1A]">Order history</h1>
         </div>
-        <Link to="/me/services" className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#2D5A27]">
+        <Link to="/me/services" className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#DC2626]">
           <ShoppingBag size={11}/> Browse services
         </Link>
       </header>
@@ -80,7 +80,7 @@ export default function MeOrders() {
       {orders.length === 0 ? (
         <div className="bg-white border border-[#E5E2D9] rounded-xl p-8 text-center">
           <div className="text-sm text-[#5C5A55] mb-3">You haven't placed any orders yet.</div>
-          <Link to="/me/services" className="inline-flex items-center gap-1.5 h-10 px-4 rounded bg-[#2D5A27] text-white text-xs font-medium">
+          <Link to="/me/services" className="inline-flex items-center gap-1.5 h-10 px-4 rounded bg-[#DC2626] text-white text-xs font-medium">
             Browse services <ArrowRight size={11} weight="bold"/>
           </Link>
         </div>
@@ -91,7 +91,7 @@ export default function MeOrders() {
             return (
               <button key={o.id} onClick={() => setSelected(o)}
                        data-testid={`order-${o.id}`}
-                       className="w-full text-left bg-white border border-[#E5E2D9] rounded-md p-4 flex items-center gap-3 hover:border-[#2D5A27] transition">
+                       className="w-full text-left bg-white border border-[#E5E2D9] rounded-md p-4 flex items-center gap-3 hover:border-[#DC2626] transition">
                 <div className="w-10 h-10 rounded-md grid place-items-center flex-none"
                       style={{ background: m.color + "20", color: m.color }}>
                   <m.Icon size={14} weight="duotone"/>
@@ -200,28 +200,28 @@ function OrderDetailDrawer({ o, onClose, onCancel, onPayNow }) {
         </div>
 
         {delivery && delivery.status !== "pending" && delivery.status !== "delivered" && (
-          <div className="bg-[#F0F7EE] border border-[#2D5A27]/20 rounded-md p-3.5 space-y-2.5"
+          <div className="bg-[#FEE2E2] border border-[#DC2626]/20 rounded-md p-3.5 space-y-2.5"
                 data-testid="delivery-box">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-[10px] uppercase tracking-[0.22em] text-[#2D5A27] font-semibold">
+                <div className="text-[10px] uppercase tracking-[0.22em] text-[#DC2626] font-semibold">
                   Delivery in progress
                 </div>
-                <div className="text-xs text-[#1A3317] mt-0.5 capitalize">
+                <div className="text-xs text-[#7F1D1D] mt-0.5 capitalize">
                   {delivery.status.replace(/_/g, " ")}
                 </div>
               </div>
-              <Truck size={20} weight="duotone" className="text-[#2D5A27]"/>
+              <Truck size={20} weight="duotone" className="text-[#DC2626]"/>
             </div>
             <div className="bg-white rounded p-3 text-center">
               <div className="text-[9px] uppercase tracking-[0.22em] text-[#5C5A55] mb-1">
                 Share this OTP at the door
               </div>
-              <div className="font-mono text-3xl tracking-[0.3em] text-[#2D5A27]"
+              <div className="font-mono text-3xl tracking-[0.3em] text-[#DC2626]"
                     data-testid="delivery-otp">{delivery.otp}</div>
             </div>
             {delivery.staff_name && (
-              <div className="text-xs text-[#1A3317] space-y-1">
+              <div className="text-xs text-[#7F1D1D] space-y-1">
                 <div className="flex items-center gap-1.5"><User size={11}/> {delivery.staff_name}</div>
                 {delivery.staff_phone && (
                   <a href={`tel:${delivery.staff_phone}`} className="inline-flex items-center gap-1.5 underline">
@@ -238,7 +238,7 @@ function OrderDetailDrawer({ o, onClose, onCancel, onPayNow }) {
 
         {canPay && (
           <button onClick={onPayNow} data-testid="pay-now"
-                   className="w-full h-11 rounded bg-[#2D5A27] hover:bg-[#3A7033] text-white text-sm font-medium inline-flex items-center justify-center gap-2">
+                   className="w-full h-11 rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-medium inline-flex items-center justify-center gap-2">
             <CreditCard size={13} weight="bold"/> Pay ₹{o.total.toFixed(2)} online
           </button>
         )}

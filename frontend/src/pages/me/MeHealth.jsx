@@ -14,7 +14,7 @@ const STATUS_META = {
   requested:   { Icon: Hourglass,        color: "#C9A227", lbl: "Awaiting" },
   confirmed:   { Icon: CheckCircle,      color: "#0B2B66", lbl: "Confirmed" },
   in_progress: { Icon: ArrowsClockwise,  color: "#C25D38", lbl: "In progress" },
-  completed:   { Icon: ShieldCheck,      color: "#2D5A27", lbl: "Completed" },
+  completed:   { Icon: ShieldCheck,      color: "#DC2626", lbl: "Completed" },
   cancelled:   { Icon: XCircle,          color: "#8A8780", lbl: "Cancelled" },
   no_show:     { Icon: XCircle,          color: "#7A2E18", lbl: "No-show" },
 };
@@ -24,22 +24,22 @@ const STATUS_META = {
 // =====================================================================
 export function MeHealthHub() {
   return (
-    <div className="space-y-5" data-testid="me-health-hub">
-      <header>
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">Rescigo · Health</div>
-        <h1 className="font-heading text-3xl text-[#1A1A1A] mt-1">
-          Doctors, labs &amp; ambulances <span className="italic text-[#2D5A27]">on demand.</span>
+    <div className="font-body px-5 py-5" data-testid="me-health-hub">
+      <div className="mb-5">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-gray-400 font-bold">Rescigo · Health</div>
+        <h1 className="font-display font-black text-[26px] leading-tight tracking-tight text-[#111827] mt-1">
+          Doctors, labs &amp; ambulances <span className="text-[#DC2626]">on demand.</span>
         </h1>
-        <p className="text-sm text-[#5C5A55] mt-1.5 max-w-xl">
+        <p className="text-[13px] text-gray-500 mt-1.5 leading-relaxed max-w-xl">
           Book teleconsult, schedule a home lab visit or call an ambulance —
           all from your unified Rescigo account.
         </p>
-      </header>
+      </div>
 
-      <section className="grid md:grid-cols-3 gap-3">
+      <section className="grid grid-cols-1 gap-3">
         <Tile to="/me/health/doctors" Icon={Stethoscope} color="#0B2B66"
               title="Doctor consultation" blurb="Teleconsult · clinic · home visits"/>
-        <Tile to="/me/health/labs" Icon={TestTube} color="#2D5A27"
+        <Tile to="/me/health/labs" Icon={TestTube} color="#DC2626"
               title="Lab tests" blurb="Home collection · digital reports"/>
         <Tile to="/me/health/ambulance" Icon={AmbulanceIcon} color="#7A2E18"
               title="Ambulance" blurb="Emergency · scheduled · ICU transport" red/>
@@ -55,7 +55,7 @@ export function MeHealthHub() {
 
 function Tile({ to, Icon, color, title, blurb, red = false }) {
   return (
-    <Link to={to} className="bg-white border border-[#E5E2D9] rounded-xl p-5 hover:shadow-sm hover:border-[#2D5A27] transition-all relative overflow-hidden">
+    <Link to={to} className="bg-white border border-[#E5E2D9] rounded-xl p-5 hover:shadow-sm hover:border-[#DC2626] transition-all relative overflow-hidden">
       {red && <span className="absolute top-2 right-2 text-[9px] uppercase tracking-[0.15em] text-[#7A2E18] bg-[#FCEEEA] px-1.5 py-0.5 rounded">SOS</span>}
       <Icon size={24} weight="duotone" color={color}/>
       <div className="font-heading text-lg mt-2.5" style={{ color }}>{title}</div>
@@ -86,7 +86,7 @@ export function DoctorList() {
   useEffect(() => { load(); }, [mode]);
 
   return (
-    <div className="space-y-4" data-testid="doctor-list">
+    <div className="space-y-4 px-4 py-4" data-testid="doctor-list">
       <BackHeader to="/me/health" title="Doctor consultation"/>
       <div className="flex gap-2 flex-wrap">
         <div className="relative flex-1 min-w-[200px]">
@@ -125,14 +125,14 @@ function DoctorCard({ doctor }) {
   const cheapestFee = ["fee_teleconsult", "fee_clinic", "fee_home"]
     .map(k => p[k]).filter(v => v != null).sort((a, b) => a - b)[0];
   return (
-    <Link to={`/me/health/doctors/${doctor.id}`} className="bg-white rounded-xl border border-[#E5E2D9] p-4 hover:border-[#2D5A27] hover:shadow-sm transition-all">
+    <Link to={`/me/health/doctors/${doctor.id}`} className="bg-white rounded-xl border border-[#E5E2D9] p-4 hover:border-[#DC2626] hover:shadow-sm transition-all">
       <div className="flex items-start gap-3">
-        <div className="w-14 h-14 rounded-full bg-[#F0ECE3] grid place-items-center text-[#2D5A27] flex-none">
+        <div className="w-14 h-14 rounded-full bg-[#F0ECE3] grid place-items-center text-[#DC2626] flex-none">
           <Stethoscope size={20} weight="duotone"/>
         </div>
         <div className="flex-1 min-w-0">
           <div className="font-heading text-base text-[#1A1A1A] truncate">{doctor.name}</div>
-          <div className="text-xs text-[#2D5A27] font-medium">{p.specialty}</div>
+          <div className="text-xs text-[#DC2626] font-medium">{p.specialty}</div>
           <div className="text-[11px] text-[#8A8780] mt-0.5 truncate">{p.qualifications || "—"}</div>
           <div className="flex items-center gap-3 mt-2 text-[11px] text-[#5C5A55]">
             {p.years_experience ? <span><Star size={10} weight="duotone"/> {p.years_experience} yrs</span> : null}
@@ -140,7 +140,7 @@ function DoctorCard({ doctor }) {
           </div>
           <div className="flex gap-1 mt-2">
             {p.fee_teleconsult != null && <Pill v="Tele" color="#0B2B66"/>}
-            {p.fee_clinic != null && <Pill v="Clinic" color="#2D5A27"/>}
+            {p.fee_clinic != null && <Pill v="Clinic" color="#DC2626"/>}
             {p.fee_home != null && <Pill v="Home" color="#C25D38"/>}
           </div>
         </div>
@@ -217,16 +217,16 @@ export function DoctorDetail() {
   };
 
   return (
-    <div className="space-y-4" data-testid="doctor-detail">
+    <div className="space-y-4 px-4 py-4" data-testid="doctor-detail">
       <BackHeader to="/me/health/doctors" title={doctor.name}/>
       <div className="bg-white rounded-xl border border-[#E5E2D9] p-5">
         <div className="flex items-start gap-4">
-          <div className="w-16 h-16 rounded-full bg-[#F0ECE3] grid place-items-center text-[#2D5A27] flex-none">
+          <div className="w-16 h-16 rounded-full bg-[#F0ECE3] grid place-items-center text-[#DC2626] flex-none">
             <Stethoscope size={26} weight="duotone"/>
           </div>
           <div className="flex-1">
             <div className="font-heading text-2xl">{doctor.name}</div>
-            <div className="text-sm text-[#2D5A27]">{p.specialty}</div>
+            <div className="text-sm text-[#DC2626]">{p.specialty}</div>
             <div className="text-xs text-[#5C5A55] mt-0.5">{p.qualifications || "—"} {p.years_experience ? `· ${p.years_experience} yrs exp` : ""}</div>
             {p.bio && <p className="text-xs text-[#5C5A55] mt-2 max-w-prose">{p.bio}</p>}
           </div>
@@ -235,7 +235,7 @@ export function DoctorDetail() {
           {["teleconsult", "clinic", "home"].map(m => (
             p[`fee_${m}`] != null && (
               <button key={m} onClick={() => { setMode(m); setSelSlot(null); }} data-testid={`mode-${m}`}
-                       className={`p-3 rounded-lg border text-left ${mode === m ? "border-[#2D5A27] bg-[#F4F8F2]" : "border-[#E5E2D9]"}`}>
+                       className={`p-3 rounded-lg border text-left ${mode === m ? "border-[#DC2626] bg-[#F4F8F2]" : "border-[#E5E2D9]"}`}>
                 <div className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">{m === "teleconsult" ? "Teleconsult" : m === "clinic" ? "Clinic visit" : "Home visit"}</div>
                 <div className="font-heading text-lg mt-0.5">₹{p[`fee_${m}`]}</div>
               </button>
@@ -261,8 +261,8 @@ export function DoctorDetail() {
                            data-testid={`slot-${day.date}-${s.time}`}
                            className={`h-8 px-2.5 rounded text-[11px] border ${
                              !s.available ? "border-[#F0ECE3] text-[#C0BDB5] cursor-not-allowed line-through" :
-                             selSlot?.date === day.date && selSlot?.time === s.time ? "bg-[#2D5A27] text-white border-[#2D5A27]" :
-                             "bg-white border-[#E5E2D9] text-[#1A1A1A] hover:border-[#2D5A27]"
+                             selSlot?.date === day.date && selSlot?.time === s.time ? "bg-[#DC2626] text-white border-[#DC2626]" :
+                             "bg-white border-[#E5E2D9] text-[#1A1A1A] hover:border-[#DC2626]"
                            }`}>
                     {s.time}
                   </button>
@@ -296,7 +296,7 @@ export function DoctorDetail() {
           )}
         </div>
         <button onClick={book} disabled={busy || !selSlot} data-testid="book-doctor"
-                 className="mt-4 h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium inline-flex items-center gap-1.5">
+                 className="mt-4 h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded text-sm font-medium inline-flex items-center gap-1.5">
           Confirm booking · ₹{fee} <ArrowRight size={12}/>
         </button>
       </div>
@@ -316,19 +316,19 @@ export function LabList() {
       .catch(e => { toast.error(formatErr(e)); setLoading(false); });
   }, []);
   return (
-    <div className="space-y-4" data-testid="lab-list">
+    <div className="space-y-4 px-4 py-4" data-testid="lab-list">
       <BackHeader to="/me/health" title="Lab tests"/>
       {loading && <Skeleton/>}
       <div className="grid md:grid-cols-2 gap-3">
         {partners.map(p => (
           <Link key={p.id} to={`/me/health/labs/${p.id}`}
-                 className="bg-white border border-[#E5E2D9] rounded-xl p-4 hover:border-[#2D5A27] hover:shadow-sm">
+                 className="bg-white border border-[#E5E2D9] rounded-xl p-4 hover:border-[#DC2626] hover:shadow-sm">
             <div className="flex items-start gap-3">
-              <div className="w-12 h-12 rounded-full bg-[#F0ECE3] grid place-items-center text-[#2D5A27]"><TestTube size={18} weight="duotone"/></div>
+              <div className="w-12 h-12 rounded-full bg-[#F0ECE3] grid place-items-center text-[#DC2626]"><TestTube size={18} weight="duotone"/></div>
               <div className="flex-1 min-w-0">
                 <div className="font-heading text-base truncate">{p.name}</div>
                 <div className="text-[11px] text-[#5C5A55] flex items-center gap-1"><MapPin size={9}/> {p.address || "—"}</div>
-                <div className="text-[11px] text-[#2D5A27] mt-1">{p.tests_count} tests offered</div>
+                <div className="text-[11px] text-[#DC2626] mt-1">{p.tests_count} tests offered</div>
               </div>
             </div>
           </Link>
@@ -406,19 +406,19 @@ export function LabDetail() {
 
   if (!partner) return <Skeleton/>;
   return (
-    <div className="space-y-4" data-testid="lab-detail">
+    <div className="space-y-4 px-4 py-4" data-testid="lab-detail">
       <BackHeader to="/me/health/labs" title={partner.name}/>
       <div className="bg-white rounded-xl border border-[#E5E2D9] p-4">
         <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">Visit type</div>
         <div className="mt-2 grid grid-cols-2 gap-2 max-w-md">
           <button onClick={() => setVisitType("home")} data-testid="visit-home"
-                   className={`p-3 rounded-lg border text-left ${visitType === "home" ? "border-[#2D5A27] bg-[#F4F8F2]" : "border-[#E5E2D9]"}`}>
-            <House size={14} weight="duotone" color="#2D5A27"/>
+                   className={`p-3 rounded-lg border text-left ${visitType === "home" ? "border-[#DC2626] bg-[#F4F8F2]" : "border-[#E5E2D9]"}`}>
+            <House size={14} weight="duotone" color="#DC2626"/>
             <div className="text-sm font-medium mt-1">Home collection</div>
             <div className="text-[10px] text-[#8A8780]">Sample collected at your address</div>
           </button>
           <button onClick={() => setVisitType("walk_in")}
-                   className={`p-3 rounded-lg border text-left ${visitType === "walk_in" ? "border-[#2D5A27] bg-[#F4F8F2]" : "border-[#E5E2D9]"}`}>
+                   className={`p-3 rounded-lg border text-left ${visitType === "walk_in" ? "border-[#DC2626] bg-[#F4F8F2]" : "border-[#E5E2D9]"}`}>
             <TestTube size={14} weight="duotone" color="#0B2B66"/>
             <div className="text-sm font-medium mt-1">Walk-in</div>
             <div className="text-[10px] text-[#8A8780]">Visit the lab</div>
@@ -481,7 +481,7 @@ export function LabDetail() {
           <span>₹{total.toLocaleString("en-IN")}</span>
         </div>
         <button onClick={book} disabled={busy || !sel.size} data-testid="book-lab"
-                 className="mt-3 h-10 w-full bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium inline-flex items-center justify-center gap-1.5">
+                 className="mt-3 h-10 w-full bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded text-sm font-medium inline-flex items-center justify-center gap-1.5">
           Confirm lab booking <ArrowRight size={12}/>
         </button>
       </div>
@@ -508,7 +508,7 @@ export function AmbulanceList() {
   useEffect(() => { load(); }, [vehClass]);
 
   return (
-    <div className="space-y-4" data-testid="amb-list">
+    <div className="space-y-4 px-4 py-4" data-testid="amb-list">
       <BackHeader to="/me/health" title="Ambulance"/>
       <div className="bg-[#FCEEEA] border border-[#F0DAD3] rounded-xl p-4 flex items-start gap-3">
         <Lightning size={20} weight="duotone" color="#7A2E18" className="flex-none mt-0.5"/>
@@ -520,7 +520,7 @@ export function AmbulanceList() {
       <div className="flex gap-2 flex-wrap">
         {["", "BLS", "ALS", "ICU", "private"].map(c => (
           <button key={c || "all"} onClick={() => setVehClass(c)}
-                   className={`h-8 px-3 rounded text-[11px] border ${vehClass === c ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
+                   className={`h-8 px-3 rounded text-[11px] border ${vehClass === c ? "bg-[#DC2626] text-white border-[#DC2626]" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
             {c || "All classes"}
           </button>
         ))}
@@ -596,7 +596,7 @@ export function AmbulanceBook() {
 
   if (!partner) return <Skeleton/>;
   return (
-    <div className="space-y-4" data-testid="amb-book">
+    <div className="space-y-4 px-4 py-4" data-testid="amb-book">
       <BackHeader to="/me/health/ambulance" title={partner.name}/>
       <div className="bg-white rounded-xl border border-[#E5E2D9] p-4">
         <div className="grid grid-cols-2 gap-2 max-w-md">
@@ -620,7 +620,7 @@ export function AmbulanceBook() {
               ? ["BLS", "ALS", "ICU", "private"]
               : []).map(c => (
               <button key={c} onClick={() => setVehClass(c)} data-testid={`veh-${c}`}
-                       className={`h-8 px-3 rounded text-[11px] border ${vehClass === c ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
+                       className={`h-8 px-3 rounded text-[11px] border ${vehClass === c ? "bg-[#DC2626] text-white border-[#DC2626]" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
                 {c}
               </button>
             ))}
@@ -672,14 +672,14 @@ export function MyHealthBookings() {
   useEffect(() => { load(); }, [type]);
 
   return (
-    <div className="space-y-4" data-testid="my-health-bookings">
+    <div className="space-y-4 px-4 py-4" data-testid="my-health-bookings">
       <BackHeader to="/me/health" title="My health bookings"/>
       <div className="flex gap-2">
         {[
           ["", "All"], ["doctor", "Doctors"], ["lab", "Lab"], ["ambulance", "Ambulance"],
         ].map(([k, l]) => (
           <button key={k} onClick={() => setType(k)}
-                   className={`h-8 px-3 rounded text-[11px] border ${type === k ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
+                   className={`h-8 px-3 rounded text-[11px] border ${type === k ? "bg-[#DC2626] text-white border-[#DC2626]" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
             {l}
           </button>
         ))}
@@ -728,7 +728,7 @@ function BookingRow({ b, reload }) {
   return (
     <div className="bg-white border border-[#E5E2D9] rounded-xl">
       <button onClick={() => setOpen(!open)} className="w-full text-left p-3 flex items-start gap-3" data-testid={`booking-${b.no}`}>
-        <div className="w-10 h-10 rounded-full bg-[#F7F6F2] grid place-items-center text-[#2D5A27] flex-none">
+        <div className="w-10 h-10 rounded-full bg-[#F7F6F2] grid place-items-center text-[#DC2626] flex-none">
           <Icon size={16} weight="duotone"/>
         </div>
         <div className="flex-1 min-w-0">
@@ -780,10 +780,10 @@ function BookingRow({ b, reload }) {
               <ul className="space-y-1.5">
                 {b.reports.map(rep => (
                   <li key={rep.id} className="flex items-center gap-2">
-                    <FileText size={11} color="#2D5A27"/>
+                    <FileText size={11} color="#DC2626"/>
                     <span>{rep.file_name}</span>
                     <button onClick={() => downloadReport(rep)} data-testid={`download-${rep.id}`}
-                             className="ml-auto h-7 px-2 text-[11px] bg-[#2D5A27] text-white rounded inline-flex items-center gap-1">
+                             className="ml-auto h-7 px-2 text-[11px] bg-[#DC2626] text-white rounded inline-flex items-center gap-1">
                       <Download size={10}/> Download
                     </button>
                   </li>
@@ -808,7 +808,7 @@ function BookingRow({ b, reload }) {
 function BackHeader({ to, title }) {
   return (
     <div className="flex items-center gap-3">
-      <Link to={to} className="inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:text-[#2D5A27]">
+      <Link to={to} className="inline-flex items-center gap-1.5 text-xs text-[#5C5A55] hover:text-[#DC2626]">
         <ArrowLeft size={11}/> Back
       </Link>
       <h1 className="font-heading text-xl flex-1 truncate">{title}</h1>

@@ -12,7 +12,7 @@ const STATUS_LABEL = {
 };
 const STATUS_STYLE = {
   pending: "bg-[#F9E4B7] text-[#7A5A11]",
-  in_progress: "bg-[#D4E0D1] text-[#1A3317]",
+  in_progress: "bg-[#FEE2E2] text-[#7F1D1D]",
   completed: "bg-[#E5E2D9] text-[#5C5A55]",
   missed: "bg-[#F4C7B9] text-[#7A2E18]",
 };
@@ -26,7 +26,7 @@ export function MeTrackingList() {
   }, []);
 
   return (
-    <div className="space-y-5" data-testid="me-tracking-list">
+    <div className="space-y-5 px-4 py-4" data-testid="me-tracking-list">
       <div>
         <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">Tracking</div>
         <h1 className="font-heading text-xl text-[#1A1A1A]">My pickups</h1>
@@ -42,11 +42,11 @@ export function MeTrackingList() {
       <div className="space-y-2">
         {tasks.map((t) => (
           <Link to={`/me/tracking/${t.id}`} key={t.id}
-                className="bg-white border border-[#E5E2D9] rounded-lg p-4 block hover:border-[#2D5A27] transition-colors"
+                className="bg-white border border-[#E5E2D9] rounded-lg p-4 block hover:border-[#DC2626] transition-colors"
                 data-testid={`me-task-${t.id}`}>
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center">
-                <Truck size={16} color="#2D5A27" weight="fill" />
+              <div className="w-10 h-10 rounded-md bg-[#FEE2E2] flex items-center justify-center">
+                <Truck size={16} color="#DC2626" weight="fill" />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
@@ -86,7 +86,7 @@ export default function MeTracking() {
 
   if (err) return (
     <div>
-      <Link to="/me/tracking" className="text-xs text-[#2D5A27] inline-flex items-center gap-1"><ArrowLeft size={12} />Back</Link>
+      <Link to="/me/tracking" className="text-xs text-[#DC2626] inline-flex items-center gap-1"><ArrowLeft size={12} />Back</Link>
       <div className="mt-4 text-sm text-[#C25D38]">{err}</div>
     </div>
   );
@@ -97,7 +97,7 @@ export default function MeTracking() {
 
   return (
     <div className="space-y-5" data-testid="me-tracking-detail">
-      <Link to="/me/tracking" className="text-xs text-[#2D5A27] inline-flex items-center gap-1">
+      <Link to="/me/tracking" className="text-xs text-[#DC2626] inline-flex items-center gap-1">
         <ArrowLeft size={12} /> All pickups
       </Link>
 
@@ -116,7 +116,7 @@ export default function MeTracking() {
             const done = i <= currentStep;
             return (
               <div key={s} className="flex items-center gap-3">
-                {done ? <CheckCircle size={18} color="#2D5A27" weight="fill" />
+                {done ? <CheckCircle size={18} color="#DC2626" weight="fill" />
                      : <Circle size={18} color="#8A8780" />}
                 <div className={`text-sm ${done ? "text-[#1A1A1A] font-medium" : "text-[#8A8780]"}`}>
                   {STATUS_LABEL[s]}
@@ -133,13 +133,13 @@ export default function MeTracking() {
           <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">Assigned collector</div>
           <div className="mt-2 flex items-start gap-3">
             <div className="w-11 h-11 rounded-full bg-[#F7F6F2] border border-[#E5E2D9] flex items-center justify-center">
-              <User size={18} color="#2D5A27" weight="duotone" />
+              <User size={18} color="#DC2626" weight="duotone" />
             </div>
             <div className="flex-1">
               <div className="font-heading text-lg leading-tight">{data.staff.name}</div>
               <div className="text-xs text-[#5C5A55] capitalize">{data.staff.role?.replace("_", " ")}</div>
               {data.staff.phone && (
-                <a href={`tel:${data.staff.phone}`} className="mt-2 inline-flex items-center gap-1.5 text-xs text-[#2D5A27] font-medium">
+                <a href={`tel:${data.staff.phone}`} className="mt-2 inline-flex items-center gap-1.5 text-xs text-[#DC2626] font-medium">
                   <Phone size={12} weight="fill" /> {data.staff.phone}
                 </a>
               )}
@@ -154,7 +154,7 @@ export default function MeTracking() {
               </div>
               <div>
                 <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">ETA</div>
-                <div className="font-heading text-xl text-[#2D5A27]" data-testid="me-eta">~{data.eta_minutes} min</div>
+                <div className="font-heading text-xl text-[#DC2626]" data-testid="me-eta">~{data.eta_minutes} min</div>
               </div>
             </div>
           )}

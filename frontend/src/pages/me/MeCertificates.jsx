@@ -42,14 +42,14 @@ export default function MeCertificates() {
   const totalCO2 = items.reduce((s, c) => s + (c.total_co2_kg || 0), 0);
 
   return (
-    <div className="space-y-5" data-testid="me-certs">
+    <div className="space-y-5 px-4 py-4" data-testid="me-certs">
       <div>
         <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">Certificates</div>
         <h1 className="font-heading text-xl text-[#1A1A1A]">Your green impact</h1>
       </div>
 
       {/* Impact hero */}
-      <div className="rounded-xl bg-[#2D5A27] text-white p-5 relative overflow-hidden" data-testid="me-cert-hero">
+      <div className="rounded-xl bg-[#DC2626] text-white p-5 relative overflow-hidden" data-testid="me-cert-hero">
         <div className="absolute -right-5 -top-5 opacity-10"><Leaf size={150} weight="fill" /></div>
         <div className="text-[10px] uppercase tracking-[0.22em] opacity-80">Total CO₂ saved (certified)</div>
         <div className="font-heading text-4xl mt-1">{totalCO2.toFixed(1)} <span className="text-xl opacity-80">kg</span></div>
@@ -69,8 +69,8 @@ export default function MeCertificates() {
         {items.map((c) => (
           <div key={c.id} className="bg-white border border-[#E5E2D9] rounded-lg p-5" data-testid={`me-cert-${c.id}`}>
             <div className="flex items-start gap-3">
-              <div className="w-11 h-11 rounded-md bg-[#D4E0D1] flex items-center justify-center">
-                <CertIcon size={18} color="#2D5A27" weight="fill" />
+              <div className="w-11 h-11 rounded-md bg-[#FEE2E2] flex items-center justify-center">
+                <CertIcon size={18} color="#DC2626" weight="fill" />
               </div>
               <div className="flex-1 min-w-0">
                 <div className="font-mono font-medium text-sm">{c.cert_no}</div>
@@ -88,7 +88,7 @@ export default function MeCertificates() {
               <button
                 data-testid={`me-cert-pdf-${c.id}`}
                 onClick={() => download(c)}
-                className="flex-1 h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5"
+                className="flex-1 h-10 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5"
               ><Download size={12} weight="bold" />Download PDF</button>
               <button
                 data-testid={`me-cert-share-${c.id}`}
@@ -106,6 +106,6 @@ export default function MeCertificates() {
 const Stat = ({ label, value, accent }) => (
   <div>
     <div className="text-[9px] uppercase tracking-[0.16em] text-[#8A8780]">{label}</div>
-    <div className={`font-heading text-lg leading-tight ${accent ? "text-[#2D5A27]" : "text-[#1A1A1A]"}`}>{value}</div>
+    <div className={`font-heading text-lg leading-tight ${accent ? "text-[#DC2626]" : "text-[#1A1A1A]"}`}>{value}</div>
   </div>
 );

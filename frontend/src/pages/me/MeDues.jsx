@@ -8,7 +8,7 @@ import { custApi, CUST_API_BASE, CUST_TOKEN_KEY, formatErr } from "../../lib/cus
 import { MePageTitle, MeCard, MeSection, MeEmpty, MeStagger } from "./MeUI";
 
 const STATUS_STYLE = {
-  paid: "bg-[#D4E0D1] text-[#1A3317]",
+  paid: "bg-[#FEE2E2] text-[#7F1D1D]",
   unpaid: "bg-[#F4C7B9] text-[#7A2E18]",
   draft: "bg-[#F9E4B7] text-[#7A5A11]",
   refunded: "bg-[#E5E2D9] text-[#5C5A55]",
@@ -186,7 +186,7 @@ export default function MeDues() {
         <div className={`rounded-3xl p-5 relative overflow-hidden shadow-[0_20px_50px_rgba(15,31,12,0.14)] ${
           totalDue > 0
             ? "bg-gradient-to-br from-[#F97316] via-[#EA580C] to-[#C2410C] text-white"
-            : "bg-gradient-to-br from-[#0F1F0C] via-[#1B3B18] to-[#2D5A27] text-white"
+            : "bg-gradient-to-br from-[#7F1D1D] via-[#1B3B18] to-[#DC2626] text-white"
         }`} data-testid="me-total-due">
           <div className="absolute -top-14 -right-10 w-40 h-40 rounded-full bg-white/10 blur-2xl"/>
           <div className="relative">
@@ -241,9 +241,9 @@ export default function MeDues() {
         {items.map((inv) => (
           <div key={inv.id} className="bg-white border border-green-900/5 rounded-2xl shadow-[0_8px_24px_rgba(15,31,12,0.04)] p-4" data-testid={`me-inv-${inv.id}`}>
             <div className="flex items-start gap-3">
-              <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${inv.payment_status === "paid" ? "bg-[#D4E0D1]" : "bg-[#FEE7D5]"}`}>
+              <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${inv.payment_status === "paid" ? "bg-[#FEE2E2]" : "bg-[#FEE7D5]"}`}>
                 {inv.payment_status === "paid"
-                  ? <CheckCircle size={18} color="#2D5A27" weight="fill" />
+                  ? <CheckCircle size={18} color="#DC2626" weight="fill" />
                   : <Warning size={16} color="#C25D38" weight="fill" />}
               </div>
               <div className="flex-1 min-w-0">
@@ -263,7 +263,7 @@ export default function MeDues() {
                     data-testid={`me-inv-pay-${inv.id}`}
                     disabled={payingId === inv.id}
                     onClick={() => setChooserOpen(inv)}
-                    className="mt-3 inline-flex items-center gap-2 h-9 px-4 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] text-white text-xs font-medium disabled:opacity-60"
+                    className="mt-3 inline-flex items-center gap-2 h-9 px-4 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-medium disabled:opacity-60"
                   >
                     <CreditCard size={14} weight="bold" />
                     {payingId === inv.id ? "Opening…" : `Pay ₹${(inv.total || 0).toFixed(2)}`}
@@ -275,7 +275,7 @@ export default function MeDues() {
                   </div>
                 )}
                 {inv.payment_status === "paid" && (inv.razorpay_payment_id || inv.upi_txn_id) && (
-                  <div className="mt-2 text-[10px] text-[#2D5A27] font-mono break-all">
+                  <div className="mt-2 text-[10px] text-[#DC2626] font-mono break-all">
                     Paid · {inv.razorpay_payment_id || inv.upi_txn_id}
                   </div>
                 )}
@@ -283,7 +283,7 @@ export default function MeDues() {
               <button
                 data-testid={`me-inv-pdf-${inv.id}`}
                 onClick={() => downloadPdf(inv)}
-                className="self-start p-2 rounded-md hover:bg-[#F7F6F2] text-[#2D5A27]"
+                className="self-start p-2 rounded-md hover:bg-[#F7F6F2] text-[#DC2626]"
                 title="Download PDF"
               ><Download size={16} /></button>
             </div>
@@ -398,7 +398,7 @@ function PaymentMethodChooser({ target, totalDue, unpaidItems, upiCfg, onClose, 
             <div className="flex items-center justify-between font-mono text-sm">
               <span data-testid="vpa-display">{upiCfg.vpa}</span>
               <button data-testid="copy-vpa" onClick={() => copy(upiCfg.vpa)}
-                      className="inline-flex items-center gap-1 text-[#2D5A27] text-xs">
+                      className="inline-flex items-center gap-1 text-[#DC2626] text-xs">
                 <Copy size={12}/> Copy
               </button>
             </div>
@@ -417,7 +417,7 @@ function MethodBtn({ onClick, icon, title, subtitle, highlight, testid }) {
     <button onClick={onClick} data-testid={testid}
             className={`w-full flex items-center gap-3 text-left p-4 rounded-lg border transition ${
               highlight
-                ? "border-[#2D5A27] bg-[#EFF3EE] hover:bg-[#DCEDD3]"
+                ? "border-[#DC2626] bg-[#EFF3EE] hover:bg-[#DCEDD3]"
                 : "border-[#E5E2D9] bg-white hover:bg-slate-50"
             }`}>
       <div className="w-10 h-10 rounded-md bg-white ring-1 ring-[#E5E2D9] flex items-center justify-center">
@@ -496,7 +496,7 @@ function ManualUpiForm({ data, upiCfg, onClose, onSubmitted }) {
                         data-testid={`upi-app-${o.k}`}
                         className={`h-9 px-2 rounded-md text-xs border ${
                           app === o.k
-                            ? "border-[#2D5A27] bg-[#EFF3EE] text-[#2D5A27] font-medium"
+                            ? "border-[#DC2626] bg-[#EFF3EE] text-[#DC2626] font-medium"
                             : "border-[#E5E2D9] bg-white text-[#5C5A55]"
                         }`}>{o.l}</button>
               ))}
@@ -509,8 +509,8 @@ function ManualUpiForm({ data, upiCfg, onClose, onSubmitted }) {
                       placeholder="Anything we should know?"
                       testid="upi-note"/>
 
-          <div className="rounded-md bg-[#EFF3EE] border border-[#D4E0D1] p-3 flex items-start gap-2 text-xs text-[#1A3317]">
-            <ShieldCheck size={14} color="#2D5A27" weight="fill"/>
+          <div className="rounded-md bg-[#EFF3EE] border border-[#FEE2E2] p-3 flex items-start gap-2 text-xs text-[#7F1D1D]">
+            <ShieldCheck size={14} color="#DC2626" weight="fill"/>
             <div>
               We'll verify your payment against our bank UPI logs and update
               your invoice to Paid. If we can't find the transaction, the
@@ -520,7 +520,7 @@ function ManualUpiForm({ data, upiCfg, onClose, onSubmitted }) {
 
           <button type="submit" disabled={busy}
                   data-testid="upi-submit"
-                  className="w-full h-11 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] text-white text-sm font-semibold disabled:opacity-60">
+                  className="w-full h-11 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold disabled:opacity-60">
             {busy ? "Submitting…" : "Submit for verification"}
           </button>
         </form>
@@ -538,7 +538,7 @@ function FormField({ label, value, onChange, placeholder, required, testid }) {
       <input value={value} onChange={e => onChange(e.target.value)}
              placeholder={placeholder} required={required}
              data-testid={testid}
-             className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm focus:border-[#2D5A27] focus:ring-1 focus:ring-[#2D5A27] outline-none"/>
+             className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm focus:border-[#DC2626] focus:ring-1 focus:ring-[#DC2626] outline-none"/>
     </label>
   );
 }

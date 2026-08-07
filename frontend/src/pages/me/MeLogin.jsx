@@ -166,7 +166,7 @@ export default function MeLogin() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[#F9FAF9] font-body text-[#0F1F0C] flex flex-col" data-testid="me-login">
+    <div className="min-h-[100dvh] bg-[#F9FAF9] font-body text-[#111827] flex flex-col" data-testid="me-login">
       <div className="mx-auto w-full max-w-[460px] min-h-[100dvh] bg-[#F9FAF9] shadow-[0_0_60px_rgba(15,31,12,0.08)] relative flex flex-col overflow-x-hidden">
         {/* Hero */}
         <div className="relative bg-gradient-to-br from-[#DC2626] via-[#B91C1C] to-[#7F1D1D] text-white pt-10 pb-24 px-5 overflow-hidden">
@@ -217,7 +217,7 @@ export default function MeLogin() {
                     <div className="mt-1 font-mono text-3xl tracking-[0.4em] text-[#7A5A11] font-bold">{devOtp}</div>
                   </div>
                 ) : emailHint ? (
-                  <div className="text-[11px] text-[#DC2626] bg-[#EFF3EE] border border-[#D4E0D1] rounded p-2 text-center">
+                  <div className="text-[11px] text-[#DC2626] bg-[#EFF3EE] border border-[#FEE2E2] rounded p-2 text-center">
                     Reset code emailed to <b>{emailHint}</b>
                   </div>
                 ) : null}
@@ -270,10 +270,10 @@ export default function MeLogin() {
               // Iter 138 — Mandatory PIN setup for existing (PIN-less)
               // accounts after their first OTP login.
               <form onSubmit={savePin} className="space-y-4" data-testid="me-set-pin-form">
-                <div className="rounded-md border border-[#D4E0D1] bg-[#EFF3EE] p-3 flex items-start gap-2">
-                  <CheckCircle size={16} weight="fill" color="#2D5A27" className="shrink-0 mt-0.5"/>
+                <div className="rounded-md border border-[#FEE2E2] bg-[#EFF3EE] p-3 flex items-start gap-2">
+                  <CheckCircle size={16} weight="fill" color="#DC2626" className="shrink-0 mt-0.5"/>
                   <div>
-                    <div className="text-[13px] font-medium text-[#1A3317]">Phone verified</div>
+                    <div className="text-[13px] font-medium text-[#7F1D1D]">Phone verified</div>
                     <div className="text-[11px] text-[#5C5A55] mt-0.5">
                       Set a 6-digit passcode so you can log in without OTP next time.
                       You can reset it anytime via OTP if you forget.
@@ -448,7 +448,7 @@ export default function MeLogin() {
               { l: "10k+",   s: "Customers"  },
               { l: "4.8★",   s: "Rated"      },
               { l: "24×7",   s: "Support"    },
-              { l: "KEIL",   s: "Compliant"  },
+              { l: "CPCB",   s: "Compliant"  },
             ].map(item => (
               <div key={item.l} className="text-center">
                 <div className="text-[13px] font-black text-[#DC2626]">{item.l}</div>

@@ -72,8 +72,10 @@ export default function MeLayout() {
       {/* Centered mobile frame */}
       <div className="mx-auto max-w-[460px] min-h-[100dvh] bg-white shadow-[0_0_60px_rgba(220,38,38,0.06)] relative flex flex-col overflow-x-hidden">
 
-        <main className="flex-1 pb-24" data-testid="me-main">
-          <Outlet />
+        <main className="flex-1 pb-24 px-0" data-testid="me-main">
+          <div className="min-w-0">
+            <Outlet />
+          </div>
         </main>
 
         {/* ── Floating chat FAB (hidden on /chat) ── */}

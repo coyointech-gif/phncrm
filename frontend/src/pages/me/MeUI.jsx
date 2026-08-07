@@ -14,7 +14,7 @@ export function MeSection({ title, action, children, testid, className = "" }) {
       {(title || action) && (
         <div className="flex items-center justify-between mb-3">
           {title && (
-            <h2 className="font-display font-black text-[17px] tracking-tight text-[#0F1F0C]">
+            <h2 className="font-display font-black text-[17px] tracking-tight text-[#7F1D1D]">
               {title}
             </h2>
           )}
@@ -50,9 +50,9 @@ export function MeButton({ children, onClick, to, testid, tone = "orange",
                             className = "" }) {
   const tones = {
     orange: "bg-[#F97316] hover:bg-[#EA580C] text-white shadow-[0_10px_25px_rgba(249,115,22,0.30)]",
-    ghost:  "bg-white border border-[#E5E2D9] text-[#0F1F0C] hover:bg-[#F9FAF9]",
-    dark:   "bg-[#0F1F0C] hover:bg-[#1B3B18] text-white",
-    green:  "bg-[#2D5A27] hover:bg-[#3A7033] text-white",
+    ghost:  "bg-white border border-[#E5E2D9] text-[#7F1D1D] hover:bg-[#F9FAF9]",
+    dark:   "bg-[#7F1D1D] hover:bg-[#1B3B18] text-white",
+    green:  "bg-[#DC2626] hover:bg-[#B91C1C] text-white",
   };
   const sizes = { sm: "h-9 px-4 text-[12px]", md: "h-11 px-5 text-[13px]", lg: "h-12 px-6 text-sm" };
   const cls = `${sizes[size]} rounded-full font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform disabled:opacity-40 ${tones[tone]} ${full ? "w-full" : ""} ${className}`;
@@ -71,7 +71,7 @@ export function MeButton({ children, onClick, to, testid, tone = "orange",
 export function MeListRow({ icon: Icon, iconTone = "green", title, subtitle,
                               to, onClick, right, testid, badge }) {
   const tones = {
-    green:  "bg-[#F0F7EF] text-[#2D5A27]",
+    green:  "bg-[#FEE2E2] text-[#DC2626]",
     orange: "bg-[#FEE7D5] text-[#F97316]",
     blue:   "bg-[#DBEAFE] text-[#1E40AF]",
     purple: "bg-[#EDE9FE] text-[#6D28D9]",
@@ -86,7 +86,7 @@ export function MeListRow({ icon: Icon, iconTone = "green", title, subtitle,
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <div className="font-display font-bold text-[14px] text-[#0F1F0C] truncate">{title}</div>
+          <div className="font-display font-bold text-[14px] text-[#7F1D1D] truncate">{title}</div>
           {badge}
         </div>
         {subtitle && (
@@ -106,7 +106,7 @@ export function MeListRow({ icon: Icon, iconTone = "green", title, subtitle,
 export function MeStat({ label, value, tone = "light" }) {
   const tones = {
     light: "bg-white/10 text-white",
-    green: "bg-[#F0F7EF] text-[#0F1F0C]",
+    green: "bg-[#FEE2E2] text-[#7F1D1D]",
   };
   return (
     <div className={`rounded-xl px-3 py-2 ${tones[tone]}`}>
@@ -146,11 +146,11 @@ export function MeEmpty({ icon: Icon, title, subtitle, cta, testid }) {
   return (
     <MeCard testid={testid} className="text-center" padding="p-8">
       {Icon && (
-        <div className="w-14 h-14 rounded-2xl bg-[#F0F7EF] text-[#2D5A27] flex items-center justify-center mx-auto mb-3">
+        <div className="w-14 h-14 rounded-2xl bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center mx-auto mb-3">
           <Icon size={26} weight="duotone"/>
         </div>
       )}
-      <div className="font-display font-bold text-base text-[#0F1F0C]">{title}</div>
+      <div className="font-display font-bold text-base text-[#7F1D1D]">{title}</div>
       {subtitle && <div className="text-[12px] text-[#4B5563] mt-1">{subtitle}</div>}
       {cta && <div className="mt-4">{cta}</div>}
     </MeCard>
@@ -163,7 +163,7 @@ export function MePageTitle({ eyebrow, title, subtitle, right }) {
     <div className="px-5 pt-4 pb-3 flex items-start gap-3">
       <div className="flex-1 min-w-0">
         {eyebrow && <MeSectionEyebrow>{eyebrow}</MeSectionEyebrow>}
-        <h1 className="font-display font-black text-2xl leading-tight tracking-tight text-[#0F1F0C] mt-1">
+        <h1 className="font-display font-black text-2xl leading-tight tracking-tight text-[#7F1D1D] mt-1">
           {title}
         </h1>
         {subtitle && <div className="text-[12px] text-[#4B5563] mt-1">{subtitle}</div>}

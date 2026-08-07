@@ -324,8 +324,8 @@ export default function MeDashboard() {
       {(me || upcoming) && (
         <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-zone-card">
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center shrink-0">
-              <MapPin size={18} color="#2D5A27" weight="fill" />
+            <div className="w-10 h-10 rounded-md bg-[#FEE2E2] flex items-center justify-center shrink-0">
+              <MapPin size={18} color="#DC2626" weight="fill" />
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-[11px] uppercase tracking-[0.18em] text-[#8A8780]">Your Health Zone</div>
@@ -342,7 +342,7 @@ export default function MeDashboard() {
                   <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] mb-1.5">Collection days</div>
                   <div className="flex flex-wrap gap-1">
                     {upcoming.schedule_days.map(d => (
-                      <span key={d} className="inline-block text-[10px] px-2 py-0.5 bg-[#D4E0D1]/40 text-[#2D5A27] rounded-full capitalize">
+                      <span key={d} className="inline-block text-[10px] px-2 py-0.5 bg-[#FEE2E2]/40 text-[#DC2626] rounded-full capitalize">
                         {d.slice(0, 3)}
                       </span>
                     ))}
@@ -374,8 +374,8 @@ export default function MeDashboard() {
       {/* 3. Next pickup */}
       <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-next-task">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-md bg-[#D4E0D1] flex items-center justify-center">
-            <Calendar size={18} color="#2D5A27" weight="fill" />
+          <div className="w-10 h-10 rounded-md bg-[#FEE2E2] flex items-center justify-center">
+            <Calendar size={18} color="#DC2626" weight="fill" />
           </div>
           <div className="flex-1 min-w-0">
             <div className="text-[11px] uppercase tracking-[0.18em] text-[#8A8780]">Next pickup</div>
@@ -384,7 +384,7 @@ export default function MeDashboard() {
                 <div className="font-heading text-lg text-[#1A1A1A]">{s.next_task.date}</div>
                 <div className="text-xs text-[#5C5A55] capitalize">Status: {s.next_task.status.replace("_", " ")}</div>
                 <Link to={`/me/tracking/${s.next_task.id}`}
-                      className="inline-flex items-center gap-1.5 mt-2 text-xs text-[#2D5A27] font-medium">
+                      className="inline-flex items-center gap-1.5 mt-2 text-xs text-[#DC2626] font-medium">
                   Track pickup <ArrowRight size={10} weight="bold" />
                 </Link>
               </>
@@ -392,7 +392,7 @@ export default function MeDashboard() {
               <>
                 <div className="font-heading text-lg text-[#1A1A1A]">No scheduled task</div>
                 <Link to="/me/requests?new=1"
-                      className="inline-flex items-center gap-1.5 mt-2 text-xs text-[#2D5A27] font-medium">
+                      className="inline-flex items-center gap-1.5 mt-2 text-xs text-[#DC2626] font-medium">
                   Request pickup <ArrowRight size={10} weight="bold" />
                 </Link>
               </>
@@ -403,13 +403,13 @@ export default function MeDashboard() {
 
       {/* 4. Book next pickup + My pickups */}
       <div className="grid grid-cols-2 gap-3">
-        <Link to="/me/requests?new=1" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#2D5A27] transition-colors" data-testid="me-action-book">
-          <Calendar size={20} color="#2D5A27" weight="duotone" />
+        <Link to="/me/requests?new=1" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#DC2626] transition-colors" data-testid="me-action-book">
+          <Calendar size={20} color="#DC2626" weight="duotone" />
           <div className="font-heading text-sm mt-2">Book next pickup</div>
           <div className="text-[11px] text-[#8A8780]">Create a service request</div>
         </Link>
-        <Link to="/me/tracking" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#2D5A27] transition-colors" data-testid="me-action-pickups">
-          <Package size={20} color="#2D5A27" weight="duotone" />
+        <Link to="/me/tracking" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#DC2626] transition-colors" data-testid="me-action-pickups">
+          <Package size={20} color="#DC2626" weight="duotone" />
           <div className="font-heading text-sm mt-2">My pickups</div>
           <div className="text-[11px] text-[#8A8780]">History & live status</div>
         </Link>
@@ -432,7 +432,7 @@ export default function MeDashboard() {
                   </div>
                 </div>
                 <button onClick={() => setReqOpen(true)} data-testid="me-bag-request"
-                        className="h-9 px-3 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-xs inline-flex items-center gap-1.5">
+                        className="h-9 px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded text-xs inline-flex items-center gap-1.5">
                   <Plus size={12}/>Request Bags
                 </button>
               </div>
@@ -476,24 +476,24 @@ export default function MeDashboard() {
       {/* 9b. Special Collection Days — surfaces only when this customer's
               zone has an upcoming ad-hoc drive scheduled by the admin. */}
       {specialDates.length > 0 && (
-        <div className="rounded-xl border border-[#2D5A27]/25 bg-[#EDF7EA] p-4"
+        <div className="rounded-xl border border-[#DC2626]/25 bg-[#EDF7EA] p-4"
              data-testid="me-special-dates">
           <div className="flex items-center gap-2 mb-3">
-            <Calendar size={16} weight="fill" className="text-[#2D5A27]" />
-            <div className="text-[11px] uppercase tracking-[0.18em] text-[#1A3317] font-semibold">
+            <Calendar size={16} weight="fill" className="text-[#DC2626]" />
+            <div className="text-[11px] uppercase tracking-[0.18em] text-[#7F1D1D] font-semibold">
               Special collection days for your area
             </div>
           </div>
           <div className="space-y-3">
             {specialDates.map(r => (
-              <div key={r.id} className="bg-white rounded-md border border-[#2D5A27]/15 p-3">
+              <div key={r.id} className="bg-white rounded-md border border-[#DC2626]/15 p-3">
                 <div className="font-semibold text-sm text-[#1A1A1A]">{r.title}</div>
                 {r.notes && (
                   <div className="text-xs text-[#5C5A55] mt-0.5 whitespace-pre-wrap">{r.notes}</div>
                 )}
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {r.dates.slice(0, 6).map(d => (
-                    <span key={d} className="text-[11px] font-mono bg-[#2D5A27] text-white px-2 py-0.5 rounded">
+                    <span key={d} className="text-[11px] font-mono bg-[#DC2626] text-white px-2 py-0.5 rounded">
                       {formatSpecialDate(d)}
                     </span>
                   ))}
@@ -510,7 +510,7 @@ export default function MeDashboard() {
       {/* 10. Your Green Impact — hero moved to the bottom so daily
              action items (dues, pickups, bags) get top-of-fold
              priority. It's still the emotional payoff. */}
-      <div className="rounded-xl bg-[#2D5A27] text-white p-5 relative overflow-hidden">
+      <div className="rounded-xl bg-[#DC2626] text-white p-5 relative overflow-hidden">
         <div className="absolute -right-4 -top-4 opacity-10"><Leaf size={140} weight="fill" /></div>
         <div className="text-[10px] uppercase tracking-[0.24em] opacity-80">Your green impact</div>
         <div className="font-heading text-4xl mt-1" data-testid="me-co2">{s.impact.co2_kg} <span className="text-xl opacity-80">kg CO₂</span></div>
@@ -651,7 +651,7 @@ function BagRequestModal({ onClose, onCreated }) {
             {result.request_no && <div className="flex items-center justify-between bg-[#F7F6F2] rounded px-3 py-2" data-testid="me-bag-req-no-block">
               <div>
                 <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">Request no.</div>
-                <div className="font-mono text-sm text-[#2D5A27]"
+                <div className="font-mono text-sm text-[#DC2626]"
                       data-testid="me-bag-req-no">{result.request_no}</div>
               </div>
               <div className="text-[10px] text-[#5C5A55] text-right">
@@ -683,7 +683,7 @@ function BagRequestModal({ onClose, onCreated }) {
             {!paid && result.payment_link_url && (
               <a href={result.payment_link_url} target="_blank" rel="noopener noreferrer"
                  data-testid="me-bag-req-open-pay"
-                 className="h-10 flex items-center justify-center bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm font-medium">
+                 className="h-10 flex items-center justify-center bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded text-sm font-medium">
                 Open Razorpay payment page →
               </a>
             )}
@@ -693,7 +693,7 @@ function BagRequestModal({ onClose, onCreated }) {
             {!paid && (
               <button type="button" onClick={refreshPayment} disabled={checking}
                       data-testid="me-bag-req-refresh-pay"
-                      className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium">
+                      className="h-10 px-5 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded text-sm font-medium">
                 {checking ? "Checking…" : "I've paid — refresh"}
               </button>
             )}
@@ -719,7 +719,7 @@ function BagRequestModal({ onClose, onCreated }) {
             {result.request_no && <div className="flex items-center justify-between bg-[#F7F6F2] rounded px-3 py-2" data-testid="me-bag-req-no-block">
               <div>
                 <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">Request no.</div>
-                <div className="font-mono text-sm text-[#2D5A27]"
+                <div className="font-mono text-sm text-[#DC2626]"
                       data-testid="me-bag-req-no">{result.request_no}</div>
               </div>
               <div className="text-[10px] text-[#5C5A55] text-right">
@@ -750,7 +750,7 @@ function BagRequestModal({ onClose, onCreated }) {
           <div className="p-4 border-t border-[#E5E2D9] flex justify-end">
             <button type="button" onClick={onCreated}
                     data-testid="me-bag-req-cod-done"
-                    className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm font-medium">
+                    className="h-10 px-5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded text-sm font-medium">
               Done
             </button>
           </div>
@@ -774,7 +774,7 @@ function BagRequestModal({ onClose, onCreated }) {
                         data-testid={`me-bag-req-cat-${o.v.toLowerCase()}`}
                         className={`h-10 px-3 border rounded text-sm transition-colors ${
                           f.waste_category === o.v
-                            ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                            ? "bg-[#DC2626] text-white border-[#DC2626]"
                             : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                   {o.l}
                 </button>
@@ -789,7 +789,7 @@ function BagRequestModal({ onClose, onCreated }) {
                         data-testid={`me-bag-req-colour-${c.v}`}
                         className={`h-10 px-3 pr-3.5 inline-flex items-center gap-2 border rounded text-sm transition-colors ${
                           f.colour_code === c.v
-                            ? "border-[#2D5A27] ring-2 ring-[#2D5A27]/30"
+                            ? "border-[#DC2626] ring-2 ring-[#DC2626]/30"
                             : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                   <span className="w-4 h-4 rounded-full border border-[#00000020]" style={{ background: c.swatch }}/>
                   {c.label}
@@ -805,7 +805,7 @@ function BagRequestModal({ onClose, onCreated }) {
                         data-testid={`me-bag-req-qty-${q}`}
                         className={`h-10 border rounded text-sm font-mono transition-colors ${
                           f.quantity === q
-                            ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                            ? "bg-[#DC2626] text-white border-[#DC2626]"
                             : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                   {q}
                 </button>
@@ -819,13 +819,13 @@ function BagRequestModal({ onClose, onCreated }) {
                       className="w-full px-3 py-2 border border-[#E5E2D9] rounded mt-1 text-sm"/>
           </div>
           {/* Live bill preview */}
-          <div className="border border-[#2D5A27]/30 rounded p-3 bg-[#EFF3EE]" data-testid="me-bag-req-bill">
+          <div className="border border-[#DC2626]/30 rounded p-3 bg-[#EFF3EE]" data-testid="me-bag-req-bill">
             <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Bill preview</div>
             <div className="flex justify-between mt-1 text-sm">
               <span className="text-[#3A3A3A]">
                 {pricing ? `${pricing.quantity} bags × ₹${pricing.unit_price.toFixed(2)}` : "Calculating…"}
               </span>
-              <span className="font-mono font-semibold text-[#2D5A27]">
+              <span className="font-mono font-semibold text-[#DC2626]">
                 ₹{pricing ? pricing.total.toFixed(2) : "—"}
               </span>
             </div>
@@ -842,7 +842,7 @@ function BagRequestModal({ onClose, onCreated }) {
                         data-testid={`me-bag-req-pay-${o.v}`}
                         className={`text-left p-2 border rounded transition-colors ${
                           f.payment_mode === o.v
-                            ? "border-[#2D5A27] ring-2 ring-[#2D5A27]/30"
+                            ? "border-[#DC2626] ring-2 ring-[#DC2626]/30"
                             : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                   <div className="text-sm font-medium">{o.l}</div>
                   <div className="text-[10px] text-[#5C5A55]">{o.h}</div>
@@ -856,12 +856,12 @@ function BagRequestModal({ onClose, onCreated }) {
                      checked={f.acknowledged}
                      onChange={e => setF(s => ({...s, acknowledged: e.target.checked}))}
                      data-testid="me-bag-req-ack"
-                     className="mt-1 accent-[#2D5A27]"/>
+                     className="mt-1 accent-[#DC2626]"/>
               <span className="text-[12px] leading-snug text-[#1A1A1A]">
                 I accept the <span className="font-semibold">QR-Coded Bag Request &amp; Delivery Acknowledgement</span>.
                 <button type="button" onClick={() => setShowFull(v => !v)}
                         data-testid="me-bag-req-readmore"
-                        className="ml-1 underline text-[#2D5A27]">
+                        className="ml-1 underline text-[#DC2626]">
                   {showFull ? "Hide" : "Read more"}
                 </button>
               </span>
@@ -924,7 +924,7 @@ function BagRequestModal({ onClose, onCreated }) {
         <div className="p-4 border-t border-[#E5E2D9] flex justify-end gap-2">
           <button type="button" onClick={onClose} className="h-10 px-4 border border-[#E5E2D9] rounded text-sm">Cancel</button>
           <button type="submit" disabled={busy || !f.acknowledged} data-testid="me-bag-req-submit"
-                  className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium">
+                  className="h-10 px-5 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded text-sm font-medium">
             {busy ? "Submitting…" : (f.payment_mode === "online"
               ? `Pay ₹${pricing ? pricing.total.toFixed(2) : "—"} & submit`
               : "Submit — pay on delivery")}
@@ -1040,7 +1040,7 @@ export function GrievanceLauncher({ triggerText, initialOpen = false, hideButton
                     <button key={m.key}
                             data-testid={`gm-mood-${m.key}`}
                             onClick={() => setMood(m.key)}
-                            className={`p-2.5 rounded-md border text-center transition-colors ${mood === m.key ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                            className={`p-2.5 rounded-md border text-center transition-colors ${mood === m.key ? "bg-[#DC2626] text-white border-[#DC2626]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                       <div className="text-2xl leading-none">{m.emoji}</div>
                       <div className="text-[10px] mt-1">{m.label}</div>
                     </button>

@@ -19,7 +19,7 @@ import { GrievanceLauncher } from "./MeDashboard";
 const STATUS_META = {
   open:        { bg: "bg-[#F4C7B9]", fg: "text-[#7A2E18]", label: "open" },
   in_progress: { bg: "bg-[#F9E4B7]", fg: "text-[#7A5A11]", label: "in progress" },
-  resolved:    { bg: "bg-[#D4E0D1]", fg: "text-[#1A3317]", label: "resolved" },
+  resolved:    { bg: "bg-[#FEE2E2]", fg: "text-[#7F1D1D]", label: "resolved" },
   closed:      { bg: "bg-[#E5E2D9]", fg: "text-[#5C5A55]", label: "closed" },
 };
 
@@ -28,7 +28,7 @@ const MOOD_META = {
   very_bad: { bg: "bg-[#F4C7B9]", fg: "text-[#7A2E18]", icon: "😢", label: "very bad" },
   bad:      { bg: "bg-[#F9E4B7]", fg: "text-[#7A5A11]", icon: "😕", label: "bad" },
   normal:   null,
-  good:     { bg: "bg-[#D4E0D1]", fg: "text-[#1A3317]", icon: "🙂", label: "good" },
+  good:     { bg: "bg-[#FEE2E2]", fg: "text-[#7F1D1D]", icon: "🙂", label: "good" },
 };
 
 export default function MeCustomerCare() {
@@ -176,7 +176,7 @@ function TicketCard({ t, onOpen }) {
           </span>
         )}
         {t.voice_id && (
-          <span className="text-[9px] uppercase tracking-[0.14em] text-[#2D5A27] inline-flex items-center gap-0.5">
+          <span className="text-[9px] uppercase tracking-[0.14em] text-[#DC2626] inline-flex items-center gap-0.5">
             <Microphone size={9} weight="fill"/>voice
           </span>
         )}
@@ -188,7 +188,7 @@ function TicketCard({ t, onOpen }) {
           Filed {new Date(t.created_at).toLocaleDateString()}
         </div>
         {t.replies_count > 0 ? (
-          <div className="text-[10px] text-[#2D5A27] inline-flex items-center gap-0.5 font-medium">
+          <div className="text-[10px] text-[#DC2626] inline-flex items-center gap-0.5 font-medium">
             <ChatCircleDots size={11} weight="fill"/>
             {t.replies_count} reply{t.replies_count > 1 ? "s" : ""} from us
           </div>
@@ -248,17 +248,17 @@ function MeTicketDetail({ ticketId, onBack }) {
           Filed on {new Date(ticket.created_at).toLocaleString()}
         </div>
         {isDone && (ticket.resolved_at || ticket.closed_at) && (
-          <div className="text-[10px] text-[#2D5A27] mt-0.5">
+          <div className="text-[10px] text-[#DC2626] mt-0.5">
             <CheckCircle size={10} weight="fill" className="inline-block mr-0.5"/>
             Marked {ticket.status} on {new Date(ticket.resolved_at || ticket.closed_at).toLocaleDateString()}
           </div>
         )}
         {ticket.resolution && (
-          <div className="mt-2 p-2 rounded bg-[#F0F7EE] border border-[#D4E0D1] text-[12px]">
-            <div className="text-[9px] uppercase tracking-[0.14em] font-semibold text-[#1A3317] mb-0.5">
+          <div className="mt-2 p-2 rounded bg-[#FEE2E2] border border-[#FEE2E2] text-[12px]">
+            <div className="text-[9px] uppercase tracking-[0.14em] font-semibold text-[#7F1D1D] mb-0.5">
               Our resolution
             </div>
-            <div className="text-[#1A3317] whitespace-pre-wrap">{ticket.resolution}</div>
+            <div className="text-[#7F1D1D] whitespace-pre-wrap">{ticket.resolution}</div>
           </div>
         )}
       </div>
@@ -279,8 +279,8 @@ function MeTicketDetail({ ticketId, onBack }) {
             {replies.map(r => (
               <div key={r.id} className="flex justify-start"
                    data-testid={`me-cc-reply-${r.id}`}>
-                <div className="max-w-[85%] rounded-2xl rounded-bl-none bg-white border border-[#D4E0D1] px-3 py-2 text-[13px]">
-                  <div className="text-[9px] uppercase tracking-[0.12em] font-semibold text-[#2D5A27] mb-0.5">
+                <div className="max-w-[85%] rounded-2xl rounded-bl-none bg-white border border-[#FEE2E2] px-3 py-2 text-[13px]">
+                  <div className="text-[9px] uppercase tracking-[0.12em] font-semibold text-[#DC2626] mb-0.5">
                     {r.author_name || "Rescigo team"}
                   </div>
                   <div className="whitespace-pre-wrap leading-snug">{r.body}</div>
