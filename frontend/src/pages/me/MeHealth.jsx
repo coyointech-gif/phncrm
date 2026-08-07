@@ -9,7 +9,7 @@ import {
   ArrowsClockwise, MagnifyingGlass, House, Star, CurrencyInr,
   Ambulance as AmbulanceIcon, Lightning, FileText, Download,
   Syringe, Pill as PillIcon, Users, Plus, Trash, Bell,
-  Heart, Baby, FirstAid, Moon, ChartLineUp, PawPrint, Package, BookOpen,
+  Heart, Baby, FirstAid, Moon, ChartLineUp, PawPrint, Package, BookOpen, GraduationCap,
 } from "@phosphor-icons/react";
 
 const STATUS_META = {
@@ -81,6 +81,10 @@ export function MeHealthHub() {
               title="Pregnancy" blurb="Week-by-week · kicks"/>
         <Tile to="/me/health/growth" Icon={ChartLineUp} color="#2563EB"
               title="Baby growth" blurb="WHO chart · vaccines"/>
+        <Tile to="/me/health/elder" Icon={Heart} color="#DC2626"
+              title="Elder Care" blurb="Vitals · meds · SOS"/>
+        <Tile to="/me/health/kids" Icon={GraduationCap} color="#7C3AED"
+              title="Kids Care" blurb="Age 5-18 · habits · growth"/>
         <Tile to="/me/health/baby" Icon={Baby} color="#2563EB"
               title="Baby daily" blurb="Feed · sleep · diaper"/>
         <Tile to="/me/health/pet" Icon={PawPrint} color="#0F766E"
@@ -1087,6 +1091,7 @@ export function PillReminders() {
   function blankPill() {
     return {
       medicine_name: "", dosage: "", times: ["morning"],
+      interval_hours: "",
       start_date: todayISO(), end_date: "", notes: "",
     };
   }
@@ -1118,13 +1123,14 @@ export function PillReminders() {
   const add = async () => {
     if (!selectedId) return toast.error("Add a loved one on your profile first");
     if (!form.medicine_name.trim()) return toast.error("Medicine name required");
-    if (form.times.length === 0) return toast.error("Pick at least one time of day");
+    if (form.times.length === 0 && !form.interval_hours) return toast.error("Pick a time or interval");
     try {
       await custApi.post("/me/pill-reminders", {
         loved_one_id: selectedId,
         medicine_name: form.medicine_name.trim(),
         dosage: form.dosage.trim() || null,
         times_of_day: form.times,
+        interval_hours: form.interval_hours === "" ? null : Number(form.interval_hours),
         start_date: form.start_date || null,
         end_date: form.end_date || null,
         notes: form.notes.trim() || null,
@@ -1192,7 +1198,7 @@ export function PillReminders() {
                 </div>
               </div>
               <div>
-                <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Times *</label>
+                <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Times of day</label>
                 <div className="grid grid-cols-4 gap-1.5">
                   {TIMES.map(t => {
                     const on = form.times.includes(t);
@@ -1210,6 +1216,39 @@ export function PillReminders() {
                     );
                   })}
                 </div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Or specific time</label>
+                    <input type="time" data-testid="pill-time-specific"
+                           onChange={e => {
+                             const v = e.target.value;
+                             if (v && !form.times.includes(v)) {
+                               setForm(s => ({ ...s, times: [...s.times, v] }));
+                             }
+                           }}
+                           className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm font-mono"/>
+                  </div>
+                  <div>
+                    <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Every N hours</label>
+                    <input type="number" min="1" max="24" value={form.interval_hours}
+                           onChange={e => setForm(s => ({ ...s, interval_hours: e.target.value }))}
+                           data-testid="pill-interval"
+                           placeholder="e.g. 6"
+                           className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+                  </div>
+                </div>
+                {form.times.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {form.times.map(t => (
+                      <span key={t} className="text-[10px] px-2 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] font-semibold inline-flex items-center gap-1">
+                        {t}
+                        <button type="button"
+                                onClick={() => setForm(s => ({ ...s, times: s.times.filter(x => x !== t) }))}
+                                className="text-[#7F1D1D] font-bold">✕</button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
@@ -1289,6 +1328,11 @@ function PillRow({ row, onToggle, onDelete }) {
                 <Bell size={9} className="inline mr-0.5"/> {t}
               </span>
             ))}
+            {row.interval_hours && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#DBEAFE] text-[#1E40AF] font-medium">
+                every {row.interval_hours}h
+              </span>
+            )}
           </div>
         )}
         {(row.start_date || row.end_date) && (

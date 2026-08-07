@@ -22,7 +22,8 @@ VALID_RELATIONS = {
 }
 
 # Iter 155 Phase 1 — Care Kind unlocks the right tracker for each loved one.
-VALID_KINDS = {"self", "woman", "pregnant", "baby", "elder", "pet"}
+# Iter 160 — added "kid" (5-18 yr) for the Kids Care hub.
+VALID_KINDS = {"self", "woman", "pregnant", "baby", "kid", "elder", "pet"}
 
 
 # ────────────────────────────── Models ──────────────────────────────
@@ -39,6 +40,7 @@ class LovedOneIn(BaseModel):
     blood_group: Optional[str] = None
     gender: Optional[str] = None          # 'male' | 'female' | 'other'
     # Pet-specific
+    pet_species: Optional[str] = None     # 'dog' | 'cat' | 'other'
     breed: Optional[str] = None
     microchip: Optional[str] = None
     insurance_provider: Optional[str] = None
@@ -65,8 +67,9 @@ class PillReminderIn(BaseModel):
     loved_one_id: str
     medicine_name: str = Field(min_length=1, max_length=120)
     dosage: Optional[str] = Field(default=None, max_length=80)
-    times_of_day: List[str] = Field(default_factory=list)   # e.g. ["08:00", "20:00"]
-    start_date: Optional[str] = None   # YYYY-MM-DD
+    times_of_day: List[str] = Field(default_factory=list)   # ["morning","evening"] OR ["08:00","20:00"]
+    interval_hours: Optional[int] = Field(default=None, ge=1, le=48)  # every N hours
+    start_date: Optional[str] = None
     end_date: Optional[str] = None
     active: bool = True
     notes: Optional[str] = Field(default=None, max_length=300)
@@ -76,6 +79,7 @@ class PillReminderPatch(BaseModel):
     medicine_name: Optional[str] = None
     dosage: Optional[str] = None
     times_of_day: Optional[List[str]] = None
+    interval_hours: Optional[int] = None
     start_date: Optional[str] = None
     end_date: Optional[str] = None
     active: Optional[bool] = None
@@ -115,6 +119,7 @@ async def create_loved_one(payload: LovedOneIn,
         "due_date": payload.due_date,
         "blood_group": payload.blood_group,
         "gender": payload.gender,
+        "pet_species": payload.pet_species,
         "breed": payload.breed,
         "microchip": payload.microchip,
         "insurance_provider": payload.insurance_provider,
@@ -146,6 +151,7 @@ async def update_loved_one(lid: str, payload: LovedOneIn,
         "due_date": payload.due_date,
         "blood_group": payload.blood_group,
         "gender": payload.gender,
+        "pet_species": payload.pet_species,
         "breed": payload.breed,
         "microchip": payload.microchip,
         "insurance_provider": payload.insurance_provider,
@@ -274,6 +280,7 @@ async def create_pill(payload: PillReminderIn,
         "medicine_name": payload.medicine_name.strip(),
         "dosage": (payload.dosage or "").strip() or None,
         "times_of_day": [t.strip() for t in payload.times_of_day if t.strip()],
+        "interval_hours": payload.interval_hours,
         "start_date": payload.start_date,
         "end_date": payload.end_date,
         "active": bool(payload.active),

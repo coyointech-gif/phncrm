@@ -610,11 +610,27 @@ const COMMON_DISEASES = ["BP", "Diabetic", "Cardiac", "Asthma", "Thyroid", "Chol
 const CARE_KINDS = [
   { v: "self",     l: "Self",     hint: "You" },
   { v: "baby",     l: "Baby",     hint: "0–5 yr" },
+  { v: "kid",      l: "Kid",      hint: "5–18 yr" },
   { v: "elder",    l: "Elder",    hint: "Parents / grandparents" },
   { v: "woman",    l: "Woman",    hint: "Menstrual / wellness" },
   { v: "pregnant", l: "Pregnant", hint: "Pregnancy journey" },
   { v: "pet",      l: "Pet",      hint: "Dog / cat" },
 ];
+const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+function ageFromDOB(dob) {
+  if (!dob) return "";
+  const d0 = new Date(dob + "T00:00:00"); const now = new Date();
+  const y = now.getFullYear() - d0.getFullYear();
+  return String(Math.max(0, (now.getMonth() > d0.getMonth() || (now.getMonth() === d0.getMonth() && now.getDate() >= d0.getDate())) ? y : y - 1));
+}
+function suggestKind(dob, currentKind) {
+  if (!dob || currentKind === "pet" || currentKind === "pregnant" || currentKind === "woman") return currentKind;
+  const age = Number(ageFromDOB(dob));
+  if (age >= 60) return "elder";
+  if (age >= 5) return "kid";
+  if (age < 5) return "baby";
+  return currentKind;
+}
 
 function HealthProfileSection() {
   const [items, setItems] = useState([]);
@@ -624,8 +640,8 @@ function HealthProfileSection() {
 
   function blankForm() {
     return { name: "", age: "", relation: "son", kind: "self", diseases: [], notes: "",
-             date_of_birth: "", lmp_date: "", gender: "",
-             breed: "", microchip: "", insurance_provider: "", insurance_expiry: "" };
+             date_of_birth: "", lmp_date: "", gender: "", blood_group: "",
+             pet_species: "dog", breed: "", microchip: "", insurance_provider: "", insurance_expiry: "" };
   }
 
   const load = async () => {
@@ -656,6 +672,8 @@ function HealthProfileSection() {
       date_of_birth: row.date_of_birth || "",
       lmp_date: row.lmp_date || "",
       gender: row.gender || "",
+      blood_group: row.blood_group || "",
+      pet_species: row.pet_species || "dog",
       breed: row.breed || "",
       microchip: row.microchip || "",
       insurance_provider: row.insurance_provider || "",
@@ -677,6 +695,8 @@ function HealthProfileSection() {
       date_of_birth: form.date_of_birth || null,
       lmp_date: form.lmp_date || null,
       gender: form.gender || null,
+      blood_group: form.blood_group || null,
+      pet_species: form.kind === "pet" ? (form.pet_species || "dog") : null,
       breed: form.breed || null,
       microchip: form.microchip || null,
       insurance_provider: form.insurance_provider || null,
@@ -809,12 +829,22 @@ function EditForm({ form, setForm, toggleDisease, onSave, onCancel }) {
                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
         </div>
         <div>
-          <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Age</label>
-          <input value={form.age} type="number" min="0" max="130"
-                 onChange={e => setForm(s => ({ ...s, age: e.target.value }))}
-                 data-testid="mp-lo-age"
-                 placeholder="—"
+          <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Date of birth</label>
+          <input type="date" value={form.date_of_birth || ""}
+                 onChange={e => {
+                   const dob = e.target.value;
+                   setForm(s => ({
+                     ...s,
+                     date_of_birth: dob,
+                     age: ageFromDOB(dob),
+                     kind: suggestKind(dob, s.kind),
+                   }));
+                 }}
+                 data-testid="mp-lo-dob"
                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+          {form.age !== "" && (
+            <div className="text-[10px] text-[#5C5A55] mt-0.5">Auto age: <b>{form.age}y</b></div>
+          )}
         </div>
         <div className="col-span-2">
           <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Relation</label>
@@ -848,29 +878,30 @@ function EditForm({ form, setForm, toggleDisease, onSave, onCancel }) {
           </div>
         </div>
         {/* Kind-specific fields */}
-        {(form.kind === "baby" || form.kind === "pet") && (
-          <>
-            <div>
-              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Date of birth</label>
-              <input type="date" value={form.date_of_birth || ""}
-                     onChange={e => setForm(s => ({ ...s, date_of_birth: e.target.value }))}
-                     data-testid="mp-lo-dob"
-                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
-            </div>
-            <div>
-              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Gender</label>
-              <select value={form.gender || ""}
-                      onChange={e => setForm(s => ({ ...s, gender: e.target.value }))}
-                      data-testid="mp-lo-gender"
-                      className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
-                <option value="">—</option>
-                <option value="male">Male</option>
-                <option value="female">Female</option>
-                <option value="other">Other</option>
-              </select>
-            </div>
-          </>
-        )}
+        <div className="col-span-2 grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Gender</label>
+            <select value={form.gender || ""}
+                    onChange={e => setForm(s => ({ ...s, gender: e.target.value }))}
+                    data-testid="mp-lo-gender"
+                    className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
+              <option value="">—</option>
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Blood group</label>
+            <select value={form.blood_group || ""}
+                    onChange={e => setForm(s => ({ ...s, blood_group: e.target.value }))}
+                    data-testid="mp-lo-blood"
+                    className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
+              <option value="">—</option>
+              {BLOOD_GROUPS.map(b => <option key={b} value={b}>{b}</option>)}
+            </select>
+          </div>
+        </div>
         {form.kind === "pregnant" && (
           <div className="col-span-2">
             <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">
@@ -883,39 +914,7 @@ function EditForm({ form, setForm, toggleDisease, onSave, onCancel }) {
           </div>
         )}
         {form.kind === "pet" && (
-          <>
-            <div className="col-span-2">
-              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Breed</label>
-              <input value={form.breed || ""}
-                     onChange={e => setForm(s => ({ ...s, breed: e.target.value }))}
-                     data-testid="mp-lo-breed"
-                     placeholder="e.g. Golden Retriever · Persian cat"
-                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
-            </div>
-            <div>
-              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Microchip #</label>
-              <input value={form.microchip || ""}
-                     onChange={e => setForm(s => ({ ...s, microchip: e.target.value }))}
-                     data-testid="mp-lo-microchip"
-                     placeholder="15-digit"
-                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm font-mono"/>
-            </div>
-            <div>
-              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Insurance</label>
-              <input value={form.insurance_provider || ""}
-                     onChange={e => setForm(s => ({ ...s, insurance_provider: e.target.value }))}
-                     data-testid="mp-lo-insprov"
-                     placeholder="Provider"
-                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
-            </div>
-            <div className="col-span-2">
-              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Insurance expiry</label>
-              <input type="date" value={form.insurance_expiry || ""}
-                     onChange={e => setForm(s => ({ ...s, insurance_expiry: e.target.value }))}
-                     data-testid="mp-lo-insexp"
-                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
-            </div>
-          </>
+          <PetSpecificFields form={form} setForm={setForm}/>
         )}
       </div>
       <div>
@@ -959,5 +958,78 @@ function EditForm({ form, setForm, toggleDisease, onSave, onCancel }) {
         </button>
       </div>
     </div>
+  );
+}
+
+// Iter 160 — Pet species selector + breed dropdown (loaded from backend)
+function PetSpecificFields({ form, setForm }) {
+  const [breeds, setBreeds] = useState([]);
+  const species = form.pet_species || "dog";
+  useEffect(() => {
+    custApi.get(`/me/breeds?species=${species}`)
+      .then(r => setBreeds(r.data.breeds || []))
+      .catch(() => setBreeds([]));
+  }, [species]);
+  return (
+    <>
+      <div className="col-span-2">
+        <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Species</label>
+        <div className="grid grid-cols-3 gap-1.5">
+          {[{v:"dog", l:"🐶 Dog"},{v:"cat", l:"🐱 Cat"},{v:"other", l:"🐾 Other"}].map(s => {
+            const on = s.v === species;
+            return (
+              <button key={s.v} type="button"
+                      onClick={() => setForm(f => ({ ...f, pet_species: s.v, breed: "" }))}
+                      data-testid={`mp-lo-species-${s.v}`}
+                      className={`h-10 rounded-md text-xs font-semibold border ${
+                        on ? "bg-[#0F766E] text-white border-[#0F766E]"
+                           : "bg-white text-[#1A1A1A] border-[#E5E2D9]"
+                      }`}>{s.l}</button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="col-span-2">
+        <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Breed</label>
+        {species === "other" ? (
+          <input value={form.breed || ""}
+                 onChange={e => setForm(s => ({ ...s, breed: e.target.value }))}
+                 data-testid="mp-lo-breed"
+                 placeholder="Enter breed"
+                 className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+        ) : (
+          <select value={form.breed || ""}
+                  onChange={e => setForm(s => ({ ...s, breed: e.target.value }))}
+                  data-testid="mp-lo-breed"
+                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
+            <option value="">Select breed…</option>
+            {breeds.map(b => <option key={b} value={b}>{b}</option>)}
+          </select>
+        )}
+      </div>
+      <div>
+        <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Microchip #</label>
+        <input value={form.microchip || ""}
+               onChange={e => setForm(s => ({ ...s, microchip: e.target.value }))}
+               data-testid="mp-lo-microchip"
+               placeholder="15-digit"
+               className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm font-mono"/>
+      </div>
+      <div>
+        <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Insurance</label>
+        <input value={form.insurance_provider || ""}
+               onChange={e => setForm(s => ({ ...s, insurance_provider: e.target.value }))}
+               data-testid="mp-lo-insprov"
+               placeholder="Provider"
+               className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+      </div>
+      <div className="col-span-2">
+        <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Insurance expiry</label>
+        <input type="date" value={form.insurance_expiry || ""}
+               onChange={e => setForm(s => ({ ...s, insurance_expiry: e.target.value }))}
+               data-testid="mp-lo-insexp"
+               className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+      </div>
+    </>
   );
 }

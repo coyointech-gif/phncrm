@@ -165,6 +165,7 @@ import { PregnancyHome } from "./pages/me/MePregnancy";
 import { BabyGrowth } from "./pages/me/MeGrowth";
 import { PetHome } from "./pages/me/MePet";
 import { HomeInventory, CareCircle } from "./pages/me/MeInventory";
+import { ElderCare, KidsCare } from "./pages/me/MeElderKids";
 import MeProfile from "./pages/me/MeProfile";
 import MeChat from "./pages/me/MeChat";
 import MeCustomerCare from "./pages/me/MeCustomerCare";
@@ -292,6 +293,8 @@ function App() {
                 <Route path="health/pet" element={<PetHome />} />
                 <Route path="health/inventory" element={<HomeInventory />} />
                 <Route path="health/circle" element={<CareCircle />} />
+                <Route path="health/elder" element={<ElderCare />} />
+                <Route path="health/kids" element={<KidsCare />} />
                 <Route path="orders" element={<MeOrders />} />
               </Route>
 

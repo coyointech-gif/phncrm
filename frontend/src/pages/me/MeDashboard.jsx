@@ -1348,7 +1348,8 @@ function FamilyDashboardStrip() {
 
   const KIND_META = {
     baby:     { color: "#2563EB", label: "Baby",     go: "/me/health/growth",     action: "Growth" },
-    elder:    { color: "#DC2626", label: "Elder",    go: "/me/health/vitals",     action: "Log BP" },
+    elder:    { color: "#DC2626", label: "Elder",    go: "/me/health/elder",      action: "Care hub" },
+    kid:      { color: "#7C3AED", label: "Kid",      go: "/me/health/kids",       action: "Habits" },
     woman:    { color: "#EC4899", label: "Woman",    go: "/me/health/cycle",      action: "Log cycle" },
     pregnant: { color: "#DB2777", label: "Pregnant", go: "/me/health/pregnancy",  action: "Kick log" },
     pet:      { color: "#0F766E", label: "Pet",      go: "/me/health/pet",        action: "Care" },

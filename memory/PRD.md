@@ -6711,3 +6711,34 @@ Verified via curl (week 20 Banana + 34-vaccine IAP seed + WHO normal buckets for
 - Home FamilyDashboardStrip Pet cards now deep-link to `/me/health/pet`.
 
 Verified via curl (pet summary with correct vaccine "due-soon", deworming next Nov 5, inventory "12 diapers / 4 per day = 3 days LOW") and Playwright (pet card + status pills, inventory RESTOCK ALERT with Buy CTA, care circle with 7 tips, monthly cycle calendar rendered).
+
+---
+
+## Iteration 160 (2026-02) — Phase 5: Elder Care · Kids Care · Profile smart-fields
+
+### Backend
+- **Loved-one model** now includes `pet_species` (dog/cat/other) and pill reminders got `interval_hours` field.
+- **New module `customer_elder_kids_routes.py`** with 5 endpoints:
+  - `GET /me/breeds?species=dog|cat` — 30 dog + 15 cat breed catalog (incl. Indian Pariah, Rajapalayam, Chippiparai, etc.)
+  - `GET /me/elder/{lid}/summary` — wellness_score (0-100) computed from vitals, latest BP/sugar/O2/weight/temp, active pills, next vaccine.
+  - `GET /me/kid/{lid}/summary` — age_years from DOB, BMI + band (underweight/healthy/overweight/obese), 9-habit catalog with today's completion state, stars_today, streak_days, development_score, active pills, next vaccine.
+  - `POST /me/kid-habits/toggle` — idempotent tick/untick for 9 daily habits (water, brush AM/PM, bath, homework, reading, outdoor, veggie, sleep_early).
+  - `GET /me/kid-habits` — history.
+- `VALID_KINDS` gained `"kid"`.
+
+### Frontend
+- **`/me/health/elder`** (`ElderCare`) — pink-red gradient hero with initial-avatar + wellness score bubble (green/orange/red), 4 vital cards (BP · Sugar · Oxygen · Weight), 6-tile action grid (Log vital, Medicines, Vaccines, SOS, Doctor, Tips), "Today's medicines" list showing time slots + interval.
+- **`/me/health/kids`** (`KidsCare`) — purple gradient hero with dev-score bubble, 3 stats (BMI + band chip, stars_today/total, streak days), **9 gamified habit tiles** that flip to purple gradient + gold star when tapped, 8-tile action grid, and a red **Emergency Child ID card** showing name/age/gender/blood/conditions + one-tap 108 call.
+- **MeProfile loved-ones form** major upgrades:
+  - **Age input replaced by DOB** — auto-computes and displays age.
+  - **DOB → Kind auto-suggestion**: `<5y → baby`, `5-59y → kid`, `≥60y → elder` (respects existing pet/pregnant/woman).
+  - **Universal Gender + Blood group** fields (all kinds).
+  - **Pet-specific block** — species selector (🐶 Dog / 🐱 Cat / 🐾 Other), breed **dropdown** loaded from backend (fallback text input for Other), Microchip, Insurance provider + expiry.
+- **Pill reminder form** now accepts specific `HH:MM` times (added as chips) AND `Every N hours` interval. Row display shows both.
+- **Health hub** gains Elder Care + Kids Care tiles (2×3 → 2×4 grid).
+- **Home FamilyDashboardStrip** — Elder/Kid cards deep-link to their care hubs.
+
+### Push Notifications
+- **Data model complete** — pill reminders now carry specific times + interval so future push wiring is one integration away. **Real device push requires FCM (Firebase Cloud Messaging) VAPID keys + service worker + Emergent playbook**; not yet wired. In-app reminder bell is a good next intermediate step.
+
+Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI=16.3 healthy stars=3/9 dev_score=54, elder wellness_score computed from BP+sugar, pill reminder with times_of_day=["morning","20:00"] persisted correctly).
