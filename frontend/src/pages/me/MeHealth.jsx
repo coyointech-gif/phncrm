@@ -8,6 +8,7 @@ import {
   ArrowRight, ShieldCheck, Hourglass, CheckCircle, XCircle,
   ArrowsClockwise, MagnifyingGlass, House, Star, CurrencyInr,
   Ambulance as AmbulanceIcon, Lightning, FileText, Download,
+  Syringe, Pill as PillIcon, Users, Plus, Trash, Bell,
 } from "@phosphor-icons/react";
 
 const STATUS_META = {
@@ -43,6 +44,22 @@ export function MeHealthHub() {
               title="Lab tests" blurb="Home collection · digital reports"/>
         <Tile to="/me/health/ambulance" Icon={AmbulanceIcon} color="#7A2E18"
               title="Ambulance" blurb="Emergency · scheduled · ICU transport" red/>
+      </section>
+
+      {/* Iter 154 — Care reminders for family */}
+      <div className="mt-6 mb-2">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-gray-400 font-bold">
+          Care Reminders
+        </div>
+        <div className="text-[12px] text-gray-500 mt-0.5">
+          Vaccines and daily pills — set once, never miss.
+        </div>
+      </div>
+      <section className="grid grid-cols-2 gap-3" data-testid="me-health-reminders">
+        <Tile to="/me/health/vaccines" Icon={Syringe} color="#0B2B66"
+              title="Vaccines" blurb="Baby & family schedule"/>
+        <Tile to="/me/health/pills" Icon={PillIcon} color="#DC2626"
+              title="Pill reminders" blurb="Daily medicines"/>
       </section>
 
       <Link to="/me/health/bookings" data-testid="link-my-bookings"
@@ -849,4 +866,487 @@ function prettyDate(iso) {
 }
 function prettyKey(k) {
   return k.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+}
+
+// =====================================================================
+// Iter 154 — Vaccine reminders /me/health/vaccines
+// =====================================================================
+export function VaccineReminders() {
+  const [lovedOnes, setLovedOnes] = useState([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ vaccine_name: "", due_date: todayISO(), notes: "" });
+
+  const loadLO = async () => {
+    try {
+      const r = await custApi.get("/me/loved-ones");
+      const list = r.data.loved_ones || [];
+      setLovedOnes(list);
+      if (list.length && !selectedId) setSelectedId(list[0].id);
+    } catch (e) { toast.error(formatErr(e)); }
+  };
+  const loadReminders = async () => {
+    if (!selectedId) { setItems([]); setLoading(false); return; }
+    setLoading(true);
+    try {
+      const r = await custApi.get("/me/vaccine-reminders", { params: { loved_one_id: selectedId } });
+      setItems(r.data.reminders || []);
+    } catch (e) { toast.error(formatErr(e)); }
+    setLoading(false);
+  };
+  useEffect(() => { loadLO(); }, []);
+  useEffect(() => { loadReminders(); /* eslint-disable-line */ }, [selectedId]);
+
+  const add = async () => {
+    if (!selectedId) return toast.error("Add a loved one on your profile first");
+    if (!form.vaccine_name.trim()) return toast.error("Vaccine name required");
+    if (!form.due_date) return toast.error("Due date required");
+    try {
+      await custApi.post("/me/vaccine-reminders", {
+        loved_one_id: selectedId,
+        vaccine_name: form.vaccine_name.trim(),
+        due_date: form.due_date,
+        notes: form.notes.trim() || null,
+      });
+      toast.success("Reminder added");
+      setForm({ vaccine_name: "", due_date: todayISO(), notes: "" });
+      setShowForm(false);
+      loadReminders();
+    } catch (e) { toast.error(formatErr(e)); }
+  };
+  const toggleGiven = async (row) => {
+    try {
+      await custApi.put(`/me/vaccine-reminders/${row.id}`, { given: !row.given });
+      loadReminders();
+    } catch (e) { toast.error(formatErr(e)); }
+  };
+  const remove = async (id) => {
+    if (!window.confirm("Remove this vaccine reminder?")) return;
+    try {
+      await custApi.delete(`/me/vaccine-reminders/${id}`);
+      loadReminders();
+    } catch (e) { toast.error(formatErr(e)); }
+  };
+
+  return (
+    <div className="space-y-4 px-4 py-4" data-testid="me-vaccines">
+      <BackHeader to="/me/health" title="Vaccine reminders"/>
+      <LovedOnePicker items={lovedOnes} value={selectedId} onChange={setSelectedId}/>
+
+      {selectedId && (
+        <>
+          <div className="flex items-center justify-between">
+            <div className="text-[11px] uppercase tracking-widest text-[#5C5A55] font-semibold">
+              Upcoming vaccines
+            </div>
+            {!showForm && (
+              <button onClick={() => setShowForm(true)} data-testid="vac-add"
+                      className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-xs font-medium">
+                <Plus size={12} weight="bold"/> Add
+              </button>
+            )}
+          </div>
+
+          {showForm && (
+            <div className="border-2 border-dashed border-[#DC2626] rounded-md p-3 bg-[#FEF7F6] space-y-2"
+                 data-testid="vac-form">
+              <div>
+                <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Vaccine name *</label>
+                <input value={form.vaccine_name}
+                       onChange={e => setForm(s => ({ ...s, vaccine_name: e.target.value }))}
+                       data-testid="vac-name"
+                       placeholder="e.g. BCG, MMR, DPT booster"
+                       className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+              </div>
+              <div>
+                <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Due date *</label>
+                <input type="date" value={form.due_date}
+                       onChange={e => setForm(s => ({ ...s, due_date: e.target.value }))}
+                       data-testid="vac-date"
+                       className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+              </div>
+              <div>
+                <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Notes</label>
+                <input value={form.notes}
+                       onChange={e => setForm(s => ({ ...s, notes: e.target.value }))}
+                       data-testid="vac-notes"
+                       placeholder="Clinic, doctor, etc."
+                       className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button onClick={add} data-testid="vac-save"
+                        className="h-9 w-full bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-sm font-medium">
+                  Save reminder
+                </button>
+                <button onClick={() => setShowForm(false)}
+                        className="h-9 w-full border border-[#E5E2D9] rounded-md text-sm">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {loading ? (
+            <div className="text-xs text-[#8A8780] text-center py-6">Loading…</div>
+          ) : items.length === 0 ? (
+            <EmptyReminders Icon={Syringe} text="No vaccines scheduled yet. Tap Add to create one."/>
+          ) : (
+            <div className="space-y-2" data-testid="vac-list">
+              {items.map(row => (
+                <VaccineRow key={row.id} row={row}
+                            onToggle={() => toggleGiven(row)}
+                            onDelete={() => remove(row.id)}/>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function VaccineRow({ row, onToggle, onDelete }) {
+  const overdue = !row.given && new Date(row.due_date + "T00:00:00") < new Date(new Date().toDateString());
+  return (
+    <div data-testid={`vac-row-${row.id}`}
+         className={`border rounded-md p-3 flex items-start gap-3 transition-colors ${
+           row.given ? "bg-[#EFF3EE] border-[#D4E0D1]" :
+           overdue ? "bg-[#FEE2E2] border-[#DC2626]" :
+                     "border-[#E5E2D9] hover:border-[#DC2626]"
+         }`}>
+      <button onClick={onToggle}
+              data-testid={`vac-toggle-${row.id}`}
+              className={`w-8 h-8 rounded-full inline-flex items-center justify-center shrink-0 border-2 ${
+                row.given ? "bg-[#2D5A27] border-[#2D5A27] text-white"
+                          : "border-[#DC2626] text-[#DC2626]"
+              }`}>
+        {row.given ? <CheckCircle size={16} weight="fill"/> : <Syringe size={14}/>}
+      </button>
+      <div className="flex-1 min-w-0">
+        <div className={`font-semibold text-sm ${row.given ? "line-through text-[#5C5A55]" : "text-[#1A1A1A]"}`}>
+          {row.vaccine_name}
+        </div>
+        <div className="text-[11px] mt-0.5 inline-flex items-center gap-1">
+          <Calendar size={10}/> {prettyDate(row.due_date)}
+          {overdue && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-[#DC2626] text-white font-bold">OVERDUE</span>}
+        </div>
+        {row.notes && <div className="text-[11px] text-[#5C5A55] mt-0.5">{row.notes}</div>}
+      </div>
+      <button onClick={onDelete} data-testid={`vac-del-${row.id}`}
+              className="p-1.5 rounded hover:bg-white shrink-0">
+        <Trash size={14} color="#DC2626"/>
+      </button>
+    </div>
+  );
+}
+
+// =====================================================================
+// Iter 154 — Pill reminders /me/health/pills
+// =====================================================================
+export function PillReminders() {
+  const [lovedOnes, setLovedOnes] = useState([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState(blankPill());
+
+  function blankPill() {
+    return {
+      medicine_name: "", dosage: "", times: ["morning"],
+      start_date: todayISO(), end_date: "", notes: "",
+    };
+  }
+  const toggleTime = (t) => setForm(s => ({
+    ...s,
+    times: s.times.includes(t) ? s.times.filter(x => x !== t) : [...s.times, t],
+  }));
+
+  const loadLO = async () => {
+    try {
+      const r = await custApi.get("/me/loved-ones");
+      const list = r.data.loved_ones || [];
+      setLovedOnes(list);
+      if (list.length && !selectedId) setSelectedId(list[0].id);
+    } catch (e) { toast.error(formatErr(e)); }
+  };
+  const loadPills = async () => {
+    if (!selectedId) { setItems([]); setLoading(false); return; }
+    setLoading(true);
+    try {
+      const r = await custApi.get("/me/pill-reminders", { params: { loved_one_id: selectedId } });
+      setItems(r.data.reminders || []);
+    } catch (e) { toast.error(formatErr(e)); }
+    setLoading(false);
+  };
+  useEffect(() => { loadLO(); }, []);
+  useEffect(() => { loadPills(); /* eslint-disable-line */ }, [selectedId]);
+
+  const add = async () => {
+    if (!selectedId) return toast.error("Add a loved one on your profile first");
+    if (!form.medicine_name.trim()) return toast.error("Medicine name required");
+    if (form.times.length === 0) return toast.error("Pick at least one time of day");
+    try {
+      await custApi.post("/me/pill-reminders", {
+        loved_one_id: selectedId,
+        medicine_name: form.medicine_name.trim(),
+        dosage: form.dosage.trim() || null,
+        times_of_day: form.times,
+        start_date: form.start_date || null,
+        end_date: form.end_date || null,
+        notes: form.notes.trim() || null,
+      });
+      toast.success("Reminder added");
+      setForm(blankPill());
+      setShowForm(false);
+      loadPills();
+    } catch (e) { toast.error(formatErr(e)); }
+  };
+  const toggleActive = async (row) => {
+    try {
+      await custApi.put(`/me/pill-reminders/${row.id}`, { active: !row.active });
+      loadPills();
+    } catch (e) { toast.error(formatErr(e)); }
+  };
+  const remove = async (id) => {
+    if (!window.confirm("Remove this pill reminder?")) return;
+    try {
+      await custApi.delete(`/me/pill-reminders/${id}`);
+      loadPills();
+    } catch (e) { toast.error(formatErr(e)); }
+  };
+
+  const TIMES = ["morning", "afternoon", "evening", "night"];
+
+  return (
+    <div className="space-y-4 px-4 py-4" data-testid="me-pills">
+      <BackHeader to="/me/health" title="Pill reminders"/>
+      <LovedOnePicker items={lovedOnes} value={selectedId} onChange={setSelectedId}/>
+
+      {selectedId && (
+        <>
+          <div className="flex items-center justify-between">
+            <div className="text-[11px] uppercase tracking-widest text-[#5C5A55] font-semibold">
+              Daily medicines
+            </div>
+            {!showForm && (
+              <button onClick={() => setShowForm(true)} data-testid="pill-add"
+                      className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-xs font-medium">
+                <Plus size={12} weight="bold"/> Add
+              </button>
+            )}
+          </div>
+
+          {showForm && (
+            <div className="border-2 border-dashed border-[#DC2626] rounded-md p-3 bg-[#FEF7F6] space-y-2"
+                 data-testid="pill-form">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Medicine *</label>
+                  <input value={form.medicine_name}
+                         onChange={e => setForm(s => ({ ...s, medicine_name: e.target.value }))}
+                         data-testid="pill-name"
+                         placeholder="e.g. Metformin"
+                         className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Dosage</label>
+                  <input value={form.dosage}
+                         onChange={e => setForm(s => ({ ...s, dosage: e.target.value }))}
+                         data-testid="pill-dosage"
+                         placeholder="e.g. 500mg · 1 tab"
+                         className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+                </div>
+              </div>
+              <div>
+                <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Times *</label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {TIMES.map(t => {
+                    const on = form.times.includes(t);
+                    return (
+                      <button key={t} type="button"
+                              data-testid={`pill-time-${t}`}
+                              onClick={() => toggleTime(t)}
+                              className={`h-9 rounded-md text-xs font-medium border transition-colors ${
+                                on
+                                  ? "bg-[#DC2626] text-white border-[#DC2626]"
+                                  : "bg-white text-[#1A1A1A] border-[#E5E2D9]"
+                              }`}>
+                        {t}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Start</label>
+                  <input type="date" value={form.start_date}
+                         onChange={e => setForm(s => ({ ...s, start_date: e.target.value }))}
+                         data-testid="pill-start"
+                         className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">End (opt)</label>
+                  <input type="date" value={form.end_date}
+                         onChange={e => setForm(s => ({ ...s, end_date: e.target.value }))}
+                         data-testid="pill-end"
+                         className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+                </div>
+              </div>
+              <div>
+                <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Notes</label>
+                <input value={form.notes}
+                       onChange={e => setForm(s => ({ ...s, notes: e.target.value }))}
+                       data-testid="pill-notes"
+                       placeholder="After food, empty stomach, etc."
+                       className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button onClick={add} data-testid="pill-save"
+                        className="h-9 w-full bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-sm font-medium">
+                  Save reminder
+                </button>
+                <button onClick={() => setShowForm(false)}
+                        className="h-9 w-full border border-[#E5E2D9] rounded-md text-sm">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {loading ? (
+            <div className="text-xs text-[#8A8780] text-center py-6">Loading…</div>
+          ) : items.length === 0 ? (
+            <EmptyReminders Icon={PillIcon} text="No pills scheduled yet. Tap Add to create one."/>
+          ) : (
+            <div className="space-y-2" data-testid="pill-list">
+              {items.map(row => (
+                <PillRow key={row.id} row={row}
+                         onToggle={() => toggleActive(row)}
+                         onDelete={() => remove(row.id)}/>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function PillRow({ row, onToggle, onDelete }) {
+  return (
+    <div data-testid={`pill-row-${row.id}`}
+         className={`border rounded-md p-3 flex items-start gap-3 transition-colors ${
+           row.active ? "border-[#E5E2D9] hover:border-[#DC2626]"
+                      : "bg-[#F7F6F2] border-[#E5E2D9] opacity-60"
+         }`}>
+      <div className="w-9 h-9 rounded-full bg-[#FEE2E2] text-[#DC2626] inline-flex items-center justify-center shrink-0">
+        <PillIcon size={16} weight="fill"/>
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="font-semibold text-sm text-[#1A1A1A]">
+          {row.medicine_name}
+          {row.dosage && <span className="ml-1.5 text-[10px] uppercase tracking-widest text-[#5C5A55] font-normal">{row.dosage}</span>}
+        </div>
+        {(row.times_of_day || []).length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {row.times_of_day.map(t => (
+              <span key={t} className="text-[10px] px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#7F1D1D] font-medium capitalize">
+                <Bell size={9} className="inline mr-0.5"/> {t}
+              </span>
+            ))}
+          </div>
+        )}
+        {(row.start_date || row.end_date) && (
+          <div className="text-[10px] text-[#8A8780] mt-1">
+            {row.start_date ? prettyDate(row.start_date) : "—"} → {row.end_date ? prettyDate(row.end_date) : "ongoing"}
+          </div>
+        )}
+        {row.notes && <div className="text-[11px] text-[#5C5A55] mt-0.5">{row.notes}</div>}
+      </div>
+      <div className="flex flex-col gap-1 shrink-0">
+        <button onClick={onToggle} data-testid={`pill-toggle-${row.id}`}
+                className={`h-6 px-2 rounded text-[10px] font-bold ${
+                  row.active ? "bg-[#2D5A27] text-white" : "bg-[#E5E2D9] text-[#5C5A55]"
+                }`}>
+          {row.active ? "ON" : "OFF"}
+        </button>
+        <button onClick={onDelete} data-testid={`pill-del-${row.id}`}
+                className="p-1.5 rounded hover:bg-[#FEE2E2]">
+          <Trash size={13} color="#DC2626"/>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Shared bits ----------------------------------------------------------
+function LovedOnePicker({ items, value, onChange }) {
+  if (items.length === 0) {
+    return (
+      <div className="border border-dashed border-[#DC2626] bg-[#FEF7F6] rounded-md p-4 text-center"
+           data-testid="lo-empty">
+        <Users size={22} color="#DC2626" className="mx-auto mb-1"/>
+        <div className="text-sm font-semibold text-[#1A1A1A]">Add a loved one first</div>
+        <div className="text-[11px] text-[#5C5A55] mt-1">
+          Head to Profile → Health Profile to add family members before setting reminders.
+        </div>
+        <Link to="/me/profile" data-testid="lo-goto-profile"
+              className="mt-3 inline-block h-9 px-4 leading-9 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-xs font-medium">
+          Go to Profile
+        </Link>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="lo-picker">
+      <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1.5 font-semibold">
+        For whom?
+      </label>
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {items.map(lo => {
+          const on = lo.id === value;
+          return (
+            <button key={lo.id}
+                    data-testid={`lo-chip-${lo.id}`}
+                    onClick={() => onChange(lo.id)}
+                    className={`h-10 px-3 shrink-0 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                      on
+                        ? "bg-[#DC2626] text-white border-[#DC2626]"
+                        : "bg-white text-[#1A1A1A] border-[#E5E2D9]"
+                    }`}>
+              <span className={`w-6 h-6 rounded-full inline-flex items-center justify-center text-[10px] font-bold ${
+                on ? "bg-white/25" : "bg-[#FEE2E2] text-[#DC2626]"
+              }`}>
+                {lo.name?.[0]?.toUpperCase() || "?"}
+              </span>
+              {lo.name}
+              <span className={`text-[9px] uppercase tracking-widest ${on ? "opacity-90" : "opacity-60"}`}>
+                {lo.relation}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function EmptyReminders({ Icon, text }) {
+  return (
+    <div className="border border-dashed border-[#E5E2D9] rounded-md p-6 text-center">
+      <Icon size={26} color="#8A8780" className="mx-auto mb-1.5"/>
+      <div className="text-xs text-[#5C5A55]">{text}</div>
+    </div>
+  );
+}
+
+function todayISO() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
 }

@@ -6559,3 +6559,28 @@ Verified:
 - Registration page renders end-to-end at 480×900 mobile viewport (screenshot).
 - `curl /api/workforce/performance` unauthenticated returns HTTP 401.
 - Python lint clean on `workforce_routes.py`.
+
+---
+
+## Iteration 155 (2026-02) — Health Profile · Loved ones + Vaccine / Pill reminders
+
+### Security section polish (MeProfile.jsx)
+- Replaced tight "Change passcode" (grey) + "Forgot / Reset via OTP" (yellow) buttons with two **equal-width h-11 buttons** in a 2-column grid: solid red primary + outlined red secondary. Description now sits on its own row above.
+
+### New: Health Profile section on Profile
+- Under Security, a new "Health Profile · Loved ones" card lets the customer add, edit and delete family members.
+- Each entry captures: **name, age, relation** (son / daughter / wife / husband / mother / father / brother / sister / grandfather / grandmother / self / other), **conditions** (multi-select chips: BP, Diabetic, Cardiac, Asthma, Thyroid, Cholesterol) and **other details**.
+- Rendered as compact cards with red initial-avatar, condition chips and edit/delete controls.
+
+### New: Vaccine & Pill Reminders on Health tab
+- Health hub now has a "Care Reminders" section with two side-by-side red-accented tiles: **Vaccines** and **Pill reminders**.
+- Both pages share a "For whom?" **loved-one picker** (horizontal chip strip) — if no loved ones exist yet, an inline CTA nudges the customer to Profile to add one.
+- **Vaccine reminders** (`/me/health/vaccines`): vaccine name, due date, notes; toggle given/pending with tap; overdue badges appear automatically.
+- **Pill reminders** (`/me/health/pills`): medicine name, dosage, times of day (morning/afternoon/evening/night chips), start/end dates, notes; ON/OFF toggle to snooze without deleting.
+
+### Backend (new file: `customer_health_profile_routes.py`)
+- 3 new collections: `customer_loved_ones`, `customer_vaccine_reminders`, `customer_pill_reminders`.
+- 12 new endpoints (CRUD × 3), all customer-scoped via `get_current_customer`.
+- Delete on a loved one cascades reminders. Vaccine/pill create endpoints assert ownership of the loved one first.
+
+Verified end-to-end via curl (login → create → list → delete) and Playwright screenshots (Profile, Health hub, Vaccines with reminder added).

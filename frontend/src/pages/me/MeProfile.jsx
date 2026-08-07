@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import {
   User, Phone, Envelope, House, MapPin, IdentificationCard, Truck,
   CheckCircle, PencilSimple, FloppyDisk, X, Leaf, ArrowSquareOut,
-  Calendar, Tag, Buildings,
+  Calendar, Tag, Buildings, Heart, Plus, Trash, PencilLine,
 } from "@phosphor-icons/react";
 
 const VEHICLE_TYPES = ["", "two_wheeler", "three_wheeler", "four_wheeler", "tempo", "truck", "other"];
@@ -135,6 +135,9 @@ export default function MeProfile() {
 
       {/* Iter 138 — Security (passcode) */}
       <SecuritySection phone={me.phone}/>
+
+      {/* Iter 154 — Health Profile: loved ones + conditions */}
+      <HealthProfileSection/>
 
       {/* Iter 73 — Your primary waste (D-BMW) — sits above Personal so
           the customer can update their declared waste in one tap. */}
@@ -493,30 +496,29 @@ function SecuritySection({ phone }) {
   return (
     <div className="bg-white border border-[#E5E2D9] rounded-md p-4"
          data-testid="mp-security-section">
-      <div className="flex items-center justify-between mb-2">
-        <div>
-          <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55] font-semibold">
-            Security · Login passcode
-          </div>
-          <div className="text-[12px] text-[#5C5A55] mt-0.5">
-            Your 6-digit passcode is used to log in. Reset anytime with an OTP sent to your email.
-          </div>
+      <div className="mb-3">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55] font-semibold">
+          Security · Login passcode
         </div>
-        {mode === "idle" && (
-          <div className="flex gap-2">
-            <button data-testid="mp-sec-change"
-                    onClick={() => setMode("set")}
-                    className="h-9 px-3 border border-[#E5E2D9] rounded-md text-xs hover:bg-[#F7F6F2]">
-              Change passcode
-            </button>
-            <button data-testid="mp-sec-forgot"
-                    onClick={startForgot}
-                    className="h-9 px-3 bg-[#F9E4B7] hover:bg-[#F0D89A] text-[#7A5A11] rounded-md text-xs font-medium">
-              Forgot / Reset via OTP
-            </button>
-          </div>
-        )}
+        <div className="text-[12px] text-[#5C5A55] mt-0.5">
+          Your 6-digit passcode is used to log in. Reset anytime with an OTP sent to your email.
+        </div>
       </div>
+      {mode === "idle" && (
+        <div className="grid grid-cols-2 gap-2" data-testid="mp-sec-actions">
+          <button data-testid="mp-sec-change"
+                  onClick={() => setMode("set")}
+                  className="h-11 w-full inline-flex items-center justify-center bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-sm font-medium">
+            Change passcode
+          </button>
+          <button data-testid="mp-sec-forgot"
+                  onClick={startForgot}
+                  disabled={busy}
+                  className="h-11 w-full inline-flex items-center justify-center border-2 border-[#DC2626] text-[#DC2626] hover:bg-[#FEE2E2] disabled:opacity-50 rounded-md text-sm font-medium">
+            Forgot / Reset OTP
+          </button>
+        </div>
+      )}
 
       {mode === "set" && (
         <div className="mt-3 p-3 bg-[#FAFAF7] border border-[#E5E2D9] rounded-md space-y-3"
@@ -589,6 +591,256 @@ function SecuritySection({ phone }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Iter 154 — Health Profile · Loved ones + conditions
+// Lets the customer add family members with age / relation / diseases.
+// These are shown on the Health tab so vaccine + pill reminders can
+// be attached to a specific person.
+// ─────────────────────────────────────────────────────────────
+const RELATIONS = [
+  "son", "daughter", "wife", "husband", "mother", "father",
+  "brother", "sister", "grandfather", "grandmother", "self", "other",
+];
+const COMMON_DISEASES = ["BP", "Diabetic", "Cardiac", "Asthma", "Thyroid", "Cholesterol"];
+
+function HealthProfileSection() {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(null); // "new" | <id> | null
+  const [form, setForm] = useState(blankForm());
+
+  function blankForm() {
+    return { name: "", age: "", relation: "son", diseases: [], notes: "" };
+  }
+
+  const load = async () => {
+    try {
+      const r = await custApi.get("/me/loved-ones");
+      setItems(r.data.loved_ones || []);
+    } catch (e) { toast.error(formatErr(e)); }
+    setLoading(false);
+  };
+  useEffect(() => { load(); }, []);
+
+  const toggleDisease = (d) => setForm(s => ({
+    ...s,
+    diseases: s.diseases.includes(d)
+      ? s.diseases.filter(x => x !== d)
+      : [...s.diseases, d],
+  }));
+
+  const startNew = () => { setForm(blankForm()); setEditing("new"); };
+  const startEdit = (row) => {
+    setForm({
+      name: row.name || "",
+      age: row.age == null ? "" : String(row.age),
+      relation: row.relation || "son",
+      diseases: row.diseases || [],
+      notes: row.notes || "",
+    });
+    setEditing(row.id);
+  };
+  const cancel = () => { setEditing(null); setForm(blankForm()); };
+
+  const save = async () => {
+    if (!form.name.trim()) return toast.error("Name is required");
+    const payload = {
+      name: form.name.trim(),
+      age: form.age === "" ? null : Number(form.age),
+      relation: form.relation,
+      diseases: form.diseases,
+      notes: form.notes.trim() || null,
+    };
+    try {
+      if (editing === "new") {
+        await custApi.post("/me/loved-ones", payload);
+        toast.success("Added");
+      } else {
+        await custApi.put(`/me/loved-ones/${editing}`, payload);
+        toast.success("Updated");
+      }
+      cancel();
+      load();
+    } catch (e) { toast.error(formatErr(e)); }
+  };
+
+  const remove = async (id) => {
+    if (!window.confirm("Remove this person and their reminders?")) return;
+    try {
+      await custApi.delete(`/me/loved-ones/${id}`);
+      toast.success("Removed");
+      load();
+    } catch (e) { toast.error(formatErr(e)); }
+  };
+
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md p-4"
+         data-testid="mp-health-profile-section">
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.22em] text-[#DC2626] font-semibold inline-flex items-center gap-1.5">
+            <Heart size={11} weight="fill"/> Health Profile · Loved ones
+          </div>
+          <div className="text-[12px] text-[#5C5A55] mt-0.5">
+            Family members you care for. Add ages &amp; conditions so we can help with vaccines and pill reminders.
+          </div>
+        </div>
+        {!editing && (
+          <button onClick={startNew} data-testid="mp-lo-add"
+                  className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-xs font-medium">
+            <Plus size={12} weight="bold"/> Add
+          </button>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="text-xs text-[#8A8780] py-4 text-center">Loading…</div>
+      ) : (
+        <div className="space-y-2" data-testid="mp-lo-list">
+          {items.length === 0 && !editing && (
+            <div className="text-xs text-[#8A8780] py-3 text-center italic">
+              No loved ones added yet. Tap <b>Add</b> to include your family.
+            </div>
+          )}
+          {items.map(row => (
+            <div key={row.id}
+                 data-testid={`mp-lo-row-${row.id}`}
+                 className="border border-[#E5E2D9] rounded-md p-3 hover:border-[#DC2626] transition-colors">
+              {editing === row.id ? (
+                <EditForm form={form} setForm={setForm}
+                          toggleDisease={toggleDisease}
+                          onSave={save} onCancel={cancel}/>
+              ) : (
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-full bg-[#FEE2E2] text-[#DC2626] inline-flex items-center justify-center text-sm font-bold shrink-0">
+                    {row.name?.[0]?.toUpperCase() || "?"}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold text-sm text-[#1A1A1A] truncate">
+                      {row.name}
+                      <span className="ml-1.5 text-[10px] uppercase tracking-widest text-[#5C5A55] font-normal">
+                        {row.relation}{row.age != null ? ` · ${row.age}y` : ""}
+                      </span>
+                    </div>
+                    {(row.diseases || []).length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {row.diseases.map(d => (
+                          <span key={d} className="text-[10px] px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#7F1D1D] font-medium">
+                            {d}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {row.notes && (
+                      <div className="text-[11px] text-[#5C5A55] mt-1 line-clamp-2">{row.notes}</div>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-1 shrink-0">
+                    <button onClick={() => startEdit(row)}
+                            data-testid={`mp-lo-edit-${row.id}`}
+                            className="p-1.5 rounded hover:bg-[#F7F6F2]">
+                      <PencilLine size={14} color="#5C5A55"/>
+                    </button>
+                    <button onClick={() => remove(row.id)}
+                            data-testid={`mp-lo-delete-${row.id}`}
+                            className="p-1.5 rounded hover:bg-[#FEE2E2]">
+                      <Trash size={14} color="#DC2626"/>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+          {editing === "new" && (
+            <div className="border-2 border-dashed border-[#DC2626] rounded-md p-3 bg-[#FEF7F6]"
+                 data-testid="mp-lo-new-form">
+              <EditForm form={form} setForm={setForm}
+                        toggleDisease={toggleDisease}
+                        onSave={save} onCancel={cancel}/>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EditForm({ form, setForm, toggleDisease, onSave, onCancel }) {
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Name *</label>
+          <input value={form.name}
+                 onChange={e => setForm(s => ({ ...s, name: e.target.value }))}
+                 data-testid="mp-lo-name"
+                 placeholder="e.g. Aarav"
+                 className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+        </div>
+        <div>
+          <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Age</label>
+          <input value={form.age} type="number" min="0" max="130"
+                 onChange={e => setForm(s => ({ ...s, age: e.target.value }))}
+                 data-testid="mp-lo-age"
+                 placeholder="—"
+                 className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+        </div>
+        <div className="col-span-2">
+          <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Relation</label>
+          <select value={form.relation}
+                  onChange={e => setForm(s => ({ ...s, relation: e.target.value }))}
+                  data-testid="mp-lo-relation"
+                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
+            {RELATIONS.map(r => (
+              <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div>
+        <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Any conditions</label>
+        <div className="flex flex-wrap gap-1.5">
+          {COMMON_DISEASES.map(d => {
+            const on = form.diseases.includes(d);
+            return (
+              <button key={d} type="button"
+                      data-testid={`mp-lo-disease-${d.toLowerCase()}`}
+                      onClick={() => toggleDisease(d)}
+                      className={`h-7 px-2.5 rounded-full text-[11px] font-medium border transition-colors ${
+                        on
+                          ? "bg-[#DC2626] text-white border-[#DC2626]"
+                          : "bg-white text-[#1A1A1A] border-[#E5E2D9] hover:border-[#DC2626]"
+                      }`}>
+                {on ? "✓ " : ""}{d}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div>
+        <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Other details</label>
+        <input value={form.notes}
+               onChange={e => setForm(s => ({ ...s, notes: e.target.value }))}
+               data-testid="mp-lo-notes"
+               placeholder="Allergies, blood group, etc."
+               className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+      </div>
+      <div className="grid grid-cols-2 gap-2 pt-1">
+        <button onClick={onSave}
+                data-testid="mp-lo-save"
+                className="h-9 w-full bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-sm font-medium">
+          Save
+        </button>
+        <button onClick={onCancel}
+                data-testid="mp-lo-cancel"
+                className="h-9 w-full border border-[#E5E2D9] rounded-md text-sm">
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }

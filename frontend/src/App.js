@@ -157,6 +157,7 @@ import { MeServicesHub, MeServicePartners, MePartnerDetail } from "./pages/me/Me
 import {
   MeHealthHub, DoctorList, DoctorDetail, LabList, LabDetail,
   AmbulanceList, AmbulanceBook, MyHealthBookings,
+  VaccineReminders, PillReminders,
 } from "./pages/me/MeHealth";
 import MeProfile from "./pages/me/MeProfile";
 import MeChat from "./pages/me/MeChat";
@@ -274,6 +275,8 @@ function App() {
                 <Route path="health/ambulance" element={<AmbulanceList />} />
                 <Route path="health/ambulance/:pid" element={<AmbulanceBook />} />
                 <Route path="health/bookings" element={<MyHealthBookings />} />
+                <Route path="health/vaccines" element={<VaccineReminders />} />
+                <Route path="health/pills" element={<PillReminders />} />
                 <Route path="orders" element={<MeOrders />} />
               </Route>
 
