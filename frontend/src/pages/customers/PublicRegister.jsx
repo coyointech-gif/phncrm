@@ -357,27 +357,27 @@ export default function PublicRegister() {
             )}
           </div>
 
-          <div className="relative flex items-start gap-3">
-            <div className="flex-1 pt-2">
+          <div className="relative flex items-start gap-2">
+            <div className="flex-1 min-w-0 pt-2">
               <div className="text-[10px] uppercase tracking-[0.22em] text-white/80 font-bold mb-2">
                 Step {step + 1} of {STEPS.length}
               </div>
-              <h1 className="font-display font-black text-[26px] leading-[1.1] tracking-tight">
+              <h1 className="font-display font-black text-[22px] leading-[1.1] tracking-tight">
                 {step === 0 ? "Let's get started" :
                  step === 1 ? "Where are you?" :
                  step === 2 ? "About you" :
                  "Almost done!"}
               </h1>
-              <p className="text-[12px] text-white/85 mt-1.5 max-w-[240px] leading-snug">
-                {step === 0 ? "Verify your mobile number to begin." :
-                 step === 1 ? "Confirm your location & pickup area." :
-                 step === 2 ? "Tell us a little about your household." :
-                 "Review & submit — you're done."}
+              <p className="text-[11px] text-white/85 mt-1.5 max-w-[160px] leading-snug">
+                {step === 0 ? "Verify your mobile to begin." :
+                 step === 1 ? "Confirm your pickup area." :
+                 step === 2 ? "Tell us about your household." :
+                 "Review & submit."}
               </p>
             </div>
             <img src={RIGO_AVATAR_URL} alt="Rigo"
-                  className="w-[160px] h-[180px] object-contain rigo-wave -mr-2 -mt-2 shrink-0"
-                  style={{ filter: "drop-shadow(0 14px 24px rgba(0,0,0,0.28))" }}/>
+                  className="w-[220px] h-[250px] object-contain rigo-wave shrink-0 -mr-4 -mt-6 -mb-8 relative z-10"
+                  style={{ filter: "drop-shadow(0 18px 28px rgba(0,0,0,0.32))" }}/>
           </div>
 
           {refLabel && (
