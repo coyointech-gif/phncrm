@@ -160,6 +160,7 @@ import {
   VaccineReminders, PillReminders,
 } from "./pages/me/MeHealth";
 import { VitalsTracker, BabyTracker, EmergencyContacts } from "./pages/me/MeCare";
+import { CycleTracker } from "./pages/me/MeCycle";
 import MeProfile from "./pages/me/MeProfile";
 import MeChat from "./pages/me/MeChat";
 import MeCustomerCare from "./pages/me/MeCustomerCare";
@@ -281,6 +282,7 @@ function App() {
                 <Route path="health/vitals" element={<VitalsTracker />} />
                 <Route path="health/baby" element={<BabyTracker />} />
                 <Route path="health/emergency" element={<EmergencyContacts />} />
+                <Route path="health/cycle" element={<CycleTracker />} />
                 <Route path="orders" element={<MeOrders />} />
               </Route>
 

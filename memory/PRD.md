@@ -6611,3 +6611,31 @@ Verified end-to-end via curl (login → create → list → delete) and Playwrig
 ### Verified end-to-end
 - curl: dashboard aggregator returns full family payload with vitals + emergency + vaccines.
 - Playwright: Home renders family cards for Elder + Baby + Self with correct stats. Vitals shows tab strip. Baby shows today counters + quick-log buttons. Emergency shows big SOS + primary contact row with call button.
+
+---
+
+## Iteration 157 (2026-02) — Phase 2: Women's Health · Cycle Tracker
+
+### Backend
+- 1 new collection `customer_cycle_logs` + 4 endpoints in `customer_health_profile_routes.py`:
+  - GET `/me/cycle/logs?loved_one_id=...&days=180`
+  - POST `/me/cycle/log` (upsert by (loved_one_id, date))
+  - DELETE `/me/cycle/log?loved_one_id=...&date=...`
+  - GET `/me/cycle/summary?loved_one_id=...` — computes cycle_day_today, next_period_start, ovulation_day, fertility_window, pms_window, avg_cycle/period length, pads_used_this_cycle, and last 6 cycles.
+- Flow: `none / spotting / light / medium / heavy`; symptoms library: cramps, headache, bloating, breast_tender, back_pain, nausea, fatigue, insomnia, acne, cravings, dizziness, hot_flash; mood library: happy, sad, anxious, irritable, calm, energetic, tired, sensitive.
+- Cycle extraction from logs: consecutive non-none flow days grouped into cycles; predictions derived from average of last N cycle start-to-start gaps.
+
+### Frontend (`MeCycle.jsx` — 500+ lines)
+- New `/me/health/cycle` page.
+- **Phase hero card** with 6 gradient variants: Period · Ovulation day · Fertile window · PMS · Follicular · Menopause. Each shows tag, big title, tip, and subline (e.g. "Next period Fri, Aug 21 · 14d").
+- **Predictions grid** (Next period · Ovulation · Fertile window · PMS window) with `avg_cycle_length`d avg-cycle note.
+- **Rescigo unique**: "Pads this cycle" counter + red "Book sanitary pickup" CTA → routes to biohazard pickup request.
+- **Today's log form** (upsert): date · flow chips · mood chips w/ emojis · pain 0-10 · pads used · symptom chips · menopause toggle.
+- **Recent cycles** list + **Recent logs** with delete.
+- Loved-one picker filtered to Woman / Pregnant / Self kinds.
+
+### Wiring
+- New Health hub tile "Cycle" (pink Moon icon) — hub now 2×2: Vitals · Cycle · Baby · SOS.
+- Home `FamilyDashboardStrip` — Woman/Pregnant cards deep-link to `/me/health/cycle`.
+
+Verified via curl (2 seeded cycles → correct 28-day prediction) + Playwright (ovulation-day phase card rendered with pads counter + sanitary pickup CTA).

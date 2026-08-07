@@ -581,3 +581,191 @@ async def home_dashboard(cust: dict = Depends(get_current_customer)):
         "active_pill_count": len(active_pills),
         "emergency_contacts": emergency,
     }
+
+
+# ═══════════════════════════════════════════════════════════════════
+# Iter 156 Phase 2 — Women's Health: cycle tracker
+# One collection `customer_cycle_logs` holds day-level entries;
+# cycle boundaries + predictions are computed on-the-fly.
+# ═══════════════════════════════════════════════════════════════════
+VALID_FLOWS = {"none", "spotting", "light", "medium", "heavy"}
+VALID_MOODS = {"happy", "sad", "anxious", "irritable", "calm",
+                "energetic", "tired", "sensitive"}
+VALID_SYMPTOMS = {
+    "cramps", "headache", "bloating", "breast_tender", "back_pain",
+    "nausea", "fatigue", "insomnia", "acne", "cravings", "dizziness",
+    "hot_flash",
+}
+
+
+class CycleLogIn(BaseModel):
+    loved_one_id: str
+    date: str  # YYYY-MM-DD
+    flow: Optional[str] = "none"
+    mood: Optional[str] = None
+    pain_level: Optional[int] = Field(default=None, ge=0, le=10)
+    symptoms: List[str] = Field(default_factory=list)
+    pads_used: Optional[int] = Field(default=None, ge=0, le=30)
+    notes: Optional[str] = None
+    is_menopause: Optional[bool] = False
+
+
+@router.get("/me/cycle/logs")
+async def list_cycle_logs(
+    loved_one_id: str,
+    days: int = 180,
+    cust: dict = Depends(get_current_customer),
+):
+    await _ensure_owns_loved_one(cust, loved_one_id)
+    since = (datetime.now(timezone.utc) - timedelta(days=max(1, min(days, 365)))).date().isoformat()
+    rows = await db.customer_cycle_logs.find(
+        {**_scope(cust), "loved_one_id": loved_one_id,
+         "date": {"$gte": since}}, {"_id": 0},
+    ).sort("date", -1).to_list(length=None)
+    return {"logs": rows}
+
+
+@router.post("/me/cycle/log")
+async def upsert_cycle_log(payload: CycleLogIn,
+                             cust: dict = Depends(get_current_customer)):
+    await _ensure_owns_loved_one(cust, payload.loved_one_id)
+    flow = (payload.flow or "none").lower()
+    if flow not in VALID_FLOWS:
+        raise HTTPException(400, f"flow must be one of {sorted(VALID_FLOWS)}")
+    mood = (payload.mood or "").lower() or None
+    if mood and mood not in VALID_MOODS:
+        raise HTTPException(400, f"mood must be one of {sorted(VALID_MOODS)}")
+    sym = [s.lower() for s in payload.symptoms if s.lower() in VALID_SYMPTOMS]
+    q = {**_scope(cust), "loved_one_id": payload.loved_one_id, "date": payload.date}
+    upd = {
+        "flow": flow, "mood": mood, "pain_level": payload.pain_level,
+        "symptoms": sym, "pads_used": payload.pads_used,
+        "notes": (payload.notes or "").strip() or None,
+        "is_menopause": bool(payload.is_menopause),
+        "updated_at": now_iso(),
+    }
+    await db.customer_cycle_logs.update_one(
+        q, {"$set": upd, "$setOnInsert": {"id": new_id(), "created_at": now_iso(), **q}},
+        upsert=True,
+    )
+    return await db.customer_cycle_logs.find_one(q, {"_id": 0})
+
+
+@router.delete("/me/cycle/log")
+async def delete_cycle_log(
+    loved_one_id: str, date: str,
+    cust: dict = Depends(get_current_customer),
+):
+    await _ensure_owns_loved_one(cust, loved_one_id)
+    r = await db.customer_cycle_logs.delete_one(
+        {**_scope(cust), "loved_one_id": loved_one_id, "date": date},
+    )
+    if r.deleted_count == 0:
+        raise HTTPException(404, "No log for that date")
+    return {"ok": True}
+
+
+def _extract_cycles_from_logs(logs: List[dict]) -> List[dict]:
+    """Group consecutive flow-days (any non-'none' flow) into cycles.
+    Returns [{start: 'YYYY-MM-DD', end: 'YYYY-MM-DD', length_days: int}]
+    (start = first bleeding day of that cycle, length is # of period days)."""
+    logs = sorted(logs, key=lambda x: x.get("date", ""))
+    cycles: List[dict] = []
+    current: Optional[dict] = None
+    prev_date: Optional[datetime] = None
+    for row in logs:
+        if (row.get("flow") or "none") == "none":
+            if current:
+                cycles.append(current)
+                current = None
+            prev_date = None
+            continue
+        d = datetime.fromisoformat(row["date"]).date()
+        if current is None or (prev_date is not None and (d - prev_date).days > 1):
+            if current:
+                cycles.append(current)
+            current = {"start": row["date"], "end": row["date"], "length_days": 1}
+        else:
+            current["end"] = row["date"]
+            current["length_days"] += 1
+        prev_date = d
+    if current:
+        cycles.append(current)
+    return cycles
+
+
+@router.get("/me/cycle/summary")
+async def cycle_summary(
+    loved_one_id: str,
+    cust: dict = Depends(get_current_customer),
+):
+    """Compute predictions from log history. Falls back to sensible defaults."""
+    await _ensure_owns_loved_one(cust, loved_one_id)
+    logs = await db.customer_cycle_logs.find(
+        {**_scope(cust), "loved_one_id": loved_one_id}, {"_id": 0},
+    ).sort("date", 1).to_list(length=None)
+    cycles = _extract_cycles_from_logs(logs)
+    # Derive averages
+    if len(cycles) >= 2:
+        gaps = []
+        for a, b in zip(cycles, cycles[1:]):
+            da = datetime.fromisoformat(a["start"]).date()
+            db_ = datetime.fromisoformat(b["start"]).date()
+            gaps.append((db_ - da).days)
+        avg_cycle_len = round(sum(gaps) / len(gaps)) if gaps else 28
+    else:
+        avg_cycle_len = 28
+    if cycles:
+        avg_period_len = round(sum(c["length_days"] for c in cycles) / len(cycles))
+    else:
+        avg_period_len = 5
+    # Last period + predictions
+    today = datetime.now(timezone.utc).date()
+    last_start = cycles[-1]["start"] if cycles else None
+    last_start_dt = datetime.fromisoformat(last_start).date() if last_start else None
+
+    next_period_start = None
+    cycle_day_today = None
+    days_until_next = None
+    fertility_start = None
+    fertility_end = None
+    ovulation_day = None
+    pms_start = None
+    pms_end = None
+    if last_start_dt:
+        cycle_day_today = (today - last_start_dt).days + 1
+        next_period_start = last_start_dt + timedelta(days=avg_cycle_len)
+        days_until_next = (next_period_start - today).days
+        ovulation_day = next_period_start - timedelta(days=14)
+        fertility_start = ovulation_day - timedelta(days=2)
+        fertility_end = ovulation_day + timedelta(days=1)
+        pms_start = next_period_start - timedelta(days=3)
+        pms_end = next_period_start - timedelta(days=1)
+
+    # Today's log (if any)
+    today_iso = today.isoformat()
+    today_log = next((r for r in logs if r.get("date") == today_iso), None)
+
+    # Pads-used sum for the current cycle window (start → today)
+    pads_this_cycle = 0
+    if last_start_dt:
+        for r in logs:
+            if r.get("date", "") >= last_start:
+                pads_this_cycle += int(r.get("pads_used") or 0)
+
+    def iso(d): return d.isoformat() if d else None
+    return {
+        "avg_cycle_length": avg_cycle_len,
+        "avg_period_length": avg_period_len,
+        "cycles_recorded": len(cycles),
+        "last_period_start": last_start,
+        "cycle_day_today": cycle_day_today,
+        "next_period_start": iso(next_period_start),
+        "days_until_next_period": days_until_next,
+        "ovulation_day": iso(ovulation_day),
+        "fertility_window": {"start": iso(fertility_start), "end": iso(fertility_end)},
+        "pms_window": {"start": iso(pms_start), "end": iso(pms_end)},
+        "today_log": today_log,
+        "pads_used_this_cycle": pads_this_cycle,
+        "recent_cycles": cycles[-6:],
+    }
