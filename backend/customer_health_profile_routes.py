@@ -38,6 +38,12 @@ class LovedOneIn(BaseModel):
     due_date: Optional[str] = None        # optional explicit override
     blood_group: Optional[str] = None
     gender: Optional[str] = None          # 'male' | 'female' | 'other'
+    # Pet-specific
+    breed: Optional[str] = None
+    microchip: Optional[str] = None
+    insurance_provider: Optional[str] = None
+    insurance_policy: Optional[str] = None
+    insurance_expiry: Optional[str] = None
 
 
 class VaccineReminderIn(BaseModel):
@@ -109,6 +115,11 @@ async def create_loved_one(payload: LovedOneIn,
         "due_date": payload.due_date,
         "blood_group": payload.blood_group,
         "gender": payload.gender,
+        "breed": payload.breed,
+        "microchip": payload.microchip,
+        "insurance_provider": payload.insurance_provider,
+        "insurance_policy": payload.insurance_policy,
+        "insurance_expiry": payload.insurance_expiry,
         "created_at": now_iso(),
         "updated_at": now_iso(),
     }
@@ -135,6 +146,11 @@ async def update_loved_one(lid: str, payload: LovedOneIn,
         "due_date": payload.due_date,
         "blood_group": payload.blood_group,
         "gender": payload.gender,
+        "breed": payload.breed,
+        "microchip": payload.microchip,
+        "insurance_provider": payload.insurance_provider,
+        "insurance_policy": payload.insurance_policy,
+        "insurance_expiry": payload.insurance_expiry,
         "updated_at": now_iso(),
     }
     r = await db.customer_loved_ones.update_one(

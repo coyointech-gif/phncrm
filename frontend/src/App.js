@@ -163,6 +163,8 @@ import { VitalsTracker, BabyTracker, EmergencyContacts } from "./pages/me/MeCare
 import { CycleTracker } from "./pages/me/MeCycle";
 import { PregnancyHome } from "./pages/me/MePregnancy";
 import { BabyGrowth } from "./pages/me/MeGrowth";
+import { PetHome } from "./pages/me/MePet";
+import { HomeInventory, CareCircle } from "./pages/me/MeInventory";
 import MeProfile from "./pages/me/MeProfile";
 import MeChat from "./pages/me/MeChat";
 import MeCustomerCare from "./pages/me/MeCustomerCare";
@@ -287,6 +289,9 @@ function App() {
                 <Route path="health/cycle" element={<CycleTracker />} />
                 <Route path="health/pregnancy" element={<PregnancyHome />} />
                 <Route path="health/growth" element={<BabyGrowth />} />
+                <Route path="health/pet" element={<PetHome />} />
+                <Route path="health/inventory" element={<HomeInventory />} />
+                <Route path="health/circle" element={<CareCircle />} />
                 <Route path="orders" element={<MeOrders />} />
               </Route>
 

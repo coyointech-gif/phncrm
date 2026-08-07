@@ -13,6 +13,7 @@ import { custApi, formatErr } from "../../lib/customerApi";
 import {
   ArrowLeft, Drop, Heart, Moon, Sun, Users, Plus, Trash,
   ArrowRight, Calendar, ShoppingBag, Warning, Sparkle, Egg,
+  CalendarBlank,
 } from "@phosphor-icons/react";
 
 const FLOW_META = {
@@ -243,6 +244,9 @@ export function CycleTracker() {
           </div>
         </div>
       )}
+
+      {/* Iter 159 — Monthly calendar view (always visible) */}
+      {summary && <CalendarGrid summary={summary} logs={logs}/>}
 
       {/* Predictions grid */}
       {summary && summary.next_period_start && (
@@ -603,4 +607,132 @@ function computePhase(summary, today) {
     subline: summary.ovulation_day ? `Ovulation in ${daysBetween(today, summary.ovulation_day)}d` : null,
     gradient: "linear-gradient(135deg,#F59E0B 0%,#B45309 100%)",
   };
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Iter 159 — Monthly calendar grid with color-coded phases
+// Red = period, purple = fertile, teal ring = ovulation, orange = PMS
+// ══════════════════════════════════════════════════════════════════
+function CalendarGrid({ summary, logs }) {
+  const [monthOffset, setMonthOffset] = useState(0);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const first = new Date(today.getFullYear(), today.getMonth() + monthOffset, 1);
+  const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const startDow = first.getDay();
+  const monthLabel = first.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+
+  const logMap = {};
+  for (const l of (logs || [])) logMap[l.date] = l;
+
+  const cells = [];
+  for (let i = 0; i < startDow; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    cells.push({ d, iso });
+  }
+
+  const fertS = summary?.fertility_window?.start;
+  const fertE = summary?.fertility_window?.end;
+  const pmsS  = summary?.pms_window?.start;
+  const pmsE  = summary?.pms_window?.end;
+  const ovul  = summary?.ovulation_day;
+  const nextP = summary?.next_period_start;
+
+  const classify = (iso) => {
+    if (!iso) return null;
+    const log = logMap[iso];
+    if (log && log.flow && log.flow !== "none") return "period";
+    if (nextP && iso === nextP) return "period-predicted";
+    if (ovul && iso === ovul) return "ovulation";
+    if (fertS && iso >= fertS && iso <= fertE) return "fertile";
+    if (pmsS && iso >= pmsS && iso <= pmsE) return "pms";
+    return null;
+  };
+
+  const cellStyle = (t) => {
+    switch (t) {
+      case "period":            return { bg: "#DC2626", color: "white" };
+      case "period-predicted":  return { bg: "#FEE2E2", color: "#DC2626", ring: "#DC2626" };
+      case "fertile":           return { bg: "#EDE9FE", color: "#7C3AED" };
+      case "ovulation":         return { bg: "#0F766E", color: "white", ring: "#0F766E" };
+      case "pms":               return { bg: "#FFEDD5", color: "#EA580C" };
+      default:                  return { bg: "transparent", color: "#374151" };
+    }
+  };
+
+  const todayISOStr = todayISO();
+
+  return (
+    <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_4px_20px_rgba(0,0,0,0.03)] p-4"
+         data-testid="cy-calendar">
+      <div className="flex items-center justify-between mb-3">
+        <button onClick={() => setMonthOffset(m => m - 1)} data-testid="cy-cal-prev"
+                className="w-8 h-8 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] inline-flex items-center justify-center">
+          <ArrowLeft size={14}/>
+        </button>
+        <div className="text-center">
+          <div className="text-[10px] uppercase tracking-widest text-gray-500 font-bold">Calendar</div>
+          <div className="font-display font-black text-sm text-[#1A1A1A]">{monthLabel}</div>
+        </div>
+        <button onClick={() => setMonthOffset(m => m + 1)} data-testid="cy-cal-next"
+                className="w-8 h-8 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] inline-flex items-center justify-center">
+          <ArrowRight size={14}/>
+        </button>
+      </div>
+      {/* Week header */}
+      <div className="grid grid-cols-7 gap-1 mb-1">
+        {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
+          <div key={i} className="text-center text-[9px] uppercase tracking-widest text-gray-400 font-bold">
+            {d}
+          </div>
+        ))}
+      </div>
+      {/* Cells */}
+      <div className="grid grid-cols-7 gap-1">
+        {cells.map((c, i) => {
+          if (!c) return <div key={i} className="h-9"/>;
+          const t = classify(c.iso);
+          const s = cellStyle(t);
+          const isToday = c.iso === todayISOStr;
+          return (
+            <div key={i}
+                 data-testid={`cy-cal-day-${c.d}`}
+                 className={`h-9 rounded-lg flex items-center justify-center text-[12px] font-semibold relative ${
+                   isToday ? "ring-2 ring-offset-1 ring-[#111827]" : ""
+                 }`}
+                 style={{
+                   backgroundColor: s.bg,
+                   color: s.color,
+                   ...(s.ring ? { boxShadow: `inset 0 0 0 2px ${s.ring}` } : {}),
+                 }}>
+              {c.d}
+              {logMap[c.iso]?.pads_used > 0 && (
+                <span className="absolute bottom-0.5 right-0.5 w-1 h-1 rounded-full bg-white opacity-90"/>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {/* Legend */}
+      <div className="mt-3 flex flex-wrap gap-1.5 text-[10px]">
+        <Legend color="#DC2626" label="Period"/>
+        <Legend color="#EDE9FE" text="#7C3AED" label="Fertile"/>
+        <Legend color="#0F766E" label="Ovulation"/>
+        <Legend color="#FFEDD5" text="#EA580C" label="PMS"/>
+        <Legend color="#FEE2E2" text="#DC2626" label="Next predicted" ring/>
+      </div>
+    </div>
+  );
+}
+
+function Legend({ color, text, label, ring }) {
+  return (
+    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded"
+          style={{ backgroundColor: text ? "#F9FAFB" : "transparent" }}>
+      <span className="w-2.5 h-2.5 rounded-sm inline-block"
+            style={{ backgroundColor: color, boxShadow: ring ? `inset 0 0 0 1.5px ${text || color}` : "none" }}/>
+      <span style={{ color: text || "#374151" }} className="font-semibold">{label}</span>
+    </span>
+  );
 }

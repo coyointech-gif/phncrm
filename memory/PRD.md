@@ -6673,3 +6673,41 @@ Verified via curl (2 seeded cycles → correct 28-day prediction) + Playwright (
 - Home FamilyDashboardStrip: Baby cards now deep-link to `/me/health/growth`, Pregnant cards to `/me/health/pregnancy`.
 
 Verified via curl (week 20 Banana + 34-vaccine IAP seed + WHO normal buckets for a 2-month-old 5.4kg/58cm boy) and Playwright (all pages render, kick counter working with counter incrementing correctly).
+
+---
+
+## Iteration 159 (2026-02) — Phase 4: Pet Care · Home Inventory · Cycle Calendar · Care Circle
+
+### Backend (`customer_pet_inventory_routes.py` — new module)
+- **Loved-one model** extended: `breed`, `microchip`, `insurance_provider`, `insurance_policy`, `insurance_expiry` (persisted on create + update).
+- **Pet events** — `GET/POST/DELETE /me/pet-events` (deworming, heat, grooming, flea_tick).
+- **`GET /me/pets/{pet_id}/summary`** — dashboard aggregator: next vaccine + status (up-to-date / due-soon / not-scheduled), last deworming + days-until-next, heat cycle with 180-day prediction, insurance active/expiry flag.
+- **`POST /me/vaccine-reminders/seed-pet`** — idempotent bulk insert of 6-shot pet vaccine schedule (rabies + DHPPi + Corona + Deworming + boosters) from start date.
+- **Home Inventory** — `GET/POST/DELETE /me/inventory` + **`GET /me/inventory/summary`** computes `days_left = stock_count / daily_use` and flags `is_low` when ≤ threshold. Categories: baby/adult diapers, sanitary pads, gloves, masks, medicine, pet food, milk, wipes, other.
+- **Care Circle** — `GET /me/care-circle/tips[?kind=...]` returns 8 curated wellness tips filterable by kind.
+
+### Frontend (3 new pages + 1 embedded)
+- **`/me/health/pet`** (`MePet.jsx`) — inspired by user mockup:
+  - Teal pet card with paw avatar, name/age badge, breed, DOB, microchip.
+  - **4-way status pills** (Vaccines / Deworming / Heat / Insurance) auto-colored (green up-to-date, orange due-soon, red overdue, gray not-set).
+  - 4×2 feature grid (Vaccination · Deworming · Heat · Grooming · Bookings · Insurance · Meals · Vet SOS).
+  - Inline event log form (deworming / heat / grooming / flea_tick).
+  - "Seed pet vaccine schedule (6 shots)" button when no vaccines exist.
+  - Auto-shown pet care tip.
+
+- **`/me/health/inventory`** (`MeInventory.jsx`):
+  - Big red gradient **RESTOCK ALERT** card showing count + top 3 low items with days-left + big "Buy more · Rescigo shop" CTA (drives commerce).
+  - Green "All items stocked" card when nothing is low.
+  - 10-category selector with emojis.
+  - Item list with per-item days-left badge (green OK / red LOW).
+
+- **`/me/health/circle`** (`CareCircle`) — tips feed with category tabs; Rescigo tips highlighted in red badges.
+
+- **Cycle Calendar** — added inline to `/me/health/cycle`: 7-column month grid with color-coded cells (red = period, purple = fertile, teal ring = ovulation, orange = PMS, red-outline = predicted next period), today highlighted with dark ring, prev/next month navigation, and a legend row.
+
+### Wiring
+- MeProfile loved-ones form conditionally renders pet-specific inputs (Breed, Microchip, Insurance provider, Insurance expiry) when Care Kind = Pet.
+- MeHealth Daily Care grid now shows all 10 tiles: Vitals · Cycle · Pregnancy · Baby growth · Baby daily · Pet care · Inventory · Care Circle · SOS.
+- Home FamilyDashboardStrip Pet cards now deep-link to `/me/health/pet`.
+
+Verified via curl (pet summary with correct vaccine "due-soon", deworming next Nov 5, inventory "12 diapers / 4 per day = 3 days LOW") and Playwright (pet card + status pills, inventory RESTOCK ALERT with Buy CTA, care circle with 7 tips, monthly cycle calendar rendered).

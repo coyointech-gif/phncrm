@@ -624,7 +624,8 @@ function HealthProfileSection() {
 
   function blankForm() {
     return { name: "", age: "", relation: "son", kind: "self", diseases: [], notes: "",
-             date_of_birth: "", lmp_date: "", gender: "" };
+             date_of_birth: "", lmp_date: "", gender: "",
+             breed: "", microchip: "", insurance_provider: "", insurance_expiry: "" };
   }
 
   const load = async () => {
@@ -655,6 +656,10 @@ function HealthProfileSection() {
       date_of_birth: row.date_of_birth || "",
       lmp_date: row.lmp_date || "",
       gender: row.gender || "",
+      breed: row.breed || "",
+      microchip: row.microchip || "",
+      insurance_provider: row.insurance_provider || "",
+      insurance_expiry: row.insurance_expiry || "",
     });
     setEditing(row.id);
   };
@@ -672,6 +677,10 @@ function HealthProfileSection() {
       date_of_birth: form.date_of_birth || null,
       lmp_date: form.lmp_date || null,
       gender: form.gender || null,
+      breed: form.breed || null,
+      microchip: form.microchip || null,
+      insurance_provider: form.insurance_provider || null,
+      insurance_expiry: form.insurance_expiry || null,
     };
     try {
       if (editing === "new") {
@@ -872,6 +881,41 @@ function EditForm({ form, setForm, toggleDisease, onSave, onCancel }) {
                    data-testid="mp-lo-lmp"
                    className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
           </div>
+        )}
+        {form.kind === "pet" && (
+          <>
+            <div className="col-span-2">
+              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Breed</label>
+              <input value={form.breed || ""}
+                     onChange={e => setForm(s => ({ ...s, breed: e.target.value }))}
+                     data-testid="mp-lo-breed"
+                     placeholder="e.g. Golden Retriever · Persian cat"
+                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+            </div>
+            <div>
+              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Microchip #</label>
+              <input value={form.microchip || ""}
+                     onChange={e => setForm(s => ({ ...s, microchip: e.target.value }))}
+                     data-testid="mp-lo-microchip"
+                     placeholder="15-digit"
+                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm font-mono"/>
+            </div>
+            <div>
+              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Insurance</label>
+              <input value={form.insurance_provider || ""}
+                     onChange={e => setForm(s => ({ ...s, insurance_provider: e.target.value }))}
+                     data-testid="mp-lo-insprov"
+                     placeholder="Provider"
+                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+            </div>
+            <div className="col-span-2">
+              <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1">Insurance expiry</label>
+              <input type="date" value={form.insurance_expiry || ""}
+                     onChange={e => setForm(s => ({ ...s, insurance_expiry: e.target.value }))}
+                     data-testid="mp-lo-insexp"
+                     className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+            </div>
+          </>
         )}
       </div>
       <div>
