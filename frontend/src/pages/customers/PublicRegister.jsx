@@ -376,8 +376,8 @@ export default function PublicRegister() {
               </p>
             </div>
             <img src={RIGO_AVATAR_URL} alt="Rigo"
-                  className="w-[220px] h-[250px] object-contain rigo-wave shrink-0 -mr-4 -mt-6 -mb-8 relative z-10"
-                  style={{ filter: "drop-shadow(0 18px 28px rgba(0,0,0,0.32))" }}/>
+                  className="w-[290px] h-[320px] object-contain rigo-wave shrink-0 -mr-6 -mt-10 -mb-14 relative z-10"
+                  style={{ filter: "drop-shadow(0 22px 32px rgba(0,0,0,0.35))" }}/>
           </div>
 
           {refLabel && (

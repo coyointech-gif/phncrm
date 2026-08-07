@@ -117,20 +117,20 @@ export default function MeDashboard() {
       {/* ═══════════════════════════════════════════════════════
           HERO · greeting + big headline + mascot
           ═══════════════════════════════════════════════════════ */}
-      <section className="px-5 pt-3 pb-5 relative" data-testid="me-hero">
-        <div className="relative min-h-[180px]">
-          <div className="text-[15px] text-gray-600 mb-2">
+      <section className="px-5 pt-3 pb-5 relative overflow-visible" data-testid="me-hero">
+        <div className="relative min-h-[280px]">
+          <div className="text-[15px] text-gray-600 mb-2 relative z-10">
             {timeGreet}, {shortName}! <span className="inline-block">👋</span>
           </div>
-          <h1 className="font-display font-black text-[26px] leading-[1.15] tracking-tight text-[#111827] max-w-[240px]">
+          <h1 className="font-display font-black text-[26px] leading-[1.15] tracking-tight text-[#111827] max-w-[220px] relative z-10">
             We care for health.<br/>
             You focus on life.
           </h1>
           <img
             src={RIGO_AVATAR_URL}
             alt="Rigo mascot"
-            className="absolute top-0 right-0 w-[150px] h-[190px] object-contain"
-            style={{ filter: "drop-shadow(0 12px 20px rgba(220,38,38,0.15))" }}
+            className="absolute -top-6 -right-6 w-[280px] h-[340px] object-contain pointer-events-none select-none"
+            style={{ filter: "drop-shadow(0 20px 30px rgba(220,38,38,0.25))" }}
           />
         </div>
       </section>
