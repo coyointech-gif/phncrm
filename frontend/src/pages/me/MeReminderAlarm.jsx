@@ -63,6 +63,28 @@ async function ensureNotifPermission() {
   }
 }
 
+// Web Speech API — Rigo "speaks" the reminder aloud
+function speak(text, langHint) {
+  try {
+    if (typeof window === "undefined" || !window.speechSynthesis) return;
+    // Cancel any prior utterance so we don't queue up if the user snoozes fast
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 0.95;
+    u.pitch = 1.05;
+    u.volume = 1;
+    if (langHint) u.lang = langHint;
+    // Prefer a matching-language voice if available
+    const voices = window.speechSynthesis.getVoices();
+    if (voices?.length) {
+      const match = voices.find(v => v.lang?.toLowerCase().startsWith((langHint || "en").slice(0, 2)))
+                     || voices.find(v => v.default);
+      if (match) u.voice = match;
+    }
+    window.speechSynthesis.speak(u);
+  } catch { /* ignore */ }
+}
+
 async function fetchLovedOnes() {
   try {
     const r = await custApi.get("/me/loved-ones");
@@ -138,6 +160,16 @@ export default function MeReminderAlarm() {
       } catch { /* noop */ }
     }
 
+    // Voice announcement — Rigo speaks the reminder aloud (English default)
+    const person = (lovedOnes.current[reminder.loved_one_id]?.name || "").trim();
+    const med = reminder.medicine_name || "medicine";
+    const dose = reminder.dosage ? `, ${reminder.dosage}` : "";
+    const phrase = person
+      ? `${person}, it's time for your ${med}${dose}.`
+      : `It's time for your ${med}${dose}.`;
+    // Slight delay so it doesn't clash with the alarm sound's first note
+    setTimeout(() => speak(phrase, "en-IN"), 800);
+
     // Browser notification (mostly for tabs in background)
     try {
       if (Notification.permission === "granted") {
@@ -198,7 +230,22 @@ export default function MeReminderAlarm() {
       audioRef.current.currentTime = 0;
       audioRef.current = null;
     }
+    // Also stop any voice announcement in progress
+    try { window.speechSynthesis?.cancel(); } catch { /* noop */ }
   };
+
+  // Listen for OS notification action buttons (Take / Snooze) — the service
+  // worker relays them via postMessage so the in-app popup dismisses too.
+  useEffect(() => {
+    const onMsg = (e) => {
+      const d = e.data || {};
+      if (d.type !== "ALARM_ACTION") return;
+      if (d.action === "taken") markDone();
+      else if (d.action === "snooze") snooze();
+    };
+    navigator.serviceWorker?.addEventListener("message", onMsg);
+    return () => navigator.serviceWorker?.removeEventListener("message", onMsg);
+  }, [active]);
 
   const markDone = () => {
     if (active) localStorage.setItem(active.key, "done");

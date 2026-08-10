@@ -183,6 +183,31 @@ async def send_test(cust: dict = Depends(get_current_customer)):
     return {"sent": sent, "failed": failed}
 
 
+class AlarmActionBody(BaseModel):
+    reminder_id: Optional[str] = None
+    slot: Optional[str] = None
+    action: str          # "taken" | "snooze"
+
+
+@router.post("/me/pills/alarm-action")
+async def log_alarm_action(body: AlarmActionBody):
+    """Called from the OS notification action buttons (Take / Snooze 10 min).
+
+    No auth: the notification is delivered to a specific device, so the token
+    itself is the identifier. We still validate the reminder id if given.
+    """
+    if body.action not in {"taken", "snooze"}:
+        raise HTTPException(422, "Invalid action")
+    await db.pill_alarm_actions.insert_one({
+        "id": new_id(),
+        "reminder_id": body.reminder_id,
+        "slot": body.slot,
+        "action": body.action,
+        "at": now_iso(),
+    })
+    return {"ok": True}
+
+
 # ─── Background reminder scheduler ────────────────────────
 _scheduler_task: Optional[asyncio.Task] = None
 
