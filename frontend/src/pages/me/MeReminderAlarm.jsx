@@ -21,10 +21,22 @@ import { BellRinging, ClockCounterClockwise, CheckCircle } from "@phosphor-icons
 const SNOOZE_MIN = 10;
 const CHECK_EVERY_MS = 30_000;
 const REFRESH_EVERY_MS = 5 * 60_000;   // reload reminders every 5 min
-const FIRE_WINDOW_SEC = 60;            // fire within ±60s of the slot
+const FIRE_WINDOW_SEC = 300;            // fire within ±5 min of the slot
+
+const LABEL_TIME = {
+  morning: { h: 8,  m: 0 },
+  noon:    { h: 12, m: 30 },
+  afternoon: { h: 13, m: 0 },
+  evening: { h: 19, m: 0 },
+  night:   { h: 22, m: 0 },
+  bedtime: { h: 22, m: 30 },
+};
 
 const parseHM = (s) => {
-  const m = (s || "").match(/^(\d{1,2}):(\d{2})/);
+  if (!s) return null;
+  const t = String(s).trim().toLowerCase();
+  if (LABEL_TIME[t]) return LABEL_TIME[t];
+  const m = t.match(/^(\d{1,2}):(\d{2})/);
   if (!m) return null;
   return { h: Number(m[1]), m: Number(m[2]) };
 };
@@ -161,6 +173,21 @@ export default function MeReminderAlarm() {
     const iv = setInterval(tick, CHECK_EVERY_MS);
     return () => clearInterval(iv);
   }, [active, fire]);
+
+  // Manual test trigger — dispatched from a "Test alarm" button in the app
+  useEffect(() => {
+    const onTest = (e) => {
+      const detail = e?.detail || {};
+      fire({
+        id: "__test__",
+        medicine_name: detail.medicine_name || "Metformin 500mg",
+        dosage: detail.dosage || "1 tablet after food",
+        loved_one_id: detail.loved_one_id || null,
+      }, { h: new Date().getHours(), m: new Date().getMinutes() });
+    };
+    window.addEventListener("rigo:test-alarm", onTest);
+    return () => window.removeEventListener("rigo:test-alarm", onTest);
+  }, [fire]);
 
   const stopAudio = () => {
     if (audioRef.current) {

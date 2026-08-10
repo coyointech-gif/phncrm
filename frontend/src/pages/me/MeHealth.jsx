@@ -9,7 +9,7 @@ import {
   ArrowRight, ShieldCheck, Hourglass, CheckCircle, XCircle,
   ArrowsClockwise, MagnifyingGlass, House, Star, CurrencyInr,
   Ambulance as AmbulanceIcon, Lightning, FileText, Download,
-  Syringe, Pill as PillIcon, Users, Plus, Trash, Bell,
+  Syringe, Pill as PillIcon, Users, Plus, Trash, Bell, BellRinging,
   Heart, Baby, FirstAid, Moon, ChartLineUp, PawPrint, Package, BookOpen, GraduationCap,
 } from "@phosphor-icons/react";
 
@@ -1161,6 +1161,20 @@ export function PillReminders() {
   return (
     <div className="space-y-4 px-4 py-4" data-testid="me-pills">
       <BackHeader to="/me/health" title="Pill reminders"/>
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new CustomEvent("rigo:test-alarm", {
+          detail: {
+            loved_one_id: selectedId || null,
+            medicine_name: (reminders?.[0]?.medicine_name) || "Metformin 500mg",
+            dosage: (reminders?.[0]?.dosage) || "1 tablet after food",
+          },
+        }))}
+        data-testid="me-pills-test-alarm"
+        className="w-full inline-flex items-center justify-center gap-2 h-11 rounded-2xl bg-gradient-to-r from-[#DC2626] to-[#B91C1C] text-white text-sm font-bold shadow-lg shadow-red-500/20 active:scale-[0.99]"
+      >
+        <BellRinging size={16} weight="fill"/> Test Rigo alarm popup
+      </button>
       <AlarmSoundPicker
         category="medicine"
         label={selectedId ? `Alarm sound for ${lovedOnes.find(l => l.id === selectedId)?.name || "this profile"}` : "Medicine alarm sound"}

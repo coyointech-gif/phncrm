@@ -1,44 +1,22 @@
 /**
- * Push client — registers the Firebase Messaging service worker, obtains an
- * FCM token and syncs it with the backend. Also exposes a helper to send a
- * test push.
+ * Push client — modular Firebase SDK v10+.
  *
- * Fails soft: if the browser doesn't support notifications, or the tenant
- * hasn't set up Firebase, nothing happens (except a console note).
+ * Handles: SW registration → notification permission → FCM token → backend
+ * sync. Fails soft if not configured; surfaces clear errors otherwise.
  */
+import { initializeApp, getApps } from "firebase/app";
+import { getMessaging, getToken, onMessage, isSupported } from "firebase/messaging";
 import { custApi } from "./customerApi";
 
 const SW_PATH = "/firebase-messaging-sw.js";
 let _configPromise = null;
-let _tokenPromise = null;
+let _messaging = null;
+let _swReg = null;
 
 async function fetchConfig() {
   if (_configPromise) return _configPromise;
-  _configPromise = custApi.get("/me/push/config")
-    .then(r => r.data)
-    .catch(() => null);
+  _configPromise = custApi.get("/me/push/config").then(r => r.data).catch(() => null);
   return _configPromise;
-}
-
-async function loadFirebaseSdk() {
-  if (window.__rescigoFirebaseLoaded) return;
-  await Promise.all([
-    loadScript("https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"),
-    loadScript("https://www.gstatic.com/firebasejs/10.13.2/firebase-messaging-compat.js"),
-  ]);
-  window.__rescigoFirebaseLoaded = true;
-}
-
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    if (document.querySelector(`script[src="${src}"]`)) return resolve();
-    const s = document.createElement("script");
-    s.src = src;
-    s.async = true;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error(`Failed to load ${src}`));
-    document.head.appendChild(s);
-  });
 }
 
 export function isPushSupported() {
@@ -49,64 +27,94 @@ export function isPushSupported() {
 }
 
 export async function getPushStatus() {
-  if (!isPushSupported()) return { supported: false, permission: "denied", enabled: false };
+  if (!isPushSupported()) {
+    return { supported: false, permission: "denied", enabled: false };
+  }
   const cfg = await fetchConfig();
+  const configured = !!(cfg?.enabled && cfg?.api_key && cfg?.app_id
+                         && cfg?.messaging_sender_id && cfg?.vapid_public_key);
   return {
     supported: true,
     permission: Notification.permission,
-    configured: !!(cfg?.enabled && cfg?.api_key && cfg?.app_id
-                    && cfg?.messaging_sender_id && cfg?.vapid_public_key),
+    configured,
     enabled: !!(Notification.permission === "granted"
                  && localStorage.getItem("rescigo:fcm:token")),
     config_missing: !!(cfg?.enabled && (!cfg?.api_key || !cfg?.app_id || !cfg?.messaging_sender_id)),
   };
 }
 
-export async function enablePush() {
-  if (!isPushSupported()) throw new Error("Push notifications not supported on this browser");
+async function initFirebase() {
   const cfg = await fetchConfig();
-  if (!cfg?.enabled) throw new Error("Push not configured on the server");
+  if (!cfg?.enabled) throw new Error("Push not configured on server");
   if (!cfg.api_key || !cfg.app_id || !cfg.messaging_sender_id) {
-    throw new Error("Firebase web SDK keys missing on server — ask admin to set FIREBASE_WEB_API_KEY, FIREBASE_WEB_APP_ID, FIREBASE_MESSAGING_SENDER_ID");
+    throw new Error("Firebase web SDK keys missing on server");
   }
   if (!cfg.vapid_public_key) throw new Error("VAPID key missing on server");
+  if (!(await isSupported())) throw new Error("Messaging not supported on this browser");
 
-  const perm = await Notification.requestPermission();
-  if (perm !== "granted") throw new Error("Notification permission denied");
-
-  await loadFirebaseSdk();
   const firebaseConfig = {
     apiKey: cfg.api_key,
     projectId: cfg.project_id,
     appId: cfg.app_id,
     messagingSenderId: cfg.messaging_sender_id,
-    authDomain: cfg.auth_domain,
+    authDomain: cfg.auth_domain || `${cfg.project_id}.firebaseapp.com`,
   };
+  const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+  _messaging = getMessaging(app);
 
-  // Register the SW ourselves so we can post the config to it
-  const reg = await navigator.serviceWorker.register(SW_PATH);
-  reg.active?.postMessage({ type: "FIREBASE_CONFIG", config: firebaseConfig });
-  // eslint-disable-next-line no-undef
-  if (!window.firebase.apps?.length) window.firebase.initializeApp(firebaseConfig);
-  // eslint-disable-next-line no-undef
-  const messaging = window.firebase.messaging();
-  const token = await messaging.getToken({
+  // Register the SW ourselves so the same instance is passed to getToken
+  _swReg = await navigator.serviceWorker.register(SW_PATH);
+  // Wait until active so we can post the config for onBackgroundMessage
+  if (!_swReg.active) {
+    await new Promise(res => {
+      const sw = _swReg.installing || _swReg.waiting;
+      if (!sw) return res();
+      sw.addEventListener("statechange", () => {
+        if (sw.state === "activated") res();
+      });
+    });
+  }
+  _swReg.active?.postMessage({ type: "FIREBASE_CONFIG", config: firebaseConfig });
+
+  // Foreground messages — forward payload to SW for consistent handling
+  onMessage(_messaging, (payload) => {
+    try {
+      _swReg?.showNotification(
+        payload?.notification?.title || "Rigo says",
+        {
+          body: payload?.notification?.body || "Time for your medicine",
+          icon: "/brand/pwa-192.png",
+          badge: "/brand/favicon-32.png",
+          tag: "rescigo-alarm",
+          renotify: true,
+          requireInteraction: true,
+          vibrate: [200, 100, 200, 100, 400],
+          data: { url: payload?.data?.open_url || "/me/health/pills" },
+        },
+      );
+    } catch { /* ignore */ }
+  });
+
+  return { messaging: _messaging, reg: _swReg, cfg };
+}
+
+export async function enablePush() {
+  if (!isPushSupported()) throw new Error("Push not supported in this browser");
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("Notification permission denied");
+
+  const { messaging, reg, cfg } = await initFirebase();
+  const token = await getToken(messaging, {
     vapidKey: cfg.vapid_public_key,
     serviceWorkerRegistration: reg,
   });
-  if (!token) throw new Error("Could not obtain FCM token");
+  if (!token) throw new Error("Could not obtain FCM token — try again");
+
   localStorage.setItem("rescigo:fcm:token", token);
   await custApi.post("/me/push/register", {
-    token,
-    platform: "web",
+    token, platform: "web",
     device_name: navigator.userAgent.slice(0, 100),
   });
-  // Foreground handler — hand off to service worker so the sound plays there
-  try {
-    messaging.onMessage(payload => {
-      reg.active?.postMessage({ type: "PUSH_FG", payload });
-    });
-  } catch (e) { /* noop */ }
   return { token };
 }
 

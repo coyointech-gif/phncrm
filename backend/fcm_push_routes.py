@@ -187,12 +187,30 @@ async def send_test(cust: dict = Depends(get_current_customer)):
 _scheduler_task: Optional[asyncio.Task] = None
 
 
+_LABEL_TIME = {
+    "morning":   (8, 0),
+    "noon":      (12, 30),
+    "afternoon": (13, 0),
+    "evening":   (19, 0),
+    "night":     (22, 0),
+    "bedtime":   (22, 30),
+}
+
+
 def _hm_from_slot(t: str):
-    m = t and t[:5]
-    if not m or ":" not in m: return None
+    if not t:
+        return None
+    s = str(t).strip().lower()
+    if s in _LABEL_TIME:
+        return _LABEL_TIME[s]
+    m = s[:5]
+    if ":" not in m:
+        return None
     hh, mm = m.split(":", 1)
-    try: return int(hh), int(mm)
-    except: return None
+    try:
+        return int(hh), int(mm)
+    except Exception:
+        return None
 
 
 async def _scan_and_push():
