@@ -10,7 +10,7 @@ import {
   MusicNote, Play, Pause, CheckCircle, CaretDown, Star,
 } from "@phosphor-icons/react";
 
-export default function AlarmSoundPicker({ category, label }) {
+export default function AlarmSoundPicker({ category, label, lovedOneId }) {
   const [open, setOpen] = useState(false);
   const [sounds, setSounds] = useState([]);
   const [prefId, setPrefId] = useState("");
@@ -21,17 +21,24 @@ export default function AlarmSoundPicker({ category, label }) {
 
   const load = async () => {
     try {
+      const curPath = lovedOneId
+        ? `/me/alarm-sound-for/${category}?loved_one_id=${encodeURIComponent(lovedOneId)}`
+        : `/me/alarm-sound-for/${category}`;
       const [listR, prefR, curR] = await Promise.all([
         custApi.get(`/me/alarm-sounds?category=${category}`).catch(() => ({ data: {} })),
         custApi.get("/me/preferences/alarm-sound").catch(() => ({ data: {} })),
-        custApi.get(`/me/alarm-sound-for/${category}`).catch(() => ({ data: {} })),
+        custApi.get(curPath).catch(() => ({ data: {} })),
       ]);
       setSounds(listR.data?.sounds || []);
-      setPrefId((prefR.data?.preferences || {})[category] || "");
+      const flatPref = (prefR.data?.preferences || {})[category] || "";
+      const loPref = lovedOneId
+        ? ((prefR.data?.by_loved_one || {})[lovedOneId] || {})[category] || ""
+        : "";
+      setPrefId(lovedOneId ? (loPref || "") : flatPref);
       setCurrent(curR.data?.sound || null);
     } catch { /* silent */ }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [category]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [category, lovedOneId]);
 
   const stopAudio = () => {
     if (audioRef.current) { audioRef.current.pause(); audioRef.current.currentTime = 0; }
@@ -54,12 +61,13 @@ export default function AlarmSoundPicker({ category, label }) {
   const choose = async (row) => {
     setSaving(true);
     try {
-      await custApi.patch("/me/preferences/alarm-sound", {
-        preferences: { [category]: row.id },
-      });
+      const body = lovedOneId
+        ? { by_loved_one: { [lovedOneId]: { [category]: row.id } } }
+        : { preferences: { [category]: row.id } };
+      await custApi.patch("/me/preferences/alarm-sound", body);
       setPrefId(row.id);
       setCurrent(row);
-      toast.success(`"${row.name}" set as your alarm`);
+      toast.success(`"${row.name}" set as ${lovedOneId ? "profile" : "default"} alarm`);
     } catch (e) { toast.error(e?.response?.data?.detail || "Could not save"); }
     finally { setSaving(false); }
   };

@@ -64,9 +64,10 @@ async function fetchReminders() {
   } catch { return []; }
 }
 
-async function resolveSoundUrl() {
+async function resolveSoundUrl(lovedOneId) {
   try {
-    const r = await custApi.get("/me/alarm-sound-for/medicine");
+    const suffix = lovedOneId ? `?loved_one_id=${encodeURIComponent(lovedOneId)}` : "";
+    const r = await custApi.get(`/me/alarm-sound-for/medicine${suffix}`);
     const s = r.data?.sound;
     if (!s?.url) return null;
     return s.url.startsWith("/")
@@ -79,14 +80,12 @@ export default function MeReminderAlarm() {
   const [active, setActive] = useState(null);   // { reminder, loved_one, slot }
   const reminders = useRef([]);
   const lovedOnes = useRef({});
-  const soundUrl = useRef(null);
   const audioRef = useRef(null);
   const snoozedUntil = useRef({});               // key → epoch ms
 
   const load = useCallback(async () => {
     reminders.current = await fetchReminders();
     lovedOnes.current = await fetchLovedOnes();
-    soundUrl.current = await resolveSoundUrl();
   }, []);
 
   useEffect(() => {
@@ -96,7 +95,7 @@ export default function MeReminderAlarm() {
     return () => clearInterval(refresh);
   }, [load]);
 
-  const fire = useCallback((reminder, slot) => {
+  const fire = useCallback(async (reminder, slot) => {
     const key = dedupeKey(reminder.id, slot);
     const snoozeUntil = snoozedUntil.current[key];
     if (snoozeUntil && Date.now() < snoozeUntil) return;
@@ -109,18 +108,18 @@ export default function MeReminderAlarm() {
       key,
     });
 
-    // Audio
-    if (soundUrl.current) {
+    // Resolve sound per-loved-one every fire (so per-profile choices apply)
+    const url = await resolveSoundUrl(reminder.loved_one_id);
+    if (url) {
       try {
-        const audio = new Audio(soundUrl.current);
+        const audio = new Audio(url);
         audio.loop = false;
-        // A polite auto-repeat: replay a few times so a snoozing user notices
         let plays = 0;
         audio.addEventListener("ended", () => {
           plays += 1;
           if (plays < 3) audio.play().catch(() => {});
         });
-        audio.play().catch(() => { /* autoplay blocked before first interaction */ });
+        audio.play().catch(() => {});
         audioRef.current = audio;
       } catch { /* noop */ }
     }

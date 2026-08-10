@@ -79,8 +79,10 @@ class AlarmSoundUpdate(BaseModel):
 
 
 class MePrefsPatch(BaseModel):
-    # Map "medicine" → sound_id, etc.  Empty string clears the preference.
+    # Legacy flat preferences: {category: sound_id}
     preferences: dict[str, str] = Field(default_factory=dict)
+    # Optional: loved-one-scoped overrides {loved_one_id: {category: sound_id}}
+    by_loved_one: Optional[dict[str, dict[str, str]]] = None
 
 
 # ─── Audio upload ────────────────────────────────────────
@@ -247,43 +249,84 @@ async def me_set_pref(body: MePrefsPatch,
                         cust: dict = Depends(get_current_customer)):
     # Only accept category keys we know about
     prefs = {k: v for k, v in (body.preferences or {}).items() if k in CATEGORIES}
-    if not prefs:
-        raise HTTPException(422, "No valid category preferences provided")
+    by_lo = {}
+    for lo_id, cats in (body.by_loved_one or {}).items():
+        clean = {k: v for k, v in (cats or {}).items() if k in CATEGORIES}
+        if clean:
+            by_lo[lo_id] = clean
+
+    if not prefs and not by_lo:
+        raise HTTPException(422, "No valid preferences provided")
 
     now = now_iso()
-    # Deep-merge existing prefs
     existing = await db.customer_alarm_prefs.find_one(
         {"tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
-        {"_id": 0, "preferences": 1},
-    )
+        {"_id": 0, "preferences": 1, "by_loved_one": 1},
+    ) or {}
+
+    # Merge flat category prefs
     merged = {**((existing or {}).get("preferences") or {})}
     for k, v in prefs.items():
         if v:
             merged[k] = v
         else:
             merged.pop(k, None)
+
+    # Merge loved-one prefs
+    merged_lo = {**((existing or {}).get("by_loved_one") or {})}
+    for lo_id, cats in by_lo.items():
+        current = {**(merged_lo.get(lo_id) or {})}
+        for k, v in cats.items():
+            if v:
+                current[k] = v
+            else:
+                current.pop(k, None)
+        if current:
+            merged_lo[lo_id] = current
+        else:
+            merged_lo.pop(lo_id, None)
+
     await db.customer_alarm_prefs.update_one(
         {"tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
         {"$set": {"tenant_id": cust["tenant_id"], "customer_id": cust["id"],
-                    "preferences": merged, "updated_at": now}},
+                    "preferences": merged, "by_loved_one": merged_lo,
+                    "updated_at": now}},
         upsert=True,
     )
-    return {"preferences": merged}
+    return {"preferences": merged, "by_loved_one": merged_lo}
 
 
 @router.get("/me/alarm-sound-for/{category}")
 async def me_resolve_sound(category: str,
+                             loved_one_id: Optional[str] = None,
                              cust: dict = Depends(get_current_customer)):
-    """Return the single sound to play for a category — customer's chosen one,
-    else the tenant default, else the first active sound in that category.
-    Returned as-is so the client can just `new Audio(url).play()`.
+    """Return the single sound to play for a category.
+
+    Resolution order (first hit wins):
+      1. Customer's loved-one-scoped preference (if `loved_one_id` given)
+      2. Customer's flat preference for the category
+      3. Tenant default for the category
+      4. Any active sound in the category
     """
     if category not in CATEGORIES:
         raise HTTPException(422, "Unknown category")
     prefs = await db.customer_alarm_prefs.find_one(
         {"tenant_id": cust["tenant_id"], "customer_id": cust["id"]},
-        {"_id": 0, "preferences": 1},
+        {"_id": 0},
     )
+
+    # 1. Per-loved-one override
+    if loved_one_id and prefs:
+        lo_pref = ((prefs.get("by_loved_one") or {}).get(loved_one_id) or {}).get(category)
+        if lo_pref:
+            s = await db.alarm_sounds.find_one(
+                {"id": lo_pref, "tenant_id": cust["tenant_id"], "active": True},
+                {"_id": 0},
+            )
+            if s:
+                return {"sound": s, "source": "loved_one"}
+
+    # 2. Flat customer preference
     pref_id = ((prefs or {}).get("preferences") or {}).get(category)
     if pref_id:
         s = await db.alarm_sounds.find_one(
@@ -292,6 +335,8 @@ async def me_resolve_sound(category: str,
         )
         if s:
             return {"sound": s, "source": "customer"}
+
+    # 3. Tenant default
     default = await db.alarm_sounds.find_one(
         {"tenant_id": cust["tenant_id"], "category": category,
          "is_default": True, "active": True},
@@ -299,6 +344,8 @@ async def me_resolve_sound(category: str,
     )
     if default:
         return {"sound": default, "source": "default"}
+
+    # 4. Fallback: any active
     fallback = await db.alarm_sounds.find_one(
         {"tenant_id": cust["tenant_id"], "category": category, "active": True},
         {"_id": 0},

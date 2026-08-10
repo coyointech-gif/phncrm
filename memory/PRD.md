@@ -6921,3 +6921,18 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 
 ### Known limitation (documented for user)
 - Ring **while app closed** requires Web Push + Service Worker (Phase 2) or FCM/native wrapper. Current implementation rings when the tab is open (even if backgrounded) and fires a browser Notification which will show on the OS notification tray.
+
+---
+## 2026-02-11 · Sound-per-loved-one + VAPID stored
+
+### Sound-per-loved-one (shipped)
+- `MePrefsPatch` now accepts `by_loved_one: {loved_one_id: {category: sound_id}}` alongside the legacy flat `preferences` map.
+- `PATCH /me/preferences/alarm-sound` deep-merges both maps and stores under `customer_alarm_prefs.{preferences, by_loved_one}`.
+- `GET /me/alarm-sound-for/{category}?loved_one_id=X` now uses this resolution order: loved-one override → flat customer pref → tenant default → any active sound.
+- `AlarmSoundPicker` accepts optional `lovedOneId` prop and toggles between saving to `by_loved_one` vs flat `preferences`.
+- Customer pill reminders page passes the currently-selected loved-one so families can pick "Mom voice for Mom, Papa voice for Dad, Lullaby for Baby".
+- `MeReminderAlarm` resolves the sound per-loved-one at fire time (`resolveSoundUrl(reminder.loved_one_id)`), so each due reminder uses the profile-specific voice.
+
+### Web Push (partial)
+- User provided FCM VAPID **public** key; stored in `backend/.env` as `FCM_VAPID_PUBLIC_KEY` for future use.
+- Full background push (ring when browser closed) still requires the Firebase **service account JSON** (server-side signing) OR a separate Web Push private VAPID key — pending user share.

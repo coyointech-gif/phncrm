@@ -1161,7 +1161,11 @@ export function PillReminders() {
   return (
     <div className="space-y-4 px-4 py-4" data-testid="me-pills">
       <BackHeader to="/me/health" title="Pill reminders"/>
-      <AlarmSoundPicker category="medicine" label="Medicine alarm sound"/>
+      <AlarmSoundPicker
+        category="medicine"
+        label={selectedId ? `Alarm sound for ${lovedOnes.find(l => l.id === selectedId)?.name || "this profile"}` : "Medicine alarm sound"}
+        lovedOneId={selectedId || null}
+      />
       <LovedOnePicker items={lovedOnes} value={selectedId} onChange={setSelectedId}/>
 
       {selectedId && (
