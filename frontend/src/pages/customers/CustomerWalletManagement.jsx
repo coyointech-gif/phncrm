@@ -28,7 +28,7 @@ export default function CustomerWalletManagement() {
 
   const loadPending = async () => {
     try {
-      const r = await api.get("/api/crm/wallet/pending");
+      const r = await api.get("/crm/wallet/pending");
       setPending(r.data.pending || []);
     } catch (e) { toast.error(formatApiError(e)); }
   };
@@ -37,7 +37,7 @@ export default function CustomerWalletManagement() {
   const search = async () => {
     if (!cid.trim()) return;
     try {
-      const r = await api.get(`/api/crm/customers/${cid.trim()}/wallet`);
+      const r = await api.get(`/crm/customers/${cid.trim()}/wallet`);
       setCust(r.data);
     } catch (e) { toast.error(formatApiError(e)); setCust(null); }
   };
@@ -47,7 +47,7 @@ export default function CustomerWalletManagement() {
     if (!amt || amt < 1) return toast.error("Amount required");
     if (!form.collection_date) return toast.error("Collection date required");
     try {
-      await api.post("/api/crm/wallet/staff-credit", {
+      await api.post("/crm/wallet/staff-credit", {
         customer_id: cust.customer.id,
         amount: amt,
         collection_date: form.collection_date,
@@ -63,7 +63,7 @@ export default function CustomerWalletManagement() {
 
   const verify = async (tid) => {
     try {
-      await api.post(`/api/crm/wallet/${tid}/verify`);
+      await api.post(`/crm/wallet/${tid}/verify`);
       toast.success("Verified & credited");
       loadPending(); if (cust) search();
     } catch (e) { toast.error(formatApiError(e)); }
@@ -71,7 +71,7 @@ export default function CustomerWalletManagement() {
   const reject = async (tid) => {
     if (!window.confirm("Reject this entry?")) return;
     try {
-      await api.post(`/api/crm/wallet/${tid}/reject`);
+      await api.post(`/crm/wallet/${tid}/reject`);
       toast.success("Rejected");
       loadPending(); if (cust) search();
     } catch (e) { toast.error(formatApiError(e)); }
@@ -80,7 +80,7 @@ export default function CustomerWalletManagement() {
     if (!cust || cust.balance <= 0) return;
     if (!window.confirm(`Refund ₹${cust.balance} and zero out wallet on cancellation?`)) return;
     try {
-      await api.post(`/api/crm/customers/${cust.customer.id}/wallet/refund-cancel`);
+      await api.post(`/crm/customers/${cust.customer.id}/wallet/refund-cancel`);
       toast.success("Refund recorded");
       search();
     } catch (e) { toast.error(formatApiError(e)); }

@@ -4,8 +4,9 @@ import {
   Gauge, MapTrifold, CurrencyInr, Users, ChatsCircle, Path, MapPin, UsersThree,
   Truck, QrCode, Warehouse, ShieldCheck, ChartLine, Certificate, Gear,
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
+  Wallet,
   GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer, Scales,
-  Sparkle, Wallet, Phone,
+  Sparkle, Phone,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { api } from "../../lib/api";
@@ -90,6 +91,7 @@ const MODULES = [
       { to: "/customers/referrals/affiliate", label: "Referral · Affiliate", icon: Handshake, perm: "customers.referrals_affiliate" },
       { to: "/customers/referrals/partners", label: "Referral · Partners", icon: Handshake, perm: "customers.referrals_partners" },
       { to: "/customers/referrals/performance", label: "Referral · Performance", icon: ChartLine, perm: "customers.referrals_performance" },
+      { to: "/customers/wallet", label: "Wallet Management", icon: Wallet, perm: "customers.list" },
     ],
   },
   {

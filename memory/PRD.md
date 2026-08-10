@@ -6780,3 +6780,11 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 - `POST /me/wallet/recharge/create-order` with ₹100 → **422** (below min).
 - `POST /me/wallet/recharge/create-order` with ₹1000 → real Razorpay live order created (`order_TO8Jn8tU1VsxKS`, key `rzp_live_...`).
 - `POST /me/service-requests` with balance=0 → **HTTP 402** "Minimum wallet balance ₹1000 required. Your balance: ₹0."
+
+---
+## 2026-02-10 · Admin CRM Wallet UI inside Customer Profile
+
+- Fixed duplicate `Wallet` import in `Sidebar.jsx` that broke the frontend build.
+- Fixed all `api.*` calls in `CustomerWalletManagement.jsx` — removed the extra `/api/` prefix (axios `api` client already prefixes `/api`). This is why the page previously appeared blank/mobile.
+- Added premium Wallet Summary card + Wallet Transaction history to the **Payment Behaviour** tab of `CustomerDetail.jsx` (fetches `/crm/customers/{id}/wallet`).
+- Card shows balance in Rescigo Red gradient, "below ₹1,000 — customer cannot book" warning when applicable, and a "Manage" link that jumps to the wallet console.

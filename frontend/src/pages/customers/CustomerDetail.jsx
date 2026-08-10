@@ -264,7 +264,7 @@ export default function CustomerDetail() {
             {tab === "timeline" && <TimelineTab items={data.activity} />}
             {tab === "services" && <ServicesTab services={data.services} />}
             {tab === "waste" && <WasteTab waste={data.waste} />}
-            {tab === "payments" && <PaymentsTab payments={data.payments} />}
+            {tab === "payments" && <PaymentsTab payments={data.payments} customerId={c.id} />}
             {tab === "qr" && <QrTab bags={data.qr_bags} customerId={c.id} />}
             {tab === "complaints" && <ComplaintsTab tickets={data.complaints} onOpen={setOpenTicket} />}
             {tab === "risk" && <RiskTab risk={data.risk} />}
@@ -594,8 +594,77 @@ const WasteTab = ({ waste }) => {
   );
 };
 
-const PaymentsTab = ({ payments }) => (
+const PaymentsTab = ({ payments, customerId }) => {
+  const [wallet, setWallet] = useState(null);
+  useEffect(() => {
+    if (!customerId) return;
+    api.get(`/crm/customers/${customerId}/wallet`)
+      .then(r => setWallet(r.data))
+      .catch(() => setWallet(null));
+  }, [customerId]);
+
+  const balance = wallet?.balance ?? 0;
+  const txns = wallet?.txns || [];
+  const belowMin = balance < 1000;
+
+  return (
   <div>
+    {/* Wallet Summary — Rescigo Red premium card */}
+    <div className="mb-5 rounded-xl border border-[#E5E2D9] overflow-hidden" data-testid="cust-wallet-card">
+      <div className={`px-5 py-4 flex items-center gap-4 ${belowMin ? "bg-gradient-to-r from-[#FEF2F2] to-[#FEE2E2]" : "bg-gradient-to-r from-[#FEF7F6] to-[#FDECEA]"}`}>
+        <div className="w-12 h-12 rounded-full bg-white shadow-sm inline-flex items-center justify-center">
+          <Coins size={22} weight="fill" className="text-[#DC2626]" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] font-bold">Wallet Balance</div>
+          <div className="text-3xl font-black text-[#DC2626]" data-testid="cust-wallet-balance">
+            ₹{balance.toLocaleString("en-IN")}
+          </div>
+          {belowMin && (
+            <div className="text-[11px] text-[#B91C1C] font-semibold mt-0.5">
+              Below ₹1,000 — customer cannot book new service requests
+            </div>
+          )}
+        </div>
+        <Link
+          to="/customers/wallet"
+          className="h-9 px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-xs font-bold inline-flex items-center gap-1"
+          data-testid="cust-wallet-manage"
+        >
+          <ArrowSquareOut size={14} weight="bold" /> Manage
+        </Link>
+      </div>
+      {txns.length > 0 && (
+        <div className="bg-white">
+          <div className="px-5 pt-3 pb-1 text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-bold">
+            Wallet Transactions ({txns.length})
+          </div>
+          <div className="max-h-64 overflow-y-auto divide-y divide-[#F0EEE7]">
+            {txns.map(t => (
+              <div key={t.id} className="px-5 py-2 flex items-center justify-between text-xs" data-testid={`cust-wallet-txn-${t.id}`}>
+                <div className="min-w-0">
+                  <div className="font-semibold text-[#111827] capitalize truncate">{(t.kind || "").replace(/_/g, " ")}</div>
+                  <div className="text-[10px] text-[#8A8780]">
+                    {t.created_at ? new Date(t.created_at).toLocaleString() : ""}
+                    {t.verified_by_name ? ` · verified by ${t.verified_by_name}` : ""}
+                    {t.status && t.status !== "verified" ? ` · ${t.status}` : ""}
+                  </div>
+                </div>
+                <div className={`font-black shrink-0 ml-2 ${(t.amount || 0) >= 0 ? "text-[#15803D]" : "text-[#DC2626]"}`}>
+                  {(t.amount || 0) >= 0 ? "+" : ""}₹{Math.abs(t.amount || 0).toLocaleString("en-IN")}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {wallet && txns.length === 0 && (
+        <div className="bg-white px-5 py-3 text-xs text-[#8A8780] italic">
+          No wallet transactions yet.
+        </div>
+      )}
+    </div>
+
     <div className="grid grid-cols-4 gap-3 mb-5">
       <Tile label="Paid" value={`₹${payments.total_paid}`} sub={`${payments.paid_count} inv`} tint="green" />
       <Tile label="Outstanding" value={`₹${payments.total_due}`} sub={`${payments.unpaid_count} inv`} tint={payments.total_due > 0 ? "red" : undefined} />
@@ -630,7 +699,8 @@ const PaymentsTab = ({ payments }) => (
       </table>
     )}
   </div>
-);
+  );
+};
 
 const QrTab = ({ bags, customerId }) => {
   const [summary, setSummary] = useState(null);
