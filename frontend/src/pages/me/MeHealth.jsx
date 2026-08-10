@@ -1166,8 +1166,8 @@ export function PillReminders() {
         onClick={() => window.dispatchEvent(new CustomEvent("rigo:test-alarm", {
           detail: {
             loved_one_id: selectedId || null,
-            medicine_name: (reminders?.[0]?.medicine_name) || "Metformin 500mg",
-            dosage: (reminders?.[0]?.dosage) || "1 tablet after food",
+            medicine_name: (items?.[0]?.medicine_name) || "Metformin 500mg",
+            dosage: (items?.[0]?.dosage) || "1 tablet after food",
           },
         }))}
         data-testid="me-pills-test-alarm"
