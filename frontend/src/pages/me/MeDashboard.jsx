@@ -14,6 +14,8 @@ import { custApi } from "../../lib/customerApi";
 import { toast } from "sonner";
 import { RIGO_AVATAR_URL } from "../../components/rigo";
 import { MeStagger } from "./MeUI";
+import MeHomeBanners from "./MeHomeBanners";
+import { useCustomerCms } from "../../lib/useCustomerCms";
 
 const MOODS = [
   { key: "normal",    label: "Fine",       emoji: "🙂" },
@@ -40,6 +42,7 @@ export default function MeDashboard() {
   const [bagSummary, setBagSummary] = useState(null);
   const [deliveryAlert, setDeliveryAlert] = useState(null);
   const [reqOpen, setReqOpen] = useState(false);
+  const cms = useCustomerCms();
 
   const loadBags = () => {
     custApi.get("/me/bags/summary").then(r => setBagSummary(r.data)).catch(() => {});
@@ -221,6 +224,11 @@ export default function MeDashboard() {
           </div>
         </Link>
       </section>
+
+      {/* ═══════════════════════════════════════════════════════
+          PROMOTIONAL BANNERS · geo-targeted from CMS
+          ═══════════════════════════════════════════════════════ */}
+      {cms.isFeatureVisible("home", "ads") && <MeHomeBanners/>}
 
       {/* ═══════════════════════════════════════════════════════
           Iter 155 Phase 1 — Health-first daily strip

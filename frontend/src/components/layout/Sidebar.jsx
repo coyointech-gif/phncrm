@@ -195,6 +195,7 @@ const MODULES = [
     items: [
       { to: "/admin/content", label: "Publications CMS", icon: Newspaper, perm: "settings.publications" },
       { to: "/admin/customer-app-cms", label: "Customer App CMS", icon: Phone, perm: "settings.publications" },
+      { to: "/admin/ad-banners", label: "Ad Banner Manager", icon: Image, perm: "settings.publications" },
       { to: "/admin/about", label: "About Us · Editor", icon: Newspaper, perm: "settings.about_editor" },
       { to: "/admin/nav-menus", label: "Menu Navigation", icon: Eye, perm: "settings.nav_menus" },
       { to: "/admin/careers", label: "Job Postings", icon: Briefcase, perm: "settings.careers" },

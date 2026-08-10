@@ -6872,3 +6872,23 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 - Rigo mascot integrated over the gradient with `rigo-wave` animation and heavy drop-shadow.
 - New glass **stat strip** at the bottom of the hero — Bags balance / Certificates / CO₂ Impact.
 - New **Quick Access ribbon** below the hero — 4 vibrant gradient cards (Hygiene / Health / Daily Care / Wallet).
+
+---
+## 2026-02-10 · Phase C — Ad Banner Manager
+
+### Backend (`ad_banner_routes.py`)
+- Collections: `ad_banners`, `ad_banner_clicks` (append-only analytics).
+- Admin: `GET/POST/PUT/DELETE /crm/ads`, `POST /crm/ads/{id}/toggle` — full CRUD with `active`, `order`, `layout`, per-image click-through override, and geo targets.
+- Customer: `GET /me/ads/home` matches active banners against the customers `district_id`, `lsgd_id`, `ward_id`, and derived `health_zone_id` (via `health_zone_wards`) plus todays date window. Empty target arrays mean "all areas".
+- `POST /me/ads/{id}/click` — best-effort click log.
+
+### Admin UI (`/admin/ad-banners`)
+- Under Sidebar → Content Management → "Ad Banner Manager".
+- KPI strip (Total / Active / Total clicks) + card grid preview with live/off toggle, edit + delete.
+- Full modal: Title, subtitle, layout (single or multi-image carousel), fallback link URL, images with drag-in URL or file upload (via `/api/admin/media/upload`, 10 MB max), per-image alt + click URL, start/end dates, order, and a collapsible **Geo targeting** panel with cascading multi-selects (Districts → LSGDs → Wards) plus Health Zones.
+- Multi-select component supports search + chip removal.
+
+### Customer home renderer (`MeHomeBanners.jsx`)
+- Fetches `/me/ads/home` once on mount; renders a full-width auto-rotating carousel (5 s), dot indicators, gradient overlay title + subtitle.
+- Tap fires click log then navigates to per-image `link_url` (fallback: banner `link_url`). Internal paths open in same tab, external URLs open in a new tab.
+- Rendered on `MeDashboard` right after the Quick Access ribbon and guarded by the `home.ads` CMS feature toggle.
