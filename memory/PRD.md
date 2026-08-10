@@ -6966,3 +6966,11 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
   - `FIREBASE_WEB_APP_ID=...`
   - `FIREBASE_MESSAGING_SENDER_ID=...`
   - (`FIREBASE_AUTH_DOMAIN` optional; defaults to `<project>.firebaseapp.com`)
+
+---
+## 2026-02-11 · FCM Web SDK keys wired
+
+- Added to `backend/.env`: `FIREBASE_WEB_API_KEY`, `FIREBASE_WEB_APP_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MEASUREMENT_ID`.
+- `GET /me/push/config` now returns full SDK config to the browser.
+- Service worker verified live at `/firebase-messaging-sw.js` (HTTP 200).
+- Background push is now end-to-end operational: customer opens Settings → Background alarms → Enable → grants notification permission → device is registered → scheduler pushes at reminder times.
