@@ -41,6 +41,7 @@ from customer_pregnancy_baby_routes import router as customer_pregnancy_baby_rou
 from customer_pet_inventory_routes import router as customer_pet_inventory_router  # noqa: E402
 from customer_elder_kids_routes import router as customer_elder_kids_router  # noqa: E402
 from customer_wallet_routes import router as customer_wallet_router  # noqa: E402
+from customer_app_cms_routes import router as customer_app_cms_router  # noqa: E402
 from staff_app_routes import router as staff_app_router  # noqa: E402
 from mobile_auth_routes import router as mobile_auth_router  # noqa: E402
 from workforce_routes import router as workforce_router  # noqa: E402
@@ -178,6 +179,7 @@ api_router.include_router(customer_pregnancy_baby_router)
 api_router.include_router(customer_pet_inventory_router)
 api_router.include_router(customer_elder_kids_router)
 api_router.include_router(customer_wallet_router)
+api_router.include_router(customer_app_cms_router)
 api_router.include_router(staff_app_router)
 api_router.include_router(workforce_router)
 api_router.include_router(gov_router)

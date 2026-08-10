@@ -7,6 +7,7 @@ import {
   Receipt, Coins, Ticket, Gear, Wallet,
 } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
+import { useCustomerCms } from "../../lib/useCustomerCms";
 
 /**
  * Rescigo Health — customer shell (2026 nav revamp)
@@ -15,19 +16,19 @@ import { useCustAuth } from "../../lib/customerAuth";
  */
 
 const BOTTOM_TABS = [
-  { to: "/me",         label: "Home",       icon: House,     end: true },
-  { to: "/me/hygiene", label: "Hygiene",    icon: Recycle },
-  { to: "/me/health",  label: "Health",     icon: Heartbeat },
-  { to: "/me/care",    label: "Daily Care", icon: HandHeart },
+  { key: "home",    to: "/me",         label: "Home",       icon: House,     end: true },
+  { key: "hygiene", to: "/me/hygiene", label: "Hygiene",    icon: Recycle },
+  { key: "health",  to: "/me/health",  label: "Health",     icon: Heartbeat },
+  { key: "care",    to: "/me/care",    label: "Daily Care", icon: HandHeart },
 ];
 
 const PROFILE_MENU = [
-  { to: "/me/profile",       label: "My Profile",    icon: User,     note: "Address, contact, preferences" },
-  { to: "/me/customer-care", label: "Customer care", icon: Ticket,   note: "Tickets & our replies" },
-  { to: "/me/chat",          label: "Chat",          icon: ChatCircleDots, note: "Chat with Rigo" },
-  { to: "/me/dues",          label: "Dues",          icon: Receipt,  note: "Invoices & payments" },
-  { to: "/me/wallet",        label: "Wallet",        icon: Wallet,   note: "Balance & recharges" },
-  { to: "/me/settings",      label: "Settings",      icon: Gear,     note: "Notifications & privacy" },
+  { key: "menu_profile",  to: "/me/profile",       label: "My Profile",    icon: User,     note: "Address, contact, preferences" },
+  { key: "menu_care",     to: "/me/customer-care", label: "Customer care", icon: Ticket,   note: "Tickets & our replies" },
+  { key: "menu_chat",     to: "/me/chat",          label: "Chat",          icon: ChatCircleDots, note: "Chat with Rigo" },
+  { key: "menu_dues",     to: "/me/dues",          label: "Dues",          icon: Receipt,  note: "Invoices & payments" },
+  { key: "menu_wallet",   to: "/me/wallet",        label: "Wallet",        icon: Wallet,   note: "Balance & recharges" },
+  { key: "menu_settings", to: "/me/settings",      label: "Settings",      icon: Gear,     note: "Notifications & privacy" },
 ];
 
 const OPEN_DRAWER_EVENT = "me:open-drawer";
@@ -39,6 +40,17 @@ export default function MeLayout() {
   const [alertCount, setAlertCount] = useState(0);
   const nav = useNavigate();
   const location = useLocation();
+  const cms = useCustomerCms();
+
+  const visibleTabs = cms.orderPages(
+    BOTTOM_TABS.filter(t => cms.isPageVisible(t.key)),
+    (t) => t.key,
+  );
+  const visibleMenu = cms.orderFeatures(
+    "profile",
+    PROFILE_MENU.filter(m => cms.isFeatureVisible("profile", m.key)),
+    (m) => m.key,
+  );
 
   // Presence heartbeat
   useEffect(() => {
@@ -161,8 +173,8 @@ export default function MeLayout() {
           className="fixed z-40 bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px]
                      backdrop-blur-xl bg-white/95 border-t border-gray-100 shadow-[0_-4px_20px_rgba(0,0,0,0.04)]"
           data-testid="me-nav">
-          <div className="grid grid-cols-4">
-            {BOTTOM_TABS.map((t) => (
+          <div className={`grid`} style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleTabs.length)}, minmax(0, 1fr))` }}>
+            {visibleTabs.map((t) => (
               <NavLink
                 key={t.to}
                 to={t.to}
@@ -219,7 +231,7 @@ export default function MeLayout() {
                 </div>
               </div>
               <div className="py-2">
-                {PROFILE_MENU.map(item => (
+                {visibleMenu.map(item => (
                   <Link
                     key={item.to}
                     to={item.to}
@@ -237,6 +249,7 @@ export default function MeLayout() {
                   </Link>
                 ))}
                 <div className="mx-5 my-2 border-t border-gray-100"/>
+                {cms.isFeatureVisible("profile", "menu_rewards") && (
                 <Link
                   to="/me/affiliate"
                   onClick={() => setDrawerOpen(false)}
@@ -251,6 +264,7 @@ export default function MeLayout() {
                   </div>
                   <CaretRight size={12} className="text-gray-400"/>
                 </Link>
+                )}
                 <div className="mx-5 my-2 border-t border-gray-100"/>
                 <button
                   onClick={handleLogout}

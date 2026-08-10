@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { custApi } from "../../lib/customerApi";
 import { MePageTitle, MeSection, MeStagger } from "./MeUI";
+import { useCustomerCms } from "../../lib/useCustomerCms";
 import {
   Heartbeat, Stethoscope, TestTube, Truck, FirstAidKit,
   Calendar, ClipboardText, CaretRight, Pill, Wheelchair,
@@ -15,6 +16,8 @@ import {
  */
 export default function MeHealthLanding() {
   const [bookings, setBookings] = useState({ upcoming: [], past: [] });
+  const cms = useCustomerCms();
+  const v = (k) => cms.isFeatureVisible("health", k);
   useEffect(() => {
     custApi.get("/me/health/bookings").then(r => {
       const rows = r.data?.bookings || r.data || [];
@@ -28,14 +31,18 @@ export default function MeHealthLanding() {
     }).catch(() => {});
   }, []);
 
-  const SERVICES = [
-    { to: "/me/health/doctors",   icon: Stethoscope, title: "Doctors",           desc: "Online & in-clinic consults",  tone: "red" },
-    { to: "/me/health/labs",      icon: TestTube,    title: "Diagnostic labs",   desc: "Blood tests, home sample pickup", tone: "blue" },
-    { to: "/me/health/ambulance", icon: Truck,       title: "Ambulance",         desc: "BLS · ALS · patient transfer",  tone: "amber" },
-    { to: "/me/services/pharmacy", icon: Pill,       title: "Pharmacy",          desc: "Medicines delivered", tone: "green" },
-    { to: "/me/services/equipment", icon: Wheelchair, title: "Equipment rental", desc: "Wheelchairs, beds, oxygen", tone: "slate" },
-    { to: "/me/health/emergency", icon: FirstAidKit, title: "Emergency",         desc: "One-tap emergency contacts", tone: "red" },
+  const ALL_SERVICES = [
+    { key: "svc_doctors",  to: "/me/health/doctors",     icon: Stethoscope, title: "Doctors",           desc: "Online & in-clinic consults", tone: "red" },
+    { key: "svc_labs",     to: "/me/health/labs",        icon: TestTube,    title: "Diagnostic labs",   desc: "Blood tests, home sample pickup", tone: "blue" },
+    { key: "svc_ambulance",to: "/me/health/ambulance",   icon: Truck,       title: "Ambulance",         desc: "BLS · ALS · patient transfer", tone: "amber" },
+    { key: "svc_pharmacy", to: "/me/services/pharmacy",  icon: Pill,        title: "Pharmacy",          desc: "Medicines delivered", tone: "green" },
+    { key: "svc_equipment",to: "/me/services/equipment", icon: Wheelchair,  title: "Equipment rental",  desc: "Wheelchairs, beds, oxygen", tone: "slate" },
+    { key: "svc_emergency",to: "/me/health/emergency",   icon: FirstAidKit, title: "Emergency",         desc: "One-tap emergency contacts", tone: "red" },
   ];
+  const SERVICES = cms.orderFeatures("health",
+    ALL_SERVICES.filter(s => v(s.key)),
+    (s) => s.key,
+  );
 
   return (
     <div className="font-body pb-6" data-testid="me-health-landing">
@@ -57,6 +64,7 @@ export default function MeHealthLanding() {
         </MeSection>
 
         {/* Section 2 — Upcoming bookings */}
+        {v("upcoming") && (
         <MeSection className="mt-6">
           <SectionHead icon={Calendar} title="Service booking" note={`${bookings.upcoming.length} upcoming`} />
           {bookings.upcoming.length === 0 ? (
@@ -74,8 +82,10 @@ export default function MeHealthLanding() {
             </div>
           )}
         </MeSection>
+        )}
 
         {/* Section 3 — History */}
+        {v("history") && (
         <MeSection className="mt-6">
           <SectionHead icon={ClipboardText} title="Booking history" note={`${bookings.past.length} past`} />
           {bookings.past.length === 0 ? (
@@ -93,6 +103,7 @@ export default function MeHealthLanding() {
             </div>
           )}
         </MeSection>
+        )}
       </MeStagger>
     </div>
   );

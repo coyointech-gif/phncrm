@@ -6843,3 +6843,32 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 ### Tracking · pending scheduling
 - `GET /me/tasks/{id}/tracking` now returns a friendly pending state (`pending_scheduling: true` + `service_request` payload + message) when the id belongs to a service request that has not yet been converted to a task, instead of `404 Task not found`.
 - `MeTracking.jsx` renders a warm "Awaiting scheduling" card (amber gradient, clock icon) with the request number and status pill, and auto-refreshes every 20s so the customer sees live progress as soon as a task is assigned.
+
+---
+## 2026-02-10 · Phase B — Content CMS & Home Redesign
+
+### Backend (`customer_app_cms_routes.py`)
+- New collection `customer_app_cms` — one doc per tenant, stores `pages[]` and `features{}` maps with `visible`, `order`, and optional `protected` flags.
+- Endpoints:
+  - `GET /crm/cms/customer-app` — admin fetch (auto-creates defaults on first read, merges any newly-added defaults).
+  - `PUT /crm/cms/customer-app` — admin save (sanitises order, forbids hiding protected items).
+  - `POST /crm/cms/customer-app/reset` — restore factory defaults.
+  - `GET /me/cms/customer-app` — customer-app fetch (lightweight: only visible keys + order).
+- Default catalogue: 15 pages (home/hygiene/health/care/wallet/profile/customer-care/chat/dues/settings/tracking/orders/requests/affiliate/certificates) + features per page (home/hygiene/health/care/profile).
+
+### Admin UI (`/admin/customer-app-cms`)
+- Full desktop console under Content Management sidebar: KPI strip (pages / features / last-saved / protected count) → Pages panel with up/down reorder, visibility toggle, drill-into-features button → Feature panel per page with the same controls.
+- Reset defaults and Save actions with unsaved-changes state.
+
+### Customer App wiring (`lib/useCustomerCms.js`)
+- Session-cached hook `useCustomerCms()` — fetches config once, exposes `isPageVisible`, `isFeatureVisible`, `orderPages`, `orderFeatures`, `filterFeatures`; fails **open** if the endpoint is unavailable.
+- `MeLayout` — bottom nav tabs and profile drawer items are filtered + ordered from CMS. Grid column count adapts to visible tab count.
+- `MeHygieneHub`, `MeHealthLanding`, `MeDailyCareHub` — every section/tile guarded by `isFeatureVisible(page, key)`; sections collapse cleanly when everything inside is hidden.
+
+### Home redesign (`MeDashboard.jsx`)
+- Replaced hero with an **immersive gradient stage** — red→dark-red diagonal, layered radial glows, dotted noise overlay, gold accent, sparkle animations.
+- Personalised greeting pill with live pulse dot, big "Hi <name>" title with gold accent on the name, tagline underneath.
+- **Live status ring**: shows next-pickup card with ping-pulse Truck icon; if no pickup, shows "Request a pickup" CTA card.
+- Rigo mascot integrated over the gradient with `rigo-wave` animation and heavy drop-shadow.
+- New glass **stat strip** at the bottom of the hero — Bags balance / Certificates / CO₂ Impact.
+- New **Quick Access ribbon** below the hero — 4 vibrant gradient cards (Hygiene / Health / Daily Care / Wallet).

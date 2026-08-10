@@ -24,6 +24,13 @@ const MOODS = [
 
 const ISSUE_TAGS_LOCAL = ISSUE_TAGS;  // re-alias for existing map calls
 
+const HeroStat = ({ label, value }) => (
+  <div className="px-3 py-2.5 text-center">
+    <div className="text-[9px] uppercase tracking-[0.16em] text-white/60 font-bold">{label}</div>
+    <div className="text-[14px] font-black text-white leading-tight mt-0.5">{value}</div>
+  </div>
+);
+
 export default function MeDashboard() {
   const [s, setS] = useState(null);
   const [err, setErr] = useState("");
@@ -88,23 +95,115 @@ export default function MeDashboard() {
       {/* Global top bar is rendered by MeLayout; MeDashboard focuses on hero + tiles. */}
 
       {/* ═══════════════════════════════════════════════════════
-          HERO · greeting + big headline + mascot
+          HERO · immersive gradient stage with layered depth,
+          Rigo mascot, live status ring, and personalized greeting
           ═══════════════════════════════════════════════════════ */}
-      <section className="px-5 pt-3 pb-5 relative overflow-visible" data-testid="me-hero">
-        <div className="relative min-h-[280px]">
-          <div className="text-[15px] text-gray-600 mb-2 relative z-10">
-            {timeGreet}, {shortName}! <span className="inline-block">👋</span>
+      <section className="px-5 pt-3 pb-2 relative overflow-visible" data-testid="me-hero">
+        <div className="relative rounded-[28px] overflow-hidden bg-gradient-to-br from-[#DC2626] via-[#B91C1C] to-[#7F1D1D] shadow-[0_20px_50px_-20px_rgba(220,38,38,0.55)]">
+          {/* Decorative radial glows */}
+          <div className="absolute -top-16 -left-16 w-64 h-64 rounded-full bg-white/10 blur-3xl pointer-events-none"/>
+          <div className="absolute -bottom-20 -right-16 w-72 h-72 rounded-full bg-[#F5C518]/20 blur-3xl pointer-events-none"/>
+          {/* Sparkle noise */}
+          <svg aria-hidden="true" className="absolute inset-0 w-full h-full opacity-[0.08] pointer-events-none">
+            <defs>
+              <pattern id="dot" x="0" y="0" width="24" height="24" patternUnits="userSpaceOnUse">
+                <circle cx="1" cy="1" r="1" fill="white"/>
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#dot)"/>
+          </svg>
+
+          <div className="relative px-5 pt-5 pb-6 min-h-[300px]">
+            {/* Greeting pill */}
+            <div className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] font-bold bg-white/15 backdrop-blur-md text-white/90 rounded-full px-3 py-1 border border-white/20" data-testid="me-hero-greeting">
+              <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#86D67D] animate-pulse"/>
+              {timeGreet}
+            </div>
+
+            {/* Name */}
+            <div className="mt-3 font-display font-black text-[26px] leading-[1.1] tracking-tight text-white">
+              Hi <span className="text-[#F5C518]">{shortName}</span> 
+            </div>
+            <p className="text-[13px] text-white/80 mt-1 leading-snug max-w-[220px]">
+              We care for health. You focus on life.
+            </p>
+
+            {/* Live status ring — next pickup / active bookings */}
+            {nextPickup ? (
+              <button
+                type="button"
+                onClick={() => window.location.href = "/me/tracking"}
+                data-testid="me-hero-pickup"
+                className="mt-5 inline-flex items-center gap-3 bg-white/15 hover:bg-white/25 backdrop-blur-md text-white rounded-2xl border border-white/25 pl-3 pr-4 py-2.5 active:scale-[0.98] transition-transform text-left"
+              >
+                <div className="relative w-11 h-11">
+                  <span className="absolute inset-0 rounded-full bg-white/20 animate-ping"/>
+                  <div className="relative w-11 h-11 rounded-full bg-white text-[#DC2626] flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.25)]">
+                    <Truck size={22} weight="fill"/>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[9px] uppercase tracking-[0.18em] text-white/70 font-bold">Next pickup</div>
+                  <div className="text-[13px] font-bold leading-tight text-white">
+                    {new Date(nextPickup.date || nextPickup).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}
+                    {nextPickup.slot && <span className="text-[#F5C518]"> · {nextPickup.slot}</span>}
+                  </div>
+                </div>
+              </button>
+            ) : (
+              <Link
+                to="/me/requests?action=new"
+                data-testid="me-hero-request"
+                className="mt-5 inline-flex items-center gap-3 bg-white/15 hover:bg-white/25 backdrop-blur-md text-white rounded-2xl border border-white/25 pl-3 pr-4 py-2.5 active:scale-[0.98] transition-transform"
+              >
+                <div className="w-11 h-11 rounded-full bg-white text-[#DC2626] flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.25)]">
+                  <Plus size={22} weight="bold"/>
+                </div>
+                <div>
+                  <div className="text-[9px] uppercase tracking-[0.18em] text-white/70 font-bold">Book now</div>
+                  <div className="text-[13px] font-bold leading-tight">Request a pickup</div>
+                </div>
+              </Link>
+            )}
+
+            {/* Mascot — floats against the gradient */}
+            <img
+              src={RIGO_AVATAR_URL}
+              alt="Rigo mascot"
+              className="absolute -top-4 -right-3 w-[220px] h-[280px] object-contain pointer-events-none select-none rigo-wave"
+              style={{ filter: "drop-shadow(0 25px 30px rgba(0,0,0,0.35))" }}
+            />
           </div>
-          <h1 className="font-display font-black text-[26px] leading-[1.15] tracking-tight text-[#111827] max-w-[220px] relative z-10">
-            We care for health.<br/>
-            You focus on life.
-          </h1>
-          <img
-            src={RIGO_AVATAR_URL}
-            alt="Rigo mascot"
-            className="absolute -top-6 -right-6 w-[280px] h-[340px] object-contain pointer-events-none select-none"
-            style={{ filter: "drop-shadow(0 20px 30px rgba(220,38,38,0.25))" }}
-          />
+
+          {/* Bottom stat strip */}
+          <div className="relative bg-white/10 backdrop-blur-md border-t border-white/15 grid grid-cols-3 divide-x divide-white/15">
+            <HeroStat label="Bags balance" value={bagSummary?.balance_bags ?? bagSummary?.available ?? "—"} />
+            <HeroStat label="Certificates" value={s?.total_certificates ?? "—"} />
+            <HeroStat label="Impact CO₂" value={s?.co2_saved_kg != null ? `${s.co2_saved_kg} kg` : "—"} />
+          </div>
+        </div>
+      </section>
+
+      {/* ═══════════════════════════════════════════════════════
+          QUICK ACCESS · vibrant gradient tabs (Hygiene / Health / Care / Wallet)
+          ═══════════════════════════════════════════════════════ */}
+      <section className="px-5 mt-4" data-testid="me-quick-access">
+        <div className="grid grid-cols-4 gap-2.5">
+          {[
+            { to: "/me/hygiene", label: "Hygiene",  icon: Recycle,   grad: "from-[#DC2626] to-[#B91C1C]" },
+            { to: "/me/health",  label: "Health",   icon: Heartbeat, grad: "from-[#1E3A8A] to-[#1E40AF]" },
+            { to: "/me/care",    label: "Daily Care", icon: HandHeart, grad: "from-[#DB2777] to-[#9D174D]" },
+            { to: "/me/wallet",  label: "Wallet",   icon: Wallet,    grad: "from-[#15803D] to-[#166534]" },
+          ].map(q => (
+            <Link key={q.to} to={q.to}
+                  data-testid={`me-quick-${q.label.toLowerCase().replace(/\s+/g,"-")}`}
+                  className="group relative overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-[0_6px_20px_rgba(0,0,0,0.05)] p-2.5 active:scale-[0.97] transition-transform">
+              <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${q.grad} text-white flex items-center justify-center shadow-inner`}>
+                <q.icon size={20} weight="fill"/>
+              </div>
+              <div className="mt-2 text-[11px] font-bold text-[#111827] leading-tight text-center">{q.label}</div>
+            </Link>
+          ))}
         </div>
       </section>
 

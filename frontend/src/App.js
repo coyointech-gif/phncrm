@@ -51,6 +51,7 @@ import TrainingPartners from "./pages/admin/TrainingPartners";
 import ContentManagement from "./pages/admin/ContentManagement";
 import AdminAboutEditor from "./pages/admin/AdminAboutEditor";
 import AdminOTPSettings from "./pages/admin/AdminOTPSettings";
+import CustomerAppCms from "./pages/admin/CustomerAppCms";
 import AdminNavMenus from "./pages/admin/AdminNavMenus";
 import InstitutionalCerts from "./pages/admin/InstitutionalCerts";
 import DataSync from "./pages/admin/DataSync";
@@ -409,6 +410,7 @@ function App() {
             {/* Training Partners (admin-only) + Partner Portal + Hospital Landing */}
             <Route path="/admin/training-partners" element={<P roles={["superadmin","admin","manager"]}><TrainingPartners/></P>}/>
             <Route path="/admin/content" element={<P roles={["superadmin","admin"]}><ContentManagement/></P>}/>
+            <Route path="/admin/customer-app-cms" element={<P roles={["superadmin","admin"]}><CustomerAppCms/></P>}/>
             <Route path="/admin/media" element={<P roles={["superadmin","admin"]}><MediaLibrary/></P>}/>
             <Route path="/admin/site-pages" element={<P roles={["superadmin","admin"]}><SitePages/></P>}/>
             <Route path="/admin/about" element={<P roles={["superadmin","admin"]}><AdminAboutEditor/></P>}/>

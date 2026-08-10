@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { custApi } from "../../lib/customerApi";
 import { MePageTitle, MeSection, MeStagger } from "./MeUI";
 import { BagRequestModal } from "./MeDashboard";
+import { useCustomerCms } from "../../lib/useCustomerCms";
 import {
   Recycle, ShoppingBag, Package, Truck, CheckCircle,
   PaperPlaneTilt, CaretRight, Storefront, ClipboardText, Clock,
@@ -25,6 +26,8 @@ export default function MeHygieneHub() {
   const [bagOrders, setBagOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showBagModal, setShowBagModal] = useState(false);
+  const cms = useCustomerCms();
+  const v = (k) => cms.isFeatureVisible("hygiene", k);
 
   const loadBags = () => {
     custApi.get("/me/bags/summary").then(r => setBag(r.data)).catch(() => setBag({}));
@@ -64,27 +67,30 @@ export default function MeHygieneHub() {
             <StatPill label="Total" value={loading ? "—" : (wm.open_count + wm.done_count)} tone="slate"/>
           </div>
           <div className="mt-3 space-y-2">
-            <HubLink to="/me/requests?action=new" icon={PaperPlaneTilt} title="New pickup request" desc="Schedule a home / clinic pickup" tone="red" testid="hyg-wm-new"/>
-            <HubLink to="/me/tracking" icon={Truck} title="Tracking" desc="See live status of active pickups" tone="blue" testid="hyg-wm-tracking"/>
-            <HubLink to="/me/requests" icon={ClipboardText} title="History" desc="All past requests & certificates" tone="slate" testid="hyg-wm-history"/>
+            {v("wm_new") && <HubLink to="/me/requests?action=new" icon={PaperPlaneTilt} title="New pickup request" desc="Schedule a home / clinic pickup" tone="red" testid="hyg-wm-new"/>}
+            {v("wm_tracking") && <HubLink to="/me/tracking" icon={Truck} title="Tracking" desc="See live status of active pickups" tone="blue" testid="hyg-wm-tracking"/>}
+            {v("wm_history") && <HubLink to="/me/requests" icon={ClipboardText} title="History" desc="All past requests & certificates" tone="slate" testid="hyg-wm-history"/>}
           </div>
         </MeSection>
 
         {/* ── Section 2 · Biohazard Store ── */}
+        {(v("store_browse") || v("store_orders")) && (
         <MeSection className="mt-6">
           <SectionHead icon={Storefront} title="Biohazard Store" note="Certified supplies at your door" />
           <div className="mt-3 space-y-2">
-            <HubLink to="/me/services/biohazard" icon={Storefront} title="Browse store" desc="Sharps containers, PPE, spill kits" tone="red" testid="hyg-store-browse"/>
-            <HubLink to="/me/orders" icon={Package} title="My orders" desc="Track deliveries & re-order" tone="slate" testid="hyg-store-orders"/>
+            {v("store_browse") && <HubLink to="/me/services/biohazard" icon={Storefront} title="Browse store" desc="Sharps containers, PPE, spill kits" tone="red" testid="hyg-store-browse"/>}
+            {v("store_orders") && <HubLink to="/me/orders" icon={Package} title="My orders" desc="Track deliveries & re-order" tone="slate" testid="hyg-store-orders"/>}
           </div>
         </MeSection>
+        )}
 
         {/* ── Section 3 · Biohazard Bag Ordering ── */}
+        {(v("bag_new") || v("bag_kpi") || v("bag_history")) && (
         <MeSection className="mt-6">
           <SectionHead icon={ShoppingBag} title="Biohazard Bag Ordering" note="QR-coded bags · CPCB compliant" />
 
           {/* Balance/pending/delivered mini KPI */}
-          {bag && (bag.pending_bags != null || bag.balance_bags != null || bag.delivered_bags != null) && (
+          {v("bag_kpi") && bag && (bag.pending_bags != null || bag.balance_bags != null || bag.delivered_bags != null) && (
             <div className="mt-2 rounded-xl border border-[#F4C7B9] bg-[#FEF7F6] p-3 grid grid-cols-3 gap-2 text-center">
               <div>
                 <div className="text-[10px] uppercase tracking-[0.16em] text-[#7A2E18] font-bold">Balance</div>
@@ -102,7 +108,7 @@ export default function MeHygieneHub() {
           )}
 
           <div className="mt-3 space-y-2">
-            <button
+            {v("bag_new") && <button
               type="button"
               onClick={() => setShowBagModal(true)}
               data-testid="hyg-bag-new"
@@ -116,11 +122,11 @@ export default function MeHygieneHub() {
                 <div className="text-[11px] text-gray-500 mt-0.5 truncate">Yellow / red / blue / white — admin approves</div>
               </div>
               <CaretRight size={14} className="text-gray-400 shrink-0"/>
-            </button>
+            </button>}
           </div>
 
           {/* Bag order history / tracking inline */}
-          {bagOrders.length > 0 && (
+          {v("bag_history") && bagOrders.length > 0 && (
             <div className="mt-4">
               <div className="text-[10px] uppercase tracking-[0.2em] text-gray-500 font-bold px-1 mb-2 flex items-center gap-2">
                 <Clock size={11} weight="bold"/> Recent bag orders
@@ -131,6 +137,7 @@ export default function MeHygieneHub() {
             </div>
           )}
         </MeSection>
+        )}
 
         {/* Compliance strip */}
         <MeSection className="mt-6">

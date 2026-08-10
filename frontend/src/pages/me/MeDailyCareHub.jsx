@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { MePageTitle, MeSection, MeStagger } from "./MeUI";
+import { useCustomerCms } from "../../lib/useCustomerCms";
 import {
   Baby, PersonSimple, UserCircle, User, PawPrint, HandSoap,
   BellRinging, Pill, Syringe, HandHeart, ClipboardText, HouseSimple,
@@ -18,24 +19,29 @@ import {
  */
 
 const CARE_AREAS = [
-  { to: "/me/health/baby",     icon: Baby,        title: "Baby care",  desc: "Kicks, feeds, growth charts", tone: "pink" },
-  { to: "/me/health/elder",    icon: UserCircle,  title: "Elder care", desc: "Vitals, meds, safety", tone: "amber" },
-  { to: "/me/health/cycle",    icon: Drop,        title: "Women care", desc: "Cycle, PMS, ovulation", tone: "red" },
-  { to: "/me/health/pregnancy",icon: Egg,         title: "Pregnancy",  desc: "Week-by-week guide", tone: "rose" },
-  { to: "/me/health/kids",     icon: PersonSimple,title: "Kids care",  desc: "Habits, milestones", tone: "blue" },
-  { to: "/me/health/pet",      icon: PawPrint,    title: "Pet care",   desc: "Vaccines, food, walks", tone: "green" },
+  { key: "area_baby",     to: "/me/health/baby",     icon: Baby,        title: "Baby care",  desc: "Kicks, feeds, growth charts", tone: "pink" },
+  { key: "area_elder",    to: "/me/health/elder",    icon: UserCircle,  title: "Elder care", desc: "Vitals, meds, safety", tone: "amber" },
+  { key: "area_women",    to: "/me/health/cycle",    icon: Drop,        title: "Women care", desc: "Cycle, PMS, ovulation", tone: "red" },
+  { key: "area_pregnancy",to: "/me/health/pregnancy",icon: Egg,         title: "Pregnancy",  desc: "Week-by-week guide", tone: "rose" },
+  { key: "area_kids",     to: "/me/health/kids",     icon: PersonSimple,title: "Kids care",  desc: "Habits, milestones", tone: "blue" },
+  { key: "area_pet",      to: "/me/health/pet",      icon: PawPrint,    title: "Pet care",   desc: "Vaccines, food, walks", tone: "green" },
 ];
 
 const REMINDERS = [
-  { to: "/me/health/vaccines",  icon: Syringe,      title: "Vaccine reminders", desc: "Auto-scheduled IAP calendar" },
-  { to: "/me/health/pills",     icon: Pill,         title: "Pill reminders",    desc: "Never miss a dose" },
-  { to: "/me/health/vitals",    icon: HandHeart,    title: "Vitals tracker",    desc: "BP, sugar, weight, SpO₂" },
-  { to: "/me/health/growth",    icon: ClipboardText,title: "Growth charts",     desc: "WHO percentiles" },
-  { to: "/me/health/inventory", icon: HouseSimple,  title: "Home inventory",    desc: "Medicines & essentials" },
-  { to: "/me/health/circle",    icon: HandSoap,     title: "Care circle",       desc: "Loved ones you look after" },
+  { key: "rem_vaccines", to: "/me/health/vaccines",  icon: Syringe,      title: "Vaccine reminders", desc: "Auto-scheduled IAP calendar" },
+  { key: "rem_pills",    to: "/me/health/pills",     icon: Pill,         title: "Pill reminders",    desc: "Never miss a dose" },
+  { key: "rem_vitals",   to: "/me/health/vitals",    icon: HandHeart,    title: "Vitals tracker",    desc: "BP, sugar, weight, SpO₂" },
+  { key: "rem_growth",   to: "/me/health/growth",    icon: ClipboardText,title: "Growth charts",     desc: "WHO percentiles" },
+  { key: "rem_inventory",to: "/me/health/inventory", icon: HouseSimple,  title: "Home inventory",    desc: "Medicines & essentials" },
+  { key: "rem_circle",   to: "/me/health/circle",    icon: HandSoap,     title: "Care circle",       desc: "Loved ones you look after" },
 ];
 
 export default function MeDailyCareHub() {
+  const cms = useCustomerCms();
+  const areas = cms.orderFeatures("care",
+    CARE_AREAS.filter(a => cms.isFeatureVisible("care", a.key)), (x) => x.key);
+  const rems = cms.orderFeatures("care",
+    REMINDERS.filter(r => cms.isFeatureVisible("care", r.key)), (x) => x.key);
   return (
     <div className="font-body pb-6" data-testid="me-daily-care">
       <MePageTitle
@@ -46,20 +52,24 @@ export default function MeDailyCareHub() {
 
       <MeStagger stagger={40}>
         {/* Care areas */}
+        {areas.length > 0 && (
         <MeSection className="mt-2">
           <SectionHead icon={HandHeart} title="Care areas" note="Tap a profile to open its dashboard" />
           <div className="grid grid-cols-2 gap-3 mt-3">
-            {CARE_AREAS.map(a => <AreaTile key={a.to} {...a} />)}
+            {areas.map(a => <AreaTile key={a.to} {...a} />)}
           </div>
         </MeSection>
+        )}
 
         {/* Reminders */}
+        {rems.length > 0 && (
         <MeSection className="mt-6">
           <SectionHead icon={BellRinging} title="Care reminders" note="Everything you can automate" />
           <div className="mt-3 space-y-2">
-            {REMINDERS.map(r => <ReminderRow key={r.to} {...r} />)}
+            {rems.map(r => <ReminderRow key={r.to} {...r} />)}
           </div>
         </MeSection>
+        )}
 
         {/* Motivational strip */}
         <MeSection className="mt-6">
