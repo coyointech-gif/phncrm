@@ -6742,3 +6742,41 @@ Verified via curl (pet summary with correct vaccine "due-soon", deworming next N
 - **Data model complete** — pill reminders now carry specific times + interval so future push wiring is one integration away. **Real device push requires FCM (Firebase Cloud Messaging) VAPID keys + service worker + Emergent playbook**; not yet wired. In-app reminder bell is a good next intermediate step.
 
 Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI=16.3 healthy stars=3/9 dev_score=54, elder wellness_score computed from BP+sugar, pill reminder with times_of_day=["morning","20:00"] persisted correctly).
+
+---
+
+## Iteration 161 (2026-02) — Prepaid Customer Wallet + Razorpay + CRM Wallet Management
+
+### Backend — new module `customer_wallet_routes.py`
+- Unified prepaid wallet on `customers.wallet_balance` (atomic $inc), fully-ledgered in **`customer_wallet_txns`** collection.
+- **Kinds**: `recharge_gateway` (Razorpay) · `recharge_staff` (offline, two-staff) · `referral` · `debit_service` · `refund` · `refund_cancel` · `adjustment`.
+- **Rules enforced**: min recharge ₹500, min booking balance ₹1000, verifier ≠ collector on manual credits.
+
+### Customer endpoints
+- `GET /me/wallet` — balance + eligibility flag + recent txns. **Auto-merges** any legacy `reward_wallet.available` into new balance on first call.
+- `POST /me/wallet/recharge/create-order` — creates Razorpay order (min ₹500) + PENDING ledger row.
+- `POST /me/wallet/recharge/verify` — verifies signature, credits balance, removes pending.
+- `GET /me/wallet/txns` — full history.
+
+### CRM staff endpoints
+- `POST /crm/wallet/staff-credit` — creates **pending_verification** row with `collection_date`, `transaction_mode` (cash/upi/card/netbanking/cheque/neft/other), `transaction_id`, `collected_by` (auto).
+- `GET /crm/wallet/pending` — queue for verifiers.
+- `POST /crm/wallet/{tid}/verify` — enforces `collected_by ≠ verifier` (two-staff rule), then atomically credits.
+- `POST /crm/wallet/{tid}/reject` — reject pending entry.
+- `GET /crm/customers/{cid}/wallet` — customer balance + full txns.
+- `POST /crm/customers/{cid}/wallet/refund-cancel` — zeroes balance with refund ledger entry.
+
+### Integrations
+- **Referral routes** (`referral_routes.py`): every credit event now also `$inc: wallet_balance` and inserts a `referral` kind ledger row.
+- **SR create hard-block**: `/me/service-requests` returns **HTTP 402** with clear "Minimum wallet balance ₹1000 required" if balance is short.
+
+### Frontend
+- **`/me/wallet`** — red gradient balance hero, eligibility badge (✓ Ready to book / ⚠ Recharge to ₹1000), 4 quick-amount pills (₹500/₹1000/₹2000/₹5000), custom amount input, one-tap **Razorpay Checkout** via loaded `checkout.razorpay.com/v1/checkout.js`, and colour-coded txn history (green credit / red debit / purple referral / cyan refund).
+- **`/customers/wallet`** (admin) — 2-tab console: **Pending verifications** queue with staff-collector name and Verify/Reject buttons; **Look up customer** by ID → balance card + Add funds form (amount / collection date / mode / txn ID / notes) → "Refund on cancel" one-click zero-out.
+- Customer dashboard "Wallet" tile now routes to `/me/wallet`.
+
+### Verified end-to-end
+- `GET /me/wallet` returns `balance=0, min_recharge=500, min_booking=1000, eligible=False` on fresh account.
+- `POST /me/wallet/recharge/create-order` with ₹100 → **422** (below min).
+- `POST /me/wallet/recharge/create-order` with ₹1000 → real Razorpay live order created (`order_TO8Jn8tU1VsxKS`, key `rzp_live_...`).
+- `POST /me/service-requests` with balance=0 → **HTTP 402** "Minimum wallet balance ₹1000 required. Your balance: ₹0."

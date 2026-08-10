@@ -166,6 +166,8 @@ import { BabyGrowth } from "./pages/me/MeGrowth";
 import { PetHome } from "./pages/me/MePet";
 import { HomeInventory, CareCircle } from "./pages/me/MeInventory";
 import { ElderCare, KidsCare } from "./pages/me/MeElderKids";
+import MeWallet from "./pages/me/MeWallet";
+import CustomerWalletManagement from "./pages/customers/CustomerWalletManagement";
 import MeProfile from "./pages/me/MeProfile";
 import MeChat from "./pages/me/MeChat";
 import MeCustomerCare from "./pages/me/MeCustomerCare";
@@ -295,6 +297,7 @@ function App() {
                 <Route path="health/circle" element={<CareCircle />} />
                 <Route path="health/elder" element={<ElderCare />} />
                 <Route path="health/kids" element={<KidsCare />} />
+                <Route path="wallet" element={<MeWallet />} />
                 <Route path="orders" element={<MeOrders />} />
               </Route>
 
@@ -351,6 +354,7 @@ function App() {
             <Route path="/customers/referrals/partners/:id" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><PartnerProfile /></P>} />
             <Route path="/customers/referrals/performance" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><ReferralPerformance /></P>} />
             <Route path="/customers/:id/rewards" element={<P><CustomerRewards /></P>} />
+            <Route path="/customers/wallet" element={<P><CustomerWalletManagement /></P>} />
             <Route path="/customers/:id" element={<P><CustomerDetail /></P>} />
 
             {/* Modules 5-10 */}

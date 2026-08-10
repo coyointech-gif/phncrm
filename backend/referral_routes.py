@@ -210,14 +210,29 @@ async def maybe_credit_referral(tid: str, invoice: dict) -> Optional[dict]:
             "created_at": now_iso(),
         }
         await db.referrals.insert_one(ref_row)
-        # Atomic wallet credit on the referrer customer
+        # Atomic wallet credit on the referrer customer (both legacy + new unified)
         await db.customers.update_one(
             {"id": ref_id, "tenant_id": tid},
             {"$inc": {
                 "reward_wallet.total_earned": amount,
                 "reward_wallet.available": amount,
+                "wallet_balance": amount,   # Iter 161 — unified wallet
             }},
         )
+        # Iter 161 — ledger row on unified wallet
+        cust_after = await db.customers.find_one(
+            {"id": ref_id, "tenant_id": tid}, {"wallet_balance": 1},
+        )
+        await db.customer_wallet_txns.insert_one({
+            "id": new_id(), "tenant_id": tid, "customer_id": ref_id,
+            "kind": "referral", "amount": amount,
+            "balance_after": int((cust_after or {}).get("wallet_balance") or amount),
+            "status": "completed",
+            "source": "referral",
+            "referral_id": ref_row["id"],
+            "invoice_no": invoice.get("invoice_no"),
+            "created_at": now_iso(),
+        })
         await db.reward_ledger.insert_one({
             "id": new_id(), "tenant_id": tid,
             "customer_id": ref_id,

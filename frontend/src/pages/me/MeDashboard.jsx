@@ -242,7 +242,7 @@ export default function MeDashboard() {
           ═══════════════════════════════════════════════════════ */}
       <section className="px-5 mt-4" data-testid="me-wallet-strip">
         <div className="bg-white rounded-3xl border border-gray-100 shadow-[0_8px_24px_rgba(0,0,0,0.04)] p-4 grid grid-cols-3 gap-3">
-          <Link to="/me/dues" data-testid="me-wallet"
+          <Link to="/me/wallet" data-testid="me-wallet"
                 className="active:scale-[0.98] transition-transform">
             <div className="flex items-center gap-1.5">
               <div className="w-7 h-7 rounded-lg bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center">
