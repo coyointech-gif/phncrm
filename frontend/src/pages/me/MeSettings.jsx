@@ -8,6 +8,7 @@ import {
   Palette, Globe, CaretRight, SignOut, MapPin,
 } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
+import { enablePush, disablePush, getPushStatus, sendTestPush, isPushSupported } from "../../lib/pushClient";
 
 /**
  * /me/settings — Customer app settings
@@ -20,6 +21,13 @@ export default function MeSettings() {
     try { return JSON.parse(localStorage.getItem("me:prefs") || "{}"); }
     catch { return {}; }
   });
+  const [push, setPush] = useState({ supported: false, permission: "default", enabled: false, configured: false });
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isPushSupported()) return;
+    getPushStatus().then(setPush).catch(() => {});
+  }, []);
 
   useEffect(() => {
     custApi.get("/me/preferences").then(r => {
@@ -51,7 +59,83 @@ export default function MeSettings() {
 
       <MeStagger stagger={40}>
         <MeSection className="mt-2">
-          <Group title="Notifications">
+          <Group title="Background alarms">
+            <div className="px-3 py-3 flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center shrink-0">
+                <BellRinging size={18} weight="fill"/>
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-bold text-[#111827] leading-tight">
+                  Ring even when the app is closed
+                </div>
+                <div className="text-[11px] text-gray-500 mt-0.5 leading-snug">
+                  {!push.supported
+                    ? "Not supported in this browser — install the app for the best experience."
+                    : !push.configured
+                      ? "Firebase not fully configured yet — ask your admin."
+                      : push.enabled
+                        ? "You're all set — reminder alarms will ring in the background."
+                        : "Turn on to allow Rescigo to wake you up for medicine, even after you close the browser."
+                  }
+                </div>
+                {push.supported && push.configured && (
+                  <div className="mt-2 flex gap-2 flex-wrap">
+                    {!push.enabled ? (
+                      <button
+                        onClick={async () => {
+                          setBusy(true);
+                          try {
+                            await enablePush();
+                            toast.success("Background alarms enabled");
+                            setPush(await getPushStatus());
+                          } catch (e) { toast.error(e.message || "Could not enable"); }
+                          finally { setBusy(false); }
+                        }}
+                        disabled={busy}
+                        data-testid="pref-push-enable"
+                        className="h-9 px-3 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded-md text-xs font-bold">
+                        {busy ? "Enabling…" : "Enable background alarms"}
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          onClick={async () => {
+                            setBusy(true);
+                            try {
+                              const r = await sendTestPush();
+                              toast.success(`Sent to ${r.sent} device(s)`);
+                            } catch (e) { toast.error(e?.response?.data?.detail || "Could not send"); }
+                            finally { setBusy(false); }
+                          }}
+                          disabled={busy}
+                          data-testid="pref-push-test"
+                          className="h-9 px-3 border border-[#DC2626] text-[#DC2626] rounded-md text-xs font-bold hover:bg-[#FEE2E2]">
+                          Send test alarm
+                        </button>
+                        <button
+                          onClick={async () => {
+                            setBusy(true);
+                            try {
+                              await disablePush();
+                              toast.success("Background alarms disabled");
+                              setPush(await getPushStatus());
+                            } catch (e) { toast.error(e.message || "Could not disable"); }
+                            finally { setBusy(false); }
+                          }}
+                          disabled={busy}
+                          data-testid="pref-push-disable"
+                          className="h-9 px-3 border border-gray-200 text-[#5C5A55] rounded-md text-xs font-bold">
+                          Disable
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </Group>
+
+          <Group title="Notifications" className="mt-4">
             <Toggle label="Push notifications" desc="Reminders, orders and health alerts"
                     checked={prefs.push !== false}
                     onChange={(v) => patch("push", v)}

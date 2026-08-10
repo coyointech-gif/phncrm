@@ -15,7 +15,8 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { custApi, CUST_API_BASE } from "../../lib/customerApi";
-import { Pill, BellRinging, ClockCounterClockwise, CheckCircle } from "@phosphor-icons/react";
+import { RIGO_AVATAR_URL } from "../../components/rigo";
+import { BellRinging, ClockCounterClockwise, CheckCircle } from "@phosphor-icons/react";
 
 const SNOOZE_MIN = 10;
 const CHECK_EVERY_MS = 30_000;
@@ -182,58 +183,121 @@ export default function MeReminderAlarm() {
 
   if (!active) return null;
 
-  return (
-    <div className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-         data-testid="me-alarm-modal">
-      <div className="w-full max-w-sm bg-white rounded-3xl overflow-hidden shadow-2xl animate-alarm-pop">
-        <div className="relative bg-gradient-to-br from-[#DC2626] to-[#7F1D1D] text-white px-6 py-6 text-center">
-          <div className="absolute inset-0 opacity-20 pointer-events-none">
-            <div className="w-full h-full bg-[radial-gradient(circle_at_20%_10%,rgba(255,255,255,0.4),transparent_45%)]"/>
-          </div>
-          <div className="relative inline-flex items-center justify-center w-16 h-16 rounded-full bg-white/15 ring-2 ring-white/30 animate-ring-shake">
-            <BellRinging size={32} weight="fill"/>
-          </div>
-          <div className="relative mt-3 text-[10px] uppercase tracking-[0.28em] font-bold text-white/80">Medicine time</div>
-          <div className="relative mt-1 font-display font-black text-2xl leading-tight" data-testid="me-alarm-med">
-            {active.reminder.medicine_name}
-          </div>
-          {active.reminder.dosage && (
-            <div className="relative mt-1 text-sm text-white/90">Dose · {active.reminder.dosage}</div>
-          )}
-          <div className="relative mt-3 text-[11px] text-white/80">
-            {String(active.slot.h).padStart(2,"0")}:{String(active.slot.m).padStart(2,"0")}
-            {active.loved_one?.name ? ` · ${active.loved_one.name}` : ""}
-          </div>
-        </div>
+  const lovedName = active.loved_one?.name || "you";
+  const slotStr = `${String(active.slot.h).padStart(2,"0")}:${String(active.slot.m).padStart(2,"0")}`;
 
-        <div className="p-4 space-y-2">
-          <button onClick={markDone} data-testid="me-alarm-taken"
-            className="w-full h-12 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-2xl font-bold text-sm inline-flex items-center justify-center gap-2">
-            <CheckCircle size={16} weight="fill"/> I've taken it
-          </button>
-          <button onClick={snooze} data-testid="me-alarm-snooze"
-            className="w-full h-12 bg-white border border-[#E5E2D9] text-[#111827] rounded-2xl font-bold text-sm inline-flex items-center justify-center gap-2">
-            <ClockCounterClockwise size={16} weight="bold"/> Snooze {SNOOZE_MIN} min
-          </button>
+  return (
+    <div className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn"
+         data-testid="me-alarm-modal">
+      {/* Floating rings */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 rounded-full bg-[#DC2626]/20 animate-alarm-ring"/>
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 rounded-full bg-[#DC2626]/20 animate-alarm-ring" style={{ animationDelay: "0.6s" }}/>
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-96 h-96 rounded-full bg-[#DC2626]/20 animate-alarm-ring" style={{ animationDelay: "1.2s" }}/>
+      </div>
+
+      <div className="relative w-full max-w-sm">
+        {/* Rigo mascot bursting into frame */}
+        <div className="relative flex flex-col items-center">
+          <div className="relative animate-rigo-enter">
+            <img
+              src={RIGO_AVATAR_URL}
+              alt="Rigo"
+              className="w-56 h-56 object-contain drop-shadow-[0_20px_30px_rgba(220,38,38,0.55)] animate-rigo-bounce"
+            />
+            {/* Ringing bell floating next to Rigo's ear */}
+            <div className="absolute top-8 -right-2 w-12 h-12 rounded-full bg-[#DC2626] text-white flex items-center justify-center shadow-lg animate-ring-shake">
+              <BellRinging size={22} weight="fill"/>
+            </div>
+            {/* Sparkles */}
+            <div className="absolute -top-2 left-6 text-[#F5C518] text-2xl animate-sparkle" style={{ animationDelay: "0.2s" }}>✦</div>
+            <div className="absolute top-14 -left-4 text-[#F5C518] text-lg animate-sparkle" style={{ animationDelay: "0.6s" }}>✦</div>
+            <div className="absolute bottom-8 -right-6 text-[#F5C518] text-xl animate-sparkle" style={{ animationDelay: "0.9s" }}>✦</div>
+          </div>
+
+          {/* Speech bubble (points to Rigo) */}
+          <div className="relative -mt-4 w-full bg-white rounded-3xl shadow-2xl border border-gray-100 overflow-hidden animate-bubble-in">
+            {/* Bubble arrow */}
+            <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-6 h-6 bg-white border-l border-t border-gray-100 rotate-45"/>
+
+            <div className="relative px-6 pt-5 pb-4 text-center">
+              <div className="text-[10px] uppercase tracking-[0.28em] font-bold text-[#DC2626]">Rigo says</div>
+              <div className="mt-2 font-display font-black text-[22px] leading-tight text-[#111827]">
+                {lovedName === "you" ? "Time for your medicine!" : `${lovedName} — time for medicine!`}
+              </div>
+              <div className="mt-2 text-[13px] text-[#5C5A55]">
+                <span className="font-bold text-[#DC2626]" data-testid="me-alarm-med">{active.reminder.medicine_name}</span>
+                {active.reminder.dosage && <span> · {active.reminder.dosage}</span>}
+              </div>
+              <div className="mt-1.5 text-[11px] text-[#8A8780]">
+                Scheduled for <span className="font-mono font-bold">{slotStr}</span>
+              </div>
+            </div>
+
+            <div className="px-4 pb-4 space-y-2">
+              <button onClick={markDone} data-testid="me-alarm-taken"
+                className="w-full h-12 bg-gradient-to-r from-[#DC2626] to-[#B91C1C] hover:brightness-110 text-white rounded-2xl font-bold text-sm inline-flex items-center justify-center gap-2 shadow-lg shadow-red-500/20 active:scale-[0.98] transition">
+                <CheckCircle size={16} weight="fill"/> I&apos;ve taken it
+              </button>
+              <button onClick={snooze} data-testid="me-alarm-snooze"
+                className="w-full h-12 bg-white border border-gray-200 text-[#111827] rounded-2xl font-bold text-sm inline-flex items-center justify-center gap-2 hover:bg-gray-50 active:scale-[0.98] transition">
+                <ClockCounterClockwise size={16} weight="bold"/> Snooze {SNOOZE_MIN} min
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
       <style>{`
-        @keyframes alarmPop {
-          0%   { transform: scale(0.9); opacity: 0; }
-          60%  { transform: scale(1.04); opacity: 1; }
-          100% { transform: scale(1);    opacity: 1; }
+        @keyframes fadeIn {
+          from { opacity: 0; }
+          to   { opacity: 1; }
         }
-        .animate-alarm-pop { animation: alarmPop 0.35s ease-out; }
+        .animate-fadeIn { animation: fadeIn 0.25s ease-out; }
+
+        @keyframes rigoEnter {
+          0%   { transform: translateY(-40px) scale(0.6) rotate(-10deg); opacity: 0; }
+          60%  { transform: translateY(6px)   scale(1.08) rotate(3deg);  opacity: 1; }
+          100% { transform: translateY(0)     scale(1)    rotate(0);      opacity: 1; }
+        }
+        .animate-rigo-enter { animation: rigoEnter 0.55s cubic-bezier(0.22, 1.5, 0.36, 1); }
+
+        @keyframes rigoBounce {
+          0%, 100% { transform: translateY(0)   rotate(-1deg); }
+          25%      { transform: translateY(-6px) rotate(2deg); }
+          50%      { transform: translateY(0)   rotate(-1deg); }
+          75%      { transform: translateY(-4px) rotate(1.5deg); }
+        }
+        .animate-rigo-bounce { animation: rigoBounce 2.4s ease-in-out infinite; }
+
+        @keyframes bubbleIn {
+          0%   { transform: scale(0.85) translateY(20px); opacity: 0; }
+          70%  { transform: scale(1.03) translateY(0);    opacity: 1; }
+          100% { transform: scale(1)    translateY(0);    opacity: 1; }
+        }
+        .animate-bubble-in { animation: bubbleIn 0.5s 0.25s both cubic-bezier(0.22, 1.5, 0.36, 1); }
+
         @keyframes ringShake {
           0%, 100% { transform: rotate(0); }
-          15%      { transform: rotate(-14deg); }
-          30%      { transform: rotate(12deg); }
-          45%      { transform: rotate(-8deg); }
-          60%      { transform: rotate(8deg); }
-          75%      { transform: rotate(-3deg); }
+          15%      { transform: rotate(-22deg); }
+          30%      { transform: rotate(20deg); }
+          45%      { transform: rotate(-14deg); }
+          60%      { transform: rotate(14deg); }
+          75%      { transform: rotate(-6deg); }
         }
-        .animate-ring-shake { animation: ringShake 1s ease-in-out infinite; }
+        .animate-ring-shake { animation: ringShake 0.9s ease-in-out infinite; }
+
+        @keyframes sparkle {
+          0%, 100% { transform: scale(0) rotate(0);    opacity: 0; }
+          50%      { transform: scale(1.4) rotate(180deg); opacity: 1; }
+        }
+        .animate-sparkle { animation: sparkle 1.8s ease-in-out infinite; }
+
+        @keyframes alarmRing {
+          0%   { transform: translate(-50%, 0) scale(0.4); opacity: 0.7; }
+          100% { transform: translate(-50%, 0) scale(2.6); opacity: 0; }
+        }
+        .animate-alarm-ring { animation: alarmRing 2s ease-out infinite; }
       `}</style>
     </div>
   );

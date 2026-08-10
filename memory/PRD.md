@@ -6936,3 +6936,33 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 ### Web Push (partial)
 - User provided FCM VAPID **public** key; stored in `backend/.env` as `FCM_VAPID_PUBLIC_KEY` for future use.
 - Full background push (ring when browser closed) still requires the Firebase **service account JSON** (server-side signing) OR a separate Web Push private VAPID key — pending user share.
+
+---
+## 2026-02-11 · Rigo Alarm + FCM Background Push
+
+### Rigo alarm animation (`MeReminderAlarm.jsx`)
+- Full redesign of the fire-modal. Big Rescigo Rigo mascot bursts in from the top with a spring-bounce, gentle idle wobble, animated ringing bell floating at his ear (violent-shake keyframes), gold sparkles orbiting him, and 3 pulsating red radar rings behind the whole overlay.
+- A speech-bubble card slides up beneath Rigo: "Rigo says · Time for your medicine!" (or "Amma — time for medicine!" when a loved-one is picked). Medicine name in red, dosage, scheduled slot.
+- Two chunky action buttons: **I have taken it** (red gradient) and **Snooze 10 min**.
+- All animation via inline CSS keyframes — no extra deps.
+
+### FCM background push · fully wired
+- Installed `firebase-admin==7.5.0`; service-account JSON downloaded to `/app/backend/firebase-service-account.json`; `.env` has `FIREBASE_SERVICE_ACCOUNT`, `FIREBASE_PROJECT_ID=rescigoappalarm`, `FCM_VAPID_PUBLIC_KEY`.
+- New `fcm_push_routes.py` — lazy-inits Firebase, sends push with Android high-priority + APNs sound + Webpush (require_interaction, vibrate).
+  - `POST /me/push/register` · `POST /me/push/unregister` · `GET /me/push/config` · `POST /me/push/test`.
+- **Background scheduler** — asyncio task started in server startup; ticks every 30 s, matches active `customer_pill_reminders.times_of_day` against the current wall-clock minute, dedupes via `fcm_alarm_log` per (reminder, date, HHMM), and pushes to every registered device.
+  - Verified on boot: `Firebase Admin initialised for project rescigoappalarm · FCM reminder scheduler started`.
+- Stale tokens (`registration-token-not-registered`) auto-delete from `fcm_tokens`.
+
+### Frontend service worker + client (`public/firebase-messaging-sw.js`, `lib/pushClient.js`)
+- Service worker at origin root handles `messaging.onBackgroundMessage`; shows OS notification with vibrate + require_interaction; opens `/me/health/pills` on tap.
+- `pushClient.js` — lazy loads Firebase compat SDK, requests Notification permission, obtains FCM token with our VAPID key, registers with backend, cleans up on disable.
+- New Settings section `Background alarms` — "Enable background alarms", "Send test alarm", "Disable". Clearly explains state (supported / configured / enabled).
+- Fail-soft everywhere: if Firebase web-config keys are missing on the server it tells the user to ask admin.
+
+### Still pending from user
+- Firebase web SDK keys need to be set on the server so the browser can init Firebase and get an FCM token. Add these to `backend/.env`:
+  - `FIREBASE_WEB_API_KEY=...`
+  - `FIREBASE_WEB_APP_ID=...`
+  - `FIREBASE_MESSAGING_SENDER_ID=...`
+  - (`FIREBASE_AUTH_DOMAIN` optional; defaults to `<project>.firebaseapp.com`)
