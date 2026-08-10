@@ -625,6 +625,23 @@ async def track_task(tid_: str, cust: dict = Depends(get_current_customer)):
         {"_id": 0},
     )
     if not t:
+        # The id may be a service_request that has not been scheduled/converted
+        # into a task yet. Surface a friendly pending state instead of 404.
+        sr = await db.service_requests.find_one(
+            {"id": tid_, "tenant_id": tid, "customer_id": cust["id"]},
+            {"_id": 0},
+        )
+        if sr:
+            return {
+                "task": None,
+                "staff": None,
+                "staff_location": None,
+                "eta_minutes": None,
+                "pending_scheduling": True,
+                "service_request": sr,
+                "message": ("Your request is pending review and scheduling. "
+                             "You'll see live tracking here once a pickup is assigned."),
+            }
         raise HTTPException(404, "Task not found")
     tracking = {"task": t, "staff": None, "staff_location": None, "eta_minutes": None}
     if t.get("assigned_staff_id"):

@@ -92,6 +92,48 @@ export default function MeTracking() {
   );
   if (!data) return <div className="text-sm text-[#8A8780]">Loading…</div>;
 
+  // Pending-scheduling state — SR exists but no task yet
+  if (data.pending_scheduling || !data.task) {
+    const sr = data.service_request || {};
+    return (
+      <div className="space-y-5" data-testid="me-tracking-pending">
+        <Link to="/me/requests" className="text-xs text-[#DC2626] inline-flex items-center gap-1">
+          <ArrowLeft size={12} /> All requests
+        </Link>
+        <div className="rounded-2xl bg-gradient-to-br from-[#FFF8E6] to-[#FCEDBF] border border-[#F9E4B7] p-5">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center shadow-sm">
+              <Clock size={22} weight="fill" className="text-[#B45309]"/>
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] uppercase tracking-[0.22em] text-[#7A5A11] font-bold">Pending review</div>
+              <div className="font-heading text-lg text-[#111827] mt-0.5">Awaiting scheduling</div>
+            </div>
+          </div>
+          <div className="mt-4 text-sm text-[#5C5A55] leading-relaxed">
+            {data.message || "Your request is pending review and scheduling. You'll see live tracking here once a pickup is assigned."}
+          </div>
+          {sr.request_no && (
+            <div className="mt-4 bg-white rounded-md border border-[#F9E4B7] px-3 py-2 flex items-center justify-between">
+              <div>
+                <div className="text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">Request No.</div>
+                <div className="font-mono text-sm text-[#DC2626] font-bold">{sr.request_no}</div>
+              </div>
+              {sr.status && (
+                <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#FEE2E2] text-[#7F1D1D]">
+                  {sr.status}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="text-[11px] text-center text-[#8A8780] italic">
+          This page updates automatically every 20 seconds.
+        </div>
+      </div>
+    );
+  }
+
   const task = data.task;
   const currentStep = STATUS_STEPS.indexOf(task.status);
 

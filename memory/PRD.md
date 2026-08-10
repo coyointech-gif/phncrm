@@ -6830,3 +6830,16 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 ### Routing (`App.js`)
 - Added routes: `/me/hygiene`, `/me/care`, `/me/settings`
 - `/me/health` now points at `MeHealthLanding`
+
+---
+## 2026-02-10 · Hygiene: Bag Ordering + Tracking Pending State
+
+### Bag ordering fix
+- `BagRequestModal` (defined inside `MeDashboard.jsx`) is now a **named export** so it can be reused.
+- `MeHygieneHub.jsx` now imports and mounts `BagRequestModal` directly for "Request new bags" — no more redirect to the pharmacy orders page. The full flow renders: Waste Category (BMW/General), CPCB colour codes (yellow/blue/red/white…), quantity, notes, bill preview and payment (online / COD) inside the modal.
+- Recent bag orders now render inline on the Hygiene hub with colour-coded bullet, request no, status/payment pills, quantity × colour, amount, timestamp.
+- Balance / Pending / Delivered KPI still shown.
+
+### Tracking · pending scheduling
+- `GET /me/tasks/{id}/tracking` now returns a friendly pending state (`pending_scheduling: true` + `service_request` payload + message) when the id belongs to a service request that has not yet been converted to a task, instead of `404 Task not found`.
+- `MeTracking.jsx` renders a warm "Awaiting scheduling" card (amber gradient, clock icon) with the request number and status pill, and auto-refreshes every 20s so the customer sees live progress as soon as a task is assigned.

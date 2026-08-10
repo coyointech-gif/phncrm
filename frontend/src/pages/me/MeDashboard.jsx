@@ -536,7 +536,7 @@ const GEN_PALETTE = [
 ];
 const QTY_OPTIONS = [10, 20, 50, 100];
 
-function BagRequestModal({ onClose, onCreated }) {
+export function BagRequestModal({ onClose, onCreated }) {
   const [f, setF] = useState({
     waste_category: "BMW", colour_code: "yellow",
     quantity: 10, notes: "",
