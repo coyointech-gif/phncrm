@@ -167,6 +167,10 @@ import { PetHome } from "./pages/me/MePet";
 import { HomeInventory, CareCircle } from "./pages/me/MeInventory";
 import { ElderCare, KidsCare } from "./pages/me/MeElderKids";
 import MeWallet from "./pages/me/MeWallet";
+import MeHygieneHub from "./pages/me/MeHygieneHub";
+import MeHealthLanding from "./pages/me/MeHealthLanding";
+import MeDailyCareHub from "./pages/me/MeDailyCareHub";
+import MeSettings from "./pages/me/MeSettings";
 import CustomerWalletManagement from "./pages/customers/CustomerWalletManagement";
 import MeProfile from "./pages/me/MeProfile";
 import MeChat from "./pages/me/MeChat";
@@ -276,7 +280,10 @@ function App() {
                 <Route path="services" element={<MeServicesHub />} />
                 <Route path="services/partner/:id" element={<MePartnerDetail />} />
                 <Route path="services/:subcategory" element={<MeServicePartners />} />
-                <Route path="health" element={<MeHealthHub />} />
+                <Route path="hygiene" element={<MeHygieneHub />} />
+                <Route path="care" element={<MeDailyCareHub />} />
+                <Route path="settings" element={<MeSettings />} />
+                <Route path="health" element={<MeHealthLanding />} />
                 <Route path="health/doctors" element={<DoctorList />} />
                 <Route path="health/doctors/:pid" element={<DoctorDetail />} />
                 <Route path="health/labs" element={<LabList />} />

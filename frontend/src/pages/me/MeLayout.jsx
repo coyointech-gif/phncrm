@@ -2,42 +2,45 @@ import React, { useEffect, useState } from "react";
 import { NavLink, Outlet, Navigate, Link, useNavigate, useLocation } from "react-router-dom";
 import { custApi } from "../../lib/customerApi";
 import {
-  House, ShoppingBag, Calendar, Heartbeat, User,
+  House, Recycle, Heartbeat, HandHeart, User,
   Bell, ChatCircleDots, SignOut, CaretRight,
-  Receipt, Truck, Coins, Certificate, Ticket, PaperPlaneTilt,
+  Receipt, Coins, Ticket, Gear, Wallet,
 } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
 
 /**
- * Iter 151 · Rescigo Health — customer shell.
- * Redirect: red primary (brand), white/soft-pink backgrounds, mascot-first hero.
- * Reference design provided by user (Aug 2026).
+ * Rescigo Health — customer shell (2026 nav revamp)
+ * Bottom: Home · Hygiene · Health · Daily Care
+ * Top   : Alerts · Profile-menu trigger
  */
 
 const BOTTOM_TABS = [
-  { to: "/me",          label: "Home",     icon: House,       end: true },
-  { to: "/me/services", label: "Services", icon: ShoppingBag },
-  { to: "/me/bookings", label: "Bookings", icon: Calendar },
-  { to: "/me/health",   label: "Health",   icon: Heartbeat },
-  { to: "/me/profile",  label: "Profile",  icon: User },
+  { to: "/me",         label: "Home",       icon: House,     end: true },
+  { to: "/me/hygiene", label: "Hygiene",    icon: Recycle },
+  { to: "/me/health",  label: "Health",     icon: Heartbeat },
+  { to: "/me/care",    label: "Daily Care", icon: HandHeart },
 ];
 
 const PROFILE_MENU = [
-  { to: "/me/profile",       label: "Account",       icon: User,           note: "Address, contact, preferences" },
-  { to: "/me/customer-care", label: "Customer care", icon: Ticket,         note: "Tickets & our replies" },
-  { to: "/me/dues",          label: "Dues",          icon: Receipt,        note: "Invoices & payments" },
-  { to: "/me/tracking",      label: "Tracking",      icon: Truck,          note: "Live pickup tracking" },
-  { to: "/me/affiliate",     label: "Rewards",       icon: Coins,          note: "Refer & earn" },
-  { to: "/me/certificates",  label: "Certificates",  icon: Certificate,    note: "Your CO₂-savings certs" },
-  { to: "/me/requests",      label: "Requests",      icon: PaperPlaneTilt, note: "Special pickups & bookings" },
+  { to: "/me/profile",       label: "My Profile",    icon: User,     note: "Address, contact, preferences" },
+  { to: "/me/customer-care", label: "Customer care", icon: Ticket,   note: "Tickets & our replies" },
+  { to: "/me/chat",          label: "Chat",          icon: ChatCircleDots, note: "Chat with Rigo" },
+  { to: "/me/dues",          label: "Dues",          icon: Receipt,  note: "Invoices & payments" },
+  { to: "/me/wallet",        label: "Wallet",        icon: Wallet,   note: "Balance & recharges" },
+  { to: "/me/settings",      label: "Settings",      icon: Gear,     note: "Notifications & privacy" },
 ];
+
+const OPEN_DRAWER_EVENT = "me:open-drawer";
+export const openMeDrawer = () => window.dispatchEvent(new CustomEvent(OPEN_DRAWER_EVENT));
 
 export default function MeLayout() {
   const { customer, ready, logout } = useCustAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [alertCount, setAlertCount] = useState(0);
   const nav = useNavigate();
   const location = useLocation();
 
+  // Presence heartbeat
   useEffect(() => {
     if (!customer) return;
     const beat = () => {
@@ -54,7 +57,26 @@ export default function MeLayout() {
     };
   }, [customer, location.pathname]);
 
+  // Global drawer open listener
+  useEffect(() => {
+    const onOpen = () => setDrawerOpen(true);
+    window.addEventListener(OPEN_DRAWER_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_DRAWER_EVENT, onOpen);
+  }, []);
+
   useEffect(() => { setDrawerOpen(false); }, [location.pathname]);
+
+  // Pull unread alert count (chat/notifications). Non-critical; hush errors.
+  useEffect(() => {
+    if (!customer) return;
+    const load = () =>
+      custApi.get("/me/chat/notify-poll")
+        .then(r => setAlertCount(Number(r.data?.unread || 0)))
+        .catch(() => {});
+    load();
+    const iv = setInterval(load, 45000);
+    return () => clearInterval(iv);
+  }, [customer]);
 
   if (!ready) return null;
   if (!customer) return <Navigate to="/me/login" replace />;
@@ -71,6 +93,46 @@ export default function MeLayout() {
     <div className="min-h-[100dvh] bg-white font-body text-[#111827]" data-testid="me-shell">
       {/* Centered mobile frame */}
       <div className="mx-auto max-w-[460px] min-h-[100dvh] bg-white shadow-[0_0_60px_rgba(220,38,38,0.06)] relative flex flex-col overflow-x-hidden">
+
+        {/* ── Global Top Bar ── */}
+        <header
+          className="sticky top-0 z-30 bg-white/95 backdrop-blur-xl border-b border-gray-50 px-5 py-3 flex items-center gap-2"
+          data-testid="me-topbar"
+        >
+          <Link to="/me" className="flex items-center gap-2 flex-1 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-white ring-1 ring-red-100 flex items-center justify-center shrink-0 shadow-sm">
+              <img src="/brand/rescigo-mark-128.png" alt="Rescigo" className="w-7 h-7 object-contain"/>
+            </div>
+            <div className="min-w-0">
+              <div className="font-display font-black text-[15px] leading-none tracking-tight">
+                <span className="text-[#111827]">rescigo</span>
+                <span className="text-[#DC2626] ml-0.5">health</span>
+              </div>
+              <div className="text-[9px] text-gray-400 mt-0.5 tracking-wide truncate">Health &amp; Waste, Handled Right</div>
+            </div>
+          </Link>
+          <Link
+            to="/me/customer-care"
+            data-testid="me-alerts-btn"
+            className="relative w-10 h-10 rounded-full bg-white border border-gray-100 flex items-center justify-center active:scale-95 transition-transform"
+            aria-label="Alerts"
+          >
+            <Bell size={18} weight="duotone" className="text-[#111827]"/>
+            {alertCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">
+                {alertCount > 9 ? "9+" : alertCount}
+              </span>
+            )}
+          </Link>
+          <button
+            onClick={() => setDrawerOpen(true)}
+            data-testid="me-profile-btn"
+            className="w-10 h-10 rounded-full bg-gradient-to-br from-[#DC2626] to-[#7F1D1D] text-white font-display font-bold text-sm flex items-center justify-center shadow-md active:scale-95 transition-transform overflow-hidden ring-2 ring-red-100"
+            aria-label="Open profile menu"
+          >
+            {initials || <User size={16}/>}
+          </button>
+        </header>
 
         <main className="flex-1 pb-24 px-0" data-testid="me-main">
           <div className="min-w-0">
@@ -94,18 +156,18 @@ export default function MeLayout() {
           </Link>
         )}
 
-        {/* ── Bottom nav (5 tabs — Home / Services / Bookings / Health / Profile) ── */}
+        {/* ── Bottom nav (4 tabs — Home / Hygiene / Health / Daily Care) ── */}
         <nav
           className="fixed z-40 bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px]
                      backdrop-blur-xl bg-white/95 border-t border-gray-100 shadow-[0_-4px_20px_rgba(0,0,0,0.04)]"
           data-testid="me-nav">
-          <div className="grid grid-cols-5">
+          <div className="grid grid-cols-4">
             {BOTTOM_TABS.map((t) => (
               <NavLink
                 key={t.to}
                 to={t.to}
                 end={t.end}
-                data-testid={`me-tab-${t.label.toLowerCase()}`}
+                data-testid={`me-tab-${t.label.toLowerCase().replace(/\s+/g,"-")}`}
                 className={({ isActive }) =>
                   `flex flex-col items-center gap-1 pt-3 pb-2 transition-colors relative ${
                     isActive ? "text-[#DC2626]" : "text-gray-400"
@@ -141,7 +203,7 @@ export default function MeLayout() {
               <div className="px-5 pt-6 pb-5 bg-gradient-to-br from-[#DC2626] to-[#991B1B] text-white">
                 <div className="flex items-center gap-3">
                   <div className="w-14 h-14 rounded-full bg-white/10 ring-1 ring-white/20 font-display font-bold text-xl flex items-center justify-center">
-                    {initials}
+                    {initials || <User size={20}/>}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="font-display text-lg leading-tight truncate">{customer.name}</div>
@@ -175,6 +237,21 @@ export default function MeLayout() {
                   </Link>
                 ))}
                 <div className="mx-5 my-2 border-t border-gray-100"/>
+                <Link
+                  to="/me/affiliate"
+                  onClick={() => setDrawerOpen(false)}
+                  data-testid="me-menu-rewards"
+                  className="flex items-center gap-3 px-5 py-3 hover:bg-[#FEF2F2] transition-colors">
+                  <div className="w-10 h-10 rounded-xl bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center shrink-0">
+                    <Coins size={18} weight="duotone"/>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[14px] font-semibold text-[#111827]">Rewards</div>
+                    <div className="text-[11px] text-gray-500 truncate">Refer & earn</div>
+                  </div>
+                  <CaretRight size={12} className="text-gray-400"/>
+                </Link>
+                <div className="mx-5 my-2 border-t border-gray-100"/>
                 <button
                   onClick={handleLogout}
                   data-testid="me-menu-logout"
@@ -194,13 +271,6 @@ export default function MeLayout() {
         @keyframes slideIn { from { transform: translateX(-100%); } to { transform: translateX(0); } }
         .animate-slideIn { animation: slideIn 0.22s ease-out; }
       `}</style>
-
-      {/* Expose drawer open globally so Dashboard header can trigger it */}
-      <button data-testid="me-open-drawer-slot"
-               onClick={() => setDrawerOpen(true)}
-               className="hidden"/>
     </div>
   );
 }
-
-// Expose a helper via CustomEvent — Dashboard uses this to open drawer.

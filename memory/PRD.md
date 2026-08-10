@@ -6808,3 +6808,25 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 - **Add funds modal** launched per row — creates pending entry.
 - **Print current view** button.
 - **Monthly report modal** — pick month/year → generate → view credits/debits/net + per-kind + top customers → open dedicated print window (uses inline print CSS).
+
+---
+## 2026-02-10 · Customer App Nav Revamp (Phase A)
+
+### `MeLayout.jsx` (rewritten)
+- Bottom nav shrunk from 5 tabs to 4: **Home / Hygiene / Health / Daily Care**
+- Sticky global top bar with brand mark, Alerts button (badge shows unread from `/me/chat/notify-poll`) and Profile-menu trigger
+- Profile drawer menu updated: **My Profile · Customer Care · Chat · Dues · Wallet · Settings** (+ Rewards + Sign out)
+- `openMeDrawer()` helper published; drawer listens to custom event `me:open-drawer`
+
+### New pages
+- `/me/hygiene` → `MeHygieneHub` — Waste Management SR (new/tracking/history), Biohazard Store, Biohazard Bag Ordering (with balance/pending/delivered mini-KPI)
+- `/me/health` → `MeHealthLanding` (replaces `MeHealthHub` on this route) — Services grid, Upcoming bookings, Booking history
+- `/me/care` → `MeDailyCareHub` — Baby/Elder/Women/Pregnancy/Kids/Pet care + Vaccine/Pill/Vitals/Growth/Inventory/Care-circle reminders
+- `/me/settings` → `MeSettings` — push/email/SMS toggles, privacy, appearance, sign out
+
+### `MeDashboard.jsx`
+- Removed its own header (Rescigo logo + bell + avatar) — now provided globally by MeLayout so it doesnt duplicate on Home
+
+### Routing (`App.js`)
+- Added routes: `/me/hygiene`, `/me/care`, `/me/settings`
+- `/me/health` now points at `MeHealthLanding`

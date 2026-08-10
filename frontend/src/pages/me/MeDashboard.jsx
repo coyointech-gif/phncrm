@@ -85,34 +85,7 @@ export default function MeDashboard() {
 
   return (
     <div className="font-body bg-white" data-testid="me-dashboard">
-      {/* ═══════════════════════════════════════════════════════
-          HEADER · brand mark + notif + avatar
-          ═══════════════════════════════════════════════════════ */}
-      <header className="flex items-start justify-between px-5 pt-5 pb-2" data-testid="me-header-brand">
-        <div className="flex items-center gap-2">
-          <div className="w-11 h-11 rounded-2xl bg-white ring-1 ring-red-100 flex items-center justify-center shrink-0 shadow-sm">
-            <img src="/brand/rescigo-mark-128.png" alt="Rescigo" className="w-8 h-8 object-contain"/>
-          </div>
-          <div>
-            <div className="font-display font-black text-[20px] leading-none tracking-tight">
-              <span className="text-[#111827]">rescigo</span>
-              <span className="text-[#DC2626] ml-0.5">health</span>
-            </div>
-            <div className="text-[10px] text-gray-400 mt-1 tracking-wide">Health &amp; Waste, Handled Right</div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link to="/me/customer-care" data-testid="me-notif"
-                className="relative w-10 h-10 rounded-full bg-white border border-gray-100 flex items-center justify-center active:scale-95 transition-transform">
-            <Bell size={18} weight="duotone" className="text-[#111827]"/>
-            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">3</span>
-          </Link>
-          <Link to="/me/profile" data-testid="me-avatar"
-                className="w-10 h-10 rounded-full bg-gradient-to-br from-[#DC2626] to-[#7F1D1D] text-white font-display font-bold text-sm flex items-center justify-center shadow-md active:scale-95 transition-transform overflow-hidden ring-2 ring-red-100">
-            {(me?.name || "?").trim().split(/\s+/).slice(0,2).map(s => s[0]?.toUpperCase()).join("") || <User size={16}/>}
-          </Link>
-        </div>
-      </header>
+      {/* Global top bar is rendered by MeLayout; MeDashboard focuses on hero + tiles. */}
 
       {/* ═══════════════════════════════════════════════════════
           HERO · greeting + big headline + mascot
