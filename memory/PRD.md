@@ -6788,3 +6788,23 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 - Fixed all `api.*` calls in `CustomerWalletManagement.jsx` — removed the extra `/api/` prefix (axios `api` client already prefixes `/api`). This is why the page previously appeared blank/mobile.
 - Added premium Wallet Summary card + Wallet Transaction history to the **Payment Behaviour** tab of `CustomerDetail.jsx` (fetches `/crm/customers/{id}/wallet`).
 - Card shows balance in Rescigo Red gradient, "below ₹1,000 — customer cannot book" warning when applicable, and a "Manage" link that jumps to the wallet console.
+
+---
+## 2026-02-10 · Full Wallet Management console
+
+### Backend (`customer_wallet_routes.py`)
+- **GET `/crm/wallet/customers`** — customer directory with wallet balance. Supports `q` (name/phone/customer_code), `district_id`, `lsgd_id`, `ward_id`, `status`, `wallet_state` (below_min / positive / zero / closed), `sort_by` (balance_desc/balance_asc/name/updated_at). Enriches with location names and returns totals (count, total_balance, below_min_count, closed_count).
+- **GET `/crm/wallet/monthly-report?year=YYYY&month=MM`** — monthly wallet usage. Returns credits/debits/net, per-kind breakdown, and top 500 customers (rollup: credits, debits, net, txn_count, ending_balance). Optional geo filter.
+- **POST `/crm/customers/{cid}/wallet/close`** — close wallet (balance must be 0).
+- **POST `/crm/customers/{cid}/wallet/reopen`** — reopen a closed wallet.
+- Hardened `_credit()` — refuses to credit or debit when `wallet_closed` is true (atomic guard).
+
+### Frontend (`CustomerWalletManagement.jsx`)
+- Rewritten as a full-desktop console under `AppShell`.
+- **All customers directory** table with columns: Customer (name + code + closed pill), Phone, District/LSGD/Ward, Status, Balance (colour-coded — green positive / red below-min / grey closed), Actions.
+- **Type-ahead search** on name / phone / customer ID with live 8-result suggestion dropdown.
+- **Filters**: District → LSGD → Ward cascading, customer status, wallet state (below-min / positive / zero / closed), sort.
+- **Pending verifications strip** — verify/reject inline (two-staff rule).
+- **Add funds modal** launched per row — creates pending entry.
+- **Print current view** button.
+- **Monthly report modal** — pick month/year → generate → view credits/debits/net + per-kind + top customers → open dedicated print window (uses inline print CSS).

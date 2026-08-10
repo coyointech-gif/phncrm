@@ -38,11 +38,14 @@ def _scope(cust: dict) -> dict:
 async def _credit(cust_scope: dict, amount: int, kind: str, doc_extra: dict) -> dict:
     """Atomically credit + insert ledger row. Returns the txn doc."""
     r = await db.customers.find_one_and_update(
-        {"id": cust_scope["customer_id"], "tenant_id": cust_scope["tenant_id"]},
+        {"id": cust_scope["customer_id"], "tenant_id": cust_scope["tenant_id"],
+         "$or": [{"wallet_closed": {"$ne": True}}, {"wallet_closed": {"$exists": False}}]},
         {"$inc": {"wallet_balance": amount}},
         return_document=True,
     )
-    balance = (r or {}).get("wallet_balance", amount)
+    if r is None:
+        raise HTTPException(400, "Wallet is closed for this customer")
+    balance = r.get("wallet_balance", amount)
     doc = {
         "id": new_id(), **cust_scope,
         "kind": kind, "amount": amount, "balance_after": balance,
@@ -312,3 +315,278 @@ async def refund_on_cancel(cid: str,
         "verified_at": now_iso(),
         "customer_name": cust.get("name"),
     })
+
+
+# ─── CRM · Wallet directory + reporting ────────────────────────────────────
+
+@router.get("/crm/wallet/customers")
+async def crm_wallet_customers(
+    q: Optional[str] = None,
+    district_id: Optional[str] = None,
+    lsgd_id: Optional[str] = None,
+    ward_id: Optional[str] = None,
+    status: Optional[str] = None,           # active | pending | rejected | closed
+    wallet_state: Optional[str] = None,     # below_min | positive | zero | closed
+    sort_by: str = "balance_desc",          # balance_desc | balance_asc | name | updated_at
+    user: dict = Depends(get_current_user),
+):
+    """List all customers with their wallet balance for the wallet console.
+
+    Filters mirror the customer list plus a wallet_state filter so admins can
+    surface below-min / zero / closed wallets. Returns lightweight rows.
+    """
+    tid = user["tenant_id"]
+    query: dict = {"tenant_id": tid}
+
+    # Status — mirror the /customers canonicalisation
+    if status:
+        wanted = {status}
+        if status == "active":
+            wanted.add("approved")
+        elif status == "pending":
+            wanted.add("pending_verification")
+        elif status == "pending_verification":
+            wanted.add("pending")
+        elif status == "approved":
+            wanted.add("active")
+        query["status"] = {"$in": list(wanted)}
+
+    if district_id:
+        query["district_id"] = district_id
+    if lsgd_id:
+        query["lsgd_id"] = lsgd_id
+    if ward_id:
+        query["ward_id"] = ward_id
+
+    if wallet_state == "closed":
+        query["wallet_closed"] = True
+    elif wallet_state == "below_min":
+        query["$and"] = query.get("$and", []) + [
+            {"$or": [
+                {"wallet_balance": {"$lt": MIN_BOOKING_BALANCE}},
+                {"wallet_balance": {"$exists": False}},
+            ]},
+            {"$or": [{"wallet_closed": {"$ne": True}}, {"wallet_closed": {"$exists": False}}]},
+        ]
+    elif wallet_state == "positive":
+        query["wallet_balance"] = {"$gt": 0}
+    elif wallet_state == "zero":
+        query["$or"] = [
+            {"wallet_balance": {"$in": [0, None]}},
+            {"wallet_balance": {"$exists": False}},
+        ]
+
+    if q:
+        query.setdefault("$and", []).append({"$or": [
+            {"name": {"$regex": q, "$options": "i"}},
+            {"phone": {"$regex": q, "$options": "i"}},
+            {"customer_code": {"$regex": q, "$options": "i"}},
+        ]})
+
+    projection = {
+        "_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1,
+        "customer_type": 1, "status": 1,
+        "district_id": 1, "lsgd_id": 1, "ward_id": 1,
+        "wallet_balance": 1, "wallet_closed": 1,
+        "updated_at": 1, "created_at": 1,
+    }
+
+    if sort_by == "balance_asc":
+        sort_spec = [("wallet_balance", 1), ("name", 1)]
+    elif sort_by == "name":
+        sort_spec = [("name", 1)]
+    elif sort_by == "updated_at":
+        sort_spec = [("updated_at", -1)]
+    else:  # balance_desc (default)
+        sort_spec = [("wallet_balance", -1), ("updated_at", -1)]
+
+    rows = await db.customers.find(query, projection).sort(sort_spec).to_list(5000)
+
+    # Enrich with location names (single batched fetch)
+    loc_ids = set()
+    for r in rows:
+        for k in ("district_id", "lsgd_id", "ward_id"):
+            if r.get(k):
+                loc_ids.add(r[k])
+    loc_names: dict = {}
+    if loc_ids:
+        async for l in db.locations.find(
+            {"tenant_id": tid, "id": {"$in": list(loc_ids)}},
+            {"_id": 0, "id": 1, "name": 1},
+        ):
+            loc_names[l["id"]] = l.get("name")
+
+    for r in rows:
+        r["wallet_balance"] = int(r.get("wallet_balance") or 0)
+        r["wallet_closed"] = bool(r.get("wallet_closed") or False)
+        r["district_name"] = loc_names.get(r.get("district_id")) or ""
+        r["lsgd_name"] = loc_names.get(r.get("lsgd_id")) or ""
+        r["ward_name"] = loc_names.get(r.get("ward_id")) or ""
+        r["below_min"] = (not r["wallet_closed"]) and (r["wallet_balance"] < MIN_BOOKING_BALANCE)
+
+    totals = {
+        "count": len(rows),
+        "total_balance": sum(r["wallet_balance"] for r in rows),
+        "below_min_count": sum(1 for r in rows if r["below_min"]),
+        "closed_count": sum(1 for r in rows if r["wallet_closed"]),
+    }
+
+    return {"customers": rows, "totals": totals}
+
+
+@router.get("/crm/wallet/monthly-report")
+async def crm_wallet_monthly_report(
+    year: int,
+    month: int,
+    district_id: Optional[str] = None,
+    lsgd_id: Optional[str] = None,
+    ward_id: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+):
+    """Monthly wallet usage report — credits vs debits per kind + per-customer rows.
+
+    Designed for print/export. Returns:
+      • window_start / window_end
+      • totals per kind
+      • rows: [{ customer, credits, debits, net, ending_balance }]
+    """
+    if month < 1 or month > 12 or year < 2000 or year > 2999:
+        raise HTTPException(422, "Invalid year/month")
+    tid = user["tenant_id"]
+
+    start = f"{year:04d}-{month:02d}-01T00:00:00"
+    # Compute month end (naive) — 1st of next month
+    if month == 12:
+        end = f"{year + 1:04d}-01-01T00:00:00"
+    else:
+        end = f"{year:04d}-{month + 1:02d}-01T00:00:00"
+
+    tx_match: dict = {
+        "tenant_id": tid,
+        "created_at": {"$gte": start, "$lt": end},
+        "status": {"$ne": "pending_verification"},  # only realized entries
+    }
+
+    # Restrict by geography via customer filter if provided
+    cust_ids: Optional[List[str]] = None
+    if district_id or lsgd_id or ward_id:
+        cq: dict = {"tenant_id": tid}
+        if district_id:
+            cq["district_id"] = district_id
+        if lsgd_id:
+            cq["lsgd_id"] = lsgd_id
+        if ward_id:
+            cq["ward_id"] = ward_id
+        cust_ids = [c["id"] async for c in db.customers.find(cq, {"_id": 0, "id": 1})]
+        tx_match["customer_id"] = {"$in": cust_ids}
+
+    # Kind-level totals
+    kind_totals: dict = {}
+    async for g in db.customer_wallet_txns.aggregate([
+        {"$match": tx_match},
+        {"$group": {"_id": "$kind",
+                     "credit": {"$sum": {"$cond": [{"$gt": ["$amount", 0]}, "$amount", 0]}},
+                     "debit":  {"$sum": {"$cond": [{"$lt": ["$amount", 0]}, {"$abs": "$amount"}, 0]}},
+                     "count": {"$sum": 1}}},
+    ]):
+        kind_totals[g["_id"]] = {
+            "credit": int(g.get("credit") or 0),
+            "debit": int(g.get("debit") or 0),
+            "count": int(g.get("count") or 0),
+        }
+
+    total_credits = sum(k["credit"] for k in kind_totals.values())
+    total_debits = sum(k["debit"] for k in kind_totals.values())
+
+    # Per-customer rollup
+    per_cust: list = []
+    async for g in db.customer_wallet_txns.aggregate([
+        {"$match": tx_match},
+        {"$group": {"_id": "$customer_id",
+                     "credits": {"$sum": {"$cond": [{"$gt": ["$amount", 0]}, "$amount", 0]}},
+                     "debits":  {"$sum": {"$cond": [{"$lt": ["$amount", 0]}, {"$abs": "$amount"}, 0]}},
+                     "txn_count": {"$sum": 1}}},
+        {"$sort": {"credits": -1}},
+        {"$limit": 500},
+    ]):
+        per_cust.append({
+            "customer_id": g["_id"],
+            "credits": int(g.get("credits") or 0),
+            "debits": int(g.get("debits") or 0),
+            "net": int((g.get("credits") or 0) - (g.get("debits") or 0)),
+            "txn_count": int(g.get("txn_count") or 0),
+        })
+
+    # Enrich with customer name & current balance
+    ids = [r["customer_id"] for r in per_cust]
+    name_map: dict = {}
+    if ids:
+        async for c in db.customers.find(
+            {"tenant_id": tid, "id": {"$in": ids}},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "wallet_balance": 1,
+             "customer_code": 1},
+        ):
+            name_map[c["id"]] = c
+    for r in per_cust:
+        c = name_map.get(r["customer_id"]) or {}
+        r["customer_name"] = c.get("name") or r["customer_id"]
+        r["customer_code"] = c.get("customer_code") or ""
+        r["phone"] = c.get("phone") or ""
+        r["ending_balance"] = int(c.get("wallet_balance") or 0)
+
+    return {
+        "year": year,
+        "month": month,
+        "window_start": start,
+        "window_end": end,
+        "totals": {
+            "credits": total_credits,
+            "debits": total_debits,
+            "net": total_credits - total_debits,
+            "by_kind": kind_totals,
+        },
+        "rows": per_cust,
+        "filters": {
+            "district_id": district_id,
+            "lsgd_id": lsgd_id,
+            "ward_id": ward_id,
+        },
+    }
+
+
+@router.post("/crm/customers/{cid}/wallet/close")
+async def close_customer_wallet(cid: str,
+                                  user: dict = Depends(get_current_user)):
+    """Close a customer's wallet — blocks all future credits/debits.
+    Balance must be zero before closing (refund-cancel first if needed).
+    """
+    cust = await db.customers.find_one(
+        {"id": cid, "tenant_id": user["tenant_id"]},
+        {"_id": 0, "wallet_balance": 1, "wallet_closed": 1},
+    )
+    if not cust:
+        raise HTTPException(404, "Customer not found")
+    if cust.get("wallet_closed"):
+        raise HTTPException(400, "Wallet already closed")
+    if int(cust.get("wallet_balance") or 0) != 0:
+        raise HTTPException(400, "Refund the balance to zero before closing")
+    await db.customers.update_one(
+        {"id": cid, "tenant_id": user["tenant_id"]},
+        {"$set": {"wallet_closed": True,
+                   "wallet_closed_at": now_iso(),
+                   "wallet_closed_by": user["id"]}},
+    )
+    return {"closed": True}
+
+
+@router.post("/crm/customers/{cid}/wallet/reopen")
+async def reopen_customer_wallet(cid: str,
+                                   user: dict = Depends(get_current_user)):
+    r = await db.customers.update_one(
+        {"id": cid, "tenant_id": user["tenant_id"], "wallet_closed": True},
+        {"$set": {"wallet_closed": False},
+         "$unset": {"wallet_closed_at": "", "wallet_closed_by": ""}},
+    )
+    if r.matched_count == 0:
+        raise HTTPException(404, "No closed wallet found for this customer")
+    return {"reopened": True}
