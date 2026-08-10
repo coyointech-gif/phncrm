@@ -215,25 +215,31 @@ def _hm_from_slot(t: str):
 
 async def _scan_and_push():
     """Push reminders due right now (within ±60 s). One row per (reminder, slot,
-    date) so we don't re-fire the same slot within the day."""
-    now = datetime.now(timezone.utc)
-    today = now.date().isoformat()
-    cur_h, cur_m = now.hour, now.minute
+    date) so we don't re-fire the same slot within the day.
+
+    Uses IST (UTC+5:30) for date & wall-clock comparisons since this is an
+    India-first product — otherwise reminders scheduled for "today" in Kerala
+    won't fire when the server is a few hours behind in UTC.
+    """
+    from datetime import timedelta
+    ist = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    today = ist.date().isoformat()
+    cur_h, cur_m = ist.hour, ist.minute
     slot_key = f"{cur_h:02d}{cur_m:02d}"
 
-    # Only pull active reminders whose window includes today
     q = {"active": True,
          "$or": [{"start_date": {"$exists": False}}, {"start_date": {"$lte": today}}]}
     q["$and"] = [
-        {"$or": [{"end_date": {"$exists": False}}, {"end_date": {"$gte": today}}]},
+        {"$or": [{"end_date": {"$exists": False}},
+                   {"end_date": None},
+                   {"end_date": {"$gte": today}}]},
     ]
     async for r in db.customer_pill_reminders.find(q, {"_id": 0}):
-        # Which slot matches now?
         matched_slot = None
         for t in (r.get("times_of_day") or []):
             hm = _hm_from_slot(t)
-            if not hm: continue
-            # ±60s window: any slot within the same wall-clock minute is fair game.
+            if not hm:
+                continue
             if hm[0] == cur_h and hm[1] == cur_m:
                 matched_slot = f"{hm[0]:02d}{hm[1]:02d}"
                 break
@@ -252,7 +258,6 @@ async def _scan_and_push():
                                              "id": new_id(),
                                              "sent_at": now_iso()})
 
-        # Push to every device of this customer
         tokens = [t async for t in db.fcm_tokens.find(
             {"tenant_id": r["tenant_id"], "customer_id": r["customer_id"]},
             {"_id": 0, "token": 1},

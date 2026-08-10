@@ -49,7 +49,8 @@ const nowInWindow = (hm) => {
 };
 
 const dedupeKey = (id, hm) => {
-  const d = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const d = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const t = `${String(hm.h).padStart(2, "0")}${String(hm.m).padStart(2, "0")}`;
   return `alarm:${id}:${d}:${t}`;
 };
@@ -156,7 +157,9 @@ export default function MeReminderAlarm() {
     const tick = () => {
       if (active) return;   // already firing
       const now = new Date();
-      const today = now.toISOString().slice(0, 10);
+      // Use LOCAL date so start_date/end_date match the user's calendar,
+      // not UTC (matters near midnight IST vs UTC).
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
       for (const r of reminders.current) {
         if (r.start_date && today < r.start_date) continue;
         if (r.end_date && today > r.end_date) continue;
