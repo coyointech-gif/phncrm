@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
 import { useCustomerCms } from "../../lib/useCustomerCms";
+import MeReminderAlarm from "./MeReminderAlarm";
 
 /**
  * Rescigo Health — customer shell (2026 nav revamp)
@@ -151,6 +152,9 @@ export default function MeLayout() {
             <Outlet />
           </div>
         </main>
+
+        {/* Global reminder alarm engine */}
+        <MeReminderAlarm/>
 
         {/* ── Floating chat FAB (hidden on /chat) ── */}
         {!location.pathname.startsWith("/me/chat") && (

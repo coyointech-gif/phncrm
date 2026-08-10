@@ -6892,3 +6892,32 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 - Fetches `/me/ads/home` once on mount; renders a full-width auto-rotating carousel (5 s), dot indicators, gradient overlay title + subtitle.
 - Tap fires click log then navigates to per-image `link_url` (fallback: banner `link_url`). Internal paths open in same tab, external URLs open in a new tab.
 - Rendered on `MeDashboard` right after the Quick Access ribbon and guarded by the `home.ads` CMS feature toggle.
+
+---
+## 2026-02-10 · Reminder Alarm System (Phase 1)
+
+### Backend (`alarm_sound_routes.py`)
+- New collections `alarm_sounds` + `customer_alarm_prefs`.
+- Admin: `POST /admin/alarm-sounds/upload` (WAV/MP3/OGG/M4A/AAC/FLAC/WebM, 25 MB cap) → returns media URL. `GET/POST/PUT/DELETE /crm/alarm-sounds` + `POST /crm/alarm-sounds/{id}/set-default` (enforces single default per category).
+- Customer: `GET /me/alarm-sounds?category=X`, `GET/PATCH /me/preferences/alarm-sound`, and `GET /me/alarm-sound-for/{category}` (resolves: customer preference → tenant default → any active).
+- Categories: `medicine · vaccine · feed · kick · pms · pet · generic`.
+- **Seeded 5 attached Malayalam / English medicine sounds** as tenant defaults (first = default).
+
+### Admin UI (`/admin/alarm-sounds`)
+- Under Sidebar → Content Management → "Alarm Sounds".
+- Tab bar per category with count badge · List of sounds with play/pause · name · language + voice + duration · toggle active · mark as default · edit · delete.
+- Upload modal: drag-and-drop file picker, name, category, language, voice hint, "set as default".
+- Edit modal: rename / re-categorise / language / voice.
+
+### Customer alarm engine (`MeReminderAlarm.jsx`)
+- Global component mounted in `MeLayout` — runs on every /me/* page.
+- Every 30 s evaluates active pill reminders against `times_of_day`; fires within ±60 s window; dedupe key `alarm:{id}:{YYYY-MM-DD}:{HHMM}` stored in `localStorage` so it doesnt re-fire after "Taken".
+- Resolves sound via `/me/alarm-sound-for/medicine`, plays with a polite auto-repeat (3 loops), also raises a browser Notification (asks permission on first mount).
+- Fullscreen "Medicine time" modal (Rescigo Red gradient, animated ringing bell) with **Ive taken it** and **Snooze 10 min**.
+
+### Customer sound picker (`AlarmSoundPicker.jsx`)
+- Compact card at the top of the Pill Reminders page — collapses/expands to show all admin-published sounds with play buttons and a Select action.
+- Selecting a sound persists via `PATCH /me/preferences/alarm-sound`.
+
+### Known limitation (documented for user)
+- Ring **while app closed** requires Web Push + Service Worker (Phase 2) or FCM/native wrapper. Current implementation rings when the tab is open (even if backgrounded) and fires a browser Notification which will show on the OS notification tray.

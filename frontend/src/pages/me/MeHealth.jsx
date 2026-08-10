@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { custApi, formatErr } from "../../lib/customerApi";
+import AlarmSoundPicker from "./AlarmSoundPicker";
 import {
   Stethoscope, TestTube, ArrowLeft, Calendar, Clock, MapPin, Phone,
   ArrowRight, ShieldCheck, Hourglass, CheckCircle, XCircle,
@@ -1160,6 +1161,7 @@ export function PillReminders() {
   return (
     <div className="space-y-4 px-4 py-4" data-testid="me-pills">
       <BackHeader to="/me/health" title="Pill reminders"/>
+      <AlarmSoundPicker category="medicine" label="Medicine alarm sound"/>
       <LovedOnePicker items={lovedOnes} value={selectedId} onChange={setSelectedId}/>
 
       {selectedId && (
