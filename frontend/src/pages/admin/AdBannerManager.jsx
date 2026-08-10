@@ -21,7 +21,7 @@ const EMPTY_FORM = () => ({
   images: [{ url: "", alt: "", link_url: "" }],
   link_url: "",
   targets: { district_ids: [], lsgd_ids: [], ward_ids: [], health_zone_ids: [] },
-  start_date: "",
+  start_date: new Date().toISOString().slice(0, 10),   // Default to today
   end_date: "",
   active: true,
   order: 0,
@@ -140,6 +140,26 @@ const BannerCard = ({ b, districts, zones, onEdit, onDelete, onToggle }) => {
   const zoneNames = (t.health_zone_ids || []).map(id => zones.find(z => z.id === id)?.name).filter(Boolean);
   const hasGeo = (t.district_ids?.length || t.lsgd_ids?.length || t.ward_ids?.length || t.health_zone_ids?.length);
 
+  // Run status — Live / Starts in / Ended / Off
+  const today = new Date().toISOString().slice(0, 10);
+  const status = (() => {
+    if (!b.active) return { label: "Off", tone: "off" };
+    if (b.start_date && today < b.start_date) {
+      const days = Math.max(1, Math.round((new Date(b.start_date) - new Date(today)) / 86400000));
+      return { label: days === 1 ? "Starts tomorrow" : `Starts in ${days} days`, tone: "amber" };
+    }
+    if (b.end_date && today > b.end_date) {
+      const days = Math.max(1, Math.round((new Date(today) - new Date(b.end_date)) / 86400000));
+      return { label: days === 1 ? "Ended yesterday" : `Ended ${days} days ago`, tone: "off" };
+    }
+    return { label: "Live now", tone: "live" };
+  })();
+  const statusStyle = {
+    live:  "bg-[#EEF7EC] text-[#166534]",
+    amber: "bg-[#FFF8E6] text-[#7A5A11]",
+    off:   "bg-[#F4C7B9] text-[#7A2E18]",
+  }[status.tone];
+
   return (
     <div className={`bg-white rounded-2xl border border-[#E5E2D9] overflow-hidden ${b.active ? "" : "opacity-60"}`}
          data-testid={`banner-card-${b.id}`}>
@@ -158,13 +178,11 @@ const BannerCard = ({ b, districts, zones, onEdit, onDelete, onToggle }) => {
             {b.images.length} images
           </div>
         )}
-        <div className="absolute top-2 left-2">
+        <div className="absolute top-2 left-2 flex gap-1.5">
           <button onClick={onToggle} data-testid={`banner-toggle-${b.id}`}
-            className={`inline-flex items-center gap-1 h-7 px-2 rounded-full text-[10px] font-bold uppercase tracking-[0.14em] ${
-              b.active ? "bg-[#EEF7EC] text-[#166534]" : "bg-[#F4C7B9] text-[#7A2E18]"
-            }`}>
+            className={`inline-flex items-center gap-1 h-7 px-2 rounded-full text-[10px] font-bold uppercase tracking-[0.14em] ${statusStyle}`}>
             {b.active ? <Eye size={10} weight="fill"/> : <EyeSlash size={10} weight="fill"/>}
-            {b.active ? "Live" : "Off"}
+            {status.label}
           </button>
         </div>
       </div>
@@ -388,24 +406,29 @@ const BannerFormModal = ({ initial, isNew, onClose, onSaved, districts, zones })
           </div>
 
           {/* Dates */}
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Start date">
-              <input type="date" value={form.start_date}
-                     onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))}
-                     data-testid="banner-start"
-                     className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm w-full"/>
-            </Field>
-            <Field label="End date">
-              <input type="date" value={form.end_date}
-                     onChange={e => setForm(f => ({ ...f, end_date: e.target.value }))}
-                     data-testid="banner-end"
-                     className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm w-full"/>
-            </Field>
-            <Field label="Order">
-              <input type="number" value={form.order}
-                     onChange={e => setForm(f => ({ ...f, order: Number(e.target.value) }))}
-                     className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm w-full"/>
-            </Field>
+          <div>
+            <div className="grid grid-cols-3 gap-3">
+              <Field label="Start date">
+                <input type="date" value={form.start_date}
+                       onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))}
+                       data-testid="banner-start"
+                       className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm w-full"/>
+              </Field>
+              <Field label="End date">
+                <input type="date" value={form.end_date}
+                       onChange={e => setForm(f => ({ ...f, end_date: e.target.value }))}
+                       data-testid="banner-end"
+                       className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm w-full"/>
+              </Field>
+              <Field label="Order">
+                <input type="number" value={form.order}
+                       onChange={e => setForm(f => ({ ...f, order: Number(e.target.value) }))}
+                       className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm w-full"/>
+              </Field>
+            </div>
+            <div className="mt-1.5 text-[10px] text-[#8A8780] italic">
+              Leave dates blank to run forever. Today is {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}.
+            </div>
           </div>
 
           {/* Targeting */}

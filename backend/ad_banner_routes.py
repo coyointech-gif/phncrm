@@ -202,8 +202,12 @@ def _banner_matches(banner: dict, geo: dict, today: str) -> bool:
 
 
 @router.get("/me/ads/home")
-async def me_home_ads(cust: dict = Depends(get_current_customer)):
-    """Return active banners matching this customer's geo + today's date."""
+async def me_home_ads(cust: dict = Depends(get_current_customer), debug: int = 0):
+    """Return active banners matching this customer's geo + today's date.
+
+    Pass ?debug=1 to also see excluded banners with the reason (useful when
+    testing why a banner isn't showing for a specific customer).
+    """
     tid = cust["tenant_id"]
     hz_id = await _customer_health_zone_id(tid, cust.get("ward_id"))
     geo = {
@@ -221,6 +225,33 @@ async def me_home_ads(cust: dict = Depends(get_current_customer)):
     ).sort([("order", 1), ("created_at", -1)]).to_list(200)
 
     matched = [b for b in rows if _banner_matches(b, geo, today)]
+
+    if debug:
+        # Enrich rejected banners with a human reason
+        def reason(b):
+            sd, ed = b.get("start_date"), b.get("end_date")
+            if sd and today < sd: return f"Starts on {sd} (today {today})"
+            if ed and today > ed: return f"Ended on {ed} (today {today})"
+            t = b.get("targets") or {}
+            for cust_key, tgt_key in [("district_id","district_ids"),
+                                        ("lsgd_id","lsgd_ids"),
+                                        ("ward_id","ward_ids"),
+                                        ("health_zone_id","health_zone_ids")]:
+                ids = t.get(tgt_key) or []
+                if ids and geo.get(cust_key) not in ids:
+                    return (f"Geo mismatch on {cust_key}: customer={geo.get(cust_key)}, "
+                             f"banner_targets={ids}")
+            return None
+        excluded = [{"id": b["id"], "title": b.get("title"),
+                     "reason": reason(b)} for b in rows if reason(b)]
+        return {
+            "banners": matched,
+            "geo": geo,
+            "today": today,
+            "total_active": len(rows),
+            "shown": len(matched),
+            "excluded": excluded,
+        }
     return {"banners": matched, "geo": geo}
 
 
