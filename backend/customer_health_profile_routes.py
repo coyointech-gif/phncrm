@@ -170,6 +170,34 @@ async def update_loved_one(lid: str, payload: LovedOneIn,
     return doc
 
 
+class LovedOneCyclePrefsIn(BaseModel):
+    cycle_length_days: Optional[int] = Field(default=None, ge=20, le=45)
+    period_length_days: Optional[int] = Field(default=None, ge=2, le=10)
+
+
+@router.patch("/me/loved-ones/{lid}")
+async def patch_loved_one_cycle_prefs(
+    lid: str, payload: LovedOneCyclePrefsIn,
+    cust: dict = Depends(get_current_customer),
+):
+    """Store user-provided cycle & period lengths on the loved-one document.
+    Used by the Cycle Tracker setup card so the summary respects user input
+    even before enough cycles have been logged to auto-detect the pattern."""
+    upd = {k: v for k, v in payload.model_dump(exclude_none=True).items()}
+    if not upd:
+        raise HTTPException(400, "No fields to update")
+    upd["updated_at"] = now_iso()
+    r = await db.customer_loved_ones.update_one(
+        {"id": lid, **_scope(cust)}, {"$set": upd},
+    )
+    if r.matched_count == 0:
+        raise HTTPException(404, "Loved one not found")
+    doc = await db.customer_loved_ones.find_one(
+        {"id": lid, **_scope(cust)}, {"_id": 0},
+    )
+    return doc
+
+
 @router.delete("/me/loved-ones/{lid}")
 async def delete_loved_one(lid: str,
                              cust: dict = Depends(get_current_customer)):
@@ -739,12 +767,20 @@ async def cycle_summary(
 ):
     """Compute predictions from log history. Falls back to sensible defaults."""
     await _ensure_owns_loved_one(cust, loved_one_id)
+    lo_doc = await db.customer_loved_ones.find_one(
+        {"id": loved_one_id, **_scope(cust)}, {"_id": 0},
+    ) or {}
+    pref_cycle_len = lo_doc.get("cycle_length_days")
+    pref_period_len = lo_doc.get("period_length_days")
     logs = await db.customer_cycle_logs.find(
         {**_scope(cust), "loved_one_id": loved_one_id}, {"_id": 0},
     ).sort("date", 1).to_list(length=None)
     cycles = _extract_cycles_from_logs(logs)
-    # Derive averages
-    if len(cycles) >= 2:
+    # Derive averages — user-provided prefs ALWAYS win when set, otherwise
+    # auto-compute from cycle history, otherwise fall back to sensible defaults.
+    if pref_cycle_len:
+        avg_cycle_len = int(pref_cycle_len)
+    elif len(cycles) >= 2:
         gaps = []
         for a, b in zip(cycles, cycles[1:]):
             da = datetime.fromisoformat(a["start"]).date()
@@ -753,7 +789,9 @@ async def cycle_summary(
         avg_cycle_len = round(sum(gaps) / len(gaps)) if gaps else 28
     else:
         avg_cycle_len = 28
-    if cycles:
+    if pref_period_len:
+        avg_period_len = int(pref_period_len)
+    elif cycles:
         avg_period_len = round(sum(c["length_days"] for c in cycles) / len(cycles))
     else:
         avg_period_len = 5
@@ -770,6 +808,7 @@ async def cycle_summary(
     ovulation_day = None
     pms_start = None
     pms_end = None
+    upcoming_cycles = []
     if last_start_dt:
         cycle_day_today = (today - last_start_dt).days + 1
         next_period_start = last_start_dt + timedelta(days=avg_cycle_len)
@@ -779,6 +818,23 @@ async def cycle_summary(
         fertility_end = ovulation_day + timedelta(days=1)
         pms_start = next_period_start - timedelta(days=3)
         pms_end = next_period_start - timedelta(days=1)
+
+        # Build 12 rolling upcoming cycle windows so the calendar can render
+        # predictions across future months.
+        cursor = last_start_dt
+        for _ in range(12):
+            nxt = cursor + timedelta(days=avg_cycle_len)
+            ov = nxt - timedelta(days=14)
+            upcoming_cycles.append({
+                "period_start": nxt.isoformat(),
+                "period_end": (nxt + timedelta(days=max(1, avg_period_len) - 1)).isoformat(),
+                "ovulation_day": ov.isoformat(),
+                "fertility_start": (ov - timedelta(days=2)).isoformat(),
+                "fertility_end": (ov + timedelta(days=1)).isoformat(),
+                "pms_start": (nxt - timedelta(days=3)).isoformat(),
+                "pms_end": (nxt - timedelta(days=1)).isoformat(),
+            })
+            cursor = nxt
 
     # Today's log (if any)
     today_iso = today.isoformat()
@@ -806,4 +862,7 @@ async def cycle_summary(
         "today_log": today_log,
         "pads_used_this_cycle": pads_this_cycle,
         "recent_cycles": cycles[-6:],
+        "upcoming_cycles": upcoming_cycles,
+        "pref_cycle_length": pref_cycle_len,
+        "pref_period_length": pref_period_len,
     }

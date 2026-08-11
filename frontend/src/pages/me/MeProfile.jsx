@@ -748,6 +748,17 @@ function HealthProfileSection() {
         <div className="text-xs text-[#8A8780] py-4 text-center">Loading…</div>
       ) : (
         <div className="space-y-2" data-testid="mp-lo-list">
+          {editing === "new" && (
+            <div className="border-2 border-dashed border-[#DC2626] rounded-md p-3 bg-[#FEF7F6]"
+                 data-testid="mp-lo-new-form">
+              <div className="text-[10px] uppercase tracking-[0.22em] text-[#DC2626] font-bold mb-2 inline-flex items-center gap-1.5">
+                <Plus size={11} weight="bold"/> Add loved one
+              </div>
+              <EditForm form={form} setForm={setForm}
+                        toggleDisease={toggleDisease}
+                        onSave={save} onCancel={cancel}/>
+            </div>
+          )}
           {items.length === 0 && !editing && (
             <div className="text-xs text-[#8A8780] py-3 text-center italic">
               No loved ones added yet. Tap <b>Add</b> to include your family.
@@ -802,14 +813,6 @@ function HealthProfileSection() {
               )}
             </div>
           ))}
-          {editing === "new" && (
-            <div className="border-2 border-dashed border-[#DC2626] rounded-md p-3 bg-[#FEF7F6]"
-                 data-testid="mp-lo-new-form">
-              <EditForm form={form} setForm={setForm}
-                        toggleDisease={toggleDisease}
-                        onSave={save} onCancel={cancel}/>
-            </div>
-          )}
         </div>
       )}
     </div>
@@ -888,7 +891,6 @@ function EditForm({ form, setForm, toggleDisease, onSave, onCancel }) {
               <option value="">—</option>
               <option value="male">Male</option>
               <option value="female">Female</option>
-              <option value="other">Other</option>
             </select>
           </div>
           <div>

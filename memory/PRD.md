@@ -6974,3 +6974,33 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 - `GET /me/push/config` now returns full SDK config to the browser.
 - Service worker verified live at `/firebase-messaging-sw.js` (HTTP 200).
 - Background push is now end-to-end operational: customer opens Settings → Background alarms → Enable → grants notification permission → device is registered → scheduler pushes at reminder times.
+
+---
+## 2026-02-11 · Cycle Tracker — Bug fixes & UX
+
+### Bugs fixed
+- **Cycle duration was resetting to 28/5** — `cycle_summary` recomputed the average from log history and ignored the setup card's cycle-length pref. Frontend was calling `PATCH /me/loved-ones/{id}` which didn't exist (endpoint was PUT-only), so the pref silently failed under a `try/catch`.
+- **Predictions only showed for the current cycle** — the calendar had no way to render period/fertile/PMS overlays for future months when the user navigated forward.
+- **Setup card double-logged** — it wrote both a period-start and a period-end row 4 days apart, which `_extract_cycles_from_logs` split into two bogus 1-day cycles, further corrupting the average.
+
+### Backend (`customer_health_profile_routes.py`)
+- Added `LovedOneCyclePrefsIn` model + `PATCH /me/loved-ones/{lid}` — persists `cycle_length_days` (20-45) and `period_length_days` (2-10) on the loved-one document.
+- `GET /me/cycle/summary` now:
+  - Reads the loved-one doc; **user prefs always win** over auto-computed averages.
+  - Returns `pref_cycle_length` / `pref_period_length` so the UI can restore them.
+  - Returns a rolling `upcoming_cycles[]` array of the next 12 projected cycles (period_start/end, ovulation_day, fertility & PMS windows) so future-month predictions render on the calendar.
+
+### Frontend (`pages/me/MeCycle.jsx`)
+- **New `PeriodQuickActions`** — replaces the plain "Log today" button with two prominent buttons:
+  - **Start period today** (logs today as `flow=medium`)
+  - **Stop period today** (logs today as `flow=none`, ending the current cycle)
+  - Disabled states switch based on `summary.today_log.flow`.
+  - Detailed logging (mood/symptoms/pads) still available via a secondary "Add details" button.
+- **`CalendarGrid`** — reads `summary.upcoming_cycles` and classifies future-month cells with the same period/fertile/ovulation/PMS palette. Navigating months now shows continuous predictions.
+- **`CycleSetupCard.save()`** — no longer fabricates a spurious "end" log day. It only logs the period-start and PATCHes the cycle/period-length prefs to the loved-one document.
+- Setup card prefers `pref_cycle_length` / `pref_period_length` from the summary when displaying/editing, so user-entered values persist round-trip.
+
+### Verified via curl
+- `PATCH /me/loved-ones/{lid}` → 200 with updated doc.
+- `GET /me/cycle/summary` → `avg_cycle_length=30`, `avg_period_length=6` (matching saved prefs), `upcoming_cycles` length 12 with correct future-month windows.
+

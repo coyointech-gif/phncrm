@@ -162,7 +162,16 @@ export function CycleTracker() {
   // Compute current phase from summary
   const phase = useMemo(() => computePhase(summary, todayISO()), [summary]);
 
-  const eligible = lovedOnes.filter(l => ["woman", "pregnant", "self"].includes(l.kind || "self"));
+  const eligible = lovedOnes.filter(l => {
+    // Only women / girls above 13 years old — exclude male, boy, others
+    const kind = (l.kind || "self").toLowerCase();
+    const gender = (l.gender || "").toLowerCase();
+    if (["male", "other", "others"].includes(gender)) return false;
+    if (l.age != null && l.age < 13) return false;
+    // If kind is set, must be woman/pregnant/self; otherwise fall back to gender check
+    if (kind && !["woman", "pregnant", "self"].includes(kind)) return false;
+    return gender === "female" || kind === "woman" || kind === "pregnant" || kind === "self";
+  });
 
   if (lovedOnes.length === 0) {
     return (
@@ -219,6 +228,15 @@ export function CycleTracker() {
           })}
         </div>
       </div>
+
+      {/* Quick setup — log last period start + cycle length */}
+      {summary && selectedId && (
+        <CycleSetupCard
+          summary={summary}
+          selectedId={selectedId}
+          onSaved={load}
+        />
+      )}
 
       {/* Phase hero card */}
       {summary && (
@@ -295,7 +313,7 @@ export function CycleTracker() {
             <div className="text-[10px] uppercase tracking-widest text-[#5C5A55] font-semibold">
               Today · {prettyDate(todayISO())}
             </div>
-            <div className="text-[12px] text-gray-500">Log flow, mood &amp; symptoms</div>
+            <div className="text-[12px] text-gray-500">Quick actions &amp; detailed log</div>
           </div>
           {summary?.today_log && !showForm && (
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#DCFCE7] text-[#15803D] font-bold uppercase tracking-widest">
@@ -304,11 +322,14 @@ export function CycleTracker() {
           )}
         </div>
         {!showForm ? (
-          <button onClick={() => setShowForm(true)}
-                  data-testid="cy-log-open"
-                  className="w-full h-11 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-1.5">
-            <Plus size={13} weight="bold"/> {summary?.today_log ? "Edit today's log" : "Log today"}
-          </button>
+          <div className="space-y-2">
+            <PeriodQuickActions summary={summary} selectedId={selectedId} onSaved={load}/>
+            <button onClick={() => setShowForm(true)}
+                    data-testid="cy-log-open"
+                    className="w-full h-10 border border-[#E5E2D9] hover:bg-gray-50 text-[#1A1A1A] rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5">
+              <Plus size={12} weight="bold"/> {summary?.today_log ? "Edit today's log details" : "Add details (mood, symptoms, pads)"}
+            </button>
+          </div>
         ) : (
           <LogForm form={form} setForm={setForm}
                     toggleSymptom={toggleSymptom}
@@ -638,6 +659,7 @@ function CalendarGrid({ summary, logs }) {
   const pmsE  = summary?.pms_window?.end;
   const ovul  = summary?.ovulation_day;
   const nextP = summary?.next_period_start;
+  const upcoming = summary?.upcoming_cycles || [];
 
   const classify = (iso) => {
     if (!iso) return null;
@@ -647,6 +669,13 @@ function CalendarGrid({ summary, logs }) {
     if (ovul && iso === ovul) return "ovulation";
     if (fertS && iso >= fertS && iso <= fertE) return "fertile";
     if (pmsS && iso >= pmsS && iso <= pmsE) return "pms";
+    // Rolling future-month predictions
+    for (const c of upcoming) {
+      if (iso >= c.period_start && iso <= c.period_end) return "period-predicted";
+      if (iso === c.ovulation_day) return "ovulation";
+      if (iso >= c.fertility_start && iso <= c.fertility_end) return "fertile";
+      if (iso >= c.pms_start && iso <= c.pms_end) return "pms";
+    }
     return null;
   };
 
@@ -734,5 +763,172 @@ function Legend({ color, text, label, ring }) {
             style={{ backgroundColor: color, boxShadow: ring ? `inset 0 0 0 1.5px ${text || color}` : "none" }}/>
       <span style={{ color: text || "#374151" }} className="font-semibold">{label}</span>
     </span>
+  );
+}
+
+
+/* ─── Start / Stop period quick actions ─── */
+function PeriodQuickActions({ summary, selectedId, onSaved }) {
+  const [busy, setBusy] = useState(false);
+  const today = todayISO();
+  const todayFlow = summary?.today_log?.flow || "none";
+  const onPeriod = todayFlow !== "none";
+
+  const startPeriod = async () => {
+    setBusy(true);
+    try {
+      await custApi.post("/me/cycle/log", {
+        loved_one_id: selectedId,
+        date: today,
+        flow: "medium",
+      });
+      toast.success("Period started today");
+      onSaved && onSaved();
+    } catch (e) { toast.error(formatErr(e)); }
+    finally { setBusy(false); }
+  };
+
+  const stopPeriod = async () => {
+    if (!window.confirm("End the current period today? This will mark today as the last day and stop the flow.")) return;
+    setBusy(true);
+    try {
+      // Setting today's flow to "none" ends the running cycle in
+      // _extract_cycles_from_logs, so predictions kick in from the last period start.
+      await custApi.post("/me/cycle/log", {
+        loved_one_id: selectedId,
+        date: today,
+        flow: "none",
+      });
+      toast.success("Period ended");
+      onSaved && onSaved();
+    } catch (e) { toast.error(formatErr(e)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="grid grid-cols-2 gap-2" data-testid="cy-period-actions">
+      <button onClick={startPeriod} disabled={busy || onPeriod}
+              data-testid="cy-period-start"
+              className="h-11 rounded-md text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed bg-[#DC2626] hover:bg-[#B91C1C] text-white">
+        <Drop size={14} weight="fill"/>
+        {onPeriod ? "Period started" : "Start period today"}
+      </button>
+      <button onClick={stopPeriod} disabled={busy || !onPeriod}
+              data-testid="cy-period-stop"
+              className="h-11 rounded-md text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-[#DC2626] text-[#DC2626] bg-white hover:bg-[#FEE2E2]">
+        <Drop size={14}/>
+        Stop period today
+      </button>
+    </div>
+  );
+}
+
+
+/* ─── Cycle setup card — log last period start + cycle length ─── */
+function CycleSetupCard({ summary, selectedId, onSaved }) {
+  const [open, setOpen] = useState(!summary?.last_period_start);
+  const [lastStart, setLastStart] = useState(summary?.last_period_start || "");
+  const [cycleLen, setCycleLen] = useState(summary?.pref_cycle_length || summary?.avg_cycle_length || 28);
+  const [periodLen, setPeriodLen] = useState(summary?.pref_period_length || summary?.avg_period_length || 5);
+  const [busy, setBusy] = useState(false);
+
+  // Reset local state when the summary changes (e.g. loved-one switch)
+  useEffect(() => {
+    setLastStart(summary?.last_period_start || "");
+    setCycleLen(summary?.pref_cycle_length || summary?.avg_cycle_length || 28);
+    setPeriodLen(summary?.pref_period_length || summary?.avg_period_length || 5);
+  }, [summary?.last_period_start, summary?.avg_cycle_length, summary?.avg_period_length,
+      summary?.pref_cycle_length, summary?.pref_period_length]);
+
+  const save = async () => {
+    if (!lastStart) return toast.error("Pick your last period start date");
+    setBusy(true);
+    try {
+      // 1. Persist cycle-length preferences on the loved-one document FIRST
+      //    so the summary respects user input even with a single log.
+      await custApi.patch(`/me/loved-ones/${selectedId}`, {
+        cycle_length_days: Number(cycleLen),
+        period_length_days: Number(periodLen),
+      });
+      // 2. Log the period-start day (only). Additional day-by-day logging
+      //    stays with the user via Start/Stop period actions so we don't
+      //    fabricate false cycle boundaries.
+      await custApi.post("/me/cycle/log", {
+        loved_one_id: selectedId,
+        date: lastStart,
+        flow: "medium",
+      });
+
+      toast.success("Cycle set up — check your predictions below");
+      setOpen(false);
+      onSaved && onSaved();
+    } catch (e) {
+      toast.error(formatErr(e));
+    } finally { setBusy(false); }
+  };
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)}
+        data-testid="cy-setup-open"
+        className="w-full text-left rounded-2xl p-3 bg-white border border-[#E5E2D9] flex items-center gap-3 active:scale-[0.995]">
+        <div className="w-10 h-10 rounded-xl bg-[#FEE2E2] text-[#DC2626] inline-flex items-center justify-center shrink-0">
+          <Drop size={18} weight="fill"/>
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-bold text-[#111827] leading-tight">Update cycle</div>
+          <div className="text-[11px] text-[#5C5A55] mt-0.5">
+            Last period {summary?.last_period_start || "—"} · {summary?.avg_cycle_length || 28}d cycle · {summary?.avg_period_length || 5}d duration
+          </div>
+        </div>
+        <div className="text-[#DC2626] text-[11px] font-bold">Edit</div>
+      </button>
+    );
+  }
+  return (
+    <div className="rounded-2xl p-4 bg-white border-2 border-dashed border-[#DC2626] space-y-3"
+         data-testid="cy-setup-form">
+      <div className="flex items-center gap-2">
+        <Drop size={16} weight="fill" className="text-[#DC2626]"/>
+        <div className="text-[13px] font-bold text-[#111827]">Set up cycle tracking</div>
+      </div>
+      <label className="block">
+        <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-bold mb-1">Last period start date</div>
+        <input type="date" value={lastStart}
+               onChange={e => setLastStart(e.target.value)}
+               max={new Date().toISOString().slice(0, 10)}
+               data-testid="cy-setup-last-start"
+               className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+      </label>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-bold mb-1">Cycle length (days)</div>
+          <input type="number" min="20" max="45" value={cycleLen}
+                 onChange={e => setCycleLen(e.target.value)}
+                 data-testid="cy-setup-cycle-len"
+                 className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          <div className="text-[10px] text-[#8A8780] mt-1">Default 28 · tap to change</div>
+        </label>
+        <label className="block">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-bold mb-1">Period duration (days)</div>
+          <input type="number" min="2" max="10" value={periodLen}
+                 onChange={e => setPeriodLen(e.target.value)}
+                 data-testid="cy-setup-period-len"
+                 className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md text-sm"/>
+          <div className="text-[10px] text-[#8A8780] mt-1">Usually 3–7 days</div>
+        </label>
+      </div>
+      <div className="flex gap-2">
+        <button onClick={save} disabled={busy}
+          data-testid="cy-setup-save"
+          className="flex-1 h-11 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-2xl text-sm font-bold disabled:opacity-50">
+          {busy ? "Saving…" : "Save & show predictions"}
+        </button>
+        <button onClick={() => setOpen(false)}
+          className="h-11 px-4 border border-[#E5E2D9] rounded-2xl text-sm font-semibold">
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
