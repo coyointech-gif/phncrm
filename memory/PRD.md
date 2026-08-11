@@ -7004,3 +7004,32 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 - `PATCH /me/loved-ones/{lid}` → 200 with updated doc.
 - `GET /me/cycle/summary` → `avg_cycle_length=30`, `avg_period_length=6` (matching saved prefs), `upcoming_cycles` length 12 with correct future-month windows.
 
+
+---
+## 2026-02-11 · Cycle Analyzer page
+
+### Backend (`customer_health_profile_routes.py`)
+- `POST /me/cycle/period` — logs a full period range at once. Every day in `[start_date, end_date]` is written as a bleeding day (`flow=medium`, last day `light`) so the cycle grouper recognises it as ONE contiguous cycle. Guards: end ≥ start; max 15 days.
+- `DELETE /me/cycle/period?loved_one_id&start_date&end_date` — bulk removes bleeding-day logs inside a range.
+- `GET /me/cycle/analysis` — returns:
+  - `avg_period_length`, `avg_cycle_length` (user prefs win, else auto), `cycles_recorded`, `pref_cycle_length`, `pref_period_length`
+  - `cycles[]` newest-first, each enriched with `length_days`, `cycle_length` (gap-to-next), `ovulation_day`, `fertility_start/end`
+
+### Frontend (`pages/me/MeCycleAnalysis.jsx`)
+- New page at `/me/health/cycle/analysis` matching the reference screenshot:
+  - Sticky header with back button and centred "Cycle analysis" title.
+  - Stat card: "Based on last N cycles" + two coloured tiles (pink Drop icon for average period, amber ring for average cycle) + **Add Period** CTA.
+  - History card: total cycles logged, filter chips (All / Period / Ovulation / Fertile), grouped by year.
+  - Each cycle row renders a proportional timeline bar:
+    - Pink pill = period days (with count label)
+    - Light-pink band = fertile window
+    - Yellow dot = ovulation day
+    - Cycle length shown on the right
+  - Add Period bottom-sheet with start/end date inputs → posts to `/me/cycle/period`.
+- Route wired in `App.js`; link added inside `MeCycle.jsx` header ("Cycle analysis · See history · averages · trends").
+
+### Verified via curl
+- Post 5-day period → returns `days_written=5`.
+- Analysis endpoint returns 6 cycles including the newly added one with `length_days=5` and `cycle_length=12`.
+- Delete range cleans up successfully (`deleted:5`).
+

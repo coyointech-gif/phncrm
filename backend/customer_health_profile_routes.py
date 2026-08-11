@@ -731,6 +731,136 @@ async def delete_cycle_log(
     return {"ok": True}
 
 
+class CyclePeriodIn(BaseModel):
+    loved_one_id: str
+    start_date: str  # YYYY-MM-DD (inclusive)
+    end_date: str    # YYYY-MM-DD (inclusive)
+
+
+@router.post("/me/cycle/period")
+async def add_cycle_period(payload: CyclePeriodIn,
+                             cust: dict = Depends(get_current_customer)):
+    """Log a full period range at once. Every day in [start_date, end_date]
+    is written as a bleeding day (`flow=medium`, last day = `light`) so the
+    cycle grouper recognises it as ONE contiguous cycle."""
+    await _ensure_owns_loved_one(cust, payload.loved_one_id)
+    try:
+        start = datetime.fromisoformat(payload.start_date).date()
+        end = datetime.fromisoformat(payload.end_date).date()
+    except ValueError:
+        raise HTTPException(400, "Dates must be YYYY-MM-DD")
+    if end < start:
+        raise HTTPException(400, "end_date must be on/after start_date")
+    if (end - start).days > 15:
+        raise HTTPException(400, "A single period cannot exceed 15 days")
+
+    days = (end - start).days + 1
+    written = 0
+    cur = start
+    for i in range(days):
+        flow = "light" if (days > 1 and cur == end) else "medium"
+        q = {**_scope(cust), "loved_one_id": payload.loved_one_id, "date": cur.isoformat()}
+        await db.customer_cycle_logs.update_one(
+            q,
+            {"$set": {"flow": flow, "updated_at": now_iso()},
+             "$setOnInsert": {"id": new_id(), "created_at": now_iso(), **q,
+                               "symptoms": [], "pads_used": None,
+                               "mood": None, "pain_level": None,
+                               "notes": None, "is_menopause": False}},
+            upsert=True,
+        )
+        written += 1
+        cur = cur + timedelta(days=1)
+    return {"ok": True, "days_written": written,
+            "start_date": payload.start_date, "end_date": payload.end_date}
+
+
+@router.delete("/me/cycle/period")
+async def delete_cycle_period(
+    loved_one_id: str, start_date: str, end_date: str,
+    cust: dict = Depends(get_current_customer),
+):
+    """Remove all bleeding-day logs inside [start_date, end_date]."""
+    await _ensure_owns_loved_one(cust, loved_one_id)
+    r = await db.customer_cycle_logs.delete_many(
+        {**_scope(cust), "loved_one_id": loved_one_id,
+         "date": {"$gte": start_date, "$lte": end_date}},
+    )
+    return {"ok": True, "deleted": r.deleted_count}
+
+
+@router.get("/me/cycle/analysis")
+async def cycle_analysis(
+    loved_one_id: str,
+    cust: dict = Depends(get_current_customer),
+):
+    """Full cycle history + averages for the Cycle Analyzer page.
+
+    Returns each recorded cycle with its length (period days), the gap to the
+    NEXT cycle start (cycle length), ovulation day, and fertile window."""
+    await _ensure_owns_loved_one(cust, loved_one_id)
+    lo_doc = await db.customer_loved_ones.find_one(
+        {"id": loved_one_id, **_scope(cust)}, {"_id": 0},
+    ) or {}
+    pref_cycle_len = lo_doc.get("cycle_length_days")
+    pref_period_len = lo_doc.get("period_length_days")
+
+    logs = await db.customer_cycle_logs.find(
+        {**_scope(cust), "loved_one_id": loved_one_id}, {"_id": 0},
+    ).sort("date", 1).to_list(length=None)
+    cycles = _extract_cycles_from_logs(logs)
+
+    # Compute averages (user prefs win, else auto)
+    if pref_cycle_len:
+        avg_cycle_len = int(pref_cycle_len)
+    elif len(cycles) >= 2:
+        gaps = []
+        for a, b in zip(cycles, cycles[1:]):
+            da = datetime.fromisoformat(a["start"]).date()
+            db_ = datetime.fromisoformat(b["start"]).date()
+            gaps.append((db_ - da).days)
+        avg_cycle_len = round(sum(gaps) / len(gaps)) if gaps else 28
+    else:
+        avg_cycle_len = 28
+
+    if pref_period_len:
+        avg_period_len = int(pref_period_len)
+    elif cycles:
+        avg_period_len = round(sum(c["length_days"] for c in cycles) / len(cycles))
+    else:
+        avg_period_len = 5
+
+    # Enrich each cycle with derived predictions
+    enriched = []
+    for i, c in enumerate(cycles):
+        start_d = datetime.fromisoformat(c["start"]).date()
+        # cycle length = days between this start and next start (or avg if last)
+        if i + 1 < len(cycles):
+            nxt = datetime.fromisoformat(cycles[i + 1]["start"]).date()
+            cyc_len = (nxt - start_d).days
+        else:
+            cyc_len = avg_cycle_len
+        ov = start_d + timedelta(days=max(1, cyc_len - 14))
+        enriched.append({
+            "start": c["start"],
+            "end": c["end"],
+            "length_days": c["length_days"],
+            "cycle_length": cyc_len,
+            "ovulation_day": ov.isoformat(),
+            "fertility_start": (ov - timedelta(days=2)).isoformat(),
+            "fertility_end": (ov + timedelta(days=1)).isoformat(),
+        })
+
+    return {
+        "avg_cycle_length": avg_cycle_len,
+        "avg_period_length": avg_period_len,
+        "cycles_recorded": len(cycles),
+        "pref_cycle_length": pref_cycle_len,
+        "pref_period_length": pref_period_len,
+        "cycles": list(reversed(enriched)),  # newest first
+    }
+
+
 def _extract_cycles_from_logs(logs: List[dict]) -> List[dict]:
     """Group consecutive flow-days (any non-'none' flow) into cycles.
     Returns [{start: 'YYYY-MM-DD', end: 'YYYY-MM-DD', length_days: int}]

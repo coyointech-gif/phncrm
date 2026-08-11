@@ -204,6 +204,19 @@ export function CycleTracker() {
       <BackHeader to="/me/health" title="Cycle tracker"
                     subtitle="Period · Ovulation · PMS · Menopause"/>
 
+      {/* Quick link to Cycle Analyzer */}
+      <Link to="/me/health/cycle/analysis"
+            data-testid="cy-open-analysis"
+            className="flex items-center justify-between rounded-2xl bg-white border border-[#F3E9EB] px-4 py-3 active:scale-[0.99]">
+        <div>
+          <div className="text-[10px] uppercase tracking-widest text-[#EC4899] font-bold">Cycle analysis</div>
+          <div className="text-[13px] font-semibold text-[#111827] mt-0.5">See history · averages · trends</div>
+        </div>
+        <div className="w-8 h-8 rounded-full bg-[#FCE7F3] text-[#EC4899] inline-flex items-center justify-center font-bold">
+          →
+        </div>
+      </Link>
+
       {/* Loved-one picker */}
       <div>
         <label className="text-[10px] uppercase tracking-widest text-[#5C5A55] block mb-1.5 font-semibold">
