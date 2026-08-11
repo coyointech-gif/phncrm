@@ -116,7 +116,7 @@ export default function MeDashboard() {
             <rect width="100%" height="100%" fill="url(#dot)"/>
           </svg>
 
-          <div className="relative px-5 pt-5 pb-6 min-h-[300px]">
+          <div className="relative px-5 pt-5 pb-5 min-h-[210px]">
             {/* Greeting pill */}
             <div className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] font-bold bg-white/15 backdrop-blur-md text-white/90 rounded-full px-3 py-1 border border-white/20" data-testid="me-hero-greeting">
               <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#86D67D] animate-pulse"/>
@@ -124,10 +124,10 @@ export default function MeDashboard() {
             </div>
 
             {/* Name */}
-            <div className="mt-3 font-display font-black text-[26px] leading-[1.1] tracking-tight text-white">
+            <div className="mt-3 font-display font-black text-[22px] leading-[1.1] tracking-tight text-white">
               Hi <span className="text-[#F5C518]">{shortName}</span> 
             </div>
-            <p className="text-[13px] text-white/80 mt-1 leading-snug max-w-[220px]">
+            <p className="text-[12px] text-white/80 mt-1 leading-snug max-w-[210px]">
               We care for health. You focus on life.
             </p>
 
@@ -137,17 +137,17 @@ export default function MeDashboard() {
                 type="button"
                 onClick={() => window.location.href = "/me/tracking"}
                 data-testid="me-hero-pickup"
-                className="mt-5 inline-flex items-center gap-3 bg-white/15 hover:bg-white/25 backdrop-blur-md text-white rounded-2xl border border-white/25 pl-3 pr-4 py-2.5 active:scale-[0.98] transition-transform text-left"
+                className="mt-3 inline-flex items-center gap-3 bg-white/15 hover:bg-white/25 backdrop-blur-md text-white rounded-2xl border border-white/25 pl-3 pr-4 py-2 active:scale-[0.98] transition-transform text-left"
               >
-                <div className="relative w-11 h-11">
+                <div className="relative w-9 h-9">
                   <span className="absolute inset-0 rounded-full bg-white/20 animate-ping"/>
-                  <div className="relative w-11 h-11 rounded-full bg-white text-[#DC2626] flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.25)]">
-                    <Truck size={22} weight="fill"/>
+                  <div className="relative w-9 h-9 rounded-full bg-white text-[#DC2626] flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.25)]">
+                    <Truck size={18} weight="fill"/>
                   </div>
                 </div>
                 <div>
                   <div className="text-[9px] uppercase tracking-[0.18em] text-white/70 font-bold">Next pickup</div>
-                  <div className="text-[13px] font-bold leading-tight text-white">
+                  <div className="text-[12px] font-bold leading-tight text-white">
                     {new Date(nextPickup.date || nextPickup).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}
                     {nextPickup.slot && <span className="text-[#F5C518]"> · {nextPickup.slot}</span>}
                   </div>
@@ -157,14 +157,14 @@ export default function MeDashboard() {
               <Link
                 to="/me/requests?action=new"
                 data-testid="me-hero-request"
-                className="mt-5 inline-flex items-center gap-3 bg-white/15 hover:bg-white/25 backdrop-blur-md text-white rounded-2xl border border-white/25 pl-3 pr-4 py-2.5 active:scale-[0.98] transition-transform"
+                className="mt-3 inline-flex items-center gap-3 bg-white/15 hover:bg-white/25 backdrop-blur-md text-white rounded-2xl border border-white/25 pl-3 pr-4 py-2 active:scale-[0.98] transition-transform"
               >
-                <div className="w-11 h-11 rounded-full bg-white text-[#DC2626] flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.25)]">
-                  <Plus size={22} weight="bold"/>
+                <div className="w-9 h-9 rounded-full bg-white text-[#DC2626] flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.25)]">
+                  <Plus size={18} weight="bold"/>
                 </div>
                 <div>
                   <div className="text-[9px] uppercase tracking-[0.18em] text-white/70 font-bold">Book now</div>
-                  <div className="text-[13px] font-bold leading-tight">Request a pickup</div>
+                  <div className="text-[12px] font-bold leading-tight">Request a pickup</div>
                 </div>
               </Link>
             )}
@@ -173,16 +173,9 @@ export default function MeDashboard() {
             <img
               src={RIGO_AVATAR_URL}
               alt="Rigo mascot"
-              className="absolute -top-4 -right-3 w-[220px] h-[280px] object-contain pointer-events-none select-none rigo-wave"
+              className="absolute -top-2 -right-2 w-[150px] h-[190px] object-contain pointer-events-none select-none rigo-wave"
               style={{ filter: "drop-shadow(0 25px 30px rgba(0,0,0,0.35))" }}
             />
-          </div>
-
-          {/* Bottom stat strip */}
-          <div className="relative bg-white/10 backdrop-blur-md border-t border-white/15 grid grid-cols-3 divide-x divide-white/15">
-            <HeroStat label="Bags balance" value={bagSummary?.balance_bags ?? bagSummary?.available ?? "—"} />
-            <HeroStat label="Certificates" value={s?.total_certificates ?? "—"} />
-            <HeroStat label="Impact CO₂" value={s?.co2_saved_kg != null ? `${s.co2_saved_kg} kg` : "—"} />
           </div>
         </div>
       </section>
@@ -208,21 +201,6 @@ export default function MeDashboard() {
             </Link>
           ))}
         </div>
-      </section>
-
-      {/* ═══════════════════════════════════════════════════════
-          SEARCH
-          ═══════════════════════════════════════════════════════ */}
-      <section className="px-5" data-testid="me-search">
-        <Link to="/me/services" className="block">
-          <div className="flex items-center gap-3 bg-white rounded-2xl border border-gray-100 shadow-[0_4px_20px_rgba(0,0,0,0.04)] px-4 h-14">
-            <MagnifyingGlass size={18} weight="duotone" className="text-gray-400"/>
-            <div className="flex-1 text-[14px] text-gray-400">Search services, medicines, bookings…</div>
-            <div className="w-8 h-8 rounded-lg bg-[#FEE2E2] flex items-center justify-center">
-              <QrCode size={16} weight="duotone" className="text-[#DC2626]"/>
-            </div>
-          </div>
-        </Link>
       </section>
 
       {/* ═══════════════════════════════════════════════════════
@@ -502,36 +480,7 @@ export default function MeDashboard() {
         </Link>
       </div>
 
-      {/* 5. Bag Balance */}
-      {bagSummary && (
-        <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-bag-card">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-md bg-[#F9E4B7] flex items-center justify-center shrink-0">
-              <ShoppingBag size={18} color="#7A5A11" weight="fill"/>
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between mb-1">
-                <div>
-                  <div className="text-[11px] uppercase tracking-[0.18em] text-[#8A8780]">Bag Balance</div>
-                  <div className="font-heading text-2xl text-[#1A1A1A]" data-testid="me-bag-available">
-                    {bagSummary.available_bags}
-                    <span className="text-xs text-[#8A8780] ml-2">available</span>
-                  </div>
-                </div>
-                <button onClick={() => setReqOpen(true)} data-testid="me-bag-request"
-                        className="h-9 px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded text-xs inline-flex items-center gap-1.5">
-                  <Plus size={12}/>Request Bags
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-2 text-center mt-2">
-                <Tile label="Assigned" value={bagSummary.total_assigned}/>
-                <Tile label="Collected" value={bagSummary.total_collected}/>
-                <Tile label="Pending" value={bagSummary.pending_requests}/>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 5. Bag Balance — removed per user request (Feb 2026) */}
 
       {/* 6. Dues */}
       {s.dues.count > 0 && (
@@ -550,10 +499,9 @@ export default function MeDashboard() {
         </Link>
       )}
 
-      {/* 7. Completed · 8. Certificates · 9. Open tickets */}
-      <div className="grid grid-cols-3 gap-3" data-testid="me-stats">
+      {/* 7. Completed · 8. Open tickets  (Certificates removed per user request Feb 2026) */}
+      <div className="grid grid-cols-2 gap-3" data-testid="me-stats">
         <StatCard icon={Package} label="Completed" value={s.completed_tasks} />
-        <StatCard icon={Certificate} label="Certificates" value={s.certificates} />
         <StatCard icon={CurrencyInr} label="Open tickets" value={s.open_tickets} />
       </div>
 
@@ -594,18 +542,7 @@ export default function MeDashboard() {
         </div>
       )}
 
-      {/* 10. Your Green Impact — hero moved to the bottom so daily
-             action items (dues, pickups, bags) get top-of-fold
-             priority. It's still the emotional payoff. */}
-      <div className="rounded-xl bg-[#DC2626] text-white p-5 relative overflow-hidden">
-        <div className="absolute -right-4 -top-4 opacity-10"><Leaf size={140} weight="fill" /></div>
-        <div className="text-[10px] uppercase tracking-[0.24em] opacity-80">Your green impact</div>
-        <div className="font-heading text-4xl mt-1" data-testid="me-co2">{s.impact.co2_kg} <span className="text-xl opacity-80">kg CO₂</span></div>
-        <div className="text-xs opacity-75 mt-1">{s.impact.kg} kg waste diverted · {s.impact.bags} bags collected</div>
-        <Link to="/me/certificates" className="inline-flex items-center gap-1.5 mt-4 text-xs bg-white/15 hover:bg-white/25 transition-colors rounded-full px-3 py-1.5">
-          View certificates <ArrowRight size={12} weight="bold" />
-        </Link>
-      </div>
+      {/* 10. Your Green Impact — removed per user request (Feb 2026) */}
 
       {reqOpen && <BagRequestModal onClose={() => setReqOpen(false)} onCreated={() => { setReqOpen(false); loadBags(); }}/>}
       </div>
