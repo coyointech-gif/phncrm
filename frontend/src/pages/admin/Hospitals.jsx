@@ -9,6 +9,7 @@ import { api, formatApiError } from "../../lib/api";
 import {
   Buildings, Plus, X, Check, Trash, PencilSimple,
   MagnifyingGlass, ShieldCheck, Airplane, FirstAid, DownloadSimple, Upload,
+  User, Key, SirenIcon,
 } from "@phosphor-icons/react";
 
 const KERALA_DISTRICTS = [
@@ -312,6 +313,12 @@ function HospitalForm({ value, onClose, onSaved }) {
                      testid="hf-active"/>
         </div>
 
+        {isEdit && (
+          <div className="mt-6 border-t border-slate-200 pt-4">
+            <DispatcherManager hospitalId={value.id}/>
+          </div>
+        )}
+
         <div className="flex items-center justify-end gap-2 mt-5">
           <button onClick={onClose}
                    className="h-10 px-4 border border-slate-300 text-slate-700 rounded-md text-sm">
@@ -351,5 +358,153 @@ function ToggleRow({ k, f, set, label, testid }) {
         {on ? "YES" : "NO"}
       </span>
     </button>
+  );
+}
+
+
+/* ── Dispatcher (hospital-user) manager ── */
+function DispatcherManager({ hospitalId }) {
+  const [users, setUsers] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ name: "", email: "", password: "", phone: "", role: "dispatcher" });
+
+  const load = async () => {
+    try {
+      const r = await api.get(`/admin/hospitals/${hospitalId}/users`);
+      setUsers(r.data.users || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [hospitalId]);
+
+  const createUser = async () => {
+    if (!form.name || !form.email || form.password.length < 6) {
+      toast.error("Name, email and a 6+ char password are required");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.post(`/admin/hospitals/${hospitalId}/users`, form);
+      toast.success("Dispatcher created — share the credentials securely");
+      setForm({ name: "", email: "", password: "", phone: "", role: "dispatcher" });
+      setShowForm(false);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setBusy(false); }
+  };
+
+  const toggleActive = async (u) => {
+    try {
+      await api.put(`/admin/hospitals/${hospitalId}/users/${u.id}`, { is_active: !u.is_active });
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  const removeUser = async (u) => {
+    if (!window.confirm(`Remove dispatcher ${u.name}?`)) return;
+    try {
+      await api.delete(`/admin/hospitals/${hospitalId}/users/${u.id}`);
+      toast.success("Dispatcher removed");
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  const resetPw = async (u) => {
+    const p = window.prompt(`New password for ${u.name} (min 6 chars):`);
+    if (!p || p.length < 6) return;
+    try {
+      await api.put(`/admin/hospitals/${hospitalId}/users/${u.id}`, { password: p });
+      toast.success("Password reset");
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  return (
+    <div data-testid="hosp-dispatchers">
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          <div className="text-[10px] uppercase tracking-[0.22em] font-semibold text-slate-500">
+            EmDispatch access
+          </div>
+          <div className="font-heading text-base flex items-center gap-1.5">
+            <SirenIcon size={16} weight="duotone" className="text-[#DC2626]"/>
+            Dispatcher accounts
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            Login URL: <code className="bg-slate-100 px-1 rounded">/emdispatch/login</code>
+          </div>
+        </div>
+        <button type="button" onClick={() => setShowForm(true)}
+                data-testid="hosp-disp-add"
+                className="h-9 px-3 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold inline-flex items-center gap-1.5">
+          <Plus size={11} weight="bold"/> Add dispatcher
+        </button>
+      </div>
+
+      {showForm && (
+        <div className="mb-3 p-3 border border-slate-200 rounded-md bg-slate-50 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="Full name"
+                  data-testid="hosp-disp-name"
+                  className={inputCls}/>
+          <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="Email" type="email"
+                  data-testid="hosp-disp-email"
+                  className={inputCls}/>
+          <input value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  placeholder="Password (6+ chars)" type="text"
+                  data-testid="hosp-disp-password"
+                  className={inputCls + " font-mono"}/>
+          <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  placeholder="Phone"
+                  data-testid="hosp-disp-phone"
+                  className={inputCls}/>
+          <div className="sm:col-span-2 flex gap-2 justify-end">
+            <button type="button" onClick={() => setShowForm(false)}
+                     className="h-9 px-3 border border-slate-300 rounded-md text-xs">Cancel</button>
+            <button type="button" onClick={createUser} disabled={busy}
+                     data-testid="hosp-disp-save"
+                     className="h-9 px-3 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded-md text-xs font-semibold">
+              {busy ? "Creating…" : "Create dispatcher"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {users.length === 0 ? (
+        <div className="text-[12px] text-slate-500 italic text-center py-4 border border-dashed border-slate-200 rounded">
+          No dispatcher accounts yet. Add one to enable /emdispatch access for this hospital.
+        </div>
+      ) : (
+        <ul className="space-y-1.5">
+          {users.map(u => (
+            <li key={u.id}
+                data-testid={`hosp-disp-row-${u.id}`}
+                className="flex items-center gap-3 p-2.5 border border-slate-200 rounded-md hover:bg-slate-50">
+              <div className={`w-8 h-8 rounded-full grid place-items-center ${u.is_active ? "bg-[#FEE2E2] text-[#DC2626]" : "bg-slate-200 text-slate-400"}`}>
+                <User size={14} weight="fill"/>
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-semibold text-slate-900 truncate">{u.name}</div>
+                <div className="text-[11px] text-slate-500 truncate">{u.email} · {u.role || "dispatcher"}</div>
+              </div>
+              <button type="button" onClick={() => resetPw(u)}
+                       title="Reset password"
+                       className="p-1.5 rounded hover:bg-slate-200 text-slate-500">
+                <Key size={12}/>
+              </button>
+              <button type="button" onClick={() => toggleActive(u)}
+                       title={u.is_active ? "Disable" : "Enable"}
+                       className={`text-[10px] font-bold px-2 py-1 rounded ${u.is_active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-500"}`}>
+                {u.is_active ? "ACTIVE" : "OFF"}
+              </button>
+              <button type="button" onClick={() => removeUser(u)}
+                       className="p-1.5 rounded hover:bg-rose-100 text-slate-500 hover:text-rose-700">
+                <Trash size={12}/>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

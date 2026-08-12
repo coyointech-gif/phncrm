@@ -7219,3 +7219,51 @@ Lint clean; no backend changes.
 
 Lint clean on all new files; the pre-existing unescaped-entities errors in `ServicePartners.jsx` are older and untouched.
 
+
+---
+## 2026-02-11 · Hospital CSV import + AI Emergency Dispatch Console
+
+### Hospital CSV import (`hospital_routes.py`)
+- `GET /admin/hospitals/csv-template` — streams a template CSV with 16 columns + 2 realistic sample rows (KIMS Trivandrum, GH Ernakulam).
+- `POST /admin/hospitals/import-csv` — multipart upload; upserts by (tenant_id, name); booleans accept `true/yes/1/t`; returns `{ created, updated, skipped, errors[] }` per row.
+- Admin UI: two new buttons in `Hospitals.jsx` header — **Template** and **Upload CSV** — with a hidden file input and toast summaries. Fixed the earlier `api` default-import bug (now uses the named export).
+
+### AI Emergency Dispatch Platform — `/emdispatch`
+Brand-new module for hospital-side emergency-response operations.
+
+#### Backend — `emdispatch_routes.py`
+- **Collections**
+  - `hospital_users` — per-hospital dispatcher accounts with bcrypt-hashed password, active flag, role.
+  - `emdispatch_incidents` — call-taken or app-generated incidents with `triage_priority`, `triage_summary`, `triage_recommendation`, `timeline[]` and status transitions.
+- **Auth**
+  - Dedicated JWT scope `emdispatch` signed with the shared secret; `create_hospital_token()` + `get_current_hospital_user` dependency reject any token with a different scope.
+  - Login: `POST /public/emdispatch/login` (email + password).
+- **AI triage**
+  - `_llm_triage()` calls the Emergent Universal Key via `emergentintegrations.llm.chat.LlmChat` with the Gemini 2.0 Flash model. System prompt returns strict JSON `{ priority, summary, recommendation }`.
+  - `_heuristic_triage()` fallback: keyword classifier over ~40 red/yellow phrases (chest pain, unconscious, hemorrhage, stroke, fever, fracture, etc.). Every incident is guaranteed a priority — the LLM is optional.
+- **Endpoints**
+  - `GET /emdispatch/me` · `GET /emdispatch/incidents` (filter by priority/status) · `POST /emdispatch/incidents` (auto-triage on create) · `GET /emdispatch/incidents/{id}` · `POST /emdispatch/incidents/{id}/status` (open → acknowledged → dispatched → enroute → arrived → closed) · `GET /emdispatch/dashboard` (priority + status counts, last-24 h volume).
+- **Admin CRUD**
+  - `GET|POST /admin/hospitals/{hid}/users` · `PUT|DELETE /admin/hospitals/{hid}/users/{uid}` — super-admin creates/manages dispatcher accounts.
+
+#### Frontend
+- **`lib/emdispatchApi.js`** — dedicated axios client with `rescigo_emdispatch_token` local-storage key + a 401 interceptor that bounces back to `/emdispatch/login`.
+- **`pages/emdispatch/EmDispatchLogin.jsx`** at `/emdispatch/login` — dark, on-brand hospital sign-in with red siren mark.
+- **`pages/emdispatch/EmDispatchConsole.jsx`** at `/emdispatch/console`:
+  - Sticky top bar with hospital name, refresh, "New call", sign-out.
+  - 5-tile stat strip: Active total · RED · YELLOW · GREEN · Last 24 h.
+  - Priority + status filter chips (auto-refresh every 15 s).
+  - **Three-column priority queue** (RED / YELLOW / GREEN) with per-incident cards showing name, age, chief complaint, address and status pill.
+  - Detail drawer with chief complaint + symptoms + **AI triage recommendation** + one-tap call button + timeline + "Advance to next status" action.
+  - **Guided call-taking sheet** (patient name, age, gender, phone, chief complaint, symptoms, address, landmark) — POSTs to `/emdispatch/incidents` which triggers AI triage server-side.
+- **Admin — `pages/admin/Hospitals.jsx`**: New `DispatcherManager` block inside the hospital-edit modal; add, list, reset-password, disable, delete dispatcher accounts; shows the `/emdispatch/login` URL for handover.
+- Routes registered in `App.js`: `/emdispatch` redirects to `/emdispatch/login`.
+
+### Verified end-to-end
+- Seeded a KIMS-Trivandrum dispatcher (`dispatcher@kims.example.com` / `emd12345`).
+- Login returned a scoped JWT + hospital metadata.
+- POSTed a "severe chest pain radiating to left arm" incident → **heuristic classifier tagged RED** with "Dispatch nearest ALS/ACLS ambulance immediately. Alert trauma team.".
+- Dashboard aggregation now shows `priorities.RED=1, active_total=1, last_24h_total=1`.
+
+Test credentials saved to `/app/memory/test_credentials.md`.
+

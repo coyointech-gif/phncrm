@@ -94,6 +94,11 @@ from hospital_routes import (  # noqa: E402
     admin_router as hospital_admin_router,
     customer_router as hospital_customer_router,
 )
+from emdispatch_routes import (  # noqa: E402
+    public_router as emdispatch_public_router,
+    hospital_router as emdispatch_hospital_router,
+    admin_router as emdispatch_admin_router,
+)
 from staff_portal_routes import (  # noqa: E402
     partner_router as staff_portal_partner_router,
     staff_router as staff_portal_staff_router,
@@ -244,6 +249,9 @@ api_router.include_router(reg_cert_public_router)
 api_router.include_router(sync_router)
 api_router.include_router(hospital_admin_router)
 api_router.include_router(hospital_customer_router)
+api_router.include_router(emdispatch_public_router)
+api_router.include_router(emdispatch_hospital_router)
+api_router.include_router(emdispatch_admin_router)
 
 app.include_router(api_router)
 

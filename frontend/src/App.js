@@ -81,6 +81,8 @@ import SDG2030 from "./pages/marketing/SDG2030";
 import SitePages from "./pages/admin/SitePages";
 import ServicePartnersAdmin from "./pages/admin/ServicePartners";
 import Hospitals from "./pages/admin/Hospitals";
+import EmDispatchLogin from "./pages/emdispatch/EmDispatchLogin";
+import EmDispatchConsole from "./pages/emdispatch/EmDispatchConsole";
 import PartnerPortalLogin from "./pages/partner_portal/PartnerLogin";
 import PartnerPortalDashboard from "./pages/partner_portal/PartnerDashboard";
 import PartnerListings from "./pages/partner_portal/PartnerListings";
@@ -249,6 +251,9 @@ function App() {
               <Route path="/" element={<RootGate/>} />
               <Route path="/health" element={<G path="/health" label="Health Services"><HealthLanding /></G>} />
               <Route path="/hygiene" element={<G path="/hygiene" label="Hygiene Services"><HygieneLanding /></G>} />
+              <Route path="/emdispatch" element={<Navigate to="/emdispatch/login" replace/>}/>
+              <Route path="/emdispatch/login" element={<EmDispatchLogin/>}/>
+              <Route path="/emdispatch/console" element={<EmDispatchConsole/>}/>
               <Route path="/government" element={<GovernmentPortal />} />
               <Route path="/for-government" element={<G path="/for-government" label="For Government"><ForGovernment /></G>} />
               <Route path="/for-companies" element={<G path="/for-companies" label="For Companies"><ForCompanies /></G>} />
