@@ -648,7 +648,7 @@ export function EmergencyContacts() {
   };
 
   return (
-    <div className="space-y-4 px-4 py-4" data-testid="me-emergency">
+    <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="me-emergency">
       <BackHeader to="/me/health" title="Emergency"
                     subtitle="One-touch call · saved contacts"/>
 

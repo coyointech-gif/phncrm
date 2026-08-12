@@ -139,7 +139,7 @@ export function DoctorList() {
   useEffect(() => { load(); }, [mode]);
 
   return (
-    <div className="space-y-4 px-4 py-4" data-testid="doctor-list">
+    <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="doctor-list">
       <BackHeader to="/me/health" title="Doctor consultation"/>
       <div className="flex gap-2 flex-wrap">
         <div className="relative flex-1 min-w-[200px]">
@@ -270,7 +270,7 @@ export function DoctorDetail() {
   };
 
   return (
-    <div className="space-y-4 px-4 py-4" data-testid="doctor-detail">
+    <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="doctor-detail">
       <BackHeader to="/me/health/doctors" title={doctor.name}/>
       <div className="bg-white rounded-xl border border-[#E5E2D9] p-5">
         <div className="flex items-start gap-4">
@@ -327,9 +327,9 @@ export function DoctorDetail() {
       </div>
 
       {/* Form */}
-      <div className="bg-white rounded-xl border border-[#E5E2D9] p-5">
+      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4 sm:p-5">
         <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780] mb-3">Patient & visit info</div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="Patient name" v={form.patient_name} onChange={v => setForm({ ...form, patient_name: v })}/>
           <Field label="Age" v={form.patient_age} onChange={v => setForm({ ...form, patient_age: v })} type="number"/>
           <div>
@@ -369,7 +369,7 @@ export function LabList() {
       .catch(e => { toast.error(formatErr(e)); setLoading(false); });
   }, []);
   return (
-    <div className="space-y-4 px-4 py-4" data-testid="lab-list">
+    <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="lab-list">
       <BackHeader to="/me/health" title="Lab tests"/>
       {loading && <Skeleton/>}
       <div className="grid md:grid-cols-2 gap-3">
@@ -459,9 +459,9 @@ export function LabDetail() {
 
   if (!partner) return <Skeleton/>;
   return (
-    <div className="space-y-4 px-4 py-4" data-testid="lab-detail">
+    <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="lab-detail">
       <BackHeader to="/me/health/labs" title={partner.name}/>
-      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4">
+      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4 sm:p-5">
         <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">Visit type</div>
         <div className="mt-2 grid grid-cols-2 gap-2 max-w-md">
           <button onClick={() => setVisitType("home")} data-testid="visit-home"
@@ -479,7 +479,7 @@ export function LabDetail() {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4">
+      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4 sm:p-5">
         <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780] mb-2">Tests ({tests.length})</div>
         <ul className="divide-y divide-[#F0ECE3]">
           {tests.map(t => (
@@ -497,8 +497,8 @@ export function LabDetail() {
         </ul>
       </div>
 
-      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4">
-        <div className="grid grid-cols-2 gap-3">
+      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4 sm:p-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Date</label>
             <input type="date" value={date} onChange={e => setDate(e.target.value)}
@@ -518,7 +518,7 @@ export function LabDetail() {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4">
+      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4 sm:p-5">
         <div className="flex items-center justify-between text-sm">
           <span className="text-[#5C5A55]">Tests subtotal</span>
           <span className="font-mono">₹{testTotal.toLocaleString("en-IN")}</span>
@@ -561,7 +561,7 @@ export function AmbulanceList() {
   useEffect(() => { load(); }, [vehClass]);
 
   return (
-    <div className="space-y-4 px-4 py-4" data-testid="amb-list">
+    <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="amb-list">
       <BackHeader to="/me/health" title="Ambulance"/>
       <div className="bg-[#FCEEEA] border border-[#F0DAD3] rounded-xl p-4 flex items-start gap-3">
         <Lightning size={20} weight="duotone" color="#7A2E18" className="flex-none mt-0.5"/>
@@ -649,9 +649,9 @@ export function AmbulanceBook() {
 
   if (!partner) return <Skeleton/>;
   return (
-    <div className="space-y-4 px-4 py-4" data-testid="amb-book">
+    <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="amb-book">
       <BackHeader to="/me/health/ambulance" title={partner.name}/>
-      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4">
+      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4 sm:p-5">
         <div className="grid grid-cols-2 gap-2 max-w-md">
           <button onClick={() => setReqType("emergency")} data-testid="req-emergency"
                    className={`p-3 rounded-lg border text-left ${reqType === "emergency" ? "border-[#7A2E18] bg-[#FCEEEA]" : "border-[#E5E2D9]"}`}>
@@ -681,12 +681,12 @@ export function AmbulanceBook() {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4">
-        <div className="grid grid-cols-2 gap-3">
+      <div className="bg-white rounded-xl border border-[#E5E2D9] p-4 sm:p-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="Pickup address *" v={form.pickup_address} onChange={v => setForm({ ...form, pickup_address: v })} wide multiline testid="amb-pickup"/>
           <Field label="Drop address" v={form.drop_address} onChange={v => setForm({ ...form, drop_address: v })} wide multiline/>
           {reqType === "scheduled" && (
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Scheduled at *</label>
               <input type="datetime-local" value={form.scheduled_at} onChange={e => setForm({ ...form, scheduled_at: e.target.value })}
                       className="mt-1 h-9 w-full border border-[#E5E2D9] rounded px-2 text-sm"/>
@@ -725,7 +725,7 @@ export function MyHealthBookings() {
   useEffect(() => { load(); }, [type]);
 
   return (
-    <div className="space-y-4 px-4 py-4" data-testid="my-health-bookings">
+    <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="my-health-bookings">
       <BackHeader to="/me/health" title="My health bookings"/>
       <div className="flex gap-2">
         {[
@@ -871,16 +871,16 @@ function BackHeader({ to, title }) {
 
 function Field({ label, v, onChange, type = "text", placeholder = "", multiline = false, wide = false, testid }) {
   return (
-    <div className={wide ? "col-span-2" : ""}>
+    <div className={wide ? "sm:col-span-2" : ""}>
       <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">{label}</label>
       {multiline ? (
         <textarea value={v ?? ""} onChange={e => onChange(e.target.value)} rows={3}
                    placeholder={placeholder} data-testid={testid}
-                   className="mt-1 w-full border border-[#E5E2D9] rounded px-2 py-1.5 text-sm"/>
+                   className="mt-1 w-full border border-[#E5E2D9] rounded-md px-3 py-2 text-sm"/>
       ) : (
         <input value={v ?? ""} onChange={e => onChange(e.target.value)} type={type}
                 placeholder={placeholder} data-testid={testid}
-                className="mt-1 h-9 w-full border border-[#E5E2D9] rounded px-2 text-sm"/>
+                className="mt-1 h-10 w-full border border-[#E5E2D9] rounded-md px-3 text-sm"/>
       )}
     </div>
   );
@@ -968,7 +968,7 @@ export function VaccineReminders() {
   };
 
   return (
-    <div className="space-y-4 px-4 py-4" data-testid="me-vaccines">
+    <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="me-vaccines">
       <BackHeader to="/me/health" title="Vaccine reminders"/>
       <LovedOnePicker items={lovedOnes} value={selectedId} onChange={setSelectedId}/>
 
@@ -1324,7 +1324,7 @@ export function PillReminders() {
   const TIMES = ["morning", "afternoon", "evening", "night"];
 
   return (
-    <div className="space-y-4 px-4 py-4" data-testid="me-pills">
+    <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="me-pills">
       <BackHeader to="/me/health" title="Pill reminders"/>
       <button
         type="button"

@@ -7090,3 +7090,25 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 - All three files lint clean (only harmless unused `eslint-disable-next-line` warnings, pre-existing).
 - Backend unchanged; existing curl for `/me/orders` proves subcategory filter data path is intact.
 
+
+---
+## 2026-02-11 · Health-services UI breathing room (mobile)
+
+Users reported that when Home-collection visit type was selected, the health-service booking pages (doctors, labs, ambulance, pharmacy, equipment rental, emergency contacts) had content pressed up against the phone edges.
+
+### Changes in `MeHealth.jsx`
+- All page shells: `px-4 py-4` → `px-4 sm:px-6 py-5` (extra breathing room on mobile & tablet).
+- All card containers: `p-4` / `p-5` → `p-4 sm:p-5` (consistent inner padding with device size).
+- Form input grids: `grid grid-cols-2 gap-3` → `grid grid-cols-1 sm:grid-cols-2 gap-3` — single-column on mobile so name / age / phone / address fields no longer squeeze into 178px cells.
+- `Field` helper: `col-span-2` → `sm:col-span-2`; input height bumped from `h-9` → `h-10`; padding from `px-2` → `px-3`; rounded corners from `rounded` → `rounded-md` for a softer, tap-friendly look.
+- The Ambulance "Scheduled at" wide input, doctor/lab visit-mode buttons, and lab home-collection totals all inherit the new responsive grid.
+
+### `MeCare.jsx`
+- Emergency Contacts page (`/me/health/emergency`) outer padding bumped to `px-4 sm:px-6 py-5` for consistency with the health hub.
+
+### Scope
+- Pharmacy and Equipment-rental storefronts already routed through `MeServices` which uses the shared `MeSection`/`MePageTitle` primitives (px-5), so no change was needed there.
+- Checkout modals inside `MeServices.jsx` use a `max-w-md p-6` card so they were already comfortable on mobile.
+
+Lint clean; no backend changes.
+
