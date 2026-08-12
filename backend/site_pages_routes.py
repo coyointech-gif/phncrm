@@ -33,6 +33,8 @@ DEFAULT_TENANT = os.environ.get("DEFAULT_TENANT_ID", "tenant_rescigo_default")
 SITE_PAGES = [
     # Main
     {"path": "/",                    "label": "Home",                "group": "Main"},
+    {"path": "/health",              "label": "Health Services",     "group": "Main"},
+    {"path": "/hygiene",             "label": "Hygiene Services",    "group": "Main"},
     {"path": "/about",               "label": "About Us",            "group": "Main"},
     {"path": "/contact",             "label": "Contact",             "group": "Main"},
 
@@ -304,9 +306,17 @@ async def _send_daily_health_check(tenant_id: str):
 async def public_site_pages():
     doc = await _get_doc(DEFAULT_TENANT)
     pages = _resolve(doc.get("pages") or {})
+    home_path = doc.get("home_path") or "/"
+    # Guard: home_path must be an enabled Main-group page, else fall back to "/"
+    main_paths = {p["path"] for p in SITE_PAGES if p["group"] == "Main"}
+    if home_path not in main_paths or not pages.get(home_path, {}).get("enabled", True):
+        home_path = "/"
     # Returns {path: {page: bool, menu: bool}} for each configured route.
-    return {p: {"page": v["enabled"], "menu": v["menu_enabled"]}
-             for p, v in pages.items()}
+    return {
+        "pages": {p: {"page": v["enabled"], "menu": v["menu_enabled"]}
+                   for p, v in pages.items()},
+        "home_path": home_path,
+    }
 
 
 # ----------- Admin -----------
@@ -317,7 +327,30 @@ async def admin_list_site_pages(user: dict = Depends(ADMIN_DEP)):
     return {
         "pages": pages,
         "last_health_check_at": doc.get("last_health_check_at"),
+        "home_path": doc.get("home_path") or "/",
     }
+
+
+class SetHomeIn(BaseModel):
+    path: str
+
+
+@admin_router.put("/set-home")
+async def set_home_page(body: SetHomeIn, user: dict = Depends(ADMIN_DEP)):
+    """Choose which Main-group page renders at "/". If any Main page other than
+    "/" is picked, unauthenticated visits to "/" get redirected there."""
+    main_paths = {p["path"] for p in SITE_PAGES if p["group"] == "Main"}
+    if body.path not in main_paths:
+        raise HTTPException(400, "Home path must be a Main-group page")
+    await db.site_settings.update_one(
+        {"tenant_id": user["tenant_id"]},
+        {"$set": {"home_path": body.path,
+                   "updated_at": now_iso(),
+                   "updated_by_id": user["id"]}},
+        upsert=True,
+    )
+    await audit(user["tenant_id"], user["id"], "site-page.set-home", body.path)
+    return {"ok": True, "home_path": body.path}
 
 
 class ToggleIn(BaseModel):

@@ -7033,3 +7033,35 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 - Analysis endpoint returns 6 cycles including the newly added one with `length_days=5` and `cycle_length=12`.
 - Delete range cleans up successfully (`deleted:5`).
 
+
+---
+## 2026-02-11 · /health & /hygiene public pages + admin "Set as Home"
+
+### New public marketing pages
+- **`/health`** — `pages/marketing/HealthLanding.jsx`. Mobile-first responsive layout: red accent hero with a live "Today · Family care" preview card, 8-tile service grid (doctors, nursing, ambulance, medicine, mother-and-baby, elder, pet, records), reminders strip, 3-step "how it works", trust badges, CTA banner.
+- **`/hygiene`** — `pages/marketing/HygieneLanding.jsx`. Green accent hero with a live QR chain-of-custody preview card, 8-tile service grid (BMW, segregation, sanitary bin, sharps, certificates, home/clinic, bulk/institutional, compliance reports), why-us bullets, 3-step "how it works", CTA banner.
+- Both use existing `_shared` primitives (`MarketingNav`, `MarketingFooter`, `Eyebrow`, `FeatureCard`, `BulletList`, `CtaBanner`) so nav/footer styling matches the rest of the site.
+- Routes registered in `App.js` and gated through `<G>` visibility wrapper.
+- Both pages added to `SITE_PAGES` catalog (`Main` group), so they show in admin Public Pages Visibility with page + menu + home toggles.
+
+### Backend (`site_pages_routes.py`)
+- Added `/health` and `/hygiene` to `SITE_PAGES` (Main group).
+- Response of `GET /public/site-pages` is now `{ pages: {...}, home_path: "/" }` (still backward-compatible; legacy flat responses are handled by the frontend).
+- `GET /admin/site-pages` returns `home_path`.
+- New `PUT /admin/site-pages/set-home` — validates path is a Main-group page, persists on the `site_settings` doc, audits the change.
+- Public endpoint auto-falls-back to `/` when the chosen home page is currently disabled.
+
+### Frontend admin (`SitePages.jsx`)
+- Shows a star button on Main-group rows to Set-as-Home. Only enabled pages are pickable; the current home is highlighted with an amber ring + "Home" badge in the row header.
+- Group header for Main shows the current home path.
+- Optimistic update; toast on success/failure; rolls back on error.
+
+### Frontend router (`App.js`, `lib/sitePages.jsx`)
+- `SitePagesProvider` reads the new shape; exposes `homePath` via `useHomePath()`.
+- Root route uses new `<RootGate/>`: if `home_path !== "/"`, visitors to `/` get redirected to the chosen page. Otherwise the default HomePage renders (with normal visibility gate).
+
+### Verified via curl + browser
+- `GET /public/site-pages` → `{home_path:"/", pages: {..., "/health":{...}, "/hygiene":{...}}}` — 21 pages total.
+- Direct Mongo update of `home_path=/health` immediately reflected in the public endpoint; reset back to `/` verified.
+- `/health` and `/hygiene` render end-to-end on desktop; layouts are responsive down to 400px width (`grid md:grid-cols-2`, `sm:grid-cols-2 lg:grid-cols-4`, order-first stacking on mobile).
+

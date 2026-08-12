@@ -5,7 +5,7 @@ import axios from "axios";
 import { toast } from "sonner";
 import {
   Eye, EyeSlash, ArrowSquareOut, Globe, Article, ChartLine,
-  House, GameController, Scales, Envelope, PaperPlane,
+  House, GameController, Scales, Envelope, PaperPlane, Star,
 } from "@phosphor-icons/react";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -35,12 +35,15 @@ export default function SitePages() {
   const [busy, setBusy] = useState({});
   const [lastCheck, setLastCheck] = useState(null);
   const [sending, setSending] = useState(false);
+  const [homePath, setHomePath] = useState("/");
+  const [settingHome, setSettingHome] = useState(null);
 
   const load = async () => {
     try {
       const r = await api.get("/admin/site-pages");
       setPages(r.data.pages || []);
       setLastCheck(r.data.last_health_check_at || null);
+      setHomePath(r.data.home_path || "/");
     } catch (e) { toast.error(fmtErr(e)); }
   };
   useEffect(() => { load(); }, []);
@@ -82,6 +85,23 @@ export default function SitePages() {
       setTimeout(load, 800);
     } catch (e) { toast.error(fmtErr(e)); }
     setSending(false);
+  };
+
+  const setAsHome = async (path) => {
+    if (path === homePath) return;
+    setSettingHome(path);
+    const prev = homePath;
+    setHomePath(path);  // optimistic
+    try {
+      await api.put("/admin/site-pages/set-home", { path });
+      toast.success(path === "/"
+        ? "Home reset to default landing page"
+        : `Home page set to ${path}`);
+    } catch (e) {
+      toast.error(fmtErr(e));
+      setHomePath(prev);
+    }
+    setSettingHome(null);
   };
 
   const groups = pages.reduce((acc, p) => {
@@ -141,12 +161,20 @@ export default function SitePages() {
 
         {Object.entries(groups).map(([group, rows]) => {
           const meta = GROUP_META[group] || GROUP_META.Company;
+          const isMain = group === "Main";
           return (
             <section key={group} className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-2 bg-slate-50/50">
                 <meta.Icon size={14} weight="duotone" style={{ color: meta.color }}/>
                 <div className="text-[10px] uppercase tracking-[0.22em] font-semibold text-slate-700">{group}</div>
-                <div className="ml-auto hidden md:flex items-center gap-10 pr-1 text-[9px] uppercase tracking-[0.22em] font-semibold text-slate-400">
+                {isMain && (
+                  <div className="ml-2 text-[10px] font-mono text-slate-500 bg-white border border-slate-200 rounded px-1.5 py-0.5"
+                       data-testid="current-home-path">
+                    Home: <b className="text-slate-800">{homePath}</b>
+                  </div>
+                )}
+                <div className="ml-auto hidden md:flex items-center gap-6 pr-1 text-[9px] uppercase tracking-[0.22em] font-semibold text-slate-400">
+                  {isMain && <span className="w-[64px] text-center">Home</span>}
                   <span className="w-[72px] text-center">Page live</span>
                   <span className="w-[72px] text-center">In menu</span>
                 </div>
@@ -154,8 +182,9 @@ export default function SitePages() {
               <div className="divide-y divide-slate-100">
                 {rows.map(p => {
                   const menuOn = p.menu_enabled !== false;  // default ON
+                  const isHome = isMain && p.path === homePath;
                   return (
-                  <div key={p.path} data-testid={`site-page-row-${p.path.slice(1)}`}
+                  <div key={p.path} data-testid={`site-page-row-${p.path.slice(1) || "root"}`}
                        className="px-5 py-4 flex items-center gap-4 hover:bg-slate-50/30">
                     <div className={`w-9 h-9 rounded-lg grid place-items-center flex-none ${
                       p.enabled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-400"
@@ -163,17 +192,25 @@ export default function SitePages() {
                       {p.enabled ? <Eye size={14} weight="duotone"/> : <EyeSlash size={14} weight="duotone"/>}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="font-medium text-slate-900">{p.label}</div>
+                      <div className="font-medium text-slate-900 flex items-center gap-2">
+                        {p.label}
+                        {isHome && (
+                          <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-[0.18em] px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded"
+                                data-testid={`home-badge-${p.path.slice(1) || "root"}`}>
+                            <Star size={10} weight="fill"/> Home
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] font-mono text-slate-500 mt-0.5">{p.path}</div>
                       {p.enabled && !menuOn && (
                         <div className="text-[10px] text-amber-700 mt-1 inline-flex items-center gap-1"
-                             data-testid={`hidden-menu-badge-${p.path.slice(1)}`}>
+                             data-testid={`hidden-menu-badge-${p.path.slice(1) || "root"}`}>
                           Page is live but hidden from nav menu
                         </div>
                       )}
                       {!p.enabled && menuOn && (
                         <div className="text-[10px] text-rose-700 mt-1 inline-flex items-center gap-1"
-                             data-testid={`dead-menu-badge-${p.path.slice(1)}`}>
+                             data-testid={`dead-menu-badge-${p.path.slice(1) || "root"}`}>
                           Menu link visible — page itself is hidden
                         </div>
                       )}
@@ -181,21 +218,40 @@ export default function SitePages() {
                     {p.enabled && (
                       <a href={p.path} target="_blank" rel="noreferrer"
                          className="text-xs text-slate-500 hover:text-slate-900 inline-flex items-center gap-1 px-2 py-1 rounded hover:bg-slate-100"
-                         data-testid={`open-${p.path.slice(1)}`}>
+                         data-testid={`open-${p.path.slice(1) || "root"}`}>
                         <ArrowSquareOut size={11}/> View
                       </a>
                     )}
-                    <div className="flex items-center gap-8 pr-1">
+                    <div className="flex items-center gap-6 pr-1">
+                      {isMain && (
+                        <div className="flex flex-col items-center gap-1 w-[64px]">
+                          <button
+                            onClick={() => setAsHome(p.path)}
+                            disabled={!p.enabled || settingHome === p.path}
+                            data-testid={`set-home-${p.path.slice(1) || "root"}`}
+                            title={!p.enabled
+                              ? "Enable this page first"
+                              : isHome ? "Currently the home page" : "Set as home page"}
+                            className={`w-9 h-9 rounded-full grid place-items-center transition-colors ${
+                              isHome
+                                ? "bg-amber-100 text-amber-700 ring-2 ring-amber-400"
+                                : "bg-slate-100 text-slate-400 hover:bg-amber-50 hover:text-amber-600"
+                            } disabled:opacity-40 disabled:cursor-not-allowed`}>
+                            <Star size={16} weight={isHome ? "fill" : "regular"}/>
+                          </button>
+                          <span className="md:hidden text-[9px] uppercase tracking-[0.2em] text-slate-500">Home</span>
+                        </div>
+                      )}
                       <div className="flex flex-col items-center gap-1 w-[72px]">
                         <Toggle checked={p.enabled} disabled={!!busy[`${p.path}:page`]}
                                 onChange={(v) => toggle(p.path, "page", v)}
-                                testid={`toggle-${p.path.slice(1)}`}/>
+                                testid={`toggle-${p.path.slice(1) || "root"}`}/>
                         <span className="md:hidden text-[9px] uppercase tracking-[0.2em] text-slate-500">Page</span>
                       </div>
                       <div className="flex flex-col items-center gap-1 w-[72px]">
                         <Toggle checked={menuOn} disabled={!!busy[`${p.path}:menu`]}
                                 onChange={(v) => toggle(p.path, "menu", v)}
-                                testid={`toggle-menu-${p.path.slice(1)}`}/>
+                                testid={`toggle-menu-${p.path.slice(1) || "root"}`}/>
                         <span className="md:hidden text-[9px] uppercase tracking-[0.2em] text-slate-500">Menu</span>
                       </div>
                     </div>
@@ -207,6 +263,7 @@ export default function SitePages() {
         })}
 
         <div className="text-[11px] text-slate-500 italic leading-relaxed">
+          <b>Home</b> star (Main pages only) chooses which page loads at <code>/</code>. Only enabled pages can be picked.&nbsp;
           <b>Page live</b> controls whether the public page itself loads — hidden pages show a "coming soon" screen.&nbsp;
           <b>In menu</b> controls whether the page appears in the public nav dropdown — you can keep a live page off the menu, or keep a menu link pointing to a hidden page.
         </div>

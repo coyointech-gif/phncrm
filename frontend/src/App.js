@@ -8,6 +8,8 @@ import ProtectedRoute from "./lib/ProtectedRoute";
 
 import HomePage from "./pages/marketing/HomePage";
 import ServiceLandingPage, { ServicesHub } from "./pages/marketing/ServiceLandingPage";
+import HealthLanding from "./pages/marketing/HealthLanding";
+import HygieneLanding from "./pages/marketing/HygieneLanding";
 import GovernmentPortal from "./pages/marketing/GovernmentPortal";
 import Terms from "./pages/marketing/Terms";
 import Refund from "./pages/marketing/Refund";
@@ -86,7 +88,7 @@ import PartnerDeliveries from "./pages/partner_portal/PartnerDeliveries";
 import PartnerHealth from "./pages/partner_portal/PartnerHealth";
 import MeOrders from "./pages/me/MeOrders";
 import { CourierAuthExchange, CourierLogin, CourierHome, CourierTaskDetail } from "./pages/courier/CourierApp";
-import { SitePagesProvider, useIsPageEnabled } from "./lib/sitePages";
+import { SitePagesProvider, useIsPageEnabled, useHomePath } from "./lib/sitePages";
 import {
   PartnerLogin, PartnerBrandedLogin, PartnerLayout, PartnerOverview, PartnerUsers, PartnerPrograms,
   PartnerProgress, PartnerCertificates, PartnerBranding, PartnerBilling,
@@ -211,6 +213,17 @@ const G = ({ path, label, children }) => {
   return enabled ? children : <ComingSoon pageLabel={label}/>;
 };
 
+// Root ("/") gate — if the super-admin picked a different Main-group page as
+// the homepage, redirect there. Otherwise render the default HomePage.
+const RootGate = () => {
+  const homePath = useHomePath();
+  const homeEnabled = useIsPageEnabled("/");
+  if (homePath && homePath !== "/") {
+    return <Navigate to={homePath} replace/>;
+  }
+  return homeEnabled ? <HomePage/> : <ComingSoon pageLabel="Home"/>;
+};
+
 function App() {
   return (
     <div className="App">
@@ -232,7 +245,9 @@ function App() {
                 super-admin flips public_chat_enabled off. */}
             <PublicChatWidget />
             <Routes>
-              <Route path="/" element={<G path="/" label="Home"><HomePage /></G>} />
+              <Route path="/" element={<RootGate/>} />
+              <Route path="/health" element={<G path="/health" label="Health Services"><HealthLanding /></G>} />
+              <Route path="/hygiene" element={<G path="/hygiene" label="Hygiene Services"><HygieneLanding /></G>} />
               <Route path="/government" element={<GovernmentPortal />} />
               <Route path="/for-government" element={<G path="/for-government" label="For Government"><ForGovernment /></G>} />
               <Route path="/for-companies" element={<G path="/for-companies" label="For Companies"><ForCompanies /></G>} />

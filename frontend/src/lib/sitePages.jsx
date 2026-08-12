@@ -8,21 +8,35 @@ import axios from "axios";
  * Legacy backend responses shaped as `{ "<path>": boolean }` are accepted too,
  * and treated as "both flags equal this bool" (pre-split behavior).
  */
-const Ctx = createContext({ enabled: {}, ready: false });
+const Ctx = createContext({ enabled: {}, homePath: "/", ready: false });
 
 export function SitePagesProvider({ children }) {
   const [enabled, setEnabled] = useState({});
+  const [homePath, setHomePath] = useState("/");
   const [ready, setReady] = useState(false);
   useEffect(() => {
     axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/public/site-pages`)
-      .then(r => setEnabled(r.data || {}))
-      .catch(() => setEnabled({}))
+      .then(r => {
+        // New shape: { pages: {...}, home_path: "/..." }
+        // Legacy shape: flat map of paths (pre-Feb-2026)
+        const data = r.data || {};
+        if (data.pages && typeof data.pages === "object") {
+          setEnabled(data.pages);
+          setHomePath(data.home_path || "/");
+        } else {
+          setEnabled(data);
+          setHomePath("/");
+        }
+      })
+      .catch(() => { setEnabled({}); setHomePath("/"); })
       .finally(() => setReady(true));
   }, []);
-  return <Ctx.Provider value={{ enabled, ready }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ enabled, homePath, ready }}>{children}</Ctx.Provider>;
 }
 
 export const useSitePages = () => useContext(Ctx);
+
+export const useHomePath = () => useContext(Ctx).homePath;
 
 /** Returns true if the public page at `path` should be rendered (not blocked
  *  by the visibility toggle). Defaults to true while the config is still
