@@ -186,6 +186,26 @@ function BookingCard({ b, onCancel }) {
   const Icon = meta.Icon;
   const st = STATUS_TONE[b.status] || { label: b.status, tone: "text-[#5C5A55] bg-[#E5E2D9]" };
   const canCancel = ["requested", "confirmed"].includes(b.status);
+
+  // Compute a booking-specific service name from details (varies by type).
+  const d = b.details || {};
+  let serviceName = "";
+  if (b.type === "doctor") {
+    serviceName = [d.specialty, d.mode && `(${String(d.mode).replace(/_/g, " ")})`]
+      .filter(Boolean).join(" ");
+  } else if (b.type === "lab") {
+    const tests = Array.isArray(d.tests) ? d.tests : [];
+    if (tests.length === 1) serviceName = tests[0]?.name || "Lab test";
+    else if (tests.length > 1) serviceName = `${tests[0]?.name || "Lab test"} +${tests.length - 1} more`;
+  } else if (b.type === "ambulance") {
+    serviceName = d.vehicle_type || d.pickup_type || "Ambulance dispatch";
+  } else if (b.type === "home_nursing") {
+    serviceName = d.service_type || d.package_name || d.duration_hours
+      ? `${d.service_type || "Home nursing"}${d.duration_hours ? ` · ${d.duration_hours}h` : ""}`
+      : "Home nursing visit";
+  }
+  serviceName = (serviceName || "").trim();
+
   return (
     <div className="bg-white border border-[#E5E2D9] rounded-md p-3 sm:p-4"
          data-testid={`me-book-card-${b.id}`}>
@@ -199,14 +219,24 @@ function BookingCard({ b, onCancel }) {
             <span className={`px-1.5 py-0.5 rounded text-[9px] uppercase tracking-[0.14em] font-semibold ${st.tone}`}>
               {st.label}
             </span>
-            {b.booking_no && (
-              <span className="ml-auto text-[10px] font-mono text-[#8A8780]">
-                #{b.booking_no}
+            {(b.booking_no || b.no) && (
+              <span className="ml-auto text-[10px] font-mono text-[#8A8780]"
+                    data-testid={`me-book-no-${b.id}`}>
+                #{b.booking_no || b.no}
               </span>
             )}
           </div>
+          {serviceName && (
+            <div className="text-[13px] font-semibold text-[#1A1A1A] mt-1 capitalize"
+                 data-testid={`me-book-service-${b.id}`}>
+              {serviceName}
+            </div>
+          )}
           {b.partner_name && (
-            <div className="text-[12px] text-[#5C5A55] mt-0.5">{b.partner_name}</div>
+            <div className="text-[12px] text-[#5C5A55] mt-0.5"
+                 data-testid={`me-book-partner-${b.id}`}>
+              {b.partner_name}
+            </div>
           )}
           <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1 text-[11px] text-[#5C5A55]">
             {(b.scheduled_at || b.slot_start) && (

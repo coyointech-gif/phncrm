@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { custApi } from "../../lib/customerApi";
 import { openRazorpay } from "../../lib/razorpay";
@@ -17,9 +17,20 @@ const STATUS_META = {
   cancelled:   { label: "Cancelled",   Icon: XCircle,     color: "#7A2E18" },
 };
 
+// Category filters — matches partner_subcategory persisted on each order.
+const CATEGORY_FILTERS = {
+  all:       { label: "All orders",      subs: null },
+  biohazard: { label: "Biohazard store", subs: ["biohazard_store"] },
+  pharmacy:  { label: "Pharmacy",         subs: ["pharmacy"] },
+  equipment: { label: "Equipment",        subs: ["equipment_sale", "equipment_rental"] },
+};
+
 export default function MeOrders() {
   const [orders, setOrders] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const category = params.get("category") || "all";
+  const catMeta = CATEGORY_FILTERS[category] || CATEGORY_FILTERS.all;
 
   const load = async () => {
     try {
@@ -28,6 +39,12 @@ export default function MeOrders() {
     } catch (e) { toast.error(e?.response?.data?.detail || "Could not load orders"); }
   };
   useEffect(() => { load(); }, []);
+
+  const filtered = useMemo(() => {
+    if (!orders) return null;
+    if (!catMeta.subs) return orders;
+    return orders.filter(o => catMeta.subs.includes(o.partner_subcategory));
+  }, [orders, catMeta]);
 
   const cancel = async (o) => {
     if (!window.confirm(`Cancel ${o.order_no}?`)) return;
@@ -69,7 +86,9 @@ export default function MeOrders() {
     <div className="space-y-5 px-4 py-4" data-testid="me-orders">
       <header className="flex items-center justify-between">
         <div>
-          <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">My orders</div>
+          <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">
+            {catMeta.label}
+          </div>
           <h1 className="font-heading text-2xl text-[#1A1A1A]">Order history</h1>
         </div>
         <Link to="/me/services" className="inline-flex items-center gap-1 text-xs text-[#5C5A55] hover:text-[#DC2626]">
@@ -77,16 +96,51 @@ export default function MeOrders() {
         </Link>
       </header>
 
-      {orders.length === 0 ? (
+      {/* Category filter chips */}
+      <div className="flex gap-2 overflow-x-auto -mx-1 px-1" data-testid="me-orders-filter">
+        {Object.entries(CATEGORY_FILTERS).map(([key, meta]) => {
+          const on = key === category;
+          const count = key === "all"
+            ? orders.length
+            : orders.filter(o => (meta.subs || []).includes(o.partner_subcategory)).length;
+          return (
+            <button key={key}
+                    data-testid={`me-orders-tab-${key}`}
+                    onClick={() => {
+                      const p = new URLSearchParams(params);
+                      if (key === "all") p.delete("category");
+                      else p.set("category", key);
+                      setParams(p, { replace: true });
+                    }}
+                    className={`h-9 px-3 shrink-0 rounded-full text-[12px] font-semibold border transition-colors ${
+                      on
+                        ? "bg-[#DC2626] text-white border-[#DC2626]"
+                        : "bg-white text-[#5C5A55] border-[#E5E2D9]"
+                    }`}>
+              {meta.label}
+              <span className={`ml-1.5 text-[10px] font-mono ${on ? "text-white/80" : "text-[#9CA3AF]"}`}>
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {filtered.length === 0 ? (
         <div className="bg-white border border-[#E5E2D9] rounded-xl p-8 text-center">
-          <div className="text-sm text-[#5C5A55] mb-3">You haven't placed any orders yet.</div>
-          <Link to="/me/services" className="inline-flex items-center gap-1.5 h-10 px-4 rounded bg-[#DC2626] text-white text-xs font-medium">
-            Browse services <ArrowRight size={11} weight="bold"/>
+          <div className="text-sm text-[#5C5A55] mb-3">
+            {category === "biohazard"
+              ? "No biohazard-store orders yet."
+              : "You haven't placed any orders yet."}
+          </div>
+          <Link to={category === "biohazard" ? "/me/services/biohazard" : "/me/services"}
+                className="inline-flex items-center gap-1.5 h-10 px-4 rounded bg-[#DC2626] text-white text-xs font-medium">
+            {category === "biohazard" ? "Browse biohazard store" : "Browse services"} <ArrowRight size={11} weight="bold"/>
           </Link>
         </div>
       ) : (
         <div className="space-y-2">
-          {orders.map(o => {
+          {filtered.map(o => {
             const m = STATUS_META[o.status] || STATUS_META.placed;
             return (
               <button key={o.id} onClick={() => setSelected(o)}
@@ -97,7 +151,14 @@ export default function MeOrders() {
                   <m.Icon size={14} weight="duotone"/>
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="font-mono text-[10px] text-[#8A8780]">{o.order_no}</div>
+                  <div className="flex items-center gap-2">
+                    <div className="font-mono text-[10px] text-[#8A8780]">{o.order_no}</div>
+                    {o.partner_subcategory && (
+                      <span className="text-[9px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded bg-[#F1F5F9] text-[#334155] font-bold">
+                        {o.partner_subcategory.replace(/_/g, " ")}
+                      </span>
+                    )}
+                  </div>
                   <div className="font-heading text-base text-[#1A1A1A] truncate">{o.partner_name}</div>
                   <div className="text-[11px] text-[#5C5A55]">
                     {o.items.length} item{o.items.length > 1 ? "s" : ""} · ₹{o.total.toFixed(2)}

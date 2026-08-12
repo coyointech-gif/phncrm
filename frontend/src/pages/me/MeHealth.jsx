@@ -914,6 +914,7 @@ export function VaccineReminders() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ vaccine_name: "", due_date: todayISO(), notes: "" });
+  const [view, setView] = useState("list"); // "list" | "calendar"
 
   const loadLO = async () => {
     try {
@@ -977,12 +978,31 @@ export function VaccineReminders() {
             <div className="text-[11px] uppercase tracking-widest text-[#5C5A55] font-semibold">
               Upcoming vaccines
             </div>
-            {!showForm && (
-              <button onClick={() => setShowForm(true)} data-testid="vac-add"
-                      className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-xs font-medium">
-                <Plus size={12} weight="bold"/> Add
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {/* View toggle: list ↔ calendar */}
+              <div className="inline-flex rounded-full bg-[#F1F5F9] p-1 h-8" data-testid="vac-view-toggle">
+                <button onClick={() => setView("list")}
+                        data-testid="vac-view-list"
+                        className={`h-6 px-3 text-[10px] uppercase tracking-widest font-bold rounded-full transition-colors ${
+                          view === "list" ? "bg-white text-[#DC2626] shadow" : "text-[#5C5A55]"
+                        }`}>
+                  List
+                </button>
+                <button onClick={() => setView("calendar")}
+                        data-testid="vac-view-calendar"
+                        className={`h-6 px-3 text-[10px] uppercase tracking-widest font-bold rounded-full transition-colors ${
+                          view === "calendar" ? "bg-white text-[#DC2626] shadow" : "text-[#5C5A55]"
+                        }`}>
+                  Calendar
+                </button>
+              </div>
+              {!showForm && (
+                <button onClick={() => setShowForm(true)} data-testid="vac-add"
+                        className="h-9 px-3 inline-flex items-center gap-1.5 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded-md text-xs font-medium">
+                  <Plus size={12} weight="bold"/> Add
+                </button>
+              )}
+            </div>
           </div>
 
           {showForm && (
@@ -1028,6 +1048,8 @@ export function VaccineReminders() {
             <div className="text-xs text-[#8A8780] text-center py-6">Loading…</div>
           ) : items.length === 0 ? (
             <EmptyReminders Icon={Syringe} text="No vaccines scheduled yet. Tap Add to create one."/>
+          ) : view === "calendar" ? (
+            <VaccineCalendar items={items} onToggle={toggleGiven}/>
           ) : (
             <div className="space-y-2" data-testid="vac-list">
               {items.map(row => (
@@ -1040,6 +1062,149 @@ export function VaccineReminders() {
         </>
       )}
     </div>
+  );
+}
+
+// ────────────────── Vaccine calendar view ──────────────────
+function VaccineCalendar({ items, onToggle }) {
+  const [monthOffset, setMonthOffset] = useState(0);
+  const [picked, setPicked] = useState(null);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const first = new Date(today.getFullYear(), today.getMonth() + monthOffset, 1);
+  const daysInMonth = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const startDow = first.getDay();
+  const monthLabel = first.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+
+  // Map YYYY-MM-DD -> [rows]
+  const byDate = {};
+  for (const it of items) {
+    (byDate[it.due_date] = byDate[it.due_date] || []).push(it);
+  }
+
+  const cells = [];
+  for (let i = 0; i < startDow; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    cells.push({ d, iso, rows: byDate[iso] || [] });
+  }
+
+  const todayISOStr = todayISO();
+  const pickedRows = picked ? (byDate[picked] || []) : [];
+
+  return (
+    <div className="bg-white rounded-2xl border border-gray-100 shadow-[0_4px_20px_rgba(0,0,0,0.03)] p-4"
+         data-testid="vac-calendar">
+      <div className="flex items-center justify-between mb-3">
+        <button onClick={() => setMonthOffset(m => m - 1)}
+                data-testid="vac-cal-prev"
+                className="w-8 h-8 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] inline-flex items-center justify-center">
+          <ArrowLeft size={14}/>
+        </button>
+        <div className="text-center">
+          <div className="text-[10px] uppercase tracking-widest text-gray-500 font-bold">Vaccine calendar</div>
+          <div className="font-display font-black text-sm text-[#1A1A1A]">{monthLabel}</div>
+        </div>
+        <button onClick={() => setMonthOffset(m => m + 1)}
+                data-testid="vac-cal-next"
+                className="w-8 h-8 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] inline-flex items-center justify-center">
+          <ArrowRight size={14}/>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-7 gap-1 mb-1">
+        {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
+          <div key={i} className="text-center text-[9px] uppercase tracking-widest text-gray-400 font-bold">{d}</div>
+        ))}
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {cells.map((c, i) => {
+          if (!c) return <div key={i} className="h-10"/>;
+          const isToday = c.iso === todayISOStr;
+          const hasVac = c.rows.length > 0;
+          const allDone = hasVac && c.rows.every(r => r.given);
+          const overdue = hasVac && !allDone && c.iso < todayISOStr;
+          const isPicked = c.iso === picked;
+          const bg = allDone ? "#DCFCE7"
+                   : overdue ? "#DC2626"
+                   : hasVac ? "#FEE2E2" : "transparent";
+          const fg = allDone ? "#15803D"
+                   : overdue ? "white"
+                   : hasVac ? "#DC2626" : "#374151";
+          return (
+            <button key={i} type="button"
+                    onClick={() => hasVac && setPicked(c.iso)}
+                    disabled={!hasVac}
+                    data-testid={`vac-cal-day-${c.d}`}
+                    className={`h-10 rounded-lg flex flex-col items-center justify-center text-[12px] font-semibold relative transition-colors ${
+                      isToday ? "ring-2 ring-offset-1 ring-[#111827]" : ""
+                    } ${isPicked ? "outline outline-2 outline-[#DC2626]" : ""} ${
+                      hasVac ? "cursor-pointer active:scale-95" : "cursor-default"
+                    }`}
+                    style={{ backgroundColor: bg, color: fg }}>
+              <span>{c.d}</span>
+              {hasVac && (
+                <span className="absolute bottom-0.5 right-0.5 text-[8px] font-mono"
+                      style={{ color: overdue ? "white" : fg, opacity: 0.9 }}>
+                  {c.rows.length}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Legend */}
+      <div className="mt-3 flex flex-wrap gap-2 text-[10px]">
+        <Legend color="#FEE2E2" text="#DC2626" label="Upcoming"/>
+        <Legend color="#DCFCE7" text="#15803D" label="Given"/>
+        <Legend color="#DC2626" text="white" label="Overdue"/>
+      </div>
+
+      {/* Details for picked day */}
+      {picked && pickedRows.length > 0 && (
+        <div className="mt-4 border-t border-gray-100 pt-3 space-y-2" data-testid="vac-cal-picked">
+          <div className="flex items-center justify-between">
+            <div className="text-[11px] uppercase tracking-widest text-[#5C5A55] font-semibold">
+              {new Date(picked + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}
+            </div>
+            <button onClick={() => setPicked(null)}
+                    className="text-[10px] text-gray-500 hover:text-[#DC2626]">Close</button>
+          </div>
+          {pickedRows.map(row => (
+            <div key={row.id}
+                 className={`border rounded-md p-2.5 flex items-center gap-3 ${
+                   row.given ? "bg-[#EFF3EE] border-[#D4E0D1]" : "bg-white border-[#E5E2D9]"
+                 }`}>
+              <button onClick={() => onToggle(row)}
+                      className={`w-8 h-8 rounded-full inline-flex items-center justify-center shrink-0 border-2 ${
+                        row.given ? "bg-[#2D5A27] border-[#2D5A27] text-white"
+                                  : "border-[#DC2626] text-[#DC2626]"
+                      }`}>
+                {row.given ? <CheckCircle size={16} weight="fill"/> : <Syringe size={14}/>}
+              </button>
+              <div className="flex-1 min-w-0">
+                <div className={`font-semibold text-[13px] ${row.given ? "line-through text-[#5C5A55]" : "text-[#1A1A1A]"}`}>
+                  {row.vaccine_name}
+                </div>
+                {row.notes && <div className="text-[10px] text-[#5C5A55] mt-0.5">{row.notes}</div>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Legend({ color, text, label }) {
+  return (
+    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded"
+          style={{ backgroundColor: "#F9FAFB" }}>
+      <span className="w-2.5 h-2.5 rounded-sm inline-block"
+            style={{ backgroundColor: color }}/>
+      <span style={{ color: text === "white" ? "#374151" : text }} className="font-semibold">{label}</span>
+    </span>
   );
 }
 

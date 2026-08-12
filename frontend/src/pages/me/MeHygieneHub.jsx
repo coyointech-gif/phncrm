@@ -79,7 +79,7 @@ export default function MeHygieneHub() {
           <SectionHead icon={Storefront} title="Biohazard Store" note="Certified supplies at your door" />
           <div className="mt-3 space-y-2">
             {v("store_browse") && <HubLink to="/me/services/biohazard" icon={Storefront} title="Browse store" desc="Sharps containers, PPE, spill kits" tone="red" testid="hyg-store-browse"/>}
-            {v("store_orders") && <HubLink to="/me/orders" icon={Package} title="My orders" desc="Track deliveries & re-order" tone="slate" testid="hyg-store-orders"/>}
+            {v("store_orders") && <HubLink to="/me/orders?category=biohazard" icon={Package} title="My orders" desc="Track deliveries & re-order" tone="slate" testid="hyg-store-orders"/>}
           </div>
         </MeSection>
         )}

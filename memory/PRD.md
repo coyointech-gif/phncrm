@@ -7065,3 +7065,28 @@ Verified end-to-end via curl (breeds DB 30 dogs + 15 cats, kid summary age=9 BMI
 - Direct Mongo update of `home_path=/health` immediately reflected in the public endpoint; reset back to `/` verified.
 - `/health` and `/hygiene` render end-to-end on desktop; layouts are responsive down to 400px width (`grid md:grid-cols-2`, `sm:grid-cols-2 lg:grid-cols-4`, order-first stacking on mobile).
 
+
+---
+## 2026-02-11 · Biohazard-store orders · Booking service names · Vaccine calendar
+
+### Biohazard store orders (`MeOrders.jsx` + `MeHygieneHub.jsx`)
+- Hygiene Hub "My orders" link now routes to `/me/orders?category=biohazard`.
+- `MeOrders` reads a `category` search-param and filters `partner_orders` by `partner_subcategory` (biohazard_store, pharmacy, equipment_sale/rental). Adds a category chip row with counts + empty-state CTA that points to `/me/services/biohazard` when the biohazard tab is active. Each row now shows a small subcategory pill.
+
+### Booking history service names (`MeBookings.jsx`)
+- `BookingCard` now computes a booking-specific service name from `booking.details`:
+  - **Doctor** → `details.specialty` + `(mode)`
+  - **Lab** → first `details.tests[].name` (+N more)
+  - **Ambulance** → `details.vehicle_type` / `pickup_type`
+  - **Home nursing** → `details.service_type` (+ duration hrs)
+- Renders as a bold sub-title below the type label, alongside the existing partner name and booking number.
+
+### Vaccine reminders — Calendar + List view (`MeHealth.jsx`)
+- Added a list ↔ calendar view toggle in the Vaccine Reminders page header.
+- New `VaccineCalendar` component: month grid (prev/next), colour-coded cells (Upcoming pink, Given green, Overdue red) with per-day count badge, tapping a day reveals its vaccines with the same "given" toggle from the list view. Legend included.
+- No backend changes needed; reuses `/me/vaccine-reminders` list.
+
+### Lint / verification
+- All three files lint clean (only harmless unused `eslint-disable-next-line` warnings, pre-existing).
+- Backend unchanged; existing curl for `/me/orders` proves subcategory filter data path is intact.
+
