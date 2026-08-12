@@ -694,6 +694,36 @@ export function AmbulanceBook() {
   return (
     <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="amb-book">
       <BackHeader to="/me/health/ambulance" title={partner.name}/>
+
+      {/* Vehicle class + equipment badges */}
+      {(partner.vehicle_class || (partner.equipment_list && partner.equipment_list.length > 0)) && (
+        <div className="bg-white rounded-xl border border-[#E5E2D9] p-4 sm:p-5" data-testid="amb-vehicle-badge">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-md bg-[#7A2E18] text-white flex items-center justify-center shrink-0">
+              <AmbulanceIcon size={20} weight="fill"/>
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780] font-semibold">
+                Vehicle class
+              </div>
+              <div className="font-heading text-lg text-[#1A1A1A] leading-tight mt-0.5">
+                {partner.vehicle_class || "Standard"}
+              </div>
+              {partner.equipment_list && partner.equipment_list.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {partner.equipment_list.map((e, i) => (
+                    <span key={i}
+                           className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider font-bold px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#7F1D1D]">
+                      {e}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="bg-white rounded-xl border border-[#E5E2D9] p-4 sm:p-5">
         <div className="grid grid-cols-2 gap-2 max-w-md">
           <button onClick={() => setReqType("emergency")} data-testid="req-emergency"
@@ -742,6 +772,7 @@ export function AmbulanceBook() {
             value={{ address: form.drop_address, latitude: form.drop_latitude, longitude: form.drop_longitude }}
             pickupLat={form.pickup_latitude}
             pickupLng={form.pickup_longitude}
+            ambulancePid={pid}
             onChange={(patch) => setForm({
               ...form,
               drop_address: patch.address ?? form.drop_address,
@@ -961,9 +992,20 @@ function Field({ label, v, onChange, type = "text", placeholder = "", multiline 
   );
 }
 
-/* ── Ambulance drop-location picker with nearby-hospital suggestions ── */
-function AmbulanceDropPicker({ value, onChange, pickupLat, pickupLng }) {
+/* ── Ambulance drop-location picker with nearby-hospital + attached-hospital suggestions ── */
+function AmbulanceDropPicker({ value, onChange, pickupLat, pickupLng, ambulancePid }) {
   const [nearby, setNearby] = useState([]);
+  const [attached, setAttached] = useState([]);
+
+  // Attached hospitals from the ambulance partner config
+  useEffect(() => {
+    if (!ambulancePid) { setAttached([]); return; }
+    custApi.get(`/me/ambulance/${ambulancePid}/hospitals`)
+      .then(r => setAttached(r.data.hospitals || []))
+      .catch(() => setAttached([]));
+  }, [ambulancePid]);
+
+  // Nearby (via geo)
   useEffect(() => {
     if (pickupLat == null || pickupLng == null) { setNearby([]); return; }
     custApi.get("/me/hospitals/nearby", {
@@ -976,15 +1018,45 @@ function AmbulanceDropPicker({ value, onChange, pickupLat, pickupLng }) {
       .catch(() => setNearby([]));
   }, [pickupLat, pickupLng]);
 
+  // Combine: attached first, then nearby (avoiding overlaps by name)
+  const combined = [
+    ...attached.filter(h => h.lat != null && h.lng != null).map(h => ({
+      name: h.name, lat: h.lat, lng: h.lng, address: h.address, tag: "attached",
+    })),
+    ...nearby.filter(n => !attached.some(a => a.name && n.name.startsWith(a.name))),
+  ];
+
   return (
     <div className="sm:col-span-2">
       <AddressPicker
         value={value}
         onChange={onChange}
-        nearby={nearby}
+        nearby={combined}
         label="Drop address"
         testidPrefix="amb-drop-addr"
       />
+      {attached.length > 0 && !value?.latitude && (
+        <div className="mt-2" data-testid="amb-drop-attached-chips">
+          <div className="text-[10px] uppercase tracking-widest text-[#DC2626] font-bold mb-1.5">
+            Attached hospitals · one-tap
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {attached.slice(0, 8).map(h => (
+              <button key={h.id} type="button"
+                      onClick={() => onChange({
+                        address: h.address || h.name,
+                        latitude: h.lat, longitude: h.lng,
+                      })}
+                      data-testid={`amb-drop-attached-${h.id}`}
+                      className="h-8 px-2.5 text-[11px] font-semibold bg-[#FEF2F2] border border-[#FCA5A5] text-[#DC2626] rounded-full hover:bg-[#FEE2E2] inline-flex items-center gap-1">
+                {h.name}
+                {h.has_trauma_care && <span className="text-[9px] font-bold px-1 rounded bg-[#DC2626] text-white">TR</span>}
+                {h.has_air_ambulance && <span className="text-[9px] font-bold px-1 rounded bg-[#2563EB] text-white">AIR</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {nearby.length > 0 && !value?.latitude && (
         <div className="mt-2" data-testid="amb-drop-nearby-chips">
           <div className="text-[10px] uppercase tracking-widest text-[#5C5A55] font-bold mb-1.5">

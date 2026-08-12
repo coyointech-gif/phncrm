@@ -14,10 +14,10 @@
  *   title               — modal title (default "Pick location on map")
  */
 import React, { useEffect, useState, useRef } from "react";
-import { MapContainer, TileLayer, Marker, useMapEvents } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
 import { toast } from "sonner";
-import { X, Check, MapPin, ArrowClockwise, Hospital } from "@phosphor-icons/react";
+import { X, Check, MapPin, ArrowClockwise, Hospital, MagnifyingGlass } from "@phosphor-icons/react";
 
 // Fix Leaflet's default marker icons (webpack-bundling gotcha).
 delete L.Icon.Default.prototype._getIconUrl;
@@ -95,6 +95,9 @@ export default function MapPickerModal({
           </button>
         </div>
 
+        {/* Type-to-search location bar (Nominatim) */}
+        <MapSearchBar onPick={(p) => setPos(p)}/>
+
         <div className="flex-1 relative">
           <MapContainer center={[pos.latitude, pos.longitude]} zoom={14}
                         className="w-full h-full" scrollWheelZoom={true}>
@@ -102,6 +105,7 @@ export default function MapPickerModal({
               attribution='&copy; OpenStreetMap contributors'
               url="https://{s}.tile.openstreetmap.org/{z}/{y}/{x}.png"
             />
+            <PanTo pos={pos}/>
             <DraggablePin pos={pos} onChange={setPos}/>
             {nearby.map((n, i) => (
               <Marker key={i} position={[n.lat, n.lng]} icon={suggestionIcon}
@@ -170,5 +174,79 @@ function DraggablePin({ pos, onChange }) {
         },
       }}
     />
+  );
+}
+
+// Recenter the Leaflet map whenever `pos` changes (e.g. from a search hit).
+function PanTo({ pos }) {
+  const map = useMap();
+  useEffect(() => {
+    if (pos?.latitude != null && pos?.longitude != null) {
+      map.setView([pos.latitude, pos.longitude], Math.max(map.getZoom(), 15));
+    }
+    // eslint-disable-next-line
+  }, [pos.latitude, pos.longitude]);
+  return null;
+}
+
+// Nominatim-backed search bar rendered above the map.
+function MapSearchBar({ onPick }) {
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const t = useRef(null);
+
+  useEffect(() => {
+    if (t.current) clearTimeout(t.current);
+    if (q.trim().length < 3) { setHits([]); return; }
+    t.current = setTimeout(async () => {
+      setBusy(true);
+      try {
+        const r = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=6&countrycodes=in&q=${encodeURIComponent(q)}`,
+          { headers: { Accept: "application/json" } },
+        );
+        const j = await r.json();
+        setHits(Array.isArray(j) ? j : []);
+        setOpen(true);
+      } catch { setHits([]); }
+      finally { setBusy(false); }
+    }, 400);
+    return () => clearTimeout(t.current);
+  }, [q]);
+
+  return (
+    <div className="relative px-3 py-2 border-b border-gray-100 bg-white">
+      <div className="flex items-center gap-2 h-10 px-3 border border-slate-200 rounded-md">
+        <MagnifyingGlass size={13} weight="duotone" className="text-slate-400"/>
+        <input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+                onFocus={() => setOpen(true)}
+                placeholder="Search a location…"
+                data-testid="map-picker-search"
+                className="flex-1 text-sm outline-none"/>
+        {busy && <ArrowClockwise size={12} className="animate-spin text-slate-400"/>}
+      </div>
+      {open && hits.length > 0 && (
+        <div className="absolute left-3 right-3 mt-1 bg-white border border-slate-200 rounded-md shadow-lg z-20 max-h-64 overflow-auto"
+             data-testid="map-picker-search-results">
+          {hits.map((h, i) => (
+            <button key={i} type="button"
+                     onClick={() => {
+                       onPick({ latitude: parseFloat(h.lat), longitude: parseFloat(h.lon) });
+                       setOpen(false);
+                       setQ(h.display_name.split(",").slice(0, 2).join(","));
+                     }}
+                     data-testid={`map-picker-hit-${i}`}
+                     className="w-full text-left px-3 py-2 hover:bg-slate-50 border-b border-slate-100 last:border-0">
+              <div className="text-[12px] font-semibold text-slate-900 truncate">
+                {h.display_name.split(",").slice(0, 2).join(",")}
+              </div>
+              <div className="text-[10px] text-slate-500 truncate">{h.display_name}</div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

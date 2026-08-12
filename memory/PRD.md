@@ -7183,3 +7183,39 @@ Lint clean; no backend changes.
 - Lint clean across all touched files (only pre-existing eslint-disable warnings).
 - Backend endpoint returns clean, filtered data — sanity: `Lifeline Ambulance` in radius, `Trivandrum Diagnostics`/`Dr. Vikram Iyer` (lab/doctor) correctly excluded.
 
+
+---
+## 2026-02-11 · Hospital Directory + Ambulance-hospital attach + Vehicle class
+
+### Backend (`hospital_routes.py` — new)
+- New `hospitals` collection with fields: `name`, `speciality`, `is_super_speciality`, `has_trauma_care`, `has_road_accident_care`, `has_air_ambulance`, `state`, `district`, `lsgd`, `address`, `pincode`, `phone`, `email`, `lat`, `lng`, `is_active`.
+- Admin CRUD: `GET/POST /admin/hospitals`, `GET /admin/hospitals/lookup?q=` (search dropdown), `GET/PUT/DELETE /admin/hospitals/{id}`.
+- Customer: `GET /me/ambulance/{pid}/hospitals` — returns hospitals attached to an ambulance partner. When `any_hospital=true` or no explicit attachments, returns the full active directory.
+- Registered in `server.py`.
+
+### Backend (`service_partners_routes.py`)
+- `PartnerCreate` / `PartnerUpdate` extended with `attached_hospital_ids: List[str]`, `any_hospital: bool`, `vehicle_class: str`, `equipment_list: List[str]`. Persisted on create.
+
+### Admin frontend
+- **`pages/admin/Hospitals.jsx`** (new) at `/admin/hospitals` — searchable table with add/edit/delete modal. Toggle chips for super-speciality / trauma / road-accident / air-ambulance. Kerala districts dropdown. Wired into the Administration group of the sidebar as "Hospital Directory".
+- **`pages/admin/ServicePartners.jsx`** — new "Ambulance service" section (only shown when `subcategory==="ambulance"`):
+  - Vehicle class dropdown (BLS / ALS / ACLS / Air / Neonatal / Mortuary)
+  - Comma-separated Equipment list input
+  - `AttachHospitalsField`: "Serve ANY hospital" checkbox + Nominatim-style search that hits `/admin/hospitals/lookup` and lets the admin multi-select hospitals as pill chips.
+
+### Customer frontend (`MeHealth.jsx`)
+- **Vehicle badge**: New card at the top of the ambulance booking page showing `vehicle_class` and each equipment item as a pill.
+- **`AmbulanceDropPicker`** upgraded:
+  - Fetches `/me/ambulance/{pid}/hospitals` for the attached list.
+  - Renders a **red "Attached hospitals · one-tap"** chip row above the existing blue "Nearby" row. Each chip carries small `TR`/`AIR` badges when trauma-care or air-ambulance is available.
+  - Combined list (attached + nearby, dedupe by name prefix) is passed to the underlying `AddressPicker` as `nearby[]` markers so the map modal renders both sets of pins.
+
+### MapPickerModal upgrade (type-to-search)
+- Added a Nominatim-backed search bar at the top of the map modal: type ≥ 3 characters, get up to 6 hits (India-only), tap any to recenter the pin on that location. New helpers `MapSearchBar` + `PanTo`.
+
+### Verified via curl
+- All three endpoints (`/admin/hospitals`, `/admin/hospitals/lookup`, `/me/ambulance/*/hospitals`) return 401 without auth, prove they exist.
+- Seeded KIMS Health Trivandrum with trauma + road-accident care and attached to Lifeline Ambulance (vehicle_class=ALS + Oxygen/Defibrillator/Ventilator/ECG Monitor). `/me/ambulance/{lifeline-id}/hospitals` returns KIMS with all metadata.
+
+Lint clean on all new files; the pre-existing unescaped-entities errors in `ServicePartners.jsx` are older and untouched.
+

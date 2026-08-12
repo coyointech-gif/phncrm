@@ -5,7 +5,7 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Plus, Pencil, Power, Key, X, Storefront, FirstAid, Truck,
-  MagnifyingGlass, CheckCircle, Copy,
+  MagnifyingGlass, CheckCircle, Copy, Check,
 } from "@phosphor-icons/react";
 
 const CAT_META = {
@@ -228,6 +228,10 @@ function PartnerForm({ editing, tax, onClose, onCreated }) {
     delivery_rate_per_km: editing?.delivery_rate_per_km ?? 30,
     min_order_amount: editing?.min_order_amount ?? 500,
     convenience_charge: editing?.convenience_charge ?? 100,
+    attached_hospital_ids: editing?.attached_hospital_ids || [],
+    any_hospital: editing?.any_hospital ?? false,
+    vehicle_class: editing?.vehicle_class || "",
+    equipment_list: editing?.equipment_list || [],
     subscription_plan_id: editing?.subscription_plan_id || "",
     admin_login_email: "",
     admin_login_name: "",
@@ -449,6 +453,42 @@ function PartnerForm({ editing, tax, onClose, onCreated }) {
           </div>
         </Section>
 
+        {form.subcategory === "ambulance" && (
+          <Section title="Ambulance service">
+            <Field label="Vehicle class" testid="f-vehicle-class"
+                    hint="e.g. BLS, ALS, ACLS, Air Ambulance, Neonatal, Mortuary">
+              <select value={form.vehicle_class || ""}
+                       onChange={e => setForm({ ...form, vehicle_class: e.target.value })}
+                       data-testid="f-vehicle-class-input"
+                       className={inputCls}>
+                <option value="">— Select —</option>
+                <option value="BLS">BLS · Basic Life Support</option>
+                <option value="ALS">ALS · Advanced Life Support</option>
+                <option value="ACLS">ACLS · Advanced Cardiac</option>
+                <option value="Air Ambulance">Air Ambulance</option>
+                <option value="Neonatal">Neonatal / NICU</option>
+                <option value="Mortuary">Mortuary Van</option>
+              </select>
+            </Field>
+            <Field label="Equipment (comma-separated)" testid="f-equipment"
+                    hint="e.g. Oxygen, Defibrillator, Ventilator, Stretcher, ECG">
+              <input type="text"
+                      value={(form.equipment_list || []).join(", ")}
+                      onChange={e => setForm({ ...form, equipment_list: e.target.value.split(",").map(s => s.trim()).filter(Boolean) })}
+                      data-testid="f-equipment-input"
+                      className={inputCls}/>
+            </Field>
+            <div className="col-span-2">
+              <AttachHospitalsField
+                selectedIds={form.attached_hospital_ids || []}
+                anyHospital={!!form.any_hospital}
+                onSelected={(ids) => setForm({ ...form, attached_hospital_ids: ids })}
+                onAnyToggle={(v) => setForm({ ...form, any_hospital: v })}
+              />
+            </div>
+          </Section>
+        )}
+
         {!isEdit && (
           <Section title="Initial login (optional)">
             <Field label="Login email"
@@ -536,6 +576,118 @@ function Row({ label, v, mono, onCopy }) {
 }
 
 const inputCls = "w-full h-9 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm outline-none focus:border-[#2D5A27]";
+
+function AttachHospitalsField({ selectedIds, anyHospital, onSelected, onAnyToggle }) {
+  const [q, setQ] = React.useState("");
+  const [rows, setRows] = React.useState([]);
+  const [selectedRows, setSelectedRows] = React.useState([]);
+
+  // Fetch hospital lookup as the query changes
+  React.useEffect(() => {
+    const t = setTimeout(async () => {
+      try {
+        const r = await api.get("/admin/hospitals/lookup", { params: { q, limit: 30 } });
+        setRows(r.data.hospitals || []);
+      } catch { /* ignore */ }
+    }, 200);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  // Hydrate `selectedRows` from IDs once on mount
+  React.useEffect(() => {
+    if (!selectedIds || selectedIds.length === 0) { setSelectedRows([]); return; }
+    api.get("/admin/hospitals").then(r => {
+      const map = new Map((r.data.hospitals || []).map(h => [h.id, h]));
+      setSelectedRows(selectedIds.map(id => map.get(id)).filter(Boolean));
+    }).catch(() => {});
+    // eslint-disable-next-line
+  }, []);
+
+  const toggle = (h) => {
+    if (selectedIds.includes(h.id)) {
+      const next = selectedIds.filter(x => x !== h.id);
+      onSelected(next);
+      setSelectedRows(sr => sr.filter(s => s.id !== h.id));
+    } else {
+      onSelected([...selectedIds, h.id]);
+      setSelectedRows(sr => [...sr, h]);
+    }
+  };
+
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-2">
+        Attached hospitals
+      </div>
+      <label className="flex items-center gap-2 text-[13px] mb-3 cursor-pointer p-2.5 border border-[#E5E2D9] rounded-md hover:bg-slate-50"
+             data-testid="f-any-hospital">
+        <input type="checkbox" checked={anyHospital}
+                onChange={e => onAnyToggle(e.target.checked)}
+                className="accent-[#DC2626]"/>
+        <div>
+          <div className="font-semibold text-slate-900">Serve ANY hospital</div>
+          <div className="text-[11px] text-slate-500">Skip attachment — this ambulance can drop patients to any hospital in the directory.</div>
+        </div>
+      </label>
+
+      {!anyHospital && (
+        <>
+          <div className="relative">
+            <MagnifyingGlass size={12} weight="duotone"
+                              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
+            <input value={q} onChange={e => setQ(e.target.value)}
+                    placeholder="Search hospitals to attach…"
+                    data-testid="f-hosp-search"
+                    className={inputCls + " pl-8"}/>
+          </div>
+
+          {selectedRows.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5" data-testid="f-hosp-selected">
+              {selectedRows.map(h => (
+                <span key={h.id} className="inline-flex items-center gap-1 h-7 pl-2.5 pr-1 rounded-full bg-[#DC2626] text-white text-[11px] font-semibold">
+                  {h.name}
+                  <button type="button" onClick={() => toggle(h)}
+                           className="w-5 h-5 rounded-full hover:bg-white/20 inline-flex items-center justify-center">
+                    <X size={9} weight="bold"/>
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {rows.length > 0 && (
+            <div className="mt-2 border border-slate-200 rounded-md max-h-56 overflow-auto">
+              {rows.map(h => {
+                const on = selectedIds.includes(h.id);
+                return (
+                  <button type="button" key={h.id} onClick={() => toggle(h)}
+                           data-testid={`f-hosp-opt-${h.id}`}
+                           className={`w-full text-left px-3 py-2 flex items-center gap-2 border-b border-slate-100 last:border-0 hover:bg-slate-50 ${on ? "bg-[#FEF2F2]" : ""}`}>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[13px] font-semibold text-slate-900 truncate">{h.name}</div>
+                      <div className="text-[10px] text-slate-500 truncate">
+                        {[h.speciality, h.district, h.state].filter(Boolean).join(" · ")}
+                        {h.is_super_speciality && " · Super speciality"}
+                        {h.has_trauma_care && " · Trauma"}
+                        {h.has_air_ambulance && " · Air"}
+                      </div>
+                    </div>
+                    {on ? <Check size={13} weight="bold" className="text-[#DC2626]"/>
+                        : <Plus size={13} weight="bold" className="text-slate-400"/>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {rows.length === 0 && q && (
+            <div className="mt-2 text-[11px] text-slate-500">No hospitals match &ldquo;{q}&rdquo;. Add them from the Hospital Directory.</div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 
 const Section = ({ title, children }) => (
   <div>

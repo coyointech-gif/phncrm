@@ -80,6 +80,7 @@ import SegregationGame from "./pages/game/SegregationGame";
 import SDG2030 from "./pages/marketing/SDG2030";
 import SitePages from "./pages/admin/SitePages";
 import ServicePartnersAdmin from "./pages/admin/ServicePartners";
+import Hospitals from "./pages/admin/Hospitals";
 import PartnerPortalLogin from "./pages/partner_portal/PartnerLogin";
 import PartnerPortalDashboard from "./pages/partner_portal/PartnerDashboard";
 import PartnerListings from "./pages/partner_portal/PartnerListings";
@@ -434,6 +435,7 @@ function App() {
             <Route path="/admin/alarm-sounds" element={<P roles={["superadmin","admin"]}><AlarmSoundManager/></P>}/>
             <Route path="/admin/media" element={<P roles={["superadmin","admin"]}><MediaLibrary/></P>}/>
             <Route path="/admin/site-pages" element={<P roles={["superadmin","admin"]}><SitePages/></P>}/>
+            <Route path="/admin/hospitals" element={<P roles={["superadmin","admin"]}><Hospitals/></P>}/>
             <Route path="/admin/about" element={<P roles={["superadmin","admin"]}><AdminAboutEditor/></P>}/>
             <Route path="/admin/otp-settings" element={<P roles={["superadmin","admin"]}><AdminOTPSettings/></P>}/>
             <Route path="/admin/nav-menus" element={<P roles={["superadmin","admin"]}><AdminNavMenus/></P>}/>

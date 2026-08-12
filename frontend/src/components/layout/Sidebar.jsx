@@ -212,6 +212,7 @@ const MODULES = [
     perm: "settings",
     items: [
       { to: "/admin/service-partners", label: "Service Partners", icon: Handshake, perm: "settings.service_partners" },
+      { to: "/admin/hospitals", label: "Hospital Directory", icon: Buildings, perm: "settings.service_partners" },
       { to: "/admin/gov-users", label: "Government Users", icon: Buildings, perm: "settings.gov_users" },
       { to: "/franchise", label: "Franchise Management", icon: Handshake, perm: "settings.franchise" },
       { to: "/settings", label: "System Settings", icon: Gear, perm: "settings.general" },
