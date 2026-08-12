@@ -111,88 +111,9 @@ async def hospital_lookup(q: Optional[str] = None, limit: int = 30,
     return {"hospitals": docs}
 
 
-@admin_router.post("")
-async def create_hospital(body: HospitalIn, user: dict = Depends(ADMIN_DEP)):
-    hid = new_id()
-    doc = {
-        "id": hid,
-        **_scope(user),
-        **body.model_dump(),
-        "created_at": now_iso(),
-        "created_by_id": user["id"],
-    }
-    await db.hospitals.insert_one(doc)
-    doc.pop("_id", None)
-    await audit(user["tenant_id"], user["id"], "hospital.create", hid)
-    return doc
-
-
-@admin_router.get("/{hid}")
-async def get_hospital(hid: str, user: dict = Depends(ADMIN_DEP)):
-    doc = await db.hospitals.find_one({"id": hid, **_scope(user)}, {"_id": 0})
-    if not doc:
-        raise HTTPException(404, "Hospital not found")
-    return doc
-
-
-@admin_router.put("/{hid}")
-async def update_hospital(hid: str, body: HospitalUpdate, user: dict = Depends(ADMIN_DEP)):
-    upd = {k: v for k, v in body.model_dump(exclude_none=True).items()}
-    if not upd:
-        raise HTTPException(400, "Nothing to update")
-    upd["updated_at"] = now_iso()
-    r = await db.hospitals.update_one(
-        {"id": hid, **_scope(user)}, {"$set": upd},
-    )
-    if r.matched_count == 0:
-        raise HTTPException(404, "Hospital not found")
-    doc = await db.hospitals.find_one({"id": hid, **_scope(user)}, {"_id": 0})
-    await audit(user["tenant_id"], user["id"], "hospital.update", hid)
-    return doc
-
-
-@admin_router.delete("/{hid}")
-async def delete_hospital(hid: str, user: dict = Depends(ADMIN_DEP)):
-    r = await db.hospitals.delete_one({"id": hid, **_scope(user)})
-    if r.deleted_count == 0:
-        raise HTTPException(404, "Hospital not found")
-    await audit(user["tenant_id"], user["id"], "hospital.delete", hid)
-    return {"ok": True}
-
-
-# ─────────── CSV import / template ───────────
-CSV_COLUMNS = [
-    "name", "speciality", "is_super_speciality",
-    "has_trauma_care", "has_road_accident_care", "has_air_ambulance",
-    "state", "district", "lsgd", "address", "pincode",
-    "phone", "email", "lat", "lng", "is_active",
-]
-
-_SAMPLE_ROWS = [
-    ["KIMS Health Trivandrum", "Multi-speciality", "true", "true", "true", "false",
-     "Kerala", "Thiruvananthapuram", "Thiruvananthapuram Corporation",
-     "Anayara P.O., Trivandrum", "695029", "+914712941400", "info@kims.example",
-     "8.5028", "76.9268", "true"],
-    ["General Hospital Ernakulam", "General", "false", "false", "true", "false",
-     "Kerala", "Ernakulam", "Kochi Corporation",
-     "General Hospital Road, Ernakulam", "682011", "+914842361251", "",
-     "9.9820", "76.2820", "true"],
-]
-
-
-def _as_bool(v):
-    if isinstance(v, bool): return v
-    if v is None: return False
-    s = str(v).strip().lower()
-    return s in ("1", "true", "yes", "y", "t")
-
-
-def _as_float(v):
-    if v in (None, ""): return None
-    try: return float(v)
-    except (TypeError, ValueError): return None
-
-
+# NOTE: /csv-template and /import-csv MUST be declared before the `/{hid}`
+# routes below, otherwise FastAPI's path matcher will treat "csv-template" and
+# "import-csv" as a hospital `hid` and return 404.
 @admin_router.get("/csv-template")
 async def download_csv_template(user: dict = Depends(ADMIN_DEP)):
     """Blank CSV template with all supported columns + 2 sample rows."""
@@ -275,6 +196,88 @@ async def import_hospitals_csv(
         "skipped": skipped,
         "errors": errors[:50],
     }
+
+
+@admin_router.post("")
+async def create_hospital(body: HospitalIn, user: dict = Depends(ADMIN_DEP)):
+    hid = new_id()
+    doc = {
+        "id": hid,
+        **_scope(user),
+        **body.model_dump(),
+        "created_at": now_iso(),
+        "created_by_id": user["id"],
+    }
+    await db.hospitals.insert_one(doc)
+    doc.pop("_id", None)
+    await audit(user["tenant_id"], user["id"], "hospital.create", hid)
+    return doc
+
+
+@admin_router.get("/{hid}")
+async def get_hospital(hid: str, user: dict = Depends(ADMIN_DEP)):
+    doc = await db.hospitals.find_one({"id": hid, **_scope(user)}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Hospital not found")
+    return doc
+
+
+@admin_router.put("/{hid}")
+async def update_hospital(hid: str, body: HospitalUpdate, user: dict = Depends(ADMIN_DEP)):
+    upd = {k: v for k, v in body.model_dump(exclude_none=True).items()}
+    if not upd:
+        raise HTTPException(400, "Nothing to update")
+    upd["updated_at"] = now_iso()
+    r = await db.hospitals.update_one(
+        {"id": hid, **_scope(user)}, {"$set": upd},
+    )
+    if r.matched_count == 0:
+        raise HTTPException(404, "Hospital not found")
+    doc = await db.hospitals.find_one({"id": hid, **_scope(user)}, {"_id": 0})
+    await audit(user["tenant_id"], user["id"], "hospital.update", hid)
+    return doc
+
+
+@admin_router.delete("/{hid}")
+async def delete_hospital(hid: str, user: dict = Depends(ADMIN_DEP)):
+    r = await db.hospitals.delete_one({"id": hid, **_scope(user)})
+    if r.deleted_count == 0:
+        raise HTTPException(404, "Hospital not found")
+    await audit(user["tenant_id"], user["id"], "hospital.delete", hid)
+    return {"ok": True}
+
+
+# ─────────── CSV import / template ───────────
+CSV_COLUMNS = [
+    "name", "speciality", "is_super_speciality",
+    "has_trauma_care", "has_road_accident_care", "has_air_ambulance",
+    "state", "district", "lsgd", "address", "pincode",
+    "phone", "email", "lat", "lng", "is_active",
+]
+
+_SAMPLE_ROWS = [
+    ["KIMS Health Trivandrum", "Multi-speciality", "true", "true", "true", "false",
+     "Kerala", "Thiruvananthapuram", "Thiruvananthapuram Corporation",
+     "Anayara P.O., Trivandrum", "695029", "+914712941400", "info@kims.example",
+     "8.5028", "76.9268", "true"],
+    ["General Hospital Ernakulam", "General", "false", "false", "true", "false",
+     "Kerala", "Ernakulam", "Kochi Corporation",
+     "General Hospital Road, Ernakulam", "682011", "+914842361251", "",
+     "9.9820", "76.2820", "true"],
+]
+
+
+def _as_bool(v):
+    if isinstance(v, bool): return v
+    if v is None: return False
+    s = str(v).strip().lower()
+    return s in ("1", "true", "yes", "y", "t")
+
+
+def _as_float(v):
+    if v in (None, ""): return None
+    try: return float(v)
+    except (TypeError, ValueError): return None
 
 
 # ─────────── Customer ───────────
