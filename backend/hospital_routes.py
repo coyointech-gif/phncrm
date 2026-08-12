@@ -8,11 +8,14 @@ Endpoints:
   /admin/hospitals/lookup        Search dropdown for the service-partner form
   /me/hospitals/attached         Customer — attached to a given ambulance partner
 """
+import io
+import csv
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from core import db, new_id, now_iso, require_roles, audit, get_current_customer
@@ -155,6 +158,123 @@ async def delete_hospital(hid: str, user: dict = Depends(ADMIN_DEP)):
         raise HTTPException(404, "Hospital not found")
     await audit(user["tenant_id"], user["id"], "hospital.delete", hid)
     return {"ok": True}
+
+
+# ─────────── CSV import / template ───────────
+CSV_COLUMNS = [
+    "name", "speciality", "is_super_speciality",
+    "has_trauma_care", "has_road_accident_care", "has_air_ambulance",
+    "state", "district", "lsgd", "address", "pincode",
+    "phone", "email", "lat", "lng", "is_active",
+]
+
+_SAMPLE_ROWS = [
+    ["KIMS Health Trivandrum", "Multi-speciality", "true", "true", "true", "false",
+     "Kerala", "Thiruvananthapuram", "Thiruvananthapuram Corporation",
+     "Anayara P.O., Trivandrum", "695029", "+914712941400", "info@kims.example",
+     "8.5028", "76.9268", "true"],
+    ["General Hospital Ernakulam", "General", "false", "false", "true", "false",
+     "Kerala", "Ernakulam", "Kochi Corporation",
+     "General Hospital Road, Ernakulam", "682011", "+914842361251", "",
+     "9.9820", "76.2820", "true"],
+]
+
+
+def _as_bool(v):
+    if isinstance(v, bool): return v
+    if v is None: return False
+    s = str(v).strip().lower()
+    return s in ("1", "true", "yes", "y", "t")
+
+
+def _as_float(v):
+    if v in (None, ""): return None
+    try: return float(v)
+    except (TypeError, ValueError): return None
+
+
+@admin_router.get("/csv-template")
+async def download_csv_template(user: dict = Depends(ADMIN_DEP)):
+    """Blank CSV template with all supported columns + 2 sample rows."""
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(CSV_COLUMNS)
+    for row in _SAMPLE_ROWS:
+        w.writerow(row)
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="hospitals-template.csv"'},
+    )
+
+
+@admin_router.post("/import-csv")
+async def import_hospitals_csv(
+    file: UploadFile = File(...), user: dict = Depends(ADMIN_DEP),
+):
+    """Bulk-upsert hospitals from a CSV. Matches by (tenant_id, name)."""
+    if not file.filename.lower().endswith(".csv"):
+        raise HTTPException(400, "Please upload a .csv file")
+    raw = (await file.read()).decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(raw))
+    if not reader.fieldnames or "name" not in reader.fieldnames:
+        raise HTTPException(400, "CSV must include a 'name' column")
+
+    created, updated, skipped, errors = 0, 0, 0, []
+    for idx, row in enumerate(reader, start=2):  # header = line 1
+        name = (row.get("name") or "").strip()
+        if len(name) < 2:
+            skipped += 1
+            errors.append({"row": idx, "error": "Missing or too-short name"})
+            continue
+        doc = {
+            "name": name,
+            "speciality": (row.get("speciality") or "").strip() or None,
+            "is_super_speciality": _as_bool(row.get("is_super_speciality")),
+            "has_trauma_care": _as_bool(row.get("has_trauma_care")),
+            "has_road_accident_care": _as_bool(row.get("has_road_accident_care")),
+            "has_air_ambulance": _as_bool(row.get("has_air_ambulance")),
+            "state": (row.get("state") or "").strip() or None,
+            "district": (row.get("district") or "").strip() or None,
+            "lsgd": (row.get("lsgd") or "").strip() or None,
+            "address": (row.get("address") or "").strip() or None,
+            "pincode": (row.get("pincode") or "").strip() or None,
+            "phone": (row.get("phone") or "").strip() or None,
+            "email": (row.get("email") or "").strip() or None,
+            "lat": _as_float(row.get("lat")),
+            "lng": _as_float(row.get("lng")),
+            "is_active": _as_bool(row.get("is_active")) if row.get("is_active") not in (None, "") else True,
+            "updated_at": now_iso(),
+            "updated_by_id": user["id"],
+        }
+        existing = await db.hospitals.find_one(
+            {"tenant_id": user["tenant_id"], "name": name}, {"_id": 0, "id": 1},
+        )
+        if existing:
+            await db.hospitals.update_one(
+                {"id": existing["id"], **_scope(user)}, {"$set": doc},
+            )
+            updated += 1
+        else:
+            doc.update({
+                "id": new_id(),
+                **_scope(user),
+                "created_at": now_iso(),
+                "created_by_id": user["id"],
+            })
+            await db.hospitals.insert_one(doc)
+            created += 1
+
+    await audit(user["tenant_id"], user["id"], "hospital.csv-import",
+                 f"created={created} updated={updated} skipped={skipped}")
+    return {
+        "ok": True,
+        "created": created,
+        "updated": updated,
+        "skipped": skipped,
+        "errors": errors[:50],
+    }
 
 
 # ─────────── Customer ───────────

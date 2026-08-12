@@ -5,10 +5,10 @@
  */
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
-import api, { formatApiError } from "../../lib/api";
+import { api, formatApiError } from "../../lib/api";
 import {
   Buildings, Plus, X, Check, Trash, PencilSimple,
-  MagnifyingGlass, ShieldCheck, Airplane, FirstAid,
+  MagnifyingGlass, ShieldCheck, Airplane, FirstAid, DownloadSimple, Upload,
 } from "@phosphor-icons/react";
 
 const KERALA_DISTRICTS = [
@@ -33,6 +33,8 @@ export default function Hospitals() {
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState(null);   // null | {} (new) | {full row}
   const [loading, setLoading] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const fileRef = React.useRef(null);
 
   const load = async () => {
     setLoading(true);
@@ -57,6 +59,47 @@ export default function Hospitals() {
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
+  const downloadTemplate = async () => {
+    try {
+      const r = await api.get("/admin/hospitals/csv-template", { responseType: "blob" });
+      const url = URL.createObjectURL(r.data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "hospitals-template.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  const uploadCsv = async (file) => {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".csv")) {
+      toast.error("Please upload a .csv file");
+      return;
+    }
+    setImporting(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const r = await api.post("/admin/hospitals/import-csv", fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      const { created, updated, skipped, errors } = r.data;
+      toast.success(`Import done — ${created} created, ${updated} updated, ${skipped} skipped`);
+      if (errors && errors.length) {
+        console.warn("CSV row errors:", errors);
+        toast.error(`${errors.length} row(s) had issues — see console`);
+      }
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally {
+      setImporting(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-5" data-testid="admin-hospitals">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -70,11 +113,26 @@ export default function Hospitals() {
             {rows.length} {rows.length === 1 ? "hospital" : "hospitals"}
           </div>
         </div>
-        <button onClick={() => setEditing({ ...empty })}
-                 data-testid="hosp-new"
-                 className="h-10 px-4 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold inline-flex items-center gap-1.5">
-          <Plus size={13} weight="bold"/> Add hospital
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button onClick={downloadTemplate}
+                   data-testid="hosp-template"
+                   className="h-10 px-3 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-sm font-semibold inline-flex items-center gap-1.5">
+            <DownloadSimple size={13} weight="bold"/> Template
+          </button>
+          <input ref={fileRef} type="file" accept=".csv" className="hidden"
+                  data-testid="hosp-upload-input"
+                  onChange={(e) => uploadCsv(e.target.files?.[0])}/>
+          <button onClick={() => fileRef.current?.click()} disabled={importing}
+                   data-testid="hosp-upload"
+                   className="h-10 px-3 rounded-md bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 text-slate-800 text-sm font-semibold inline-flex items-center gap-1.5">
+            <Upload size={13} weight="bold"/> {importing ? "Importing…" : "Upload CSV"}
+          </button>
+          <button onClick={() => setEditing({ ...empty })}
+                   data-testid="hosp-new"
+                   className="h-10 px-4 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold inline-flex items-center gap-1.5">
+            <Plus size={13} weight="bold"/> Add hospital
+          </button>
+        </div>
       </header>
 
       <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 h-11">
