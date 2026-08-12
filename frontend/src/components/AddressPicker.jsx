@@ -185,6 +185,11 @@ export default function AddressPicker({
                   Distance <span className="font-mono text-[#DC2626]" data-testid={`${testidPrefix}-distance`}>
                     {quote.distance_km} km
                   </span>
+                  {quote.duration_min != null && (
+                    <span className="ml-2 text-[11px] text-[#5C5A55] font-normal">
+                      · ~<span className="font-mono">{Math.round(quote.duration_min)} min</span> drive
+                    </span>
+                  )}
                 </div>
                 <div className="text-[10px] text-[#5C5A55]">
                   @ ₹{quote.delivery_rate_per_km}/km

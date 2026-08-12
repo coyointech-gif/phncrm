@@ -32,7 +32,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Header
+from fastapi import APIRouter, Depends, HTTPException, Header, UploadFile, File
 from pydantic import BaseModel, EmailStr, Field
 
 from core import (
@@ -318,6 +318,70 @@ async def update_incident_status(iid: str, body: IncidentStatusIn, u: dict = HOS
         raise HTTPException(404, "Incident not found")
     d = await db.emdispatch_incidents.find_one({"id": iid}, {"_id": 0})
     return d
+
+
+# ─────────── Voice intake — Whisper transcription + auto-triage ───────────
+@hospital_router.post("/incidents/voice-intake")
+async def voice_intake(
+    file: UploadFile = File(...),
+    u: dict = HOSP_DEP,
+):
+    """Transcribe a dispatcher-recorded voice note, auto-triage the transcript
+    and return a NEW open incident. Frontend uploads a webm/wav blob captured
+    by MediaRecorder. Max 25 MB per OpenAI Whisper limit."""
+    if not file.filename:
+        file.filename = "voice-intake.webm"
+    ext = file.filename.rsplit(".", 1)[-1].lower()
+    if ext not in {"webm", "wav", "mp3", "m4a", "mp4", "mpeg", "mpga"}:
+        raise HTTPException(400, f"Unsupported audio format: {ext}")
+
+    raw = await file.read()
+    if len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(413, "Recording too large (max 25 MB)")
+
+    # Transcribe
+    api_key = os.environ.get("EMERGENT_LLM_KEY")
+    transcript = ""
+    try:
+        from emergentintegrations.llm.openai.speech_to_text import OpenAISpeechToText
+        import tempfile, os as _os
+        with tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}") as tf:
+            tf.write(raw)
+            tmp_path = tf.name
+        stt = OpenAISpeechToText(api_key=api_key)
+        # Library signature: transcribe(file_path=..., model=..., response_format=...)
+        result = await stt.transcribe(
+            file_path=tmp_path, model="whisper-1", response_format="text",
+        )
+        transcript = (result if isinstance(result, str)
+                       else result.get("text", "") if isinstance(result, dict)
+                       else "").strip()
+        _os.unlink(tmp_path)
+    except Exception as e:  # noqa
+        log.warning("Whisper transcription failed: %s", e)
+        raise HTTPException(502, f"Transcription failed: {e}")
+    if not transcript:
+        raise HTTPException(400, "Transcription produced empty text")
+
+    # Build incident + triage
+    inc = {
+        "id": new_id(),
+        "tenant_id": u["tenant_id"],
+        "hospital_id": u["hospital_id"],
+        "chief_complaint": transcript[:500],
+        "voice_transcript": transcript,
+        "status": "open",
+        "source": "voice",
+        "channel": "voice-intake",
+        "created_by_id": u["id"],
+        "created_by_name": u["name"],
+        "created_at": now_iso(),
+    }
+    triage = await _run_triage(inc)
+    inc.update(triage)
+    await db.emdispatch_incidents.insert_one(inc)
+    inc.pop("_id", None)
+    return inc
 
 
 @hospital_router.get("/dashboard")

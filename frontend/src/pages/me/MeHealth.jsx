@@ -1012,7 +1012,7 @@ function AmbulanceDropPicker({ value, onChange, pickupLat, pickupLng, ambulanceP
       params: { lat: pickupLat, lng: pickupLng, radius_km: 25 },
     })
       .then(r => setNearby((r.data.hospitals || []).map(h => ({
-        name: `${h.name}${h.distance_km ? ` · ${h.distance_km} km` : ""}`,
+        name: `${h.name}${h.distance_km ? ` · ${h.distance_km} km${h.duration_min ? ` · ${Math.round(h.duration_min)} min` : ""}` : ""}`,
         lat: h.lat, lng: h.lng, address: h.address,
       }))))
       .catch(() => setNearby([]));

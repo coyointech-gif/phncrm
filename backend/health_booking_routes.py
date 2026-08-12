@@ -187,11 +187,13 @@ class AmbulanceBookingIn(BaseModel):
     drop_address: Optional[str] = None
     drop_lat: Optional[float] = None
     drop_lng: Optional[float] = None
+    drop_hospital_id: Optional[str] = None    # attach to a hospital → EmDispatch
     scheduled_at: Optional[str] = None       # ISO; null for emergency
     patient_name: Optional[str] = None
     patient_age: Optional[int] = None
     contact_phone: Optional[str] = None
     notes: Optional[str] = None
+    chief_complaint: Optional[str] = None
 
 
 class BookingStatusIn(BaseModel):
@@ -931,6 +933,8 @@ async def cust_book_amb(body: AmbulanceBookingIn,
             "patient_age": body.patient_age,
             "contact_phone": body.contact_phone or cust.get("phone"),
             "notes": body.notes,
+            "chief_complaint": body.chief_complaint,
+            "drop_hospital_id": body.drop_hospital_id,
             "base_fare": base,
             "per_km_rate": float(veh.get("per_km_rate") or 0),
         },
@@ -943,6 +947,56 @@ async def cust_book_amb(body: AmbulanceBookingIn,
     }
     await db.health_bookings.insert_one(doc)
     doc.pop("_id", None)
+
+    # ── EmDispatch hook: create an incident on the receiving hospital's
+    # dispatch console so their team sees the incoming vehicle in real time.
+    if body.drop_hospital_id:
+        try:
+            from emdispatch_routes import _run_triage
+            incident = {
+                "id": new_id(),
+                "tenant_id": cust["tenant_id"],
+                "hospital_id": body.drop_hospital_id,
+                "patient_name": body.patient_name or cust.get("name"),
+                "patient_age": body.patient_age,
+                "patient_phone": body.contact_phone or cust.get("phone"),
+                "chief_complaint": (
+                    body.chief_complaint
+                    or body.notes
+                    or f"{body.vehicle_class} ambulance {body.request_type} — inbound"
+                ),
+                "address": body.pickup_address,
+                "lat": body.pickup_lat,
+                "lng": body.pickup_lng,
+                "source": "app",
+                "channel": "ambulance-booking",
+                "status": "open",
+                "ambulance_booking_id": bid,
+                "ambulance_booking_no": no,
+                "ambulance_partner_id": p["id"],
+                "ambulance_partner_name": p["name"],
+                "ambulance_vehicle_class": body.vehicle_class,
+                "request_type": body.request_type,
+                "created_at": now_iso(),
+                "created_by_name": cust.get("name") or "Customer",
+            }
+            triage = await _run_triage(incident)
+            # Emergency ambulance bookings escalate to RED regardless of
+            # keyword score — the customer already dialled 108.
+            if body.request_type == "emergency" and triage.get("triage_priority") != "RED":
+                triage["triage_priority"] = "RED"
+                triage["triage_summary"] = (
+                    "Escalated to RED — emergency ambulance dispatch."
+                )
+            incident.update(triage)
+            await db.emdispatch_incidents.insert_one(incident)
+            await db.health_bookings.update_one(
+                {"id": bid},
+                {"$set": {"emdispatch_incident_id": incident["id"]}},
+            )
+        except Exception as e:  # noqa
+            logger.warning("Auto-create emdispatch incident failed: %s", e)
+
     return doc
 
 

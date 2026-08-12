@@ -14,7 +14,7 @@ import { emdApi, formatEmdError, emdLogout } from "../../lib/emdispatchApi";
 import {
   SirenIcon, Hospital, ArrowClockwise, Plus, X, Phone, MapPin,
   UserCircle, Clock, ShieldCheck, Warning, FirstAid, Truck, Fire,
-  SignOut, ChatCircleText, CheckCircle,
+  SignOut, ChatCircleText, CheckCircle, Microphone, Stop,
 } from "@phosphor-icons/react";
 
 const PRIO = {
@@ -128,6 +128,7 @@ export default function EmDispatchConsole() {
                    className="h-9 w-9 rounded-md bg-white/10 hover:bg-white/20 grid place-items-center">
             <ArrowClockwise size={13} className={loading ? "animate-spin" : ""}/>
           </button>
+          <VoiceIntakeButton onCreated={load}/>
           <button onClick={() => setShowNew(true)}
                    data-testid="emd-new-incident"
                    className="h-9 px-3 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold inline-flex items-center gap-1.5">
@@ -483,6 +484,87 @@ function NewIncidentSheet({ onClose, onCreated }) {
 }
 
 function FGroup({ children }) { return <div className="space-y-2">{children}</div>; }
+
+/* ── Voice intake — records mic audio for up to 30s and uploads to Whisper ── */
+function VoiceIntakeButton({ onCreated }) {
+  const [state, setState] = useState("idle"); // idle | recording | uploading
+  const [seconds, setSeconds] = useState(0);
+  const recRef = React.useRef(null);
+  const chunksRef = React.useRef([]);
+  const timerRef = React.useRef(null);
+  const MAX = 30;
+
+  const stop = React.useCallback(async () => {
+    if (recRef.current && recRef.current.state !== "inactive") {
+      recRef.current.stop();
+    }
+    if (timerRef.current) clearInterval(timerRef.current);
+  }, []);
+
+  const start = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      chunksRef.current = [];
+      rec.ondataavailable = (e) => e.data && chunksRef.current.push(e.data);
+      rec.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop());
+        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        if (blob.size < 1000) {
+          toast.error("Recording too short");
+          setState("idle"); setSeconds(0); return;
+        }
+        setState("uploading");
+        try {
+          const fd = new FormData();
+          fd.append("file", blob, `voice-intake-${Date.now()}.webm`);
+          const r = await emdApi.post("/emdispatch/incidents/voice-intake", fd, {
+            headers: { "Content-Type": "multipart/form-data" },
+          });
+          toast.success(`AI triaged as ${r.data.triage_priority}`);
+          onCreated && onCreated();
+        } catch (e) { toast.error(formatEmdError(e)); }
+        finally { setState("idle"); setSeconds(0); }
+      };
+      recRef.current = rec;
+      rec.start();
+      setState("recording");
+      setSeconds(0);
+      timerRef.current = setInterval(() => {
+        setSeconds(s => {
+          const next = s + 1;
+          if (next >= MAX) { stop(); return MAX; }
+          return next;
+        });
+      }, 1000);
+    } catch (e) {
+      toast.error(e.message || "Could not access microphone");
+    }
+  };
+
+  const label =
+    state === "recording" ? `Stop · ${seconds}s / ${MAX}s`
+    : state === "uploading" ? "Transcribing…"
+    : "Voice intake";
+
+  return (
+    <button
+      onClick={state === "recording" ? stop : state === "idle" ? start : undefined}
+      disabled={state === "uploading"}
+      data-testid="emd-voice-intake"
+      className={`h-9 px-3 rounded-md text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 transition-colors ${
+        state === "recording"
+          ? "bg-white text-[#DC2626] ring-2 ring-[#DC2626] animate-pulse"
+          : "bg-white/10 text-white hover:bg-white/20"
+      }`}
+      title="Record a 30-sec voice note — Whisper transcribes & AI triages"
+    >
+      {state === "recording" ? <Stop size={12} weight="fill"/> : <Microphone size={12} weight="fill"/>}
+      {label}
+    </button>
+  );
+}
+function FGroupEnd() { return null; }
 function FldRow({ children }) { return <div className="grid grid-cols-2 gap-2">{children}</div>; }
 function Fld({ label, v, on, type = "text", placeholder, wide, icon: Icon, testid }) {
   return (

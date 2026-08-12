@@ -7267,3 +7267,56 @@ Brand-new module for hospital-side emergency-response operations.
 
 Test credentials saved to `/app/memory/test_credentials.md`.
 
+
+---
+## 2026-02-11 · Real road distance · Ambulance→EmDispatch · Whisper voice intake
+
+### 1 · Real road distance + ETA (`routing_service.py` — new)
+- `road_route(lat, lng, lat, lng)` calls the public OSRM demo server
+  (`https://router.project-osrm.org/route/v1/driving/...?overview=false`) and
+  returns `{distance_km, duration_min, source}` — where `source` is `osrm`
+  when the live API responds and `fallback` when it doesn't.
+- `multi_leg_route([(lat,lng), ...])` for chained partner → pickup → drop.
+- Fallback: haversine × 1.25 (rough road factor) + 40 km/h ETA — so callers
+  never see a hard failure, only a `source=fallback` marker.
+- Deployment override: `OSRM_BASE_URL` env var lets ops swap in a paid
+  Distance Matrix provider or a self-hosted OSRM without code changes.
+
+#### Wired into
+- `POST /me/partners/delivery-quote` — replaces haversine, now returns
+  `distance_km` (road), `duration_min`, `route_source`. **Verified: 16.37 km
+  road / 21.9 min drive vs the earlier 14.5 km straight-line.**
+- `GET /me/hospitals/nearby` — haversine pre-filter (≤ radius_km), then OSRM
+  in parallel for the closest 12; response now includes `distance_km`,
+  `duration_min`, `route_source`. Re-sorted by real road distance.
+- `AddressPicker` / `AmbulanceDropPicker` show `~ X min drive` alongside the
+  km figure.
+
+### 2 · Ambulance booking auto-creates an EmDispatch incident
+- `AmbulanceBookingIn` extended with `drop_hospital_id` + `chief_complaint`.
+- After the booking doc is inserted in `POST /me/health/ambulance/book`, if
+  a `drop_hospital_id` is present we build an `emdispatch_incidents` doc
+  from the booking (patient info, pickup address/coords, ambulance partner,
+  vehicle class, request type) and run it through the same LLM/heuristic
+  `_run_triage()` from `emdispatch_routes.py`. Emergency-type requests are
+  auto-escalated to RED regardless of the classifier — the customer already
+  dialled 108.
+- The generated incident id is stored back on the booking as
+  `emdispatch_incident_id` so both sides can cross-link.
+
+### 3 · Voice intake with Whisper
+- `POST /emdispatch/incidents/voice-intake` (hospital-user auth): accepts a
+  multipart `.webm/.wav/.mp3/…` blob, streams it through
+  `emergentintegrations.llm.openai.speech_to_text.OpenAISpeechToText` with
+  the Emergent Universal Key + `whisper-1`, then runs the transcript through
+  `_run_triage()` and inserts a new incident with `source="voice"` +
+  `voice_transcript`. 25 MB / 30-sec cap.
+- Frontend `VoiceIntakeButton` (new, in `EmDispatchConsole.jsx`): uses
+  `navigator.mediaDevices.getUserMedia` + `MediaRecorder(audio/webm)` with a
+  live seconds counter (auto-stops at 30 s). Uploads on stop, shows a
+  toast with the assigned priority. Sits next to "New call" in the top bar
+  as a red-pulsing "Voice intake" button.
+
+Lint clean across all touched files; new endpoints return 401 when
+un-authed proving they're registered.
+

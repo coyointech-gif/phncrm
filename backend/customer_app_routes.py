@@ -949,7 +949,13 @@ async def partner_delivery_quote(body: DeliveryQuoteIn,
     p_lng = p.get("lng")
     if p_lat is None or p_lng is None:
         raise HTTPException(400, "Partner location is not set — delivery quote unavailable")
-    distance_km = _haversine_km(p_lat, p_lng, body.customer_lat, body.customer_lng)
+
+    # Real road distance & travel time via OSRM (falls back to haversine × 1.25).
+    from routing_service import road_route
+    route = await road_route(p_lat, p_lng, body.customer_lat, body.customer_lng)
+    distance_km = route["distance_km"]
+    duration_min = route["duration_min"]
+
     rate = float(p.get("delivery_rate_per_km") or 30.0)
     min_order = float(p.get("min_order_amount") or 500.0)
     convenience = float(p.get("convenience_charge") or 100.0)
@@ -964,7 +970,9 @@ async def partner_delivery_quote(body: DeliveryQuoteIn,
     return {
         "partner_id": body.partner_id,
         "partner_name": p.get("name"),
-        "distance_km": round(distance_km, 2),
+        "distance_km": distance_km,
+        "duration_min": duration_min,
+        "route_source": route["source"],
         "within_service_radius": distance_km <= radius,
         "service_radius_km": radius,
         "delivery_rate_per_km": rate,
@@ -1017,7 +1025,21 @@ async def nearby_hospitals(
                 "subcategory": p.get("subcategory"),
                 "phone": p.get("phone"),
                 "address": p.get("address"),
-                "distance_km": round(d, 2),
+                "haversine_km": round(d, 2),
             })
-    out.sort(key=lambda x: x["distance_km"])
-    return {"hospitals": out[:12]}
+    # Cheapest cut: keep the closest 12 by straight-line, then upgrade to real
+    # road distance + ETA via OSRM in parallel.
+    out.sort(key=lambda x: x["haversine_km"])
+    top = out[:12]
+    if top:
+        from routing_service import road_route
+        import asyncio
+        results = await asyncio.gather(*[
+            road_route(lat, lng, p["lat"], p["lng"]) for p in top
+        ], return_exceptions=False)
+        for p, r in zip(top, results):
+            p["distance_km"] = r["distance_km"]
+            p["duration_min"] = r["duration_min"]
+            p["route_source"] = r["source"]
+        top.sort(key=lambda x: x["distance_km"])
+    return {"hospitals": top}
