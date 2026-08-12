@@ -7112,3 +7112,45 @@ Users reported that when Home-collection visit type was selected, the health-ser
 
 Lint clean; no backend changes.
 
+
+---
+## 2026-02-11 · Home-delivery pricing engine + GPS address picker
+
+### Partner rate fields (admin)
+- `service_partners` schema now supports three per-partner delivery pricing knobs:
+  - `delivery_rate_per_km` (default **₹30/km**, range 0–500)
+  - `min_order_amount` (default **₹500**)
+  - `convenience_charge` (default **₹100**, applied only when order value < min_order_amount)
+- Added to `PartnerCreate` + `PartnerUpdate` schemas in `service_partners_routes.py`. Existing partners fall back to the defaults at quote time.
+- Admin form (`ServicePartners.jsx`) got a new **"Delivery pricing (home-service orders)"** section right after Operations, with the three fields pre-filled to defaults and a hint block explaining the fallbacks.
+
+### Backend delivery-quote endpoint
+- **`POST /api/me/partners/delivery-quote`** (customer-auth):
+  - Input: `partner_id`, `customer_lat`, `customer_lng`, `order_amount`.
+  - Uses the existing `_haversine_km` util to compute distance.
+  - Returns: `distance_km`, `within_service_radius`, `service_radius_km`, `delivery_rate_per_km`, `delivery_charge`, `min_order_amount`, `convenience_charge`, `convenience_applied`, `convenience_amount`, `order_amount`, `total_extra`.
+  - Falls back to sensible defaults (`30 / 500 / 100`) when the partner hasn't configured a rate.
+
+### Reusable frontend `<AddressPicker />` (new)
+- File: `frontend/src/components/AddressPicker.jsx`.
+- Two one-tap actions: **Use current location** (browser Geolocation → reverse-geocoded via Nominatim public API) and **Use saved address** (auto-pulled from `/me/profile`).
+- Displays captured coordinates as a monospace pill under the textarea.
+- When a `partnerId` is supplied, calls `/me/partners/delivery-quote` (debounced 400 ms) and renders a live panel:
+  - Distance + rate/km
+  - Delivery charge
+  - Convenience fee (only if order below min) with a hint line
+  - Total extra charges footer
+  - Red warning when the customer falls outside the partner's service radius.
+- Exposes `data-testid` hooks: `<prefix>-picker`, `-gps`, `-saved`, `-text`, `-coords`, `-quote`, `-distance`, `-delivery-fee`, `-conv-fee`, `-total-extra`.
+
+### Wired into health-service booking forms (`MeHealth.jsx`)
+- **Doctor detail** (home visit): AddressPicker replaces the plain "Home address" textarea when mode = home; passes doctor `pid` + consultation fee as order amount.
+- **Lab detail** (home collection): AddressPicker takes over when visitType = home; passes lab `pid` + tests subtotal.
+- **Ambulance booking**: Pickup address becomes an AddressPicker with the ambulance partner `pid` for distance-only quote.
+- Form state extended with `latitude/longitude` (+ `pickup_latitude/longitude` for ambulance). These are ready to be attached to the booking payload if/when the backend booking endpoints start persisting customer coordinates.
+
+### Verified via curl
+- Small order (₹300, ~14.5 km): delivery ₹435.08 + convenience ₹100 = **₹535.08 total extra**, `convenience_applied=true`.
+- Large order (₹1200, ~14.5 km): delivery ₹435.08 only = **₹435.08 total extra**, `convenience_applied=false`.
+- `within_service_radius` flag correctly returns `false` for a 14.5 km distance against a 10 km radius.
+

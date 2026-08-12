@@ -90,6 +90,10 @@ class PartnerCreate(BaseModel):
     days_open: List[str] = Field(default_factory=list)  # ["mon","tue",...]
     # Account
     subscription_plan_id: Optional[str] = None
+    # Delivery / doorstep pricing (Feb 2026)
+    delivery_rate_per_km: Optional[float] = Field(default=30.0, ge=0, le=500)
+    min_order_amount: Optional[float] = Field(default=500.0, ge=0)
+    convenience_charge: Optional[float] = Field(default=100.0, ge=0)
     # Initial login user
     admin_login_email: Optional[EmailStr] = None  # default = partner email
     admin_login_name: Optional[str] = None
@@ -112,6 +116,9 @@ class PartnerUpdate(BaseModel):
     days_open: Optional[List[str]] = None
     subscription_plan_id: Optional[str] = None
     is_active: Optional[bool] = None
+    delivery_rate_per_km: Optional[float] = Field(default=None, ge=0, le=500)
+    min_order_amount: Optional[float] = Field(default=None, ge=0)
+    convenience_charge: Optional[float] = Field(default=None, ge=0)
 
 
 class LoginIn(BaseModel):
@@ -287,6 +294,9 @@ async def admin_create_partner(body: PartnerCreate,
         "hours_close": body.hours_close,
         "days_open": body.days_open,
         "subscription_plan_id": body.subscription_plan_id,
+        "delivery_rate_per_km": body.delivery_rate_per_km if body.delivery_rate_per_km is not None else 30.0,
+        "min_order_amount": body.min_order_amount if body.min_order_amount is not None else 500.0,
+        "convenience_charge": body.convenience_charge if body.convenience_charge is not None else 100.0,
         "is_active": True,
         "created_at": now_iso(),
         "created_by": user["id"],

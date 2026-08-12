@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { toast } from "sonner";
 import { custApi, formatErr } from "../../lib/customerApi";
 import AlarmSoundPicker from "./AlarmSoundPicker";
+import AddressPicker from "../../components/AddressPicker";
 import {
   Stethoscope, TestTube, ArrowLeft, Calendar, Clock, MapPin, Phone,
   ArrowRight, ShieldCheck, Hourglass, CheckCircle, XCircle,
@@ -221,7 +222,7 @@ export function DoctorDetail() {
   const [slotsData, setSlotsData] = useState({ days: [] });
   const [mode, setMode] = useState("");
   const [selSlot, setSelSlot] = useState(null);
-  const [form, setForm] = useState({ chief_complaint: "", patient_name: "", patient_age: "", patient_gender: "", phone: "", address: "" });
+  const [form, setForm] = useState({ chief_complaint: "", patient_name: "", patient_age: "", patient_gender: "", phone: "", address: "", latitude: null, longitude: null });
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -345,7 +346,14 @@ export function DoctorDetail() {
           <Field label="Contact phone" v={form.phone} onChange={v => setForm({ ...form, phone: v })}/>
           <Field label="Chief complaint" v={form.chief_complaint} onChange={v => setForm({ ...form, chief_complaint: v })} wide multiline/>
           {mode === "home" && (
-            <Field label="Home address *" v={form.address} onChange={v => setForm({ ...form, address: v })} wide multiline/>
+            <AddressPicker
+              value={{ address: form.address, latitude: form.latitude, longitude: form.longitude }}
+              onChange={(patch) => setForm({ ...form, ...patch })}
+              partnerId={pid}
+              orderAmount={fee || 0}
+              label="Home visit address"
+              testidPrefix="doc-addr"
+            />
           )}
         </div>
         <button onClick={book} disabled={busy || !selSlot} data-testid="book-doctor"
@@ -408,7 +416,7 @@ export function LabDetail() {
   const [visitType, setVisitType] = useState("home");
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [time, setTime] = useState("09:00");
-  const [form, setForm] = useState({ patient_name: "", patient_age: "", patient_gender: "", phone: "", address: "" });
+  const [form, setForm] = useState({ patient_name: "", patient_age: "", patient_gender: "", phone: "", address: "", latitude: null, longitude: null });
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -513,7 +521,14 @@ export function LabDetail() {
           <Field label="Age" v={form.patient_age} onChange={v => setForm({ ...form, patient_age: v })} type="number"/>
           <Field label="Contact phone" v={form.phone} onChange={v => setForm({ ...form, phone: v })}/>
           {visitType === "home" && (
-            <Field label="Home address *" v={form.address} onChange={v => setForm({ ...form, address: v })} wide multiline/>
+            <AddressPicker
+              value={{ address: form.address, latitude: form.latitude, longitude: form.longitude }}
+              onChange={(patch) => setForm({ ...form, ...patch })}
+              partnerId={pid}
+              orderAmount={total || 0}
+              label="Home collection address"
+              testidPrefix="lab-addr"
+            />
           )}
         </div>
       </div>
@@ -617,6 +632,7 @@ export function AmbulanceBook() {
   const [form, setForm] = useState({
     pickup_address: "", drop_address: "", scheduled_at: "",
     patient_name: "", patient_age: "", contact_phone: "", notes: "",
+    pickup_latitude: null, pickup_longitude: null,
   });
   const [busy, setBusy] = useState(false);
 
@@ -683,7 +699,18 @@ export function AmbulanceBook() {
 
       <div className="bg-white rounded-xl border border-[#E5E2D9] p-4 sm:p-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="Pickup address *" v={form.pickup_address} onChange={v => setForm({ ...form, pickup_address: v })} wide multiline testid="amb-pickup"/>
+          <AddressPicker
+            value={{ address: form.pickup_address, latitude: form.pickup_latitude, longitude: form.pickup_longitude }}
+            onChange={(patch) => setForm({
+              ...form,
+              pickup_address: patch.address ?? form.pickup_address,
+              pickup_latitude: patch.latitude ?? form.pickup_latitude,
+              pickup_longitude: patch.longitude ?? form.pickup_longitude,
+            })}
+            partnerId={pid}
+            label="Pickup address"
+            testidPrefix="amb-addr"
+          />
           <Field label="Drop address" v={form.drop_address} onChange={v => setForm({ ...form, drop_address: v })} wide multiline/>
           {reqType === "scheduled" && (
             <div className="sm:col-span-2">

@@ -920,3 +920,59 @@ async def partner_detail_for_customer(pid: str,
     p.pop("subscription_plan_id", None)
     p.pop("commission_pct", None)   # internal economics
     return p
+
+
+# ────────── Delivery / home-service quote ──────────
+class DeliveryQuoteIn(BaseModel):
+    partner_id: str
+    customer_lat: float
+    customer_lng: float
+    order_amount: Optional[float] = 0.0
+
+
+@router.post("/me/partners/delivery-quote")
+async def partner_delivery_quote(body: DeliveryQuoteIn,
+                                     cust: dict = Depends(get_current_customer)):
+    """Compute delivery charge + convenience fee for a home-service booking.
+
+    Uses haversine distance between the partner's location and the customer's
+    lat/lng. Falls back to sensible defaults when the partner hasn't configured
+    a rate: ₹30/km · ₹500 min-order · ₹100 convenience fee.
+    """
+    p = await db.service_partners.find_one(
+        {"id": body.partner_id, "tenant_id": cust["tenant_id"], "is_active": True},
+        {"_id": 0},
+    )
+    if not p:
+        raise HTTPException(404, "Partner not found or unavailable")
+    p_lat = p.get("lat")
+    p_lng = p.get("lng")
+    if p_lat is None or p_lng is None:
+        raise HTTPException(400, "Partner location is not set — delivery quote unavailable")
+    distance_km = _haversine_km(p_lat, p_lng, body.customer_lat, body.customer_lng)
+    rate = float(p.get("delivery_rate_per_km") or 30.0)
+    min_order = float(p.get("min_order_amount") or 500.0)
+    convenience = float(p.get("convenience_charge") or 100.0)
+    radius = float(p.get("service_radius_km") or 10)
+    order_amount = float(body.order_amount or 0)
+
+    delivery_charge = round(distance_km * rate, 2)
+    convenience_applied = order_amount < min_order and order_amount > 0
+    convenience_amount = round(convenience, 2) if convenience_applied else 0.0
+    total_extra = round(delivery_charge + convenience_amount, 2)
+
+    return {
+        "partner_id": body.partner_id,
+        "partner_name": p.get("name"),
+        "distance_km": round(distance_km, 2),
+        "within_service_radius": distance_km <= radius,
+        "service_radius_km": radius,
+        "delivery_rate_per_km": rate,
+        "delivery_charge": delivery_charge,
+        "min_order_amount": min_order,
+        "convenience_charge": convenience,
+        "convenience_applied": convenience_applied,
+        "convenience_amount": convenience_amount,
+        "order_amount": order_amount,
+        "total_extra": total_extra,
+    }

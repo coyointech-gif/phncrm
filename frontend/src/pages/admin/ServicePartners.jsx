@@ -225,6 +225,9 @@ function PartnerForm({ editing, tax, onClose, onCreated }) {
     hours_open: editing?.hours_open || "09:00",
     hours_close: editing?.hours_close || "21:00",
     days_open: editing?.days_open || ["mon","tue","wed","thu","fri","sat"],
+    delivery_rate_per_km: editing?.delivery_rate_per_km ?? 30,
+    min_order_amount: editing?.min_order_amount ?? 500,
+    convenience_charge: editing?.convenience_charge ?? 100,
     subscription_plan_id: editing?.subscription_plan_id || "",
     admin_login_email: "",
     admin_login_name: "",
@@ -260,6 +263,9 @@ function PartnerForm({ editing, tax, onClose, onCreated }) {
       payload.service_radius_km = Number(payload.service_radius_km) || 0;
       payload.commission_pct = Number(payload.commission_pct) || 0;
       payload.appointment_slot_minutes = Number(payload.appointment_slot_minutes) || 30;
+      payload.delivery_rate_per_km = Number(payload.delivery_rate_per_km) || 0;
+      payload.min_order_amount = Number(payload.min_order_amount) || 0;
+      payload.convenience_charge = Number(payload.convenience_charge) || 0;
       payload.lat = payload.lat === "" ? null : Number(payload.lat);
       payload.lng = payload.lng === "" ? null : Number(payload.lng);
       if (!payload.admin_login_email) delete payload.admin_login_email;
@@ -413,6 +419,33 @@ function PartnerForm({ editing, tax, onClose, onCreated }) {
                 );
               })}
             </div>
+          </div>
+        </Section>
+
+        <Section title="Delivery pricing (home-service orders)">
+          <Field label="Delivery rate ₹/km" testid="f-delivery-rate"
+                  hint="Applied per kilometre from partner location to customer">
+            <input type="number" step="1" min="0" value={form.delivery_rate_per_km}
+                    onChange={e => setForm({...form, delivery_rate_per_km: e.target.value})}
+                    data-testid="f-delivery-rate-input"
+                    className={inputCls}/>
+          </Field>
+          <Field label="Min. order ₹" testid="f-min-order"
+                  hint="Orders below this add a convenience charge">
+            <input type="number" step="1" min="0" value={form.min_order_amount}
+                    onChange={e => setForm({...form, min_order_amount: e.target.value})}
+                    data-testid="f-min-order-input"
+                    className={inputCls}/>
+          </Field>
+          <Field label="Convenience charge ₹" testid="f-convenience"
+                  hint="Added only when order value is below the minimum">
+            <input type="number" step="1" min="0" value={form.convenience_charge}
+                    onChange={e => setForm({...form, convenience_charge: e.target.value})}
+                    data-testid="f-convenience-input"
+                    className={inputCls}/>
+          </Field>
+          <div className="col-span-2 text-[11px] text-[#5C5A55] leading-relaxed bg-[#F7F6F2] rounded p-2.5">
+            Defaults: <b>₹30/km</b> delivery · <b>₹500</b> minimum order · <b>₹100</b> convenience charge for smaller orders.
           </div>
         </Section>
 
