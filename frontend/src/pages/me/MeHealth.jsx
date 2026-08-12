@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { custApi, formatErr } from "../../lib/customerApi";
 import AlarmSoundPicker from "./AlarmSoundPicker";
 import AddressPicker from "../../components/AddressPicker";
+import LovedOnePicker from "../../components/LovedOnePicker";
 import {
   Stethoscope, TestTube, ArrowLeft, Calendar, Clock, MapPin, Phone,
   ArrowRight, ShieldCheck, Hourglass, CheckCircle, XCircle,
@@ -222,7 +223,7 @@ export function DoctorDetail() {
   const [slotsData, setSlotsData] = useState({ days: [] });
   const [mode, setMode] = useState("");
   const [selSlot, setSelSlot] = useState(null);
-  const [form, setForm] = useState({ chief_complaint: "", patient_name: "", patient_age: "", patient_gender: "", phone: "", address: "", latitude: null, longitude: null });
+  const [form, setForm] = useState({ chief_complaint: "", patient_name: "", patient_age: "", patient_gender: "", phone: "", address: "", latitude: null, longitude: null, loved_one_id: null });
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -331,6 +332,18 @@ export function DoctorDetail() {
       <div className="bg-white rounded-xl border border-[#E5E2D9] p-4 sm:p-5">
         <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780] mb-3">Patient & visit info</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <LovedOnePicker
+            selectedId={form.loved_one_id}
+            testidPrefix="doc-lop"
+            onSelect={(pr) => setForm(f => ({
+              ...f,
+              loved_one_id: pr.loved_one_id,
+              patient_name: pr.name || f.patient_name,
+              patient_age: pr.age ? String(pr.age) : f.patient_age,
+              patient_gender: pr.gender || f.patient_gender,
+              phone: pr.phone || f.phone,
+            }))}
+          />
           <Field label="Patient name" v={form.patient_name} onChange={v => setForm({ ...form, patient_name: v })}/>
           <Field label="Age" v={form.patient_age} onChange={v => setForm({ ...form, patient_age: v })} type="number"/>
           <div>
@@ -416,7 +429,7 @@ export function LabDetail() {
   const [visitType, setVisitType] = useState("home");
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [time, setTime] = useState("09:00");
-  const [form, setForm] = useState({ patient_name: "", patient_age: "", patient_gender: "", phone: "", address: "", latitude: null, longitude: null });
+  const [form, setForm] = useState({ patient_name: "", patient_age: "", patient_gender: "", phone: "", address: "", latitude: null, longitude: null, loved_one_id: null });
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -517,6 +530,18 @@ export function LabDetail() {
             <input type="time" value={time} onChange={e => setTime(e.target.value)}
                     className="mt-1 h-9 w-full border border-[#E5E2D9] rounded px-2 text-sm"/>
           </div>
+          <LovedOnePicker
+            selectedId={form.loved_one_id}
+            testidPrefix="lab-lop"
+            onSelect={(pr) => setForm(f => ({
+              ...f,
+              loved_one_id: pr.loved_one_id,
+              patient_name: pr.name || f.patient_name,
+              patient_age: pr.age ? String(pr.age) : f.patient_age,
+              patient_gender: pr.gender || f.patient_gender,
+              phone: pr.phone || f.phone,
+            }))}
+          />
           <Field label="Patient name" v={form.patient_name} onChange={v => setForm({ ...form, patient_name: v })}/>
           <Field label="Age" v={form.patient_age} onChange={v => setForm({ ...form, patient_age: v })} type="number"/>
           <Field label="Contact phone" v={form.phone} onChange={v => setForm({ ...form, phone: v })}/>
@@ -633,6 +658,8 @@ export function AmbulanceBook() {
     pickup_address: "", drop_address: "", scheduled_at: "",
     patient_name: "", patient_age: "", contact_phone: "", notes: "",
     pickup_latitude: null, pickup_longitude: null,
+    drop_latitude: null, drop_longitude: null,
+    loved_one_id: null,
   });
   const [busy, setBusy] = useState(false);
 
@@ -711,7 +738,17 @@ export function AmbulanceBook() {
             label="Pickup address"
             testidPrefix="amb-addr"
           />
-          <Field label="Drop address" v={form.drop_address} onChange={v => setForm({ ...form, drop_address: v })} wide multiline/>
+          <AmbulanceDropPicker
+            value={{ address: form.drop_address, latitude: form.drop_latitude, longitude: form.drop_longitude }}
+            pickupLat={form.pickup_latitude}
+            pickupLng={form.pickup_longitude}
+            onChange={(patch) => setForm({
+              ...form,
+              drop_address: patch.address ?? form.drop_address,
+              drop_latitude: patch.latitude ?? form.drop_latitude,
+              drop_longitude: patch.longitude ?? form.drop_longitude,
+            })}
+          />
           {reqType === "scheduled" && (
             <div className="sm:col-span-2">
               <label className="text-[10px] uppercase tracking-[0.15em] text-[#8A8780]">Scheduled at *</label>
@@ -719,6 +756,17 @@ export function AmbulanceBook() {
                       className="mt-1 h-9 w-full border border-[#E5E2D9] rounded px-2 text-sm"/>
             </div>
           )}
+          <LovedOnePicker
+            selectedId={form.loved_one_id}
+            testidPrefix="amb-lop"
+            onSelect={(pr) => setForm(f => ({
+              ...f,
+              loved_one_id: pr.loved_one_id,
+              patient_name: pr.name || f.patient_name,
+              patient_age: pr.age ? String(pr.age) : f.patient_age,
+              contact_phone: pr.phone || f.contact_phone,
+            }))}
+          />
           <Field label="Patient name" v={form.patient_name} onChange={v => setForm({ ...form, patient_name: v })}/>
           <Field label="Patient age" v={form.patient_age} onChange={v => setForm({ ...form, patient_age: v })} type="number"/>
           <Field label="Contact phone" v={form.contact_phone} onChange={v => setForm({ ...form, contact_phone: v })}/>
@@ -913,6 +961,51 @@ function Field({ label, v, onChange, type = "text", placeholder = "", multiline 
   );
 }
 
+/* ── Ambulance drop-location picker with nearby-hospital suggestions ── */
+function AmbulanceDropPicker({ value, onChange, pickupLat, pickupLng }) {
+  const [nearby, setNearby] = useState([]);
+  useEffect(() => {
+    if (pickupLat == null || pickupLng == null) { setNearby([]); return; }
+    custApi.get("/me/hospitals/nearby", {
+      params: { lat: pickupLat, lng: pickupLng, radius_km: 25 },
+    })
+      .then(r => setNearby((r.data.hospitals || []).map(h => ({
+        name: `${h.name}${h.distance_km ? ` · ${h.distance_km} km` : ""}`,
+        lat: h.lat, lng: h.lng, address: h.address,
+      }))))
+      .catch(() => setNearby([]));
+  }, [pickupLat, pickupLng]);
+
+  return (
+    <div className="sm:col-span-2">
+      <AddressPicker
+        value={value}
+        onChange={onChange}
+        nearby={nearby}
+        label="Drop address"
+        testidPrefix="amb-drop-addr"
+      />
+      {nearby.length > 0 && !value?.latitude && (
+        <div className="mt-2" data-testid="amb-drop-nearby-chips">
+          <div className="text-[10px] uppercase tracking-widest text-[#5C5A55] font-bold mb-1.5">
+            Suggested hospitals nearby
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {nearby.slice(0, 6).map((h, i) => (
+              <button key={i} type="button"
+                      onClick={() => onChange({ address: h.address || h.name, latitude: h.lat, longitude: h.lng })}
+                      data-testid={`amb-drop-nearby-${i}`}
+                      className="h-8 px-2.5 text-[11px] font-semibold bg-[#EFF6FF] border border-[#DBEAFE] text-[#1D4ED8] rounded-full hover:bg-[#DBEAFE]">
+                {h.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Skeleton() {
   return (
     <div className="space-y-3">
@@ -997,7 +1090,7 @@ export function VaccineReminders() {
   return (
     <div className="space-y-4 px-4 sm:px-6 py-5" data-testid="me-vaccines">
       <BackHeader to="/me/health" title="Vaccine reminders"/>
-      <LovedOnePicker items={lovedOnes} value={selectedId} onChange={setSelectedId}/>
+      <LovedOneChipRow items={lovedOnes} value={selectedId} onChange={setSelectedId}/>
 
       {selectedId && (
         <>
@@ -1372,7 +1465,7 @@ export function PillReminders() {
         label={selectedId ? `Alarm sound for ${lovedOnes.find(l => l.id === selectedId)?.name || "this profile"}` : "Medicine alarm sound"}
         lovedOneId={selectedId || null}
       />
-      <LovedOnePicker items={lovedOnes} value={selectedId} onChange={setSelectedId}/>
+      <LovedOneChipRow items={lovedOnes} value={selectedId} onChange={setSelectedId}/>
 
       {selectedId && (
         <>
@@ -1571,7 +1664,7 @@ function PillRow({ row, onToggle, onDelete }) {
 }
 
 // Shared bits ----------------------------------------------------------
-function LovedOnePicker({ items, value, onChange }) {
+function LovedOneChipRow({ items, value, onChange }) {
   if (items.length === 0) {
     return (
       <div className="border border-dashed border-[#DC2626] bg-[#FEF7F6] rounded-md p-4 text-center"

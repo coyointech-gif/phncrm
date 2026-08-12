@@ -20,18 +20,21 @@
 import React, { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { custApi, formatErr } from "../lib/customerApi";
+import MapPickerModal from "./MapPickerModal";
 import {
-  Crosshair, MapPin, User, ArrowClockwise, Check, Warning,
+  Crosshair, MapPin, User, ArrowClockwise, Check, Warning, MapTrifold,
 } from "@phosphor-icons/react";
 
 export default function AddressPicker({
   value, onChange, partnerId, orderAmount = 0,
   onQuote, testidPrefix = "addr", label = "Delivery address",
+  nearby = [],
 }) {
   const [locBusy, setLocBusy] = useState(false);
   const [savedAddress, setSavedAddress] = useState(null);
   const [quote, setQuote] = useState(null);
   const [quoteBusy, setQuoteBusy] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const lastQuoteKey = useRef("");
 
   // Load the customer's saved profile address once.
@@ -139,6 +142,11 @@ export default function AddressPicker({
             <User size={12} weight="bold"/> Use saved address
           </button>
         )}
+        <button type="button" onClick={() => setMapOpen(true)}
+                data-testid={`${testidPrefix}-map`}
+                className="h-9 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 bg-white border border-[#E5E2D9] text-[#1A1A1A]">
+          <MapTrifold size={12} weight="bold"/> Pick on map
+        </button>
       </div>
       <textarea
         value={value?.address ?? ""}
@@ -216,6 +224,16 @@ export default function AddressPicker({
             </div>
           ) : null}
         </div>
+      )}
+
+      {mapOpen && (
+        <MapPickerModal
+          initial={{ latitude: value?.latitude, longitude: value?.longitude }}
+          nearby={nearby}
+          onCancel={() => setMapOpen(false)}
+          onConfirm={(patch) => { onChange(patch); setMapOpen(false); }}
+          title={label ? `Pick ${label.toLowerCase()}` : "Pick location"}
+        />
       )}
     </div>
   );

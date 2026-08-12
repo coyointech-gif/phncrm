@@ -7154,3 +7154,32 @@ Lint clean; no backend changes.
 - Large order (₹1200, ~14.5 km): delivery ₹435.08 only = **₹435.08 total extra**, `convenience_applied=false`.
 - `within_service_radius` flag correctly returns `false` for a 14.5 km distance against a 10 km radius.
 
+
+---
+## 2026-02-11 · Family-member picker · Map-pick · Ambulance drop with hospital suggestions
+
+### New reusable components
+- **`components/LovedOnePicker.jsx`** — horizontal chip row that fetches `/me/profile` + `/me/loved-ones` once. Tapping a chip fires `onSelect({ name, age, gender, phone, loved_one_id, kind })` which the parent form uses to auto-fill patient details. Includes a "Me" chip for self-booking. Test-ids: `<prefix>-picker`, `<prefix>-self`, `<prefix>-lo-<id>`.
+- **`components/MapPickerModal.jsx`** — full-screen Leaflet sheet built with the already-installed `react-leaflet` / `leaflet` deps. Draggable pin, tap-to-move, live Nominatim reverse geocode of the picked spot, and optional `nearby[]` markers rendered as blue "H" pins (used for hospital suggestions). Returns `{ latitude, longitude, address }` on confirm.
+
+### AddressPicker upgrade
+- Added a third one-tap button: **Pick on map** — opens `MapPickerModal` with the current lat/lng and any suggested `nearby` locations. On confirm, patches the parent value.
+- Accepts a new `nearby` prop so upstream forms can hand it hospital / doctor markers to render inside the modal.
+
+### Backend: nearby-hospitals endpoint
+- `GET /api/me/hospitals/nearby?lat&lng&radius_km=15` (customer-auth).
+- Filters active service-partners whose `category == "hospital"` OR `subcategory ∈ {hospital, clinic, ambulance, emergency}` and are within `radius_km` via haversine. Returns top-12 sorted by distance, each with `{ id, name, lat, lng, subcategory, phone, address, distance_km }`. Verified: 25 km radius around Trivandrum MG Road returns "Lifeline Ambulance · 0.76 km".
+
+### Wired into `MeHealth.jsx`
+- **Doctor detail (home consultation)**: `LovedOnePicker` above the patient fields; taps auto-fill name/age/gender/phone. `AddressPicker` for the home visit stays.
+- **Lab detail (home collection)**: same `LovedOnePicker` addition; existing `AddressPicker` unchanged.
+- **Ambulance booking**:
+  - `LovedOnePicker` for patient auto-fill.
+  - Pickup: existing AddressPicker.
+  - Drop: new `AmbulanceDropPicker` helper that pulls `/me/hospitals/nearby` around the pickup coords and hands them to AddressPicker as `nearby` markers on the map. It also renders a chip row under the picker so users can tap "Suggested hospitals nearby" one-tap options directly.
+- Renamed the pre-existing local `LovedOnePicker` (used inside vaccine/pill reminder pages) to `LovedOneChipRow` to avoid the identifier clash with the new shared component. All existing test-ids are preserved.
+
+### Verified
+- Lint clean across all touched files (only pre-existing eslint-disable warnings).
+- Backend endpoint returns clean, filtered data — sanity: `Lifeline Ambulance` in radius, `Trivandrum Diagnostics`/`Dr. Vikram Iyer` (lab/doctor) correctly excluded.
+

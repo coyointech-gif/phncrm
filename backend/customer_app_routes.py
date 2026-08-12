@@ -976,3 +976,48 @@ async def partner_delivery_quote(body: DeliveryQuoteIn,
         "order_amount": order_amount,
         "total_extra": total_extra,
     }
+
+
+class NearbyHospitalsIn(BaseModel):
+    lat: float
+    lng: float
+    radius_km: float = 15
+
+
+@router.get("/me/hospitals/nearby")
+async def nearby_hospitals(
+    lat: float, lng: float, radius_km: float = 15,
+    cust: dict = Depends(get_current_customer),
+):
+    """List active hospital / clinic / ambulance partners within `radius_km`
+    of the given point. Used by the ambulance-drop picker to suggest nearby
+    hospitals as one-tap chips."""
+    docs = await db.service_partners.find(
+        {
+            "tenant_id": cust["tenant_id"],
+            "is_active": True,
+            "lat": {"$exists": True, "$ne": None},
+            "$or": [
+                {"category": "hospital"},
+                {"subcategory": {"$in": ["hospital", "clinic", "ambulance", "emergency"]}},
+            ],
+        },
+        {"_id": 0, "id": 1, "name": 1, "lat": 1, "lng": 1,
+         "subcategory": 1, "category": 1, "phone": 1, "address": 1},
+    ).limit(80).to_list(length=80)
+    out = []
+    for p in docs:
+        d = _haversine_km(lat, lng, p["lat"], p["lng"])
+        if d <= radius_km:
+            out.append({
+                "id": p.get("id"),
+                "name": p.get("name"),
+                "lat": p.get("lat"),
+                "lng": p.get("lng"),
+                "subcategory": p.get("subcategory"),
+                "phone": p.get("phone"),
+                "address": p.get("address"),
+                "distance_km": round(d, 2),
+            })
+    out.sort(key=lambda x: x["distance_km"])
+    return {"hospitals": out[:12]}
