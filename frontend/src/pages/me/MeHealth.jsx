@@ -6,6 +6,7 @@ import { custApi, formatErr } from "../../lib/customerApi";
 import AlarmSoundPicker from "./AlarmSoundPicker";
 import AddressPicker from "../../components/AddressPicker";
 import LovedOnePicker from "../../components/LovedOnePicker";
+import AmbulanceMapView from "../../components/AmbulanceMapView";
 import {
   Stethoscope, TestTube, ArrowLeft, Calendar, Clock, MapPin, Phone,
   ArrowRight, ShieldCheck, Hourglass, CheckCircle, XCircle,
@@ -589,6 +590,7 @@ export function AmbulanceList() {
   const [partners, setPartners] = useState([]);
   const [loading, setLoading] = useState(true);
   const [vehClass, setVehClass] = useState("");
+  const [view, setView] = useState("map");   // "map" or "list"
 
   const load = async () => {
     setLoading(true);
@@ -610,40 +612,64 @@ export function AmbulanceList() {
           <p className="text-xs text-[#5C5A55] mt-0.5">Emergency requests auto-confirm; the partner dispatches the nearest matching vehicle.</p>
         </div>
       </div>
-      <div className="flex gap-2 flex-wrap">
-        {["", "BLS", "ALS", "ICU", "private"].map(c => (
-          <button key={c || "all"} onClick={() => setVehClass(c)}
-                   className={`h-8 px-3 rounded text-[11px] border ${vehClass === c ? "bg-[#DC2626] text-white border-[#DC2626]" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
-            {c || "All classes"}
-          </button>
-        ))}
+
+      {/* Filters + view toggle */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex gap-2 flex-wrap flex-1">
+          {["", "BLS", "ALS", "ICU", "private"].map(c => (
+            <button key={c || "all"} onClick={() => setVehClass(c)}
+                     className={`h-8 px-3 rounded text-[11px] border ${vehClass === c ? "bg-[#DC2626] text-white border-[#DC2626]" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
+              {c || "All classes"}
+            </button>
+          ))}
+        </div>
+        <div className="inline-flex rounded-lg overflow-hidden border border-[#E5E2D9] bg-white shrink-0">
+          <button
+            data-testid="amb-view-map"
+            onClick={() => setView("map")}
+            className={`h-8 px-3 text-[11px] font-semibold ${view === "map" ? "bg-[#7A2E18] text-white" : "text-[#5C5A55]"}`}
+          >Map</button>
+          <button
+            data-testid="amb-view-list"
+            onClick={() => setView("list")}
+            className={`h-8 px-3 text-[11px] font-semibold ${view === "list" ? "bg-[#7A2E18] text-white" : "text-[#5C5A55]"}`}
+          >List</button>
+        </div>
       </div>
+
       {loading && <Skeleton/>}
-      <div className="grid md:grid-cols-2 gap-3">
-        {partners.map(p => (
-          <Link key={p.id} to={`/me/health/ambulance/${p.id}`}
-                 className="bg-white border border-[#E5E2D9] rounded-xl p-4 hover:border-[#7A2E18] hover:shadow-sm">
-            <div className="flex items-start gap-3">
-              <div className="w-12 h-12 rounded-full bg-[#FCEEEA] grid place-items-center text-[#7A2E18]"><AmbulanceIcon size={18} weight="duotone"/></div>
-              <div className="flex-1 min-w-0">
-                <div className="font-heading text-base truncate">{p.name}</div>
-                <div className="text-[11px] text-[#5C5A55] flex items-center gap-1"><MapPin size={9}/> {p.address || "—"}</div>
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {(p.vehicle_classes || []).map(c => <Pill key={c} v={c} color="#7A2E18"/>)}
-                </div>
-                <div className="text-[11px] text-[#8A8780] mt-1.5">
-                  {p.base_fare != null ? `From ₹${p.base_fare} base` : ""} {p.per_km_rate ? `· ₹${p.per_km_rate}/km` : ""}
+
+      {!loading && view === "map" && (
+        <AmbulanceMapView partners={partners}/>
+      )}
+
+      {!loading && view === "list" && (
+        <div className="grid md:grid-cols-2 gap-3">
+          {partners.map(p => (
+            <Link key={p.id} to={`/me/health/ambulance/${p.id}`}
+                   className="bg-white border border-[#E5E2D9] rounded-xl p-4 hover:border-[#7A2E18] hover:shadow-sm">
+              <div className="flex items-start gap-3">
+                <div className="w-12 h-12 rounded-full bg-[#FCEEEA] grid place-items-center text-[#7A2E18]"><AmbulanceIcon size={18} weight="duotone"/></div>
+                <div className="flex-1 min-w-0">
+                  <div className="font-heading text-base truncate">{p.name}</div>
+                  <div className="text-[11px] text-[#5C5A55] flex items-center gap-1"><MapPin size={9}/> {p.address || "—"}</div>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {(p.vehicle_classes || []).map(c => <Pill key={c} v={c} color="#7A2E18"/>)}
+                  </div>
+                  <div className="text-[11px] text-[#8A8780] mt-1.5">
+                    {p.base_fare != null ? `From ₹${p.base_fare} base` : ""} {p.per_km_rate ? `· ₹${p.per_km_rate}/km` : ""}
+                  </div>
                 </div>
               </div>
+            </Link>
+          ))}
+          {!partners.length && (
+            <div className="md:col-span-2 bg-white border border-dashed border-[#E5E2D9] rounded-xl p-10 text-center text-[#8A8780] text-sm">
+              No ambulance providers in range
             </div>
-          </Link>
-        ))}
-        {!loading && !partners.length && (
-          <div className="md:col-span-2 bg-white border border-dashed border-[#E5E2D9] rounded-xl p-10 text-center text-[#8A8780] text-sm">
-            No ambulance providers in range
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -662,12 +688,37 @@ export function AmbulanceBook() {
     loved_one_id: null,
   });
   const [busy, setBusy] = useState(false);
+  const [quote, setQuote] = useState(null);
+  const [quoteBusy, setQuoteBusy] = useState(false);
+  const [payMethod, setPayMethod] = useState("wallet");
 
   useEffect(() => {
     custApi.get(`/me/partners/${pid}`).then(r => {
       setPartner(r.data);
     }).catch(e => { toast.error(formatErr(e)); nav("/me/health/ambulance"); });
   }, [pid]);
+
+  // Live fare quote — recompute when pickup / drop / class change.
+  useEffect(() => {
+    if (form.pickup_latitude == null || form.pickup_longitude == null) {
+      setQuote(null);
+      return;
+    }
+    setQuoteBusy(true);
+    const t = setTimeout(() => {
+      custApi.post("/me/health/ambulance/quote", {
+        partner_id: pid,
+        vehicle_class: vehClass,
+        pickup_lat: form.pickup_latitude,
+        pickup_lng: form.pickup_longitude,
+        drop_lat: form.drop_latitude,
+        drop_lng: form.drop_longitude,
+      }).then(r => setQuote(r.data))
+        .catch(() => setQuote(null))
+        .finally(() => setQuoteBusy(false));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [pid, vehClass, form.pickup_latitude, form.pickup_longitude, form.drop_latitude, form.drop_longitude]);
 
   const book = async () => {
     if (!form.pickup_address) { toast.error("Pickup address is required"); return; }
@@ -677,12 +728,18 @@ export function AmbulanceBook() {
       const r = await custApi.post("/me/health/ambulance/book", {
         partner_id: pid, request_type: reqType, vehicle_class: vehClass,
         pickup_address: form.pickup_address,
+        pickup_lat: form.pickup_latitude,
+        pickup_lng: form.pickup_longitude,
         drop_address: form.drop_address || null,
+        drop_lat: form.drop_latitude,
+        drop_lng: form.drop_longitude,
         scheduled_at: reqType === "scheduled" ? new Date(form.scheduled_at).toISOString() : null,
         patient_name: form.patient_name || null,
         patient_age: form.patient_age ? Number(form.patient_age) : null,
         contact_phone: form.contact_phone || null,
         notes: form.notes || null,
+        payment_method: payMethod,
+        fare_total: quote?.total || null,
       });
       toast.success(`Booked ${r.data.no}`);
       nav("/me/health/bookings");
@@ -764,7 +821,6 @@ export function AmbulanceBook() {
               pickup_latitude: patch.latitude ?? form.pickup_latitude,
               pickup_longitude: patch.longitude ?? form.pickup_longitude,
             })}
-            partnerId={pid}
             label="Pickup address"
             testidPrefix="amb-addr"
           />
@@ -803,6 +859,38 @@ export function AmbulanceBook() {
           <Field label="Contact phone" v={form.contact_phone} onChange={v => setForm({ ...form, contact_phone: v })}/>
           <Field label="Notes" v={form.notes} onChange={v => setForm({ ...form, notes: v })} multiline wide/>
         </div>
+
+        {/* Ambulance fare quote — pickup→drop trip breakdown */}
+        {form.pickup_latitude != null && form.drop_latitude != null && (
+          <AmbulanceFareCard quote={quote} busy={quoteBusy} hasDrop={true}/>
+        )}
+
+        {/* Payment method — only meaningful when we have a fare */}
+        {quote && quote.total > 0 && (
+          <div className="mt-4" data-testid="amb-pay-method">
+            <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780] font-semibold mb-2">
+              Payment method
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <button type="button" onClick={() => setPayMethod("wallet")} data-testid="amb-pay-wallet"
+                       className={`p-2.5 rounded-lg border text-left text-xs ${payMethod === "wallet" ? "border-[#7A2E18] bg-[#FCEEEA]" : "border-[#E5E2D9] bg-white"}`}>
+                <div className="font-medium">Wallet</div>
+                <div className="text-[10px] text-[#8A8780]">Rescigo balance</div>
+              </button>
+              <button type="button" onClick={() => setPayMethod("razorpay")} data-testid="amb-pay-razorpay"
+                       className={`p-2.5 rounded-lg border text-left text-xs ${payMethod === "razorpay" ? "border-[#7A2E18] bg-[#FCEEEA]" : "border-[#E5E2D9] bg-white"}`}>
+                <div className="font-medium">Razorpay</div>
+                <div className="text-[10px] text-[#8A8780]">UPI · Card · Netbanking</div>
+              </button>
+              <button type="button" onClick={() => setPayMethod("cash")} data-testid="amb-pay-cash"
+                       className={`p-2.5 rounded-lg border text-left text-xs ${payMethod === "cash" ? "border-[#7A2E18] bg-[#FCEEEA]" : "border-[#E5E2D9] bg-white"}`}>
+                <div className="font-medium">Pay on arrival</div>
+                <div className="text-[10px] text-[#8A8780]">Cash / card to driver</div>
+              </button>
+            </div>
+          </div>
+        )}
+
         <button onClick={book} disabled={busy} data-testid="book-amb"
                  className="mt-4 h-10 px-4 bg-[#7A2E18] hover:bg-[#9A3A20] disabled:opacity-50 text-white rounded text-sm font-medium inline-flex items-center gap-1.5">
           {reqType === "emergency" ? <><Lightning size={12}/> Dispatch now</> : <>Confirm scheduled booking <ArrowRight size={12}/></>}
@@ -1084,6 +1172,77 @@ function Skeleton() {
       {[1, 2, 3].map(i => (
         <div key={i} className="h-16 bg-white border border-[#E5E2D9] rounded-xl animate-pulse"/>
       ))}
+    </div>
+  );
+}
+
+/* ── Ambulance fare card — trip breakdown (pickup→drop) + dead-head ── */
+function AmbulanceFareCard({ quote, busy, hasDrop }) {
+  if (busy && !quote) {
+    return (
+      <div className="mt-4 p-4 bg-[#F7F5EE] border border-[#E5E2D9] rounded-lg animate-pulse text-xs text-[#8A8780]"
+            data-testid="amb-fare-card-loading">
+        Computing road distance…
+      </div>
+    );
+  }
+  if (!quote) return null;
+  const noTrip = quote.trip_km == null;
+  return (
+    <div className="mt-4 p-4 bg-gradient-to-br from-[#FCEEEA] to-[#F7F5EE] border border-[#E5B8AA] rounded-lg space-y-2.5"
+          data-testid="amb-fare-card">
+      <div className="flex items-center justify-between">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-[#7A2E18] font-bold">
+          Fare estimate · {quote.vehicle_class}
+        </div>
+        <span className="text-[9px] uppercase tracking-widest font-bold text-[#8A8780]">
+          {quote.source === "osrm" ? "Real road" : "Approx."}
+        </span>
+      </div>
+
+      {quote.dead_head_km != null && (
+        <div className="flex items-center justify-between text-xs text-[#5C5A55]"
+              data-testid="amb-fare-dead-head">
+          <div>Dispatch dead-head (partner → pickup)</div>
+          <div className="font-mono">
+            {quote.dead_head_km} km{quote.dead_head_min != null ? ` · ~${Math.round(quote.dead_head_min)} min` : ""}
+          </div>
+        </div>
+      )}
+
+      {noTrip ? (
+        <div className="text-xs text-[#8A8780] italic" data-testid="amb-fare-no-drop">
+          Set drop location to compute trip distance &amp; fare.
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-between text-sm font-medium"
+                data-testid="amb-fare-trip">
+            <div>
+              Trip distance
+              <span className="text-[10px] text-[#8A8780] ml-1.5">
+                (pickup → drop · ~{Math.round(quote.trip_min || 0)} min)
+              </span>
+            </div>
+            <div className="font-mono text-[#7A2E18]">{quote.trip_km} km</div>
+          </div>
+          <div className="border-t border-[#E5B8AA] pt-2 space-y-1">
+            <div className="flex justify-between text-xs text-[#5C5A55]" data-testid="amb-fare-base">
+              <span>Base fare</span>
+              <span className="font-mono">₹{quote.base_fare.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-xs text-[#5C5A55]" data-testid="amb-fare-distance">
+              <span>Distance charge · @ ₹{quote.per_km_rate}/km × {quote.trip_km} km</span>
+              <span className="font-mono">₹{quote.distance_charge.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-sm font-bold text-[#1A1A1A] pt-1"
+                  data-testid="amb-fare-total">
+              <span>Total</span>
+              <span className="font-mono text-[#7A2E18]">₹{quote.total.toFixed(2)}</span>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

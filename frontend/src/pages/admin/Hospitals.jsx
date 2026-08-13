@@ -363,11 +363,57 @@ function ToggleRow({ k, f, set, label, testid }) {
 
 
 /* ── Dispatcher (hospital-user) manager ── */
+const HOSP_PERM_OPTIONS = [
+  { key: "view",         label: "View queue",         hint: "See the incident list & dashboard" },
+  { key: "triage",       label: "Triage & intake",    hint: "Create incidents · AI triage · voice intake" },
+  { key: "dispatch",     label: "Dispatch",           hint: "Change incident status (ack / dispatched / arrived)" },
+  { key: "close",        label: "Close incidents",    hint: "Resolve & close cases" },
+  { key: "voice",        label: "Voice intake",       hint: "Whisper transcription" },
+  { key: "manage_users", label: "Manage dispatchers", hint: "Reserved for hospital-admin role" },
+];
+
+function PermissionPicker({ value = [], onChange, testidPrefix = "hosp-disp-perm" }) {
+  const set = new Set(value || []);
+  const toggle = (k) => {
+    const next = new Set(set);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    onChange(Array.from(next));
+  };
+  return (
+    <div className="sm:col-span-2" data-testid={`${testidPrefix}-picker`}>
+      <div className="text-[10px] uppercase tracking-[0.22em] font-semibold text-slate-500 mb-1.5">
+        Permissions ({set.size || "none — will default to view only"})
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        {HOSP_PERM_OPTIONS.map(p => (
+          <label key={p.key}
+                  data-testid={`${testidPrefix}-${p.key}`}
+                  className={`flex items-start gap-2 p-2 rounded border cursor-pointer transition
+                    ${set.has(p.key) ? "border-[#DC2626] bg-[#FEF2F2]" : "border-slate-200 bg-white hover:bg-slate-50"}`}>
+            <input type="checkbox" checked={set.has(p.key)}
+                    onChange={() => toggle(p.key)}
+                    className="mt-0.5 accent-[#DC2626]"/>
+            <div className="min-w-0">
+              <div className="text-[12px] font-semibold text-slate-800">{p.label}</div>
+              <div className="text-[10px] text-slate-500 leading-snug">{p.hint}</div>
+            </div>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function DispatcherManager({ hospitalId }) {
   const [users, setUsers] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ name: "", email: "", password: "", phone: "", role: "dispatcher" });
+  const [form, setForm] = useState({
+    name: "", email: "", password: "", phone: "",
+    role: "dispatcher", permissions: ["view", "triage", "dispatch"],
+  });
+  const [editingId, setEditingId] = useState(null);
+  const [editPerms, setEditPerms] = useState([]);
 
   const load = async () => {
     try {
@@ -385,8 +431,8 @@ function DispatcherManager({ hospitalId }) {
     setBusy(true);
     try {
       await api.post(`/admin/hospitals/${hospitalId}/users`, form);
-      toast.success("Dispatcher created — share the credentials securely");
-      setForm({ name: "", email: "", password: "", phone: "", role: "dispatcher" });
+      toast.success("Dispatcher created — credentials emailed");
+      setForm({ name: "", email: "", password: "", phone: "", role: "dispatcher", permissions: ["view", "triage", "dispatch"] });
       setShowForm(false);
       load();
     } catch (e) { toast.error(formatApiError(e)); }
@@ -396,6 +442,15 @@ function DispatcherManager({ hospitalId }) {
   const toggleActive = async (u) => {
     try {
       await api.put(`/admin/hospitals/${hospitalId}/users/${u.id}`, { is_active: !u.is_active });
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  const savePermissions = async (u) => {
+    try {
+      await api.put(`/admin/hospitals/${hospitalId}/users/${u.id}`, { permissions: editPerms });
+      toast.success("Permissions updated");
+      setEditingId(null);
       load();
     } catch (e) { toast.error(formatApiError(e)); }
   };
@@ -458,6 +513,10 @@ function DispatcherManager({ hospitalId }) {
                   placeholder="Phone"
                   data-testid="hosp-disp-phone"
                   className={inputCls}/>
+          <PermissionPicker
+            value={form.permissions}
+            onChange={(perms) => setForm({ ...form, permissions: perms })}
+          />
           <div className="sm:col-span-2 flex gap-2 justify-end">
             <button type="button" onClick={() => setShowForm(false)}
                      className="h-9 px-3 border border-slate-300 rounded-md text-xs">Cancel</button>
@@ -479,28 +538,66 @@ function DispatcherManager({ hospitalId }) {
           {users.map(u => (
             <li key={u.id}
                 data-testid={`hosp-disp-row-${u.id}`}
-                className="flex items-center gap-3 p-2.5 border border-slate-200 rounded-md hover:bg-slate-50">
-              <div className={`w-8 h-8 rounded-full grid place-items-center ${u.is_active ? "bg-[#FEE2E2] text-[#DC2626]" : "bg-slate-200 text-slate-400"}`}>
-                <User size={14} weight="fill"/>
+                className="border border-slate-200 rounded-md hover:bg-slate-50">
+              <div className="flex items-center gap-3 p-2.5">
+                <div className={`w-8 h-8 rounded-full grid place-items-center ${u.is_active ? "bg-[#FEE2E2] text-[#DC2626]" : "bg-slate-200 text-slate-400"}`}>
+                  <User size={14} weight="fill"/>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-semibold text-slate-900 truncate">{u.name}</div>
+                  <div className="text-[11px] text-slate-500 truncate">{u.email} · {u.role || "dispatcher"}</div>
+                  <div className="mt-0.5 flex flex-wrap gap-1">
+                    {(u.permissions && u.permissions.length ? u.permissions : ["view"]).map(p => (
+                      <span key={p}
+                             data-testid={`hosp-disp-${u.id}-perm-${p}`}
+                             className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
+                        {p}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <button type="button" onClick={() => {
+                    setEditingId(editingId === u.id ? null : u.id);
+                    setEditPerms(u.permissions || ["view"]);
+                  }}
+                         title="Edit permissions"
+                         data-testid={`hosp-disp-edit-perms-${u.id}`}
+                         className={`text-[10px] font-bold px-2 py-1 rounded ${editingId === u.id ? "bg-[#DC2626] text-white" : "bg-slate-200 text-slate-600"}`}>
+                  PERMS
+                </button>
+                <button type="button" onClick={() => resetPw(u)}
+                         title="Reset password"
+                         className="p-1.5 rounded hover:bg-slate-200 text-slate-500">
+                  <Key size={12}/>
+                </button>
+                <button type="button" onClick={() => toggleActive(u)}
+                         title={u.is_active ? "Disable" : "Enable"}
+                         className={`text-[10px] font-bold px-2 py-1 rounded ${u.is_active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-500"}`}>
+                  {u.is_active ? "ACTIVE" : "OFF"}
+                </button>
+                <button type="button" onClick={() => removeUser(u)}
+                         className="p-1.5 rounded hover:bg-rose-100 text-slate-500 hover:text-rose-700">
+                  <Trash size={12}/>
+                </button>
               </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-semibold text-slate-900 truncate">{u.name}</div>
-                <div className="text-[11px] text-slate-500 truncate">{u.email} · {u.role || "dispatcher"}</div>
-              </div>
-              <button type="button" onClick={() => resetPw(u)}
-                       title="Reset password"
-                       className="p-1.5 rounded hover:bg-slate-200 text-slate-500">
-                <Key size={12}/>
-              </button>
-              <button type="button" onClick={() => toggleActive(u)}
-                       title={u.is_active ? "Disable" : "Enable"}
-                       className={`text-[10px] font-bold px-2 py-1 rounded ${u.is_active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-500"}`}>
-                {u.is_active ? "ACTIVE" : "OFF"}
-              </button>
-              <button type="button" onClick={() => removeUser(u)}
-                       className="p-1.5 rounded hover:bg-rose-100 text-slate-500 hover:text-rose-700">
-                <Trash size={12}/>
-              </button>
+              {editingId === u.id && (
+                <div className="p-3 border-t border-slate-200 bg-slate-50 space-y-2">
+                  <PermissionPicker
+                    value={editPerms}
+                    onChange={setEditPerms}
+                    testidPrefix={`hosp-disp-${u.id}-perm`}
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setEditingId(null)}
+                             className="h-8 px-3 border border-slate-300 rounded text-xs">Cancel</button>
+                    <button type="button" onClick={() => savePermissions(u)}
+                             data-testid={`hosp-disp-save-perms-${u.id}`}
+                             className="h-8 px-3 bg-[#DC2626] hover:bg-[#B91C1C] text-white rounded text-xs font-semibold">
+                      Save permissions
+                    </button>
+                  </div>
+                </div>
+              )}
             </li>
           ))}
         </ul>

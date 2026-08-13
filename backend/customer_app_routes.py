@@ -1043,3 +1043,26 @@ async def nearby_hospitals(
             p["route_source"] = r["source"]
         top.sort(key=lambda x: x["distance_km"])
     return {"hospitals": top}
+
+
+
+class SimpleRouteIn(BaseModel):
+    from_lat: float
+    from_lng: float
+    to_lat: float
+    to_lng: float
+
+
+@router.post("/me/partners/route")
+async def customer_route(body: SimpleRouteIn,
+                            cust: dict = Depends(get_current_customer)):
+    """Real-road distance between two arbitrary points via OSRM. Used by the
+    ambulance map view to label each partner marker with a live ETA + km
+    from the customer's current position."""
+    from routing_service import road_route
+    r = await road_route(body.from_lat, body.from_lng, body.to_lat, body.to_lng)
+    return {
+        "distance_km": r["distance_km"],
+        "duration_min": r["duration_min"],
+        "source": r["source"],
+    }

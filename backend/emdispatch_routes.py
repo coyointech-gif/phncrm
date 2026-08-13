@@ -87,7 +87,32 @@ async def get_current_hospital_user(
 HOSP_DEP = Depends(get_current_hospital_user)
 
 
-# ─────────── Public: Login ───────────
+# Available permission keys — mirror the frontend Hospitals.jsx CMS.
+HOSP_PERMISSIONS = {"view", "triage", "dispatch", "close", "voice", "manage_users"}
+
+
+def require_permission(*needed: str):
+    """FastAPI dependency factory — enforces at least one of the permissions.
+    Users whose `permissions` list contains any of the requested keys pass
+    through; the 'admin' role bypasses all checks. Users with an empty
+    `permissions` list default to `view` only (safe fallback for the
+    legacy seeded dispatcher who has no explicit permissions set)."""
+    async def _check(u: dict = HOSP_DEP):
+        if u.get("role") == "admin":
+            return u
+        perms = set(u.get("permissions") or [])
+        if not perms:
+            perms = {"view"}
+        if not any(k in perms for k in needed):
+            raise HTTPException(
+                403,
+                f"You need one of {sorted(needed)} to perform this action.",
+            )
+        return u
+    return _check
+
+
+# ─────────── Public: Login (password) ───────────
 class HospitalLoginIn(BaseModel):
     email: EmailStr
     password: str
@@ -105,6 +130,89 @@ async def hospital_login(body: HospitalLoginIn):
         "user": {
             "id": user["id"], "name": user["name"], "email": user["email"],
             "role": user.get("role", "dispatcher"),
+            "permissions": user.get("permissions", []),
+            "hospital_id": user["hospital_id"],
+            "hospital_name": hosp["name"] if hosp else "",
+        },
+    }
+
+
+# ─────────── Public: Passwordless OTP login ───────────
+class OtpRequestIn(BaseModel):
+    email: EmailStr
+
+
+class OtpVerifyIn(BaseModel):
+    email: EmailStr
+    otp: str
+
+
+@public_router.post("/login/otp")
+async def hospital_otp_request(body: OtpRequestIn):
+    """Send a 6-digit OTP to the dispatcher's email. Always returns
+    `{sent: True}` — never reveals whether the email exists."""
+    import secrets
+    email = body.email.lower().strip()
+    otp = f"{secrets.randbelow(1000000):06d}"
+    user = await db.hospital_users.find_one({"email": email, "is_active": True})
+    if user:
+        await db.hospital_otp_challenges.insert_one({
+            "id": new_id(),
+            "email": email,
+            "otp_hash": hash_password(otp),
+            "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
+            "consumed": False,
+            "created_at": now_iso(),
+        })
+        try:
+            from email_service import send_email
+            html = f"""
+            <div style="font-family:Inter,system-ui,sans-serif;max-width:520px;margin:0 auto;padding:32px;background:#0F172A;color:#F8FAFC;border-radius:16px">
+              <div style="background:#DC2626;padding:14px;border-radius:12px;display:inline-flex;align-items:center;gap:8px;margin-bottom:22px">
+                <span style="font-weight:900;letter-spacing:0.2em;font-size:11px;text-transform:uppercase">EmDispatch · Sign-in code</span>
+              </div>
+              <h1 style="font-size:26px;margin:0 0 8px 0">Your verification code</h1>
+              <p style="color:#94A3B8;margin:0 0 24px 0">Enter this within 10 minutes to sign into the Emergency Dispatch Console.</p>
+              <div style="background:#1E293B;padding:24px;border-radius:14px;text-align:center;letter-spacing:0.4em;font-family:'JetBrains Mono',monospace;font-size:34px;font-weight:800;color:#DC2626">{otp}</div>
+              <p style="color:#64748B;font-size:11px;margin-top:24px">If you didn't request this, ignore this email — your account stays safe.</p>
+            </div>
+            """
+            await send_email(
+                to=email,
+                subject=f"EmDispatch · {otp[:3]} {otp[3:]} is your sign-in code",
+                html=html,
+                template_kind="emdispatch_login_otp",
+                tenant_id=user["tenant_id"],
+                related_id=user["id"], related_kind="hospital_user",
+            )
+        except Exception:  # noqa
+            log.exception("EmDispatch OTP email send failed")
+    return {"sent": True}
+
+
+@public_router.post("/login/verify")
+async def hospital_otp_verify(body: OtpVerifyIn):
+    email = body.email.lower().strip()
+    otp = (body.otp or "").strip()
+    now = datetime.now(timezone.utc).isoformat()
+    ch = await db.hospital_otp_challenges.find_one(
+        {"email": email, "consumed": False, "expires_at": {"$gt": now}},
+        sort=[("created_at", -1)],
+    )
+    if not ch or not verify_password(otp, ch["otp_hash"]):
+        raise HTTPException(401, "Invalid or expired code")
+    await db.hospital_otp_challenges.update_one({"id": ch["id"]}, {"$set": {"consumed": True}})
+    user = await db.hospital_users.find_one({"email": email, "is_active": True})
+    if not user:
+        raise HTTPException(401, "Account not found or disabled")
+    hosp = await db.hospitals.find_one({"id": user["hospital_id"]}, {"_id": 0, "name": 1, "id": 1})
+    token = create_hospital_token(user["id"], user["hospital_id"], user["tenant_id"])
+    return {
+        "token": token,
+        "user": {
+            "id": user["id"], "name": user["name"], "email": user["email"],
+            "role": user.get("role", "dispatcher"),
+            "permissions": user.get("permissions", []),
             "hospital_id": user["hospital_id"],
             "hospital_name": hosp["name"] if hosp else "",
         },
@@ -262,7 +370,7 @@ async def list_incidents(
 
 
 @hospital_router.post("/incidents")
-async def create_incident(body: IncidentIn, u: dict = HOSP_DEP):
+async def create_incident(body: IncidentIn, u: dict = Depends(require_permission("triage", "dispatch"))):
     inc_id = new_id()
     incident = {
         "id": inc_id,
@@ -294,7 +402,7 @@ async def get_incident(iid: str, u: dict = HOSP_DEP):
 
 
 @hospital_router.post("/incidents/{iid}/status")
-async def update_incident_status(iid: str, body: IncidentStatusIn, u: dict = HOSP_DEP):
+async def update_incident_status(iid: str, body: IncidentStatusIn, u: dict = Depends(require_permission("dispatch", "close"))):
     if body.status not in STATUS_FLOW:
         raise HTTPException(400, f"Invalid status. Allowed: {STATUS_FLOW}")
     upd = {
@@ -324,7 +432,7 @@ async def update_incident_status(iid: str, body: IncidentStatusIn, u: dict = HOS
 @hospital_router.post("/incidents/voice-intake")
 async def voice_intake(
     file: UploadFile = File(...),
-    u: dict = HOSP_DEP,
+    u: dict = Depends(require_permission("voice", "triage")),
 ):
     """Transcribe a dispatcher-recorded voice note, auto-triage the transcript
     and return a NEW open incident. Frontend uploads a webm/wav blob captured
@@ -419,6 +527,8 @@ class HospitalUserIn(BaseModel):
     password: str = Field(min_length=6)
     phone: Optional[str] = None
     role: str = Field(default="dispatcher")
+    permissions: Optional[List[str]] = None
+    send_credentials_email: Optional[bool] = True
 
 
 class HospitalUserUpdate(BaseModel):
@@ -427,6 +537,7 @@ class HospitalUserUpdate(BaseModel):
     is_active: Optional[bool] = None
     password: Optional[str] = None
     role: Optional[str] = None
+    permissions: Optional[List[str]] = None
 
 
 @admin_router.get("/{hid}/users")
@@ -456,22 +567,73 @@ async def create_hospital_user(hid: str, body: HospitalUserIn,
         "phone": body.phone,
         "password_hash": hash_password(body.password),
         "role": body.role or "dispatcher",
+        "permissions": body.permissions or _default_permissions(body.role or "dispatcher"),
         "is_active": True,
         "created_at": now_iso(),
         "created_by_id": user["id"],
     }
     await db.hospital_users.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "hospital-user.create", uid)
+
+    # Email credentials to the new user (best-effort — never blocks creation)
+    if body.send_credentials_email:
+        try:
+            from email_service import send_email
+            login_url = os.environ.get("APP_URL", "").rstrip("/") + "/emdispatch/login"
+            html = f"""
+            <div style="font-family:Inter,system-ui,sans-serif;max-width:560px;margin:0 auto;padding:32px;background:#0F172A;color:#F8FAFC;border-radius:16px">
+              <div style="background:#DC2626;padding:14px;border-radius:12px;display:inline-flex;align-items:center;gap:8px;margin-bottom:24px">
+                <span style="font-weight:900;letter-spacing:0.2em;font-size:11px;text-transform:uppercase">EmDispatch · Access granted</span>
+              </div>
+              <h1 style="font-size:26px;margin:0 0 8px 0">Welcome, {body.name}</h1>
+              <p style="color:#94A3B8;margin:0 0 24px 0">
+                {hosp['name']} has enrolled you in the Emergency Dispatch Console.
+              </p>
+              <div style="background:#1E293B;padding:20px;border-radius:12px;margin-bottom:18px">
+                <div style="color:#64748B;font-size:11px;text-transform:uppercase;letter-spacing:0.2em;margin-bottom:6px">Login URL</div>
+                <div style="color:#F8FAFC;font-size:14px;font-family:monospace">{login_url}</div>
+              </div>
+              <div style="background:#1E293B;padding:20px;border-radius:12px;margin-bottom:18px">
+                <div style="color:#64748B;font-size:11px;text-transform:uppercase;letter-spacing:0.2em;margin-bottom:6px">Email</div>
+                <div style="color:#F8FAFC;font-size:14px;font-family:monospace">{email}</div>
+                <div style="color:#64748B;font-size:11px;text-transform:uppercase;letter-spacing:0.2em;margin:12px 0 6px 0">Temporary password</div>
+                <div style="color:#DC2626;font-size:16px;font-family:monospace;font-weight:800">{body.password}</div>
+              </div>
+              <p style="color:#94A3B8;font-size:13px;margin:14px 0">You can sign in with either the password above <b>or</b> a one-time code sent to this email.</p>
+              <p style="color:#64748B;font-size:11px;margin-top:24px">If you didn't expect this account, please contact your hospital administrator.</p>
+            </div>
+            """
+            await send_email(
+                to=email,
+                subject=f"EmDispatch · Access for {hosp['name']}",
+                html=html,
+                template_kind="emdispatch_credentials",
+                tenant_id=user["tenant_id"],
+                related_id=uid, related_kind="hospital_user",
+            )
+        except Exception:  # noqa
+            log.exception("EmDispatch credentials email failed")
+
     doc.pop("password_hash", None)
     doc.pop("_id", None)
     return doc
+
+
+def _default_permissions(role: str) -> list:
+    """Sensible starting permissions by role."""
+    if role == "admin":
+        return ["view", "triage", "dispatch", "close", "manage_staff", "view_reports"]
+    if role == "supervisor":
+        return ["view", "triage", "dispatch", "close", "view_reports"]
+    # dispatcher (default)
+    return ["view", "triage", "dispatch", "close"]
 
 
 @admin_router.put("/{hid}/users/{uid}")
 async def update_hospital_user(hid: str, uid: str, body: HospitalUserUpdate,
                                   user: dict = Depends(ADMIN_DEP)):
     upd = {}
-    for k in ("name", "phone", "is_active", "role"):
+    for k in ("name", "phone", "is_active", "role", "permissions"):
         v = getattr(body, k)
         if v is not None: upd[k] = v
     if body.password:

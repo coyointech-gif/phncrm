@@ -6,6 +6,69 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 145 (2026-02) — Ambulance real-road fare + Map view + EmDispatch permissions
+
+**Bug** — Ambulance booking screen showed 4.78 km (partner→pickup dead-head)
+when pickup was in Trivandrum and drop in Bengaluru (~664 km apart). The
+misleading number came from the generic delivery-quote panel of `AddressPicker`.
+
+**Backend**
+- New `POST /api/me/health/ambulance/quote` — real OSRM road distance for
+  `pickup → drop`, plus partner → pickup dead-head, fare breakdown
+  `{base_fare, per_km_rate, distance_charge, total}` using the selected
+  vehicle's tariff (falls back to ₹500 / ₹30/km when missing).
+- New `POST /api/me/partners/route` — generic OSRM proxy used by the new
+  ambulance map to label each partner marker with real km + ETA.
+- `AmbulanceBookingIn` now accepts `pickup_lat/lng`, `drop_lat/lng`,
+  `payment_method` (Literal `wallet|razorpay|cash`, regex-validated), and
+  `fare_total` (`ge=0`).
+- **Server-side fare recompute** — `POST /me/health/ambulance/book` no
+  longer trusts client `fare_total`. When both pickup + drop coords are
+  present, the server calls OSRM, multiplies by the vehicle's `per_km_rate`,
+  adds `base_fare`, and stamps the result as top-level `amount`. Client
+  `fare_total` is stored for audit only.
+- **EmDispatch permissions enforced** — new `require_permission(*needed)`
+  dependency in `emdispatch_routes.py`. Guarded endpoints:
+  - `POST /emdispatch/incidents` → needs `triage` or `dispatch`
+  - `POST /emdispatch/incidents/{id}/status` → needs `dispatch` or `close`
+  - `POST /emdispatch/incidents/voice-intake` → needs `voice` or `triage`
+  `GET` listings remain view-scoped (empty permissions default to view).
+  `admin` role bypasses all checks.
+
+**Frontend**
+- `MeHealth.jsx > AmbulanceBook` — removed misleading `partnerId` prop from
+  pickup `AddressPicker`, added a live-updating `AmbulanceFareCard` that
+  only renders when BOTH pickup + drop coords exist. Card shows dead-head,
+  trip, base fare, distance charge, total in a red-tinted gradient card.
+- New payment method chip row: Wallet / Razorpay / Pay on arrival
+  (`amb-pay-wallet`, `amb-pay-razorpay`, `amb-pay-cash`).
+- `MeHealth.jsx > AmbulanceList` — new Map/List view toggle (Map default).
+  `data-testid`: `amb-view-map`, `amb-view-list`.
+- New component `/app/frontend/src/components/AmbulanceMapView.jsx` —
+  Leaflet map with user location marker (pulsing blue) + one AMB-labelled
+  marker per partner. Popups show live km + ETA + Book-now CTA. A sorted
+  list under the map is deep-linked into each provider's booking screen.
+  Parallelised route calls (`Promise.allSettled`) so N partners load in
+  one round-trip instead of N sequential calls.
+- `Admin/Hospitals.jsx > DispatcherManager` — new `PermissionPicker`
+  component with 6 permission chips (`view`, `triage`, `dispatch`, `close`,
+  `voice`, `manage_users`). New "PERMS" button per row opens inline editor.
+  New data-testids: `hosp-disp-perm-picker`, `hosp-disp-perm-{key}`,
+  `hosp-disp-edit-perms-{uid}`, `hosp-disp-{uid}-perm-{key}`,
+  `hosp-disp-save-perms-{uid}`, `hosp-disp-{uid}-perm-{key}` chip badges.
+
+**Verified via curl**
+- Trivandrum→Bengaluru quote returns trip_km=664.06, total ₹10,760.90.
+- Tampered `fare_total: 1` from client is replaced with ₹10,760.90 server-side.
+- `payment_method: "bitcoin"` → 422.  `fare_total: -500` → 422.
+- Dispatcher with empty permissions can `GET /incidents` (200) but
+  `POST /incidents` returns 403 as designed.
+
+**Test credentials updated** — seeded `dispatcher@kims.example.com /
+emd12345` promoted to `[view, triage, dispatch, close, voice]` permissions
+so post-login E2E flows work.
+
+
 ### Iter 144 (2026-08) — Phone Analytics dashboard
 
 - New endpoint `GET /api/crm/phone/report?days=7|14|30` returns

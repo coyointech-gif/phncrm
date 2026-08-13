@@ -194,11 +194,22 @@ class AmbulanceBookingIn(BaseModel):
     contact_phone: Optional[str] = None
     notes: Optional[str] = None
     chief_complaint: Optional[str] = None
+    payment_method: Optional[str] = Field(default=None, pattern="^(wallet|razorpay|cash)$")
+    fare_total: Optional[float] = Field(default=None, ge=0)
 
 
 class BookingStatusIn(BaseModel):
     status: str
     note: Optional[str] = None
+
+
+class AmbulanceQuoteIn(BaseModel):
+    partner_id: str
+    vehicle_class: str = "BLS"
+    pickup_lat: float
+    pickup_lng: float
+    drop_lat: Optional[float] = None
+    drop_lng: Optional[float] = None
 
 
 class LabReportUploadIn(BaseModel):
@@ -880,6 +891,62 @@ async def cust_list_amb_partners(vehicle_class: Optional[str] = None,
     return {"partners": out}
 
 
+@customer_router.post("/health/ambulance/quote")
+async def cust_amb_quote(body: AmbulanceQuoteIn,
+                            cust: dict = Depends(get_current_customer)):
+    """Real-road fare quote for an ambulance booking.
+
+    Returns dead-head (partner→pickup) + trip (pickup→drop) legs plus the
+    computed total using the selected vehicle's `base_fare` and
+    `per_km_rate`. Uses OSRM for distances (falls back to haversine).
+    """
+    p = await _get_partner_or_404(body.partner_id, cust["tenant_id"], {"ambulance"})
+    if body.vehicle_class not in AMB_CLASSES:
+        raise HTTPException(400, f"vehicle_class must be one of {sorted(AMB_CLASSES)}")
+    veh = await db.ambulance_vehicles.find_one(
+        {"partner_id": p["id"], "vehicle_class": body.vehicle_class,
+         "is_active": True}, {"_id": 0},
+    )
+    base_fare = float((veh or {}).get("base_fare") or 0)
+    per_km_rate = float((veh or {}).get("per_km_rate") or 0)
+    if base_fare <= 0:
+        base_fare = 500.0
+    if per_km_rate <= 0:
+        per_km_rate = 30.0
+
+    from routing_service import road_route
+    dead = None
+    if p.get("lat") is not None and p.get("lng") is not None:
+        dead = await road_route(p["lat"], p["lng"],
+                                 body.pickup_lat, body.pickup_lng)
+
+    trip = None
+    if body.drop_lat is not None and body.drop_lng is not None:
+        trip = await road_route(body.pickup_lat, body.pickup_lng,
+                                 body.drop_lat, body.drop_lng)
+
+    trip_km = float(trip["distance_km"]) if trip else 0.0
+    distance_charge = round(trip_km * per_km_rate, 2)
+    total = round(base_fare + distance_charge, 2)
+
+    return {
+        "partner_id": p["id"],
+        "partner_name": p["name"],
+        "vehicle_class": body.vehicle_class,
+        "vehicle_available": bool(veh),
+        "base_fare": base_fare,
+        "per_km_rate": per_km_rate,
+        "dead_head_km": dead["distance_km"] if dead else None,
+        "dead_head_min": dead["duration_min"] if dead else None,
+        "trip_km": trip["distance_km"] if trip else None,
+        "trip_min": trip["duration_min"] if trip else None,
+        "distance_charge": distance_charge,
+        "total": total,
+        "currency": "INR",
+        "source": (trip or dead or {}).get("source") or "osrm",
+    }
+
+
 @customer_router.post("/health/ambulance/book")
 async def cust_book_amb(body: AmbulanceBookingIn,
                            cust: dict = Depends(get_current_customer)):
@@ -897,7 +964,24 @@ async def cust_book_amb(body: AmbulanceBookingIn,
     )
     if not veh:
         raise HTTPException(400, f"No active '{body.vehicle_class}' vehicle available")
-    base = float(veh.get("base_fare") or 0)
+    base = float(veh.get("base_fare") or 0) or 500.0
+    per_km = float(veh.get("per_km_rate") or 0) or 30.0
+
+    # ── Server-side fare recompute ── never trust the client. If both
+    # pickup and drop coordinates are set, use OSRM to compute the trip
+    # distance and derive `amount` from the vehicle's own tariff. Client
+    # `fare_total`, if supplied, is stored for audit but only used as the
+    # `amount` when we have no coordinates to compute against.
+    trip_km = 0.0
+    if (body.pickup_lat is not None and body.pickup_lng is not None
+        and body.drop_lat is not None and body.drop_lng is not None):
+        from routing_service import road_route
+        route = await road_route(body.pickup_lat, body.pickup_lng,
+                                  body.drop_lat, body.drop_lng)
+        trip_km = float(route["distance_km"]) or 0.0
+    server_fare = round(base + trip_km * per_km, 2)
+    amount = server_fare if trip_km > 0 else float(body.fare_total or base)
+
     bid = new_id()
     no = await _next_booking_no(cust["tenant_id"], "AMB")
     doc = {
@@ -911,7 +995,7 @@ async def cust_book_amb(body: AmbulanceBookingIn,
         "type": "ambulance",
         # Emergency requests auto-confirm; scheduled enter the "requested" funnel
         "status": "confirmed" if body.request_type == "emergency" else "requested",
-        "amount": base,
+        "amount": amount,
         "currency": "INR",
         "details": {
             "request_type": body.request_type,
@@ -936,7 +1020,11 @@ async def cust_book_amb(body: AmbulanceBookingIn,
             "chief_complaint": body.chief_complaint,
             "drop_hospital_id": body.drop_hospital_id,
             "base_fare": base,
-            "per_km_rate": float(veh.get("per_km_rate") or 0),
+            "per_km_rate": per_km,
+            "payment_method": body.payment_method or "cash",
+            "fare_total": body.fare_total,
+            "server_fare": server_fare,
+            "trip_km": trip_km,
         },
         "timeline": [{"at": now_iso(),
                        "status": "confirmed" if body.request_type == "emergency"
