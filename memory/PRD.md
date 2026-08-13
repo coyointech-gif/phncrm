@@ -6,6 +6,56 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 146 (2026-02) — Customer Dues · Wallet-first payments
+
+**Ask** — Rework the payment method chooser on `/me/dues`:
+1. Add "Pay from Wallet" — show current balance; when the due exceeds
+   the balance, show an inline recharge form on the same modal, then
+   auto-pay the invoice after the recharge lands.
+2. Keep Razorpay as the direct-payment option.
+3. Hide PhonePe until we have live merchant credentials.
+4. Remove the "Open UPI app" manual button (but keep past UPI
+   submissions section visible for reference).
+
+**Backend**
+- New endpoint `POST /api/me/invoices/pay-from-wallet` (in
+  `customer_wallet_routes.py`) — accepts `{invoice_ids: [...]}`, verifies
+  each invoice is unpaid and owned by the caller, sums totals, checks
+  wallet balance (returns **HTTP 402** with a shortfall message if
+  insufficient), atomically debits via `_debit(kind="debit_service")`,
+  and marks all invoices `paid` with `payment_method="wallet"` +
+  `wallet_txn_id`. Also stamps a matching row on `transactions` and
+  cascades `service_requests.payment_status="paid"` when linked.
+
+**Frontend (`MeDues.jsx`)**
+- Chooser modal now leads with a **Wallet card** that shows the live
+  balance, and either:
+  - **≥ due** → single "Pay ₹X from wallet" button (calls the new
+    endpoint, closes modal on success).
+  - **< due** → "Recharge & Pay" button opens an inline form (min ₹500,
+    suggested amount = shortfall rounded up to nearest ₹100 or the min,
+    plus three quick-picks). Submit invokes Razorpay checkout for
+    `wallet_recharge`; on `verify` success we call the wallet-pay
+    endpoint immediately — a single-tap "recharge → pay" flow.
+- Razorpay direct-pay retained as the second option (`pm-razorpay`).
+- Removed: "Open UPI app" button + copy-VPA block + `ManualUpiForm`
+  component + `openUpiApp`/`copy` handlers + `upiCfg` state.
+- Kept: "My UPI submissions" history section so users can see any
+  previously submitted-and-verifying UPI payments.
+- New data-testids: `pm-wallet-card`, `pm-wallet-balance`,
+  `pm-wallet-pay`, `pm-wallet-recharge-open`, `pm-wallet-recharge-form`,
+  `pm-recharge-amount`, `pm-recharge-quick-{amt}`,
+  `pm-recharge-cancel`, `pm-recharge-and-pay`.
+
+**Verified via curl**
+- `balance=0` + invoice ₹69 → 402 `"Insufficient wallet balance.
+  Available ₹0, need ₹69. Please recharge by ₹69 and try again."`
+- Seeded balance ₹2000 + invoice ₹69 → 200 `success:true`, balance now
+  ₹1931, invoice flipped to `paid`.
+- Repay same invoice → 404 (idempotent, no double-charge).
+- Fake `invoice_id` → 404. Empty `invoice_ids` array → 422.
+
+
 ### Iter 145 (2026-02) — Ambulance real-road fare + Map view + EmDispatch permissions
 
 **Bug** — Ambulance booking screen showed 4.78 km (partner→pickup dead-head)

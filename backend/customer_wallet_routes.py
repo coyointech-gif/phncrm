@@ -176,6 +176,95 @@ async def list_customer_txns(limit: int = 50,
 
 
 # ══════════════════════════════════════════════════════════════════
+# Pay invoices FROM wallet balance
+# ══════════════════════════════════════════════════════════════════
+class InvoiceWalletPayIn(BaseModel):
+    invoice_ids: List[str] = Field(..., min_length=1)
+
+
+@router.post("/me/invoices/pay-from-wallet")
+async def pay_invoices_from_wallet(body: InvoiceWalletPayIn,
+                                       cust: dict = Depends(get_current_customer)):
+    """Debit the customer's wallet to settle one or more unpaid invoices.
+    Fails atomically if balance is insufficient; the client is expected to
+    prompt a recharge in that case."""
+    invs = await db.invoices.find(
+        {"tenant_id": cust["tenant_id"], "customer_id": cust["id"],
+         "id": {"$in": body.invoice_ids}, "payment_status": "unpaid"},
+        {"_id": 0},
+    ).to_list(length=len(body.invoice_ids))
+    if not invs:
+        raise HTTPException(404, "No unpaid invoices found for this customer")
+    if len(invs) != len(body.invoice_ids):
+        raise HTTPException(400, "Some invoices are already paid or not yours")
+
+    total = sum(int(round((i.get("total") or 0))) for i in invs)
+    if total <= 0:
+        raise HTTPException(400, "Invoice total is zero — nothing to pay")
+
+    row = await db.customers.find_one(
+        {"id": cust["id"]}, {"wallet_balance": 1, "wallet_closed": 1},
+    )
+    if (row or {}).get("wallet_closed"):
+        raise HTTPException(400, "Wallet is closed")
+    bal = int((row or {}).get("wallet_balance") or 0)
+    if bal < total:
+        raise HTTPException(
+            402,
+            f"Insufficient wallet balance. Available ₹{bal}, need ₹{total}. "
+            f"Please recharge by ₹{total - bal} and try again.",
+        )
+
+    # Debit + ledger row
+    invoice_nos = [i.get("invoice_no") for i in invs]
+    txn = await _debit(_scope(cust), total, "debit_service", {
+        "invoice_ids": body.invoice_ids,
+        "invoice_nos": invoice_nos,
+        "source": "wallet_invoice_pay",
+        "notes": f"Paid {len(invs)} invoice(s) from wallet",
+    })
+
+    # Mark invoices paid
+    for inv in invs:
+        await db.invoices.update_one(
+            {"id": inv["id"], "tenant_id": cust["tenant_id"]},
+            {"$set": {
+                "payment_status": "paid",
+                "payment_method": "wallet",
+                "paid_at": now_iso(),
+                "wallet_txn_id": txn["id"],
+                "updated_at": now_iso(),
+            }},
+        )
+        await db.transactions.insert_one({
+            "id": new_id(),
+            "tenant_id": cust["tenant_id"],
+            "type": "payment",
+            "invoice_id": inv["id"],
+            "invoice_no": inv.get("invoice_no"),
+            "customer_id": cust["id"],
+            "amount": float(inv.get("total") or 0),
+            "method": "wallet",
+            "wallet_txn_id": txn["id"],
+            "status": "captured",
+            "created_at": now_iso(),
+        })
+        if inv.get("service_request_id"):
+            await db.service_requests.update_one(
+                {"id": inv["service_request_id"], "tenant_id": cust["tenant_id"]},
+                {"$set": {"payment_status": "paid", "paid_at": now_iso()}},
+            )
+
+    return {
+        "success": True,
+        "invoice_ids": body.invoice_ids,
+        "amount": total,
+        "balance": txn["balance_after"],
+        "txn_id": txn["id"],
+    }
+
+
+# ══════════════════════════════════════════════════════════════════
 # Staff / Admin endpoints (CRM wallet management)
 # ══════════════════════════════════════════════════════════════════
 class StaffCreditIn(BaseModel):

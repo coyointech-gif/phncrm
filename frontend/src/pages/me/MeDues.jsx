@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   Download, Receipt, CheckCircle, Warning, CreditCard, X,
-  WhatsappLogo, ArrowRight, CircleNotch, Copy, ShieldCheck, Info,
+  ArrowRight, CircleNotch, ShieldCheck, Wallet, Plus, ArrowsClockwise,
 } from "@phosphor-icons/react";
 import { custApi, CUST_API_BASE, CUST_TOKEN_KEY, formatErr } from "../../lib/customerApi";
 import { MePageTitle, MeCard, MeSection, MeEmpty, MeStagger } from "./MeUI";
@@ -40,13 +40,17 @@ export default function MeDues() {
   const [payingAll, setPayingAll] = useState(false);      // bundle pay
   const [rzpMode, setRzpMode] = useState("test");
   const [chooserOpen, setChooserOpen] = useState(null);    // "all" | invoice-object
-  const [manualUpi, setManualUpi] = useState(null);        // { amount, invoiceIds, invoiceLabel }
-  const [upiCfg, setUpiCfg] = useState({ vpa: "", payee_name: "Rescigo Health" });
+  const [wallet, setWallet] = useState({ balance: 0, min_recharge: 500 });
+  const [walletBusy, setWalletBusy] = useState(false);
   const [myManual, setMyManual] = useState([]);
 
   const load = () =>
     Promise.all([
       custApi.get("/me/invoices").then((r) => setItems(r.data)),
+      custApi.get("/me/wallet").then((r) => setWallet({
+        balance: Number(r.data?.balance || 0),
+        min_recharge: Number(r.data?.min_recharge || 500),
+      })).catch(() => {}),
       custApi.get("/payments/razorpay/manual-upi/mine")
              .then((r) => setMyManual(r.data)).catch(() => {}),
     ])
@@ -56,7 +60,6 @@ export default function MeDues() {
   useEffect(() => {
     load();
     custApi.get("/payments/razorpay/config").then((r) => setRzpMode(r.data?.mode || "test")).catch(() => {});
-    custApi.get("/payments/razorpay/upi-details").then((r) => setUpiCfg(r.data)).catch(() => {});
   }, []);
 
   const unpaidItems = items.filter((i) => i.payment_status === "unpaid");
@@ -143,34 +146,60 @@ export default function MeDues() {
   };
 
   // ────────────────────────────────────────────────────────────
-  // UPI flow — open device UPI app + manual txn ID entry
+  // Wallet pay — atomic debit + mark-paid
   // ────────────────────────────────────────────────────────────
-  const openUpiApp = ({ amount, invoiceIds, invoiceLabel }) => {
-    if (!upiCfg.vpa) {
-      toast.error("UPI ID not configured yet. Please use Razorpay instead.");
-      return;
-    }
-    const tr = `RSG${Date.now().toString(36).toUpperCase()}`;
-    const params = new URLSearchParams({
-      pa: upiCfg.vpa,
-      pn: upiCfg.payee_name,
-      am: Number(amount).toFixed(2),
-      cu: "INR",
-      tn: `Rescigo ${invoiceLabel}`,
-      tr,
-    });
-    const upiUrl = `upi://pay?${params.toString()}`;
-    // On mobile this opens the UPI app picker; on desktop it does nothing —
-    // in that case the user can copy the VPA + amount and pay from their phone.
-    window.location.href = upiUrl;
-    setManualUpi({ amount, invoiceIds, invoiceLabel, tr });
-    setChooserOpen(null);
-    toast.message("Complete payment in your UPI app, then come back to submit the transaction ID.");
+  const payFromWallet = async ({ invoiceIds }) => {
+    setWalletBusy(true);
+    try {
+      const r = await custApi.post("/me/invoices/pay-from-wallet",
+                                     { invoice_ids: invoiceIds });
+      toast.success(`Paid ₹${r.data.amount} · Wallet balance ₹${r.data.balance}`);
+      setChooserOpen(null);
+      load();
+    } catch (e) { toast.error(formatErr(e)); }
+    finally { setWalletBusy(false); }
   };
 
-  const copy = (text) => {
-    navigator.clipboard?.writeText(text);
-    toast.success("Copied");
+  // Recharge → returns after credit; caller decides next step.
+  const rechargeWallet = async (amount) => {
+    const ok = await loadRzpScript();
+    if (!ok || !window.Razorpay) {
+      toast.error("Could not load payment SDK. Check your connection.");
+      return false;
+    }
+    const { data: order } = await custApi.post(
+      "/me/wallet/recharge/create-order", { amount },
+    );
+    return new Promise((resolve) => {
+      const rzp = new window.Razorpay({
+        key: order.key_id,
+        amount: order.amount,
+        currency: order.currency,
+        name: "Rescigo Wallet",
+        description: `Wallet recharge · ₹${amount}`,
+        order_id: order.order_id,
+        prefill: order.customer || {},
+        theme: { color: "#DC2626" },
+        modal: { ondismiss: () => resolve(false) },
+        handler: async (resp) => {
+          try {
+            const v = await custApi.post("/me/wallet/recharge/verify", {
+              razorpay_order_id: resp.razorpay_order_id,
+              razorpay_payment_id: resp.razorpay_payment_id,
+              razorpay_signature: resp.razorpay_signature,
+            });
+            setWallet((w) => ({ ...w, balance: v.data.balance }));
+            toast.success(`Wallet recharged · new balance ₹${v.data.balance}`);
+            resolve(true);
+          } catch (e) { toast.error(formatErr(e)); resolve(false); }
+        },
+      });
+      rzp.on("payment.failed", (resp) => {
+        toast.error(`Payment failed: ${resp?.error?.description || "unknown"}`);
+        resolve(false);
+      });
+      rzp.open();
+    });
   };
 
   return (
@@ -271,7 +300,7 @@ export default function MeDues() {
                 )}
                 {inv.payment_status === "pending_verification" && (
                   <div className="mt-2 text-[10px] text-[#7A5A18] flex items-center gap-1">
-                    <ShieldCheck size={11}/> UPI txn under verification — you'll be notified once approved.
+                    <ShieldCheck size={11}/> UPI txn under verification — you&apos;ll be notified once approved.
                   </div>
                 )}
                 {inv.payment_status === "paid" && (inv.razorpay_payment_id || inv.upi_txn_id) && (
@@ -330,21 +359,12 @@ export default function MeDues() {
           target={chooserOpen}
           totalDue={totalDue}
           unpaidItems={unpaidItems}
-          upiCfg={upiCfg}
+          wallet={wallet}
+          walletBusy={walletBusy}
           onClose={() => setChooserOpen(null)}
           onRazorpay={() => chooserOpen === "all" ? payAllRzp() : payInvoiceRzp(chooserOpen)}
-          onUpi={openUpiApp}
-          copy={copy}
-        />
-      )}
-
-      {/* Manual UPI transaction-ID form */}
-      {manualUpi && (
-        <ManualUpiForm
-          data={manualUpi}
-          upiCfg={upiCfg}
-          onClose={() => setManualUpi(null)}
-          onSubmitted={() => { setManualUpi(null); load(); }}
+          onWalletPay={payFromWallet}
+          onRecharge={rechargeWallet}
         />
       )}
     </div>
@@ -353,7 +373,7 @@ export default function MeDues() {
 
 
 // ═════════════════════════════════════════════════════════════
-function PaymentMethodChooser({ target, totalDue, unpaidItems, upiCfg, onClose, onRazorpay, onUpi, copy }) {
+function PaymentMethodChooser({ target, totalDue, unpaidItems, wallet, walletBusy, onClose, onRazorpay, onWalletPay, onRecharge }) {
   const isBundle = target === "all";
   const amount = isBundle ? totalDue : (target.total || 0);
   const invoiceLabel = isBundle
@@ -361,12 +381,38 @@ function PaymentMethodChooser({ target, totalDue, unpaidItems, upiCfg, onClose, 
     : target.invoice_no;
   const invoiceIds = isBundle ? unpaidItems.map(i => i.id) : [target.id];
 
+  const balance = Number(wallet?.balance || 0);
+  const shortfall = Math.max(0, Math.ceil(amount - balance));
+  const canPayFromWallet = balance >= amount;
+  const [rechargeOpen, setRechargeOpen] = useState(false);
+  // Suggested recharge is the shortfall rounded up to the min recharge floor.
+  const minRecharge = Number(wallet?.min_recharge || 500);
+  const suggestedRecharge = Math.max(minRecharge, Math.ceil(shortfall / 100) * 100);
+  const [rechargeAmt, setRechargeAmt] = useState(suggestedRecharge);
+  const [rechargingThenPay, setRechargingThenPay] = useState(false);
+
+  const rechargeThenPay = async () => {
+    if (Number(rechargeAmt) < minRecharge) {
+      toast.error(`Minimum recharge is ₹${minRecharge}`);
+      return;
+    }
+    setRechargingThenPay(true);
+    try {
+      const ok = await onRecharge(Number(rechargeAmt));
+      if (ok) {
+        // wallet balance state was updated inside onRecharge — auto-pay now
+        setRechargeOpen(false);
+        await onWalletPay({ invoiceIds });
+      }
+    } finally { setRechargingThenPay(false); }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-3"
          onClick={onClose}
          data-testid="pay-method-chooser">
       <div onClick={e => e.stopPropagation()}
-           className="bg-white rounded-t-2xl sm:rounded-2xl w-full max-w-md p-6 pb-8 relative">
+           className="bg-white rounded-t-2xl sm:rounded-2xl w-full max-w-md p-6 pb-8 relative max-h-[92vh] overflow-y-auto">
         <button onClick={onClose} className="absolute top-3 right-3 p-1.5 rounded-full hover:bg-slate-100">
           <X size={16}/>
         </button>
@@ -374,39 +420,109 @@ function PaymentMethodChooser({ target, totalDue, unpaidItems, upiCfg, onClose, 
         <div className="font-heading text-2xl mt-1">₹{amount.toFixed(2)}</div>
         <div className="text-xs text-[#5C5A55]">{invoiceLabel}</div>
 
-        <div className="mt-6 space-y-2">
+        {/* Wallet card — always visible on top */}
+        <div className={`mt-5 rounded-xl border p-4 ${canPayFromWallet ? "border-emerald-300 bg-emerald-50" : "border-[#E5E2D9] bg-[#F7F6F2]"}`}
+              data-testid="pm-wallet-card">
+          <div className="flex items-center gap-3">
+            <div className={`w-10 h-10 rounded-md flex items-center justify-center ${canPayFromWallet ? "bg-emerald-600 text-white" : "bg-[#DC2626] text-white"}`}>
+              <Wallet size={20} weight="fill"/>
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Rescigo Wallet</div>
+              <div className="font-heading text-xl leading-tight" data-testid="pm-wallet-balance">
+                ₹{balance.toFixed(2)}
+              </div>
+              <div className={`text-[11px] mt-0.5 ${canPayFromWallet ? "text-emerald-700" : "text-[#7A2E18]"}`}>
+                {canPayFromWallet
+                  ? `You have enough to clear this in one tap.`
+                  : `Short by ₹${shortfall.toFixed(2)} — recharge and pay in one flow.`}
+              </div>
+            </div>
+          </div>
+
+          {canPayFromWallet ? (
+            <button
+              data-testid="pm-wallet-pay"
+              disabled={walletBusy}
+              onClick={() => onWalletPay({ invoiceIds })}
+              className="mt-3 w-full h-11 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60">
+              {walletBusy ? <CircleNotch size={16} className="animate-spin"/> : <Wallet size={16} weight="fill"/>}
+              {walletBusy ? "Paying…" : `Pay ₹${amount.toFixed(2)} from wallet`}
+            </button>
+          ) : rechargeOpen ? (
+            <div className="mt-3 space-y-2.5" data-testid="pm-wallet-recharge-form">
+              <div>
+                <label className="block text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-1">
+                  Recharge amount (min ₹{minRecharge})
+                </label>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8780] text-sm">₹</span>
+                    <input
+                      data-testid="pm-recharge-amount"
+                      type="number"
+                      min={minRecharge}
+                      step={100}
+                      value={rechargeAmt}
+                      onChange={(e) => setRechargeAmt(e.target.value)}
+                      className="w-full h-11 pl-7 pr-3 border border-[#E5E2D9] rounded-md text-sm outline-none focus:border-[#DC2626] focus:ring-1 focus:ring-[#DC2626]"
+                    />
+                  </div>
+                  <button
+                    data-testid="pm-recharge-cancel"
+                    type="button"
+                    onClick={() => setRechargeOpen(false)}
+                    className="h-11 px-3 border border-[#E5E2D9] rounded-md text-xs text-[#5C5A55]">
+                    Cancel
+                  </button>
+                </div>
+                <div className="flex gap-1.5 mt-1.5 flex-wrap">
+                  {[suggestedRecharge, suggestedRecharge + 500, suggestedRecharge + 1000].map((v) => (
+                    <button key={v} type="button" onClick={() => setRechargeAmt(v)}
+                             data-testid={`pm-recharge-quick-${v}`}
+                             className={`h-7 px-2.5 rounded-full border text-[11px] ${Number(rechargeAmt) === v ? "border-[#DC2626] bg-[#FEE2E2] text-[#7A2E18]" : "border-[#E5E2D9] bg-white text-[#5C5A55]"}`}>
+                      ₹{v}
+                    </button>
+                  ))}
+                </div>
+                <div className="text-[10px] text-[#8A8780] mt-1.5">
+                  You&apos;ll be charged ₹{Number(rechargeAmt || 0).toFixed(2)} via Razorpay. Once the wallet is topped up,
+                  we&apos;ll auto-pay ₹{amount.toFixed(2)} for {invoiceLabel} — no extra tap needed.
+                </div>
+              </div>
+              <button
+                data-testid="pm-recharge-and-pay"
+                disabled={rechargingThenPay}
+                onClick={rechargeThenPay}
+                className="w-full h-11 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60">
+                {rechargingThenPay ? <CircleNotch size={16} className="animate-spin"/> : <ArrowsClockwise size={16} weight="bold"/>}
+                {rechargingThenPay ? "Processing…" : `Recharge ₹${Number(rechargeAmt || 0).toFixed(2)} & pay`}
+              </button>
+            </div>
+          ) : (
+            <button
+              data-testid="pm-wallet-recharge-open"
+              onClick={() => setRechargeOpen(true)}
+              className="mt-3 w-full h-11 rounded-md border border-[#DC2626] text-[#DC2626] hover:bg-[#FEE2E2] text-sm font-semibold inline-flex items-center justify-center gap-2">
+              <Plus size={16} weight="bold"/>
+              Recharge & Pay
+            </button>
+          )}
+        </div>
+
+        {/* Razorpay — always available */}
+        <div className="mt-4 space-y-2">
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] font-semibold">
+            Or pay directly
+          </div>
           <MethodBtn
             testid="pm-razorpay"
             onClick={onRazorpay}
             icon={<CreditCard size={18} weight="fill" color="#0B2B66"/>}
-            title="Cards, UPI, Netbanking, Wallets"
+            title="Razorpay · UPI · Cards · Netbanking · Wallets"
             subtitle="Instant · auto-verified"
             highlight/>
-          <MethodBtn
-            testid="pm-upi-app"
-            onClick={() => onUpi({ amount, invoiceIds, invoiceLabel })}
-            icon={<WhatsappLogo size={18} weight="fill" color="#25D366"/>}
-            title="Open UPI app · GPay / PhonePe / Paytm"
-            subtitle="Pay directly then enter transaction ID"/>
         </div>
-
-        {upiCfg.vpa && (
-          <div className="mt-4 p-3 rounded-md border border-dashed border-[#E5E2D9] bg-[#F7F6F2] text-xs">
-            <div className="flex items-center gap-1 text-[#5C5A55] uppercase tracking-[0.2em] text-[9px] mb-1">
-              <Info size={10}/> Or pay to this UPI ID manually
-            </div>
-            <div className="flex items-center justify-between font-mono text-sm">
-              <span data-testid="vpa-display">{upiCfg.vpa}</span>
-              <button data-testid="copy-vpa" onClick={() => copy(upiCfg.vpa)}
-                      className="inline-flex items-center gap-1 text-[#DC2626] text-xs">
-                <Copy size={12}/> Copy
-              </button>
-            </div>
-            <div className="text-[10px] text-[#8A8780] mt-1">
-              After paying, click "Open UPI app" above and submit the transaction ID for verification.
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
@@ -429,116 +545,5 @@ function MethodBtn({ onClick, icon, title, subtitle, highlight, testid }) {
       </div>
       <ArrowRight size={14} className="text-[#8A8780]"/>
     </button>
-  );
-}
-
-
-// ═════════════════════════════════════════════════════════════
-function ManualUpiForm({ data, upiCfg, onClose, onSubmitted }) {
-  const [txn, setTxn] = useState("");
-  const [app, setApp] = useState("gpay");
-  const [payerUpi, setPayerUpi] = useState("");
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!txn.trim() || txn.trim().length < 6) {
-      toast.error("Please enter the UPI transaction ID (at least 6 chars)");
-      return;
-    }
-    setBusy(true);
-    try {
-      await custApi.post("/payments/razorpay/manual-upi", {
-        invoice_ids: data.invoiceIds,
-        amount: data.amount,
-        upi_txn_id: txn.trim(),
-        upi_app: app,
-        payer_upi_id: payerUpi.trim() || null,
-        note: note.trim() || null,
-      });
-      toast.success("Submitted — we'll verify within 4 hours");
-      onSubmitted();
-    } catch (e) { toast.error(formatErr(e)); }
-    setBusy(false);
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-3"
-         onClick={onClose}
-         data-testid="manual-upi-form">
-      <div onClick={e => e.stopPropagation()}
-           className="bg-white rounded-t-2xl sm:rounded-2xl w-full max-w-md p-6 relative">
-        <button onClick={onClose} className="absolute top-3 right-3 p-1.5 rounded-full hover:bg-slate-100"><X size={16}/></button>
-        <div className="text-[10px] uppercase tracking-[0.25em] text-[#8A8780]">Verify UPI payment</div>
-        <div className="font-heading text-xl mt-1">Enter transaction ID</div>
-        <div className="text-xs text-[#5C5A55] mt-1">
-          Paid ₹{data.amount.toFixed(2)} for <span className="font-medium">{data.invoiceLabel}</span>?
-          Enter the transaction ID from your UPI app so our team can verify.
-        </div>
-
-        <form onSubmit={submit} className="mt-5 space-y-3.5">
-          <FormField label="UPI transaction / reference ID" required
-                      value={txn} onChange={setTxn}
-                      placeholder="e.g. 305412345678"
-                      testid="upi-txn-id"/>
-          <div>
-            <span className="block text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-1.5">Which app did you use?</span>
-            <div className="grid grid-cols-4 gap-1.5">
-              {[
-                { k: "gpay", l: "GPay" },
-                { k: "phonepe", l: "PhonePe" },
-                { k: "paytm", l: "Paytm" },
-                { k: "other", l: "Other" },
-              ].map(o => (
-                <button type="button" key={o.k}
-                        onClick={() => setApp(o.k)}
-                        data-testid={`upi-app-${o.k}`}
-                        className={`h-9 px-2 rounded-md text-xs border ${
-                          app === o.k
-                            ? "border-[#DC2626] bg-[#EFF3EE] text-[#DC2626] font-medium"
-                            : "border-[#E5E2D9] bg-white text-[#5C5A55]"
-                        }`}>{o.l}</button>
-              ))}
-            </div>
-          </div>
-          <FormField label="Your UPI ID (optional)" value={payerUpi} onChange={setPayerUpi}
-                      placeholder="you@upi"
-                      testid="upi-payer-id"/>
-          <FormField label="Note (optional)" value={note} onChange={setNote}
-                      placeholder="Anything we should know?"
-                      testid="upi-note"/>
-
-          <div className="rounded-md bg-[#EFF3EE] border border-[#FEE2E2] p-3 flex items-start gap-2 text-xs text-[#7F1D1D]">
-            <ShieldCheck size={14} color="#DC2626" weight="fill"/>
-            <div>
-              We'll verify your payment against our bank UPI logs and update
-              your invoice to Paid. If we can't find the transaction, the
-              invoice returns to unpaid so you can retry.
-            </div>
-          </div>
-
-          <button type="submit" disabled={busy}
-                  data-testid="upi-submit"
-                  className="w-full h-11 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-semibold disabled:opacity-60">
-            {busy ? "Submitting…" : "Submit for verification"}
-          </button>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-function FormField({ label, value, onChange, placeholder, required, testid }) {
-  return (
-    <label className="block">
-      <span className="block text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-1.5">
-        {label}{required && " *"}
-      </span>
-      <input value={value} onChange={e => onChange(e.target.value)}
-             placeholder={placeholder} required={required}
-             data-testid={testid}
-             className="w-full h-11 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm focus:border-[#DC2626] focus:ring-1 focus:ring-[#DC2626] outline-none"/>
-    </label>
   );
 }
