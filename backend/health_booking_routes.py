@@ -526,6 +526,36 @@ async def partner_update_booking_status(bid: str, body: BookingStatusIn,
     return await db.health_bookings.find_one({"id": bid}, {"_id": 0})
 
 
+class VehicleLocationIn(BaseModel):
+    lat: float
+    lng: float
+    heading: Optional[float] = None    # 0-360 degrees, optional
+
+
+@partner_router.post("/health-bookings/{bid}/vehicle-location")
+async def partner_push_vehicle_location(bid: str, body: VehicleLocationIn,
+                                            ctx: dict = Depends(get_current_partner)):
+    """Ambulance vehicle GPS ping — appended to a bounded track history so
+    the customer's live-tracker map can animate the approach in real time.
+    Partner staff drivers push this every 5-15s from the field-app."""
+    b = await db.health_bookings.find_one(
+        {"id": bid, "partner_id": ctx["partner"]["id"], "type": "ambulance"},
+        {"_id": 0, "id": 1, "status": 1},
+    )
+    if not b:
+        raise HTTPException(404, "Ambulance booking not found")
+    if b["status"] in {"completed", "cancelled", "no_show"}:
+        raise HTTPException(400, f"Booking is {b['status']}; tracking disabled")
+    ping = {"lat": float(body.lat), "lng": float(body.lng),
+             "heading": body.heading, "ts": now_iso()}
+    await db.health_bookings.update_one(
+        {"id": bid},
+        {"$set": {"vehicle_location": ping, "updated_at": now_iso()},
+         "$push": {"vehicle_track": {"$each": [ping], "$slice": -30}}},
+    )
+    return {"ok": True, "ping": ping}
+
+
 @partner_router.post("/health-bookings/{bid}/lab-report")
 async def partner_upload_lab_report(bid: str, body: LabReportUploadIn,
                                         ctx: dict = Depends(get_current_partner)):
@@ -1091,6 +1121,65 @@ async def cust_book_amb(body: AmbulanceBookingIn,
 # ============================================================
 # CUSTOMER — MY BOOKINGS + CANCEL + REPORT VIEW
 # ============================================================
+@customer_router.get("/health/bookings/{bid}/tracking")
+async def cust_track_ambulance(bid: str,
+                                    cust: dict = Depends(get_current_customer)):
+    """Live-tracker payload for an ambulance booking. Returns the latest
+    vehicle ping (if any), the pickup point, the last 30 track points, and
+    an OSRM-computed ETA from wherever the vehicle currently is (falls
+    back to the partner's base if no vehicle location yet)."""
+    b = await db.health_bookings.find_one(
+        {"id": bid, "customer_id": cust["id"], "type": "ambulance"},
+        {"_id": 0},
+    )
+    if not b:
+        raise HTTPException(404, "Ambulance booking not found")
+
+    details = b.get("details") or {}
+    pickup_lat = details.get("pickup_lat")
+    pickup_lng = details.get("pickup_lng")
+    drop_lat = details.get("drop_lat")
+    drop_lng = details.get("drop_lng")
+
+    veh = b.get("vehicle_location")
+    partner = None
+    if b.get("partner_id"):
+        partner = await db.service_partners.find_one(
+            {"id": b["partner_id"]}, {"_id": 0, "name": 1, "phone": 1,
+                                        "lat": 1, "lng": 1},
+        )
+
+    eta = None
+    if pickup_lat is not None and pickup_lng is not None:
+        from routing_service import road_route
+        origin_lat, origin_lng = None, None
+        if veh:
+            origin_lat, origin_lng = veh.get("lat"), veh.get("lng")
+        elif partner and partner.get("lat") is not None:
+            origin_lat, origin_lng = partner["lat"], partner["lng"]
+        if origin_lat is not None:
+            r = await road_route(origin_lat, origin_lng, pickup_lat, pickup_lng)
+            eta = {"distance_km": r["distance_km"],
+                    "duration_min": r["duration_min"],
+                    "source": r["source"]}
+
+    return {
+        "booking_id": bid,
+        "status": b.get("status"),
+        "type": "ambulance",
+        "vehicle_class": details.get("vehicle_class"),
+        "vehicle_location": veh,
+        "vehicle_track": b.get("vehicle_track") or [],
+        "pickup": {"lat": pickup_lat, "lng": pickup_lng,
+                    "address": details.get("pickup_address")},
+        "drop": {"lat": drop_lat, "lng": drop_lng,
+                  "address": details.get("drop_address")},
+        "partner": partner,
+        "eta": eta,
+        "updated_at": b.get("updated_at"),
+    }
+
+
 @customer_router.get("/health/bookings")
 async def cust_list_my_bookings(type: Optional[str] = None,
                                    status: Optional[str] = None,

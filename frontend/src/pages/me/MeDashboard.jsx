@@ -8,6 +8,7 @@ import {
   FirstAidKit, Wheelchair, ClipboardText, HandHeart,
   Bell, MagnifyingGlass, QrCode, User, Wallet, Gift, UsersThree,
   Pill, HouseSimple, DotsNine, Virus, HandSoap, Ambulance, ShareNetwork, Clock,
+  CheckCircle,
 } from "@phosphor-icons/react";
 import { ISSUE_TAGS } from "../../lib/grievanceTags";
 import { custApi } from "../../lib/customerApi";
@@ -15,6 +16,7 @@ import { toast } from "sonner";
 import { RIGO_AVATAR_URL } from "../../components/rigo";
 import { MeStagger } from "./MeUI";
 import MeHomeBanners from "./MeHomeBanners";
+import AmbulanceMiniTracker from "../../components/AmbulanceMiniTracker";
 import { useCustomerCms } from "../../lib/useCustomerCms";
 
 const MOODS = [
@@ -1272,9 +1274,8 @@ function VoiceRecorder({ blob, onCapture, onClear, uploading }) {
 // ══════════════════════════════════════════════════════════════════
 function TodaysCareStrip() {
   const [d, setD] = useState(null);
-  useEffect(() => {
-    custApi.get("/me/home-dashboard").then(r => setD(r.data)).catch(() => {});
-  }, []);
+  const load = () => custApi.get("/me/home-dashboard").then(r => setD(r.data)).catch(() => {});
+  useEffect(() => { load(); }, []);
   if (!d) return null;
 
   const pills = d.active_pills || [];
@@ -1298,6 +1299,24 @@ function TodaysCareStrip() {
     } catch { return iso; }
   };
 
+  const toggleDose = async (p) => {
+    try {
+      if (p.taken) {
+        await custApi.delete(`/me/pill-reminders/${p.reminder_id}/log`,
+                              { params: { time_slot: p.time } });
+        toast.message(`Un-marked ${p.medicine_name} · ${p.time}`);
+      } else {
+        await custApi.post(`/me/pill-reminders/${p.reminder_id}/log`,
+                            { time_slot: p.time });
+        toast.success(`${p.medicine_name} · ${p.time} logged`);
+      }
+      load();
+    } catch (e) { toast.error(e?.response?.data?.detail || "Could not update"); }
+  };
+
+  const activeAmbulance = bookings.filter(b => b.type === "ambulance"
+    && ["confirmed", "dispatched", "arriving", "in_progress", "pending"].includes(b.status));
+
   return (
     <section className="px-5 mt-4 space-y-3" data-testid="me-today-care">
       {pills.length > 0 && (
@@ -1313,7 +1332,7 @@ function TodaysCareStrip() {
                 Today · Medications
               </div>
               <div className="text-[12px] font-semibold text-[#111827]">
-                {pills.length} dose{pills.length !== 1 ? "s" : ""} scheduled
+                {pills.filter(p => p.taken).length}/{pills.length} doses taken
               </div>
             </div>
             <ArrowRight size={14} className="text-[#DC2626]"/>
@@ -1321,23 +1340,40 @@ function TodaysCareStrip() {
           <ul className="divide-y divide-red-50">
             {pills.slice(0, 4).map(p => (
               <li key={p.id}
-                  data-testid={`today-pill-${p.reminder_id}`}
-                  className="flex items-center gap-3 px-4 py-2.5">
+                  data-testid={`today-pill-${p.reminder_id}-${p.time}`}
+                  className={`flex items-center gap-3 px-4 py-2.5 ${p.taken ? "bg-emerald-50/60" : ""}`}>
                 <div className="w-[54px] shrink-0 text-center">
                   <div className="text-[9px] uppercase tracking-widest text-[#8A8780] font-bold">Dose</div>
-                  <div className="font-mono text-[13px] font-bold text-[#DC2626] leading-tight" data-testid={`today-pill-time-${p.reminder_id}`}>
+                  <div className={`font-mono text-[13px] font-bold leading-tight ${p.taken ? "text-emerald-700 line-through" : "text-[#DC2626]"}`}
+                        data-testid={`today-pill-time-${p.reminder_id}-${p.time}`}>
                     {p.time || "—"}
                   </div>
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-[#111827] truncate">
+                  <div className={`text-sm font-semibold truncate ${p.taken ? "text-[#374151]" : "text-[#111827]"}`}>
                     {p.medicine_name}
                   </div>
                   <div className="text-[11px] text-[#5C5A55] truncate">
                     {[p.dosage, p.loved_one_name].filter(Boolean).join(" · ") || "You"}
+                    {p.taken && p.taken_at && (
+                      <span className="ml-2 text-emerald-700 font-semibold">
+                        · Taken at {new Date(p.taken_at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}
+                      </span>
+                    )}
                   </div>
                 </div>
-                <Clock size={14} className="text-[#8A8780]"/>
+                <button
+                  type="button"
+                  onClick={() => toggleDose(p)}
+                  data-testid={`today-pill-check-${p.reminder_id}-${p.time}`}
+                  aria-label={p.taken ? "Un-mark dose" : "Mark dose as taken"}
+                  className={`w-9 h-9 rounded-full flex items-center justify-center border-2 transition ${
+                    p.taken
+                      ? "bg-emerald-600 border-emerald-600 text-white shadow-sm"
+                      : "border-[#DC2626] text-[#DC2626] hover:bg-[#FEE2E2]"
+                  }`}>
+                  {p.taken ? <CheckCircle size={18} weight="fill"/> : <Clock size={16} weight="bold"/>}
+                </button>
               </li>
             ))}
           </ul>
@@ -1402,6 +1438,11 @@ function TodaysCareStrip() {
               );
             })}
           </ul>
+
+          {/* Live ambulance tracker(s) — only for in-flight ambulances */}
+          {activeAmbulance.slice(0, 2).map(b => (
+            <AmbulanceMiniTracker key={`trk-${b.id}`} bookingId={b.id}/>
+          ))}
         </div>
       )}
     </section>

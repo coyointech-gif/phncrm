@@ -348,6 +348,69 @@ async def delete_pill(rid: str,
     return {"ok": True}
 
 
+class DoseLogIn(BaseModel):
+    time_slot: str      # e.g. "08:00" — matches one of the reminder's times_of_day
+    date: Optional[str] = None   # ISO date; defaults to today
+    notes: Optional[str] = None
+
+
+@router.post("/me/pill-reminders/{rid}/log")
+async def log_pill_dose(rid: str, payload: DoseLogIn,
+                          cust: dict = Depends(get_current_customer)):
+    """Record that a dose was taken. Idempotent per (reminder, date, slot):
+    a second call returns the existing log rather than duplicating."""
+    rem = await db.customer_pill_reminders.find_one(
+        {"id": rid, **_scope(cust)}, {"_id": 0},
+    )
+    if not rem:
+        raise HTTPException(404, "Reminder not found")
+    day = payload.date or datetime.now(timezone.utc).date().isoformat()
+    key = {**_scope(cust), "reminder_id": rid,
+            "date": day, "time_slot": payload.time_slot}
+    existing = await db.customer_pill_dose_logs.find_one(key, {"_id": 0})
+    if existing:
+        return existing
+    doc = {
+        "id": new_id(),
+        **key,
+        "loved_one_id": rem.get("loved_one_id"),
+        "medicine_name": rem.get("medicine_name"),
+        "dosage": rem.get("dosage"),
+        "taken_at": now_iso(),
+        "logged_by": cust["id"],
+        "notes": (payload.notes or "").strip() or None,
+    }
+    await db.customer_pill_dose_logs.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.delete("/me/pill-reminders/{rid}/log")
+async def undo_pill_dose(rid: str, time_slot: str, date: Optional[str] = None,
+                            cust: dict = Depends(get_current_customer)):
+    """Undo a check-off (in case of tap-by-mistake)."""
+    day = date or datetime.now(timezone.utc).date().isoformat()
+    r = await db.customer_pill_dose_logs.delete_one({
+        **_scope(cust), "reminder_id": rid, "date": day, "time_slot": time_slot,
+    })
+    if r.deleted_count == 0:
+        raise HTTPException(404, "No dose log to undo")
+    return {"ok": True}
+
+
+@router.get("/me/pill-reminders/{rid}/logs")
+async def list_pill_dose_logs(rid: str, days: int = 14,
+                                 cust: dict = Depends(get_current_customer)):
+    """Adherence history — used by family caregivers to see who's on-track."""
+    since = (datetime.now(timezone.utc) - timedelta(days=max(1, min(days, 90)))
+              ).date().isoformat()
+    rows = await db.customer_pill_dose_logs.find(
+        {**_scope(cust), "reminder_id": rid, "date": {"$gte": since}},
+        {"_id": 0},
+    ).sort("taken_at", -1).to_list(length=500)
+    return {"logs": rows}
+
+
 # ═══════════════════════════════════════════════════════════════════
 # Iter 155 Phase 1 — Vitals (elder / self)
 # ═══════════════════════════════════════════════════════════════════
@@ -645,17 +708,25 @@ async def home_dashboard(cust: dict = Depends(get_current_customer)):
         "family": family,
         "upcoming_vaccines": upcoming_vaccines[:5],
         "active_pill_count": len(active_pills),
-        "active_pills": _pill_slots_today(active_pills, loved_ones),
+        "active_pills": await _pill_slots_today(cust, active_pills, loved_ones),
         "active_bookings": await _todays_bookings(cust, today),
         "emergency_contacts": emergency,
     }
 
 
-def _pill_slots_today(active_pills: list, loved_ones: list) -> list:
+async def _pill_slots_today(cust: dict, active_pills: list, loved_ones: list) -> list:
     """Flatten active pill reminders into today's dose slots so the home
-    dashboard can render them chronologically."""
+    dashboard can render them chronologically. Enriches each slot with
+    `taken` + `taken_at` by cross-referencing today's dose logs."""
     lo_map = {l["id"]: l for l in loved_ones}
     today = datetime.now(timezone.utc).date().isoformat()
+
+    # Pull today's logs in one query, index by (reminder_id, slot).
+    logs = await db.customer_pill_dose_logs.find(
+        {**_scope(cust), "date": today}, {"_id": 0},
+    ).to_list(length=200)
+    log_map = {(l["reminder_id"], l["time_slot"]): l for l in logs}
+
     slots = []
     for p in active_pills:
         # Skip out-of-window reminders.
@@ -665,6 +736,7 @@ def _pill_slots_today(active_pills: list, loved_ones: list) -> list:
             continue
         lo = lo_map.get(p.get("loved_one_id")) or {}
         for t in (p.get("times_of_day") or []):
+            log = log_map.get((p["id"], t))
             slots.append({
                 "id": f"{p['id']}::{t}",
                 "reminder_id": p["id"],
@@ -674,6 +746,9 @@ def _pill_slots_today(active_pills: list, loved_ones: list) -> list:
                 "loved_one_id": p.get("loved_one_id"),
                 "loved_one_name": lo.get("name"),
                 "relation": lo.get("relation"),
+                "taken": bool(log),
+                "taken_at": (log or {}).get("taken_at"),
+                "logged_by": (log or {}).get("logged_by"),
             })
     slots.sort(key=lambda s: s["time"])
     return slots[:6]

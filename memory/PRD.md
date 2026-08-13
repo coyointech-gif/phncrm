@@ -6,6 +6,76 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 148 (2026-02) — Ambulance Live Tracker + Dose Check-off
+
+**Ask** —
+1. Mini live-tracker map on today's ambulance booking rows so the caller
+   can watch the vehicle approach in real time.
+2. Tap-to-check-off pill doses on the home page so family caregivers can
+   see who's actually taking their meds and when.
+
+**Backend — Dose Check-off**
+- New collection `customer_pill_dose_logs`: one document per
+  `(reminder, date, time_slot)`.
+- New endpoints on `customer_health_profile_routes.py`:
+  - `POST /api/me/pill-reminders/{rid}/log {time_slot, date?, notes?}`
+    — idempotent (dup call for the same slot returns the existing log
+    instead of a second row); returns the persisted log with `taken_at`
+    + `logged_by`.
+  - `DELETE /api/me/pill-reminders/{rid}/log?time_slot=…&date=…` — undo
+    a tap-by-mistake.
+  - `GET /api/me/pill-reminders/{rid}/logs?days=14` — adherence history
+    for family caregivers.
+- `_pill_slots_today()` now enriches each slot with `taken: bool`,
+  `taken_at: iso`, `logged_by` by looking up today's logs in one query.
+
+**Backend — Ambulance Live Tracker**
+- New endpoints on `health_booking_routes.py`:
+  - `POST /api/partners/health-bookings/{bid}/vehicle-location
+    {lat, lng, heading?}` — driver app pushes GPS pings every 5-15s.
+    Writes `health_bookings.vehicle_location` and pushes onto a bounded
+    `vehicle_track` array (`$slice: -30` = 30 most recent points).
+    Refuses pushes on `completed / cancelled / no_show` bookings.
+  - `GET /api/me/health/bookings/{bid}/tracking` — polling payload
+    returning `{vehicle_location, vehicle_track, pickup, drop, partner,
+    eta}`. ETA is real OSRM road distance from the latest vehicle ping
+    (falls back to the partner's base coordinates when the vehicle
+    hasn't started moving yet); returns `null` when neither is set.
+    Verified locally: vehicle at (8.535, 76.935), pickup at (8.5241,
+    76.9366) → `eta {distance_km: 1.52, duration_min: 3.8}`.
+
+**Frontend**
+- New component `/app/frontend/src/components/AmbulanceMiniTracker.jsx`
+  — inline Leaflet map (180px tall) with a red pulsing vehicle marker
+  (rotates by `heading`), blue pickup marker, green partner-base square,
+  and a red polyline drawn from the last 30 track points. Polls every
+  15s. Renders a "Live tracking will appear once the vehicle starts
+  moving" strip when the booking has no coords, so the block never
+  feels empty.
+- `MeDashboard.jsx > TodaysCareStrip` upgrades:
+  - **Pill rows** — replaced the passive `Clock` icon on each dose row
+    with a round **check-off button** (empty red ring → filled emerald
+    circle when tapped). Taken doses show a strike-through time in
+    emerald and a "· Taken at 4:32 PM" caption. Header now reads
+    "N/M doses taken". Undo works by tapping the emerald circle again.
+    New testids: `today-pill-check-{reminder_id}-{time_slot}`,
+    `today-pill-{reminder_id}-{time_slot}`,
+    `today-pill-time-{reminder_id}-{time_slot}`.
+  - **Ambulance bookings** — for any booking with `type='ambulance'`
+    and status in `confirmed/dispatched/arriving/in_progress/pending`,
+    an `AmbulanceMiniTracker` renders inside the Active-Bookings card
+    right below the list. Up to 2 concurrent tracks are shown so the
+    dashboard doesn't get overwhelmed. New testids: `amb-track-{id}`,
+    `amb-track-map-{id}`, `amb-track-empty-{id}`.
+
+**Verified via curl**
+- Dose log: `POST /pill-reminders/{rid}/log {time_slot:"08:00"}` → 200
+  with `taken_at`; second call returns the SAME `id` (idempotent);
+  `home-dashboard` then reports `taken=True at=...`.
+- Ambulance track: mongo-injected `vehicle_location + track`, then
+  `GET /tracking` returns full payload with OSRM ETA 1.52 km / 3.8 min.
+
+
 ### Iter 147 (2026-02) — Home wallet balance · Today's Care · Referral nudge
 
 **Ask** —
