@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import {
   Download, Receipt, CheckCircle, Warning, CreditCard, X,
   ArrowRight, CircleNotch, ShieldCheck, Wallet, Plus, ArrowsClockwise,
+  UsersThree, ShareNetwork, Copy,
 } from "@phosphor-icons/react";
 import { custApi, CUST_API_BASE, CUST_TOKEN_KEY, formatErr } from "../../lib/customerApi";
 import { MePageTitle, MeCard, MeSection, MeEmpty, MeStagger } from "./MeUI";
@@ -43,6 +44,7 @@ export default function MeDues() {
   const [wallet, setWallet] = useState({ balance: 0, min_recharge: 500 });
   const [walletBusy, setWalletBusy] = useState(false);
   const [myManual, setMyManual] = useState([]);
+  const [referral, setReferral] = useState(null);
 
   const load = () =>
     Promise.all([
@@ -60,6 +62,7 @@ export default function MeDues() {
   useEffect(() => {
     load();
     custApi.get("/payments/razorpay/config").then((r) => setRzpMode(r.data?.mode || "test")).catch(() => {});
+    custApi.get("/me/referral-link").then((r) => setReferral(r.data)).catch(() => {});
   }, []);
 
   const unpaidItems = items.filter((i) => i.payment_status === "unpaid");
@@ -255,6 +258,11 @@ export default function MeDues() {
             </div>
           </div>
         </MeSection>
+      )}
+
+      {/* Referral nudge — only when there are dues to offset */}
+      {totalDue > 0 && referral?.url && (
+        <ReferralNudge referral={referral}/>
       )}
 
       {loading && <div className="px-5 mt-4 text-xs text-[#9CA3AF]">Loading…</div>}
@@ -545,5 +553,75 @@ function MethodBtn({ onClick, icon, title, subtitle, highlight, testid }) {
       </div>
       <ArrowRight size={14} className="text-[#8A8780]"/>
     </button>
+  );
+}
+
+
+// ═════════════════════════════════════════════════════════════
+// Referral nudge — invite friends → get up to ₹100 wallet credit
+// Reward is 10% of the referred customer's first Rescigo Package
+// invoice, capped at ₹100 per invite.
+// ═════════════════════════════════════════════════════════════
+function ReferralNudge({ referral }) {
+  const url = referral?.url;
+  const CAP = 100;
+
+  const share = async () => {
+    if (!url) return;
+    const text = `I use Rescigo Health for daily waste + family care. Sign up with my link and we both save on our next Rescigo Package. ${url}`;
+    if (navigator.share) {
+      try { await navigator.share({ title: "Rescigo Health", text, url }); return; }
+      catch { /* fell through to copy */ }
+    }
+    try { await navigator.clipboard.writeText(url); toast.success("Link copied — share it anywhere"); }
+    catch { toast.message(url); }
+  };
+
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(url); toast.success("Link copied"); }
+    catch { toast.error("Copy failed — long-press to select"); }
+  };
+
+  return (
+    <MeSection className="mt-4">
+      <div className="relative overflow-hidden rounded-2xl border border-[#BBF7D0] bg-gradient-to-br from-[#DCFCE7] via-[#F0FDF4] to-white p-4 shadow-[0_8px_20px_rgba(21,128,61,0.08)]"
+            data-testid="dues-referral-nudge">
+        <div className="absolute -top-8 -right-6 w-32 h-32 rounded-full bg-emerald-200/40 blur-2xl pointer-events-none"/>
+        <div className="relative flex items-start gap-3">
+          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white flex items-center justify-center shrink-0 shadow-md">
+            <UsersThree size={20} weight="fill"/>
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[10px] uppercase tracking-[0.22em] font-bold text-emerald-700">
+              Invite &amp; earn · offset this bill
+            </div>
+            <div className="font-heading text-[15px] leading-tight text-[#111827] mt-0.5">
+              Invite a friend, get up to <span className="text-emerald-700">₹{CAP}</span> wallet credit
+            </div>
+            <p className="text-[11px] text-[#374151] mt-1 leading-snug">
+              Reward is credited when your friend <span className="font-semibold">registers</span> and
+              books a <span className="font-semibold">Rescigo Package Service</span>. Use it to pay down
+              this bill or any future invoice.
+            </p>
+            <div className="mt-2.5 flex items-center gap-2">
+              <div className="flex-1 min-w-0 font-mono text-[11px] bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 truncate"
+                    data-testid="dues-referral-link">
+                {url}
+              </div>
+              <button type="button" onClick={copy}
+                       data-testid="dues-referral-copy"
+                       className="h-9 px-2.5 rounded-lg bg-white border border-emerald-300 text-emerald-700 text-[11px] font-bold inline-flex items-center gap-1">
+                <Copy size={12}/> Copy
+              </button>
+              <button type="button" onClick={share}
+                       data-testid="dues-referral-share"
+                       className="h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1">
+                <ShareNetwork size={12} weight="fill"/> Share
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </MeSection>
   );
 }

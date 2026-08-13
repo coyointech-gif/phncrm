@@ -7,7 +7,7 @@ import {
   Truck, Recycle, Heartbeat, Stethoscope, TestTube, PersonSimple,
   FirstAidKit, Wheelchair, ClipboardText, HandHeart,
   Bell, MagnifyingGlass, QrCode, User, Wallet, Gift, UsersThree,
-  Pill, HouseSimple, DotsNine, Virus, HandSoap,
+  Pill, HouseSimple, DotsNine, Virus, HandSoap, Ambulance, ShareNetwork, Clock,
 } from "@phosphor-icons/react";
 import { ISSUE_TAGS } from "../../lib/grievanceTags";
 import { custApi } from "../../lib/customerApi";
@@ -181,6 +181,11 @@ export default function MeDashboard() {
       </section>
 
       {/* ═══════════════════════════════════════════════════════
+          TODAY · Pill reminders + active health appointments
+          ═══════════════════════════════════════════════════════ */}
+      <TodaysCareStrip/>
+
+      {/* ═══════════════════════════════════════════════════════
           QUICK ACCESS · vibrant gradient tabs (Hygiene / Health / Care / Wallet)
           ═══════════════════════════════════════════════════════ */}
       <section className="px-5 mt-4" data-testid="me-quick-access">
@@ -308,7 +313,7 @@ export default function MeDashboard() {
               </div>
               <div className="text-[11px] font-semibold text-[#374151]">Wallet</div>
             </div>
-            <div className="font-display font-black text-lg text-[#111827] mt-1.5">₹{(s?.wallet ?? 0).toFixed(0)}.00</div>
+            <div className="font-display font-black text-lg text-[#111827] mt-1.5" data-testid="me-wallet-balance">₹{Number(s?.wallet ?? 0).toFixed(2)}</div>
             <div className="text-[11px] text-[#DC2626] font-bold mt-1 inline-flex items-center gap-0.5">
               Add money <ArrowRight size={10} weight="bold"/>
             </div>
@@ -321,7 +326,7 @@ export default function MeDashboard() {
               </div>
               <div className="text-[11px] font-semibold text-[#374151]">Rewards</div>
             </div>
-            <div className="font-display font-black text-lg text-[#111827] mt-1.5">₹{(s?.rewards ?? 0).toFixed(0)}.00</div>
+            <div className="font-display font-black text-lg text-[#111827] mt-1.5" data-testid="me-rewards-balance">₹{Number(s?.rewards ?? 0).toFixed(2)}</div>
             <div className="text-[11px] text-[#DC2626] font-bold mt-1 inline-flex items-center gap-0.5">
               View <ArrowRight size={10} weight="bold"/>
             </div>
@@ -1265,6 +1270,145 @@ function VoiceRecorder({ blob, onCapture, onClear, uploading }) {
 // Iter 155 Phase 1 — Health-first daily strip
 // Shows today's meds count, next vaccine, one-touch SOS
 // ══════════════════════════════════════════════════════════════════
+function TodaysCareStrip() {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    custApi.get("/me/home-dashboard").then(r => setD(r.data)).catch(() => {});
+  }, []);
+  if (!d) return null;
+
+  const pills = d.active_pills || [];
+  const bookings = d.active_bookings || [];
+  if (pills.length === 0 && bookings.length === 0) return null;
+
+  const typeMeta = {
+    doctor:    { Icon: Stethoscope,  color: "text-[#1D4ED8]", bg: "bg-[#DBEAFE]", label: "Doctor" },
+    lab:       { Icon: TestTube,     color: "text-[#7C3AED]", bg: "bg-[#EDE9FE]", label: "Lab test" },
+    ambulance: { Icon: Ambulance,    color: "text-[#DC2626]", bg: "bg-[#FEE2E2]", label: "Ambulance" },
+  };
+
+  const fmtTime = (iso) => {
+    if (!iso) return "Any time";
+    try {
+      const dt = new Date(iso);
+      return dt.toLocaleString("en-IN", {
+        weekday: "short", day: "numeric", month: "short",
+        hour: "numeric", minute: "2-digit",
+      });
+    } catch { return iso; }
+  };
+
+  return (
+    <section className="px-5 mt-4 space-y-3" data-testid="me-today-care">
+      {pills.length > 0 && (
+        <div className="rounded-2xl border border-[#FCA5A5]/60 bg-gradient-to-br from-[#FEF2F2] to-white shadow-[0_8px_20px_rgba(220,38,38,0.06)] overflow-hidden">
+          <Link to="/me/health/pills"
+                data-testid="today-pills-header"
+                className="flex items-center gap-2 px-4 py-2.5 border-b border-red-100/70">
+            <div className="w-8 h-8 rounded-lg bg-[#DC2626] text-white flex items-center justify-center shrink-0">
+              <Pill size={16} weight="fill"/>
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#7F1D1D] font-bold">
+                Today · Medications
+              </div>
+              <div className="text-[12px] font-semibold text-[#111827]">
+                {pills.length} dose{pills.length !== 1 ? "s" : ""} scheduled
+              </div>
+            </div>
+            <ArrowRight size={14} className="text-[#DC2626]"/>
+          </Link>
+          <ul className="divide-y divide-red-50">
+            {pills.slice(0, 4).map(p => (
+              <li key={p.id}
+                  data-testid={`today-pill-${p.reminder_id}`}
+                  className="flex items-center gap-3 px-4 py-2.5">
+                <div className="w-[54px] shrink-0 text-center">
+                  <div className="text-[9px] uppercase tracking-widest text-[#8A8780] font-bold">Dose</div>
+                  <div className="font-mono text-[13px] font-bold text-[#DC2626] leading-tight" data-testid={`today-pill-time-${p.reminder_id}`}>
+                    {p.time || "—"}
+                  </div>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-semibold text-[#111827] truncate">
+                    {p.medicine_name}
+                  </div>
+                  <div className="text-[11px] text-[#5C5A55] truncate">
+                    {[p.dosage, p.loved_one_name].filter(Boolean).join(" · ") || "You"}
+                  </div>
+                </div>
+                <Clock size={14} className="text-[#8A8780]"/>
+              </li>
+            ))}
+          </ul>
+          {pills.length > 4 && (
+            <Link to="/me/health/pills"
+                  className="block text-center text-[11px] font-bold text-[#DC2626] py-2 border-t border-red-50 hover:bg-[#FEF2F2]">
+              +{pills.length - 4} more doses today →
+            </Link>
+          )}
+        </div>
+      )}
+
+      {bookings.length > 0 && (
+        <div className="rounded-2xl border border-[#DBEAFE] bg-gradient-to-br from-[#EFF6FF] to-white shadow-[0_8px_20px_rgba(29,78,216,0.06)] overflow-hidden">
+          <Link to="/me/health/bookings"
+                data-testid="today-bookings-header"
+                className="flex items-center gap-2 px-4 py-2.5 border-b border-blue-100/70">
+            <div className="w-8 h-8 rounded-lg bg-[#1D4ED8] text-white flex items-center justify-center shrink-0">
+              <Calendar size={16} weight="fill"/>
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#1E3A8A] font-bold">
+                Active health service requests
+              </div>
+              <div className="text-[12px] font-semibold text-[#111827]">
+                {bookings.length} appointment{bookings.length !== 1 ? "s" : ""} in progress
+              </div>
+            </div>
+            <ArrowRight size={14} className="text-[#1D4ED8]"/>
+          </Link>
+          <ul className="divide-y divide-blue-50">
+            {bookings.slice(0, 3).map(b => {
+              const meta = typeMeta[b.type] || typeMeta.doctor;
+              const Icon = meta.Icon;
+              return (
+                <Link
+                  key={b.id}
+                  to={`/me/health/bookings/${b.id}`}
+                  data-testid={`today-booking-${b.id}`}
+                  className="flex items-center gap-3 px-4 py-2.5 hover:bg-[#EFF6FF]"
+                >
+                  <div className={`w-10 h-10 rounded-xl ${meta.bg} ${meta.color} flex items-center justify-center shrink-0`}>
+                    <Icon size={16} weight="duotone"/>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-semibold text-[#111827] truncate">
+                      {b.provider_name || meta.label}
+                    </div>
+                    <div className="text-[11px] text-[#5C5A55] truncate">
+                      {meta.label} · {b.no}
+                    </div>
+                    <div className="text-[10px] text-[#1D4ED8] font-mono mt-0.5">
+                      {fmtTime(b.scheduled_at)}
+                    </div>
+                  </div>
+                  <span className={`text-[9px] uppercase tracking-widest font-bold px-2 py-1 rounded ${
+                    b.status === "in_progress" || b.status === "arriving" ? "bg-emerald-100 text-emerald-700"
+                    : b.status === "dispatched" ? "bg-amber-100 text-amber-700"
+                    : "bg-slate-100 text-slate-600"
+                  }`}>{(b.status || "").replace("_", " ")}</span>
+                </Link>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+
 function HealthDailyStrip() {
   const [d, setD] = useState(null);
   useEffect(() => {

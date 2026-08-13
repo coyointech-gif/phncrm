@@ -645,8 +645,71 @@ async def home_dashboard(cust: dict = Depends(get_current_customer)):
         "family": family,
         "upcoming_vaccines": upcoming_vaccines[:5],
         "active_pill_count": len(active_pills),
+        "active_pills": _pill_slots_today(active_pills, loved_ones),
+        "active_bookings": await _todays_bookings(cust, today),
         "emergency_contacts": emergency,
     }
+
+
+def _pill_slots_today(active_pills: list, loved_ones: list) -> list:
+    """Flatten active pill reminders into today's dose slots so the home
+    dashboard can render them chronologically."""
+    lo_map = {l["id"]: l for l in loved_ones}
+    today = datetime.now(timezone.utc).date().isoformat()
+    slots = []
+    for p in active_pills:
+        # Skip out-of-window reminders.
+        if p.get("start_date") and str(p["start_date"]) > today:
+            continue
+        if p.get("end_date") and str(p["end_date"]) < today:
+            continue
+        lo = lo_map.get(p.get("loved_one_id")) or {}
+        for t in (p.get("times_of_day") or []):
+            slots.append({
+                "id": f"{p['id']}::{t}",
+                "reminder_id": p["id"],
+                "medicine_name": p.get("medicine_name"),
+                "dosage": p.get("dosage"),
+                "time": t,
+                "loved_one_id": p.get("loved_one_id"),
+                "loved_one_name": lo.get("name"),
+                "relation": lo.get("relation"),
+            })
+    slots.sort(key=lambda s: s["time"])
+    return slots[:6]
+
+
+async def _todays_bookings(cust: dict, today: str) -> list:
+    """Doctor / lab / ambulance bookings for today (or currently active).
+    Kept small: only the next 5 rows the customer should care about."""
+    q = {
+        "tenant_id": cust["tenant_id"],
+        "customer_id": cust["id"],
+        "status": {"$in": ["confirmed", "pending", "in_progress",
+                            "dispatched", "arriving"]},
+    }
+    rows = await db.health_bookings.find(q, {"_id": 0}).sort(
+        "scheduled_at", 1,
+    ).to_list(length=20)
+    out = []
+    for r in rows:
+        sched = r.get("scheduled_at") or r.get("created_at") or ""
+        # Include if scheduled today or later, or if no schedule (emergency).
+        if r.get("type") == "ambulance" or not sched or str(sched)[:10] >= today:
+            out.append({
+                "id": r["id"],
+                "no": r.get("no") or r.get("booking_no"),
+                "type": r.get("type"),
+                "scheduled_at": sched or None,
+                "partner_name": r.get("partner_name"),
+                "provider_name": (r.get("details") or {}).get("doctor_name")
+                                    or (r.get("details") or {}).get("test_name")
+                                    or r.get("partner_name"),
+                "status": r.get("status"),
+            })
+        if len(out) >= 5:
+            break
+    return out
 
 
 # ═══════════════════════════════════════════════════════════════════

@@ -6,6 +6,75 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 147 (2026-02) — Home wallet balance · Today's Care · Referral nudge
+
+**Ask** —
+1. Dues page should show a **"Invite a friend, get up to ₹100 wallet
+   credit"** nudge (credited when friend registers AND books a Rescigo
+   Package Service).
+2. Home page wallet strip is stuck at "₹0.00" — must show the real
+   balance from the wallet AND the reward wallet.
+3. After the Rigo-Hi hero, surface a **Today's Care** block: today's
+   pill-reminder doses + active health service requests / appointments.
+
+**Backend**
+- `GET /api/me/summary` now returns `wallet` (int, from
+  `customers.wallet_balance`) and `rewards` (float, from
+  `customers.reward_wallet.available`). Home dashboard strip reads
+  these to render the correct balance in both cards.
+- `GET /api/me/home-dashboard` gained two new fields:
+  - `active_pills` — flattened list of TODAY's dose slots for every
+    active pill reminder (in-window: `start_date ≤ today ≤ end_date`).
+    Each slot: `{ id, reminder_id, medicine_name, dosage, time,
+    loved_one_id, loved_one_name, relation }` — sorted by dose time,
+    capped at 6 rows.
+  - `active_bookings` — next 5 health bookings whose status is one of
+    `confirmed / pending / in_progress / dispatched / arriving`.
+    Ambulance rows are always included; scheduled bookings for
+    today-or-later are included; each row exposes `{id, no, type,
+    scheduled_at, partner_name, provider_name, status}`.
+  - Two small helpers `_pill_slots_today(...)` and
+    `_todays_bookings(...)` keep the endpoint readable.
+
+**Frontend (`MeDashboard.jsx`)**
+- Fixed the "₹0.00" bug — wallet & rewards cards now use
+  `Number(s?.wallet ?? 0).toFixed(2)` / `Number(s?.rewards ?? 0)
+  .toFixed(2)` so real values render (verified: wallet ₹1551.00).
+  New testids `me-wallet-balance` and `me-rewards-balance`.
+- New **TodaysCareStrip** component inserted right after the Rigo-Hi
+  hero (before Quick Access). Renders two stacked cards ONLY when data
+  exists:
+  - **Medications** — red-tinted card with per-dose rows: time, medicine
+    name, dosage, loved-one name. Tapping the header opens
+    `/me/health/pills`; a "+N more doses today →" footer appears when
+    there are more than 4 slots.
+  - **Active health service requests** — blue-tinted card with 3
+    booking rows: type icon (Doctor / Lab / Ambulance), provider name,
+    booking no, formatted schedule time, status pill (in_progress ·
+    dispatched · confirmed). Each row deep-links to
+    `/me/health/bookings/{id}`.
+  - New testids: `me-today-care`, `today-pills-header`,
+    `today-pill-{id}`, `today-pill-time-{id}`, `today-bookings-header`,
+    `today-booking-{id}`.
+
+**Frontend (`MeDues.jsx`)**
+- New **ReferralNudge** section rendered above the invoice list, only
+  when `totalDue > 0` AND `/me/referral-link` succeeded.
+- Emerald gradient card: "Invite a friend, get up to **₹100** wallet
+  credit" + copy explaining the reward is credited when the friend
+  **registers** AND books a **Rescigo Package Service**.
+- Referral URL in a mono-font pill, plus Copy button + Share button
+  (uses `navigator.share` when available, falls back to clipboard copy).
+- New testids: `dues-referral-nudge`, `dues-referral-link`,
+  `dues-referral-copy`, `dues-referral-share`.
+
+**Verified via curl**
+- `/me/summary` for phone `9019069059` → `{wallet: 1551, rewards: 0.0,
+  dues: {amount: 5837.08, count: 2}}`.
+- `/me/home-dashboard` → `{active_pill_count: 0, active_pills: [],
+  active_bookings: 5}` with all rows containing `id/no/type/status`.
+
+
 ### Iter 146 (2026-02) — Customer Dues · Wallet-first payments
 
 **Ask** — Rework the payment method chooser on `/me/dues`:

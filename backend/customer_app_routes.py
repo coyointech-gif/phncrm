@@ -491,6 +491,15 @@ async def summary(cust: dict = Depends(get_current_customer)):
         {"tenant_id": tid, "customer_id": cust["id"]}
     )
 
+    # Wallet + reward balances — shown on dashboard's wallet strip
+    cust_doc = await db.customers.find_one(
+        {"id": cust["id"], "tenant_id": tid},
+        {"_id": 0, "wallet_balance": 1, "reward_wallet": 1},
+    ) or {}
+    wallet_balance = int(cust_doc.get("wallet_balance") or 0)
+    rw = cust_doc.get("reward_wallet") or {}
+    reward_available = float(rw.get("available") or 0)
+
     return {
         "dues": {"amount": round(dues_amount, 2), "count": dues_count},
         "impact": {"kg": round(total_kg, 2), "co2_kg": round(total_co2, 2),
@@ -499,6 +508,8 @@ async def summary(cust: dict = Depends(get_current_customer)):
         "completed_tasks": completed_tasks,
         "open_tickets": open_tickets,
         "certificates": certs,
+        "wallet": wallet_balance,
+        "rewards": reward_available,
     }
 
 
