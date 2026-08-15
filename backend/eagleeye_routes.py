@@ -1,0 +1,266 @@
+"""EagleEye · Live map of every user in the tenant.
+
+Aggregates the most-recent known geolocation of every actor category —
+office/manager/HR staff, field staff, gov users, customers, and service
+partners (+ any in-flight ambulances they operate) — into a single feed
+the superadmin dashboard can render on a Leaflet map.
+
+Design notes
+------------
+* Read-only; no PII beyond name/phone/role. Callers must be superadmin
+  or admin.
+* Every collection has a different "last location" shape so we normalise
+  everything into a single people row: ``{id, name, role, group, lat,
+  lng, updated_at, meta}``. `group` is the top-level filter chip on the
+  UI (`office`, `field`, `gov`, `customer`, `partner`, `ambulance`).
+* Endpoint is intentionally light-weight: no polylines, no historical
+  aggregation. The frontend polls this every 15-30s and separately hits
+  the per-actor track endpoint when the operator clicks a marker.
+"""
+from datetime import datetime, timezone, timedelta
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from core import db, get_current_user, require_roles, ROLE_SUPERADMIN, ROLE_ADMIN
+
+
+router = APIRouter(tags=["eagleeye"])
+
+
+# ── helpers ─────────────────────────────────────────────────────────
+def _has_gps(lat, lng) -> bool:
+    try:
+        return (lat is not None and lng is not None
+                and -90 <= float(lat) <= 90
+                and -180 <= float(lng) <= 180)
+    except (TypeError, ValueError):
+        return False
+
+
+def _iso_or_none(v):
+    if not v:
+        return None
+    if isinstance(v, str):
+        return v
+    if isinstance(v, datetime):
+        return v.isoformat()
+    return None
+
+
+# ── main endpoint ───────────────────────────────────────────────────
+@router.get("/admin/eagleeye/live")
+async def eagleeye_live(
+    since_hours: int = 24,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN)),
+):
+    """Return every actor with a known recent location, one flat list."""
+    tid = user["tenant_id"]
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=max(1, since_hours))).isoformat()
+    people: list[dict] = []
+
+    # ─── 1. Field staff ── from `staff_tracking` (last GPS ping) ─────
+    trackings = await db.staff_tracking.find(
+        {"tenant_id": tid}, {"_id": 0},
+    ).to_list(2000)
+    staff_ids = list({t["staff_id"] for t in trackings if t.get("staff_id")})
+    staff_docs = {
+        s["id"]: s
+        for s in await db.field_staff.find(
+            {"tenant_id": tid, "id": {"$in": staff_ids}},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "role": 1, "status": 1, "zone_id": 1},
+        ).to_list(2000)
+    }
+    for t in trackings:
+        if not _has_gps(t.get("latitude"), t.get("longitude")):
+            continue
+        if _iso_or_none(t.get("updated_at")) and t["updated_at"] < cutoff:
+            continue
+        sd = staff_docs.get(t.get("staff_id")) or {}
+        people.append({
+            "id":         f"field:{t['staff_id']}",
+            "actor_id":   t["staff_id"],
+            "name":       sd.get("name") or t.get("staff_id"),
+            "role":       sd.get("role") or "field_staff",
+            "group":      "field",
+            "phone":      sd.get("phone"),
+            "lat":        float(t["latitude"]),
+            "lng":        float(t["longitude"]),
+            "updated_at": _iso_or_none(t.get("updated_at")),
+            "meta":       {"activity": t.get("activity"),
+                            "duty_status": sd.get("status"),
+                            "zone_id": sd.get("zone_id")},
+        })
+
+    # ─── 2. Office / manager / gov / HR staff — pulled from the most
+    #     recent `staff_duty_sessions` doc whose latest event carries GPS.
+    duty_query = {"tenant_id": tid, "started_at": {"$gte": cutoff}}
+    async for s in db.staff_duty_sessions.find(duty_query, {"_id": 0}).sort("started_at", -1):
+        events = s.get("events") or []
+        gps_evt = next((e for e in reversed(events) if (e.get("gps") or {}).get("latitude")), None)
+        if not gps_evt:
+            continue
+        g = gps_evt["gps"]
+        if not _has_gps(g.get("latitude"), g.get("longitude")):
+            continue
+        u = await db.users.find_one(
+            {"id": s.get("user_id")},
+            {"_id": 0, "id": 1, "name": 1, "email": 1, "phone": 1, "role": 1},
+        ) or {}
+        role = u.get("role") or s.get("role") or "office_staff"
+        group = "gov" if "gov" in role else "office"
+        people.append({
+            "id":         f"{group}:{s.get('user_id')}",
+            "actor_id":   s.get("user_id"),
+            "name":       u.get("name") or u.get("email") or s.get("user_id"),
+            "role":       role,
+            "group":      group,
+            "phone":      u.get("phone"),
+            "lat":        float(g["latitude"]),
+            "lng":        float(g["longitude"]),
+            "updated_at": _iso_or_none(gps_evt.get("ts")) or _iso_or_none(s.get("started_at")),
+            "meta":       {"status": s.get("status"), "session_id": s.get("id")},
+        })
+
+    # ─── 3. Customers ── from most-recent geolocated bookings ────────
+    cust_locs = await db.health_bookings.find(
+        {"tenant_id": tid, "details.pickup_lat": {"$exists": True, "$ne": None},
+         "created_at": {"$gte": cutoff}},
+        {"_id": 0, "customer_id": 1, "details.pickup_lat": 1,
+         "details.pickup_lng": 1, "created_at": 1},
+    ).sort("created_at", -1).to_list(1000)
+    seen_cust = set()
+    for r in cust_locs:
+        cid = r.get("customer_id")
+        if not cid or cid in seen_cust:
+            continue
+        lat = (r.get("details") or {}).get("pickup_lat")
+        lng = (r.get("details") or {}).get("pickup_lng")
+        if not _has_gps(lat, lng):
+            continue
+        seen_cust.add(cid)
+        c = await db.customers.find_one(
+            {"id": cid}, {"_id": 0, "name": 1, "phone": 1},
+        ) or {}
+        people.append({
+            "id":         f"customer:{cid}",
+            "actor_id":   cid,
+            "name":       c.get("name") or "Customer",
+            "role":       "customer",
+            "group":      "customer",
+            "phone":      c.get("phone"),
+            "lat":        float(lat),
+            "lng":        float(lng),
+            "updated_at": _iso_or_none(r.get("created_at")),
+            "meta":       {"source": "booking-pickup"},
+        })
+
+    # ─── 4. Service partners ── static base lat/lng ──────────────────
+    async for p in db.service_partners.find(
+        {"tenant_id": tid, "lat": {"$exists": True, "$ne": None},
+         "is_active": {"$ne": False}},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "kinds": 1,
+          "lat": 1, "lng": 1, "updated_at": 1, "address": 1},
+    ):
+        if not _has_gps(p.get("lat"), p.get("lng")):
+            continue
+        people.append({
+            "id":         f"partner:{p['id']}",
+            "actor_id":   p["id"],
+            "name":       p.get("name") or "Partner",
+            "role":       "service_partner",
+            "group":      "partner",
+            "phone":      p.get("phone"),
+            "lat":        float(p["lat"]),
+            "lng":        float(p["lng"]),
+            "updated_at": _iso_or_none(p.get("updated_at")),
+            "meta":       {"kinds": p.get("kinds") or [],
+                            "address": p.get("address")},
+        })
+
+    # ─── 5. In-flight ambulances — vehicle_location on active bookings
+    async for b in db.health_bookings.find(
+        {"tenant_id": tid, "type": "ambulance",
+         "status": {"$in": ["confirmed", "dispatched", "arriving", "in_progress"]},
+         "vehicle_location.lat": {"$exists": True}},
+        {"_id": 0, "id": 1, "no": 1, "partner_name": 1,
+          "vehicle_location": 1, "status": 1, "customer_id": 1},
+    ):
+        v = b.get("vehicle_location") or {}
+        if not _has_gps(v.get("lat"), v.get("lng")):
+            continue
+        people.append({
+            "id":         f"ambulance:{b['id']}",
+            "actor_id":   b["id"],
+            "name":       f"{b.get('partner_name') or 'Ambulance'} · {b.get('no')}",
+            "role":       "ambulance",
+            "group":      "ambulance",
+            "phone":      None,
+            "lat":        float(v["lat"]),
+            "lng":        float(v["lng"]),
+            "updated_at": _iso_or_none(v.get("ts")),
+            "meta":       {"booking_status": b.get("status"),
+                            "heading": v.get("heading")},
+        })
+
+    # ── Group totals for filter chips on the frontend ────────────────
+    counts: dict[str, int] = {}
+    for p in people:
+        counts[p["group"]] = counts.get(p["group"], 0) + 1
+
+    return {"generated_at": datetime.now(timezone.utc).isoformat(),
+            "counts": counts, "people": people}
+
+
+# ── Per-actor short track — polyline of last N points ────────────────
+@router.get("/admin/eagleeye/track/{actor_key}")
+async def eagleeye_track(
+    actor_key: str,
+    limit: int = 30,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN)),
+):
+    """Return recent GPS points for a single actor so the map can draw a
+    breadcrumb polyline when a marker is selected. `actor_key` is the
+    composite id we ship in the /live payload — e.g. `field:<id>` or
+    `ambulance:<booking_id>`."""
+    tid = user["tenant_id"]
+    if ":" not in actor_key:
+        raise HTTPException(400, "actor_key must be `group:id`")
+    group, aid = actor_key.split(":", 1)
+    points: list[dict] = []
+
+    if group == "field":
+        # `staff_tracking` today only stores the LATEST — this is a
+        # placeholder returning that single point. Extend when we start
+        # persisting a rolling track for field staff.
+        row = await db.staff_tracking.find_one(
+            {"tenant_id": tid, "staff_id": aid}, {"_id": 0},
+        )
+        if row and _has_gps(row.get("latitude"), row.get("longitude")):
+            points = [{"lat": row["latitude"], "lng": row["longitude"],
+                        "ts": _iso_or_none(row.get("updated_at"))}]
+    elif group in {"office", "gov"}:
+        s = await db.staff_duty_sessions.find_one(
+            {"tenant_id": tid, "user_id": aid},
+            {"_id": 0, "events": 1},
+            sort=[("started_at", -1)],
+        ) or {}
+        for e in (s.get("events") or []):
+            g = e.get("gps") or {}
+            if _has_gps(g.get("latitude"), g.get("longitude")):
+                points.append({"lat": g["latitude"], "lng": g["longitude"],
+                                 "ts": _iso_or_none(e.get("ts")), "type": e.get("type")})
+    elif group == "ambulance":
+        b = await db.health_bookings.find_one(
+            {"tenant_id": tid, "id": aid},
+            {"_id": 0, "vehicle_track": 1},
+        ) or {}
+        for t in (b.get("vehicle_track") or []):
+            if _has_gps(t.get("lat"), t.get("lng")):
+                points.append({"lat": t["lat"], "lng": t["lng"],
+                                 "ts": _iso_or_none(t.get("ts"))})
+    else:
+        # Customers / partners are single-point actors right now.
+        pass
+
+    return {"actor": actor_key, "points": points[-max(1, min(limit, 200)):]}

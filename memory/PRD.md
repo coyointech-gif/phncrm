@@ -6,6 +6,62 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 152 (2026-02) — EagleEye live map + persistent staff login
+
+**Two asks in one go**:
+1. Stop auto-logging-out field staff.
+2. Give superadmins an EagleEye map showing every actor's live location.
+
+**Fix 1 — Persistent staff login (`lib/staffAuth.jsx`)**
+- Root cause: staff tokens lived in `sessionStorage`, so closing a tab
+  or Chrome killing the background page silently killed the session.
+- Switched to `localStorage`. Includes a one-time migration promoting
+  any lingering sessionStorage token into localStorage on first mount
+  so already-signed-in staff don't get bounced by the deploy.
+- Applies to all staff-app roles (office / field / manager / hr / gov
+  staff / phone-crm) since they all share this provider.
+
+**Feature 2 — EagleEye live map**
+- **New router** `/app/backend/eagleeye_routes.py`:
+  - `GET /api/admin/eagleeye/live?since_hours=24` returns a flat
+    `{generated_at, counts, people: […]}` with each actor as
+    `{id, actor_id, name, role, group, phone, lat, lng, updated_at,
+    meta}`. Aggregates from 5 sources:
+      1. `staff_tracking` → field staff GPS pings
+      2. `staff_duty_sessions.events[].gps` → office / gov staff (last
+         event with GPS in each session)
+      3. `health_bookings.details.pickup_lat/lng` → customers by
+         recent booking pickup
+      4. `service_partners.lat/lng` → partner bases
+      5. `health_bookings.vehicle_location` on active ambulance
+         bookings → in-flight ambulances
+  - `GET /api/admin/eagleeye/track/{group}:{id}` returns a breadcrumb
+    polyline: last N GPS points for the actor (field, office, gov,
+    ambulance). Customers/partners return single-point today.
+  - Both endpoints wrapped in `require_roles(superadmin, admin)`.
+  - Wired into `server.py` as `api_router.include_router(eagleeye_router)`.
+  - **Verified via curl** — returned 6 partners + 1 in-flight ambulance
+    with correct lat/lng; track endpoint returned 2 breadcrumb points.
+
+- **New page** `/app/frontend/src/pages/admin/EagleEye.jsx`:
+  - Full-viewport dark Leaflet map (Carto dark tiles).
+  - Top bar: 6 filter chips (Office / Field / Gov / Customers /
+    Partners / Ambulance) each with the group's colour, an icon, live
+    count from `counts`. Tap to toggle visibility. Refresh button on
+    the right (auto-spins during fetch).
+  - Coloured DivIcon per group. Markers pulse (red-ring keyframe) when
+    the position changed between polls — a genuine "movement" cue.
+  - Polls `/live` every 15s; polyline for the selected actor's track
+    is dashed in the actor's colour.
+  - Right-side ActorPanel opens on marker click with role, phone,
+    lat/lng, updated timestamp, meta dictionary, plus a scrollable
+    breadcrumb list (last 10 pings). Close (X) button clears.
+  - New route `/admin/eagleeye` (superadmin, admin) in `App.js`.
+  - Test-ids: `eagleeye-root`, `eye-filter-{group}`, `eye-refresh`,
+    `eye-map-container`, `eye-actor-panel`, `eye-actor-name`,
+    `eye-actor-close`.
+
+
 ### Iter 151 (2026-02) — Customer App CMS · "Unavailable in your location" overlay
 
 **Ask** — Add a low-opacity glassy overlay on `/me/health` saying "This

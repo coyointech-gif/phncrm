@@ -54,6 +54,7 @@ import ContentManagement from "./pages/admin/ContentManagement";
 import AdminAboutEditor from "./pages/admin/AdminAboutEditor";
 import AdminOTPSettings from "./pages/admin/AdminOTPSettings";
 import CustomerAppCms from "./pages/admin/CustomerAppCms";
+import EagleEye from "./pages/admin/EagleEye";
 import AdBannerManager from "./pages/admin/AdBannerManager";
 import AlarmSoundManager from "./pages/admin/AlarmSoundManager";
 import AdminNavMenus from "./pages/admin/AdminNavMenus";
@@ -437,6 +438,7 @@ function App() {
             <Route path="/admin/training-partners" element={<P roles={["superadmin","admin","manager"]}><TrainingPartners/></P>}/>
             <Route path="/admin/content" element={<P roles={["superadmin","admin"]}><ContentManagement/></P>}/>
             <Route path="/admin/customer-app-cms" element={<P roles={["superadmin","admin"]}><CustomerAppCms/></P>}/>
+            <Route path="/admin/eagleeye" element={<P roles={["superadmin","admin"]}><EagleEye/></P>}/>
             <Route path="/admin/ad-banners" element={<P roles={["superadmin","admin"]}><AdBannerManager/></P>}/>
             <Route path="/admin/alarm-sounds" element={<P roles={["superadmin","admin"]}><AlarmSoundManager/></P>}/>
             <Route path="/admin/media" element={<P roles={["superadmin","admin"]}><MediaLibrary/></P>}/>

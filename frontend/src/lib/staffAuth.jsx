@@ -5,32 +5,32 @@ const StaffAuthCtx = createContext(null);
 
 /**
  * Staff auth context.
- * Iter 46 · Session storage strategy:
- *   - token + user are stored in sessionStorage (cleared on browser close
- *     per the mobile-login spec).
- *   - `device_id` STAYS in localStorage — it's a stable device fingerprint
- *     used to link this browser to any PIN/biometric credentials the user
- *     enrolled here.
+ * Iter 152 · Persistent-login strategy:
+ *   Field staff work long shifts and can't be forced to re-authenticate every
+ *   time they close the tab or Chrome kills the background page. Tokens + user
+ *   are stored in localStorage so sessions survive browser restarts. The
+ *   backend TTL / logout endpoint remain the source of truth for revocation.
+ *   `device_id` also stays in localStorage.
  */
 export function StaffAuthProvider({ children }) {
   const [staff, setStaff] = useState(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    // Migrate legacy localStorage tokens over to sessionStorage once, so
-    // existing signed-in users don't get bounced when they refresh after
-    // the deploy.
-    const legacyToken = localStorage.getItem(STAFF_TOKEN_KEY);
-    const legacyUser = localStorage.getItem(STAFF_USER_KEY);
-    if (legacyToken && !sessionStorage.getItem(STAFF_TOKEN_KEY)) {
-      sessionStorage.setItem(STAFF_TOKEN_KEY, legacyToken);
-      if (legacyUser) sessionStorage.setItem(STAFF_USER_KEY, legacyUser);
+    // One-time migration: if a legacy sessionStorage token is present (from
+    // the pre-Iter-152 short-lived-session era), promote it to localStorage
+    // so this login doesn't get bounced.
+    const sessionTok  = sessionStorage.getItem(STAFF_TOKEN_KEY);
+    const sessionUser = sessionStorage.getItem(STAFF_USER_KEY);
+    if (sessionTok && !localStorage.getItem(STAFF_TOKEN_KEY)) {
+      localStorage.setItem(STAFF_TOKEN_KEY, sessionTok);
+      if (sessionUser) localStorage.setItem(STAFF_USER_KEY, sessionUser);
     }
-    localStorage.removeItem(STAFF_TOKEN_KEY);
-    localStorage.removeItem(STAFF_USER_KEY);
+    sessionStorage.removeItem(STAFF_TOKEN_KEY);
+    sessionStorage.removeItem(STAFF_USER_KEY);
 
-    const raw = sessionStorage.getItem(STAFF_USER_KEY);
-    const token = sessionStorage.getItem(STAFF_TOKEN_KEY);
+    const raw   = localStorage.getItem(STAFF_USER_KEY);
+    const token = localStorage.getItem(STAFF_TOKEN_KEY);
     if (raw && token) {
       try { setStaff(JSON.parse(raw)); } catch { /* ignore */ }
     }
@@ -51,21 +51,21 @@ export function StaffAuthProvider({ children }) {
   const loginWithToken = (token, staffObj) => storeSession(token, staffObj);
 
   const storeSession = (token, staffObj) => {
-    sessionStorage.setItem(STAFF_TOKEN_KEY, token);
-    sessionStorage.setItem(STAFF_USER_KEY, JSON.stringify(staffObj));
+    localStorage.setItem(STAFF_TOKEN_KEY, token);
+    localStorage.setItem(STAFF_USER_KEY, JSON.stringify(staffObj));
     setStaff(staffObj);
     return staffObj;
   };
 
   const logout = async () => {
     try {
-      if (sessionStorage.getItem(STAFF_TOKEN_KEY)) {
+      if (localStorage.getItem(STAFF_TOKEN_KEY)) {
         await staffApi.post("/staff-app/logout");
         await staffApi.post("/mobile-auth/logout").catch(() => {});
       }
     } catch { /* ignore — always clear local state */ }
-    sessionStorage.removeItem(STAFF_TOKEN_KEY);
-    sessionStorage.removeItem(STAFF_USER_KEY);
+    localStorage.removeItem(STAFF_TOKEN_KEY);
+    localStorage.removeItem(STAFF_USER_KEY);
     setStaff(null);
   };
 
