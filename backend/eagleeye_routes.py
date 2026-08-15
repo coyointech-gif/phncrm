@@ -241,6 +241,88 @@ async def eagleeye_live(
 
 
 # ── Per-actor short track — polyline of last N points ────────────────
+@router.get("/admin/eagleeye/replay")
+async def eagleeye_replay(
+    since_hours: int = 24,
+    step_minutes: int = 5,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN)),
+):
+    """Time-lapse feed for the EagleEye slider.
+
+    Returns every `gps_pings` row from the last `since_hours` bucketed
+    into `step_minutes` frames. The frontend scrubs through frames to
+    replay the day's activity. Frame `t` contains only the LAST known
+    position of each actor at-or-before that moment — so scrubbing
+    doesn't strobe when the actor stops moving.
+    """
+    now = datetime.now(timezone.utc)
+    hrs = max(1, min(since_hours, 24 * 7))          # cap at TTL window
+    step = max(1, min(step_minutes, 60))
+    tid = user["tenant_id"]
+    start = now - timedelta(hours=hrs)
+
+    pings = await db.gps_pings.find(
+        {"tenant_id": tid, "ts": {"$gte": start.isoformat()}},
+        {"_id": 0, "actor_id": 1, "group": 1, "lat": 1, "lng": 1, "ts": 1},
+    ).sort("ts", 1).to_list(length=50_000)
+
+    # Batch-fetch display metadata per group so frames stay lightweight.
+    metas: dict[str, dict] = {}
+    for group_key, coll, id_field, extra in (
+        ("field",    "field_staff",     "id", {"name": 1, "role": 1}),
+        ("customer", "customers",       "id", {"name": 1, "phone": 1}),
+        ("office",   "users",           "id", {"name": 1, "email": 1, "role": 1}),
+        ("gov",      "users",           "id", {"name": 1, "email": 1, "role": 1}),
+    ):
+        ids = list({p["actor_id"] for p in pings if p["group"] == group_key})
+        if not ids:
+            continue
+        async for d in db[coll].find(
+            {id_field: {"$in": ids}}, {"_id": 0, id_field: 1, **extra},
+        ):
+            metas[f"{group_key}:{d[id_field]}"] = d
+
+    # Bucket into frames.
+    total_frames = (hrs * 60 // step) + 1
+    frames: list[dict] = [{"t": (start + timedelta(minutes=i * step)).isoformat(),
+                             "people": {}} for i in range(total_frames)]
+    for p in pings:
+        try:
+            ts = datetime.fromisoformat(p["ts"].replace("Z", "+00:00"))
+        except Exception:  # noqa: BLE001
+            continue
+        idx = int((ts - start).total_seconds() // (step * 60))
+        if 0 <= idx < total_frames:
+            key = f"{p['group']}:{p['actor_id']}"
+            m = metas.get(key) or {}
+            frames[idx]["people"][key] = {
+                "id":    key,
+                "name":  m.get("name") or "—",
+                "group": p["group"],
+                "lat":   float(p["lat"]),
+                "lng":   float(p["lng"]),
+                "ts":    p["ts"],
+            }
+
+    # Forward-fill: if an actor didn't ping in this frame, carry the
+    # previous frame's position forward so the marker "holds".
+    carry: dict[str, dict] = {}
+    for f in frames:
+        # advance carry with new positions
+        for k, v in f["people"].items():
+            carry[k] = v
+        # emit as list — carry over
+        f["people"] = list(carry.values())
+
+    return {
+        "generated_at": now.isoformat(),
+        "start": start.isoformat(),
+        "end":   now.isoformat(),
+        "step_minutes": step,
+        "frames": frames,
+    }
+
+
 @router.get("/admin/eagleeye/track/{actor_key}")
 async def eagleeye_track(
     actor_key: str,

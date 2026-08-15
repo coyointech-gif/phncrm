@@ -15,12 +15,12 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, TileLayer, Marker, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet.heat";
-import { api } from "../../lib/api";
-import { formatApiError } from "../../lib/errors";
+import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Buildings, MapTrifold, ArrowsClockwise, X, User, Ambulance,
   ShieldCheck, Storefront, HeartStraight, Briefcase, Fire,
+  ClockCounterClockwise, Play, Pause,
 } from "@phosphor-icons/react";
 
 // Base marker fallback
@@ -109,7 +109,11 @@ export default function EagleEye() {
   const [track, setTrack]       = useState([]);
   const [lastPos, setLastPos]   = useState({});   // detect movement
   const [heatOn, setHeatOn]     = useState(false);
+  const [replay, setReplay]     = useState(null);   // Iter 154 · time-lapse
+  const [replayIdx, setReplayIdx] = useState(0);
+  const [replayPlaying, setReplayPlaying] = useState(false);
   const timer = useRef(null);
+  const playTimer = useRef(null);
 
   const load = async () => {
     try {
@@ -136,10 +140,37 @@ export default function EagleEye() {
     return () => { if (timer.current) clearInterval(timer.current); };
   }, []);
 
-  const filtered = useMemo(
-    () => (feed.people || []).filter(p => visible.has(p.group)),
-    [feed.people, visible],
-  );
+  const filtered = useMemo(() => {
+    // Replay mode wins — use the frame's snapshot instead of live.
+    const source = (replay && replay.frames[replayIdx]?.people) || (feed.people || []);
+    return source.filter(p => visible.has(p.group));
+  }, [feed.people, visible, replay, replayIdx]);
+
+  const startReplay = async () => {
+    try {
+      const r = await api.get("/admin/eagleeye/replay",
+                                 { params: { since_hours: 24, step_minutes: 15 } });
+      setReplay(r.data);
+      setReplayIdx(0);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const stopReplay = () => {
+    setReplay(null);
+    setReplayPlaying(false);
+    if (playTimer.current) { clearInterval(playTimer.current); playTimer.current = null; }
+  };
+
+  useEffect(() => {
+    if (!replay || !replayPlaying) return;
+    playTimer.current = setInterval(() => {
+      setReplayIdx((i) => {
+        const max = replay.frames.length - 1;
+        if (i >= max) { setReplayPlaying(false); return max; }
+        return i + 1;
+      });
+    }, 400);
+    return () => { if (playTimer.current) { clearInterval(playTimer.current); playTimer.current = null; } };
+  }, [replay, replayPlaying]);
 
   const openActor = async (p) => {
     setSelected(p);
@@ -214,6 +245,17 @@ export default function EagleEye() {
           Heatmap
         </button>
 
+        <button onClick={replay ? stopReplay : startReplay}
+                 data-testid="eye-replay-toggle"
+                 className={`h-8 px-2.5 inline-flex items-center gap-1 rounded-full text-[11px] font-bold transition ${
+                   replay
+                     ? "bg-gradient-to-r from-purple-500 to-indigo-600 text-white"
+                     : "bg-white/10 hover:bg-white/20 text-white"
+                 }`}>
+          <ClockCounterClockwise size={12} weight={replay ? "fill" : "regular"}/>
+          {replay ? "Live" : "Replay 24h"}
+        </button>
+
         <button onClick={load}
                  data-testid="eye-refresh"
                  className="h-8 px-2.5 inline-flex items-center gap-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px]">
@@ -221,6 +263,41 @@ export default function EagleEye() {
           Refresh
         </button>
       </div>
+
+      {/* ═══ Replay slider (Iter 154) ═══════════════════════════════ */}
+      {replay && (
+        <div className="flex items-center gap-3 px-4 py-2 bg-indigo-950/80 border-b border-white/10"
+              data-testid="eye-replay-strip">
+          <button
+            onClick={() => setReplayPlaying(p => !p)}
+            data-testid="eye-replay-play"
+            className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shrink-0 hover:scale-105 transition">
+            {replayPlaying
+              ? <Pause size={14} weight="fill"/>
+              : <Play size={14} weight="fill"/>}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={Math.max(0, (replay.frames.length || 1) - 1)}
+            value={replayIdx}
+            onChange={(e) => { setReplayPlaying(false); setReplayIdx(Number(e.target.value)); }}
+            data-testid="eye-replay-slider"
+            className="flex-1 accent-purple-500"
+          />
+          <div className="text-[11px] font-mono text-white/85 tabular-nums shrink-0"
+                data-testid="eye-replay-time">
+            {replay.frames[replayIdx]?.t
+              ? new Date(replay.frames[replayIdx].t).toLocaleString("en-IN", {
+                  day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
+                })
+              : "—"}
+          </div>
+          <div className="text-[10px] text-white/50">
+            step {replay.step_minutes}m · frame {replayIdx + 1}/{replay.frames.length}
+          </div>
+        </div>
+      )}
 
       {/* ═══ Map + optional side panel ══════════════════════════════ */}
       <div className="flex-1 flex overflow-hidden">

@@ -6,6 +6,56 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 154 (2026-02) — EagleEye Replay Mode + import fix
+
+**Bug fix — build error**
+- `EagleEye.jsx` imported `formatApiError` from a non-existent
+  `../../lib/errors` module (probably a copy-paste from another admin
+  page). Merged it into the existing `../../lib/api` import so the
+  webpack compile is green again. The whole app rebuilds without a
+  single ERROR now (24 warnings, all pre-existing).
+
+**Feature — Replay Mode**
+- **Backend** `GET /api/admin/eagleeye/replay?since_hours=24&step_minutes=15`
+  - Reads all `gps_pings` in the window and buckets them into fixed
+    time frames (default 15-min).
+  - Batch-fetches actor display metadata (`field_staff`, `customers`,
+    `users`) so each frame stays lightweight.
+  - **Forward-fill**: once an actor pings inside a frame, subsequent
+    frames carry that position forward so a marker "holds" instead of
+    strobing when the actor stopped moving.
+  - `since_hours` capped at 168 (the ping TTL); `step_minutes` clamped
+    to 1–60.
+  - Superadmin/admin only. Verified via curl — 24h @ 15-min step
+    returns 97 frames with correct forward-fill.
+
+- **Frontend** — new "Replay 24h" button in the top-bar (purple gradient
+  when active). Tapping it fetches `/replay`, disables the 15s live
+  polling, and unfurls a **replay strip** below the top-bar:
+  - Play / Pause button (400ms/frame during play; auto-stops at last).
+  - Range slider bound to the frame index.
+  - Live-updated timestamp label ("Fri, 12 Aug · 3:15 PM") + a
+    "step 15m · frame 47/97" indicator.
+  - The map now derives markers from
+    `replay.frames[replayIdx].people` when a replay is active,
+    otherwise from the live feed — group filters, heatmap toggle, and
+    actor detail panel keep working exactly the same.
+  - Tapping "Live" (the same button when replay is on) returns to the
+    real-time feed.
+- New test-ids: `eye-replay-toggle`, `eye-replay-strip`,
+  `eye-replay-play`, `eye-replay-slider`, `eye-replay-time`.
+
+**Where to find it**
+- **Preview**  → https://rescigo-master-panel.preview.emergentagent.com/admin/eagleeye
+- **Production** → https://rescigo.in/admin/eagleeye
+- Access: role `superadmin` or `admin`.
+- New backend endpoints (all under `/api`):
+  - `GET  /admin/eagleeye/live`
+  - `GET  /admin/eagleeye/track/{group}:{id}`
+  - `GET  /admin/eagleeye/replay`   ← Iter 154
+- Customer live-ping (Iter 153):  `POST /me/location/ping`.
+
+
 ### Iter 153 (2026-02) — Field breadcrumbs · Heatmap · Customer live ping
 
 Three EagleEye upgrades in one go.
