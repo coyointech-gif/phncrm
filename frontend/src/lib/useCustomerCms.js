@@ -13,7 +13,7 @@ import { custApi } from "./customerApi";
 let _cache = null;
 let _pending = null;
 
-const empty = { pages: {}, features: {}, ready: false };
+const empty = { pages: {}, features: {}, unavailable_overlays: {}, ready: false };
 
 async function _fetch() {
   if (_cache) return _cache;
@@ -31,12 +31,13 @@ async function _fetch() {
           features[pk][f.key] = { visible: true, order: f.order ?? i };
         });
       });
-      _cache = { pages, features, ready: true };
+      const unavailable_overlays = r.data?.unavailable_overlays || {};
+      _cache = { pages, features, unavailable_overlays, ready: true };
       return _cache;
     })
     .catch(() => {
       // Fail-open — if the CMS endpoint is unreachable, show everything.
-      _cache = { pages: null, features: null, ready: true };
+      _cache = { pages: null, features: null, unavailable_overlays: {}, ready: true };
       return _cache;
     });
   return _pending;

@@ -6,6 +6,66 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 151 (2026-02) — Customer App CMS · "Unavailable in your location" overlay
+
+**Ask** — Add a low-opacity glassy overlay on `/me/health` saying "This
+feature is currently not available in your location" (with underlying
+services still slightly visible), controlled by a switch in
+Customer App · Content Management. Message editable.
+
+**Backend (`customer_app_cms_routes.py`)**
+- New per-tenant field `unavailable_overlays: { [pageKey]: {enabled,
+  title, subtitle} }` on `customer_app_cms` docs. Default entries
+  seeded for `health`, `hygiene`, `care` (extendable list —
+  `UNAVAILABLE_OVERLAY_PAGES`).
+- `_default_config()` seeds `enabled=False` + the fixed default title
+  "This feature is currently not available in your location" and a
+  polite sub-line.
+- `_merge_defaults()` backfills the field on existing tenant docs so
+  the toggle appears for legacy CMS records too.
+- `CmsConfig` model accepts `unavailable_overlays` as
+  `dict[str, UnavailableOverlay]` (each with optional `title/subtitle`).
+  PUT sanitises to only the allowed page keys, trims whitespace, and
+  reuses the existing default sub-copy when the admin clears the field.
+- `GET /api/me/cms/customer-app` returns the resolved overlays alongside
+  the existing page/feature order.
+- Customer curl end-to-end verified: mongo-flip
+  `unavailable_overlays.health.enabled` → true and the customer
+  endpoint returns `{enabled: true, title, subtitle}`.
+
+**Admin frontend (`CustomerAppCms.jsx`)**
+- New `UnavailableOverlayEditor` component rendered ABOVE the
+  FeaturePanel when an admin drills into a supported page (`health`,
+  `hygiene`, `care`).
+- Toggle switch flips `enabled` (amber-tinted card when ON), plus two
+  text inputs for `Title (headline)` and `Sub-text (optional)`.
+- Save round-trips through the same PUT `/crm/cms/customer-app`
+  endpoint alongside pages+features.
+- Testids: `overlay-editor-{pageKey}`, `overlay-toggle-{pageKey}`,
+  `overlay-title-{pageKey}`, `overlay-subtitle-{pageKey}`.
+
+**Customer frontend (`MeHealthLanding.jsx` + `useCustomerCms.js`)**
+- `useCustomerCms` now caches `unavailable_overlays` alongside the
+  page/feature order (fail-open on empty object).
+- `MeHealthLanding` reads `cms.unavailable_overlays.health` and, when
+  `enabled`, wraps the entire content block in a `.pointer-events-none
+  .select-none` div with `filter: blur(3px)` — so all the services /
+  bookings sections are still visible underneath.
+- A new `<UnavailableOverlay/>` sits absolutely-positioned on top with
+  `background: rgba(255,251,246,0.55)` + `backdrop-filter: blur(4px)
+  saturate(140%)`. Centred glass card shows:
+    - amber warning glyph
+    - the admin-set title
+    - optional subtitle
+    - "Rolling out soon" animated pill
+  Testids: `health-unavailable-overlay`, `health-unavailable-title`,
+  `health-unavailable-subtitle`.
+
+**Ready to extend** — the same overlay wiring (backend + component)
+covers `hygiene` and `care` via a single import; wire them into their
+respective landing pages when needed (Next Action Item).
+
+
 ### Iter 150 (2026-02) — Signed release APK + in-app auto-updates
 
 **Ask** — Ship signed release APKs so operators install ONCE and get

@@ -50,7 +50,9 @@ export default function CustomerAppCms() {
     setSaving(true);
     try {
       await api.put("/crm/cms/customer-app", {
-        pages: cfg.pages, features: cfg.features,
+        pages: cfg.pages,
+        features: cfg.features,
+        unavailable_overlays: cfg.unavailable_overlays || {},
       });
       toast.success("Customer app configuration saved");
       setDirty(false);
@@ -78,6 +80,21 @@ export default function CustomerAppCms() {
   const updateFeatures = (pageKey, fn) => setCfg(c => {
     const feats = c.features[pageKey] || [];
     const next = { ...c, features: { ...c.features, [pageKey]: fn(feats) } };
+    setDirty(true);
+    return next;
+  });
+
+  // Overlay: "This feature is currently not available in your location"
+  const OVERLAY_PAGES = ["health", "hygiene", "care"];
+  const updateOverlay = (pageKey, patch) => setCfg(c => {
+    const cur = (c.unavailable_overlays || {})[pageKey] || {};
+    const next = {
+      ...c,
+      unavailable_overlays: {
+        ...(c.unavailable_overlays || {}),
+        [pageKey]: { ...cur, ...patch },
+      },
+    };
     setDirty(true);
     return next;
   });
@@ -128,15 +145,24 @@ export default function CustomerAppCms() {
             </div>
 
             {focusPage ? (
-              <FeaturePanel
-                pageKey={focusPage}
-                pageLabel={cfg.pages.find(p => p.key === focusPage)?.label || focusPage}
-                features={cfg.features[focusPage] || []}
-                onBack={() => setFocusPage(null)}
-                onToggle={(idx) => updateFeatures(focusPage, feats => feats.map((f, i) => i === idx ? { ...f, visible: !f.visible } : f))}
-                onUp={(idx) => updateFeatures(focusPage, feats => move(feats, idx, idx - 1))}
-                onDown={(idx) => updateFeatures(focusPage, feats => move(feats, idx, idx + 1))}
-              />
+              <>
+                {OVERLAY_PAGES.includes(focusPage) && (
+                  <UnavailableOverlayEditor
+                    pageKey={focusPage}
+                    value={(cfg.unavailable_overlays || {})[focusPage] || {}}
+                    onChange={(patch) => updateOverlay(focusPage, patch)}
+                  />
+                )}
+                <FeaturePanel
+                  pageKey={focusPage}
+                  pageLabel={cfg.pages.find(p => p.key === focusPage)?.label || focusPage}
+                  features={cfg.features[focusPage] || []}
+                  onBack={() => setFocusPage(null)}
+                  onToggle={(idx) => updateFeatures(focusPage, feats => feats.map((f, i) => i === idx ? { ...f, visible: !f.visible } : f))}
+                  onUp={(idx) => updateFeatures(focusPage, feats => move(feats, idx, idx - 1))}
+                  onDown={(idx) => updateFeatures(focusPage, feats => move(feats, idx, idx + 1))}
+                />
+              </>
             ) : (
               <PagePanel
                 pages={cfg.pages}
@@ -163,7 +189,7 @@ const PagePanel = ({ pages, featureCounts, onDrill, onToggle, onUp, onDown }) =>
         Pages ({pages.length})
       </div>
       <div className="ml-auto text-[11px] text-[#8A8780] italic">
-        Order sets display sequence on the customer app · protected pages can't be hidden
+        Order sets display sequence on the customer app · protected pages can&apos;t be hidden
       </div>
     </div>
     <ul className="divide-y divide-[#F0EEE7]">
@@ -297,6 +323,76 @@ const KpiCard = ({ icon: Icon, label, value, sub, tone }) => {
           {sub && <div className="text-[11px] text-[#5C5A55] mt-0.5 truncate">{sub}</div>}
         </div>
       </div>
+    </div>
+  );
+};
+
+// ─── "Not-available-in-your-location" overlay editor ─────────────
+const UnavailableOverlayEditor = ({ pageKey, value, onChange }) => {
+  const enabled = !!value.enabled;
+  return (
+    <div className={`rounded-xl border overflow-hidden transition-shadow ${enabled ? "border-[#B45309] shadow-[0_4px_20px_rgba(180,83,9,0.15)]" : "border-[#E5E2D9]"}`}
+          data-testid={`overlay-editor-${pageKey}`}>
+      <div className={`px-4 py-3 flex items-center gap-3 ${enabled ? "bg-gradient-to-r from-[#FFF8E6] to-[#FEF3C7]" : "bg-[#FAFAF7]"}`}>
+        <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${enabled ? "bg-[#B45309] text-white" : "bg-white text-[#8A8780] border border-[#E5E2D9]"}`}>
+          <EyeSlash size={16} weight={enabled ? "fill" : "regular"}/>
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="text-[11px] uppercase tracking-[0.18em] font-bold text-[#5C5A55]">
+            Availability overlay · <span className="font-mono">/{pageKey}</span>
+          </div>
+          <div className="text-[12px] text-[#5C5A55] mt-0.5">
+            {enabled
+              ? "Customers in this tenant see a glassy overlay saying the page is unavailable in their location."
+              : "The page is fully accessible. Toggle ON to soft-lock this page for all customers of this tenant."}
+          </div>
+        </div>
+        <label className="inline-flex items-center gap-2 cursor-pointer"
+                data-testid={`overlay-toggle-${pageKey}`}>
+          <span className="text-[11px] uppercase tracking-wider font-bold text-[#5C5A55]">
+            {enabled ? "ON" : "OFF"}
+          </span>
+          <span className={`relative inline-flex w-11 h-6 rounded-full transition ${enabled ? "bg-[#B45309]" : "bg-[#D6D3CB]"}`}>
+            <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition ${enabled ? "translate-x-5" : ""}`}/>
+            <input type="checkbox" checked={enabled}
+                    onChange={(e) => onChange({ enabled: e.target.checked })}
+                    className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"/>
+          </span>
+        </label>
+      </div>
+      {enabled && (
+        <div className="px-4 py-3 space-y-2.5 bg-white border-t border-[#F0EEE7]">
+          <div>
+            <label className="block text-[10px] uppercase tracking-[0.18em] font-bold text-[#5C5A55] mb-1">
+              Title (headline)
+            </label>
+            <input
+              type="text"
+              value={value.title || ""}
+              onChange={(e) => onChange({ title: e.target.value })}
+              placeholder="This feature is currently not available in your location"
+              maxLength={140}
+              data-testid={`overlay-title-${pageKey}`}
+              className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm outline-none focus:border-[#B45309] focus:ring-1 focus:ring-[#B45309]"/>
+          </div>
+          <div>
+            <label className="block text-[10px] uppercase tracking-[0.18em] font-bold text-[#5C5A55] mb-1">
+              Sub-text (optional · one line)
+            </label>
+            <input
+              type="text"
+              value={value.subtitle || ""}
+              onChange={(e) => onChange({ subtitle: e.target.value })}
+              placeholder="We're working to bring Rescigo Health services to your area soon."
+              maxLength={240}
+              data-testid={`overlay-subtitle-${pageKey}`}
+              className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm outline-none focus:border-[#B45309] focus:ring-1 focus:ring-[#B45309]"/>
+          </div>
+          <div className="text-[10px] text-[#8A8780] italic">
+            Tip: page contents stay slightly visible behind a blur — customers know what&apos;s coming.
+          </div>
+        </div>
+      )}
     </div>
   );
 };

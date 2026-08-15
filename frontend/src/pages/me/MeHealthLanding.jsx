@@ -18,6 +18,7 @@ export default function MeHealthLanding() {
   const [bookings, setBookings] = useState({ upcoming: [], past: [] });
   const cms = useCustomerCms();
   const v = (k) => cms.isFeatureVisible("health", k);
+  const overlay = (cms.unavailable_overlays || {}).health;
   useEffect(() => {
     custApi.get("/me/health/bookings").then(r => {
       const rows = r.data?.bookings || r.data || [];
@@ -45,14 +46,18 @@ export default function MeHealthLanding() {
   );
 
   return (
-    <div className="font-body pb-6" data-testid="me-health-landing">
-      <MePageTitle
-        eyebrow="Health"
-        title={<>Book care,<br/><span className="text-[#DC2626]">on your terms</span></>}
-        subtitle="Doctors, labs, ambulance, pharmacy — track every booking here."
-      />
+    <div className="font-body pb-6 relative" data-testid="me-health-landing">
+      {/* Content — dimmed + blurred underneath the overlay when enabled */}
+      <div className={overlay?.enabled ? "pointer-events-none select-none" : ""}
+            aria-hidden={overlay?.enabled ? "true" : undefined}
+            style={overlay?.enabled ? { filter: "blur(3px)" } : undefined}>
+        <MePageTitle
+          eyebrow="Health"
+          title={<>Book care,<br/><span className="text-[#DC2626]">on your terms</span></>}
+          subtitle="Doctors, labs, ambulance, pharmacy — track every booking here."
+        />
 
-      <MeStagger stagger={40}>
+        <MeStagger stagger={40}>
         {/* Section 1 — Services grid */}
         <MeSection className="mt-2">
           <SectionHead icon={Heartbeat} title="Health services" note="Choose a service to book" />
@@ -105,6 +110,50 @@ export default function MeHealthLanding() {
         </MeSection>
         )}
       </MeStagger>
+      </div>
+
+      {overlay?.enabled && (
+        <UnavailableOverlay title={overlay.title} subtitle={overlay.subtitle}/>
+      )}
+    </div>
+  );
+}
+
+// ── Glassy "not available in your location" overlay ─────────────
+function UnavailableOverlay({ title, subtitle }) {
+  return (
+    <div
+      data-testid="health-unavailable-overlay"
+      className="absolute inset-0 z-30 flex items-center justify-center px-6 py-10"
+      style={{
+        background: "rgba(255, 251, 246, 0.55)",
+        backdropFilter: "blur(4px) saturate(140%)",
+        WebkitBackdropFilter: "blur(4px) saturate(140%)",
+      }}
+      role="alert"
+      aria-live="polite"
+    >
+      <div className="max-w-sm w-full text-center rounded-2xl border border-[#F1DDBB] bg-white/85 backdrop-blur-lg p-6 shadow-[0_20px_50px_rgba(180,83,9,0.18)]">
+        <div className="mx-auto w-14 h-14 rounded-full bg-gradient-to-br from-[#FDE68A] to-[#F59E0B] text-white flex items-center justify-center shadow-md">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">
+            <path d="M12 2a10 10 0 100 20 10 10 0 000-20zm.9 5.2l-.35 8.6h-1.1L11.1 7.2zm-.9 11.35a1.15 1.15 0 110-2.3 1.15 1.15 0 010 2.3z"/>
+          </svg>
+        </div>
+        <div className="mt-4 font-heading text-[17px] text-[#7A2E18] leading-snug"
+              data-testid="health-unavailable-title">
+          {title || "This feature is currently not available in your location"}
+        </div>
+        {subtitle && (
+          <div className="mt-2 text-[13px] text-[#5C5A55] leading-relaxed"
+                data-testid="health-unavailable-subtitle">
+            {subtitle}
+          </div>
+        )}
+        <div className="mt-4 inline-flex items-center gap-1 text-[10px] uppercase tracking-[0.22em] font-bold text-[#B45309] bg-[#FFF7E0] rounded-full px-2.5 py-1">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#B45309] animate-pulse"/>
+          Rolling out soon
+        </div>
+      </div>
     </div>
   );
 }

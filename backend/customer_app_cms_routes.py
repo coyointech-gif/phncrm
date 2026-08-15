@@ -104,11 +104,25 @@ DEFAULT_FEATURES: dict[str, list[dict]] = {
 }
 
 
+DEFAULT_UNAVAILABLE_OVERLAY = {
+    "enabled": False,
+    "title": "This feature is currently not available in your location",
+    "subtitle": "We're working to bring Rescigo Health services to your area soon. Thanks for your patience.",
+}
+# Pages that support the "unavailable in your location" overlay. Extend
+# this list to add the toggle for other tabs (kept small on purpose so
+# admins don't accidentally hide protected pages like Home / Profile).
+UNAVAILABLE_OVERLAY_PAGES = {"health", "hygiene", "care"}
+
+
 def _default_config(tenant_id: str) -> dict:
     return {
         "tenant_id": tenant_id,
         "pages": [dict(p) for p in DEFAULT_PAGES],
         "features": {k: [dict(f) for f in v] for k, v in DEFAULT_FEATURES.items()},
+        "unavailable_overlays": {
+            pk: dict(DEFAULT_UNAVAILABLE_OVERLAY) for pk in UNAVAILABLE_OVERLAY_PAGES
+        },
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -128,6 +142,16 @@ def _merge_defaults(existing: dict) -> dict:
         for df in feats:
             if df["key"] not in known:
                 existing["features"][pk].append(dict(df))
+
+    # Backfill `unavailable_overlays` for pre-existing tenant docs.
+    existing.setdefault("unavailable_overlays", {})
+    for pk in UNAVAILABLE_OVERLAY_PAGES:
+        cur = existing["unavailable_overlays"].get(pk) or {}
+        existing["unavailable_overlays"][pk] = {
+            "enabled":  bool(cur.get("enabled", False)),
+            "title":    (cur.get("title")    or DEFAULT_UNAVAILABLE_OVERLAY["title"]).strip(),
+            "subtitle": (cur.get("subtitle") or DEFAULT_UNAVAILABLE_OVERLAY["subtitle"]).strip(),
+        }
     return existing
 
 
@@ -158,9 +182,16 @@ class FeatureItem(BaseModel):
     protected: Optional[bool] = None
 
 
+class UnavailableOverlay(BaseModel):
+    enabled: bool = False
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+
+
 class CmsConfig(BaseModel):
     pages: list[PageItem]
     features: dict[str, list[FeatureItem]]
+    unavailable_overlays: Optional[dict[str, UnavailableOverlay]] = None
 
 
 # ─── Admin endpoints ─────────────────────────────────────────
@@ -206,9 +237,24 @@ async def crm_save_cms(body: CmsConfig, user: dict = Depends(get_current_user)) 
                 f["protected"] = True
         features[pk] = rows
 
+    # Sanitise "unavailable" overlays — only known page keys, trim strings.
+    overlays: dict[str, dict] = {}
+    for pk in UNAVAILABLE_OVERLAY_PAGES:
+        incoming = (body.unavailable_overlays or {}).get(pk)
+        default = existing.get("unavailable_overlays", {}).get(pk, DEFAULT_UNAVAILABLE_OVERLAY)
+        if incoming is None:
+            overlays[pk] = dict(default)
+            continue
+        overlays[pk] = {
+            "enabled":  bool(incoming.enabled),
+            "title":    (incoming.title    or default.get("title")    or DEFAULT_UNAVAILABLE_OVERLAY["title"]).strip(),
+            "subtitle": (incoming.subtitle or default.get("subtitle") or DEFAULT_UNAVAILABLE_OVERLAY["subtitle"]).strip(),
+        }
+
     payload = {
         "pages": pages,
         "features": features,
+        "unavailable_overlays": overlays,
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "updated_by": user.get("id"),
         "updated_by_name": user.get("name") or user.get("email"),
@@ -254,5 +300,13 @@ async def me_get_cms(cust: dict = Depends(get_current_customer)) -> dict:
     return {
         "pages": [{"key": p["key"], "order": p.get("order", 0)} for p in pages],
         "features": features,
+        "unavailable_overlays": {
+            pk: {
+                "enabled": bool(v.get("enabled")),
+                "title": v.get("title") or DEFAULT_UNAVAILABLE_OVERLAY["title"],
+                "subtitle": v.get("subtitle") or DEFAULT_UNAVAILABLE_OVERLAY["subtitle"],
+            }
+            for pk, v in (doc.get("unavailable_overlays") or {}).items()
+        },
         "updated_at": doc.get("updated_at"),
     }
