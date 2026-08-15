@@ -14,12 +14,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, TileLayer, Marker, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
+import "leaflet.heat";
 import { api } from "../../lib/api";
 import { formatApiError } from "../../lib/errors";
 import { toast } from "sonner";
 import {
   Buildings, MapTrifold, ArrowsClockwise, X, User, Ambulance,
-  ShieldCheck, Storefront, HeartStraight, Briefcase,
+  ShieldCheck, Storefront, HeartStraight, Briefcase, Fire,
 } from "@phosphor-icons/react";
 
 // Base marker fallback
@@ -67,6 +68,36 @@ function FitBounds({ points }) {
   return null;
 }
 
+// Leaflet-heat wrapper — attaches / re-attaches the heat layer as the
+// underlying points change. Intensity is proportional to group weight
+// (customers/field pinged frequently, partners are static bases).
+function HeatmapLayer({ points, weightFn }) {
+  const map = useMap();
+  const layerRef = useRef(null);
+  useEffect(() => {
+    if (!points?.length) {
+      if (layerRef.current) { map.removeLayer(layerRef.current); layerRef.current = null; }
+      return;
+    }
+    const data = points.map(p => [p.lat, p.lng, weightFn ? weightFn(p) : 0.5]);
+    if (!layerRef.current) {
+      layerRef.current = L.heatLayer(data, {
+        radius: 30, blur: 22, maxZoom: 14, minOpacity: 0.35,
+        gradient: {
+          0.2: "#22d3ee", 0.4: "#4ade80",
+          0.6: "#fbbf24", 0.8: "#f97316", 1.0: "#dc2626",
+        },
+      }).addTo(map);
+    } else {
+      layerRef.current.setLatLngs(data);
+    }
+    return () => {
+      if (layerRef.current) { map.removeLayer(layerRef.current); layerRef.current = null; }
+    };
+  }, [points, weightFn, map]);
+  return null;
+}
+
 const FALLBACK = { lat: 10.8505, lng: 76.2711 };   // Kerala centroid
 
 
@@ -77,6 +108,7 @@ export default function EagleEye() {
   const [selected, setSelected] = useState(null);
   const [track, setTrack]       = useState([]);
   const [lastPos, setLastPos]   = useState({});   // detect movement
+  const [heatOn, setHeatOn]     = useState(false);
   const timer = useRef(null);
 
   const load = async () => {
@@ -171,6 +203,17 @@ export default function EagleEye() {
           })}
         </div>
 
+        <button onClick={() => setHeatOn(v => !v)}
+                 data-testid="eye-heatmap-toggle"
+                 className={`h-8 px-2.5 inline-flex items-center gap-1 rounded-full text-[11px] font-bold transition ${
+                   heatOn
+                     ? "bg-gradient-to-r from-amber-500 to-red-600 text-white"
+                     : "bg-white/10 hover:bg-white/20 text-white"
+                 }`}>
+          <Fire size={12} weight={heatOn ? "fill" : "regular"}/>
+          Heatmap
+        </button>
+
         <button onClick={load}
                  data-testid="eye-refresh"
                  className="h-8 px-2.5 inline-flex items-center gap-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px]">
@@ -193,6 +236,18 @@ export default function EagleEye() {
               url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
               subdomains="abcd"
             />
+            {heatOn && (
+              <HeatmapLayer
+                points={filtered}
+                weightFn={(p) => (
+                  p.group === "ambulance" ? 1.0
+                  : p.group === "field"    ? 0.9
+                  : p.group === "customer" ? 0.75
+                  : p.group === "office" || p.group === "gov" ? 0.6
+                  : 0.4
+                )}
+              />
+            )}
             {filtered.map(p => {
               const moving = lastPos[p.id]?.moved;
               const color = GROUP_META[p.group]?.color || "#EF4444";

@@ -6,6 +6,64 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 153 (2026-02) — Field breadcrumbs · Heatmap · Customer live ping
+
+Three EagleEye upgrades in one go.
+
+**1 · Unified `gps_pings` store (`gps_pings_service.py`)**
+- New collection `gps_pings` — every geolocation ping (field / office /
+  gov / customer / ambulance driver) writes here as
+  `{id, tenant_id, actor_id, group, lat, lng, heading, ts, source}`.
+- Compound indexes: `(actor_id, ts desc)` and
+  `(tenant_id, group, ts desc)` for fast per-actor lookups + heatmap
+  scans. **TTL index on `ts_expiry`** auto-purges after **7 days** so
+  the collection stays bounded even for large fleets.
+- `record_ping(...)` validates bounds and drops the ping in one insert.
+- `actor_track(actor_id, tenant_id, since_hours, limit)` returns the
+  ordered polyline for the map. Indexes created at server startup via
+  `gps_pings_service.ensure_index()` wired into `server.py`.
+
+**2 · Field-staff breadcrumbs**
+- `POST /api/live/ping` and `POST /api/staff-app/ping` now also invoke
+  `record_ping(..., group="field")` on every heartbeat, in addition to
+  the existing "latest position" upsert on `staff_tracking`.
+- EagleEye `/track/field:{id}` reads from `gps_pings` first, falls
+  back to the legacy single-row on `staff_tracking` when no history
+  exists yet. Same fallback covers `office` / `gov` (which pull from
+  `staff_duty_sessions.events[].gps` if the unified store is empty).
+
+**3 · Customer live-ping loop**
+- Backend: `POST /api/me/location/ping {lat, lng, accuracy_m}` writes
+  `customers.last_location` + records a `gps_pings` breadcrumb.
+  Pydantic Field constraints (`ge/le`) reject bad coords with 422.
+- Frontend: `MeDashboard.jsx` fires the ping on mount, then every 90s,
+  and on every `visibilitychange` (when the tab becomes visible again).
+  Uses `enableHighAccuracy=false, maximumAge=60s` to preserve battery,
+  falls back silently if the browser denies permission.
+- EagleEye `/live` now includes customers from the unified feed as the
+  primary source (with `meta.source='live-ping'`); the older
+  booking-pickup path is kept as a fallback so recent customers
+  without a live app session still appear on the map.
+
+**4 · EagleEye Heatmap toggle**
+- Added `leaflet.heat` to the frontend deps (`yarn add leaflet.heat`).
+- New `HeatmapLayer` component in `EagleEye.jsx` attaches / detaches
+  the heat layer as filtered points change. Weights per group:
+  ambulance 1.0 · field 0.9 · customer 0.75 · office/gov 0.6 · other
+  0.4. Gradient goes cyan → green → amber → orange → red.
+- New "Heatmap" button on the top-bar between the group chips and
+  Refresh, tinted with an amber-red gradient when active.
+- Testids: `eye-heatmap-toggle`.
+
+**Verified via curl (superadmin JWT)**
+- 3 customer pings pushed → `gps_pings` now has 3 rows for the
+  customer group; EagleEye `/live` counts `{customer:1, partner:6,
+  ambulance:1}`; `/track/customer:{id}` returns the 3-point breadcrumb
+  in chronological order. Bad `{lat:999,lng:10}` payload → 422.
+- Index inspection: `tenant_id_1_group_1_ts_-1`, `actor_id_1_ts_-1`,
+  `ts_expiry_1 expireAfterSeconds=604800` all present.
+
+
 ### Iter 152 (2026-02) — EagleEye live map + persistent staff login
 
 **Two asks in one go**:

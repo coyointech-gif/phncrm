@@ -338,6 +338,8 @@ async def startup_event():
     await ensure_chat_indexes()   # Iter 90 — chat TTL + secondary indexes
     await ensure_voice_indexes()  # Iter 115 — voice_notes TTL (7-day auto-delete)
     await ensure_archive_indexes()  # Iter 121 — tickets_archive TTL (30-day)
+    from gps_pings_service import ensure_index as ensure_gps_index  # Iter 153
+    await ensure_gps_index()
     await careers_seed()
     await agencies_seed()
     fraud_start()

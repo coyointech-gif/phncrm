@@ -122,14 +122,42 @@ async def eagleeye_live(
             "meta":       {"status": s.get("status"), "session_id": s.get("id")},
         })
 
-    # ─── 3. Customers ── from most-recent geolocated bookings ────────
+    # ─── 3. Customers ── two sources, most recent wins ────────────────
+    # 3a) Live foreground pings from the customer app (Iter 153).
+    cust_live = await db.gps_pings.find(
+        {"tenant_id": tid, "group": "customer", "ts": {"$gte": cutoff}},
+        {"_id": 0, "actor_id": 1, "lat": 1, "lng": 1, "ts": 1},
+    ).sort("ts", -1).to_list(2000)
+    seen_cust: set[str] = set()
+    for r in cust_live:
+        cid = r.get("actor_id")
+        if not cid or cid in seen_cust:
+            continue
+        seen_cust.add(cid)
+        c = await db.customers.find_one(
+            {"id": cid}, {"_id": 0, "name": 1, "phone": 1},
+        ) or {}
+        people.append({
+            "id":         f"customer:{cid}",
+            "actor_id":   cid,
+            "name":       c.get("name") or "Customer",
+            "role":       "customer",
+            "group":      "customer",
+            "phone":      c.get("phone"),
+            "lat":        float(r["lat"]),
+            "lng":        float(r["lng"]),
+            "updated_at": _iso_or_none(r.get("ts")),
+            "meta":       {"source": "live-ping"},
+        })
+
+    # 3b) Fallback — customers with no live ping today but a recent
+    # geolocated booking. Adds those to the map so ops still sees them.
     cust_locs = await db.health_bookings.find(
         {"tenant_id": tid, "details.pickup_lat": {"$exists": True, "$ne": None},
          "created_at": {"$gte": cutoff}},
         {"_id": 0, "customer_id": 1, "details.pickup_lat": 1,
          "details.pickup_lng": 1, "created_at": 1},
     ).sort("created_at", -1).to_list(1000)
-    seen_cust = set()
     for r in cust_locs:
         cid = r.get("customer_id")
         if not cid or cid in seen_cust:
@@ -216,51 +244,60 @@ async def eagleeye_live(
 @router.get("/admin/eagleeye/track/{actor_key}")
 async def eagleeye_track(
     actor_key: str,
-    limit: int = 30,
+    since_hours: int = 24,
+    limit: int = 500,
     user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN)),
 ):
     """Return recent GPS points for a single actor so the map can draw a
-    breadcrumb polyline when a marker is selected. `actor_key` is the
-    composite id we ship in the /live payload — e.g. `field:<id>` or
-    `ambulance:<booking_id>`."""
+    breadcrumb polyline. `actor_key` is the composite id we ship in the
+    /live payload — e.g. `field:<id>`, `customer:<id>`, `ambulance:<id>`.
+    Iter 153: reads primarily from the unified `gps_pings` feed and
+    falls back to legacy per-collection stores for ambulance track."""
     tid = user["tenant_id"]
     if ":" not in actor_key:
         raise HTTPException(400, "actor_key must be `group:id`")
     group, aid = actor_key.split(":", 1)
-    points: list[dict] = []
 
-    if group == "field":
-        # `staff_tracking` today only stores the LATEST — this is a
-        # placeholder returning that single point. Extend when we start
-        # persisting a rolling track for field staff.
-        row = await db.staff_tracking.find_one(
-            {"tenant_id": tid, "staff_id": aid}, {"_id": 0},
-        )
-        if row and _has_gps(row.get("latitude"), row.get("longitude")):
-            points = [{"lat": row["latitude"], "lng": row["longitude"],
-                        "ts": _iso_or_none(row.get("updated_at"))}]
-    elif group in {"office", "gov"}:
-        s = await db.staff_duty_sessions.find_one(
-            {"tenant_id": tid, "user_id": aid},
-            {"_id": 0, "events": 1},
-            sort=[("started_at", -1)],
-        ) or {}
-        for e in (s.get("events") or []):
-            g = e.get("gps") or {}
-            if _has_gps(g.get("latitude"), g.get("longitude")):
-                points.append({"lat": g["latitude"], "lng": g["longitude"],
-                                 "ts": _iso_or_none(e.get("ts")), "type": e.get("type")})
-    elif group == "ambulance":
+    # ── Preferred path: unified gps_pings (field/office/gov/customer)
+    if group in {"field", "office", "gov", "customer"}:
+        from gps_pings_service import actor_track
+        points = await actor_track(actor_id=aid, tenant_id=tid,
+                                       since_hours=since_hours, limit=limit)
+        # Legacy fallback for office/gov if no pings yet — read
+        # `staff_duty_sessions.events[].gps`.
+        if not points and group in {"office", "gov"}:
+            s = await db.staff_duty_sessions.find_one(
+                {"tenant_id": tid, "user_id": aid},
+                {"_id": 0, "events": 1},
+                sort=[("started_at", -1)],
+            ) or {}
+            for e in (s.get("events") or []):
+                g = e.get("gps") or {}
+                if _has_gps(g.get("latitude"), g.get("longitude")):
+                    points.append({"lat": g["latitude"], "lng": g["longitude"],
+                                     "ts": _iso_or_none(e.get("ts")),
+                                     "type": e.get("type")})
+        # Legacy fallback for field — the single most-recent tracking row.
+        if not points and group == "field":
+            row = await db.staff_tracking.find_one(
+                {"tenant_id": tid, "staff_id": aid}, {"_id": 0},
+            )
+            if row and _has_gps(row.get("latitude"), row.get("longitude")):
+                points = [{"lat": row["latitude"], "lng": row["longitude"],
+                            "ts": _iso_or_none(row.get("updated_at"))}]
+        return {"actor": actor_key, "points": points}
+
+    if group == "ambulance":
         b = await db.health_bookings.find_one(
             {"tenant_id": tid, "id": aid},
             {"_id": 0, "vehicle_track": 1},
         ) or {}
+        points = []
         for t in (b.get("vehicle_track") or []):
             if _has_gps(t.get("lat"), t.get("lng")):
                 points.append({"lat": t["lat"], "lng": t["lng"],
                                  "ts": _iso_or_none(t.get("ts"))})
-    else:
-        # Customers / partners are single-point actors right now.
-        pass
+        return {"actor": actor_key, "points": points[-max(1, min(limit, 200)):]}
 
-    return {"actor": actor_key, "points": points[-max(1, min(limit, 200)):]}
+    # partners / everything else — single point today
+    return {"actor": actor_key, "points": []}

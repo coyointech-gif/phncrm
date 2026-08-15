@@ -94,6 +94,13 @@ async def ping(body: StaffPingIn,
         }},
         upsert=True,
     )
+    # Iter 153 — also drop a breadcrumb into the rolling gps_pings feed
+    # so EagleEye can draw the full day's route for this field staff.
+    from gps_pings_service import record_ping
+    await record_ping(
+        tenant_id=user["tenant_id"], actor_id=body.staff_id, group="field",
+        lat=body.latitude, lng=body.longitude, source="live_ping",
+    )
     return {"success": True}
 
 

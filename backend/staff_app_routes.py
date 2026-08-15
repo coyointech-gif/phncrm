@@ -272,6 +272,12 @@ async def ping(body: PingIn, staff: dict = Depends(get_current_staff)):
                   "activity": body.activity, "updated_at": now_iso()}},
         upsert=True,
     )
+    # Iter 153 — persist a rolling breadcrumb for the EagleEye map.
+    from gps_pings_service import record_ping
+    await record_ping(
+        tenant_id=staff["tenant_id"], actor_id=staff["id"], group="field",
+        lat=body.latitude, lng=body.longitude, source="staff_app_ping",
+    )
     # Heartbeat into workforce session for 5-min auto-idle accounting
     s = await _workforce_active_session(staff["tenant_id"], staff["id"])
     if s:

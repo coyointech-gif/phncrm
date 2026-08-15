@@ -1077,3 +1077,37 @@ async def customer_route(body: SimpleRouteIn,
         "duration_min": r["duration_min"],
         "source": r["source"],
     }
+
+
+class CustomerLocationPingIn(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    accuracy_m: Optional[float] = None    # browser reported accuracy
+
+
+@router.post("/me/location/ping")
+async def customer_location_ping(body: CustomerLocationPingIn,
+                                     cust: dict = Depends(get_current_customer)):
+    """Iter 153 — customer app pushes foreground GPS here every ~90s so
+    the EagleEye map and dispatchers see WHERE a caller currently is
+    (instead of just their last booking pickup). We update `customers`
+    with the latest point AND append to the rolling `gps_pings` feed
+    used by the map breadcrumb polyline. Best-effort; if the customer
+    denied the browser permission the app simply never calls us."""
+    now = now_iso()
+    await db.customers.update_one(
+        {"id": cust["id"], "tenant_id": cust["tenant_id"]},
+        {"$set": {
+            "last_location": {
+                "lat": float(body.lat), "lng": float(body.lng),
+                "accuracy_m": body.accuracy_m, "ts": now,
+            },
+        }},
+    )
+    from gps_pings_service import record_ping
+    await record_ping(
+        tenant_id=cust["tenant_id"], actor_id=cust["id"], group="customer",
+        lat=body.lat, lng=body.lng, source="customer_app",
+    )
+    return {"ok": True, "ts": now}
+

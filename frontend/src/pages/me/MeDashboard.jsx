@@ -64,6 +64,38 @@ export default function MeDashboard() {
     loadBags();
   }, []);
 
+  // Iter 153 — foreground GPS ping loop. Sends the customer's current
+  // location every 90s while the tab is visible so families, dispatchers,
+  // and the EagleEye admin map know where they actually are RIGHT NOW.
+  // Silent fallback if the browser denied geolocation.
+  useEffect(() => {
+    if (!("geolocation" in navigator)) return;
+    let cancelled = false;
+    const push = () => {
+      if (document.hidden) return;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (cancelled) return;
+          custApi.post("/me/location/ping", {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy_m: pos.coords.accuracy || null,
+          }).catch(() => { /* silent — best-effort */ });
+        },
+        () => { /* permission denied or timeout — silent */ },
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+      );
+    };
+    push();
+    const iv = setInterval(push, 90_000);
+    document.addEventListener("visibilitychange", push);
+    return () => {
+      cancelled = true;
+      clearInterval(iv);
+      document.removeEventListener("visibilitychange", push);
+    };
+  }, []);
+
   if (err) return <div className="text-sm text-[#C25D38]">{err}</div>;
   if (!s) return <div className="text-sm text-[#8A8780]">Loading…</div>;
 
