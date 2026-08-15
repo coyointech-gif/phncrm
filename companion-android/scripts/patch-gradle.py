@@ -44,6 +44,7 @@ def patch_root_gradle(path: Path) -> None:
 def patch_app_gradle(path: Path, app_pkg: str) -> None:
     src = path.read_text(encoding="utf-8")
     original = src
+    import os
 
     # applicationId  &  namespace
     src = re.sub(
@@ -54,6 +55,15 @@ def patch_app_gradle(path: Path, app_pkg: str) -> None:
         r'namespace\s+["\'][^"\']+["\']',
         f'namespace "{app_pkg}"', src,
     )
+
+    # ── Version override from env (release CI sets these) ────────
+    vc = os.environ.get("RESCIGO_VERSION_CODE")
+    vn = os.environ.get("RESCIGO_VERSION_NAME")
+    if vc:
+        src = re.sub(r'versionCode\s+\d+', f'versionCode {int(vc)}', src)
+    if vn:
+        src = re.sub(r'versionName\s+["\'][^"\']+["\']',
+                        f'versionName "{vn}"', src)
 
     # apply kotlin-android plugin (top of file, once)
     if "kotlin-android" not in src:
@@ -89,6 +99,46 @@ def patch_app_gradle(path: Path, app_pkg: str) -> None:
     src = _add_dep(src, "com.squareup.okhttp3:okhttp:4.12.0")
     src = _add_dep(src, "androidx.core:core-ktx:1.13.1")
     src = _add_dep(src, "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+
+    # ── Release signing — injected only when the keystore env vars
+    # are all set (CI release job). Debug builds keep the default
+    # Capacitor debug signing so `assembleDebug` still works locally.
+    ks_path = os.environ.get("RESCIGO_KEYSTORE_PATH")
+    ks_pw   = os.environ.get("RESCIGO_KEYSTORE_PASSWORD")
+    ks_ali  = os.environ.get("RESCIGO_KEY_ALIAS")
+    ks_kpw  = os.environ.get("RESCIGO_KEY_PASSWORD")
+    if ks_path and ks_pw and ks_ali and ks_kpw and "rescigoRelease" not in src:
+        signing_block = f"""
+    signingConfigs {{
+        rescigoRelease {{
+            storeFile     file("{ks_path}")
+            storePassword "{ks_pw}"
+            keyAlias      "{ks_ali}"
+            keyPassword   "{ks_kpw}"
+        }}
+    }}
+"""
+        # Insert signingConfigs at the top of android { … }
+        m = re.search(r"android\s*\{", src)
+        if m:
+            src = src[:m.end()] + signing_block + src[m.end():]
+        # Point release buildType at the signing config
+        src = re.sub(
+            r"(buildTypes\s*\{\s*release\s*\{)",
+            r"\1\n            signingConfig signingConfigs.rescigoRelease",
+            src, count=1,
+        )
+        # If there's no release block at all, add a minimal one.
+        if "release {" not in src:
+            src = re.sub(
+                r"(buildTypes\s*\{)",
+                r"""\1
+        release {
+            signingConfig signingConfigs.rescigoRelease
+            minifyEnabled false
+        }""",
+                src, count=1,
+            )
 
     if src != original:
         path.write_text(src, encoding="utf-8")

@@ -1,0 +1,141 @@
+name: Release Rescigo Phone Companion APK (signed)
+
+# Signs and publishes a release APK so operators install once and receive
+# silent auto-updates via the in-app updater instead of re-side-loading a
+# debug build every time. Triggered by:
+#
+#   • pushing a tag `phone-crm-v<versionName>` (e.g. `phone-crm-v1.4.0`)
+#   • manual `workflow_dispatch` with a `version_name` input
+#
+# Required repo SECRETS (Settings → Secrets and variables → Actions):
+#   • RESCIGO_ANDROID_KEYSTORE_B64  — base64 of the rescigo.jks keystore
+#   • RESCIGO_KEYSTORE_PASSWORD     — password for the keystore
+#   • RESCIGO_KEY_ALIAS             — alias inside the keystore
+#   • RESCIGO_KEY_PASSWORD          — password for the alias key
+#
+# Generating the keystore ONE-TIME (do NOT lose this file — resigning
+# with a different keystore breaks silent updates):
+#   keytool -genkey -v -keystore rescigo.jks -alias rescigo \
+#            -keyalg RSA -keysize 2048 -validity 10000
+#   base64 -w0 rescigo.jks > rescigo.jks.b64      # paste into secret
+
+on:
+  push:
+    tags:
+      - "phone-crm-v*"
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Semver version name (e.g. 1.4.0). Determines the release tag."
+        required: true
+        default: "1.0.0"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # needed to create a GitHub Release
+    defaults:
+      run:
+        working-directory: companion-android
+    steps:
+      - uses: actions/checkout@v5
+
+      # Derive versionName + versionCode from tag or manual input.
+      # versionCode = YYMMDDNN  → guaranteed monotonically increasing,
+      # rolls once per build in a day (NN = seconds-since-midnight / 900).
+      - name: Compute version
+        id: v
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION_NAME="${{ inputs.version_name }}"
+          else
+            VERSION_NAME="${GITHUB_REF_NAME#phone-crm-v}"
+          fi
+          NOW=$(date -u +%y%m%d)
+          SEC=$(date -u +%H%M)
+          VERSION_CODE=$((10#$NOW * 10000 + 10#$SEC))
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Building phone-crm-v$VERSION_NAME  (code=$VERSION_CODE)"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: yarn
+          cache-dependency-path: companion-android/yarn.lock
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+
+      - name: Install JS deps
+        run: yarn install --frozen-lockfile
+
+      - name: Build web assets
+        run: yarn build
+
+      - name: Add Android platform (idempotent)
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+
+      # Decode the keystore into the android/ folder BEFORE running the
+      # gradle patcher so the injected signingConfig's `storeFile` path
+      # resolves at build time.
+      - name: Decode signing keystore
+        env:
+          KS_B64: ${{ secrets.RESCIGO_ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then
+            echo "::error::RESCIGO_ANDROID_KEYSTORE_B64 is not set — add it in repo Secrets."
+            exit 1
+          fi
+          mkdir -p android/app
+          echo "$KS_B64" | base64 -d > android/app/rescigo.jks
+          echo "  · keystore written to android/app/rescigo.jks ($(wc -c < android/app/rescigo.jks) bytes)"
+
+      - name: Apply Rescigo native + signing patches
+        env:
+          RESCIGO_VERSION_NAME:      ${{ steps.v.outputs.name }}
+          RESCIGO_VERSION_CODE:      ${{ steps.v.outputs.code }}
+          RESCIGO_KEYSTORE_PATH:     "rescigo.jks"
+          RESCIGO_KEYSTORE_PASSWORD: ${{ secrets.RESCIGO_KEYSTORE_PASSWORD }}
+          RESCIGO_KEY_ALIAS:         ${{ secrets.RESCIGO_KEY_ALIAS }}
+          RESCIGO_KEY_PASSWORD:      ${{ secrets.RESCIGO_KEY_PASSWORD }}
+        run: ./scripts/apply-native.sh
+
+      - name: Capacitor sync
+        run: npx cap sync android
+
+      - name: Assemble release APK
+        run: cd android && ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK for release
+        run: |
+          SRC=$(find android/app/build/outputs/apk/release -name "*.apk" | head -1)
+          OUT="android/app/build/outputs/apk/release/rescigo-phone-v${{ steps.v.outputs.name }}.apk"
+          cp "$SRC" "$OUT"
+          echo "APK_PATH=$OUT" >> "$GITHUB_ENV"
+          echo "  · signed APK: $OUT ($(wc -c < "$OUT") bytes)"
+
+      # ── Publish to GitHub Release ────────────────────────────────
+      - name: Create/Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: phone-crm-v${{ steps.v.outputs.name }}
+          name: Rescigo Phone v${{ steps.v.outputs.name }}
+          body: |
+            ## Rescigo Phone · Android companion
+
+            **Version**: ${{ steps.v.outputs.name }}  (versionCode `${{ steps.v.outputs.code }}`)
+
+            ### Install
+            Download `rescigo-phone-v${{ steps.v.outputs.name }}.apk` below and
+            side-load it once. Operators already on an earlier signed release
+            will get an in-app "Update available" banner within 30 minutes.
+          files: |
+            companion-android/android/app/build/outputs/apk/release/rescigo-phone-v${{ steps.v.outputs.name }}.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

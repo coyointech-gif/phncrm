@@ -18,11 +18,18 @@
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
 
+  <!-- Android 8+ needs REQUEST_INSTALL_PACKAGES to launch APK installer -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+
   <!-- Android 11+ package visibility so ACTION_DIAL resolves -->
   <queries>
     <intent>
       <action android:name="android.intent.action.DIAL"/>
       <data android:scheme="tel"/>
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.VIEW"/>
+      <data android:mimeType="application/vnd.android.package-archive"/>
     </intent>
   </queries>
 
@@ -36,5 +43,15 @@
         android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
         android:value="Displays caller ID overlay for Rescigo Phone CRM operators"/>
     </service>
+    <!-- FileProvider so we can hand the downloaded APK to the OS installer -->
+    <provider
+      android:name="androidx.core.content.FileProvider"
+      android:authorities="in.rescigo.phonecrm.fileprovider"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data
+        android:name="android.support.FILE_PROVIDER_PATHS"
+        android:resource="@xml/rescigo_file_paths"/>
+    </provider>
   </application>
 </manifest>

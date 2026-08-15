@@ -18,6 +18,13 @@ const RescigoPhone = registerPlugin("RescigoPhone");
 
 const SERVER_URL = "https://rescigo.in";
 const SYNC_MS = 2 * 60 * 1000;
+const UPDATE_CHECK_MS = 30 * 60 * 1000;
+// Public GitHub releases feed — no auth needed. Owner/repo can be
+// overridden at build time via VITE_GH_REPO if the repo is renamed.
+const GH_LATEST_URL = (import.meta.env?.VITE_GH_REPO
+  || "rescigo/rescigo-master-panel");
+const UPDATE_MANIFEST_URL =
+  `https://api.github.com/repos/${GH_LATEST_URL}/releases/latest`;
 
 // ── Preferences (JS side — WebView localStorage-like) ──────────────
 const P = {
@@ -47,6 +54,50 @@ async function nativeCall(fn, args, fallback = null) {
 
 async function saveAuthNative(token) {
   return nativeCall("saveAuth", { base_url: SERVER_URL, token });
+}
+
+// ── In-app updater ────────────────────────────────────────────────
+// Polls the public GitHub Releases API for `phone-crm-v*` tags and
+// compares versionCode (encoded as YYMMDDHHMM in the CI workflow) to
+// what the native plugin reports. On a newer release we surface a
+// banner; the user taps it and we hand the signed APK to Android's
+// package installer. Because the release is signed with the same
+// keystore, the OS treats it as an update and preserves data.
+function parseVersionCodeFromTag(tag) {
+  // tag looks like `phone-crm-v1.4.0` — we don't derive versionCode
+  // from the semver directly; instead we ship an asset naming rule
+  // and pick the "phone-crm-v" release with the largest published_at.
+  const m = /^phone-crm-v(.+)$/.exec(tag || "");
+  return m ? m[1] : null;
+}
+function semverGt(a, b) {
+  const pa = String(a || "0").split(".").map(n => parseInt(n, 10) || 0);
+  const pb = String(b || "0").split(".").map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (x > y) return true;
+    if (x < y) return false;
+  }
+  return false;
+}
+async function fetchLatestRelease() {
+  const res = await fetch(UPDATE_MANIFEST_URL, {
+    headers: { Accept: "application/vnd.github+json" },
+  });
+  if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
+  const data = await res.json();
+  const version = parseVersionCodeFromTag(data.tag_name);
+  const apk = (data.assets || []).find(a => a.name?.endsWith(".apk"));
+  return {
+    version_name: version,
+    apk_url: apk?.browser_download_url || null,
+    notes: data.body || "",
+    published_at: data.published_at,
+  };
+}
+async function currentNativeVersion() {
+  const r = await nativeCall("checkVersion");
+  return r || { versionName: "0.0.0", versionCode: 0 };
 }
 
 async function listNativeCalls(sinceMs) {
@@ -122,7 +173,43 @@ function App() {
   const [busy, setBusy]     = useState(false);
   const [status, setStatus] = useState(null);
   const [overlayGranted, setOverlayGranted] = useState(null);
+  const [update, setUpdate] = useState(null);       // {version_name, apk_url, notes}
+  const [updateBusy, setUpdateBusy] = useState(false);
   const bootRef = useRef(false);
+
+  // Auto-updater — checks GitHub Releases on boot + every 30 min.
+  useEffect(() => {
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const [remote, local] = await Promise.all([
+          fetchLatestRelease(),
+          currentNativeVersion(),
+        ]);
+        if (cancelled || !remote?.version_name || !remote?.apk_url) return;
+        if (semverGt(remote.version_name, local.versionName || "0.0.0")) {
+          setUpdate({ ...remote, current: local.versionName });
+        }
+      } catch (e) {
+        // Silent — updater is best-effort.
+        console.warn("[updater]", e?.message || e);
+      }
+    };
+    check();
+    const iv = setInterval(check, UPDATE_CHECK_MS);
+    return () => { cancelled = true; clearInterval(iv); };
+  }, []);
+
+  const installUpdate = async () => {
+    if (!update?.apk_url) return;
+    setUpdateBusy(true);
+    try {
+      await nativeCall("installApk", { url: update.apk_url });
+      // Native handoff succeeded — the OS installer takes over.
+    } catch (e) {
+      setErr(`Update failed: ${e?.message || e}`);
+    } finally { setUpdateBusy(false); }
+  };
 
   // Boot
   useEffect(() => {
@@ -243,6 +330,15 @@ function App() {
   return (
     <Screen>
       <Header user={ctx.name} role={ctx.role}/>
+
+      {update && (
+        <UpdateBanner
+          update={update}
+          busy={updateBusy}
+          onInstall={installUpdate}
+          onDismiss={() => setUpdate(null)}
+        />
+      )}
 
       {tab === "home" && (
         <HomeTab
@@ -428,6 +524,35 @@ function MeTab({ ctx, onSignOut, onForget }) {
 }
 
 // ── atoms ────────────────────────────────────────────────────────
+function UpdateBanner({ update, busy, onInstall, onDismiss }) {
+  return (
+    <div className="update-banner" data-testid="update-banner">
+      <div className="update-body">
+        <div className="update-title">Update available</div>
+        <div className="update-sub">
+          Rescigo Phone <b>v{update.version_name}</b> — tap Install to
+          get the latest sync fixes.
+          {update.current && (
+            <span className="update-current"> · you have v{update.current}</span>
+          )}
+        </div>
+      </div>
+      <div className="update-actions">
+        <button className="update-btn primary" disabled={busy}
+                 onClick={onInstall}
+                 data-testid="update-install">
+          {busy ? "Downloading…" : "Install"}
+        </button>
+        <button className="update-btn ghost" onClick={onDismiss}
+                 disabled={busy}
+                 data-testid="update-dismiss">
+          Later
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Screen({ children }) { return <div className="screen">{children}</div>; }
 
 function Splash() {

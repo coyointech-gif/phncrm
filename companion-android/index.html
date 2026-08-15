@@ -218,6 +218,47 @@
       }
       .footer-link:hover { color: var(--text); }
 
+      /* Update banner (auto-updater) */
+      .update-banner {
+        background: linear-gradient(135deg, #1B3B18, #2D5A27);
+        border: 1px solid rgba(134, 214, 125, 0.35);
+        border-radius: 12px;
+        padding: 12px 14px;
+        margin-bottom: 12px;
+        color: #EFF3EE;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+      }
+      .update-body { flex: 1; min-width: 0; }
+      .update-title {
+        font-weight: 700; font-size: 14px;
+        letter-spacing: 0.02em;
+      }
+      .update-sub {
+        font-size: 11px; opacity: 0.85; margin-top: 2px;
+        line-height: 1.35;
+      }
+      .update-current { opacity: 0.7; }
+      .update-actions {
+        display: flex; flex-direction: column; gap: 6px; shrink: 0;
+      }
+      .update-btn {
+        border: 0; border-radius: 8px;
+        padding: 8px 12px;
+        font-size: 11px; font-weight: 700; letter-spacing: 0.05em;
+        cursor: pointer;
+      }
+      .update-btn.primary {
+        background: #F5C518; color: #0F1F0C;
+      }
+      .update-btn.primary:disabled { opacity: 0.6; cursor: not-allowed; }
+      .update-btn.ghost {
+        background: transparent; color: #EFF3EE;
+        border: 1px solid rgba(255,255,255,0.25);
+      }
+
       /* Splash */
       .splash {
         min-height: 100vh;

@@ -171,4 +171,66 @@ class RescigoPhonePlugin : Plugin() {
             ),
         )
     }
+
+    // ── checkVersion() — return installed versionCode / versionName
+    //     so the JS updater can compare against the latest GitHub
+    //     release manifest and decide whether to prompt.
+    @PluginMethod
+    fun checkVersion(call: PluginCall) {
+        try {
+            val pi = context.packageManager.getPackageInfo(context.packageName, 0)
+            val vc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+                pi.longVersionCode else pi.versionCode.toLong()
+            call.resolve(
+                JSObject()
+                    .put("versionCode", vc)
+                    .put("versionName", pi.versionName ?: "")
+                    .put("packageName", context.packageName),
+            )
+        } catch (e: Exception) {
+            call.reject("Cannot read package info: ${e.message}")
+        }
+    }
+
+    // ── installApk(url) — download an APK to app cache and launch
+    //     Android's package installer so the user can approve the
+    //     silent-update. Assumes the signature matches the currently
+    //     installed release (Play Store update semantics).
+    @PluginMethod
+    fun installApk(call: PluginCall) {
+        val url = call.getString("url")
+        if (url.isNullOrBlank()) { call.reject("url required"); return }
+        Thread {
+            try {
+                val outFile = java.io.File(context.cacheDir, "rescigo-update.apk")
+                val client = okhttp3.OkHttpClient.Builder()
+                    .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+                    .build()
+                val req = okhttp3.Request.Builder().url(url).build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful)
+                        throw java.io.IOException("HTTP ${resp.code}")
+                    resp.body?.byteStream()?.use { inp ->
+                        outFile.outputStream().use { out -> inp.copyTo(out) }
+                    } ?: throw java.io.IOException("empty response body")
+                }
+                // Launch Android's package installer via FileProvider so it
+                // works on Android 7+ (Nougat).
+                val authority = "${context.packageName}.fileprovider"
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    context, authority, outFile,
+                )
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(intent)
+                call.resolve(JSObject().put("launched", true))
+            } catch (e: Exception) {
+                call.reject("Update download failed: ${e.message}")
+            }
+        }.start()
+    }
 }

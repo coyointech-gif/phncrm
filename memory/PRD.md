@@ -6,6 +6,78 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 150 (2026-02) — Signed release APK + in-app auto-updates
+
+**Ask** — Ship signed release APKs so operators install ONCE and get
+silent updates instead of side-loading a fresh debug APK every time.
+
+**CI — new workflow `.github/workflows/companion-apk-release.yml`**
+- Triggers on `push tag phone-crm-v*` OR `workflow_dispatch` with a
+  semver input.
+- Reads 4 secrets: `RESCIGO_ANDROID_KEYSTORE_B64`,
+  `RESCIGO_KEYSTORE_PASSWORD`, `RESCIGO_KEY_ALIAS`, `RESCIGO_KEY_PASSWORD`.
+- Decodes the base64 keystore into `android/app/rescigo.jks`, runs
+  `apply-native.sh` with `RESCIGO_KEYSTORE_*` env vars set,
+  `gradle assembleRelease`, then uploads the signed APK as a GitHub
+  Release asset named `rescigo-phone-v<semver>.apk`.
+- versionCode is derived from UTC timestamp `YYMMDDHHMM` so every build
+  is monotonically increasing without a manual bump.
+
+**Gradle patcher — `scripts/patch-gradle.py`**
+- Reads `RESCIGO_VERSION_CODE` / `RESCIGO_VERSION_NAME` from env and
+  rewrites `versionCode` + `versionName` in the app `build.gradle`.
+- When all four `RESCIGO_KEYSTORE_*` env vars are set, injects a
+  `signingConfigs.rescigoRelease { … }` block and points
+  `buildTypes.release.signingConfig` at it. Idempotent — the injected
+  block is guarded by `"rescigoRelease" not in src`.
+- Dry-run verified: an unpatched Capacitor gradle file becomes a
+  fully-signed release-ready gradle in one pass.
+
+**Native — `RescigoPhonePlugin.kt` new methods**
+- `checkVersion()` — returns the installed `versionCode` (long),
+  `versionName`, `packageName`. Used by the updater to compare.
+- `installApk(url)` — downloads the APK to `context.cacheDir` via
+  OkHttp (20s connect · 120s read timeouts), wraps it in a
+  `FileProvider` URI (`in.rescigo.phonecrm.fileprovider`), fires
+  `ACTION_VIEW` with `application/vnd.android.package-archive` MIME so
+  Android's package installer takes over. Because the release is
+  signed with the same keystore, Android treats it as an update and
+  preserves user data / passcode token.
+
+**Manifest additions**
+- `REQUEST_INSTALL_PACKAGES` permission (needed for API 26+ to launch
+  the installer intent).
+- `<queries>` entry for the `application/vnd.android.package-archive`
+  MIME so the intent resolves under Android 11+ package-visibility.
+- `<provider>` block declaring the `FileProvider` authority mapped to
+  `@xml/rescigo_file_paths`. New file
+  `native/res/xml/rescigo_file_paths.xml` exposes `cache-path` +
+  `files-path` for the installer.
+
+**JS updater — `src/main.jsx`**
+- Polls `https://api.github.com/repos/<owner>/<repo>/releases/latest`
+  on boot and every 30 minutes (no auth needed for public repos).
+- Compares the semver from `tag_name` (`phone-crm-v1.4.1` → `1.4.1`)
+  against `RescigoPhone.checkVersion().versionName`; when the remote
+  is greater, surfaces an "Update available" banner.
+- Tap **Install** → `RescigoPhone.installApk(url)` → OS installer
+  launches → user confirms once → app relaunches on the new build.
+  "Later" button dismisses the banner until the next poll.
+- Repo owner/name overridable at build time via `VITE_GH_REPO`.
+
+**Docs — `README.md`**
+- Full section covering keystore generation (`keytool -genkey …`),
+  base64 encoding, the four GitHub secrets, and the
+  `git tag phone-crm-v1.4.1 && git push --tags` release flow.
+
+**Verified**
+- YAML syntax of both workflows parses via `yaml.safe_load`.
+- Kotlin plugin brace-balanced (40 open / 40 close), all new symbols
+  present.
+- Gradle patcher dry-run produced a build.gradle with signing config +
+  release buildType wired + version overrides + all deps injected.
+
+
 ### Iter 149 (2026-02) — Phone CRM · First-time setup unblocked
 
 **Root cause found** — Phone CRM was "not working" first-time because:

@@ -59,6 +59,67 @@ IncomingCallOverlayService.requestOverlayPermission(this)
 IncomingCallOverlayService.start(this)
 ```
 
+## Signed release APK + in-app auto-updates (Iter 150)
+
+Two workflows ship in `.github/workflows/`:
+
+1. **`companion-apk.yml`** — builds a **debug-signed** APK on every push
+   to `main` (native plugin is always applied). Use these artifacts for
+   internal QA. They cannot auto-update, and each install prompts the
+   user because the debug key rotates per build machine.
+2. **`companion-apk-release.yml`** — builds a **release-signed** APK
+   when a `phone-crm-v<semver>` tag is pushed (e.g.
+   `git tag phone-crm-v1.4.0 && git push --tags`) or via
+   `workflow_dispatch`. Publishes the APK as an asset on a GitHub
+   Release. Because every release is signed with the SAME keystore,
+   phones running an earlier signed build install the update silently
+   (Android treats them as the same package).
+
+### One-time keystore setup
+
+```bash
+# Generate the keystore (KEEP THIS FILE SAFE — losing it means all
+# users have to uninstall + reinstall to receive future updates).
+keytool -genkey -v -keystore rescigo.jks -alias rescigo \
+   -keyalg RSA -keysize 2048 -validity 10000
+
+# Encode it for GitHub secrets
+base64 -w0 rescigo.jks > rescigo.jks.b64
+```
+
+Then in GitHub → Settings → Secrets and variables → Actions, add:
+
+| Secret name                        | Value                              |
+|------------------------------------|------------------------------------|
+| `RESCIGO_ANDROID_KEYSTORE_B64`     | Contents of `rescigo.jks.b64`      |
+| `RESCIGO_KEYSTORE_PASSWORD`        | Keystore password                  |
+| `RESCIGO_KEY_ALIAS`                | Usually `rescigo`                  |
+| `RESCIGO_KEY_PASSWORD`             | Alias-key password                 |
+
+### Publishing an update
+
+```bash
+# Bump semver, tag it, push.
+git tag phone-crm-v1.4.1
+git push origin phone-crm-v1.4.1
+```
+
+Actions builds the signed APK, publishes to Releases. Every installed
+phone polls `https://api.github.com/repos/<owner>/<repo>/releases/latest`
+on boot + every 30 minutes; when it sees a semver higher than the
+installed one, an "Update available" banner appears in the app. Tap
+Install → the app downloads the APK, hands it to Android's package
+installer, the user taps Update, and the app reopens on the new
+version with all data intact.
+
+### Auto-update requirements on the phone
+
+- Android 8+ (Oreo). The first update prompts "Allow this source to
+  install unknown apps" — one-time per app.
+- No Play Store account needed. If you later publish to Play, the
+  in-app updater keeps working alongside Play's auto-update.
+
+
 ## Continuous APK builds via GitHub Actions
 
 The repo ships with `.github/workflows/companion-apk.yml`. On every push

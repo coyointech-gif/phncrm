@@ -42,11 +42,14 @@ find "$ANDROID/app/src/main/java" -name "MainActivity.kt" \
 # 2. Resources -----------------------------------------------------
 log "Copying overlay resources"
 mkdir -p "$ANDROID/app/src/main/res/layout" \
-          "$ANDROID/app/src/main/res/drawable"
+          "$ANDROID/app/src/main/res/drawable" \
+          "$ANDROID/app/src/main/res/xml"
 cp -f "$NATIVE/res/layout/overlay_incoming.xml" \
       "$ANDROID/app/src/main/res/layout/"
 cp -f "$NATIVE/res/drawable/overlay_bg.xml" \
       "$ANDROID/app/src/main/res/drawable/"
+cp -f "$NATIVE/res/xml/rescigo_file_paths.xml" \
+      "$ANDROID/app/src/main/res/xml/"
 
 # 3. AndroidManifest patches --------------------------------------
 MANIFEST="$ANDROID/app/src/main/AndroidManifest.xml"
