@@ -154,12 +154,53 @@ export default function PhoneCRM() {
       {/* Call list */}
       {loading && <div className="text-sm text-[#8A8780]">Loading calls…</div>}
       {!loading && calls.length === 0 && (
-        <div className="bg-white border border-[#E5E2D9] rounded-md p-6 text-center"
+        <div className="bg-white border border-[#E5E2D9] rounded-md p-6"
              data-testid="phone-empty">
-          <Phone size={32} className="mx-auto text-[#8A8780]"/>
-          <div className="font-heading text-lg mt-2">No calls yet</div>
-          <div className="text-sm text-[#5C5A55] mt-1">
-            Log calls manually or install the companion app to auto-sync your phone&apos;s call log.
+          <div className="text-center">
+            <Phone size={32} className="mx-auto text-[#8A8780]"/>
+            <div className="font-heading text-lg mt-2">No calls yet</div>
+            <div className="text-sm text-[#5C5A55] mt-1 mb-5">
+              To auto-sync your phone&apos;s call log, follow the 3 steps below.
+              Or use <button onClick={() => setLogOpen(true)}
+                              className="text-[#DC2626] font-semibold underline">
+                Log a call
+              </button> to add one manually.
+            </div>
+          </div>
+
+          <ol className="mt-4 space-y-3 max-w-lg mx-auto text-left">
+            <li className="flex gap-3" data-testid="phone-setup-step-1">
+              <div className="w-7 h-7 shrink-0 rounded-full bg-[#DC2626] text-white flex items-center justify-center font-bold text-xs">1</div>
+              <div className="text-sm">
+                <div className="font-semibold text-[#111827]">Set a 6-digit passcode</div>
+                <div className="text-[12px] text-[#5C5A55]">Go to <Link to="/crm/phone/passcodes" className="text-[#DC2626] underline">Passcodes</Link> and give the operator a passcode. Share the phone/email + passcode with them securely.</div>
+              </div>
+            </li>
+            <li className="flex gap-3" data-testid="phone-setup-step-2">
+              <div className="w-7 h-7 shrink-0 rounded-full bg-[#DC2626] text-white flex items-center justify-center font-bold text-xs">2</div>
+              <div className="text-sm">
+                <div className="font-semibold text-[#111827]">Install the Rescigo Phone Android app</div>
+                <div className="text-[12px] text-[#5C5A55]">
+                  Grab the latest APK from GitHub Actions →{" "}
+                  <a href="https://github.com/rescigo/rescigo-master-panel/actions/workflows/companion-apk.yml"
+                      target="_blank" rel="noopener noreferrer"
+                      className="text-[#DC2626] underline">
+                    companion-apk workflow
+                  </a>. Tap the latest successful run → Artifacts → <code className="bg-[#F7F6F2] px-1 rounded">rescigo-phone-debug-apk</code>. Side-load on any Android 8+ phone.
+                </div>
+              </div>
+            </li>
+            <li className="flex gap-3" data-testid="phone-setup-step-3">
+              <div className="w-7 h-7 shrink-0 rounded-full bg-[#DC2626] text-white flex items-center justify-center font-bold text-xs">3</div>
+              <div className="text-sm">
+                <div className="font-semibold text-[#111827]">Sign in &amp; grant Call Log permission</div>
+                <div className="text-[12px] text-[#5C5A55]">Open the app → enter phone/email + passcode → tap <span className="font-semibold">Sync now</span> → Allow <span className="font-mono bg-[#F7F6F2] px-1 rounded">READ_CALL_LOG</span>. Calls will sync automatically every 2 minutes.</div>
+              </div>
+            </li>
+          </ol>
+
+          <div className="mt-5 mx-auto max-w-lg p-3 rounded-md bg-[#FEF3C7] border border-[#FDE68A] text-[11px] text-[#78350F]">
+            <span className="font-bold">iOS note:</span> Apple does not permit third-party apps to read the call log. This companion is Android-only.
           </div>
         </div>
       )}

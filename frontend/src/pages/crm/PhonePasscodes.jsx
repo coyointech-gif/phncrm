@@ -133,6 +133,13 @@ export default function PhonePasscodes() {
               this <b>6-digit passcode</b>, and immediately start syncing call logs.
               5 wrong attempts locks the account for 15 minutes.
             </div>
+            <a href="https://github.com/rescigo/rescigo-master-panel/actions/workflows/companion-apk.yml"
+                target="_blank" rel="noopener noreferrer"
+                data-testid="passcodes-apk-download"
+                className="mt-3 inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-white text-[#0F1F0C] text-xs font-bold hover:bg-white/90">
+              <Key size={12} weight="bold"/>
+              Download latest APK (GitHub Actions →)
+            </a>
           </div>
         </div>
       </div>

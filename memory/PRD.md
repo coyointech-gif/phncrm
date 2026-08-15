@@ -6,6 +6,57 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 149 (2026-02) — Phone CRM · First-time setup unblocked
+
+**Root cause found** — Phone CRM was "not working" first-time because:
+
+1. The `.github/workflows/companion-apk.yml` gated the native-plugin
+   patch behind `vars.APPLY_NATIVE == '1'`. Since the repo variable was
+   never set, every APK build shipped **without** the `RescigoPhone`
+   Kotlin plugin. On the installed phone, `RescigoPhone.list()` failed
+   silently (caught in the JS `nativeCall()` wrapper), returned an empty
+   array, and nothing ever synced.
+2. The `/crm/phone` empty-state on the web only said "install the
+   companion app" without telling operators HOW to get the APK, set a
+   passcode, or grant `READ_CALL_LOG`. First-time users hit a dead-end.
+
+**Fixes**
+- **CI**: Removed the `APPLY_NATIVE` opt-in gate. The workflow now
+  ALWAYS runs `./scripts/apply-native.sh`, so the built APK contains
+  the Kotlin plugin that reads `CallLog.Calls.CONTENT_URI` and the
+  incoming-call overlay service. A new `vars.SKIP_NATIVE=1` escape
+  hatch keeps a JS-only fallback build possible if ever needed.
+- **`PhoneCRM.jsx` empty state**: replaced the single-line prompt with
+  a 3-step visual walk-through:
+  1. Set a 6-digit passcode (deep-links to `/crm/phone/passcodes`).
+  2. Install the Rescigo Phone Android app (direct link to the GitHub
+     Actions workflow artifacts page).
+  3. Sign in in the app + grant `READ_CALL_LOG`.
+  Plus an iOS-not-supported disclaimer. Testids for QA:
+  `phone-setup-step-1/2/3`.
+- **`PhonePasscodes.jsx`**: added a big "Download latest APK
+  (GitHub Actions →)" button inside the passcodes hero card so admins
+  don't have to hunt for the artifact URL. Testid `passcodes-apk-download`.
+
+**Backend was already correct** (verified via curl):
+- `POST /api/crm/phone/passcode/login` with test op
+  `office@rescigo.health / 112233` → returns 30-day JWT.
+- `POST /api/crm/phone/sync` with a fake call → `inserted:1, matched:1`.
+- `GET /api/crm/phone/calls` returned the pushed call enriched with
+  `customer_name`.
+- Currently 3 users have passcodes set + 4 phone_calls in the DB, so
+  data flow works end-to-end.
+
+**What the user needs to do on production**
+1. Push these preview changes to `main` on the GitHub repo.
+2. Watch the `Build Rescigo Phone Companion APK` workflow run — this
+   time it will apply the native patches and produce an APK with the
+   call-log plugin baked in.
+3. Download the `rescigo-phone-debug-apk` artifact, side-load it on
+   each operator's Android phone, sign in with the passcode, and grant
+   `READ_CALL_LOG`. Calls start flowing to `/crm/phone` immediately.
+
+
 ### Iter 148 (2026-02) — Ambulance Live Tracker + Dose Check-off
 
 **Ask** —

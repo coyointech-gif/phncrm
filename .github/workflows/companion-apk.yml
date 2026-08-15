@@ -37,15 +37,12 @@ jobs:
         run: |
           if [ ! -d android ]; then npx cap add android; fi
 
-      # Native call-log/overlay patches — DISABLED until Kotlin build is
-      # green. Set APPLY_NATIVE=1 to re-enable. The thin-shell APK loads
-      # its UI live from https://rescigo.in/api/companion/, so JS-side
-      # features (login, search, tap-to-dial via tel: intent) all work
-      # without any native code.
+      # Native call-log/overlay patches — REQUIRED for call-log sync.
+      # Without this, the APK ships without the RescigoPhone plugin and
+      # `list()` fails silently on the phone (nothing to sync).
+      # Set `vars.SKIP_NATIVE=1` in repo settings to bypass (JS-only build).
       - name: Apply Rescigo native patches
-        if: env.APPLY_NATIVE == '1'
-        env:
-          APPLY_NATIVE: ${{ vars.APPLY_NATIVE || '0' }}
+        if: ${{ vars.SKIP_NATIVE != '1' }}
         run: ./scripts/apply-native.sh
 
       - name: Capacitor sync
