@@ -1093,7 +1093,15 @@ async def customer_location_ping(body: CustomerLocationPingIn,
     (instead of just their last booking pickup). We update `customers`
     with the latest point AND append to the rolling `gps_pings` feed
     used by the map breadcrumb polyline. Best-effort; if the customer
-    denied the browser permission the app simply never calls us."""
+    denied the browser permission the app simply never calls us.
+
+    Iter 155 — reject pings whose reported browser accuracy is worse
+    than 50m so the map isn't polluted with kilometre-off IP-based
+    fixes. 10m is the target, but WiFi fixes routinely come in at
+    ~20-40m so we cap at 50 rather than 10.
+    """
+    if body.accuracy_m is not None and body.accuracy_m > 50:
+        raise HTTPException(422, f"GPS accuracy {body.accuracy_m}m exceeds 50m cap")
     now = now_iso()
     await db.customers.update_one(
         {"id": cust["id"], "tenant_id": cust["tenant_id"]},

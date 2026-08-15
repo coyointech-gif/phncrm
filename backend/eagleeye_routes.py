@@ -245,24 +245,47 @@ async def eagleeye_live(
 async def eagleeye_replay(
     since_hours: int = 24,
     step_minutes: int = 5,
+    from_iso: Optional[str] = None,
+    to_iso: Optional[str] = None,
     user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN)),
 ):
     """Time-lapse feed for the EagleEye slider.
 
-    Returns every `gps_pings` row from the last `since_hours` bucketed
-    into `step_minutes` frames. The frontend scrubs through frames to
-    replay the day's activity. Frame `t` contains only the LAST known
-    position of each actor at-or-before that moment — so scrubbing
-    doesn't strobe when the actor stops moving.
+    Two windowing options:
+      * `since_hours` (default 24) — trailing window ending "now".
+      * `from_iso` / `to_iso` — explicit calendar window. Both must be
+         ISO-8601 (`YYYY-MM-DDTHH:MM:SS`, timezone optional).
+
+    Frames are `step_minutes` wide (clamped 1–60) and forward-filled so
+    an actor's marker "holds" between pings instead of strobing.
     """
-    now = datetime.now(timezone.utc)
-    hrs = max(1, min(since_hours, 24 * 7))          # cap at TTL window
-    step = max(1, min(step_minutes, 60))
     tid = user["tenant_id"]
-    start = now - timedelta(hours=hrs)
+    step = max(1, min(step_minutes, 60))
+    now = datetime.now(timezone.utc)
+
+    def _parse(v: str) -> datetime:
+        try:
+            dt = datetime.fromisoformat(v.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise HTTPException(400, f"Bad datetime: {v}") from exc
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+    if from_iso and to_iso:
+        start = _parse(from_iso)
+        end = _parse(to_iso)
+        if end <= start:
+            raise HTTPException(400, "to_iso must be after from_iso")
+        # Cap explicit windows at 7 days = ping TTL.
+        if (end - start) > timedelta(days=7):
+            raise HTTPException(400, "Window cannot exceed 7 days (ping TTL)")
+    else:
+        hrs = max(1, min(since_hours, 24 * 7))
+        end = now
+        start = now - timedelta(hours=hrs)
 
     pings = await db.gps_pings.find(
-        {"tenant_id": tid, "ts": {"$gte": start.isoformat()}},
+        {"tenant_id": tid,
+          "ts": {"$gte": start.isoformat(), "$lte": end.isoformat()}},
         {"_id": 0, "actor_id": 1, "group": 1, "lat": 1, "lng": 1, "ts": 1},
     ).sort("ts", 1).to_list(length=50_000)
 
@@ -282,8 +305,7 @@ async def eagleeye_replay(
         ):
             metas[f"{group_key}:{d[id_field]}"] = d
 
-    # Bucket into frames.
-    total_frames = (hrs * 60 // step) + 1
+    total_frames = int((end - start).total_seconds() // (step * 60)) + 1
     frames: list[dict] = [{"t": (start + timedelta(minutes=i * step)).isoformat(),
                              "people": {}} for i in range(total_frames)]
     for p in pings:
@@ -304,23 +326,171 @@ async def eagleeye_replay(
                 "ts":    p["ts"],
             }
 
-    # Forward-fill: if an actor didn't ping in this frame, carry the
-    # previous frame's position forward so the marker "holds".
     carry: dict[str, dict] = {}
     for f in frames:
-        # advance carry with new positions
         for k, v in f["people"].items():
             carry[k] = v
-        # emit as list — carry over
         f["people"] = list(carry.values())
 
     return {
         "generated_at": now.isoformat(),
         "start": start.isoformat(),
-        "end":   now.isoformat(),
+        "end":   end.isoformat(),
         "step_minutes": step,
         "frames": frames,
     }
+
+
+# ═══════════════════════════════════════════════════════════════
+# Daily activity report — CSV export (Iter 155)
+# ═══════════════════════════════════════════════════════════════
+@router.get("/admin/eagleeye/report")
+async def eagleeye_report(
+    group: str,
+    date: str,
+    actor_ids: Optional[str] = None,     # comma-separated
+    fmt: str = "csv",
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN)),
+):
+    """Downloadable daily activity report for a user-type on a given
+    calendar day (IST). Returns CSV by default; ?fmt=json returns the
+    raw payload for programmatic use. Every ping row includes lat, lng,
+    total distance covered so far, and the raw timestamp so ops can
+    reconstruct exactly what someone did on that day."""
+    import io
+    import csv as _csv
+    from fastapi.responses import StreamingResponse
+
+    tid = user["tenant_id"]
+    valid_groups = {"field", "office", "gov", "customer", "partner", "ambulance"}
+    if group not in valid_groups:
+        raise HTTPException(400, f"group must be one of {sorted(valid_groups)}")
+    try:
+        day = datetime.fromisoformat(date).date()
+    except ValueError as exc:
+        raise HTTPException(400, "date must be YYYY-MM-DD") from exc
+    # Treat calendar day as UTC-based for simplicity.
+    day_start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
+    day_end   = day_start + timedelta(days=1)
+
+    q: dict = {
+        "tenant_id": tid, "group": group,
+        "ts": {"$gte": day_start.isoformat(), "$lt": day_end.isoformat()},
+    }
+    if actor_ids:
+        ids = [x.strip() for x in actor_ids.split(",") if x.strip()]
+        if ids:
+            q["actor_id"] = {"$in": ids}
+    rows = await db.gps_pings.find(
+        q, {"_id": 0, "actor_id": 1, "lat": 1, "lng": 1, "ts": 1, "source": 1},
+    ).sort([("actor_id", 1), ("ts", 1)]).to_list(length=200_000)
+
+    # Enrich actor_id → display name once
+    actor_ids_all = list({r["actor_id"] for r in rows})
+    name_map: dict[str, str] = {}
+    if group == "field":
+        async for d in db.field_staff.find(
+            {"id": {"$in": actor_ids_all}}, {"_id": 0, "id": 1, "name": 1},
+        ):
+            name_map[d["id"]] = d.get("name") or d["id"]
+    elif group == "customer":
+        async for d in db.customers.find(
+            {"id": {"$in": actor_ids_all}},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1},
+        ):
+            name_map[d["id"]] = d.get("name") or d.get("phone") or d["id"]
+    elif group in {"office", "gov"}:
+        async for d in db.users.find(
+            {"id": {"$in": actor_ids_all}},
+            {"_id": 0, "id": 1, "name": 1, "email": 1},
+        ):
+            name_map[d["id"]] = d.get("name") or d.get("email") or d["id"]
+
+    def _haversine_km(lat1, lng1, lat2, lng2):
+        import math
+        R = 6371.0
+        dlat = math.radians(lat2 - lat1)
+        dlng = math.radians(lng2 - lng1)
+        a = (math.sin(dlat / 2) ** 2
+             + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2))
+                * math.sin(dlng / 2) ** 2)
+        return 2 * R * math.asin(math.sqrt(a))
+
+    # Compute running distance per actor
+    dist_so_far: dict[str, float] = {}
+    prev: dict[str, tuple] = {}
+    for r in rows:
+        aid = r["actor_id"]
+        if aid in prev:
+            dist_so_far[aid] = dist_so_far.get(aid, 0.0) + _haversine_km(
+                prev[aid][0], prev[aid][1], r["lat"], r["lng"],
+            )
+        else:
+            dist_so_far[aid] = 0.0
+        prev[aid] = (r["lat"], r["lng"])
+        r["distance_km"] = round(dist_so_far[aid], 3)
+        r["name"] = name_map.get(aid, aid)
+
+    if fmt == "json":
+        return {"date": date, "group": group, "count": len(rows), "rows": rows}
+
+    # CSV
+    buf = io.StringIO()
+    w = _csv.writer(buf)
+    w.writerow(["date", "group", "actor_id", "name", "timestamp",
+                 "latitude", "longitude", "distance_km_cumulative", "source"])
+    for r in rows:
+        w.writerow([date, group, r["actor_id"], r.get("name") or "",
+                     r["ts"], r["lat"], r["lng"],
+                     r.get("distance_km"), r.get("source") or ""])
+    buf.seek(0)
+    filename = f"eagleeye_{group}_{date}.csv"
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/admin/eagleeye/actors")
+async def eagleeye_actors(
+    group: str,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN)),
+):
+    """List selectable actors for the report modal — small (id, name)
+    projection so a big org's staff list still renders fast."""
+    tid = user["tenant_id"]
+    out: list[dict] = []
+    if group == "field":
+        async for d in db.field_staff.find(
+            {"tenant_id": tid}, {"_id": 0, "id": 1, "name": 1, "role": 1},
+        ).sort("name", 1):
+            out.append({"id": d["id"], "name": d.get("name") or d["id"], "sub": d.get("role")})
+    elif group == "customer":
+        async for d in db.customers.find(
+            {"tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1},
+        ).limit(500).sort("name", 1):
+            out.append({"id": d["id"],
+                         "name": d.get("name") or d.get("phone") or d["id"],
+                         "sub": d.get("phone")})
+    elif group in {"office", "gov"}:
+        role_q = {"$regex": "gov", "$options": "i"} if group == "gov" \
+                  else {"$nin": ["customer"]}
+        async for d in db.users.find(
+            {"tenant_id": tid, "role": role_q},
+            {"_id": 0, "id": 1, "name": 1, "email": 1, "role": 1},
+        ).sort("name", 1):
+            out.append({"id": d["id"],
+                         "name": d.get("name") or d.get("email") or d["id"],
+                         "sub": d.get("role")})
+    elif group == "partner":
+        async for d in db.service_partners.find(
+            {"tenant_id": tid}, {"_id": 0, "id": 1, "name": 1, "kinds": 1},
+        ).sort("name", 1):
+            out.append({"id": d["id"], "name": d.get("name") or d["id"],
+                         "sub": ",".join(d.get("kinds") or [])})
+    return {"group": group, "actors": out}
 
 
 @router.get("/admin/eagleeye/track/{actor_key}")

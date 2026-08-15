@@ -6,6 +6,53 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 155 (2026-02) — EagleEye · Partner subtypes · Theme · Reports · Bookmarks · Tight GPS
+
+**Everything under EagleEye** — URL `/admin/eagleeye`
+(preview `https://rescigo-master-panel.preview.emergentagent.com/admin/eagleeye`
+· prod `https://rescigo.in/admin/eagleeye`; role superadmin/admin).
+
+**1 · Partner sub-type filter**
+- New chip strip appears below the top-bar whenever the Partner group is
+  visible AND partners with `kinds` are on-map. Chips are auto-derived
+  from data (`ambulance`, `pharmacy`, `diagnostic`, `biomedical`, …).
+  Multi-select; empty = ALL. Testids: `eye-partner-kinds`,
+  `eye-partner-kind-{kind}`, `eye-partner-kind-all`.
+
+**2 · Light / dark theme**
+- Top-bar sun/moon toggle swaps the entire page shell + Leaflet tile
+  URL (Carto `dark_all` ↔ `light_all`). Testid: `eye-theme-toggle`.
+
+**3 · Daily activity report (CSV)**
+- Backend: `GET /admin/eagleeye/actors?group=…` lists selectable
+  users, and `GET /admin/eagleeye/report?group&date&actor_ids&fmt`
+  streams the CSV with cumulative-distance column (haversine per
+  actor). `fmt=json` returns raw. Verified: `customer/today` → 200,
+  635 bytes.
+- Frontend: new **ReportModal** — pick user type → users list loads
+  → tick who you want (blank = all) → date → Download CSV. File name
+  `eagleeye_{group}_{date}.csv`.
+
+**4 · Replay date range**
+- `/admin/eagleeye/replay` accepts `from_iso` + `to_iso` (7-day cap).
+- Frontend: tapping Replay unfurls a datetime pair with a Load button
+  before the slider strip appears. Verified: 2-day window returned 97
+  frames.
+
+**5 · Replay bookmarks**
+- Chain icon on the top-bar copies
+  `.../admin/eagleeye?from=…&to=…&frame=42` to the clipboard. On
+  mount, those query params auto-load the replay and land on the
+  exact frame. Testid: `eye-bookmark`.
+
+**6 · GPS accuracy tightening**
+- Customer app `MeDashboard.jsx` now uses `enableHighAccuracy: true`,
+  `maximumAge: 5000`, `timeout: 15000`, and drops any fix with
+  `accuracy > 25m` client-side before pinging.
+- Backend `/me/location/ping` rejects payloads with `accuracy_m > 50m`
+  (422). Verified via curl: `1200m` → 422.
+
+
 ### Iter 154 (2026-02) — EagleEye Replay Mode + import fix
 
 **Bug fix — build error**

@@ -20,7 +20,7 @@ import { toast } from "sonner";
 import {
   Buildings, MapTrifold, ArrowsClockwise, X, User, Ambulance,
   ShieldCheck, Storefront, HeartStraight, Briefcase, Fire,
-  ClockCounterClockwise, Play, Pause,
+  ClockCounterClockwise, Play, Pause, FileText, Sun, Moon, Link as LinkIcon,
 } from "@phosphor-icons/react";
 
 // Base marker fallback
@@ -109,9 +109,16 @@ export default function EagleEye() {
   const [track, setTrack]       = useState([]);
   const [lastPos, setLastPos]   = useState({});   // detect movement
   const [heatOn, setHeatOn]     = useState(false);
-  const [replay, setReplay]     = useState(null);   // Iter 154 · time-lapse
+  const [replay, setReplay]     = useState(null);
   const [replayIdx, setReplayIdx] = useState(0);
   const [replayPlaying, setReplayPlaying] = useState(false);
+  // Iter 155 — extras
+  const [theme, setTheme]                 = useState("dark");   // dark | light
+  const [partnerKinds, setPartnerKinds]   = useState(new Set()); // subtype filter
+  const [reportOpen, setReportOpen]       = useState(false);
+  // Explicit replay window (null → last-24h default)
+  const [replayFrom, setReplayFrom] = useState("");
+  const [replayTo, setReplayTo]     = useState("");
   const timer = useRef(null);
   const playTimer = useRef(null);
 
@@ -140,16 +147,74 @@ export default function EagleEye() {
     return () => { if (timer.current) clearInterval(timer.current); };
   }, []);
 
+  // Iter 155 — hydrate replay state from URL bookmark on first mount.
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const from = p.get("from");
+    const to = p.get("to");
+    const idx = p.get("frame");
+    if (from && to) {
+      setReplayFrom(from.slice(0, 16));
+      setReplayTo(to.slice(0, 16));
+      (async () => {
+        try {
+          const r = await api.get("/admin/eagleeye/replay", {
+            params: { from_iso: from, to_iso: to, step_minutes: 15 },
+          });
+          setReplay(r.data);
+          setReplayIdx(Math.min(Number(idx || 0), r.data.frames.length - 1));
+        } catch { /* silent */ }
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const copyBookmark = async () => {
+    if (!replay) {
+      toast.message("Start Replay first to bookmark a moment");
+      return;
+    }
+    const u = new URL(window.location.href);
+    u.searchParams.set("from", replay.start);
+    u.searchParams.set("to", replay.end);
+    u.searchParams.set("frame", String(replayIdx));
+    try {
+      await navigator.clipboard.writeText(u.toString());
+      toast.success("Replay bookmark copied — paste it anywhere");
+    } catch { toast.message(u.toString()); }
+  };
+
   const filtered = useMemo(() => {
-    // Replay mode wins — use the frame's snapshot instead of live.
     const source = (replay && replay.frames[replayIdx]?.people) || (feed.people || []);
-    return source.filter(p => visible.has(p.group));
-  }, [feed.people, visible, replay, replayIdx]);
+    return source.filter(p => {
+      if (!visible.has(p.group)) return false;
+      // Iter 155 — partner subtype filter (only applied when partners
+      // are visible AND the user has picked at least one kind).
+      if (p.group === "partner" && partnerKinds.size > 0) {
+        const kinds = (p.meta?.kinds) || [];
+        if (!kinds.some(k => partnerKinds.has(k))) return false;
+      }
+      return true;
+    });
+  }, [feed.people, visible, replay, replayIdx, partnerKinds]);
+
+  // Union of all partner kinds seen in the feed — used to render subtype chips.
+  const availablePartnerKinds = useMemo(() => {
+    const s = new Set();
+    (feed.people || []).forEach(p => {
+      if (p.group === "partner") (p.meta?.kinds || []).forEach(k => s.add(k));
+    });
+    return Array.from(s).sort();
+  }, [feed.people]);
 
   const startReplay = async () => {
     try {
-      const r = await api.get("/admin/eagleeye/replay",
-                                 { params: { since_hours: 24, step_minutes: 15 } });
+      const params = replayFrom && replayTo
+        ? { from_iso: new Date(replayFrom).toISOString(),
+            to_iso:   new Date(replayTo).toISOString(),
+            step_minutes: 15 }
+        : { since_hours: 24, step_minutes: 15 };
+      const r = await api.get("/admin/eagleeye/replay", { params });
       setReplay(r.data);
       setReplayIdx(0);
     } catch (e) { toast.error(formatApiError(e)); }
@@ -190,10 +255,10 @@ export default function EagleEye() {
   const center = filtered[0] ? { lat: filtered[0].lat, lng: filtered[0].lng } : FALLBACK;
 
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)] bg-[#0F172A] text-white"
+    <div className={`flex flex-col h-[calc(100vh-64px)] ${theme === "dark" ? "bg-[#0F172A] text-white" : "bg-[#F1F5F9] text-slate-900"}`}
           data-testid="eagleeye-root">
       {/* ═══ Top bar ═══════════════════════════════════════════════ */}
-      <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 border-b border-white/10 bg-[#0B1220]">
+      <div className={`flex flex-wrap items-center gap-3 px-4 py-2.5 border-b ${theme === "dark" ? "border-white/10 bg-[#0B1220]" : "border-slate-200 bg-white"}`}>
         <div className="flex items-center gap-2">
           <MapTrifold size={20} weight="fill" className="text-emerald-300"/>
           <div>
@@ -245,7 +310,14 @@ export default function EagleEye() {
           Heatmap
         </button>
 
-        <button onClick={replay ? stopReplay : startReplay}
+        <button onClick={replay ? stopReplay : () => {
+                   // Default to last-24h window in the date picker
+                   const now = new Date();
+                   const dayAgo = new Date(now.getTime() - 24 * 3600_000);
+                   const fmt = (d) => d.toISOString().slice(0, 16);
+                   setReplayFrom(fmt(dayAgo));
+                   setReplayTo(fmt(now));
+                 }}
                  data-testid="eye-replay-toggle"
                  className={`h-8 px-2.5 inline-flex items-center gap-1 rounded-full text-[11px] font-bold transition ${
                    replay
@@ -256,6 +328,31 @@ export default function EagleEye() {
           {replay ? "Live" : "Replay 24h"}
         </button>
 
+        <button onClick={() => setTheme(t => t === "dark" ? "light" : "dark")}
+                 data-testid="eye-theme-toggle"
+                 title="Toggle light/dark map"
+                 className="h-8 w-8 inline-flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-[11px]">
+          {theme === "dark"
+            ? <Sun size={13} weight="fill"/>
+            : <Moon size={13} weight="fill"/>}
+        </button>
+
+        <button onClick={() => setReportOpen(true)}
+                 data-testid="eye-report-open"
+                 className="h-8 px-2.5 inline-flex items-center gap-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-bold">
+          <FileText size={12} weight="fill"/>
+          Report
+        </button>
+
+        {replay && (
+          <button onClick={copyBookmark}
+                   data-testid="eye-bookmark"
+                   title="Copy shareable link to this moment"
+                   className="h-8 w-8 inline-flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20">
+            <LinkIcon size={13} weight="bold"/>
+          </button>
+        )}
+
         <button onClick={load}
                  data-testid="eye-refresh"
                  className="h-8 px-2.5 inline-flex items-center gap-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px]">
@@ -264,7 +361,68 @@ export default function EagleEye() {
         </button>
       </div>
 
-      {/* ═══ Replay slider (Iter 154) ═══════════════════════════════ */}
+      {/* Partner sub-type chips (visible when Partner group is on) */}
+      {visible.has("partner") && availablePartnerKinds.length > 0 && (
+        <div className={`flex items-center gap-1.5 flex-wrap px-4 py-1.5 border-b ${theme === "dark" ? "bg-[#0F1A2E] border-white/10" : "bg-slate-50 border-slate-200"}`}
+              data-testid="eye-partner-kinds">
+          <span className={`text-[10px] uppercase tracking-widest font-bold ${theme === "dark" ? "text-white/50" : "text-slate-500"}`}>
+            Partner types:
+          </span>
+          <button onClick={() => setPartnerKinds(new Set())}
+                   data-testid="eye-partner-kind-all"
+                   className={`h-6 px-2 rounded-full text-[10px] font-bold ${
+                     partnerKinds.size === 0
+                       ? "bg-emerald-500 text-white"
+                       : (theme === "dark" ? "bg-white/10 text-white/70" : "bg-slate-200 text-slate-600")
+                   }`}>ALL</button>
+          {availablePartnerKinds.map(k => {
+            const on = partnerKinds.has(k);
+            return (
+              <button key={k}
+                       onClick={() => setPartnerKinds(prev => {
+                         const n = new Set(prev);
+                         n.has(k) ? n.delete(k) : n.add(k);
+                         return n;
+                       })}
+                       data-testid={`eye-partner-kind-${k}`}
+                       className={`h-6 px-2 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                         on
+                           ? "bg-emerald-500 text-white"
+                           : (theme === "dark" ? "bg-white/10 text-white/70 hover:bg-white/20" : "bg-slate-200 text-slate-700 hover:bg-slate-300")
+                       }`}>{k}</button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ═══ Replay slider (Iter 154/155) ═══════════════════════════ */}
+      {!replay && (replayFrom || replayTo) && (
+        <div className={`flex items-center gap-2 flex-wrap px-4 py-2 border-b ${theme === "dark" ? "bg-indigo-950/60 border-white/10" : "bg-indigo-50 border-slate-200"}`}
+              data-testid="eye-replay-dates">
+          <span className="text-[10px] uppercase tracking-widest font-bold opacity-70">
+            Replay window:
+          </span>
+          <input type="datetime-local"
+                  value={replayFrom} onChange={e => setReplayFrom(e.target.value)}
+                  data-testid="eye-replay-from"
+                  className={`h-7 px-2 rounded text-[11px] ${theme === "dark" ? "bg-white/10 text-white border border-white/20" : "bg-white text-slate-800 border border-slate-300"}`}/>
+          <span className="opacity-60 text-[10px]">to</span>
+          <input type="datetime-local"
+                  value={replayTo} onChange={e => setReplayTo(e.target.value)}
+                  data-testid="eye-replay-to"
+                  className={`h-7 px-2 rounded text-[11px] ${theme === "dark" ? "bg-white/10 text-white border border-white/20" : "bg-white text-slate-800 border border-slate-300"}`}/>
+          <button onClick={startReplay}
+                   data-testid="eye-replay-apply"
+                   className="h-7 px-3 rounded-full bg-indigo-500 text-white text-[11px] font-bold">
+            Load
+          </button>
+          <button onClick={() => { setReplayFrom(""); setReplayTo(""); }}
+                   className="h-7 px-2 rounded-full bg-white/10 text-[11px]">
+            Cancel
+          </button>
+        </div>
+      )}
+
       {replay && (
         <div className="flex items-center gap-3 px-4 py-2 bg-indigo-950/80 border-b border-white/10"
               data-testid="eye-replay-strip">
@@ -310,7 +468,9 @@ export default function EagleEye() {
             attributionControl={false}
           >
             <TileLayer
-              url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
+              url={theme === "dark"
+                ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
+                : "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"}
               subdomains="abcd"
             />
             {heatOn && (
@@ -355,6 +515,10 @@ export default function EagleEye() {
                        onClose={() => { setSelected(null); setTrack([]); }}/>
         )}
       </div>
+
+      {reportOpen && (
+        <ReportModal theme={theme} onClose={() => setReportOpen(false)}/>
+      )}
     </div>
   );
 }
@@ -426,6 +590,135 @@ function MetaRow({ label, value }) {
     <div className="flex items-baseline justify-between gap-2">
       <span className="text-[10px] uppercase tracking-[0.18em] text-white/50 font-bold">{label}</span>
       <span className="font-mono text-[11px] text-white/85 text-right truncate max-w-[62%]">{value}</span>
+    </div>
+  );
+}
+
+
+// ─── Daily activity report modal ────────────────────────────────
+function ReportModal({ theme, onClose }) {
+  const [group, setGroup] = useState("field");
+  const [date, setDate]   = useState(() => new Date().toISOString().slice(0, 10));
+  const [actors, setActors]   = useState([]);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [busy, setBusy]   = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  useEffect(() => {
+    setBusy(true); setSelectedIds(new Set());
+    api.get("/admin/eagleeye/actors", { params: { group } })
+      .then(r => setActors(r.data.actors || []))
+      .catch(e => toast.error(formatApiError(e)))
+      .finally(() => setBusy(false));
+  }, [group]);
+
+  const generate = async () => {
+    setDownloading(true);
+    try {
+      const params = { group, date, fmt: "csv" };
+      if (selectedIds.size > 0) params.actor_ids = Array.from(selectedIds).join(",");
+      const r = await api.get("/admin/eagleeye/report", { params, responseType: "blob" });
+      const blob = new Blob([r.data], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `eagleeye_${group}_${date}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("CSV downloaded");
+      onClose();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setDownloading(false); }
+  };
+
+  const dark = theme === "dark";
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          onClick={onClose} data-testid="eye-report-modal">
+      <div onClick={e => e.stopPropagation()}
+            className={`w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden ${dark ? "bg-[#0B1220] text-white" : "bg-white text-slate-900"}`}>
+        <div className={`flex items-center justify-between p-4 border-b ${dark ? "border-white/10" : "border-slate-200"}`}>
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.2em] opacity-60 font-bold">Daily report</div>
+            <div className="font-heading text-lg">Activity export</div>
+          </div>
+          <button onClick={onClose} className={`w-7 h-7 rounded-full flex items-center justify-center ${dark ? "bg-white/10" : "bg-slate-100"}`}>
+            <X size={12}/>
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] uppercase tracking-widest font-bold opacity-70">User type</label>
+              <select value={group} onChange={e => setGroup(e.target.value)}
+                       data-testid="eye-report-group"
+                       className={`w-full h-9 px-2 rounded text-sm mt-1 ${dark ? "bg-white/10 border border-white/15" : "bg-white border border-slate-300"}`}>
+                <option value="field">Field staff</option>
+                <option value="office">Office staff</option>
+                <option value="gov">Gov users</option>
+                <option value="customer">Customers</option>
+                <option value="partner">Service partners</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] uppercase tracking-widest font-bold opacity-70">Date</label>
+              <input type="date" value={date} onChange={e => setDate(e.target.value)}
+                      data-testid="eye-report-date"
+                      className={`w-full h-9 px-2 rounded text-sm mt-1 ${dark ? "bg-white/10 border border-white/15" : "bg-white border border-slate-300"}`}/>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] uppercase tracking-widest font-bold opacity-70">
+              Users ({selectedIds.size ? `${selectedIds.size} selected` : "leave empty for all"})
+            </label>
+            <div className={`max-h-56 overflow-y-auto rounded mt-1 divide-y ${dark ? "bg-white/5 divide-white/10" : "bg-slate-50 divide-slate-200"}`}
+                  data-testid="eye-report-actors">
+              {busy && <div className="p-3 text-xs opacity-60">Loading…</div>}
+              {!busy && actors.length === 0 && (
+                <div className="p-3 text-xs opacity-60">No users found for this group.</div>
+              )}
+              {actors.map(a => {
+                const on = selectedIds.has(a.id);
+                return (
+                  <label key={a.id}
+                          className={`flex items-center gap-2 p-2 cursor-pointer text-sm ${on ? (dark ? "bg-emerald-900/25" : "bg-emerald-50") : ""}`}>
+                    <input type="checkbox" checked={on}
+                            onChange={() => setSelectedIds(prev => {
+                              const n = new Set(prev);
+                              n.has(a.id) ? n.delete(a.id) : n.add(a.id);
+                              return n;
+                            })}
+                            data-testid={`eye-report-actor-${a.id}`}
+                            className="accent-emerald-500"/>
+                    <div className="flex-1 min-w-0">
+                      <div className="truncate font-semibold text-[13px]">{a.name}</div>
+                      {a.sub && <div className="text-[10px] opacity-60 truncate">{a.sub}</div>}
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="text-[11px] opacity-60 italic">
+            CSV includes: timestamp, lat/lng, cumulative distance travelled, and ping source.
+          </div>
+        </div>
+
+        <div className={`p-4 border-t flex justify-end gap-2 ${dark ? "border-white/10" : "border-slate-200"}`}>
+          <button onClick={onClose}
+                   className={`h-9 px-4 rounded text-sm ${dark ? "bg-white/10" : "bg-slate-200"}`}>
+            Cancel
+          </button>
+          <button onClick={generate} disabled={downloading}
+                   data-testid="eye-report-generate"
+                   className="h-9 px-4 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold disabled:opacity-60">
+            {downloading ? "Generating…" : "Download CSV"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

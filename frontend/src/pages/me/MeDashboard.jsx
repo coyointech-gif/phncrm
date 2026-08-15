@@ -64,10 +64,9 @@ export default function MeDashboard() {
     loadBags();
   }, []);
 
-  // Iter 153 — foreground GPS ping loop. Sends the customer's current
-  // location every 90s while the tab is visible so families, dispatchers,
-  // and the EagleEye admin map know where they actually are RIGHT NOW.
-  // Silent fallback if the browser denied geolocation.
+  // Iter 153/155 — foreground GPS ping loop. High-accuracy mode, and
+  // client-side reject anything worse than 25m so the EagleEye map
+  // stays crisp. Ticks every 90s while the tab is visible.
   useEffect(() => {
     if (!("geolocation" in navigator)) return;
     let cancelled = false;
@@ -76,14 +75,16 @@ export default function MeDashboard() {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           if (cancelled) return;
+          const acc = pos.coords.accuracy;
+          if (acc && acc > 25) return;  // skip low-accuracy fixes
           custApi.post("/me/location/ping", {
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
-            accuracy_m: pos.coords.accuracy || null,
+            accuracy_m: acc || null,
           }).catch(() => { /* silent — best-effort */ });
         },
         () => { /* permission denied or timeout — silent */ },
-        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 },
       );
     };
     push();
