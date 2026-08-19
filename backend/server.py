@@ -342,6 +342,22 @@ async def startup_event():
     await ensure_archive_indexes()  # Iter 121 — tickets_archive TTL (30-day)
     from gps_pings_service import ensure_index as ensure_gps_index  # Iter 153
     await ensure_gps_index()
+    # Iter 158 — one-shot backfill: any customer created before the
+    # priority_tier field was introduced gets the default "regular"
+    # tier so the VIP sorting UI always renders a valid value.
+    try:
+        _bf = await db.customers.update_many(
+            {"$or": [
+                {"priority_tier": {"$exists": False}},
+                {"priority_tier": None},
+                {"priority_tier": ""},
+            ]},
+            {"$set": {"priority_tier": "regular"}},
+        )
+        if _bf.modified_count:
+            logger.info(f"Backfilled priority_tier=regular on {_bf.modified_count} customers.")
+    except Exception as _e:  # noqa: BLE001
+        logger.warning(f"priority_tier backfill skipped: {_e}")
     await careers_seed()
     await agencies_seed()
     fraud_start()

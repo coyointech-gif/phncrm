@@ -234,7 +234,7 @@ export default function CustomerDetail() {
             </div>
           )}
 
-          {c.status === "pending" && (
+          {(c.status === "pending" || c.status === "pending_verification") && (
             <div className="mt-6 pt-6 border-t border-[#E5E2D9] space-y-2">
               <button data-testid="detail-approve" onClick={() => verify("approved")}
                       className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
@@ -243,6 +243,48 @@ export default function CustomerDetail() {
               <button data-testid="detail-reject" onClick={() => verify("rejected")}
                       className="w-full h-10 border border-[#C25D38] text-[#C25D38] rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 hover:bg-[#C25D38]/8">
                 <XCircle size={14} weight="bold"/>Reject
+              </button>
+            </div>
+          )}
+
+          {/* Iter 158 — Superadmin override for rejected customers.
+              Lets a superadmin re-open, edit, and approve a row that
+              staff already rejected — needed when the rejection was a
+              mistake or the underlying issue has been fixed. */}
+          {c.status === "rejected" && user?.role === "superadmin" && (
+            <div className="mt-6 pt-6 border-t border-[#E5E2D9] space-y-2"
+                 data-testid="detail-override-block">
+              <div className="text-[11px] uppercase tracking-[0.14em] text-[#7A2E18] font-semibold">
+                Superadmin override
+              </div>
+              <div className="text-[11px] text-[#5C5A55]">
+                This customer was rejected
+                {c.rejected_by_name && <> by <strong>{c.rejected_by_name}</strong></>}
+                {c.rejected_reason && <> — &ldquo;{c.rejected_reason}&rdquo;</>}.
+                You can re-edit their details or override the rejection and
+                mark them active.
+              </div>
+              <button data-testid="detail-override-edit"
+                      onClick={() => setEditOpen(true)}
+                      className="w-full h-10 border border-[#0B2B66] text-[#0B2B66] rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 hover:bg-[#E4EAF5]">
+                <PencilSimple size={14} weight="bold"/>Re-edit details
+              </button>
+              <button data-testid="detail-override-approve"
+                      onClick={async () => {
+                        if (!window.confirm(
+                          `Override the rejection and approve ${c.name}?`
+                        )) return;
+                        try {
+                          await api.post(`/customers/${id}/verify`, {
+                            decision: "approved",
+                            note: "Superadmin override — rejection reversed",
+                          });
+                          toast.success("Rejection overridden — customer approved");
+                          load();
+                        } catch (e) { toast.error(formatApiError(e)); }
+                      }}
+                      className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                <CheckCircle size={14} weight="bold"/>Override & Approve
               </button>
             </div>
           )}

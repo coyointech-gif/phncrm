@@ -6,6 +6,58 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 159 (2026-02) — Priority-tier backfill + Superadmin rejection override
+
+**Asks**:
+1. In Customer Management, VIP-sorting tag: ALL customers' default
+   status should be `regular` (so the sort behaves cleanly across the
+   whole book — no null / missing tiers).
+2. In Superadmin Customer Management, when a customer has been
+   rejected by staff, give an option to override, re-edit, and
+   approve.
+
+**Backfill (`server.py` startup)**
+- New one-shot on-startup migration inside `startup_event()` — every
+  customer row missing `priority_tier` (or set to `null` / `""`) is
+  updated in a single `update_many` with `$set priority_tier="regular"`.
+  Logs `Backfilled priority_tier=regular on N customers.` when the
+  count is non-zero. Manual pre-restart run confirmed
+  `2348 / 2350 customers` were promoted to `regular` (the other 2 are
+  the seeded VIP + VVIP test rows). Every subsequent boot is a no-op.
+
+**Superadmin override (`CustomerDetail.jsx`)**
+- The existing `Approve` / `Reject` action strip already renders for
+  `status ∈ {pending, pending_verification}`. Nothing changed there.
+- New block appears ONLY when `status === "rejected" && user.role ===
+  "superadmin"`. Shows:
+  1. A single-line context: "This customer was rejected by <staff> —
+     &ldquo;<reason>&rdquo;. You can re-edit their details or override
+     the rejection and mark them active."
+  2. **Re-edit details** button → opens the same edit modal already
+     used elsewhere on the page (`setEditOpen(true)`), so all field-
+     level fixes go through the audited PUT path.
+  3. **Override & Approve** button → after a `window.confirm(...)`,
+     posts `/customers/{id}/verify {decision:"approved", note:
+     "Superadmin override — rejection reversed"}`. The existing
+     backend endpoint has no state precondition, so it flips
+     `status: rejected → active`, stamps `approved_by_id/name +
+     verify_note`, and the frontend reloads the detail view.
+- Testids: `detail-override-block`, `detail-override-edit`,
+  `detail-override-approve`.
+
+**Verified**
+- Curl end-to-end: seeded manju as `rejected` with reason "Address
+  photos unclear". `POST /customers/{id}/verify {decision:"approved",
+  note:"Superadmin override — rejection reversed"}` → 200
+  `{"success":true,"status":"active"}`. Subsequent GET returns
+  `status="active", approved_by_name="Super Administrator",
+  verify_note="Superadmin override — rejection reversed",
+  priority_tier="regular"`.
+- Screenshot of `/customers/{manju id}` as superadmin shows the red
+  REJECTED pill, the rejection audit strip (Priya · 14:00 · "Address
+  photos unclear"), and both override buttons rendered right below.
+- Priority-tier distribution: `regular:2348 · vip:1 · vvip:1 · missing:0`.
+
 ### Iter 158 (2026-02) — Global-AI actually replies + Insight extractor + Dup-msg fix
 
 **Bugs reported by user**:
