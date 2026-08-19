@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
+import "leaflet/dist/leaflet.css";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -95,13 +97,16 @@ export default function Assignments() {
 
         {/* Tabs */}
         <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden mb-4">
-          {["matrix", "calendar", "route"].map(t => (
+          {["matrix", "calendar", "map", "route"].map(t => (
             <button key={t} onClick={() => setTab(t)}
                     data-testid={`assign-tab-${t}`}
                     className={`px-3 h-9 text-xs font-medium capitalize ${
                       tab === t ? "bg-[#2D5A27] text-white" : "bg-white text-[#5C5A55] hover:bg-[#F7F6F2]"
                     }`}>
-              {t === "matrix" ? "Assignment list" : t === "calendar" ? "Calendar" : "Daily route"}
+              {t === "matrix" ? "Assignment list"
+                : t === "calendar" ? "Calendar"
+                : t === "map" ? "Map view"
+                : "Daily route"}
             </button>
           ))}
         </div>
@@ -116,6 +121,7 @@ export default function Assignments() {
                        onHistory={setHistoryFor}/>
         )}
         {tab === "calendar" && summary && <CalendarView summary={summary}/>}
+        {tab === "map" && <MapView customers={customers} staff={staff}/>}
         {tab === "route" && (
           <RouteBuilder staff={staff} vehicles={vehicles}/>
         )}
@@ -447,6 +453,117 @@ function HistoryModal({ customerId, onClose }) {
   );
 }
 
+// ============================================================
+// Iter 166 · Map view — every assigned customer as a colored dot
+// (one hue per Field Staff). Ops can spot geographic gaps and
+// clusters at a glance.
+// ============================================================
+const PALETTE = ["#2D5A27", "#0B2B66", "#7A2E18", "#D4A017", "#4A1976",
+                  "#1F3A57", "#5A4600", "#B42828", "#3A7033", "#DB2777"];
+
+function _custCoords(c) {
+  const ll = c.last_location || c.location || {};
+  const lat = ll.lat ?? ll.latitude ?? c.lat;
+  const lng = ll.lng ?? ll.longitude ?? c.lng;
+  const nlat = Number(lat), nlng = Number(lng);
+  if (!Number.isFinite(nlat) || !Number.isFinite(nlng)) return null;
+  return [nlat, nlng];
+}
+
+function MapView({ customers, staff }) {
+  const colorFor = useMemo(() => {
+    const map = new Map();
+    let i = 0;
+    for (const s of staff) map.set(s.id, PALETTE[i++ % PALETTE.length]);
+    return (fid) => (fid && map.get(fid)) || "#8A8780";
+  }, [staff]);
+
+  const points = useMemo(() =>
+    customers.map(c => ({ c, coord: _custCoords(c) })).filter(p => p.coord)
+  , [customers]);
+
+  const center = points.length ? points[0].coord : [10.85, 76.27]; // Kerala fallback
+  const legend = useMemo(() => {
+    const seen = new Set();
+    const rows = [];
+    for (const p of points) {
+      const fid = p.c.responsible_field_staff_id;
+      if (fid && !seen.has(fid)) {
+        seen.add(fid);
+        rows.push({
+          id: fid, name: p.c.responsible_field_staff_name || fid,
+          color: colorFor(fid),
+          count: customers.filter(x => x.responsible_field_staff_id === fid).length,
+        });
+      }
+    }
+    rows.sort((a, b) => b.count - a.count);
+    return rows;
+  }, [points, customers, colorFor]);
+  const noStaffCount = customers.filter(c => !c.responsible_field_staff_id).length;
+
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden"
+         data-testid="assign-map">
+      <div className="grid grid-cols-1 md:grid-cols-4">
+        <div className="md:col-span-3" style={{ height: 560 }}>
+          {points.length === 0
+            ? <div className="h-full flex items-center justify-center text-sm text-[#8A8780] italic">
+                No customers have GPS coordinates in the current filter.
+              </div>
+            : <MapContainer center={center} zoom={11} style={{ height: "100%", width: "100%" }}>
+                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                            attribution='&copy; OSM'/>
+                {points.map(({ c, coord }) => (
+                  <CircleMarker key={c.id} center={coord} radius={7}
+                                pathOptions={{
+                                  color: colorFor(c.responsible_field_staff_id),
+                                  fillColor: colorFor(c.responsible_field_staff_id),
+                                  fillOpacity: 0.75, weight: 1,
+                                }}>
+                    <Popup>
+                      <div className="text-xs">
+                        <div className="font-semibold">{c.name}</div>
+                        <div className="text-[10px] text-[#5C5A55]">{c.phone} · {c.customer_code}</div>
+                        <div className="mt-1">Field: <strong>{c.responsible_field_staff_name || "—"}</strong></div>
+                        <div>Office: <strong>{c.responsible_office_staff_name || "—"}</strong></div>
+                        <div>Vehicle: <strong>{c.assigned_vehicle_no || "—"}</strong></div>
+                        <div className="text-[10px] mt-1">
+                          {(c.service_days || []).map(d => d.toUpperCase()).join(" · ") || "no days"}
+                        </div>
+                      </div>
+                    </Popup>
+                  </CircleMarker>
+                ))}
+              </MapContainer>}
+        </div>
+        <div className="border-l border-[#E5E2D9] p-3 space-y-1 max-h-[560px] overflow-y-auto">
+          <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-2">
+            Field staff legend
+          </div>
+          {legend.map(l => (
+            <div key={l.id} className="flex items-center gap-2 text-[12px]">
+              <span className="inline-block w-3 h-3 rounded-full" style={{ background: l.color }}/>
+              <span className="flex-1 truncate">{l.name}</span>
+              <span className="font-semibold">{l.count}</span>
+            </div>
+          ))}
+          {noStaffCount > 0 && (
+            <div className="flex items-center gap-2 text-[12px] pt-2 border-t border-[#F0ECE3] mt-2">
+              <span className="inline-block w-3 h-3 rounded-full bg-[#8A8780]"/>
+              <span className="flex-1 truncate italic text-[#8A8780]">Unassigned</span>
+              <span className="font-semibold">{noStaffCount}</span>
+            </div>
+          )}
+          {legend.length === 0 && noStaffCount === 0 && (
+            <div className="text-xs text-[#8A8780] italic">No data.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function RouteBuilder({ staff, vehicles }) {
   const [fs, setFs] = useState(""); const [vid, setVid] = useState("");
   const [day, setDay] = useState(""); const [date, setDate] = useState("");
@@ -519,9 +636,21 @@ function RouteBuilder({ staff, vehicles }) {
           Optimize & push {checked.size > 0 && `(${checked.size})`}
         </button>
         {result && (
-          <span className="text-[11px] text-[#2D5A27] inline-flex items-center gap-1">
+          <span className="text-[11px] text-[#2D5A27] inline-flex items-center gap-1 flex-wrap">
             <CheckCircle size={12} weight="fill"/>
             {result.tasks_created} task{result.tasks_created === 1 ? "" : "s"} · {result.total_km ?? "—"} km
+            {result.total_traffic_min != null
+              ? <span className="text-[#7A2E18] font-semibold">
+                  · ~{Math.round(result.total_traffic_min)} min live traffic
+                </span>
+              : result.total_min != null
+                ? <span> · ~{Math.round(result.total_min)} min</span>
+                : null}
+            {result.route_source && (
+              <span className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780] font-normal ml-1">
+                via {result.route_source}
+              </span>
+            )}
           </span>
         )}
       </div>

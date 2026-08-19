@@ -6,6 +6,41 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 166 (2026-02) — Sidebar link · Map view · Traffic-aware optimizer
+
+**Fixes / features**:
+1. **Sidebar visibility** — the new `/operations/assignments` and
+   `/operations/sr-alerts` pages were mounted but not in the sidebar,
+   so office staff couldn't see the module. Both links now appear
+   under **5. OPERATIONS** (`Users` and `Bell` icons, role-gated to
+   superadmin/admin/manager/coordinator/office).
+2. **Map View for Assignment** — new tab on the Assignments page.
+   Leaflet map (OSM tiles) drops one `CircleMarker` per assigned
+   customer, coloured from a 10-hue palette that cycles per Field
+   Staff. Popup shows customer name, phone, code, current field/
+   office/vehicle assignment, and service days. Right-side legend
+   ranks staff by customer count, and unassigned customers show as
+   grey dots with a separate legend row so ops can immediately spot
+   geographic gaps (e.g. "Nedumangad ward has 40 unassigned").
+3. **Traffic-aware optimizer** — `road_route` was already provider-
+   dispatched by Iter 163; the daily-route builder now surfaces the
+   live-traffic ETA when it comes back. Response gains
+   `total_min`, `total_traffic_min`, and `route_source`; the
+   RouteBuilder UI renders `~X min live traffic` (red) when Google
+   returns `duration_in_traffic`, otherwise falls back to `~X min`
+   (free-flow) plus a tiny `via osrm/google/fallback` tag. Zero
+   code change to enable traffic — user just sets
+   `ROUTING_PROVIDER=google` + `GOOGLE_DIRECTIONS_API_KEY`.
+
+**Verified**
+- Backend: `POST /operations/assignments/build-route` returns
+  `total_min`, `total_traffic_min`, and `route_source` correctly.
+- Frontend: screenshot at `/operations/assignments` → Map View tab
+  shows Trivandrum-area customer dots coloured by staff, VIPIN
+  legend row with count 3, Unassigned row with 497 grey dots.
+  Sidebar shows both new links (Assign Field & Office Staff
+  highlighted, Urgent SR Push History below).
+
 ### Iter 165 (2026-02) — Operations · Assign Field & Office Staff for Customers
 
 **Ask**: New submodule to permanently assign Field Staff + Office Staff + Vehicle + Fixed Service Days per customer, with temporary reassignment that never disturbs the permanent route, plus a daily-route builder that checks all, lets ops uncheck, optimizes and pushes tasks to My Tasks.

@@ -6,7 +6,7 @@ import {
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
   Wallet,
   GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer, Scales,
-  Sparkle, Phone,
+  Sparkle, Phone, Bell,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { api } from "../../lib/api";
@@ -114,6 +114,10 @@ const MODULES = [
     items: [
       { to: "/operations", label: "Daily Planning & Tasks", icon: Path, perm: "operations.planning" },
       { to: "/operations/service-requests", label: "Service Requests", icon: ChatsCircle, perm: "operations.service_requests" },
+      { to: "/operations/assignments", label: "Assign Field & Office Staff", icon: Users, perm: "operations.assignments",
+        roles: ["superadmin", "admin", "manager", "service_coordinator", "office_staff", "office"] },
+      { to: "/operations/sr-alerts", label: "Urgent SR Push History", icon: Bell, perm: "operations.sr_alerts",
+        roles: ["superadmin", "admin", "manager", "service_coordinator", "office_staff", "office"] },
       { to: "/operations/service-requests/daily", label: "Daily Collection List", icon: Calendar, perm: "operations.service_requests_daily" },
       { to: "/operations/routes/daily", label: "Route · Daily View", icon: Calendar, perm: "operations.routes_daily" },
       { to: "/operations/routes/new", label: "Route · Create Plan", icon: Path, perm: "operations.routes_new" },

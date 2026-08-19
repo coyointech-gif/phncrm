@@ -447,22 +447,36 @@ async def build_route(body: BuildRouteIn,
         ordered.append(picked)
         pc = _cust_coords(picked)
         if pc: cur = pc
-    # Total road km via OSRM chained pairs — one call for the total.
-    total_km = None
+    # Total road km via chained road_route pairs — one call per hop.
+    # Iter 166 — surface `total_traffic_min` when the provider (Google)
+    # returns a live-traffic ETA; falls back gracefully to free-flow
+    # `total_min` when OSRM is in use.
+    total_km = None; total_min = None; total_traffic_min = None
+    route_source = None
     if len(ordered) >= 2 and start != (0, 0):
         try:
-            r0 = await road_route(start[0], start[1], *(_cust_coords(ordered[0]) or start))
-            total_km = r0["distance_km"]
-            prev = _cust_coords(ordered[0]) or start
+            total_km = 0.0; total_min = 0.0; total_traffic_min = 0.0
+            any_traffic = False
+            first = _cust_coords(ordered[0]) or start
+            r0 = await road_route(start[0], start[1], first[0], first[1])
+            total_km += r0["distance_km"]; total_min += r0["duration_min"]
+            if r0.get("duration_traffic_min") is not None:
+                total_traffic_min += r0["duration_traffic_min"]; any_traffic = True
+            route_source = r0.get("source")
+            prev = first
             for nxt in ordered[1:]:
                 nc = _cust_coords(nxt)
                 if not nc: continue
                 rn = await road_route(prev[0], prev[1], nc[0], nc[1])
-                total_km += rn["distance_km"]
+                total_km += rn["distance_km"]; total_min += rn["duration_min"]
+                if rn.get("duration_traffic_min") is not None:
+                    total_traffic_min += rn["duration_traffic_min"]; any_traffic = True
                 prev = nc
             total_km = round(total_km, 2)
+            total_min = round(total_min, 1)
+            total_traffic_min = round(total_traffic_min, 1) if any_traffic else None
         except Exception:
-            total_km = None
+            total_km = total_min = total_traffic_min = None
     # Create field-staff tasks (upserts to `field_staff_tasks`).
     created = 0
     if body.field_staff_id:
@@ -493,7 +507,11 @@ async def build_route(body: BuildRouteIn,
                 created += 1
     return {
         "ok": True, "ordered_customer_ids": [c["id"] for c in ordered],
-        "sequence_count": len(ordered), "total_km": total_km,
+        "sequence_count": len(ordered),
+        "total_km": total_km,
+        "total_min": total_min,
+        "total_traffic_min": total_traffic_min,
+        "route_source": route_source,
         "tasks_created": created,
     }
 
