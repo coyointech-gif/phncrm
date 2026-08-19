@@ -431,6 +431,8 @@ async def list_conversations(status: Optional[str] = None,
     # Iter 138 — enrich each conversation with the customer's live
     # presence (are they on the /me app right now, and what page?).
     convs = await _enrich_with_presence(convs, user["tenant_id"])
+    # Iter 157 — VIP/VVIP priority tier tag for staff chat inbox.
+    convs = await _enrich_with_priority_tier(convs, user["tenant_id"])
     if not group_by_phone:
         return convs
     # Group by normalized phone — return the freshest conv per phone
@@ -555,6 +557,28 @@ async def me_presence(body: PresenceIn,
         upsert=True,
     )
     return {"success": True}
+
+
+async def _enrich_with_priority_tier(convs: list, tenant_id: str) -> list:
+    """Iter 157 — attach customer priority_tier (regular/priority/vip/vvip)
+    to each conversation so the CRM inbox can render VIP badges without
+    N+1 fetches."""
+    if not convs:
+        return convs
+    cust_ids = [c.get("customer_id") for c in convs if c.get("customer_id")]
+    if not cust_ids:
+        for c in convs:
+            c["customer_priority_tier"] = "regular"
+        return convs
+    tmap: dict = {}
+    async for row in db.customers.find(
+        {"tenant_id": tenant_id, "id": {"$in": cust_ids}},
+        {"_id": 0, "id": 1, "priority_tier": 1},
+    ):
+        tmap[row["id"]] = row.get("priority_tier") or "regular"
+    for c in convs:
+        c["customer_priority_tier"] = tmap.get(c.get("customer_id")) or "regular"
+    return convs
 
 
 async def _enrich_with_presence(convs: list, tenant_id: str) -> list:

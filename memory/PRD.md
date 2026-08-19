@@ -6,6 +6,110 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 157 (2026-02) — Wave 1 · Chat & Customer UX (VIP tags · Hints · Global AI · Keyboard-safe MeChat)
+
+**Asks** (verbatim from user):
+1. Superadmin · Customer edit → tag Regular / Priority / VIP / VVIP.
+2. Superadmin · Chat top bar → global AI on/off switch (hides AI reply
+   buttons for every staff when off).
+3. Staff chat window → inline "hints" panel: last SR date/status,
+   active health request, last bill / dues, LSGD + ward, VIP tier.
+4. Staff chat window → bigger message box, "Download all chats" (all
+   customers × all chats) button in top bar.
+5. Customer app chat (`/me/chat`) → composer sits ABOVE the on-screen
+   keyboard, not hidden below the bottom nav.
+6. VIP/VVIP badge visible on staff chat list rows AND chat header
+   (icon + colored pill both).
+
+**Backend**
+- New router `chat_helpers_routes.py`:
+  - `GET/PUT /crm/settings/ai-chat {enabled}` — tenant-wide AI switch.
+    GET open to every staff role (they need to know whether to show
+    AI buttons); PUT restricted to `superadmin`. Persisted on
+    `tenant_settings.ai_chat_enabled`.
+  - `GET /crm/chat/customer-hints/{cid}` — one call, one payload:
+    `{customer, location, last_service_request, active_health_request,
+    last_invoice, due:{amount,count}}`. `due.amount` aggregated from
+    every unpaid invoice for the customer.
+- `chat_routes.py` gained `_enrich_with_priority_tier(convs, tid)` —
+  batch-fetches `customers.priority_tier` for all conversations in one
+  round-trip and attaches `customer_priority_tier` (defaults to
+  `"regular"`). Wired into `/chat/conversations` alongside the existing
+  presence enrichment.
+- `customer_routes.CustomerIn.priority_tier: Literal["regular",
+  "priority", "vip", "vvip"] = "regular"` (already in place from prior
+  patch).
+- Verified via curl:
+  - `PUT /crm/settings/ai-chat {enabled:false}` → 200, `GET` reflects.
+  - `GET /crm/chat/customer-hints/{cid}` → full payload with due
+    `₹5837.08 · 2 invoices` for the seeded customer.
+  - `GET /chat/conversations?group_by_phone=true` → PRIME MOTORSHOW
+    `tier=vip`, manju `tier=vvip` returned in one shot.
+
+**Frontend — staff (`pages/crm/Chats.jsx`)**
+- Top toolbar now shows:
+  - Live badge + count (unchanged).
+  - **AI · ON/OFF** pill visible to every staff (green when on, gray
+    when off). Testid `chat-global-ai-badge`.
+  - **Turn AI OFF/ON** button (superadmin only). Testid
+    `chat-global-ai-toggle`.
+  - **Download all chats** button opens the existing BulkExportModal
+    (already covers "all customers × all chats" via the `Include all
+    customers` checkbox and 3-format picker). Testid unchanged.
+- Conversation-list rows render the new `<VipBadge/>` (icon + pill,
+  purple gradient for VIP, gold gradient for VVIP, blue for Priority)
+  next to the customer name. Regular tier renders nothing so the row
+  stays clean. Testid `chat-conv-vip-{convId}`.
+- Right pane header: same VIP badge in large size next to the customer
+  name. Testid `chat-header-vip`.
+- New `<CustomerHintsStrip/>` renders directly under the header when
+  the conversation has a registered `customer_id`. 4-column grid:
+  `Last SR · Active health · Last bill · Dues` (colour-toned by
+  urgency — unpaid = amber, dues > 0 = maroon, clean wallet = emerald).
+  Second row shows customer code + VIP badge + LSGD + ward.
+  Testids: `chat-customer-hints`, `hint-last-sr`, `hint-active-health`,
+  `hint-last-bill`, `hint-dues`, `hint-code`, `hint-tier`,
+  `hint-location`.
+- **AI-hidden mode** — when global AI is OFF, both the header
+  `chat-auto-ai-toggle` and the composer `chat-ai-suggest` button are
+  hidden entirely (per user directive). Regular chat + templates
+  continue to work.
+- **Bigger composer** — chat pane container grew to
+  `calc(100vh - 200px) · minHeight 560`, textarea to
+  `min-h-[64px] max-h-[220px] · rows=2 · py-2.5`.
+
+**Frontend — customer app (`pages/me/MeChat.jsx`)**
+- Rewrote the layout so the composer stays glued above the fixed
+  bottom nav AND the on-screen keyboard:
+  - Container uses `height: calc(100dvh - 64px - 72px -
+    env(safe-area-inset-bottom))` — reserves room for the sticky
+    topbar (~64px) and the fixed bottom nav (~72px + safe area).
+  - Composer is `shrink-0` inside a flex-col layout so the message
+    list shrinks — never the composer.
+  - Rounded textarea (`rounded-2xl`), taller (`min-h-[46px]`) with
+    softer padding for a modern messenger feel.
+  - Send button bumped to `h-11 w-11` with `shadow-md`.
+- Header now includes the existing `<MeChatDownload/>` widget (was
+  defined but never rendered) — customer can download their own
+  transcript as TXT or CSV. Testid `me-chat-download-btn`.
+- New testid on composer wrapper: `me-chat-composer`.
+
+**Verified**
+- Screenshot (staff `/crm/chats`, superadmin, mobile 1920×900): VIP
+  badges render on both PRIME MOTORSHOW (purple pill · crown) and
+  manju nath s (VVIP gold pill · crown). AI · ON pill + Turn AI OFF
+  button + Download all chats button visible in top toolbar. Opening
+  PRIME MOTORSHOW's chat surfaces the hints strip (Last SR / Active
+  health / Last bill / Dues) beneath the header, big-VIP badge in
+  header, customer code pill + tier pill in the second row.
+- Toggling global AI OFF → toast "AI chat DISABLED tenant-wide", top
+  pill flips to gray, `chat-auto-ai-toggle` `visible=false` per
+  Playwright assertion. Toggle ON restores.
+- Screenshot (customer `/me/chat`, iPhone-sized 390×844): composer
+  and send button visible directly above the bottom nav (Home /
+  Hygiene / Health / Daily Care), message list fills the middle,
+  header + retention notice at top.
+
 ### Iter 156 (2026-02) — Field-staff login loop fix
 
 **Bug**: Field staff (and any other role using the staff-app) could log

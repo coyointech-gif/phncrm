@@ -1,0 +1,43 @@
+{
+  "summary": "Iter 157 (Wave 1 chat & customer UX) tested end-to-end. Backend: 14/14 pytest cases pass in /app/backend/tests/test_iter157_chat_helpers.py covering GET/PUT /api/crm/settings/ai-chat (superadmin-only write, 403 for admin, 401 unauth, 422 validation, persistence), GET /api/crm/chat/customer-hints/{id} (200 with full payload for valid customer incl. vvip tier, 404 for bogus id, auth-gated, admin allowed, no _id leakage), GET /api/chat/conversations customer_priority_tier enrichment (all rows carry a valid tier; vvip seed reflected), plus regression on /api/chat/stats and /api/chat/export-bulk (200). Frontend staff /crm/chats: chat-global-ai-badge ('AI · ON'), chat-global-ai-toggle ('Turn AI OFF') and chat-bulk-export-btn all render; VIP pills (chat-conv-vip-{id}) render '♛VVIP' / '♛VIP' only on tiered customers; opening a conversation renders chat-customer-hints with all 4 cells populated (Last SR 85a7d6 NEW 4d ago / Active health ambulance confirmed / Last bill ₹675 unpaid / Dues·2 ₹5,837.08); turning global AI OFF hides chat-auto-ai-toggle (display:none) and removes chat-ai-suggest, turning ON restores both, state persists across reload; BulkExportModal opens with 'Include all customers' checked = all customers x all chats. Frontend customer /me/chat at 390x844: header download menu (TXT/CSV), transcript, composer + input + send all visible; composer bottom=773px sits above fixed bottom nav top=782px (no overlap); Enter sends and the message appears in transcript and composer clears. No console errors, no 5xx in backend logs (only pre-existing phone-normalize backfill warnings at startup).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Staff /crm/chats — CustomerHintsStrip 'Active health' cell",
+        "issues": ["Renders a bare em-dash when scheduled_at is null: 'confirmed · — · Lifeline Ambulance'. Consider omitting the separator/placeholder when no schedule date exists."]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter157_chat_helpers.py",
+    "/app/test_reports/pytest/iter157.xml",
+    "/app/test_reports/get_token_iter157.py"
+  ],
+  "action_items": [
+    "Optional polish: hide the '—' placeholder in the Active-health hint cell when scheduled_at is missing.",
+    "Optional: chat-auto-ai-toggle stays in the DOM with display:none when global AI is OFF (chat-ai-suggest is unmounted). Functionally hidden, but unmounting both would be more consistent."
+  ],
+  "critical_code_review_comments": [
+    "File size: /app/frontend/src/pages/crm/Chats.jsx is 1458 lines and /app/backend/chat_routes.py is 2257 lines — both exceed the 700-line guideline; VipBadge / CustomerHintsStrip / BulkExportModal are good split candidates.",
+    "GET /api/crm/settings/ai-chat is guarded only by get_current_user (any authenticated principal, including non-staff tokens with a tenant_id, can read it) while the hints endpoint correctly uses require_roles(*STAFF_READ_ROLES). Consider aligning the read guard.",
+    "customer_hints 'due' aggregation only matches payment_status == 'unpaid' — partially-paid/overdue statuses are excluded from the dues total; confirm this matches the finance definition of dues.",
+    "db.lsgds / db.wards lookups in customer_hints are not tenant-scoped (no tenant_id filter) unlike the rest of the queries."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter157_chat_helpers.py",
+    "/app/test_reports/get_token_iter157.py"
+  ],
+  "success_rate": {"backend": "100% (14/14)", "frontend": "100% (all 11 requested checks)"},
+  "seed_data_creation": "Customer 9019069059 (id 8769131f-db26-4a8c-b8e3-564634ef5e17, 'manju nath s') left set to priority_tier='vvip' in db.customers so VIP badges/hints remain demonstrable. Chat conversation received one TEST_iter157 message from the customer side. No other data mutated; the AI-chat tenant setting was restored to its original value (ON).",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Superadmin hello.reactdm@gmail.com / Devalokam@1 (2FA OTP read from db.emails subject). Customer 9019069059 via dev_otp. Staff UI was reached by injecting rescigo_token/rescigo_user into localStorage; customer UI via rescigo_cust_token/rescigo_cust_user.",
+  "context_for_next_testing_agent": "Reusable helpers: /app/test_reports/get_token_iter157.py prints a superadmin {token,user} JSON usable for localStorage injection (keys rescigo_token / rescigo_user; customer keys rescigo_cust_token / rescigo_cust_user). 2FA OTP is obtained from db.emails (template_kind='login_otp', 4+4 digits in subject) — see _login_2fa in test_iter157_chat_helpers.py. /api/chat/conversations groups by phone by default, so the CRM inbox shows only 2 rows despite 278 total conversations; VIP tiers currently seeded: 9019069059=vvip, PRIME MOTORSHOW (8078153860)=vip. Wave 1 features all verified green; no re-test needed unless the polish items are changed.",
+  "rca_of_the_issue": "No defects found. bcrypt hash format on the superadmin record verified as $2b$ prefixed."
+}

@@ -40,6 +40,11 @@ export default function Chats() {
   const [activeId, setActiveId] = useState(null);
   const [stats, setStats] = useState(null);
   const [showBulkExport, setShowBulkExport] = useState(false);
+  // Iter 157 — tenant-wide AI switch (superadmin only can flip).
+  const [aiGlobalEnabled, setAiGlobalEnabled] = useState(true);
+  const [aiToggleBusy, setAiToggleBusy] = useState(false);
+  const { user: authUser } = useAuth();
+  const isSuperadmin = authUser?.role === "superadmin";
   // Iter 138 — Up/Down scroll buttons for the conv list.
   const convListRef = useRef(null);
   const scrollConvs = (dir) => {
@@ -62,6 +67,29 @@ export default function Chats() {
     return () => clearInterval(t);
   }, [loadConvs]);
 
+  // Iter 157 — load & poll tenant-wide AI switch.
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.get("/crm/settings/ai-chat")
+      .then(r => { if (alive) setAiGlobalEnabled(!!r.data?.enabled); })
+      .catch(() => {});
+    load();
+    const t = setInterval(load, 15000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+
+  const flipGlobalAi = async () => {
+    if (aiToggleBusy) return;
+    setAiToggleBusy(true);
+    try {
+      const next = !aiGlobalEnabled;
+      const r = await api.put("/crm/settings/ai-chat", { enabled: next });
+      setAiGlobalEnabled(!!r.data?.enabled);
+      toast.success(`AI chat ${next ? "ENABLED" : "DISABLED"} tenant-wide`);
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setAiToggleBusy(false); }
+  };
+
   const filtered = conversations.filter(c => {
     if (!q.trim()) return true;
     const k = q.trim().toLowerCase();
@@ -71,7 +99,7 @@ export default function Chats() {
   return (
     <AppShell title="Chats" subtitle="Module 4 · CRM · Customer conversations">
       {/* Toolbar */}
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
         <div className="text-[11px] uppercase tracking-[0.15em] text-[#8A8780] inline-flex items-center gap-2">
           <span className="inline-block w-2 h-2 rounded-full bg-[#2D5A27] chat-live-dot"
                 title="Chats auto-refresh every 2.5 seconds" data-testid="chat-live-dot"/>
@@ -80,12 +108,41 @@ export default function Chats() {
           {conversations.length} conversation{conversations.length === 1 ? "" : "s"}
           {filtered.length !== conversations.length && ` · ${filtered.length} shown`}
         </div>
-        <button onClick={() => setShowBulkExport(true)}
-                data-testid="chat-bulk-export-btn"
-                className="h-9 px-3 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] text-white text-xs font-semibold inline-flex items-center gap-1.5">
-          <DownloadSimple size={13} weight="fill"/>
-          Download chats
-        </button>
+        <div className="flex items-center gap-2">
+          {/* Global AI badge — visible to every staff so they know the current state */}
+          <span data-testid="chat-global-ai-badge"
+                title={aiGlobalEnabled
+                  ? "AI chat is enabled for this tenant"
+                  : "AI chat is disabled tenant-wide by superadmin"}
+                className={`inline-flex items-center gap-1 h-9 px-2.5 rounded-md text-[11px] font-semibold uppercase tracking-[0.14em] border ${
+                  aiGlobalEnabled
+                    ? "bg-[#EFF5EC] border-[#B5D5AC] text-[#1A3317]"
+                    : "bg-[#F0EFEA] border-[#E5E2D9] text-[#8A8780]"
+                }`}>
+            <Robot size={12} weight={aiGlobalEnabled ? "fill" : "regular"}/>
+            AI · {aiGlobalEnabled ? "ON" : "OFF"}
+          </span>
+          {isSuperadmin && (
+            <button onClick={flipGlobalAi} disabled={aiToggleBusy}
+                    data-testid="chat-global-ai-toggle"
+                    title={aiGlobalEnabled
+                      ? "Superadmin · Turn AI chat OFF for every staff"
+                      : "Superadmin · Turn AI chat ON for every staff"}
+                    className={`h-9 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 ${
+                      aiGlobalEnabled
+                        ? "bg-white border border-[#7A2E18] text-[#7A2E18] hover:bg-[#FBEBE5]"
+                        : "bg-[#2D5A27] hover:bg-[#3A7033] text-white"
+                    }`}>
+              {aiGlobalEnabled ? "Turn AI OFF" : "Turn AI ON"}
+            </button>
+          )}
+          <button onClick={() => setShowBulkExport(true)}
+                  data-testid="chat-bulk-export-btn"
+                  className="h-9 px-3 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] text-white text-xs font-semibold inline-flex items-center gap-1.5">
+            <DownloadSimple size={13} weight="fill"/>
+            Download all chats
+          </button>
+        </div>
       </div>
 
       {/* Stats strip */}
@@ -100,7 +157,7 @@ export default function Chats() {
       )}
 
       <div className="grid grid-cols-12 gap-4 bg-white border border-[#E5E2D9] rounded-md overflow-hidden"
-           style={{ height: "calc(100vh - 220px)", minHeight: 480 }}>
+           style={{ height: "calc(100vh - 200px)", minHeight: 560 }}>
         {/* Left pane — search+filters frozen at top, list scrolls below */}
         <div className="col-span-4 border-r border-[#E5E2D9] flex flex-col min-h-0">
           <div className="p-3 border-b border-[#E5E2D9] space-y-2 shrink-0 sticky top-0 z-10 bg-white"
@@ -146,6 +203,8 @@ export default function Chats() {
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium truncate flex items-center gap-1.5">
                       {c.customer_name || "—"}
+                      <VipBadge tier={c.customer_priority_tier}
+                                testid={`chat-conv-vip-${c.id}`}/>
                       {c.presence?.active && (
                         <span data-testid={`chat-presence-${c.id}`}
                               title={`On the customer app${c.presence.page_label ? " · " + c.presence.page_label : ""}`}
@@ -209,7 +268,8 @@ export default function Chats() {
         {/* Right pane */}
         <div className="col-span-8 flex flex-col h-full min-h-0">
           {activeId
-            ? <ChatPane cid={activeId} onClose={() => { setActiveId(null); loadConvs(); }} onDirty={loadConvs}/>
+            ? <ChatPane cid={activeId} aiGlobalEnabled={aiGlobalEnabled}
+                        onClose={() => { setActiveId(null); loadConvs(); }} onDirty={loadConvs}/>
             : (
               <div className="flex-1 flex flex-col items-center justify-center text-center text-[#8A8780]">
                 <Users size={28} weight="regular" className="mb-3 opacity-40"/>
@@ -249,8 +309,135 @@ function StatusDot({ status }) {
   return <Circle size={9} weight="fill" className={map[status] || "text-[#8A8780]"}/>;
 }
 
+// Iter 157 — VIP/VVIP priority-tier badge (icon + pill) used in the
+// staff chat inbox and chat header. Regular tier renders nothing so
+// the UI stays clean for the 95% of normal customers.
+function VipBadge({ tier, size = "sm", testid }) {
+  const t = (tier || "regular").toLowerCase();
+  if (t === "regular") return null;
+  const cfg = {
+    priority: {
+      label: "PRIORITY",
+      cls: "bg-[#DDE7F1] text-[#1F3A57] border-[#B4CDEB]",
+      icon: "★",
+    },
+    vip: {
+      label: "VIP",
+      cls: "bg-gradient-to-r from-[#EEE0F5] to-[#D8B7E8] text-[#4A1976] border-[#B589D6]",
+      icon: "♛",
+    },
+    vvip: {
+      label: "VVIP",
+      cls: "bg-gradient-to-r from-[#FFF3C4] via-[#FFD86E] to-[#F5B400] text-[#5A4600] border-[#E0AC00] shadow-sm",
+      icon: "♛",
+    },
+  }[t] || null;
+  if (!cfg) return null;
+  const px = size === "lg" ? "px-2 py-0.5 text-[10px]" : "px-1.5 py-[1px] text-[9px]";
+  return (
+    <span data-testid={testid || `vip-badge-${t}`}
+          title={`Priority tier: ${cfg.label}`}
+          className={`inline-flex items-center gap-0.5 rounded-full border uppercase font-bold tracking-[0.12em] ${px} ${cfg.cls}`}>
+      <span aria-hidden="true" className="text-[11px] leading-none">{cfg.icon}</span>
+      <span>{cfg.label}</span>
+    </span>
+  );
+}
+
+// Iter 157 — Compact hints strip that sits directly under the chat
+// header. Gives the agent instant context: last SR date+status, next
+// active health request, last invoice / total unpaid dues, LSGD +
+// ward. Data comes from /crm/chat/customer-hints/{cid}.
+function CustomerHintsStrip({ hints }) {
+  const cust = hints?.customer || {};
+  const loc = hints?.location || {};
+  const sr = hints?.last_service_request;
+  const health = hints?.active_health_request;
+  const inv = hints?.last_invoice;
+  const due = hints?.due || { amount: 0, count: 0 };
+  const fmtDate = (iso) => {
+    if (!iso) return "—";
+    try {
+      const d = new Date(iso);
+      return d.toLocaleDateString(undefined, {
+        day: "2-digit", month: "short", year: "2-digit",
+      });
+    } catch { return "—"; }
+  };
+  const daysAgo = (iso) => {
+    if (!iso) return null;
+    try {
+      const ms = Date.now() - new Date(iso).getTime();
+      const d = Math.floor(ms / 86400000);
+      if (d <= 0) return "today";
+      if (d === 1) return "1d ago";
+      return `${d}d ago`;
+    } catch { return null; }
+  };
+  return (
+    <div className="px-3 py-2 border-b border-[#E5E2D9] bg-[#F7F6F2]"
+         data-testid="chat-customer-hints">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
+        <HintCell label="Last SR"
+                  testid="hint-last-sr"
+                  value={sr ? (sr.no || sr.id?.slice(0, 6)) : "None"}
+                  sub={sr ? `${sr.status || "—"} · ${daysAgo(sr.created_at) || fmtDate(sr.created_at)}` : "no service requests yet"}/>
+        <HintCell label="Active health"
+                  testid="hint-active-health"
+                  value={health ? (health.type || "Booking") : "None"}
+                  sub={health
+                    ? `${health.status || "—"} · ${fmtDate(health.scheduled_at)}${health.partner_name ? " · " + health.partner_name : ""}`
+                    : "no active health bookings"}/>
+        <HintCell label="Last bill"
+                  testid="hint-last-bill"
+                  value={inv ? `₹${Number(inv.total || 0).toLocaleString("en-IN")}` : "—"}
+                  sub={inv
+                    ? `${inv.payment_status || "—"} · ${fmtDate(inv.created_at)}`
+                    : "no invoices yet"}
+                  tone={inv?.payment_status === "unpaid" ? "warn" : "default"}/>
+        <HintCell label={`Dues${due.count ? ` · ${due.count}` : ""}`}
+                  testid="hint-dues"
+                  value={due.amount > 0 ? `₹${Number(due.amount).toLocaleString("en-IN")}` : "None"}
+                  sub={due.amount > 0 ? "unpaid invoices" : "wallet clean"}
+                  tone={due.amount > 0 ? "danger" : "success"}/>
+      </div>
+      <div className="mt-1.5 flex items-center gap-2 text-[10px] text-[#5C5A55] flex-wrap"
+           data-testid="hint-location">
+        {cust.code && (
+          <span className="font-mono bg-white border border-[#E5E2D9] px-1.5 py-0.5 rounded"
+                data-testid="hint-code">{cust.code}</span>
+        )}
+        <VipBadge tier={cust.priority_tier} testid="hint-tier"/>
+        {loc.lsgd && (
+          <span>LSGD · <strong className="text-[#1A1A1A]">{loc.lsgd}</strong></span>
+        )}
+        {loc.ward && (
+          <span>· {loc.ward}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HintCell({ label, value, sub, testid, tone = "default" }) {
+  const toneCls = {
+    default: "bg-white border-[#E5E2D9] text-[#1A1A1A]",
+    warn:    "bg-[#FDF6E4] border-[#F0DDB2] text-[#5A4600]",
+    danger:  "bg-[#FBEBE5] border-[#EFC7B6] text-[#7A2E18]",
+    success: "bg-[#EFF5EC] border-[#B5D5AC] text-[#1A3317]",
+  }[tone] || "bg-white border-[#E5E2D9] text-[#1A1A1A]";
+  return (
+    <div data-testid={testid}
+         className={`px-2 py-1.5 rounded-md border ${toneCls}`}>
+      <div className="text-[9px] uppercase tracking-[0.14em] opacity-70">{label}</div>
+      <div className="font-semibold text-sm leading-tight truncate" title={value}>{value}</div>
+      {sub && <div className="text-[10px] opacity-70 truncate" title={sub}>{sub}</div>}
+    </div>
+  );
+}
+
 // -------- Right-pane: live chat --------
-function ChatPane({ cid, onClose, onDirty }) {
+function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
   const [conv, setConv] = useState(null);
   const [msgs, setMsgs] = useState([]);
   const [draft, setDraft] = useState("");
@@ -264,6 +451,10 @@ function ChatPane({ cid, onClose, onDirty }) {
   const [showTicketModal, setShowTicketModal] = useState(false);
   const [showLeadModal, setShowLeadModal] = useState(false);
   const [showConvertModal, setShowConvertModal] = useState(false);
+  // Iter 157 — customer hints panel (last SR, active health req, dues,
+  // location, VIP tier). Fetched only when the active conv has a
+  // registered customer_id.
+  const [hints, setHints] = useState(null);
   const scrollRef = useRef(null);
   const endRef = useRef(null);
   const lastAtRef = useRef(null);
@@ -304,6 +495,19 @@ function ChatPane({ cid, onClose, onDirty }) {
     const t = setInterval(poll, POLL_MS);
     return () => clearInterval(t);
   }, [poll]);
+
+  // Iter 157 — load customer hints when the conversation resolves to a
+  // registered customer. Non-customers (visitors / leads) skip the
+  // hints panel — nothing meaningful to show yet.
+  useEffect(() => {
+    setHints(null);
+    if (!conv?.customer_id) return;
+    let alive = true;
+    api.get(`/crm/chat/customer-hints/${conv.customer_id}`)
+      .then(r => { if (alive) setHints(r.data); })
+      .catch(() => { if (alive) setHints(null); });
+    return () => { alive = false; };
+  }, [conv?.customer_id]);
 
   // Iter 138 — Typing indicator. Poll customer typing state, and POST
   // our own typing state (throttled to 3s) so the customer sees us
@@ -422,7 +626,11 @@ function ChatPane({ cid, onClose, onDirty }) {
           <User size={16} weight="fill"/>
         </div>
         <div className="flex-1 min-w-0">
-          <div className="font-heading text-base leading-tight">{conv.customer_name}</div>
+          <div className="font-heading text-base leading-tight flex items-center gap-1.5 flex-wrap">
+            <span className="truncate">{conv.customer_name}</span>
+            <VipBadge tier={conv.customer_priority_tier} size="lg"
+                      testid="chat-header-vip"/>
+          </div>
           <div className="text-[11px] text-[#8A8780]">
             {conv.customer_phone} · Status: <strong>{conv.status}</strong>
             {conv.assigned_staff_name && <> · Assigned: {conv.assigned_staff_name}</>}
@@ -468,6 +676,7 @@ function ChatPane({ cid, onClose, onDirty }) {
         </button>
         <button onClick={toggleAutoAi} disabled={autoAiBusy}
                 data-testid="chat-auto-ai-toggle"
+                style={{ display: aiGlobalEnabled ? undefined : "none" }}
                 title={conv.auto_ai_enabled
                   ? "Auto-AI is ON — customer messages get an AI reply automatically. Click to turn off."
                   : "Auto-AI is OFF — enable to let AI reply to this customer on your behalf."}
@@ -529,6 +738,10 @@ function ChatPane({ cid, onClose, onDirty }) {
           <XCircle size={16} weight="fill"/>
         </button>
       </div>
+
+      {/* Iter 157 — Customer hints strip (last SR / active health / dues / location).
+          Renders only when the conversation has a registered customer. */}
+      {hints && <CustomerHintsStrip hints={hints}/>}
 
       {/* History drawer — past conversations from same phone */}
       {historyOpen && history && (
@@ -657,11 +870,11 @@ function ChatPane({ cid, onClose, onDirty }) {
             ref={inputRef}
             value={draft} onChange={e => { setDraft(e.target.value); if (e.target.value) notifyTyping(); }}
             onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
-            placeholder="Reply to customer… (Enter to send)"
-            rows={1}
+            placeholder="Reply to customer… (Enter to send · Shift+Enter for newline)"
+            rows={2}
             autoFocus
             data-testid="chat-input"
-            className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none focus:border-[#2D5A27] outline-none"
+            className="flex-1 min-h-[64px] max-h-[220px] px-3 py-2.5 border border-[#E5E2D9] rounded-lg text-sm resize-none focus:border-[#2D5A27] outline-none"
           />
           <TemplatePicker onPick={(t) => {
             // Iter 114 — substitute personalisation tokens using the
@@ -681,13 +894,15 @@ function ChatPane({ cid, onClose, onDirty }) {
             // fire-and-forget usage bump — never block the composer on it
             api.post(`/reply-templates/${t.id}/use`).catch(() => {});
           }}/>
-          <button onClick={aiSuggest} disabled={aiBusy}
-                  data-testid="chat-ai-suggest"
-                  title="Ask AI to draft a reply based on the chat so far"
-                  className="h-10 w-10 rounded-full border border-[#0B2B66] text-[#0B2B66] hover:bg-[#E4EAF5] disabled:opacity-60 flex items-center justify-center shrink-0">
-            <Sparkle size={16} weight={aiBusy ? "regular" : "fill"}
-                     className={aiBusy ? "animate-pulse" : ""}/>
-          </button>
+          {aiGlobalEnabled && (
+            <button onClick={aiSuggest} disabled={aiBusy}
+                    data-testid="chat-ai-suggest"
+                    title="Ask AI to draft a reply based on the chat so far"
+                    className="h-10 w-10 rounded-full border border-[#0B2B66] text-[#0B2B66] hover:bg-[#E4EAF5] disabled:opacity-60 flex items-center justify-center shrink-0">
+              <Sparkle size={16} weight={aiBusy ? "regular" : "fill"}
+                       className={aiBusy ? "animate-pulse" : ""}/>
+            </button>
+          )}
           <button onClick={send} disabled={sending || !draft.trim()}
                   data-testid="chat-send"
                   className="h-10 w-10 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white flex items-center justify-center shrink-0">

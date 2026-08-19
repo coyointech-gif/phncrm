@@ -50,6 +50,8 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     registration_cert_required: null,
     vehicle_access: true, vehicle_type: "",
     customer_type: "residential",
+    // Iter 157 — staff-only priority tier badge (regular/priority/vip/vvip)
+    priority_tier: "regular",
     // Iter 78 — auto_schedule_frequency replaces the legacy
     // service_frequency in the admin edit form. Default: on_demand.
     auto_schedule_frequency: "on_demand",
@@ -175,6 +177,7 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
         vehicle_access: !!form.vehicle_access,
         vehicle_type: form.vehicle_type || null,
         customer_type: form.customer_type,
+        priority_tier: form.priority_tier || "regular",
         auto_schedule_frequency: form.auto_schedule_frequency || "on_demand",
         primary_waste_types: form.primary_waste_types || [],
         preferred_service_category: form.preferred_service_category || null,
@@ -364,6 +367,15 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
           <div className="grid grid-cols-2 gap-4 pt-3 border-t border-[#E5E2D9]">
             <SelectField label="Customer type" value={form.customer_type} onChange={(v) => setForm(f => ({ ...f, customer_type: v }))}
                          options={[{ value: "residential", label: "Residential" }, { value: "commercial", label: "Commercial" }]} />
+            <SelectField label="Priority tier · staff-only badge" testid="cf-priority-tier"
+                         value={form.priority_tier || "regular"}
+                         onChange={(v) => setForm(f => ({ ...f, priority_tier: v }))}
+                         options={[
+                           { value: "regular", label: "Regular" },
+                           { value: "priority", label: "Priority" },
+                           { value: "vip", label: "VIP" },
+                           { value: "vvip", label: "VVIP" },
+                         ]} />
             <SelectField label="Pickup schedule" testid="cf-freq" value={form.auto_schedule_frequency || "on_demand"}
                          onChange={(v) => setForm(f => ({ ...f, auto_schedule_frequency: v }))}
                          options={[

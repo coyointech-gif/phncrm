@@ -124,10 +124,17 @@ export default function MeChat() {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-110px)] bg-white"
+    <div className="flex flex-col bg-white overflow-hidden"
+         style={{
+           /* Iter 157 — subtract topbar (~64px) + fixed bottom nav
+              (~72px + safe-area) so the composer stays visible above
+              the on-screen keyboard AND the /me app's bottom tabs. */
+           height: "calc(100dvh - 64px - 72px - env(safe-area-inset-bottom))",
+           minHeight: "300px",
+         }}
          data-testid="me-chat">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-[#E5E2D9] bg-[#FEE2E2]">
+      <div className="px-4 py-3 border-b border-[#E5E2D9] bg-[#FEE2E2] shrink-0">
         <div className="flex items-center gap-3">
           <RigoAvatar size={40} />
           <div className="flex-1 min-w-0">
@@ -146,12 +153,13 @@ export default function MeChat() {
               <span className="text-[10px] uppercase tracking-[0.14em] opacity-70">Live</span>
             </div>
           </div>
+          <MeChatDownload/>
         </div>
       </div>
 
       {/* Retention notice */}
       {showRetention && meta && (
-        <div className="mx-4 mt-3 rounded-lg bg-[#DDE7F1] border border-[#B4CDEB] p-3 text-xs text-[#1F3A57] flex items-start gap-2"
+        <div className="mx-4 mt-3 rounded-lg bg-[#DDE7F1] border border-[#B4CDEB] p-3 text-xs text-[#1F3A57] flex items-start gap-2 shrink-0"
              data-testid="me-chat-retention">
           <Warning size={14} weight="fill" className="mt-0.5 shrink-0"/>
           <div className="flex-1">{meta.retention_notice}</div>
@@ -162,8 +170,9 @@ export default function MeChat() {
         </div>
       )}
 
-      {/* Message list */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-2"
+      {/* Message list — takes all remaining space above composer */}
+      <div ref={scrollRef}
+           className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-2"
            data-testid="me-chat-scroll">
         {msgs.length === 0 && (
           <div className="text-center text-[#8A8780] text-sm mt-8">
@@ -186,8 +195,11 @@ export default function MeChat() {
         <div ref={endRef} data-testid="me-chat-end"/>
       </div>
 
-      {/* Composer — always visible, auto-focus after send */}
-      <div className="border-t border-[#E5E2D9] p-3 flex items-end gap-2 bg-white sticky bottom-0">
+      {/* Composer — glued above the message area. shrink-0 stops the
+          message list from squishing it; the parent height reserves
+          space above the fixed bottom nav. */}
+      <div className="border-t border-[#E5E2D9] px-3 py-2 flex items-end gap-2 bg-white shrink-0"
+           data-testid="me-chat-composer">
         <textarea
           ref={inputRef}
           value={draft}
@@ -195,16 +207,16 @@ export default function MeChat() {
           onKeyDown={e => {
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
           }}
-          placeholder="Type a message… (Enter to send, Shift+Enter for newline)"
+          placeholder="Type a message… (Enter to send)"
           rows={1}
           autoFocus
           data-testid="me-chat-input"
-          className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none focus:border-[#DC2626] outline-none"
+          className="flex-1 min-h-[46px] max-h-[140px] px-3 py-2.5 border border-[#E5E2D9] rounded-2xl text-sm resize-none focus:border-[#DC2626] outline-none"
         />
         <button onClick={send} disabled={sending || !draft.trim()}
                 data-testid="me-chat-send"
-                className="h-10 w-10 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60 text-white flex items-center justify-center shrink-0">
-          <PaperPlaneRight size={16} weight="fill"/>
+                className="h-11 w-11 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60 text-white flex items-center justify-center shrink-0 shadow-md">
+          <PaperPlaneRight size={18} weight="fill"/>
         </button>
       </div>
     </div>

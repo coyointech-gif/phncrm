@@ -78,6 +78,9 @@ class CustomerIn(BaseModel):
     auto_schedule_package_id: Optional[str] = None
     service_frequency: Literal["weekly", "bi-weekly", "monthly", "on_demand"] = "weekly"
     customer_type: Literal["residential", "commercial"] = "residential"
+    # Iter 157 — priority tier is a staff-only tag surfaced on chat +
+    # dashboards; customer-facing UI never sees it. Default: "regular".
+    priority_tier: Literal["regular", "priority", "vip", "vvip"] = "regular"
     # New (iter 10)
     preferred_service_category: Optional[Literal["drop", "home_service", "both"]] = None
     package_id: Optional[str] = None
