@@ -110,6 +110,7 @@ import PerformanceTracking from "./pages/admin/PerformanceTracking";
 import MyDuty from "./pages/admin/MyDuty";
 import ServiceRequestList from "./pages/operations/ServiceRequestList";
 import SrAlertHistory from "./pages/operations/SrAlertHistory";
+import Assignments from "./pages/operations/Assignments";
 import ServiceRequestForm from "./pages/operations/ServiceRequestForm";
 import ServiceRequestDetail from "./pages/operations/ServiceRequestDetail";
 import DailyServiceRequests from "./pages/operations/DailyServiceRequests";
@@ -397,6 +398,7 @@ function App() {
             <Route path="/operations" element={<P><Operations /></P>} />
             <Route path="/operations/service-requests" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ServiceRequestList /></P>} />
             <Route path="/operations/sr-alerts" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><SrAlertHistory /></P>} />
+            <Route path="/operations/assignments" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><Assignments /></P>} />
             <Route path="/operations/service-requests/daily" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><DailyServiceRequests /></P>} />
             <Route path="/operations/service-requests/new" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ServiceRequestForm /></P>} />
             <Route path="/operations/service-requests/:id" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><ServiceRequestDetail /></P>} />

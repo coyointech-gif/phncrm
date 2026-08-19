@@ -6,6 +6,33 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 165 (2026-02) — Operations · Assign Field & Office Staff for Customers
+
+**Ask**: New submodule to permanently assign Field Staff + Office Staff + Vehicle + Fixed Service Days per customer, with temporary reassignment that never disturbs the permanent route, plus a daily-route builder that checks all, lets ops uncheck, optimizes and pushes tasks to My Tasks.
+
+**Backend — `assignments_routes.py`**
+- `POST /operations/assignments/bulk` — set field/office/vehicle/days on N customers at once. Denormalises staff/vehicle names, logs a `bulk_assign` history row per customer.
+- `GET /operations/assignments/matrix?district/lsgd/ward/health_zone/field_staff/office_staff/vehicle/day/unassigned=` — filterable customer list with all assignment fields.
+- `GET /operations/assignments/summary` — per Field Staff / Office Staff / Vehicle / Day-of-week counts + unassigned count.
+- `POST /operations/assignments/reassign` — `{kind: "temporary"|"permanent"}`. Temporary writes `customer_assignments_temp` (per-date override); permanent updates `customers.responsible_*`. Both audit-log.
+- `GET /operations/assignments/effective/{cid}?date=` — resolves permanent + any active temp override for a given date. Returns `effective_kind: "permanent"|"temporary"` so SR creation can show ops which owner is in force.
+- `GET /operations/assignments/history/{cid}` — full audit trail.
+- `POST /operations/assignments/build-route` — takes picked customer ids + target date + optional staff/vehicle/day; nearest-neighbour orders them from the staff's last GPS, chained-OSRM computes `total_km`, and upserts sequenced `field_staff_tasks` (source `assignment_route`).
+- Boot-time background loop `_expire_temp_assignments_loop`: every 6 h marks any `customer_assignments_temp` whose `apply_date < today` as `expired`, so tomorrow's SR creation ignores yesterday's temp override without any manual clean-up.
+
+**Frontend — `pages/operations/Assignments.jsx`** (mounted at `/operations/assignments`)
+- Five summary tiles at the top (field staff active, office coords, vehicles in use, unassigned in red, route days used out of 7).
+- Three tabs: **Assignment List**, **Calendar**, **Daily Route**.
+- Assignment List: 8 filters (District/LSGD/Ward/Health-Zone + Field/Office/Vehicle/Day) + Select-all + a bulk **Assign** button that opens the AssignModal — Field / Office / Vehicle pickers + day-pill row (Mon-Sun) + optional reason. Each row exposes a **History** link that opens a modal showing every past change (kind badge + before/after + reason + who + when).
+- Calendar: 7-day service-load grid with per-day green bars, plus mini tables of the top per-Field-Staff / per-Office-Staff / per-Vehicle counts.
+- Daily Route builder: pick Field Staff / Vehicle / Day + Target date → **Load roster** pre-checks every customer on that route → uncheck non-service → **Optimize & push** builds the sequence, shows the ordered list with numbered sequence badges, tells ops how many tasks were pushed and the total km. Uses the same customer table so nothing new to learn.
+
+**Verified via curl** (all seeded on manju + 2 other customers)
+- Bulk assign: `updated:3, customer_count:3` → summary reflects VIPIN=3 and Mon/Thu counts.
+- Temp reassign for `apply_date=2026-08-22`: `effective_kind=temporary`, override reveals VYSHAJ with the leave reason; on any other date `effective_kind=permanent`. Two history rows recorded.
+- Build route: 2 customers ordered, `sequence_count:2, tasks_created:2`.
+- Screenshot verified all three tabs render with real data.
+
 ### Iter 164 (2026-02) — Cascade escalation + Push Alert History panel
 
 **Asks**:

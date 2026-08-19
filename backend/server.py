@@ -32,6 +32,7 @@ from eagleeye_routes import router as eagleeye_router  # noqa: E402
 from chat_helpers_routes import router as chat_helpers_router
 from sr_inbox_routes import router as sr_inbox_router
 from sr_alert_routes import router as sr_alert_router
+from assignments_routes import router as assignments_router, start_expiry_loop as start_assign_expiry
 from reply_templates_routes import router as reply_templates_router  # noqa: E402
 from voice_grievance_routes import router as voice_grievance_router, ensure_voice_indexes  # noqa: E402
 from chat_routes import router as chat_router, ensure_chat_indexes  # noqa: E402
@@ -186,6 +187,7 @@ api_router.include_router(eagleeye_router)
 api_router.include_router(chat_helpers_router)
 api_router.include_router(sr_inbox_router)
 api_router.include_router(sr_alert_router)
+api_router.include_router(assignments_router)
 api_router.include_router(reply_templates_router)
 api_router.include_router(voice_grievance_router)
 api_router.include_router(chat_router)
@@ -346,6 +348,8 @@ async def startup_event():
     await ensure_archive_indexes()  # Iter 121 — tickets_archive TTL (30-day)
     from gps_pings_service import ensure_index as ensure_gps_index  # Iter 153
     await ensure_gps_index()
+    # Iter 165 — background sweep to auto-expire temp assignments.
+    start_assign_expiry()
     # Iter 158 — one-shot backfill: any customer created before the
     # priority_tier field was introduced gets the default "regular"
     # tier so the VIP sorting UI always renders a valid value.

@@ -1,0 +1,557 @@
+import React, { useEffect, useMemo, useState } from "react";
+import AppShell from "../../components/layout/AppShell";
+import { api, formatApiError } from "../../lib/api";
+import { toast } from "sonner";
+import {
+  Users, UserPlus, ArrowsClockwise, Path, CalendarBlank,
+  Truck, MapPin, Clock, CheckCircle,
+} from "@phosphor-icons/react";
+
+const DAYS = [
+  { code: "mon", label: "Mon" }, { code: "tue", label: "Tue" },
+  { code: "wed", label: "Wed" }, { code: "thu", label: "Thu" },
+  { code: "fri", label: "Fri" }, { code: "sat", label: "Sat" },
+  { code: "sun", label: "Sun" },
+];
+
+export default function Assignments() {
+  const [tab, setTab] = useState("matrix");   // matrix | calendar | route
+  const [filters, setFilters] = useState({
+    district_id: "", lsgd_id: "", ward_id: "", health_zone_id: "",
+    field_staff_id: "", office_staff_id: "", vehicle_id: "", day: "",
+    unassigned: false,
+  });
+  const [customers, setCustomers] = useState([]);
+  const [selected, setSelected] = useState(new Set());
+  const [summary, setSummary] = useState(null);
+  const [staff, setStaff] = useState([]);
+  const [officeUsers, setOfficeUsers] = useState([]);
+  const [vehicles, setVehicles] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [showAssignModal, setShowAssignModal] = useState(false);
+  const [historyFor, setHistoryFor] = useState(null);
+
+  const loadAll = async () => {
+    setLoading(true);
+    try {
+      const [c, s, fs, u, v] = await Promise.all([
+        api.get(`/operations/assignments/matrix?${new URLSearchParams(
+          Object.entries(filters).filter(([, v]) => v)
+        )}`),
+        api.get("/operations/assignments/summary"),
+        api.get("/staff"),
+        api.get("/users").catch(() => ({ data: [] })),
+        api.get("/vehicles").catch(() => ({ data: [] })),
+      ]);
+      setCustomers(c.data.customers || []);
+      setSummary(s.data);
+      const arrayify = (d) => Array.isArray(d) ? d : (d.items || []);
+      setStaff(arrayify(fs.data));
+      setOfficeUsers(arrayify(u.data).filter(x =>
+        ["office", "office_staff", "manager", "service_coordinator", "coordinator"].includes(x.role)));
+      setVehicles(arrayify(v.data));
+    } catch (e) { toast.error(formatApiError(e)); }
+    setLoading(false);
+  };
+  useEffect(() => { loadAll(); /* eslint-disable-next-line */ }, [filters]);
+
+  const toggleSelect = (id) => {
+    const n = new Set(selected);
+    if (n.has(id)) n.delete(id); else n.add(id);
+    setSelected(n);
+  };
+  const toggleAll = () => {
+    setSelected(selected.size === customers.length ? new Set() : new Set(customers.map(c => c.id)));
+  };
+
+  return (
+    <AppShell>
+      <div className="max-w-7xl mx-auto p-4 md:p-6" data-testid="assignments-page">
+        <div className="mb-5">
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">
+            Operations · Fixed responsibility
+          </div>
+          <h1 className="font-heading text-3xl mt-1 flex items-center gap-2">
+            <Users size={22} weight="duotone" color="#2D5A27"/>
+            Assign Field & Office Staff
+          </h1>
+          <div className="text-[11px] text-[#5C5A55] mt-1">
+            Fixed customer → field staff · office staff · vehicle · service days.
+            Temporary overrides never touch the permanent route.
+          </div>
+        </div>
+
+        {/* Summary tiles */}
+        {summary && (
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
+            <Tile label="Field staff active" value={summary.per_field_staff.length}/>
+            <Tile label="Office coords" value={summary.per_office_staff.length}/>
+            <Tile label="Vehicles in use" value={summary.per_vehicle.length}/>
+            <Tile label="Unassigned" value={summary.unassigned} tone="danger"/>
+            <Tile label="Route days"
+                    value={summary.per_day.filter(d => d.count > 0).length + " / 7"}/>
+          </div>
+        )}
+
+        {/* Tabs */}
+        <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden mb-4">
+          {["matrix", "calendar", "route"].map(t => (
+            <button key={t} onClick={() => setTab(t)}
+                    data-testid={`assign-tab-${t}`}
+                    className={`px-3 h-9 text-xs font-medium capitalize ${
+                      tab === t ? "bg-[#2D5A27] text-white" : "bg-white text-[#5C5A55] hover:bg-[#F7F6F2]"
+                    }`}>
+              {t === "matrix" ? "Assignment list" : t === "calendar" ? "Calendar" : "Daily route"}
+            </button>
+          ))}
+        </div>
+
+        {tab === "matrix" && (
+          <MatrixView filters={filters} setFilters={setFilters}
+                       staff={staff} officeUsers={officeUsers} vehicles={vehicles}
+                       customers={customers} selected={selected}
+                       toggleSelect={toggleSelect} toggleAll={toggleAll}
+                       loading={loading}
+                       onAssign={() => setShowAssignModal(true)}
+                       onHistory={setHistoryFor}/>
+        )}
+        {tab === "calendar" && summary && <CalendarView summary={summary}/>}
+        {tab === "route" && (
+          <RouteBuilder staff={staff} vehicles={vehicles}/>
+        )}
+
+        {showAssignModal && (
+          <AssignModal selectedIds={[...selected]}
+                        staff={staff} officeUsers={officeUsers} vehicles={vehicles}
+                        onClose={() => setShowAssignModal(false)}
+                        onDone={() => { setShowAssignModal(false); setSelected(new Set()); loadAll(); }}/>
+        )}
+        {historyFor && (
+          <HistoryModal customerId={historyFor} onClose={() => setHistoryFor(null)}/>
+        )}
+      </div>
+    </AppShell>
+  );
+}
+
+function Tile({ label, value, tone }) {
+  const cls = tone === "danger"
+    ? "bg-[#FBEBE5] border-[#EFC7B6]"
+    : "bg-white border-[#E5E2D9]";
+  return (
+    <div className={`border rounded-md p-4 ${cls}`}>
+      <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780]">{label}</div>
+      <div className="font-heading text-2xl mt-1">{value}</div>
+    </div>
+  );
+}
+
+function MatrixView({ filters, setFilters, staff, officeUsers, vehicles, customers, selected, toggleSelect, toggleAll, loading, onAssign, onHistory }) {
+  const upd = (k, v) => setFilters({ ...filters, [k]: v });
+  return (
+    <>
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-3 mb-4 grid grid-cols-2 md:grid-cols-4 gap-2 items-end">
+        <FilterInput label="District" value={filters.district_id} onChange={v => upd("district_id", v)} testid="f-district"/>
+        <FilterInput label="LSGD" value={filters.lsgd_id} onChange={v => upd("lsgd_id", v)} testid="f-lsgd"/>
+        <FilterInput label="Ward" value={filters.ward_id} onChange={v => upd("ward_id", v)} testid="f-ward"/>
+        <FilterInput label="Health zone" value={filters.health_zone_id} onChange={v => upd("health_zone_id", v)} testid="f-hz"/>
+        <FilterSelect label="Field staff" value={filters.field_staff_id}
+                       onChange={v => upd("field_staff_id", v)} options={staff.map(s => ({ id: s.id, label: s.name }))} testid="f-fs"/>
+        <FilterSelect label="Office staff" value={filters.office_staff_id}
+                       onChange={v => upd("office_staff_id", v)} options={officeUsers.map(s => ({ id: s.id, label: s.name || s.email }))} testid="f-os"/>
+        <FilterSelect label="Vehicle" value={filters.vehicle_id}
+                       onChange={v => upd("vehicle_id", v)} options={vehicles.map(v => ({ id: v.id, label: v.registration_no || v.number }))} testid="f-veh"/>
+        <FilterSelect label="Service day" value={filters.day}
+                       onChange={v => upd("day", v)} options={DAYS.map(d => ({ id: d.code, label: d.label }))} testid="f-day"/>
+      </div>
+
+      <div className="flex items-center justify-between mb-2">
+        <div className="text-[11px] uppercase tracking-[0.14em] text-[#8A8780]">
+          {customers.length} customer{customers.length === 1 ? "" : "s"} · {selected.size} selected
+          {loading && <span className="ml-2 italic">loading…</span>}
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={toggleAll} data-testid="assign-select-all"
+                  className="h-8 px-3 rounded border border-[#E5E2D9] text-xs">
+            {selected.size === customers.length ? "Clear all" : "Select all"}
+          </button>
+          <button onClick={onAssign} disabled={selected.size === 0}
+                  data-testid="assign-open-modal"
+                  className="h-8 px-3 rounded bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1">
+            <UserPlus size={12} weight="fill"/>
+            Assign {selected.size > 0 && `(${selected.size})`}
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-white border border-[#E5E2D9] rounded-md overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.14em] text-[#8A8780]">
+            <tr>
+              <th className="px-2 py-2 w-8"></th>
+              <th className="text-left px-2 py-2">Customer</th>
+              <th className="text-left px-2 py-2">Field staff</th>
+              <th className="text-left px-2 py-2">Office staff</th>
+              <th className="text-left px-2 py-2">Vehicle</th>
+              <th className="text-left px-2 py-2">Days</th>
+              <th className="text-left px-2 py-2 w-24"></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#F0ECE3]">
+            {customers.map(c => (
+              <tr key={c.id} data-testid={`assign-row-${c.id}`}
+                  className={selected.has(c.id) ? "bg-[#F0F7EE]" : ""}>
+                <td className="px-2 py-1.5 text-center">
+                  <input type="checkbox" checked={selected.has(c.id)}
+                         onChange={() => toggleSelect(c.id)}
+                         data-testid={`assign-check-${c.id}`}
+                         className="accent-[#2D5A27]"/>
+                </td>
+                <td className="px-2 py-1.5">
+                  <div className="font-medium truncate max-w-[220px]">{c.name}</div>
+                  <div className="text-[10px] text-[#8A8780]">{c.phone} {c.customer_code && <>· {c.customer_code}</>}</div>
+                </td>
+                <td className="px-2 py-1.5">{c.responsible_field_staff_name || <span className="text-[#8A8780] italic">—</span>}</td>
+                <td className="px-2 py-1.5">{c.responsible_office_staff_name || <span className="text-[#8A8780] italic">—</span>}</td>
+                <td className="px-2 py-1.5">{c.assigned_vehicle_no || <span className="text-[#8A8780] italic">—</span>}</td>
+                <td className="px-2 py-1.5 text-[11px]">
+                  {(c.service_days || []).length > 0
+                    ? (c.service_days || []).map(d => d.toUpperCase()).join(" · ")
+                    : <span className="text-[#8A8780] italic">—</span>}
+                </td>
+                <td className="px-2 py-1.5 text-right">
+                  <button onClick={() => onHistory(c.id)}
+                          data-testid={`assign-hist-${c.id}`}
+                          className="text-[11px] text-[#0B2B66] underline">
+                    History
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {customers.length === 0 && !loading && (
+              <tr><td colSpan="7" className="p-8 text-center text-sm text-[#8A8780] italic">No customers match this filter.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+const FilterInput = ({ label, value, onChange, testid }) => (
+  <div>
+    <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">{label}</label>
+    <input value={value} onChange={e => onChange(e.target.value)}
+           data-testid={testid} placeholder="—"
+           className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+  </div>
+);
+const FilterSelect = ({ label, value, onChange, options, testid }) => (
+  <div>
+    <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">{label}</label>
+    <select value={value} onChange={e => onChange(e.target.value)}
+            data-testid={testid}
+            className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
+      <option value="">— any —</option>
+      {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+    </select>
+  </div>
+);
+
+function CalendarView({ summary }) {
+  const max = Math.max(...summary.per_day.map(d => d.count), 1);
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md p-4">
+      <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-3">
+        Day-of-week service load
+      </div>
+      <div className="grid grid-cols-7 gap-2">
+        {summary.per_day.map(d => (
+          <div key={d.day} data-testid={`day-tile-${d.day}`}
+               className="border border-[#E5E2D9] rounded p-3 text-center">
+            <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780]">{d.day}</div>
+            <div className="font-heading text-2xl my-1">{d.count}</div>
+            <div className="h-1 bg-[#E5E2D9] rounded overflow-hidden">
+              <div style={{ width: `${(d.count / max) * 100}%` }}
+                   className="h-full bg-[#2D5A27]"/>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-5">
+        <MiniTable title="Per field staff" rows={summary.per_field_staff.slice(0, 10)} keyFn={r => r.id} label={r => r.name} count={r => r.count}/>
+        <MiniTable title="Per office staff" rows={summary.per_office_staff.slice(0, 10)} keyFn={r => r.id} label={r => r.name} count={r => r.count}/>
+        <MiniTable title="Per vehicle" rows={summary.per_vehicle.slice(0, 10)} keyFn={r => r.id} label={r => r.no} count={r => r.count}/>
+      </div>
+    </div>
+  );
+}
+
+function MiniTable({ title, rows, keyFn, label, count }) {
+  return (
+    <div className="border border-[#E5E2D9] rounded">
+      <div className="px-3 py-2 bg-[#F7F6F2] text-[10px] uppercase tracking-[0.14em] text-[#8A8780] font-semibold">{title}</div>
+      <div className="divide-y divide-[#F0ECE3]">
+        {rows.map(r => (
+          <div key={keyFn(r)} className="flex justify-between px-3 py-1.5 text-[13px]">
+            <span className="truncate">{label(r)}</span>
+            <span className="font-semibold">{count(r)}</span>
+          </div>
+        ))}
+        {rows.length === 0 && <div className="p-3 text-xs text-[#8A8780] italic text-center">Nothing yet.</div>}
+      </div>
+    </div>
+  );
+}
+
+function AssignModal({ selectedIds, staff, officeUsers, vehicles, onClose, onDone }) {
+  const [fs, setFs] = useState(""); const [os, setOs] = useState("");
+  const [vid, setVid] = useState(""); const [days, setDays] = useState([]);
+  const [reason, setReason] = useState(""); const [busy, setBusy] = useState(false);
+  const toggleDay = (d) => setDays(days.includes(d) ? days.filter(x => x !== d) : [...days, d]);
+  const submit = async () => {
+    if (!fs && !os && !vid && days.length === 0) {
+      toast.error("Set at least one field to assign"); return;
+    }
+    setBusy(true);
+    try {
+      const r = await api.post("/operations/assignments/bulk", {
+        customer_ids: selectedIds,
+        responsible_field_staff_id: fs || null,
+        responsible_office_staff_id: os || null,
+        assigned_vehicle_id: vid || null,
+        service_days: days,
+        reason: reason.trim() || null,
+      });
+      toast.success(`Assigned ${r.data.updated} customer${r.data.updated === 1 ? "" : "s"}`);
+      onDone();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}
+         data-testid="assign-modal">
+      <div className="bg-white rounded-lg border border-[#E5E2D9] w-full max-w-lg p-5 space-y-4"
+           onClick={e => e.stopPropagation()}>
+        <div>
+          <div className="text-[11px] uppercase tracking-[0.14em] text-[#2D5A27] font-semibold">
+            Bulk assignment
+          </div>
+          <div className="font-heading text-lg mt-1">{selectedIds.length} customer{selectedIds.length === 1 ? "" : "s"}</div>
+        </div>
+        <PickerSelect label="Field staff" value={fs} onChange={setFs}
+                       options={staff.map(s => ({ id: s.id, label: s.name }))} testid="assign-fs"/>
+        <PickerSelect label="Office staff" value={os} onChange={setOs}
+                       options={officeUsers.map(s => ({ id: s.id, label: s.name || s.email }))} testid="assign-os"/>
+        <PickerSelect label="Vehicle" value={vid} onChange={setVid}
+                       options={vehicles.map(v => ({ id: v.id, label: v.registration_no || v.number }))} testid="assign-veh"/>
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">Service days</label>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {DAYS.map(d => (
+              <button key={d.code} onClick={() => toggleDay(d.code)}
+                      data-testid={`assign-day-${d.code}`}
+                      className={`px-3 h-8 rounded-full border text-xs font-medium ${
+                        days.includes(d.code)
+                          ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                          : "border-[#E5E2D9] bg-white text-[#5C5A55]"
+                      }`}>{d.label}</button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">Reason (optional)</label>
+          <input value={reason} onChange={e => setReason(e.target.value)}
+                 placeholder="e.g. Initial route plan Aug 2026"
+                 data-testid="assign-reason"
+                 className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+        </div>
+        <div className="flex justify-end gap-2">
+          <button onClick={onClose} className="h-9 px-3 rounded border border-[#E5E2D9] text-sm">Cancel</button>
+          <button onClick={submit} disabled={busy}
+                  data-testid="assign-submit"
+                  className="h-9 px-4 rounded bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium">
+            {busy ? "Saving…" : `Assign ${selectedIds.length}`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const PickerSelect = ({ label, value, onChange, options, testid }) => (
+  <div>
+    <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">{label}</label>
+    <select value={value} onChange={e => onChange(e.target.value)}
+            data-testid={testid}
+            className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
+      <option value="">— don&apos;t change —</option>
+      {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+    </select>
+  </div>
+);
+
+function HistoryModal({ customerId, onClose }) {
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    api.get(`/operations/assignments/history/${customerId}`)
+       .then(r => setRows(r.data.history || []))
+       .catch(() => setRows([]));
+  }, [customerId]);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}
+         data-testid="history-modal">
+      <div className="bg-white rounded-lg border border-[#E5E2D9] w-full max-w-2xl max-h-[85vh] flex flex-col"
+           onClick={e => e.stopPropagation()}>
+        <div className="px-5 py-3 border-b border-[#E5E2D9]">
+          <div className="text-[11px] uppercase tracking-[0.14em] text-[#8A8780] font-semibold">Assignment history</div>
+          <div className="font-heading text-lg mt-1">Customer</div>
+        </div>
+        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+          {rows === null && <div className="text-sm text-[#8A8780] italic">Loading…</div>}
+          {rows && rows.length === 0 && <div className="text-sm text-[#8A8780] italic">No changes yet.</div>}
+          {rows && rows.map(h => (
+            <div key={h.id} className="border border-[#E5E2D9] rounded p-3 text-sm"
+                 data-testid={`hist-row-${h.id}`}>
+              <div className="flex justify-between items-center">
+                <span className={`text-[10px] uppercase tracking-[0.14em] font-bold px-2 py-0.5 rounded-full ${
+                  h.kind === "permanent" ? "bg-[#EFF5EC] text-[#1A3317]"
+                  : h.kind === "temporary" ? "bg-[#FDF6E4] text-[#5A4600]"
+                  : "bg-[#DDE7F1] text-[#1F3A57]"
+                }`}>{h.kind}</span>
+                <span className="text-[10px] text-[#8A8780]">{new Date(h.ts).toLocaleString()}</span>
+              </div>
+              <div className="text-[11px] mt-2 grid grid-cols-2 gap-2">
+                <div>
+                  <div className="text-[9px] uppercase text-[#8A8780]">Before</div>
+                  <div>Field: {h.before?.field_staff_name || "—"}</div>
+                  <div>Office: {h.before?.office_staff_name || "—"}</div>
+                </div>
+                <div>
+                  <div className="text-[9px] uppercase text-[#8A8780]">After</div>
+                  <div>Field: {h.after?.field_staff_name || "—"}</div>
+                  <div>Office: {h.after?.office_staff_name || "—"}</div>
+                </div>
+              </div>
+              {h.apply_date && <div className="text-[11px] mt-1 text-[#5C5A55]">Applies to date: <strong>{h.apply_date}</strong></div>}
+              {h.reason && <div className="text-[11px] italic text-[#5C5A55] mt-1">&ldquo;{h.reason}&rdquo;</div>}
+              <div className="text-[10px] text-[#8A8780] mt-1">by {h.changed_by_name}</div>
+            </div>
+          ))}
+        </div>
+        <div className="px-5 py-3 border-t border-[#E5E2D9] text-right">
+          <button onClick={onClose} className="h-9 px-3 rounded border border-[#E5E2D9] text-sm">Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RouteBuilder({ staff, vehicles }) {
+  const [fs, setFs] = useState(""); const [vid, setVid] = useState("");
+  const [day, setDay] = useState(""); const [date, setDate] = useState("");
+  const [customers, setCustomers] = useState([]);
+  const [checked, setChecked] = useState(new Set());
+  const [result, setResult] = useState(null); const [busy, setBusy] = useState(false);
+
+  const loadRoster = async () => {
+    if (!fs && !vid && !day) { toast.error("Pick at least one filter"); return; }
+    setBusy(true); setResult(null);
+    try {
+      const q = new URLSearchParams();
+      if (fs) q.set("field_staff_id", fs);
+      if (vid) q.set("vehicle_id", vid);
+      if (day) q.set("day", day);
+      const r = await api.get(`/operations/assignments/matrix?${q}`);
+      setCustomers(r.data.customers || []);
+      setChecked(new Set((r.data.customers || []).map(c => c.id))); // all checked
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+  const toggle = (id) => {
+    const n = new Set(checked); if (n.has(id)) n.delete(id); else n.add(id); setChecked(n);
+  };
+  const optimize = async () => {
+    if (!date) { toast.error("Pick a target date"); return; }
+    if (checked.size === 0) { toast.error("Select at least one customer"); return; }
+    setBusy(true); setResult(null);
+    try {
+      const r = await api.post("/operations/assignments/build-route", {
+        field_staff_id: fs || null, vehicle_id: vid || null,
+        day_of_week: day || null, date,
+        customer_ids: [...checked],
+      });
+      setResult(r.data);
+      // Reorder customers to reflect optimized sequence.
+      const map = new Map(customers.map(c => [c.id, c]));
+      setCustomers(r.data.ordered_customer_ids.map(id => map.get(id)).filter(Boolean));
+      toast.success(`Route optimized · ${r.data.tasks_created} task${r.data.tasks_created === 1 ? "" : "s"} pushed`);
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md p-4"
+         data-testid="route-builder">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 items-end mb-3">
+        <FilterSelect label="Field staff" value={fs} onChange={setFs}
+                       options={staff.map(s => ({ id: s.id, label: s.name }))} testid="rb-fs"/>
+        <FilterSelect label="Vehicle" value={vid} onChange={setVid}
+                       options={vehicles.map(v => ({ id: v.id, label: v.registration_no || v.number }))} testid="rb-veh"/>
+        <FilterSelect label="Day of week" value={day} onChange={setDay}
+                       options={DAYS.map(d => ({ id: d.code, label: d.label }))} testid="rb-day"/>
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">Target date</label>
+          <input type="date" value={date} onChange={e => setDate(e.target.value)}
+                 data-testid="rb-date"
+                 className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+        </div>
+      </div>
+      <div className="flex items-center gap-2 mb-3">
+        <button onClick={loadRoster} disabled={busy}
+                data-testid="rb-load"
+                className="h-9 px-3 rounded border border-[#E5E2D9] text-sm inline-flex items-center gap-1">
+          <ArrowsClockwise size={12}/>Load roster
+        </button>
+        <button onClick={optimize} disabled={busy || customers.length === 0}
+                data-testid="rb-optimize"
+                className="h-9 px-3 rounded bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center gap-1">
+          <Path size={12} weight="fill"/>
+          Optimize & push {checked.size > 0 && `(${checked.size})`}
+        </button>
+        {result && (
+          <span className="text-[11px] text-[#2D5A27] inline-flex items-center gap-1">
+            <CheckCircle size={12} weight="fill"/>
+            {result.tasks_created} task{result.tasks_created === 1 ? "" : "s"} · {result.total_km ?? "—"} km
+          </span>
+        )}
+      </div>
+      <div className="border border-[#E5E2D9] rounded max-h-[520px] overflow-y-auto">
+        {customers.length === 0 && (
+          <div className="p-6 text-center text-sm text-[#8A8780] italic">
+            Pick filters and click <strong>Load roster</strong>.
+          </div>
+        )}
+        {customers.map((c, i) => (
+          <label key={c.id}
+                 data-testid={`rb-row-${c.id}`}
+                 className="flex items-center gap-2 px-3 py-2 border-b border-[#F0ECE3] last:border-b-0 hover:bg-[#F7F6F2] cursor-pointer">
+            <input type="checkbox" checked={checked.has(c.id)}
+                   onChange={() => toggle(c.id)}
+                   className="accent-[#2D5A27]"/>
+            {result && (
+              <span className="w-6 h-6 rounded-full bg-[#2D5A27] text-white flex items-center justify-center text-[11px] font-bold">
+                {i + 1}
+              </span>
+            )}
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-medium truncate">{c.name}</div>
+              <div className="text-[11px] text-[#5C5A55]">
+                {c.phone} · {(c.service_days || []).map(d => d.toUpperCase()).join(",")}
+              </div>
+            </div>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
