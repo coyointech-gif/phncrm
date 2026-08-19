@@ -1,0 +1,24 @@
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3YTExYzlkNS04YmFhLTQ1NWItODZkNS1kNTEwY2ZlMjFlZTgiLCJwaG9uZSI6Ijk0NDc3MzkwNTkiLCJ0ZW5hbnRfaWQiOiJ0ZW5hbnRfcmVzY2lnb19kZWZhdWx0IiwiZGV2aWNlX2lkIjoiIiwidHlwZSI6InN0YWZmIiwiZXhwIjoxNzg5NzY4NDcxfQ._ZRpW_24Ucu-cv9dhJb1jzAVbJDX6Fdcf8QVJhrW1LE",
+  "staff": {
+    "id": "7a11c9d5-8baa-455b-86d5-d510cfe21ee8",
+    "name": "sam",
+    "phone": "9447739059",
+    "role": "field_staff",
+    "status": "on_duty",
+    "zone_id": null
+  },
+  "task_id": "FE170_task",
+  "customer": {
+    "id": "8769131f-db26-4a8c-b8e3-564634ef5e17",
+    "name": "manju nath s ",
+    "phone": "9019069059",
+    "latitude": 8.466948488641332,
+    "longitude": 77.0022888251657
+  },
+  "qr_codes": [
+    "FE170_QR0",
+    "FE170_QR1",
+    "FE170_QR2"
+  ]
+}

@@ -46,6 +46,10 @@ export default function StaffTaskDetail() {
   const [nonQrWeights, setNonQrWeights] = useState({}); // waste_type_id → kg (non-QR mode)
   const [extras, setExtras] = useState([]);
   const [notes, setNotes] = useState("");
+  // Iter 170 — customer's in-house bags for the multi-select Start-Job flow.
+  const [assignedBags, setAssignedBags] = useState({ in_house: [], totals: null });
+  const [selectedAssigned, setSelectedAssigned] = useState(new Set());
+  const [bulkKgPerBag, setBulkKgPerBag] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -53,17 +57,31 @@ export default function StaffTaskDetail() {
       setCtx(r.data);
       // Hydrate any previously collected bags so re-opening the task
       // doesn't lose progress.
-      const prev = (r.data.collected_bags || []).map((b) => ({
-        qr_code: b.qr_code,
-        color: b.color,
-        bag_type: b.bag_type,
-        weights: b.waste_type_id
-          ? { [b.waste_type_id]: Number(b.collected_weight_kg || 0) }
-          : {},
-        manual: !!b.manual_flag,
-        already_saved: true, // read-only; server-side
-      }));
+      const defaultWt = (r.data.included_types || [])[0]?.waste_type_id;
+      const prev = (r.data.collected_bags || []).map((b) => {
+        const wt = b.waste_type_id || defaultWt;
+        const kg = Number(b.collected_weight_kg || b.weight_kg || 0);
+        return {
+          qr_code: b.qr_code,
+          color: b.color,
+          bag_type: b.bag_type,
+          waste_type_id: wt,
+          waste_category: b.waste_category,
+          waste_name: b.waste_name
+            || (r.data.included_types || []).find((t) => t.waste_type_id === wt)?.waste_name,
+          weight_kg: kg,
+          weights: wt ? { [wt]: kg } : {},
+          manual: !!b.manual_flag,
+          already_saved: true, // read-only; server-side
+        };
+      });
       setBags(prev);
+      // Iter 170 — fetch the customer's currently in-house bags so the
+      // field staff can multi-select and mark them collected in one tap.
+      try {
+        const cb = await staffApi.get(`/staff-app/tasks/${id}/customer-bags`);
+        setAssignedBags(cb.data || { in_house: [], totals: null });
+      } catch { /* non-critical */ }
     } catch (e) {
       setErr(formatStaffErr(e) || "Failed to load task");
     }
@@ -75,6 +93,50 @@ export default function StaffTaskDetail() {
     try {
       await staffApi.post(`/staff-app/tasks/${id}/start`);
       toast.success("Task started");
+      load();
+    } catch (e) { toast.error(formatStaffErr(e)); }
+    setBusy(false);
+  };
+
+  // Iter 170 — multi-select "quick collect" for bags already at the customer.
+  const toggleAssigned = (qr) => {
+    setSelectedAssigned(prev => {
+      const n = new Set(prev);
+      if (n.has(qr)) n.delete(qr); else n.add(qr);
+      return n;
+    });
+  };
+  const selectAllAssigned = () => {
+    const all = (assignedBags.in_house || []).map(b => b.qr_code);
+    setSelectedAssigned(prev =>
+      prev.size === all.length ? new Set() : new Set(all),
+    );
+  };
+  const collectSelectedAssigned = async () => {
+    if (selectedAssigned.size === 0) {
+      toast.error("Select at least one bag"); return;
+    }
+    const kg = Number(bulkKgPerBag);
+    if (!Number.isFinite(kg) || kg <= 0) {
+      toast.error("Enter a per-bag weight (kg) first"); return;
+    }
+    setBusy(true);
+    try {
+      const gps = await getGps().catch(() => ({}));
+      const items = [...selectedAssigned].map(qr => ({ qr_code: qr, weight_kg: kg }));
+      const r = await staffApi.post(`/staff-app/tasks/${id}/collect-bulk`, {
+        items, latitude: gps.latitude, longitude: gps.longitude,
+      });
+      const d = r.data || {};
+      toast.success(
+        `${d.collected_count} bag${d.collected_count === 1 ? "" : "s"} collected · ${d.total_weight_kg} kg`
+          + (d.skipped_count ? ` · ${d.skipped_count} skipped` : ""),
+      );
+      if (d.skipped_count && d.skipped?.length) {
+        d.skipped.slice(0, 3).forEach(s => toast.info(`Skipped ${s.qr_code}: ${s.reason}`));
+      }
+      setSelectedAssigned(new Set());
+      setBulkKgPerBag("");
       load();
     } catch (e) { toast.error(formatStaffErr(e)); }
     setBusy(false);
@@ -187,14 +249,18 @@ export default function StaffTaskDetail() {
       toast.error("No package on this task"); return;
     }
     // Build waste_lines — QR-scanned bags PLUS non-QR entries (when the
-    // superadmin has allowed the category).
+    // superadmin has allowed the category). Iter 170 · already-saved bags
+    // (bulk-collected) are re-submitted with their recorded weight; the
+    // server-side handler treats them as an idempotent no-op.
     const qrLines = ctx.use_qr_bags
-      ? bags.filter((b) => !b.already_saved).map((b) => ({
-          waste_type_id: b.waste_type_id,
-          quantity_kg: Number(b.weight_kg),
-          qr_code: b.qr_code,
-          manual: b.manual,
-        }))
+      ? bags
+          .filter((b) => Number(b.weight_kg) > 0 && b.waste_type_id)
+          .map((b) => ({
+            waste_type_id: b.waste_type_id,
+            quantity_kg: Number(b.weight_kg),
+            qr_code: b.qr_code,
+            manual: b.manual,
+          }))
       : [];
     const nonQrLines = Object.entries(nonQrWeights)
       .filter(([, kg]) => Number(kg) > 0)
@@ -306,13 +372,19 @@ export default function StaffTaskDetail() {
           </div>
         </div>
 
-        {/* Nav / WhatsApp */}
+        {/* Nav / Call / WhatsApp */}
         <div className="flex gap-2 pt-1">
           {c.latitude && c.longitude && (
             <a href={`https://www.google.com/maps/dir/?api=1&destination=${c.latitude},${c.longitude}`}
                 target="_blank" rel="noreferrer" data-testid="task-navigate"
                 className="flex-1 h-10 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center justify-center gap-1.5 hover:bg-[#F7F6F2]">
               <MapPin size={13} weight="fill" />Navigate
+            </a>
+          )}
+          {c.phone && (
+            <a href={`tel:${c.phone}`} data-testid="task-call"
+                className="flex-1 h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+              <Phone size={13} weight="fill" />Call
             </a>
           )}
           {c.phone && (
@@ -484,6 +556,80 @@ export default function StaffTaskDetail() {
       {/* QR MODE — bag list */}
       {canWork && ctx.use_qr_bags && (
         <>
+          {/* Iter 170 — customer's in-house bags with multi-select quick-collect */}
+          {(assignedBags.in_house || []).length > 0 && (
+            <div className="bg-white border border-[#E5E2D9] rounded-lg p-3 space-y-2"
+                 data-testid="task-assigned-bags">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-semibold">
+                    Bags at this customer
+                  </div>
+                  <div className="text-[11px] text-[#8A8780]">
+                    {assignedBags.totals?.total_at_customer || 0} in-house
+                    · {assignedBags.totals?.collected_today || 0} collected today
+                    · {assignedBags.totals?.collected_ever || 0} lifetime
+                  </div>
+                </div>
+                <button onClick={selectAllAssigned}
+                        data-testid="task-assigned-select-all"
+                        className="h-8 px-3 rounded border border-[#E5E2D9] text-[11px]">
+                  {selectedAssigned.size === (assignedBags.in_house || []).length ? "Clear" : "Select all"}
+                </button>
+              </div>
+              <div className="divide-y divide-[#F0ECE3] border border-[#F0ECE3] rounded max-h-56 overflow-y-auto">
+                {(assignedBags.in_house || []).map(b => (
+                  <label key={b.qr_code}
+                         data-testid={`task-assigned-row-${b.qr_code}`}
+                         className={`flex items-center gap-2 px-2 py-1.5 text-[12px] cursor-pointer ${
+                           selectedAssigned.has(b.qr_code) ? "bg-[#F0F7EE]" : ""
+                         }`}>
+                    <input type="checkbox"
+                           checked={selectedAssigned.has(b.qr_code)}
+                           onChange={() => toggleAssigned(b.qr_code)}
+                           data-testid={`task-assigned-check-${b.qr_code}`}
+                           className="accent-[#2D5A27]"/>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-mono text-[11px] truncate">{b.qr_code}</div>
+                      <div className="text-[10px] text-[#8A8780]">
+                        {b.color || "—"} · {b.waste_name || b.waste_category || "—"}
+                        {b.weight_kg ? ` · ${Number(b.weight_kg).toFixed(2)} kg` : ""}
+                        <span className={`ml-1 px-1 rounded-full text-[9px] ${
+                          b.status === "delivered" ? "bg-[#D4E0D1] text-[#1A3317]" : "bg-[#F9E4B7] text-[#7A5A11]"
+                        }`}>{b.status}</span>
+                      </div>
+                    </div>
+                  </label>
+                ))}
+              </div>
+              {/* Iter 170 — shared per-bag weight; billed as `waste_lines` when
+                  the invoice is drafted. */}
+              <div className="flex items-center gap-2 pt-1">
+                <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold flex-shrink-0">
+                  Weight per bag
+                </label>
+                <input inputMode="decimal" value={bulkKgPerBag}
+                       onChange={e => setBulkKgPerBag(e.target.value)}
+                       placeholder="0.0"
+                       data-testid="task-assigned-kg"
+                       className="w-24 h-9 px-2 border border-[#E5E2D9] rounded text-sm font-mono text-right bg-white"/>
+                <span className="text-[11px] text-[#8A8780]">kg</span>
+                {selectedAssigned.size > 0 && Number(bulkKgPerBag) > 0 && (
+                  <span className="ml-auto text-[11px] text-[#2D5A27] font-medium">
+                    = {(selectedAssigned.size * Number(bulkKgPerBag)).toFixed(2)} kg total
+                  </span>
+                )}
+              </div>
+              <button onClick={collectSelectedAssigned}
+                      disabled={busy || selectedAssigned.size === 0 || !(Number(bulkKgPerBag) > 0)}
+                      data-testid="task-assigned-collect"
+                      className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-semibold inline-flex items-center justify-center gap-2">
+                <CheckCircle size={14} weight="fill"/>
+                {busy ? "Collecting…" : `Mark ${selectedAssigned.size} as collected`}
+              </button>
+            </div>
+          )}
+
           <div className="space-y-2" data-testid="task-bags-list">
             {bags.map((b, i) => (
               <div key={b.qr_code} className="bg-white border border-[#E5E2D9] rounded-lg p-3 flex items-center gap-3" data-testid={`task-bag-${b.qr_code}`}>

@@ -61,6 +61,22 @@ class CollectIn(BaseModel):
     manual: bool = False  # true when typed instead of scanned
 
 
+# Iter 170 — multi-select bag collection. Field staff picks a set of the
+# customer's currently in-house bags and marks them all collected in one
+# tap. `weight_kg` per bag is optional (falls back to the delivered /
+# assigned weight when known, else 0 — staff can refine later on the
+# collection summary screen).
+class BulkCollectItem(BaseModel):
+    qr_code: str
+    weight_kg: Optional[float] = None
+
+
+class BulkCollectIn(BaseModel):
+    items: List[BulkCollectItem]
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+
+
 class EndDutyIn(BaseModel):
     latitude: float
     longitude: float
@@ -130,8 +146,8 @@ async def staff_verify(body: OTPVerifyIn, request: Request):
 @router.get("/staff-app/me")
 async def me(staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
-    # Trigger the workforce-side auto-idle check so a 5-min-stale session
-    # is closed even if the mobile app only polls /me.
+    # Iter 170 — auto-idle end removed at user request; kept the call so
+    # any residual idle-accounting side effects still run.
     await _workforce_active_session(tid, staff["id"])
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     att = await db.attendance.find_one(
@@ -199,6 +215,145 @@ async def summary(staff: dict = Depends(get_current_staff)):
         "bags_collected": bags,
         "kg_collected": round(kg, 2),
         "duty": att,
+    }
+
+
+# ---------------- Nearby overlays (Iter 170) ----------------
+# One-shot endpoint that gathers everything the TaskMap layer picker
+# needs: other on-duty field staff, drop / godown locations, and the
+# staff's currently-assigned customers with GPS. Client filters by
+# radius and layer chips.
+def _haversine_km(a_lat: float, a_lng: float, b_lat: float, b_lng: float) -> float:
+    from math import radians, sin, cos, atan2, sqrt
+    R = 6371.0
+    d_lat = radians(b_lat - a_lat); d_lng = radians(b_lng - a_lng)
+    la1 = radians(a_lat); la2 = radians(b_lat)
+    h = sin(d_lat / 2) ** 2 + cos(la1) * cos(la2) * sin(d_lng / 2) ** 2
+    return 2 * R * atan2(sqrt(h), sqrt(1 - h))
+
+
+@router.get("/staff-app/nearby")
+async def nearby_overlays(
+    lat: float, lng: float,
+    radius_km: float = 5.0,
+    staff: dict = Depends(get_current_staff),
+):
+    tid = staff["tenant_id"]
+    if not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
+        raise HTTPException(400, "Invalid GPS")
+    radius_km = max(0.5, min(radius_km, 50.0))
+
+    # 1 · Other field staff — live positions from staff_tracking, excluding
+    # self and offline entries.
+    other_staff = []
+    async for row in db.staff_tracking.find(
+        {"tenant_id": tid, "staff_id": {"$ne": staff["id"]},
+         "activity": {"$ne": "offline"}},
+        {"_id": 0, "staff_id": 1, "latitude": 1, "longitude": 1,
+         "activity": 1, "updated_at": 1},
+    ):
+        try:
+            plat = float(row.get("latitude")); plng = float(row.get("longitude"))
+        except (TypeError, ValueError):
+            continue
+        km = _haversine_km(lat, lng, plat, plng)
+        if km > radius_km:
+            continue
+        fs = await db.field_staff.find_one(
+            {"id": row["staff_id"], "tenant_id": tid},
+            {"_id": 0, "name": 1, "phone": 1, "role": 1},
+        )
+        if not fs:
+            continue
+        other_staff.append({
+            "id": row["staff_id"], "name": fs.get("name"),
+            "phone": fs.get("phone"), "role": fs.get("role"),
+            "lat": plat, "lng": plng,
+            "activity": row.get("activity"), "km": round(km, 2),
+        })
+
+    # 2 · Drop locations & 3 · Godowns — single collection, split by `access`.
+    drops = []
+    godowns = []
+    async for d in db.drop_locations.find(
+        {"tenant_id": tid},
+        {"_id": 0, "id": 1, "name": 1, "latitude": 1, "longitude": 1,
+         "access": 1, "available_days": 1, "start_time": 1, "end_time": 1},
+    ):
+        try:
+            plat = float(d.get("latitude")); plng = float(d.get("longitude"))
+        except (TypeError, ValueError):
+            continue
+        km = _haversine_km(lat, lng, plat, plng)
+        if km > radius_km:
+            continue
+        item = {
+            "id": d["id"], "name": d.get("name"),
+            "lat": plat, "lng": plng, "km": round(km, 2),
+            "available_days": d.get("available_days") or [],
+            "start_time": d.get("start_time"),
+            "end_time": d.get("end_time"),
+        }
+        if (d.get("access") or "public") == "private":
+            godowns.append(item)
+        else:
+            drops.append(item)
+
+    # 4 · Customers assigned to this staff with GPS (permanent responsibility
+    # OR pending/in-progress task today or later).
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    cust_ids: set = set()
+    async for t in db.tasks.find(
+        {"tenant_id": tid, "assigned_staff_id": staff["id"],
+         "status": {"$in": ["pending", "in_progress"]},
+         "date": {"$gte": today}},
+        {"_id": 0, "customer_id": 1},
+    ):
+        if t.get("customer_id"): cust_ids.add(t["customer_id"])
+    async for c in db.customers.find(
+        {"tenant_id": tid, "responsible_field_staff_id": staff["id"]},
+        {"_id": 0, "id": 1},
+    ):
+        cust_ids.add(c["id"])
+    customers = []
+    if cust_ids:
+        async for c in db.customers.find(
+            {"tenant_id": tid, "id": {"$in": list(cust_ids)}},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1,
+             "priority_tier": 1, "latitude": 1, "longitude": 1,
+             "last_location": 1, "location": 1},
+        ):
+            ll = c.get("last_location") or c.get("location") or {}
+            # Iter 170 · prefer the registered service address; fall back to
+            # the customer's own last-known phone ping only if that's absent.
+            plat = c.get("latitude") or ll.get("lat") or ll.get("latitude")
+            plng = c.get("longitude") or ll.get("lng") or ll.get("longitude")
+            try:
+                plat = float(plat); plng = float(plng)
+            except (TypeError, ValueError):
+                continue
+            km = _haversine_km(lat, lng, plat, plng)
+            if km > radius_km:
+                continue
+            customers.append({
+                "id": c["id"], "name": c.get("name"), "phone": c.get("phone"),
+                "customer_code": c.get("customer_code"),
+                "priority_tier": c.get("priority_tier"),
+                "lat": plat, "lng": plng, "km": round(km, 2),
+            })
+
+    # Sort each layer by distance so the client can render nearest-first.
+    other_staff.sort(key=lambda x: x["km"])
+    drops.sort(key=lambda x: x["km"])
+    godowns.sort(key=lambda x: x["km"])
+    customers.sort(key=lambda x: x["km"])
+    return {
+        "center": {"lat": lat, "lng": lng},
+        "radius_km": radius_km,
+        "field_staff": other_staff,
+        "drop_locations": drops,
+        "godowns": godowns,
+        "customers": customers,
     }
 
 
@@ -1233,6 +1388,24 @@ async def staff_draft_invoice(
                 if not qr:
                     raise HTTPException(404, f"QR {code} not found")
                 if qr.get("status") in ("collected", "received", "processed"):
+                    # Iter 170 · idempotent no-op if the bag was already
+                    # collected on THIS task (e.g. via the bulk-collect
+                    # panel). Only reject if it belongs to another task.
+                    if qr.get("task_id") == tid_:
+                        # Skip the "collect" write, but keep the waste-line
+                        # in the billing calc using the recorded weight.
+                        prev_kg = float(qr.get("collected_weight_kg") or qty)
+                        if prev_kg != qty:
+                            # Refresh the recorded weight to what the invoice
+                            # is now billing (staff may have adjusted).
+                            planned_bag_updates.append({
+                                "code": code,
+                                "upd": {"collected_weight_kg": qty,
+                                         "weight_kg": qty,
+                                         "updated_at": started_at},
+                            })
+                        bag_codes_used.append(code)
+                        continue
                     raise HTTPException(400, f"QR {code} already {qr['status']}")
                 if qr.get("customer_id") and qr["customer_id"] != t.get("customer_id"):
                     raise HTTPException(400, f"QR {code} is assigned to a different customer")
@@ -1529,7 +1702,10 @@ async def collect_bag(tid_: str, body: CollectIn, staff: dict = Depends(get_curr
     if not qr:
         raise HTTPException(404, f"QR {body.qr_code} not found")
     order = {s: i for i, s in enumerate(LIFECYCLE)}
-    if order[qr["status"]] >= order["collected"]:
+    # Iter 171 — real bags reach a `delivered` state (challan hand-off)
+    # which is not part of LIFECYCLE. Guard with .get() and treat any
+    # pre-collected non-terminal state as "ready to collect".
+    if order.get(qr.get("status") or "generated", -1) >= order["collected"]:
         raise HTTPException(400, f"QR already in '{qr['status']}'")
 
     # If QR is assigned to another customer, reject
@@ -1593,6 +1769,208 @@ async def collect_bag(tid_: str, body: CollectIn, staff: dict = Depends(get_curr
         {"qr_code": body.qr_code, "tenant_id": tid}, {"_id": 0}
     )
     return {"success": True, "bag": updated}
+
+
+# Iter 170 — customer bag ledger for the multi-select Start-Job screen.
+# Returns every bag currently AT the customer (status = assigned OR
+# delivered) plus a summary of totals + already-collected counts.
+@router.get("/staff-app/tasks/{tid_}/customer-bags")
+async def customer_bags(tid_: str, staff: dict = Depends(get_current_staff)):
+    tid = staff["tenant_id"]
+    t = await db.tasks.find_one(
+        {"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]},
+        {"_id": 0, "customer_id": 1},
+    )
+    if not t:
+        raise HTTPException(404, "Task not found")
+    cust_id = t.get("customer_id")
+    if not cust_id:
+        return {"customer_id": None, "in_house": [], "totals": {
+            "total_at_customer": 0, "assigned": 0, "delivered": 0,
+            "collected_ever": 0, "collected_today": 0,
+        }}
+    # In-house = status assigned or delivered (not yet collected)
+    in_house = await db.qr_bags.find(
+        {"tenant_id": tid, "customer_id": cust_id,
+         "status": {"$in": ["assigned", "delivered"]}},
+        {"_id": 0, "id": 1, "qr_code": 1, "seq": 1, "status": 1,
+         "color": 1, "waste_category": 1, "waste_type_id": 1,
+         "waste_name": 1, "weight_kg": 1,
+         "assigned_at": 1, "delivered_at": 1,
+         "batch_id": 1, "assigned_challan_no": 1},
+    ).sort("seq", 1).to_list(500)
+    collected_ever = await db.qr_bags.count_documents(
+        {"tenant_id": tid, "customer_id": cust_id,
+         "status": {"$in": ["collected", "received", "processed"]}},
+    )
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    collected_today = await db.qr_bags.count_documents(
+        {"tenant_id": tid, "customer_id": cust_id,
+         "status": {"$in": ["collected", "received", "processed"]},
+         "collected_at": {"$gte": f"{today}T00:00:00+00:00"}},
+    )
+    return {
+        "customer_id": cust_id,
+        "in_house": in_house,
+        "totals": {
+            "total_at_customer": len(in_house),
+            "assigned": sum(1 for b in in_house if b["status"] == "assigned"),
+            "delivered": sum(1 for b in in_house if b["status"] == "delivered"),
+            "collected_ever": collected_ever,
+            "collected_today": collected_today,
+        },
+    }
+
+
+@router.post("/staff-app/tasks/{tid_}/collect-bulk")
+async def collect_bulk_bags(tid_: str, body: BulkCollectIn,
+                              staff: dict = Depends(get_current_staff)):
+    """Multi-select bag collection triggered from Start-Job. Marks every
+    qr_code in `items` as `collected`, updates chain-of-custody, and
+    keeps counters in sync so /customer-bags reflects the new totals
+    immediately."""
+    tid = staff["tenant_id"]
+    ws = await _workforce_active_session(tid, staff["id"])
+    if not ws or ws.get("status") in ("OFF_DUTY", None):
+        raise HTTPException(403, "You must start duty before collecting bags.")
+    if ws.get("status") == "ON_BREAK":
+        raise HTTPException(403, "You are on break. Tap Resume to continue.")
+    t = await db.tasks.find_one(
+        {"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]},
+        {"_id": 0},
+    )
+    if not t:
+        raise HTTPException(404, "Task not found")
+    if t["status"] not in ("pending", "in_progress"):
+        raise HTTPException(400, f"Task is {t['status']}; cannot collect")
+    if not body.items:
+        raise HTTPException(400, "Pick at least one bag")
+    # Auto-start the task
+    if t["status"] == "pending":
+        await db.tasks.update_one(
+            {"id": tid_, "tenant_id": tid},
+            {"$set": {"status": "in_progress", "start_time": now_iso(),
+                       "updated_at": now_iso()}},
+        )
+    order = {s: i for i, s in enumerate(LIFECYCLE)}
+    collected: List[dict] = []
+    skipped: List[dict] = []
+    total_weight = 0.0
+    # Iter 171 — resolve a default waste_type_id from the customer's
+    # package. Packages persist their waste rules on `items[]` (kind
+    # 'waste', category, allowed_quantity, excess_rate) and the actual
+    # waste types live in db.waste_types keyed by category — mirrors the
+    # resolution used by /collection-context.
+    default_wt_id_by_cat: dict = {}
+    default_wt_id_any: Optional[str] = None
+    default_wt_name_by_id: dict = {}
+    cust = await db.customers.find_one(
+        {"id": t.get("customer_id"), "tenant_id": tid},
+        {"_id": 0, "package_id": 1},
+    ) if t.get("customer_id") else None
+    if cust and cust.get("package_id"):
+        pkg = await db.packages.find_one(
+            {"id": cust["package_id"], "tenant_id": tid},
+            {"_id": 0, "items": 1},
+        ) or {}
+        pkg_cats = [it.get("category") for it in (pkg.get("items") or [])
+                     if it.get("kind") == "waste" and it.get("category")]
+        if pkg_cats:
+            async for w in db.waste_types.find(
+                {"tenant_id": tid, "category": {"$in": pkg_cats}},
+                {"_id": 0, "id": 1, "category": 1, "waste_name": 1},
+            ):
+                wid = w["id"]; cat = w.get("category")
+                default_wt_id_any = default_wt_id_any or wid
+                if cat and cat not in default_wt_id_by_cat:
+                    default_wt_id_by_cat[cat] = wid
+                default_wt_name_by_id[wid] = w.get("waste_name")
+
+    for item in body.items:
+        qr = await db.qr_bags.find_one(
+            {"qr_code": item.qr_code, "tenant_id": tid}, {"_id": 0},
+        )
+        if not qr:
+            skipped.append({"qr_code": item.qr_code, "reason": "not_found"})
+            continue
+        if order.get(qr.get("status") or "generated", -1) >= order["collected"]:
+            skipped.append({"qr_code": item.qr_code,
+                            "reason": f"already {qr.get('status')}"})
+            continue
+        if qr.get("customer_id") and t.get("customer_id") and \
+           qr["customer_id"] != t["customer_id"]:
+            skipped.append({"qr_code": item.qr_code,
+                            "reason": "belongs to another customer"})
+            continue
+        weight = item.weight_kg
+        if weight is None:
+            weight = float(qr.get("weight_kg") or 0.0)
+        weight = float(weight or 0.0)
+        # Resolve waste_type_id (falls back to package default so
+        # downstream billing can pick up the bag).
+        wt_id = qr.get("waste_type_id")
+        if not wt_id:
+            wt_id = default_wt_id_by_cat.get(qr.get("waste_category")) \
+                or default_wt_id_any
+        upd: dict = {
+            "status": "collected",
+            "collected_at": now_iso(),
+            "collected_by": staff["id"],
+            "collected_by_name": staff.get("name"),
+            "collected_weight_kg": weight,
+            "weight_kg": weight,
+            "task_id": tid_,
+            "customer_id": qr.get("customer_id") or t.get("customer_id"),
+            "updated_at": now_iso(),
+        }
+        if wt_id:
+            upd["waste_type_id"] = wt_id
+        if body.latitude is not None and body.longitude is not None:
+            upd["collected_latitude"] = body.latitude
+            upd["collected_longitude"] = body.longitude
+        # CO2 factor + waste_name — prefer db.waste_types lookup so we
+        # get an authoritative name; fall back to the package-derived
+        # cache when the type wasn't found on the bag.
+        if wt_id:
+            wt = await db.waste_types.find_one(
+                {"id": wt_id, "tenant_id": tid},
+                {"_id": 0, "co2_factor": 1, "waste_name": 1, "name": 1},
+            ) or {}
+            upd["co2_kg"] = round(weight * float(wt.get("co2_factor", 0)), 3)
+            upd["waste_name"] = (wt.get("waste_name") or wt.get("name")
+                                  or default_wt_name_by_id.get(wt_id)
+                                  or qr.get("waste_name"))
+        await db.qr_bags.update_one(
+            {"qr_code": item.qr_code, "tenant_id": tid},
+            {"$set": upd,
+             "$push": {"chain_of_custody": {
+                 "at": now_iso(), "event": "collected",
+                 "actor_id": staff["id"], "actor_name": staff.get("name"),
+                 "task_id": tid_, "weight_kg": weight,
+                 "latitude": body.latitude, "longitude": body.longitude,
+             }}},
+        )
+        total_weight += weight
+        collected.append({"qr_code": item.qr_code, "weight_kg": weight,
+                          "waste_type_id": wt_id})
+    # Live-update the staff position so the map stays fresh
+    if body.latitude is not None and body.longitude is not None:
+        await db.staff_tracking.update_one(
+            {"tenant_id": tid, "staff_id": staff["id"]},
+            {"$set": {"latitude": body.latitude, "longitude": body.longitude,
+                       "activity": "active", "updated_at": now_iso()}},
+            upsert=True,
+        )
+    await audit(tid, staff["id"], "staff.qr.collect_bulk", tid_,
+                meta={"count": len(collected), "skipped": len(skipped)})
+    return {
+        "success": True,
+        "collected_count": len(collected),
+        "skipped_count": len(skipped),
+        "total_weight_kg": round(total_weight, 2),
+        "collected": collected,
+        "skipped": skipped,
+    }
 
 
 @router.post("/staff-app/tasks/{tid_}/complete")

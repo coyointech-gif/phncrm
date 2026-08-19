@@ -1,0 +1,55 @@
+{
+  "summary": "Iteration 170 full-stack test of the four Field-Staff-App changes. Backend: 16/16 pytest cases pass (auto-idle removal, /staff-app/nearby 4-layer + radius + validation, /customer-bags, /collect-bulk incl. skip reasons, chain-of-custody, staff_tracking update, on-break 403, authz). Frontend (mobile 390x844, real sam staff token): Call button (tel: href), 'Bags at this customer' multi-select panel (select-all/clear, label updates, bulk collect + refresh + sonner toast '3 bags collected · 3.75 kg'), TaskMap layer chips with live counts, chip toggle removes/redraws Google markers, radius chips re-fetch (radius_km=2/10 observed), marker InfoWindow Navigate opens google.com/maps/dir in a new tab. Two real defects found: (1) bags collected via /collect-bulk are excluded from the draft-invoice/billing path and are then rejected by the scan flow ('already collected'); (2) no weight capture in the bulk panel + NaN kg rows / 0.00 kg live total because real qr_bags never carry waste_type_id or weight_kg.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/staff-app/tasks/{id}/collect-bulk + POST /draft-invoice", "issue": "Bags flipped to status=collected by collect-bulk never reach the invoice. draft-invoice only bills client-supplied waste_lines, and the UI marks these bags already_saved so they are dropped from qrLines; if the staff later scans the same bag, draft-invoice raises 400 'QR ... already collected'. Net effect: bulk-collected bags are unbillable and can block task confirmation.", "priority": "HIGH"},
+      {"endpoint": "POST /api/staff-app/tasks/{id}/collect-bulk", "issue": "Weight is taken from the bag's stored weight_kg, which real bags (created by qr_routes batch generation) never have — so collected_weight_kg=0 and co2_kg is skipped (waste_type_id is also absent on real bags). Bulk collection therefore records 0 kg with no way to enter weight.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/staff-app/nearby", "issue": "Customer coordinates prefer c.last_location (customer's own phone ping) over the registered service-address latitude/longitude. Sam's customer whose address is 0 km away is reported 6.55 km / 9.63 km away and vanishes at radius 2-5 km; per-pin Navigate would route to a stale phone position instead of the doorstep."},
+      {"endpoint": "GET /api/staff-app/tasks/{id}/customer-bags", "issue": "Foreign task (assigned to another staff) returns 404 rather than the documented 403 — acceptable but inconsistent with the spec in the request."},
+      {"endpoint": "GET /api/staff-app/nearby", "issue": "collected_today window uses f'{today}T00:00:00+00:00' string comparison — will silently miss bags whose collected_at is stored with a different offset format (works today because now_iso() is always UTC)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffTaskDetail live-collection summary / collected bag rows", "issue": "After bulk collect the hydrated rows show 'yellow · — · NaN kg · saved' and LIVE COLLECTION shows '3 bags · 0.00 kg' because load() builds weights only when b.waste_type_id exists (real bags have none) and Number(undefined)=NaN.", "selector": "[data-testid='task-bags-list'], [data-testid='task-summary']", "priority": "HIGH"},
+      {"component": "StaffTaskDetail bulk panel", "issue": "No per-bag weight input in the multi-select panel; collectSelectedAssigned sends weight_kg: Number(b?.weight_kg || 0) → 0 kg for real bags.", "selector": "[data-testid='task-assigned-bags']", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "TaskMap nearby layers at default radius", "issue": "Default radius 5 km showed 'My customers 0' even though the assigned customer's address is at the staff GPS — caused by the backend last_location preference; only at 10 km did 2 customers appear.", "affected_selectors": ["[data-testid='staff-map-layer-customers']"]}
+    ],
+    "design_issues": [
+      {"screen": "TaskMap", "issues": ["Map auto-fits the whole route (357 km straight-line) so all nearby pins collapse on top of the 'Your location' pin and are effectively unclickable until the user zooms in ~7 steps; Playwright normal click was intercepted by the self marker. Consider a 'focus near me' zoom when nearby layers are on."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter170_staff_nearby_bags.py",
+    "/app/test_reports/pytest/iter170_results.xml",
+    "/app/test_reports/seed_iter170_fe.py"
+  ],
+  "action_items": [
+    "Decide + implement how bulk-collected bags are billed: either include already-collected task bags in draft-invoice server-side, or capture weights in the bulk panel and post them through the invoice path; also relax the 'already collected' 400 for bags collected on the same task.",
+    "Add a weight field (or default from package/category) to the bulk-collect panel and set waste_type_id on collected bags so co2_kg and per-category totals compute.",
+    "Fix NaN kg / 0.00 kg rendering in StaffTaskDetail for collected bags lacking waste_type_id (fall back to collected_weight_kg).",
+    "In /staff-app/nearby use the customer's registered latitude/longitude first (fall back to last_location) so map pins + Navigate point at the service address.",
+    "Optional: return 403 instead of 404 for a task owned by another staff on /customer-bags and /collect-bulk."
+  ],
+  "critical_code_review_comments": [
+    "workforce_routes._active_session no longer auto-ends idle sessions and inactive_ms is still accumulated — verified correct (session idle 10 min stayed open, inactive_ms > 0).",
+    "staff_app_routes.py is 2841 lines — well past the 700-line guideline; split QR/invoice/nearby routers.",
+    "collect-bulk performs one find + one update per QR sequentially; use bulk_write for large batches.",
+    "collect-bulk trusts client-sent weight_kg with no upper-bound validation (negative or absurd weights accepted)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter170_staff_nearby_bags.py",
+    "/app/test_reports/seed_iter170_fe.py"
+  ],
+  "success_rate": {"backend": "100% (16/16 pytest)", "frontend": "90% (all iter-170 UI flows pass; 2 weight/display defects)"},
+  "seed_data_creation": "All seeded data removed after the run: qr_bags TEST_ITER170_*/FE170_*, tasks source=TEST_ITER170_/FE170_, drop_locations FE170_*/TEST_ITER170_godown. Verified 0 leftovers.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "field staff sam 9447739059 via POST /api/public/staff/login/otp (dev_otp in response, no device_id); admin reactdms@gmail.com / Kingsman@1 (2FA — not needed, drop_locations seeded via mongo).",
+  "context_for_next_testing_agent": "Reuse /app/backend/tests/test_iter170_staff_nearby_bags.py (session fixtures mint sam's token, seed a pending task + 5 qr_bags + a private godown, and clean up). Nearby must be queried at lat=8.4668,lng=77.0022 (sam's tracking position) with radius 10 — the Kerala 10.85/76.27 point has almost no data. For frontend, run `python /app/test_reports/seed_iter170_fe.py seed` (writes token + task_id FE170_task to /app/test_reports/seed_iter170_fe.json) then inject localStorage rescigo_staff_token / rescigo_staff_user, set geolocation 8.4668/77.0022, and put localStorage['rescigo.staff_tasks_view']='map' for the map tab. Google-Maps pins overlap at the default zoom: mouse-wheel zoom ~7 steps over the pin before clicking, then read '.gm-style-iw'. Run `python /app/test_reports/seed_iter170_fe.py clean` afterwards.",
+  "rca_of_the_issue": "collect-bulk writes the terminal 'collected' state directly on qr_bags, but the billing pipeline (draft-invoice) is the only place that turns collected bags into invoice waste_lines; the frontend flags server-side collected bags as already_saved and excludes them from waste_lines, and draft-invoice rejects re-submitting them. Combined with real bags having neither weight_kg nor waste_type_id (qr_routes batch generation sets only waste_category), the new bulk flow yields 0 kg, no CO2, NaN display and no invoice line."
+}

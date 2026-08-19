@@ -20,7 +20,6 @@ import {
   CircleNotch, Warning,
 } from "@phosphor-icons/react";
 import { staffApi } from "../../lib/staffApi";
-
 const GMAPS_KEY = process.env.REACT_APP_GOOGLE_MAPS_API_KEY;
 
 // Threshold to consider the staff "at" the customer stop → auto-open task.
@@ -85,6 +84,7 @@ export default function TaskMap({ tasks, onOpenTask }) {
   const mapDivRef = useRef(null);
   const mapRef = useRef(null);
   const markersRef = useRef([]);
+  const nearbyMarkersRef = useRef([]);
   const polylineRef = useRef(null);
   const staffMarkerRef = useRef(null);
   const watchIdRef = useRef(null);
@@ -99,6 +99,14 @@ export default function TaskMap({ tasks, onOpenTask }) {
   const [routeLoading, setRouteLoading] = useState(false);
   const [tripStarted, setTripStarted] = useState(false);
   const [liveTrack, setLiveTrack] = useState(false);
+  // Iter 170 — nearby overlays.
+  const [layers, setLayers] = useState({
+    staff: true, drops: true, godowns: true, customers: true,
+  });
+  const [radiusKm, setRadiusKm] = useState(5);
+  const [nearby, setNearby] = useState({
+    field_staff: [], drop_locations: [], godowns: [], customers: [],
+  });
 
   // Only consider tasks that (a) have GPS on the customer AND (b) are
   // still actionable — completed / missed / cancelled stops don't belong
@@ -184,6 +192,23 @@ export default function TaskMap({ tasks, onOpenTask }) {
   }, []);
 
   useEffect(() => { locate(); }, [locate]);
+
+  // Iter 170 — pull nearby overlays whenever staff GPS or radius changes.
+  useEffect(() => {
+    if (!staffPos) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await staffApi.get(
+          `/staff-app/nearby?lat=${staffPos.lat}&lng=${staffPos.lng}&radius_km=${radiusKm}`,
+        );
+        if (!cancelled) setNearby(r.data || {
+          field_staff: [], drop_locations: [], godowns: [], customers: [],
+        });
+      } catch { /* silent — non-critical overlay */ }
+    })();
+    return () => { cancelled = true; };
+  }, [staffPos, radiusKm]);
 
   // -------- Live tracking (only while a trip is started) --------
   useEffect(() => {
@@ -347,6 +372,70 @@ export default function TaskMap({ tasks, onOpenTask }) {
     }
   }, [mapsReady, staffPos, displayOrder, tripStarted]);
 
+  // Iter 170 — render nearby overlays (other staff / drops / godowns /
+  // customers) as coloured pins with an infoWindow that has a Navigate
+  // button. Clears + redraws whenever the layers toggle or data reload.
+  useEffect(() => {
+    if (!mapsReady || !mapRef.current || !window.google?.maps) return;
+    const G = window.google.maps;
+    nearbyMarkersRef.current.forEach((m) => m.setMap(null));
+    nearbyMarkersRef.current = [];
+    const openNav = (lat, lng) => {
+      const url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+        + (staffPos ? `&origin=${staffPos.lat},${staffPos.lng}` : "");
+      window.open(url, "_blank", "noopener");
+    };
+    const addPin = (item, cfg) => {
+      const marker = new G.Marker({
+        position: { lat: item.lat, lng: item.lng },
+        map: mapRef.current,
+        title: cfg.title(item),
+        icon: {
+          path: G.SymbolPath.CIRCLE,
+          scale: 9,
+          fillColor: cfg.color,
+          fillOpacity: 0.9,
+          strokeColor: "#FFFFFF",
+          strokeWeight: 2,
+        },
+        zIndex: cfg.z,
+      });
+      const info = new G.InfoWindow({
+        content: `<div style="font-family:sans-serif;font-size:12px;padding:4px 6px;min-width:180px;">
+          <div style="font-weight:600;color:${cfg.color};">${cfg.label}</div>
+          <div style="font-size:12px;">${cfg.title(item)}</div>
+          <div style="color:#8A8780;font-size:10px;">${item.km != null ? item.km.toFixed(2) + " km away" : ""}</div>
+          <button id="nav-${cfg.label}-${item.id || item.lat}" style="margin-top:6px;padding:4px 8px;background:#1F3A57;color:white;border:0;border-radius:4px;font-size:11px;cursor:pointer;">Navigate ↗</button>
+        </div>`,
+      });
+      marker.addListener("click", () => {
+        info.open(mapRef.current, marker);
+        // Wire the navigate button once the DOM node is attached.
+        G.event.addListenerOnce(info, "domready", () => {
+          const btn = document.getElementById(`nav-${cfg.label}-${item.id || item.lat}`);
+          if (btn) btn.onclick = () => openNav(item.lat, item.lng);
+        });
+      });
+      nearbyMarkersRef.current.push(marker);
+    };
+    if (layers.staff) (nearby.field_staff || []).forEach((s) => addPin(s, {
+      label: "Staff", color: "#1F3A57", z: 700,
+      title: (x) => `${x.name || "Staff"} · ${x.role || ""}`.trim(),
+    }));
+    if (layers.drops) (nearby.drop_locations || []).forEach((d) => addPin(d, {
+      label: "Drop", color: "#D4A017", z: 600,
+      title: (x) => x.name || "Drop-off",
+    }));
+    if (layers.godowns) (nearby.godowns || []).forEach((d) => addPin(d, {
+      label: "Godown", color: "#7A2E18", z: 650,
+      title: (x) => x.name || "Godown",
+    }));
+    if (layers.customers) (nearby.customers || []).forEach((c) => addPin(c, {
+      label: "Cust", color: "#3A7033", z: 550,
+      title: (x) => `${x.name || "Customer"}${x.customer_code ? " · " + x.customer_code : ""}`,
+    }));
+  }, [mapsReady, layers, nearby, staffPos]);
+
   // -------- Route optimization --------
   const runOptimize = () => {
     if (!staffPos) {
@@ -488,6 +577,44 @@ export default function TaskMap({ tasks, onOpenTask }) {
         <div className="ml-auto text-[10px] text-[#5C5A55] flex items-center gap-1.5">
           <Truck size={12}/>
           {eligible.length} stop(s)
+        </div>
+      </div>
+
+      {/* Iter 170 — nearby-overlay filter chips */}
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-white rounded-md border border-[#E5E2D9]"
+           data-testid="staff-map-layer-chips">
+        <span className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold mr-1">
+          Show near me
+        </span>
+        {[
+          { key: "staff",     label: "Other staff",    color: "#1F3A57", count: nearby.field_staff?.length || 0 },
+          { key: "drops",     label: "Drop points",    color: "#D4A017", count: nearby.drop_locations?.length || 0 },
+          { key: "godowns",   label: "Godowns",        color: "#7A2E18", count: nearby.godowns?.length || 0 },
+          { key: "customers", label: "My customers",   color: "#3A7033", count: nearby.customers?.length || 0 },
+        ].map(chip => (
+          <button key={chip.key}
+                  onClick={() => setLayers(l => ({ ...l, [chip.key]: !l[chip.key] }))}
+                  data-testid={`staff-map-layer-${chip.key}`}
+                  className={`h-8 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1.5 border ${
+                    layers[chip.key] ? "text-white border-transparent" : "bg-white text-[#5C5A55] border-[#E5E2D9]"
+                  }`}
+                  style={layers[chip.key] ? { background: chip.color } : {}}>
+            <span className="inline-block w-2 h-2 rounded-full"
+                  style={{ background: chip.color, boxShadow: layers[chip.key] ? "0 0 0 2px white inset" : "" }}/>
+            {chip.label}
+            <span className="opacity-80">{chip.count}</span>
+          </button>
+        ))}
+        <div className="ml-auto flex items-center gap-1">
+          <span className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780]">Radius</span>
+          {[2, 5, 10].map(r => (
+            <button key={r}
+                    onClick={() => setRadiusKm(r)}
+                    data-testid={`staff-map-radius-${r}`}
+                    className={`h-7 px-2 rounded text-[11px] font-medium border ${
+                      radiusKm === r ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white text-[#5C5A55] border-[#E5E2D9]"
+                    }`}>{r} km</button>
+          ))}
         </div>
       </div>
 

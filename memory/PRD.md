@@ -8767,3 +8767,91 @@ the follow-up fix.
   RouteBuilder modules (file is ~1000 lines).
 - LSGD combobox (searchable) instead of a 900-option select.
 
+
+---
+
+## Iter 170-171 · Feb 19 2026 — Field Staff App: Auto-Idle Off · Map Overlays · Call Button · Bulk Bag Collect
+
+**User ask (verbatim):**
+> "in field staff app remove the auto break duty while inactivity feature,
+> in task page in map view show staff's location near by other field staffs
+> location, nearby drop locations, nearby godown location, nearby customers
+> locations assigned … give filters, give option to navigate to these
+> locations … when task is opened also give a call button and when start
+> job, also show assigned qr bags numbers allow multiselect numbers to mark
+> as bag collected and update in system too (total bags collected, bags
+> remaining at customers and its numbers chain of custody etc)"
+
+### What shipped
+
+1. **Auto-idle end removed.** `workforce_routes._active_session` used to
+   auto-close any duty session idle >5 min. Removed. Sessions now stay
+   open until the staff explicitly ends duty or a supervisor closes it.
+   `inactive_ms` is still accumulated for payroll.
+
+2. **TaskMap nearby overlays with chip filters.** New endpoint
+   `GET /api/staff-app/nearby?lat=&lng=&radius_km=` returns four arrays:
+     - **Other field staff** — live positions from `staff_tracking`
+       (excludes self, excludes offline).
+     - **Drop locations** — public `drop_locations`.
+     - **Godowns** — `drop_locations` with `access=private`.
+     - **Assigned customers** — this staff's assigned customers +
+       upcoming task customers. Registered `latitude/longitude` is
+       preferred over stale `last_location` (Iter 171 fix).
+   Map UI (`TaskMap.jsx`) has 4 chip toggles with live counts, a radius
+   picker (2/5/10 km), coloured pins for each layer, and an InfoWindow
+   with a **Navigate ↗** button that opens Google Maps directions.
+
+3. **Call button on Task Detail.** Prominent green Call button
+   (`data-testid=task-call`) alongside Navigate + WhatsApp; uses
+   `tel:<phone>` URI.
+
+4. **Multi-select "Bags at this customer" on Start Job.**
+   - `GET /api/staff-app/tasks/{id}/customer-bags` returns the
+     customer's currently in-house bags (`assigned` or `delivered`) +
+     totals (`total_at_customer`, `assigned`, `delivered`,
+     `collected_ever`, `collected_today`).
+   - `POST /api/staff-app/tasks/{id}/collect-bulk` accepts
+     `{items:[{qr_code, weight_kg}], latitude, longitude}`, auto-starts
+     the task if pending, marks every valid bag `collected`, resolves
+     `waste_type_id` from the customer's package (Iter 171 fix — reads
+     `package.items[].category` → `db.waste_types`), writes
+     `chain_of_custody` events, refreshes `staff_tracking`, returns
+     `{collected_count, skipped_count, total_weight_kg, collected,
+     skipped}`.
+   - UI panel above the scan buttons: multi-select checkboxes, "Select
+     all", **Weight per bag** input (required), "Mark N as collected"
+     CTA that posts the batch and refreshes the panel.
+
+5. **Draft-invoice idempotent no-op for bulk-collected bags.** Bags
+   already collected on THIS task are re-billed (weight refreshed) instead
+   of the previous 400 "already collected" error. Front-end `qrLines`
+   now includes already-saved bags so their weight lands on the invoice.
+
+6. **Bag lifecycle guard fix (Iter 171).** Single-bag
+   `POST /staff-app/tasks/{id}/collect` used to 500 with `KeyError:
+   'delivered'` because `delivered` isn't in `LIFECYCLE`. Guarded with
+   `order.get(status, -1)`.
+
+### Files
+- `/app/backend/workforce_routes.py`
+- `/app/backend/staff_app_routes.py`
+- `/app/frontend/src/pages/staff-app/StaffTaskDetail.jsx`
+- `/app/frontend/src/pages/staff-app/TaskMap.jsx`
+- `/app/backend/tests/test_iter170_staff_nearby_bags.py` (16/16 pass)
+- `/app/backend/tests/test_iter171_bulk_billing.py` (11/11 pass — Iter 171)
+
+Frontend Playwright verified all UI flows in iteration_170.json and
+iteration_171.json (bulk collect → draft-invoice generated
+`RSG-INV-2026-000122`, task moved to COMPLETED). Lint clean.
+
+### Deferred
+- Split `staff_app_routes.py` (now ~2900 lines) into QR/invoice/nearby
+  routers.
+- Add server-side upper-bound validation on client-sent `weight_kg`
+  (negative / absurd values still accepted).
+- `/customer-bags` returns 404 for foreign tasks (spec suggested 403 —
+  acceptable but inconsistent).
+- Task-map auto-fit collapses nearby pins onto the self pin at high
+  zooms — needs a "focus near me" mode.
+

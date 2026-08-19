@@ -1,0 +1,48 @@
+{
+  "summary": "Iter 171 retest of the iter-170 HIGH fixes. Backend pytest (11 cases, new file test_iter171_bulk_billing.py): 8 pass / 3 fail. WORKING: draft-invoice is now an idempotent no-op for bags already collected on THIS task (re-sent bag billed, 2.5 kg appears in invoice items, task completes, cross-task already-collected bag still correctly 400s); collect-bulk records the client weight (collected_weight_kg = weight_kg = 2.5); /nearby now prefers the customer's registered latitude/longitude (manju nath surfaces at radius 5 km, km<0.5, stale last_location 6.5 km away ignored) and still falls back to last_location when registered coords are missing; nearby 4-layer shape unchanged; auto-idle still disabled (/staff-app/me on_duty=true after 10-min idle). BROKEN: the waste_type_id fallback in collect-bulk is dead code (reads package.included_types, a field that does not exist on package docs — they store items[] with kind=waste/category), so bulk-collected bags still have waste_type_id=null, waste_name unchanged and co2_kg missing; POST /collect (single bag) 500s with KeyError 'delivered'. Frontend (mobile 390x844, real sam token, FE170_ seed): ALL 3 UI fixes verified — 'Weight per bag' input [task-assigned-kg] present, 'Mark N as collected' stays disabled with selection but no kg and enables only with both, toast '3 bags collected · 7.5 kg' for 3 x 2.5, after reload bag rows render 'yellow · Baby Diapers · 2.50 kg · saved' (no NaN) and [task-summary] shows '3 bags · 7.50 kg' + 'D-BMW category total 7.50 kg / 12 incl'; task-confirm then produced RSG-INV-2026-000122 (subtotal 1600, total 1888, field_bag_codes = the 3 bulk-collected bags, 7.5 kg counted against the D-BMW quota) and the task moved to COMPLETED.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/staff-app/tasks/{id}/collect-bulk", "issue": "waste_type_id fallback never fires: the code reads pkg['included_types'] (line ~1871) but package documents in this DB have no such field — they store items[] entries {kind:'waste', category:'D-BMW', allowed_quantity, excess_rate} and the waste-type roster is derived by querying db.waste_types by category (exactly what /collection-context does at lines 946-978). Result after a bulk collect: bag.waste_type_id=null, waste_name unchanged ('Yellow waste'), co2_kg absent — so CO2 accounting and per-waste-type bag analytics are still wrong. Reuse the collection-context resolution (package.items -> categories -> db.waste_types) instead.", "priority": "HIGH"},
+      {"endpoint": "POST /api/staff-app/tasks/{id}/collect (single bag)", "issue": "500 Internal Server Error — staff_app_routes.py:1705 `order[qr['status']]` KeyError: 'delivered' because LIFECYCLE (line 23) = [generated, assigned, collected, received, processed] has no 'delivered' state, and every real bag handed to a customer is 'delivered'. collect-bulk already guards with order.get(status, -1); the single-bag endpoint does not. Any single-bag collect on a delivered bag crashes.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/staff-app/tasks/{id}/draft-invoice", "issue": "The idempotent branch (lines 1394-1408) only refreshes collected_weight_kg/weight_kg; it does not stamp waste_type_id / waste_name / co2_kg on the already-collected bag even though the invoice line carries a valid waste_type_id. So the bag document remains untyped after billing (verified: FE170_QR0..2 had waste_type_id missing post-invoice)."},
+      {"endpoint": "GET /api/staff-app/tasks/{id}/collection-context", "issue": "collected_bags rows contain no waste_type_id/waste_name for bulk-collected bags (consequence of the above); the UI has to guess with included_types[0], which mislabels bags when the package covers several waste types (all 3 bags were labelled 'Baby Diapers')."},
+      {"endpoint": "POST /api/staff-app/tasks/{id}/collect-bulk", "issue": "Still no upper/lower bound validation on client-sent weight_kg (negative / absurd values accepted) — carried over from iter 170."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter171_bulk_billing.py",
+    "/app/test_reports/pytest/iter171_results.xml",
+    "/app/test_reports/check_iter171_invoice.py",
+    "/app/test_reports/cleanup_iter171.py"
+  ],
+  "action_items": [
+    "collect-bulk: replace the pkg['included_types'] lookup with the package.items -> category -> db.waste_types resolution used by /collection-context, so bulk-collected bags get waste_type_id, waste_name and co2_kg.",
+    "Fix the 500 in POST /staff-app/tasks/{id}/collect — use order.get(qr.get('status') or 'generated', -1) (and/or add 'delivered' to LIFECYCLE) so delivered bags can be single-scan collected instead of crashing.",
+    "Optional: in the draft-invoice idempotent branch also persist waste_type_id/waste_name/co2_kg on the already-collected bag so the bag doc matches the invoice line."
+  ],
+  "critical_code_review_comments": [
+    "The iter-170 fix assumed a package schema (included_types) that the app never writes — always assert against a real document before shipping a fallback; add a unit/API test that fails when the fallback resolves nothing.",
+    "Two different lifecycle-order guards exist (line 1704 strict indexing vs line 1852 .get with default). Extract one helper to avoid the KeyError class of bug.",
+    "staff_app_routes.py is now 2893 lines — split QR/invoice/nearby routers (repeat of iter-170 comment)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter171_bulk_billing.py",
+    "/app/test_reports/check_iter171_invoice.py",
+    "/app/test_reports/cleanup_iter171.py",
+    "/app/test_reports/inspect_iter171.py"
+  ],
+  "success_rate": {"backend": "73% (8/11 pytest)", "frontend": "100% (all 3 UI fixes + e2e invoice from bulk-collected bags verified)"},
+  "seed_data_creation": "TEST_ITER171_* tasks/bags/invoices and FE170_* task/bags/drop_locations + generated invoice RSG-INV-2026-000122 — all deleted (verified 0 leftovers via /app/test_reports/cleanup_iter171.py).",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "field staff sam 9447739059 via POST /api/public/staff/login/otp (dev_otp in response).",
+  "context_for_next_testing_agent": "Run `pytest /app/backend/tests/test_iter171_bulk_billing.py -p no:randomly -q` — it self-seeds (customer manju nath 8769131f-..., registered coords 8.46694/77.00228, stale last_location 8.5241/76.9366; package RED ELITE 6f19a216-... items[] category D-BMW) and self-cleans. The 3 expected failures are test_bulk_collect_sets_weight_and_waste_type, test_collection_context_hydrates_collected_bag (both = waste_type_id fallback dead code) and test_single_collect_still_works (500 KeyError 'delivered'). For frontend: `python /app/test_reports/seed_iter170_fe.py seed`, inject localStorage rescigo_staff_token/rescigo_staff_user from the produced json, geolocation 8.4668/77.0022, open /staff-app/tasks/FE170_task; clean with `seed_iter170_fe.py clean` + cleanup_iter171.py.",
+  "rca_of_the_issue": "collect_bulk_bags resolves its default waste_type_id from pkg.get('included_types'), but packages are persisted with an items[] array (kind='waste', category=...) and waste types live in db.waste_types keyed by category — so default_wt_id_by_cat/default_wt_id_any are always empty and the `if wt_id:` branches (waste_type_id, co2_kg, waste_name) are skipped. Billing still works only because the frontend substitutes collection-context included_types[0].waste_type_id when building waste_lines. Separately, the single-bag /collect guard indexes LIFECYCLE directly with the bag status; 'delivered' is not a LIFECYCLE member, so the lookup raises KeyError -> 500."
+}

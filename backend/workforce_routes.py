@@ -97,21 +97,14 @@ async def _auto_end_field_staff_duty(tenant_id: str, staff_id: str, session: dic
 
 
 async def _active_session(tenant_id: str, staff_id: str) -> Optional[dict]:
-    s = await db.staff_duty_sessions.find_one(
+    # Iter 170 — auto-end on inactivity was removed at user request; a
+    # duty session now stays open until the staff explicitly ends it or
+    # a supervisor closes it via the admin panel. `inactive_ms` is still
+    # accumulated so payroll can see idle gaps.
+    return await db.staff_duty_sessions.find_one(
         {"tenant_id": tenant_id, "staff_id": staff_id, "end_time": None},
         {"_id": 0},
     )
-    if not s:
-        return None
-    # Auto-end when idle for more than IDLE_THRESHOLD_SEC (5 min).
-    last_act = _parse_iso(s.get("last_activity_ts")) or _parse_iso(s.get("start_time"))
-    if last_act and s.get("status") != "ON_BREAK":
-        gap = (_utcnow() - last_act).total_seconds()
-        if gap > IDLE_THRESHOLD_SEC:
-            await _auto_end_field_staff_duty(tenant_id, staff_id, s,
-                                              reason="auto-idle")
-            return None
-    return s
 
 
 async def _recalc(session: dict) -> dict:
