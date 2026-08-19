@@ -6,6 +6,87 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 164 (2026-02) — Cascade escalation + Push Alert History panel
+
+**Asks**:
+1. Escalate If Not Accepted — if the top-picked agent doesn't accept
+   within 60 s, auto-push the 2nd and 3rd nearest so an URGENT job
+   never sits idle.
+2. Push Alert History — show ops which URGENT SRs were pushed to
+   which agents and how quickly each accepted, so supervisors can
+   spot slow responders.
+
+**Backend — `sr_alert_routes.py`**
+- New `_push_to_agent(sr, agent, tid, level)`: sends a level-tagged
+  FCM push (title says `URGENT · Escalated L2` on runners-up) and
+  returns the count of devices actually reached.
+- New `_escalate_cascade(alert_id, sr_id, tid, candidates, level,
+  delay_s=60)`: `asyncio.sleep(delay_s)`, then re-checks whether the
+  SR has been accepted. If yes → mark cascade ended (`reason:
+  "accepted"`). If no and more candidates exist → push next level,
+  append to `escalations[]`, and recurse. If exhausted → mark
+  `reason: "exhausted"` and log a warning.
+- Rewritten `notify_urgent_sr`:
+  - Inserts the alert log FIRST (with a stable id) so the cascade
+    task has something to update.
+  - Fires L1 push immediately.
+  - Schedules `_escalate_cascade(..., delay_s=60)` when > 1 candidate.
+  - Response now includes the `alert_id` for cross-referencing.
+- Updated `staff_accept_urgent_sr` closeout: on accept, finds the
+  latest pending alert for that SR and stamps `accepted_at`,
+  `accepted_by_id/name`, `response_seconds` (delta since alert `ts`),
+  `accepted_at_level` (which cascade level accepted), and marks
+  `cascade_ended_reason: "accepted"` — so the running cascade task
+  sees `accepted_at` on its next check and exits gracefully.
+- New `GET /operations/sr-alerts/history?days=1|7|30|90`: returns
+  `{total_alerts, accepted, exhausted, pending, agent_stats[],
+  alerts[]}`. `agent_stats` is a per-responder scoreboard with
+  `accepted count`, `avg_response_s`, and `fastest_s`. Gated to
+  superadmin / admin / manager / coordinator / office roles.
+
+**Alert log schema** (mongoDB `sr_alert_log`):
+```
+{ id, tenant_id, sr_id, request_no, customer_id, customer_name,
+  priority, ts,
+  candidates: [{id, name, km, eta_min}],
+  escalations: [{level, agent_id, agent_name, km, eta_min,
+                  push_count, ts}],
+  current_level, final_level,
+  accepted_at, accepted_by_id, accepted_by_name,
+  response_seconds, accepted_at_level,
+  cascade_ended_at, cascade_ended_reason }
+```
+
+**Frontend — `pages/operations/SrAlertHistory.jsx`** (new page mounted at
+`/operations/sr-alerts`)
+- 4 summary tiles: Alerts sent · Accepted · Exhausted · In progress.
+- **Responder Scoreboard** table — agent, accepted count, avg
+  response, fastest response. Response times chip-coded green
+  (< 30 s), amber (30-90 s), red (>= 90 s) for at-a-glance
+  slow-responder detection.
+- **Timeline** list — one row per alert. Click to expand the cascade
+  detail: L1 → L2 → L3 badges with agent name, km, ETA, timestamp,
+  push_count (or "No FCM token" chip when the agent isn't
+  registered). Below the timeline, the full candidate ranking is
+  chipped out so ops sees who else was in the queue.
+- **"History" link** now sits next to the date input in the SR-Inbox
+  toolbar so ops can jump straight from the incoming list to the
+  audit page (data-testid `sr-inbox-history-link`).
+- Date range selector: Last 24 h / 7 days / 30 days / 90 days.
+
+**Verified**
+- Seeded 3 test alerts: (A) accepted at L1 in 1.2 s, (B) escalated
+  to L2 and accepted by sam, (C) pending. Screenshot of
+  `/operations/sr-alerts` shows Alerts=3 / Accepted=2 / Pending=1,
+  scoreboard with both sam and TEST_Iter29 at avg/fastest 1s (green
+  chip), cascade timeline expanded showing L1 → L2 → L3 with per-
+  level agent info and correct "No FCM token" chips (test agents
+  have no registered devices).
+- Cascade test with `delay_s=0.1` confirmed L1 → L2 hop happens when
+  no accept comes in; a subsequent `staff_accept_urgent_sr` call
+  correctly stamps `response_seconds=1.2` and `cascade_ended_reason=
+  "accepted"` on the log.
+
 ### Iter 163 (2026-02) — Agent Push Alert + Google Directions provider hook
 
 **Asks**:

@@ -24,7 +24,9 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core import db, new_id, now_iso, get_current_staff
+from core import (db, new_id, now_iso, get_current_staff, require_roles,
+                    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
+                    ROLE_OFFICE, ROLE_OFFICE_NEW)
 from routing_service import haversine_km, road_route
 from fcm_push_routes import _fcm_send
 
@@ -121,6 +123,34 @@ async def staff_accept_urgent_sr(
     await db.service_requests.update_one(
         {"id": sr_id, "tenant_id": tid}, {"$set": update},
     )
+    # Iter 164 — close out any pending alert log so the cascade
+    # stops and the history panel shows the response time.
+    alert = await db.sr_alert_log.find_one(
+        {"sr_id": sr_id, "tenant_id": tid, "accepted_at": None},
+        {"_id": 0, "id": 1, "ts": 1, "escalations": 1, "current_level": 1},
+        sort=[("ts", -1)],
+    )
+    if alert:
+        try:
+            alert_ts = datetime.fromisoformat(alert["ts"].replace("Z", "+00:00"))
+            response_seconds = round(
+                (datetime.now(timezone.utc) - alert_ts).total_seconds(), 1
+            )
+        except Exception:  # noqa: BLE001
+            response_seconds = None
+        await db.sr_alert_log.update_one(
+            {"id": alert["id"]},
+            {"$set": {
+                "accepted_at": now,
+                "accepted_by_id": staff["id"],
+                "accepted_by_name": staff.get("name"),
+                "response_seconds": response_seconds,
+                "accepted_at_level": alert.get("current_level") or 1,
+                "cascade_ended_at": now,
+                "cascade_ended_reason": "accepted",
+                "final_level": alert.get("current_level") or 1,
+            }},
+        )
     return {"ok": True, "sr_id": sr_id, "status": update["status"]}
 
 
@@ -194,10 +224,107 @@ async def _top_nearby_agents(sr: dict, tid: str, top_n: int = 3) -> list[dict]:
     return ranked
 
 
+async def _push_to_agent(sr: dict, agent: dict, tid: str, level: int) -> int:
+    """Send the FCM push to a single agent. Returns push_count actually
+    sent (0 if the agent has no registered tokens)."""
+    tokens = await db.fcm_tokens.find(
+        {"tenant_id": tid, "actor_type": "field_staff", "staff_id": agent["id"]},
+        {"_id": 0, "token": 1},
+    ).to_list(20)
+    if not tokens:
+        log.info("URGENT %s picked agent %s (L%d) but no FCM token",
+                  sr.get("request_no"), agent["id"], level)
+        return 0
+    prefix = "URGENT" if level == 1 else f"URGENT · Escalated L{level}"
+    title = f"{prefix} · {sr.get('service_category') or 'Service'} request"
+    km = agent.get("road_km") or agent.get("radial_km") or "?"
+    eta = agent.get("eta_min")
+    body = (f"{sr.get('customer_name') or 'A customer'} · {sr.get('customer_phone') or ''}"
+             f" · {km} km"
+             + (f" · ~{round(eta)} min" if eta else "")
+             + ". Tap to accept.")
+    count = 0
+    for tok in tokens:
+        if _fcm_send(
+            tok["token"], title, body,
+            data={
+                "kind": "urgent_sr",
+                "escalation_level": str(level),
+                "sr_id": sr.get("id") or "",
+                "request_no": sr.get("request_no") or "",
+                "customer_id": sr.get("customer_id") or "",
+                "priority": (sr.get("priority") or "").upper(),
+                "open_url": f"/staff-app/sr/{sr.get('id')}",
+            },
+        ):
+            count += 1
+    return count
+
+
+async def _escalate_cascade(alert_id: str, sr_id: str, tid: str,
+                              candidates: list, level: int,
+                              delay_s: int = 60) -> None:
+    """Iter 164 — if the current level's agent hasn't accepted within
+    `delay_s`, push the next candidate. Chain-called from itself
+    (level → level+1) until candidates are exhausted or the SR is
+    accepted."""
+    await asyncio.sleep(delay_s)
+    # Check acceptance state
+    sr = await db.service_requests.find_one(
+        {"id": sr_id, "tenant_id": tid},
+        {"_id": 0, "assigned_staff_id": 1, "status": 1, "accepted_at": 1},
+    ) or {}
+    if sr.get("accepted_at") or sr.get("assigned_staff_id"):
+        # Someone accepted — cascade ends here.
+        await db.sr_alert_log.update_one(
+            {"id": alert_id},
+            {"$set": {"cascade_ended_at": now_iso(),
+                       "cascade_ended_reason": "accepted",
+                       "final_level": level}},
+        )
+        log.info("URGENT %s accepted before L%d escalation",
+                  sr_id, level + 1)
+        return
+    next_level = level + 1
+    if next_level > len(candidates):
+        await db.sr_alert_log.update_one(
+            {"id": alert_id},
+            {"$set": {"cascade_ended_at": now_iso(),
+                       "cascade_ended_reason": "exhausted",
+                       "final_level": level}},
+        )
+        log.warning("URGENT %s cascade exhausted after L%d — no agent accepted",
+                     sr_id, level)
+        return
+    next_agent = candidates[next_level - 1]
+    push_count = await _push_to_agent(sr, next_agent, tid, next_level)
+    # Refetch full SR for the body — the small projection above lacks
+    # customer name / phone.
+    sr_full = await db.service_requests.find_one(
+        {"id": sr_id, "tenant_id": tid}, {"_id": 0},
+    ) or {}
+    push_count = await _push_to_agent(sr_full, next_agent, tid, next_level)
+    await db.sr_alert_log.update_one(
+        {"id": alert_id},
+        {"$push": {"escalations": {
+            "level": next_level,
+            "agent_id": next_agent["id"],
+            "agent_name": next_agent.get("name"),
+            "km": next_agent.get("road_km") or next_agent.get("radial_km"),
+            "eta_min": next_agent.get("eta_min"),
+            "push_count": push_count,
+            "ts": now_iso(),
+        }},
+         "$set": {"current_level": next_level}},
+    )
+    # Recurse for the next hop.
+    asyncio.create_task(_escalate_cascade(alert_id, sr_id, tid,
+                                              candidates, next_level, delay_s))
+
+
 async def notify_urgent_sr(sr: dict) -> dict:
-    """Fire-and-forget push to the top nearby agent. Never raises.
-    Returns a dict with what was actually done so the caller can
-    audit-log it."""
+    """Fire-and-forget push to the top nearby agent, with 60-second
+    cascade to runners-up if nobody accepts. Never raises."""
     priority = (sr.get("priority") or "").upper()
     if priority not in URGENT_PRIORITIES:
         return {"skipped": "not_urgent"}
@@ -211,58 +338,113 @@ async def notify_urgent_sr(sr: dict) -> dict:
         return {"skipped": "lookup_error", "error": str(e)[:200]}
     if not candidates:
         return {"skipped": "no_active_agents"}
-    # Pick the very top agent for the push. Runner-ups just get logged
-    # so ops can broadcast if needed.
     top = candidates[0]
-    tokens = await db.fcm_tokens.find(
-        {"tenant_id": tid, "actor_type": "field_staff", "staff_id": top["id"]},
-        {"_id": 0, "token": 1},
-    ).to_list(20)
-    if not tokens:
-        log.info("URGENT %s picked agent %s but they have no FCM token",
-                  sr.get("request_no"), top["id"])
-    push_count = 0
-    title = f"URGENT · {sr.get('service_category') or 'Service'} request"
-    km = top.get("road_km") or top.get("radial_km") or "?"
-    eta = top.get("eta_min")
-    body = (f"{sr.get('customer_name') or 'A customer'} · {sr.get('customer_phone') or ''}"
-             f" · {km} km"
-             + (f" · ~{round(eta)} min" if eta else "")
-             + ". Tap to accept.")
-    for tok in tokens:
-        ok = _fcm_send(
-            tok["token"], title, body,
-            data={
-                "kind": "urgent_sr",
-                "sr_id": sr.get("id") or "",
-                "request_no": sr.get("request_no") or "",
-                "customer_id": sr.get("customer_id") or "",
-                "priority": priority,
-                "open_url": f"/staff-app/sr/{sr.get('id')}",
-            },
-        )
-        if ok:
-            push_count += 1
-    # Log the alert so ops can see what happened.
+    push_count = await _push_to_agent(sr, top, tid, level=1)
+    # Insert the alert log FIRST so escalate_cascade has an id to update.
+    alert_id = new_id()
     await db.sr_alert_log.insert_one({
-        "id": new_id(),
+        "id": alert_id,
         "tenant_id": tid,
         "sr_id": sr.get("id"),
         "request_no": sr.get("request_no"),
+        "customer_id": sr.get("customer_id"),
+        "customer_name": sr.get("customer_name"),
         "priority": priority,
-        "top_agent_id": top["id"],
-        "top_agent_name": top.get("name"),
-        "top_agent_km": top.get("road_km") or top.get("radial_km"),
-        "top_agent_eta_min": top.get("eta_min"),
         "candidates": [{"id": c["id"], "name": c.get("name"),
-                         "km": c.get("road_km") or c.get("radial_km")}
+                         "km": c.get("road_km") or c.get("radial_km"),
+                         "eta_min": c.get("eta_min")}
                         for c in candidates],
-        "push_count": push_count,
+        "escalations": [{
+            "level": 1,
+            "agent_id": top["id"],
+            "agent_name": top.get("name"),
+            "km": top.get("road_km") or top.get("radial_km"),
+            "eta_min": top.get("eta_min"),
+            "push_count": push_count,
+            "ts": now_iso(),
+        }],
+        "current_level": 1,
+        "final_level": None,
+        "accepted_at": None,
+        "accepted_by_id": None,
+        "accepted_by_name": None,
+        "response_seconds": None,
+        "cascade_ended_at": None,
+        "cascade_ended_reason": None,
         "ts": now_iso(),
     })
+    # Schedule the 60-second cascade check.
+    if len(candidates) > 1:
+        asyncio.create_task(_escalate_cascade(
+            alert_id, sr.get("id"), tid, candidates, level=1, delay_s=60,
+        ))
     return {
+        "alert_id": alert_id,
         "top_agent_id": top["id"],
         "top_agent_name": top.get("name"),
         "push_count": push_count,
         "candidate_count": len(candidates),
+    }
+
+
+# ─── History for the ops panel ───────────────────────────────────
+@router.get("/operations/sr-alerts/history")
+async def sr_alert_history(
+    days: int = 7,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN,
+                                          ROLE_MANAGER, ROLE_COORDINATOR,
+                                          ROLE_OFFICE, ROLE_OFFICE_NEW)),
+):
+    """Iter 164 — audit trail for the Push Alert History panel.
+    Every URGENT SR ever pushed, plus per-alert timeline and computed
+    response-time percentiles per agent."""
+    from datetime import timedelta
+    tid = user["tenant_id"]
+    days = max(1, min(int(days or 7), 90))
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    rows = await db.sr_alert_log.find(
+        {"tenant_id": tid, "ts": {"$gte": since}},
+        {"_id": 0},
+    ).sort("ts", -1).to_list(500)
+    # Per-agent stats (from the accepted alerts)
+    per_agent: dict = {}
+    accepted = 0
+    exhausted = 0
+    pending = 0
+    for r in rows:
+        if r.get("accepted_at"):
+            accepted += 1
+            aid = r.get("accepted_by_id"); aname = r.get("accepted_by_name")
+            secs = r.get("response_seconds")
+            if aid and secs is not None:
+                s = per_agent.setdefault(aid, {
+                    "id": aid, "name": aname or aid,
+                    "accepted": 0, "total_seconds": 0, "fastest_s": None,
+                })
+                s["accepted"] += 1
+                s["total_seconds"] += secs
+                s["fastest_s"] = secs if s["fastest_s"] is None else min(s["fastest_s"], secs)
+        elif r.get("cascade_ended_reason") == "exhausted":
+            exhausted += 1
+        else:
+            pending += 1
+    stats = []
+    for s in per_agent.values():
+        avg = round(s["total_seconds"] / max(s["accepted"], 1), 1)
+        stats.append({
+            "id": s["id"], "name": s["name"],
+            "accepted": s["accepted"],
+            "avg_response_s": avg,
+            "fastest_s": s["fastest_s"],
+        })
+    stats.sort(key=lambda x: x["accepted"], reverse=True)
+    return {
+        "since": since,
+        "days": days,
+        "total_alerts": len(rows),
+        "accepted": accepted,
+        "exhausted": exhausted,
+        "pending": pending,
+        "agent_stats": stats,
+        "alerts": rows,
     }

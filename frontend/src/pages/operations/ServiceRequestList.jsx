@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import {
   Plus, Warning, Clock, CheckCircle, XCircle, Eye, Trash,
   CaretLeft, CaretRight, CalendarBlank, MapPin, User, Phone,
-  Path, Timer, ThermometerSimple, X as XIcon, UserPlus, Calendar,
+  Path, Timer, ThermometerSimple, X as XIcon, UserPlus, Calendar, Bell,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -626,6 +626,12 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
                  data-testid="sr-inbox-date"
                  title="View SR requests for a specific date"
                  className="h-9 px-2 border border-[#E5E2D9] rounded-md text-xs bg-white"/>
+          <Link to="/operations/sr-alerts"
+                data-testid="sr-inbox-history-link"
+                title="Push Alert History — see cascades and response times"
+                className="h-9 px-2.5 rounded-md border border-[#E5E2D9] text-[11px] font-medium text-[#5C5A55] hover:bg-[#F7F6F2] inline-flex items-center gap-1">
+            <Bell size={12}/>History
+          </Link>
           {pickedDate && (
             <button onClick={() => setPickedDate("")}
                     data-testid="sr-inbox-date-clear"
