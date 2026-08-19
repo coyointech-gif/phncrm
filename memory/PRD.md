@@ -6,6 +6,79 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 163 (2026-02) — Agent Push Alert + Google Directions provider hook
+
+**Asks**:
+1. Agent Push Alert — when an URGENT / EMERGENCY customer SR lands,
+   ping the top-nearby active agent instantly so they can accept from
+   their phone before ops even open the panel.
+2. Google Directions hook — `ROUTING_PROVIDER=google` env switch so
+   the user can plug in their key later and get real-traffic ETAs
+   without any code change.
+
+**Feature 1 — Agent Push Alert (`sr_alert_routes.py`, new module)**
+- `POST /staff-app/push/register` / `unregister` — field agents
+  register their device FCM token, stored on the same `fcm_tokens`
+  collection the customer app already uses but tagged
+  `actor_type: "field_staff"` + `staff_id` so we can look them up
+  without confusing customer and staff devices.
+- `POST /staff-app/sr/{sr_id}/accept` — one-tap acceptance from the
+  push. Guards against races (409 if another agent already grabbed
+  it), flips status `NEW/PENDING → SCHEDULED`, stamps `accepted_at`
+  + `accepted_by_id/name`, appends `accepted_by_agent` event.
+- `notify_urgent_sr(sr)` — fire-and-forget helper:
+  1. Skips non-urgent priorities immediately.
+  2. `_top_nearby_agents(sr, tid, top_n=3)` — reuses the same
+     staff-tracking → haversine (15 km push radius, wider than the
+     10 km ops-view radius since agents can drive) → parallel OSRM
+     road-route ranker as the ops inbox.
+  3. Fetches the top agent's FCM tokens and sends via the existing
+     `_fcm_send` (title `"URGENT · <category> request"`, body
+     includes customer name, phone, distance, ETA, "Tap to accept").
+  4. Logs the whole attempt to `sr_alert_log` — top agent, all 3
+     candidates, push_count, ts — so ops can audit which agents got
+     pinged and rotate if none accept.
+- Hooked from `me_service_requests_routes.py`: right after the SR
+  insert, if `priority in {URGENT, EMERGENCY}`, we schedule
+  `asyncio.create_task(notify_urgent_sr(doc))`. Non-blocking: the
+  customer's create response returns immediately.
+- Verified via direct call: SR2600192 forced to URGENT → alert logged
+  with 3 candidates (sam @ nearest, TEST_Iter29, TEST Field 7685);
+  `push_count=0` correctly because no FCM tokens are registered for
+  the test staff. Production will send real pushes as soon as staff
+  install the mobile app.
+
+**Feature 2 — Google Directions hook (`routing_service.py`)**
+- Constants at module level: `PROVIDER` reads
+  `ROUTING_PROVIDER` (`"osrm"` default, `"google"` opt-in), and
+  `GOOGLE_KEY` reads `GOOGLE_DIRECTIONS_API_KEY` OR
+  `GOOGLE_MAPS_API_KEY` (broader compat).
+- New `_google_route(...)`: calls
+  `https://maps.googleapis.com/maps/api/directions/json` with
+  `departure_time=now` + `traffic_model=best_guess`, which unlocks
+  Google's `duration_in_traffic` field. Returns `{distance_km,
+  duration_min, duration_traffic_min, source: "google"}`.
+- `road_route(...)` is now a dispatcher: Google → OSRM → haversine
+  fallback, in that order. If Google is enabled but the key is
+  invalid or over quota, we log the error and quietly fall through
+  to OSRM so ops never sees a hard failure.
+- `sr_inbox_routes` now exposes `eta_traffic_min` per nearby agent
+  when Google supplies it, and the UI renders a red **"live traffic"**
+  tag next to the ETA so ops can tell at a glance which numbers are
+  real-time vs free-flow.
+- Verified: `PROVIDER=osrm` → OSRM returned `2.68 km · 5 min · osrm`;
+  after re-loading with `PROVIDER=google`, Google API returned
+  `REQUEST_DENIED` (existing key is Maps-JS-only, not Directions),
+  and the code correctly fell back to OSRM `2.68 km · 5 min`. When
+  the user provides a Directions-enabled key, the same call will
+  return live-traffic ETAs with zero code changes.
+
+**Note**
+- Both features live behind existing env flags — no `.env` mutation
+  needed by default. The user can turn on live-traffic ETAs by
+  setting `ROUTING_PROVIDER=google` + `GOOGLE_DIRECTIONS_API_KEY`
+  when they're ready.
+
 ### Iter 162 (2026-02) — SR Inbox v2 · GPS fallback + Sort + Date picker + Delay tiers + On-premises + Notif chime + Full-form Scheduler
 
 **Production bug + user asks (verbatim from the message)**:

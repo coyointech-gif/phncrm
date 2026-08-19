@@ -156,6 +156,16 @@ async def me_create(body: CustomerRequestIn,
                      "source": "customer_app"}],
     }
     await db.service_requests.insert_one(doc)
+    # Iter 163 — instant push to the top nearby field agent for URGENT
+    # / EMERGENCY customer SRs. Fire-and-forget so it never blocks the
+    # customer's create response.
+    if (priority or "").upper() in ("URGENT", "EMERGENCY"):
+        try:
+            from sr_alert_routes import notify_urgent_sr
+            import asyncio as _asyncio
+            _asyncio.create_task(notify_urgent_sr(doc))
+        except Exception:  # noqa: BLE001
+            pass
     return await _enrich(doc)
 
 

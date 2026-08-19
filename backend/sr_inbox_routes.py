@@ -248,6 +248,7 @@ async def _nearby_agents_with_road(
             "radial_km": round(radial_km, 2),
             "road_km": route["distance_km"],
             "eta_min": route["duration_min"],
+            "eta_traffic_min": route.get("duration_traffic_min"),
             "route_source": route["source"],
         })
     # Final ordering by road distance (more truthful than radial).

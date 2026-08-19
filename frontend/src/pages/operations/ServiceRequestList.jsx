@@ -815,10 +815,17 @@ function SrInboxRow({ r, onAssign, onReschedule }) {
                 <div className="font-medium text-[#1A1A1A] truncate">{a.name}</div>
                 <div className="text-[10px] text-[#5C5A55] flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-0.5"><Path size={9}/>{a.road_km} km</span>
-                  <span className="inline-flex items-center gap-0.5"><Timer size={9}/>{Math.round(a.eta_min)} min</span>
-                  {a.route_source === "fallback"
-                    ? <span className="italic text-[#8A8780]">estimate</span>
-                    : <span className="text-[#2D5A27]">road</span>}
+                  <span className="inline-flex items-center gap-0.5">
+                    <Timer size={9}/>
+                    {a.eta_traffic_min != null ? Math.round(a.eta_traffic_min) : Math.round(a.eta_min)} min
+                  </span>
+                  {a.eta_traffic_min != null
+                    ? <span className="text-[#7A2E18] font-semibold" title="Live traffic ETA (Google Directions)">live traffic</span>
+                    : a.route_source === "google"
+                      ? <span className="text-[#2D5A27]">google</span>
+                      : a.route_source === "fallback"
+                        ? <span className="italic text-[#8A8780]">estimate</span>
+                        : <span className="text-[#2D5A27]">road</span>}
                 </div>
               </div>
             </div>
