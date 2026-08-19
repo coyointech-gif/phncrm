@@ -6,6 +6,79 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 158 (2026-02) — Global-AI actually replies + Insight extractor + Dup-msg fix
+
+**Bugs reported by user**:
+1. Turning ON the top-bar AI switch did NOT actually make the AI
+   auto-reply to customers — it only hid/showed the staff buttons.
+2. On the customer app, typing a message caused the bubble to appear
+   **twice** in the transcript (see attached screenshot).
+
+**Additional ask**: "when this is ON automatically read and analyse
+and do chat with all customers. and update the data collection in
+customer profile."
+
+**Fix 1 — Global AI actually replies (`chat_helpers_routes.py` +
+`chat_ai_service.py` + `chat_routes.py`)**
+- `PUT /crm/settings/ai-chat` now persists `ai_chat_enabled` on
+  `chat_bot_settings` (the same collection `_get_settings` reads),
+  so the reply pipeline picks it up without a second lookup.
+- `should_auto_reply(...)` returns `(True, "global_ai")` whenever the
+  cfg has `ai_chat_enabled=True` (subject to the existing registered-
+  customer gate).
+- The rule-based bot triggers are muted when either
+  `auto_ai_investigate_mode` OR `ai_chat_enabled` is on, so the AI
+  reply always takes over.
+- Verified end-to-end: with the switch ON, customer message *"Hi, do
+  you provide monthly pickup? I have 2 kids and need diaper waste
+  collection."* → within ~10s the AI responded as staff *"Hi Manju
+  Nath S! I can certainly help arrange diaper waste collection…"*.
+
+**Fix 2 — Auto customer profile enrichment
+(`chat_ai_service.extract_and_store_insights`)**
+- New fire-and-forget task queued after every AI reply on a
+  registered-customer conversation.
+- Uses Emergent LLM (Gemini 3 Flash) with a strict-JSON extraction
+  prompt to pull `{interests, complaints, family, preferred_language,
+  sentiment, topics, summary}` from the recent transcript.
+- Whitelisted keys, list clamped to 5 items each, string ≤ 400 chars,
+  fenced code blocks stripped, non-JSON responses ignored.
+- Merged into `customers.chat_insights`: lists are UNION-ed (up to
+  20 unique items), scalars overwrite. `last_updated_at` +
+  `last_conversation_id` stamped for auditability.
+- Verified: after the diaper-collection message, Mongo returned
+  `chat_insights.interests=["Diaper waste collection","Monthly pickup
+  services"] · family=["2 kids"] · preferred_language="English" ·
+  sentiment="neutral" · topics=["Waste collection","Diaper disposal"]
+  · summary="Customer is inquiring about monthly diaper waste
+  collection services for their two children."`.
+
+**Fix 3 — Duplicate optimistic bubble (`MeChat.jsx`)**
+- After the `POST /me/chat/messages` succeeds, the client now removes
+  the `opt-*` message it inserted optimistically AND appends the
+  server-persisted row (using its real UUID) BEFORE running the
+  follow-up poll. Also stamps `lastAtRef` with the persisted
+  `created_at` so the very next poll starts fresh.
+- Result: exactly one bubble per typed message on the customer side.
+
+**UX — surface AI insights on the staff chat**
+- `GET /crm/chat/customer-hints/{cid}` now includes `chat_insights`.
+- `Chats.jsx > ChatInsightsPanel` renders under the customer code /
+  location row: sentiment chip (colored by tone), language chip, up
+  to 3 interests, 2 family notes, 2 topic tags. A **"Full summary"**
+  toggle expands the LLM-generated 40-word customer summary.
+  Testids `hint-chat-insights`, `hint-sentiment`, `hint-language`,
+  `hint-chip-{tone}-{i}`, `hint-insights-toggle`,
+  `hint-insights-summary`.
+
+**Verified via curl + Playwright**
+- Screenshot of `/crm/chats` (superadmin, 1920×900) shows every layer:
+  AI · ON pill + Turn AI OFF button + Download all chats, VVIP badge
+  on manju's row and header, full hints strip with real data, AI ·
+  Insights row with 7 chips + full-summary panel expanded.
+- Backend curl confirmed only ONE customer message in the transcript
+  after a `POST /me/chat/messages` (no `opt-` twin left behind).
+
 ### Iter 157 (2026-02) — Wave 1 · Chat & Customer UX (VIP tags · Hints · Global AI · Keyboard-safe MeChat)
 
 **Asks** (verbatim from user):

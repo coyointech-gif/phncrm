@@ -233,6 +233,12 @@ async def should_auto_reply(
     # linked) never receive AI replies when this switch is on.
     if cfg.get("auto_ai_registered_only", True) and not conversation.get("customer_id"):
         return False, "guest_gated"
+    # Iter 158 — tenant-wide "AI chat" master switch (superadmin
+    # toggle in the CRM Chats top bar). When ON, treat every
+    # customer message as needing an AI reply, regardless of the
+    # per-conversation toggle.
+    if cfg.get("ai_chat_enabled"):
+        return True, "global_ai"
     # Iter 140 — investigate mode replies to every message
     if cfg.get("auto_ai_investigate_mode"):
         return True, "investigate"
@@ -242,3 +248,108 @@ async def should_auto_reply(
     if is_within_off_hours_window(cfg):
         return True, "off_hours"
     return False, "off"
+
+
+
+# ─────────────────────── Chat insight extractor (Iter 158) ─────────
+# Lightweight profile-mining. Every time the AI auto-replies to a
+# registered customer, we ALSO ask the LLM to extract structured
+# signals from the transcript (interests, complaints, family info,
+# preferred language, sentiment) and merge them into the customer's
+# `chat_insights` dict. Cheap, never blocks the reply flow.
+async def extract_and_store_insights(
+    conversation_id: str, tenant_id: str, customer_id: str,
+) -> Optional[dict]:
+    """Best-effort. Returns the extracted dict, or None on failure.
+    Never raises — the auto-reply path calls this fire-and-forget."""
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+    except ImportError:
+        return None
+    api_key = os.environ.get("EMERGENT_LLM_KEY")
+    if not api_key:
+        return None
+    msgs = await _fetch_recent_messages(conversation_id, limit=20)
+    if not msgs:
+        return None
+    # Only run when the customer has actually said 2+ things — no point
+    # extracting from a single "hi".
+    cust_lines = [m for m in msgs if (m.get("sender") or "") == "customer"]
+    if len(cust_lines) < 2:
+        return None
+    transcript = _format_transcript(msgs)
+    provider, model = DEFAULT_MODEL.split(":", 1) if ":" in DEFAULT_MODEL \
+        else ("gemini", "gemini-3-flash-preview")
+    system = (
+        "You are a data-extraction assistant for Rescigo Health. From a "
+        "customer support chat transcript, extract STRUCTURED insights "
+        "about the customer. Return STRICT JSON — no prose, no code "
+        "fences. Only include keys where you have real evidence in the "
+        "transcript. Allowed keys:\n"
+        '  {"interests": [str], "complaints": [str], "family": [str], '
+        '"preferred_language": str, "sentiment": '
+        '"positive"|"neutral"|"negative", "topics": [str], '
+        '"summary": str}\n'
+        "Rules: no PII (no emails, no OTPs, no bank/UPI ids). Keep each "
+        "list to <= 5 items. `summary` <= 40 words. If nothing "
+        "meaningful can be extracted, return an empty JSON object {}."
+    )
+    chat = LlmChat(
+        api_key=api_key,
+        session_id=f"chat-insight-{conversation_id}",
+        system_message=system,
+    ).with_model(provider, model)
+    try:
+        raw = await chat.send_message(UserMessage(text=transcript))
+    except Exception as e:  # noqa: BLE001
+        log.warning("insight extract failed: %s", e)
+        return None
+    if not raw:
+        return None
+    import json, re
+    text = raw.strip()
+    # Strip common ``` fences the LLM sometimes returns despite instructions.
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.MULTILINE)
+    try:
+        data = json.loads(text)
+    except Exception:
+        log.warning("insight extract: non-JSON response, ignoring")
+        return None
+    if not isinstance(data, dict) or not data:
+        return None
+    # Whitelist and clamp
+    allowed_keys = {"interests", "complaints", "family", "preferred_language",
+                    "sentiment", "topics", "summary"}
+    cleaned: dict = {}
+    for k, v in data.items():
+        if k not in allowed_keys:
+            continue
+        if isinstance(v, list):
+            v = [str(x).strip()[:120] for x in v if str(x).strip()][:5]
+            if v:
+                cleaned[k] = v
+        elif isinstance(v, str):
+            cleaned[k] = v.strip()[:400]
+    if not cleaned:
+        return None
+    # Merge — union lists, overwrite scalar/summary. Persist under
+    # customers.chat_insights so admins can see it on the customer
+    # profile page without a separate collection.
+    existing = await db.customers.find_one(
+        {"id": customer_id, "tenant_id": tenant_id},
+        {"_id": 0, "chat_insights": 1},
+    ) or {}
+    ins = dict(existing.get("chat_insights") or {})
+    for k, v in cleaned.items():
+        if isinstance(v, list):
+            merged = list(dict.fromkeys([*ins.get(k, []), *v]))[:20]
+            ins[k] = merged
+        else:
+            ins[k] = v
+    ins["last_updated_at"] = datetime.now(timezone.utc).isoformat()
+    ins["last_conversation_id"] = conversation_id
+    await db.customers.update_one(
+        {"id": customer_id, "tenant_id": tenant_id},
+        {"$set": {"chat_insights": ins, "updated_at": ins["last_updated_at"]}},
+    )
+    return cleaned

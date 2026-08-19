@@ -356,9 +356,10 @@ async def me_send_message(body: MeChatSend,
         return {"success": True, "message": cust_msg,
                 "safety_flag": hit["reason"]}
 
-    # 2. Rule-based bot reply — muted when investigate mode is ON.
+    # 2. Rule-based bot reply — muted when investigate mode OR the
+    # global ai_chat_enabled switch is ON (Iter 158: AI takes over).
     reply = None
-    if not cfg.get("auto_ai_investigate_mode"):
+    if not cfg.get("auto_ai_investigate_mode") and not cfg.get("ai_chat_enabled"):
         reply = _match_trigger(cfg, body.text)
     if reply == "__ESCALATE__":
         await db.chat_conversations.update_one(
@@ -399,6 +400,19 @@ async def me_send_message(body: MeChatSend,
                         kind=f"auto_ai:{reason}",
                     )
                     did_ai_reply = True
+                    # Iter 158 — mine structured insights from the
+                    # transcript into the customer profile. Fire-and-
+                    # forget; never blocks the reply flow.
+                    if latest.get("customer_id"):
+                        import asyncio as _asyncio
+                        try:
+                            from chat_ai_service import extract_and_store_insights
+                            _asyncio.create_task(extract_and_store_insights(
+                                conv["id"], customer["tenant_id"],
+                                latest["customer_id"],
+                            ))
+                        except Exception:  # noqa: BLE001
+                            pass
         if not did_ai_reply and conv.get("status") == "bot" \
                 and not cfg.get("auto_ai_investigate_mode"):
             # Legacy fallback / off-hours autoresponse (only when the

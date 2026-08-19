@@ -110,7 +110,20 @@ export default function MeChat() {
     }]);
     setDraft("");
     try {
-      await custApi.post("/me/chat/messages", { text: t });
+      const r = await custApi.post("/me/chat/messages", { text: t });
+      // Iter 158 — swap the optimistic message for the persisted one
+      // BEFORE polling for the bot reply. Prevents the double-bubble
+      // that happened when the poll fetched the real message under a
+      // different id and both rows stayed on-screen.
+      const real = r.data?.message;
+      setMsgs(prev => {
+        const withoutOpt = prev.filter(m => m.id !== optId);
+        if (real && !withoutOpt.some(m => m.id === real.id)) {
+          return [...withoutOpt, real];
+        }
+        return withoutOpt;
+      });
+      if (real?.created_at) lastAtRef.current = real.created_at;
       // Poll immediately to grab the bot / staff reply
       await poll();
     } catch (e) {

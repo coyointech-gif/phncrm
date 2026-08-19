@@ -415,6 +415,73 @@ function CustomerHintsStrip({ hints }) {
           <span>· {loc.ward}</span>
         )}
       </div>
+      {hints?.chat_insights && <ChatInsightsPanel insights={hints.chat_insights}/>}
+    </div>
+  );
+}
+
+// Iter 158 — AI-derived customer insights (populated by the auto-AI
+// reply pipeline). Renders one row of chips: sentiment · language ·
+// interests · family. Collapsed by default; expand for full summary.
+function ChatInsightsPanel({ insights }) {
+  const [expanded, setExpanded] = useState(false);
+  const sentimentCls = {
+    positive: "bg-[#EFF5EC] border-[#B5D5AC] text-[#1A3317]",
+    neutral:  "bg-[#DDE7F1] border-[#B4CDEB] text-[#1F3A57]",
+    negative: "bg-[#FBEBE5] border-[#EFC7B6] text-[#7A2E18]",
+  }[insights.sentiment] || "bg-white border-[#E5E2D9] text-[#5C5A55]";
+  const chips = [
+    ...(insights.interests || []).slice(0, 3).map(t => ({ label: t, tone: "interest" })),
+    ...(insights.family || []).slice(0, 2).map(t => ({ label: t, tone: "family" })),
+    ...(insights.topics || []).slice(0, 2).map(t => ({ label: t, tone: "topic" })),
+  ];
+  const toneCls = {
+    interest: "bg-[#FEF7E0] border-[#F0DDB2] text-[#5A4600]",
+    family:   "bg-[#F5EAF7] border-[#D8B7E8] text-[#4A1976]",
+    topic:    "bg-[#E7F3E4] border-[#B5D5AC] text-[#1A3317]",
+  };
+  if (chips.length === 0 && !insights.summary) return null;
+  return (
+    <div className="mt-2 pt-2 border-t border-dashed border-[#E5E2D9]"
+         data-testid="hint-chat-insights">
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <span className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780] font-semibold">
+          AI · Insights
+        </span>
+        {insights.sentiment && (
+          <span data-testid="hint-sentiment"
+                className={`text-[9px] uppercase tracking-[0.14em] font-semibold border px-1.5 py-[1px] rounded-full ${sentimentCls}`}>
+            {insights.sentiment}
+          </span>
+        )}
+        {insights.preferred_language && (
+          <span data-testid="hint-language"
+                className="text-[9px] uppercase tracking-[0.12em] font-semibold border border-[#E5E2D9] bg-white px-1.5 py-[1px] rounded-full text-[#5C5A55]">
+            {insights.preferred_language}
+          </span>
+        )}
+        {chips.map((c, i) => (
+          <span key={`${c.tone}-${i}`}
+                data-testid={`hint-chip-${c.tone}-${i}`}
+                title={c.label}
+                className={`text-[10px] font-medium border px-1.5 py-[1px] rounded-full max-w-[160px] truncate ${toneCls[c.tone]}`}>
+            {c.label}
+          </span>
+        ))}
+        {insights.summary && (
+          <button onClick={() => setExpanded(v => !v)}
+                  data-testid="hint-insights-toggle"
+                  className="ml-auto text-[10px] text-[#2D5A27] underline">
+            {expanded ? "Hide" : "Full summary"}
+          </button>
+        )}
+      </div>
+      {expanded && insights.summary && (
+        <div className="mt-1.5 text-[11px] leading-relaxed text-[#3A3A3A] bg-white border border-[#E5E2D9] rounded p-2"
+             data-testid="hint-insights-summary">
+          {insights.summary}
+        </div>
+      )}
     </div>
   );
 }

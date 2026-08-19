@@ -31,8 +31,9 @@ class AiChatSettingIn(BaseModel):
 @router.get("/crm/settings/ai-chat")
 async def get_ai_chat(user: dict = Depends(get_current_user)):
     """Every staff role can read; only superadmin flips."""
-    doc = await db.tenant_settings.find_one(
-        {"tenant_id": user["tenant_id"]}, {"_id": 0, "ai_chat_enabled": 1},
+    doc = await db.chat_bot_settings.find_one(
+        {"tenant_id": user["tenant_id"]},
+        {"_id": 0, "ai_chat_enabled": 1},
     ) or {}
     return {"enabled": bool(doc.get("ai_chat_enabled", True))}
 
@@ -40,7 +41,12 @@ async def get_ai_chat(user: dict = Depends(get_current_user)):
 @router.put("/crm/settings/ai-chat")
 async def set_ai_chat(body: AiChatSettingIn,
                         user: dict = Depends(require_roles(ROLE_SUPERADMIN))):
-    await db.tenant_settings.update_one(
+    """Persist the global toggle on `chat_bot_settings` so the auto-AI
+    reply machinery (which already reads this collection via
+    `_get_settings`) picks it up without a second lookup. When enabled,
+    the AI auto-replies to every registered customer's message AND
+    silently updates the customer's `chat_insights` profile stub."""
+    await db.chat_bot_settings.update_one(
         {"tenant_id": user["tenant_id"]},
         {"$set": {"ai_chat_enabled": body.enabled, "updated_at": now_iso(),
                     "updated_by": user["id"]}},
@@ -57,7 +63,8 @@ async def customer_hints(cid: str,
     cust = await db.customers.find_one(
         {"id": cid, "tenant_id": tid},
         {"_id": 0, "name": 1, "phone": 1, "priority_tier": 1,
-          "lsgd_id": 1, "ward_id": 1, "customer_code": 1},
+          "lsgd_id": 1, "ward_id": 1, "customer_code": 1,
+          "chat_insights": 1},
     )
     if not cust:
         raise HTTPException(404, "Customer not found")
@@ -129,4 +136,5 @@ async def customer_hints(cid: str,
             "due_date": last_invoice.get("due_date"),
         },
         "due": {"amount": due_amount, "count": due_count},
+        "chat_insights": cust.get("chat_insights") or None,
     }
