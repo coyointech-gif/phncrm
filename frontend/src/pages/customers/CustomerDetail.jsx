@@ -43,6 +43,8 @@ export default function CustomerDetail() {
   const [specialDates, setSpecialDates] = useState([]);
   // Iter 116 — open a ticket directly from the Complaints tab
   const [openTicket, setOpenTicket] = useState(null);
+  // Iter 160 — reject-with-reason modal
+  const [rejectModal, setRejectModal] = useState(false);
   const [users, setUsers] = useState([]);
 
   useEffect(() => {
@@ -75,9 +77,9 @@ export default function CustomerDetail() {
       .catch(() => setSpecialDates([]));
   }, [id]);
 
-  const verify = async (decision) => {
+  const verify = async (decision, extra = {}) => {
     try {
-      await api.post(`/customers/${id}/verify`, { decision });
+      await api.post(`/customers/${id}/verify`, { decision, ...extra });
       toast.success(`Customer ${decision}`);
       load();
     } catch (e) { toast.error(formatApiError(e)); }
@@ -223,9 +225,15 @@ export default function CustomerDetail() {
                         {new Date(c.rejected_at).toLocaleString()}
                       </div>
                     )}
+                    {c.rejected_reason_code && (
+                      <div className="inline-flex items-center gap-1 mt-1.5 px-1.5 py-0.5 rounded-full bg-[#7A2E18] text-white text-[9px] uppercase tracking-[0.14em] font-semibold"
+                           data-testid="rejection-reason-code">
+                        {c.rejected_reason_code.replace(/_/g, " ")}
+                      </div>
+                    )}
                     {(c.rejected_reason || c.verify_note) && (
                       <div className="text-[11px] text-[#5C5A55] mt-1 italic">
-                        "{c.rejected_reason || c.verify_note}"
+                        &ldquo;{c.rejected_reason || c.verify_note}&rdquo;
                       </div>
                     )}
                   </div>
@@ -240,7 +248,7 @@ export default function CustomerDetail() {
                       className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
                 <CheckCircle size={14} weight="bold"/>Approve
               </button>
-              <button data-testid="detail-reject" onClick={() => verify("rejected")}
+              <button data-testid="detail-reject" onClick={() => setRejectModal(true)}
                       className="w-full h-10 border border-[#C25D38] text-[#C25D38] rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 hover:bg-[#C25D38]/8">
                 <XCircle size={14} weight="bold"/>Reject
               </button>
@@ -334,7 +342,100 @@ export default function CustomerDetail() {
           onSave={saveTicketEdit}
         />
       )}
+
+      {/* Iter 160 — Reject with reason picker */}
+      {rejectModal && (
+        <RejectReasonModal
+          customerName={c.name}
+          onClose={() => setRejectModal(false)}
+          onConfirm={(reason_code, note) => {
+            setRejectModal(false);
+            verify("rejected", { reason_code, note });
+          }}
+        />
+      )}
     </AppShell>
+  );
+}
+
+// ---------- Iter 160 · Reject Reason picker ----------
+// Forces staff to pick a canonical reason before a rejection is sent,
+// so ops can filter rejections by cause and spot trends (bad_photos
+// spiking = camera guidance in the app needs work).
+function RejectReasonModal({ customerName, onClose, onConfirm }) {
+  const [reasons, setReasons] = useState([]);
+  const [code, setCode] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.get("/customers/rejection-reasons")
+      .then(r => setReasons(r.data || []))
+      .catch(() => toast.error("Could not load reasons"));
+  }, []);
+  const submit = () => {
+    if (!code) { toast.error("Pick a reason before rejecting"); return; }
+    if (code === "other" && !note.trim()) {
+      toast.error("Add a note explaining the reason"); return;
+    }
+    setBusy(true);
+    onConfirm(code, note.trim() || null);
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+         data-testid="reject-reason-modal">
+      <div className="bg-white rounded-lg border border-[#E5E2D9] w-full max-w-md p-5 space-y-4">
+        <div>
+          <div className="text-[11px] uppercase tracking-[0.14em] text-[#7A2E18] font-semibold">
+            Reject customer
+          </div>
+          <div className="font-heading text-lg mt-1">{customerName}</div>
+          <div className="text-xs text-[#5C5A55] mt-1">
+            Pick the reason. This helps us track why customers get
+            rejected and improve onboarding.
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          {reasons.map(r => (
+            <label key={r.code}
+                   data-testid={`reject-reason-${r.code}`}
+                   className={`flex items-center gap-2 px-3 py-2 rounded-md border cursor-pointer ${
+                     code === r.code
+                       ? "border-[#7A2E18] bg-[#FBEBE5]"
+                       : "border-[#E5E2D9] hover:bg-[#F7F6F2]"
+                   }`}>
+              <input type="radio" name="reject-reason"
+                     value={r.code}
+                     checked={code === r.code}
+                     onChange={() => setCode(r.code)}
+                     className="accent-[#7A2E18]"/>
+              <span className="text-sm">{r.label}</span>
+            </label>
+          ))}
+        </div>
+        <div>
+          <label className="text-[11px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">
+            Note {code === "other" ? "(required)" : "(optional)"}
+          </label>
+          <textarea value={note} onChange={e => setNote(e.target.value)}
+                    rows={2}
+                    data-testid="reject-reason-note"
+                    placeholder="Add context for the audit trail…"
+                    className="mt-1 w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm resize-none focus:border-[#7A2E18] outline-none"/>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <button onClick={onClose}
+                  data-testid="reject-reason-cancel"
+                  className="h-9 px-3 rounded-md border border-[#E5E2D9] text-sm">
+            Cancel
+          </button>
+          <button onClick={submit} disabled={busy || !code}
+                  data-testid="reject-reason-confirm"
+                  className="h-9 px-3 rounded-md bg-[#7A2E18] hover:bg-[#5C2113] disabled:opacity-60 text-white text-sm font-medium">
+            Reject
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -29,7 +29,8 @@ from ai_assist_routes import router as ai_assist_router  # noqa: E402
 from smart_profile_routes import router as smart_profile_router  # noqa: E402
 from phone_crm_routes import router as phone_crm_router  # noqa: E402
 from eagleeye_routes import router as eagleeye_router  # noqa: E402
-from chat_helpers_routes import router as chat_helpers_router  # noqa: E402
+from chat_helpers_routes import router as chat_helpers_router
+from sr_inbox_routes import router as sr_inbox_router
 from reply_templates_routes import router as reply_templates_router  # noqa: E402
 from voice_grievance_routes import router as voice_grievance_router, ensure_voice_indexes  # noqa: E402
 from chat_routes import router as chat_router, ensure_chat_indexes  # noqa: E402
@@ -182,6 +183,7 @@ api_router.include_router(smart_profile_router)
 api_router.include_router(phone_crm_router)
 api_router.include_router(eagleeye_router)
 api_router.include_router(chat_helpers_router)
+api_router.include_router(sr_inbox_router)
 api_router.include_router(reply_templates_router)
 api_router.include_router(voice_grievance_router)
 api_router.include_router(chat_router)

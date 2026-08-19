@@ -447,6 +447,14 @@ async def list_conversations(status: Optional[str] = None,
     convs = await _enrich_with_presence(convs, user["tenant_id"])
     # Iter 157 — VIP/VVIP priority tier tag for staff chat inbox.
     convs = await _enrich_with_priority_tier(convs, user["tenant_id"])
+    # Iter 160 — VIP pinning: VVIP → VIP → Priority → Regular, then
+    # last_message_at desc inside each tier. Keeps priority customers
+    # from getting buried when there's a burst of regular chats.
+    _tw = {"vvip": 3, "vip": 2, "priority": 1, "regular": 0}
+    convs.sort(key=lambda c: (
+        _tw.get((c.get("customer_priority_tier") or "regular").lower(), 0),
+        c.get("last_message_at") or "",
+    ), reverse=True)
     if not group_by_phone:
         return convs
     # Group by normalized phone — return the freshest conv per phone

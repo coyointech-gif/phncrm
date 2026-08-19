@@ -5,7 +5,8 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Plus, Warning, Clock, CheckCircle, XCircle, Eye, Trash,
-  CaretLeft, CaretRight, CalendarBlank,
+  CaretLeft, CaretRight, CalendarBlank, MapPin, User, Phone,
+  Path, Timer, ThermometerSimple, X as XIcon, UserPlus, Calendar,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
@@ -83,6 +84,8 @@ export default function ServiceRequestList() {
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
   const [weekItems, setWeekItems] = useState([]);
   const [weekLoading, setWeekLoading] = useState(false);
+  // Iter 161 — day-detail modal opened by "+ N more"
+  const [dayModal, setDayModal] = useState(null);
   const nav = useNavigate();
 
   const weekDays = useMemo(() => {
@@ -162,6 +165,10 @@ export default function ServiceRequestList() {
           <Plus size={14} weight="bold"/>New request
         </button>
       }>
+      {/* Iter 161 — Customer-created SR inbox (with nearby-agent
+          intelligence + weather). Sits above the weekly grid. */}
+      <CustomerSrInbox onAssign={loadWeek} onReschedule={loadWeek}/>
+
       {/* ─────────────── Weekly schedule strip ─────────────── */}
       <section className="bg-white border border-[#E5E2D9] rounded-md mb-5"
                 data-testid="sr-week-strip">
@@ -265,9 +272,11 @@ export default function ServiceRequestList() {
                     </Link>
                   ))}
                   {list.length > 6 && (
-                    <div className="text-[10px] text-[#8A8780] italic px-1">
-                      + {list.length - 6} more
-                    </div>
+                    <button onClick={() => setDayModal({ date: key, list })}
+                            data-testid={`week-more-${key}`}
+                            className="text-[10px] text-[#2D5A27] font-semibold hover:underline text-left px-1">
+                      + {list.length - 6} more · view all
+                    </button>
                   )}
                 </div>
               </div>
@@ -400,6 +409,10 @@ export default function ServiceRequestList() {
           </tbody>
         </table>
       </div>
+      {dayModal && (
+        <DayScheduleModal date={dayModal.date} list={dayModal.list}
+                          onClose={() => setDayModal(null)}/>
+      )}
     </AppShell>
   );
 }
@@ -410,3 +423,483 @@ const Stat = ({ label, value, color }) => (
     <div className="font-heading text-3xl mt-1" style={{ color: color || "#1A1A1A" }}>{value}</div>
   </div>
 );
+
+// ============================================================
+// Iter 161 · Day-schedule enlargement modal
+// Opens when the "+N more" chip on a busy day is clicked. Shows
+// the FULL list for that day with a live text filter.
+// ============================================================
+function DayScheduleModal({ date, list, onClose }) {
+  const [q, setQ] = useState("");
+  const filtered = useMemo(() => {
+    if (!q.trim()) return list;
+    const s = q.toLowerCase();
+    return list.filter(r =>
+      (r.customer_name || "").toLowerCase().includes(s) ||
+      (r.request_no || "").toLowerCase().includes(s) ||
+      (r.service_category || "").toLowerCase().includes(s)
+    );
+  }, [list, q]);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+         data-testid="day-schedule-modal" onClick={onClose}>
+      <div className="bg-white rounded-lg border border-[#E5E2D9] w-full max-w-2xl max-h-[80vh] flex flex-col"
+           onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-3 border-b border-[#E5E2D9]">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] font-semibold">
+              Day schedule
+            </div>
+            <div className="font-heading text-lg">{new Date(date).toDateString()}</div>
+            <div className="text-[11px] text-[#5C5A55]">
+              {filtered.length} of {list.length} request{list.length === 1 ? "" : "s"}
+            </div>
+          </div>
+          <button onClick={onClose} data-testid="day-schedule-close"
+                  className="h-9 w-9 rounded-md hover:bg-[#F7F6F2] text-[#5C5A55] flex items-center justify-center">
+            <XIcon size={16} weight="bold"/>
+          </button>
+        </div>
+        <div className="px-5 py-2 border-b border-[#E5E2D9]">
+          <input value={q} onChange={e => setQ(e.target.value)}
+                 placeholder="Filter by customer, SR no, or service…"
+                 data-testid="day-schedule-search"
+                 className="w-full h-9 px-3 border border-[#E5E2D9] rounded-md text-sm focus:border-[#2D5A27] outline-none"/>
+        </div>
+        <div className="flex-1 overflow-y-auto px-5 py-3 space-y-2">
+          {filtered.length === 0 && (
+            <div className="text-center text-[#8A8780] py-8 text-sm">No matches.</div>
+          )}
+          {filtered.map(r => (
+            <Link key={r.id} to={`/operations/service-requests/${r.id}`}
+                  data-testid={`day-row-${r.id}`}
+                  className="block px-3 py-2.5 border border-[#E5E2D9] rounded hover:border-[#2D5A27] hover:bg-[#F0F7EE]">
+              <div className="flex items-center gap-2">
+                <span className={`w-1.5 h-1.5 rounded-full ${
+                  r.priority === "URGENT" ? "bg-[#C25D38]" :
+                  r.priority === "HIGH"   ? "bg-[#D4A017]" :
+                  "bg-[#2D5A27]"
+                }`}/>
+                <span className="font-mono text-[10px] text-[#8A8780]">{r.request_no}</span>
+                {r.preferred_slot && (
+                  <span className="ml-auto text-[10px] text-[#5C5A55] font-mono">{r.preferred_slot}</span>
+                )}
+              </div>
+              <div className="text-sm font-medium mt-0.5">{r.customer_name}</div>
+              <div className="text-[11px] text-[#5C5A55] mt-0.5 flex items-center gap-2">
+                <span>{r.service_category}</span>
+                <span className={`px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] rounded ${STATE_STYLE[r.status]}`}>
+                  {r.status}
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// Iter 161 · Customer-created SR Inbox
+// Fetches `/operations/sr-inbox` and renders a day / week / month
+// grid of customer-created service requests. Each urgent row has a
+// pulsing red border; each row surfaces a mini card of the top
+// nearby active agents (with road-distance + ETA), plus the weather
+// at the customer's location. "Quick assign" + "Reschedule" buttons
+// use the existing /service-requests/{id}/schedule + /reschedule
+// endpoints so no extra backend was needed for actions.
+// ============================================================
+function CustomerSrInbox({ onAssign, onReschedule }) {
+  const [view, setView] = useState("week");
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [assignFor, setAssignFor] = useState(null);
+  const [rescheduleFor, setRescheduleFor] = useState(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const r = await api.get(`/operations/sr-inbox?view=${view}`);
+      setData(r.data);
+    } catch (e) { toast.error(formatApiError(e)); }
+    setLoading(false);
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [view]);
+  // Auto-refresh every 60s so URGENT SRs surface without a manual reload.
+  useEffect(() => {
+    const t = setInterval(load, 60000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line
+  }, [view]);
+
+  return (
+    <section className="bg-white border border-[#E5E2D9] rounded-md mb-5"
+             data-testid="sr-inbox">
+      <header className="flex items-center justify-between px-4 py-3 border-b border-[#F0ECE3] flex-wrap gap-2">
+        <div className="flex items-center gap-2">
+          <User size={15} weight="duotone" color="#7A2E18"/>
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780] font-semibold">
+              Customer-made SR requests
+            </div>
+            <div className="font-heading text-base text-[#1A1A1A]">
+              {data
+                ? `${data.total_requests} incoming · ${data.active_agents} agents live · ${data.from_date} → ${data.to_date}`
+                : "Loading…"}
+              {loading && <span className="ml-2 text-[10px] text-[#8A8780] font-normal italic">refreshing…</span>}
+            </div>
+          </div>
+        </div>
+        <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden">
+          {["day", "week", "month"].map(v => (
+            <button key={v} onClick={() => setView(v)}
+                    data-testid={`sr-inbox-view-${v}`}
+                    className={`px-3 h-9 text-xs font-medium capitalize ${
+                      view === v
+                        ? "bg-[#7A2E18] text-white"
+                        : "bg-white text-[#5C5A55] hover:bg-[#F7F6F2]"
+                    }`}>
+              {v}
+            </button>
+          ))}
+        </div>
+      </header>
+      <div className="p-3">
+        {!data && loading && <div className="text-sm text-[#8A8780] italic p-6 text-center">Loading customer requests…</div>}
+        {data && data.total_requests === 0 && (
+          <div className="text-sm text-[#8A8780] italic p-6 text-center">
+            No customer-created service requests in this window.
+          </div>
+        )}
+        {data && data.total_requests > 0 && (
+          <div className="space-y-3">
+            {data.days.filter(d => d.total_count > 0).map(day => (
+              <SrInboxDay key={day.date} day={day}
+                          onAssign={setAssignFor}
+                          onReschedule={setRescheduleFor}/>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {assignFor && (
+        <SrAssignModal sr={assignFor}
+                       onClose={() => setAssignFor(null)}
+                       onDone={() => { setAssignFor(null); load(); onAssign?.(); }}/>
+      )}
+      {rescheduleFor && (
+        <SrRescheduleModal sr={rescheduleFor}
+                           onClose={() => setRescheduleFor(null)}
+                           onDone={() => { setRescheduleFor(null); load(); onReschedule?.(); }}/>
+      )}
+    </section>
+  );
+}
+
+function SrInboxDay({ day, onAssign, onReschedule }) {
+  return (
+    <div className="rounded border border-[#F0ECE3] overflow-hidden"
+         data-testid={`sr-inbox-day-${day.date}`}>
+      <div className="flex items-center gap-2 px-3 py-1.5 bg-[#F7F6F2] border-b border-[#F0ECE3]">
+        <div className="text-[10px] uppercase tracking-[0.18em] font-semibold text-[#5C5A55]">
+          {new Date(day.date).toDateString()}
+        </div>
+        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-[#E5E2D9] text-[#5C5A55]">
+          {day.total_count}
+        </span>
+        {day.urgent_count > 0 && (
+          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] px-1.5 py-0.5 rounded bg-[#C25D38] text-white sr-urgent-pill">
+            {day.urgent_count} URGENT
+          </span>
+        )}
+      </div>
+      <div className="divide-y divide-[#F0ECE3]">
+        {day.requests.map(r => (
+          <SrInboxRow key={r.id} r={r}
+                      onAssign={onAssign} onReschedule={onReschedule}/>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SrInboxRow({ r, onAssign, onReschedule }) {
+  const urgent = r.is_urgent;
+  return (
+    <div data-testid={`sr-inbox-row-${r.id}`}
+         className={`p-3 grid grid-cols-1 md:grid-cols-12 gap-3 items-start ${
+           urgent ? "sr-urgent-blink border-l-4 border-l-[#C25D38] bg-[#FDF3F0]" : "bg-white"
+         }`}>
+      {/* Left — customer + SR meta */}
+      <div className="md:col-span-4 min-w-0">
+        <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+          <span className="font-mono text-[10px] text-[#8A8780]">{r.request_no}</span>
+          <span className={`px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] rounded font-bold ${
+            urgent ? "bg-[#C25D38] text-white"
+                    : r.priority === "HIGH" ? "bg-[#F9E4B7] text-[#7A5A11]"
+                    : "bg-[#E5E2D9] text-[#5C5A55]"
+          }`}>
+            {r.priority}
+          </span>
+          {r.customer_priority_tier && r.customer_priority_tier !== "regular" && (
+            <span className={`px-1.5 py-0.5 text-[9px] uppercase font-bold rounded-full ${
+              r.customer_priority_tier === "vvip"
+                ? "bg-gradient-to-r from-[#FFF3C4] via-[#FFD86E] to-[#F5B400] text-[#5A4600] border border-[#E0AC00]"
+                : "bg-gradient-to-r from-[#EEE0F5] to-[#D8B7E8] text-[#4A1976] border border-[#B589D6]"
+            }`}>
+              ♛ {r.customer_priority_tier.toUpperCase()}
+            </span>
+          )}
+        </div>
+        <Link to={`/operations/service-requests/${r.id}`}
+              data-testid={`sr-inbox-view-${r.id}`}
+              className="text-sm font-medium text-[#1A1A1A] hover:text-[#2D5A27] block truncate">
+          {r.customer_name || "—"}
+        </Link>
+        <div className="text-[11px] text-[#5C5A55] flex items-center gap-2 mt-0.5 flex-wrap">
+          {r.customer_phone && <span className="inline-flex items-center gap-0.5"><Phone size={10}/>{r.customer_phone}</span>}
+          {r.customer_code && <span className="font-mono">{r.customer_code}</span>}
+        </div>
+        <div className="text-[11px] text-[#5C5A55] mt-0.5">
+          {r.service_category || "—"}
+          {r.preferred_slot && <> · {r.preferred_slot}</>}
+        </div>
+        {r.description && (
+          <div className="text-[11px] text-[#8A8780] italic mt-1 line-clamp-2">
+            &ldquo;{r.description}&rdquo;
+          </div>
+        )}
+      </div>
+
+      {/* Middle — nearby agents */}
+      <div className="md:col-span-5">
+        <div className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-1 flex items-center gap-1">
+          <MapPin size={10}/> Nearby active agents
+          {!r.customer_location && (
+            <span className="text-[#C25D38] normal-case tracking-normal font-normal">
+              · customer has no saved GPS
+            </span>
+          )}
+        </div>
+        {r.customer_location && r.nearby_agents.length === 0 && (
+          <div className="text-[11px] text-[#8A8780] italic">
+            No active agent within 10 km.
+          </div>
+        )}
+        <div className="space-y-1">
+          {r.nearby_agents.slice(0, 3).map(a => (
+            <div key={a.id} data-testid={`sr-agent-${r.id}-${a.id}`}
+                 className="flex items-center gap-2 text-[11px] bg-[#F7F6F2] rounded px-2 py-1">
+              <div className="w-1.5 h-1.5 rounded-full bg-[#2D5A27]"/>
+              <div className="flex-1 min-w-0">
+                <div className="font-medium text-[#1A1A1A] truncate">{a.name}</div>
+                <div className="text-[10px] text-[#5C5A55] flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-0.5"><Path size={9}/>{a.road_km} km</span>
+                  <span className="inline-flex items-center gap-0.5"><Timer size={9}/>{Math.round(a.eta_min)} min</span>
+                  {a.route_source === "fallback"
+                    ? <span className="italic text-[#8A8780]">estimate</span>
+                    : <span className="text-[#2D5A27]">road</span>}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Right — weather + actions */}
+      <div className="md:col-span-3 flex flex-col gap-2">
+        {r.weather && (
+          <div className="text-[11px] bg-[#DDE7F1] border border-[#B4CDEB] rounded px-2 py-1 text-[#1F3A57] flex items-center gap-2"
+               data-testid={`sr-weather-${r.id}`}>
+            <ThermometerSimple size={12} weight="fill"/>
+            <div>
+              <div className="font-semibold">{Math.round(r.weather.temp_c)}°C · {r.weather.condition}</div>
+              {r.weather.wind_kph != null && (
+                <div className="text-[9px] opacity-70">wind {Math.round(r.weather.wind_kph)} km/h</div>
+              )}
+            </div>
+          </div>
+        )}
+        <button onClick={() => onAssign(r)} data-testid={`sr-inbox-assign-${r.id}`}
+                className="h-8 px-2 rounded bg-[#2D5A27] hover:bg-[#3A7033] text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1">
+          <UserPlus size={11} weight="fill"/>
+          {r.assigned_staff_name ? "Reassign" : "Assign agent"}
+        </button>
+        <button onClick={() => onReschedule(r)} data-testid={`sr-inbox-resch-${r.id}`}
+                className="h-8 px-2 rounded border border-[#0B2B66] text-[#0B2B66] hover:bg-[#E4EAF5] text-[11px] font-semibold inline-flex items-center justify-center gap-1">
+          <Calendar size={11} weight="fill"/>Re-schedule
+        </button>
+        <Link to={`/operations/service-requests/${r.id}`}
+              data-testid={`sr-inbox-open-${r.id}`}
+              className="h-8 px-2 rounded border border-[#E5E2D9] text-[#5C5A55] hover:bg-[#F7F6F2] text-[11px] font-medium inline-flex items-center justify-center gap-1">
+          <Eye size={11}/>View SR
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function SrAssignModal({ sr, onClose, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [selectedId, setSelectedId] = useState(sr.nearby_agents[0]?.id || "");
+  const [slot, setSlot] = useState(sr.scheduled_slot || sr.preferred_slot || "");
+  const [date, setDate] = useState(sr.scheduled_date || sr.preferred_date || "");
+  const assign = async () => {
+    if (!selectedId || !date) {
+      toast.error("Pick an agent and a date");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.post(`/service-requests/${sr.id}/schedule`, {
+        assigned_staff_id: selectedId,
+        scheduled_date: date,
+        scheduled_slot: slot || null,
+        auto_create_task: true,
+      });
+      toast.success("Agent assigned and task queued");
+      onDone();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+         onClick={onClose} data-testid="sr-assign-modal">
+      <div className="bg-white rounded-lg border border-[#E5E2D9] w-full max-w-lg p-5 space-y-4"
+           onClick={e => e.stopPropagation()}>
+        <div>
+          <div className="text-[11px] uppercase tracking-[0.14em] text-[#2D5A27] font-semibold">
+            Assign agent
+          </div>
+          <div className="font-heading text-lg mt-1">{sr.customer_name}</div>
+          <div className="text-[11px] text-[#5C5A55]">
+            {sr.request_no} · {sr.service_category}
+          </div>
+        </div>
+        <div className="space-y-2 max-h-52 overflow-y-auto">
+          {sr.nearby_agents.length === 0 && (
+            <div className="text-sm text-[#8A8780] italic">
+              No nearby active agent — go to the SR page for a broader picker.
+            </div>
+          )}
+          {sr.nearby_agents.map(a => (
+            <label key={a.id}
+                   data-testid={`sr-assign-opt-${a.id}`}
+                   className={`flex items-center gap-2 px-3 py-2 rounded border cursor-pointer ${
+                     selectedId === a.id
+                       ? "border-[#2D5A27] bg-[#F0F7EE]"
+                       : "border-[#E5E2D9] hover:bg-[#F7F6F2]"
+                   }`}>
+              <input type="radio" name="agent" value={a.id}
+                     checked={selectedId === a.id}
+                     onChange={() => setSelectedId(a.id)}
+                     className="accent-[#2D5A27]"/>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-medium">{a.name}</div>
+                <div className="text-[11px] text-[#5C5A55]">
+                  {a.road_km} km road · {Math.round(a.eta_min)} min ETA
+                  {a.route_source === "fallback" && <> · estimate</>}
+                </div>
+              </div>
+            </label>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">Date</label>
+            <input type="date" value={date} onChange={e => setDate(e.target.value)}
+                   data-testid="sr-assign-date"
+                   className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+          </div>
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">Slot</label>
+            <input type="text" value={slot} onChange={e => setSlot(e.target.value)}
+                   placeholder="e.g. 9-11 AM"
+                   data-testid="sr-assign-slot"
+                   className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+          </div>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <button onClick={onClose} className="h-9 px-3 rounded border border-[#E5E2D9] text-sm">Cancel</button>
+          <button onClick={assign} disabled={busy || !selectedId}
+                  data-testid="sr-assign-confirm"
+                  className="h-9 px-3 rounded bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium">
+            {busy ? "Assigning…" : "Assign"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SrRescheduleModal({ sr, onClose, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [date, setDate] = useState(sr.scheduled_date || sr.preferred_date || "");
+  const [slot, setSlot] = useState(sr.scheduled_slot || sr.preferred_slot || "");
+  const [reason, setReason] = useState("");
+  const submit = async () => {
+    if (!date) { toast.error("Pick a new date"); return; }
+    if (!reason.trim() || reason.trim().length < 3) {
+      toast.error("Reason must be at least 3 characters");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.post(`/service-requests/${sr.id}/reschedule`, {
+        scheduled_date: date,
+        scheduled_slot: slot || null,
+        reason: reason.trim(),
+      });
+      toast.success("Rescheduled");
+      onDone();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+         onClick={onClose} data-testid="sr-resch-modal">
+      <div className="bg-white rounded-lg border border-[#E5E2D9] w-full max-w-md p-5 space-y-3"
+           onClick={e => e.stopPropagation()}>
+        <div>
+          <div className="text-[11px] uppercase tracking-[0.14em] text-[#0B2B66] font-semibold">
+            Re-schedule
+          </div>
+          <div className="font-heading text-lg mt-1">{sr.customer_name}</div>
+          <div className="text-[11px] text-[#5C5A55]">{sr.request_no}</div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">New date</label>
+            <input type="date" value={date} onChange={e => setDate(e.target.value)}
+                   data-testid="sr-resch-date"
+                   className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+          </div>
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">Slot</label>
+            <input type="text" value={slot} onChange={e => setSlot(e.target.value)}
+                   placeholder="9-11 AM"
+                   data-testid="sr-resch-slot"
+                   className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+          </div>
+        </div>
+        <div>
+          <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">Reason</label>
+          <textarea value={reason} onChange={e => setReason(e.target.value)}
+                    rows={2}
+                    data-testid="sr-resch-reason"
+                    placeholder="Why is this being rescheduled?"
+                    className="mt-1 w-full px-2 py-1.5 border border-[#E5E2D9] rounded text-sm resize-none"/>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <button onClick={onClose} className="h-9 px-3 rounded border border-[#E5E2D9] text-sm">Cancel</button>
+          <button onClick={submit} disabled={busy}
+                  data-testid="sr-resch-confirm"
+                  className="h-9 px-3 rounded bg-[#0B2B66] hover:bg-[#1F3A57] disabled:opacity-60 text-white text-sm font-medium">
+            {busy ? "Saving…" : "Reschedule"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

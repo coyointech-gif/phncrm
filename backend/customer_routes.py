@@ -17,6 +17,7 @@ import csv
 import io
 import logging
 import secrets
+from datetime import datetime, timezone, timedelta
 
 logger = logging.getLogger("customer")
 from core import (
@@ -93,6 +94,28 @@ class CustomerIn(BaseModel):
 class VerifyIn(BaseModel):
     decision: str  # approved / rejected
     note: Optional[str] = None
+    # Iter 160 — Rejection reason picklist. Optional for approvals;
+    # frontend forces staff to pick one before rejecting.
+    reason_code: Optional[Literal[
+        "bad_photos", "wrong_ward", "duplicate", "incomplete_address",
+        "invalid_phone", "outside_service_area", "spam_or_fake",
+        "customer_request", "other",
+    ]] = None
+
+
+# Iter 160 — Canonical rejection reasons + labels. Exposed via
+# `/customers/rejection-reasons` so the picker stays in sync.
+REJECTION_REASONS = [
+    {"code": "bad_photos",           "label": "Bad / unclear photos"},
+    {"code": "wrong_ward",           "label": "Wrong ward or LSGD"},
+    {"code": "duplicate",            "label": "Duplicate registration"},
+    {"code": "incomplete_address",   "label": "Incomplete address"},
+    {"code": "invalid_phone",        "label": "Invalid phone number"},
+    {"code": "outside_service_area", "label": "Outside service area"},
+    {"code": "spam_or_fake",         "label": "Spam / fake profile"},
+    {"code": "customer_request",     "label": "Customer requested cancellation"},
+    {"code": "other",                "label": "Other (see note)"},
+]
 
 
 class OTPRequestIn(BaseModel):
@@ -375,6 +398,10 @@ async def list_customers(status: Optional[str] = None,
         "service_category_id": 1, "assigned_field_staff_id": 1,
         "registration_source": 1, "referred_by_customer_id": 1,
         "partner_id": 1, "vehicle_type": 1, "vehicle_access": 1,
+        # Iter 160 — surface priority_tier so the list can render VIP
+        # pills and the sort pins tiered customers to the top.
+        "priority_tier": 1,
+        "rejected_reason_code": 1, "rejected_reason": 1,
     }
 
     sort_field = sort_by if sort_by in {"updated_at", "created_at", "name",
@@ -469,10 +496,19 @@ async def list_customers(status: Optional[str] = None,
                 if r.get("days_since_service") is None
                 or (r.get("days_since_service") or 0) >= n]
 
+    # Iter 160 — VIP pinning. VVIP → 3, VIP → 2, Priority → 1, Regular → 0.
+    # Prepended to whatever sort key is in play so tiered customers
+    # always float to the top while the requested tie-breaker still
+    # orders the rest of the list.
+    _tier_weight = {"vvip": 3, "vip": 2, "priority": 1, "regular": 0}
+    def _tw(r):
+        return _tier_weight.get((r.get("priority_tier") or "regular").lower(), 0)
+
     # Sort by last_serviced when requested — most recent first, never-serviced last.
     if sort_field == "last_serviced":
         rows.sort(
-            key=lambda r: (str(r.get("last_serviced_at") or "1900-01-01")),
+            key=lambda r: (_tw(r),
+                            str(r.get("last_serviced_at") or "1900-01-01")),
             reverse=True,
         )
     else:
@@ -483,7 +519,13 @@ async def list_customers(status: Optional[str] = None,
             "name": ("name", False),
         }
         field, desc = key_map.get(sort_field, ("updated_at", True))
-        rows.sort(key=lambda r: (r.get(field) or ""), reverse=desc)
+        # Descending field sorts: tier desc + value desc.
+        # Ascending name sort: tier still desc (VIPs on top), name asc.
+        if desc:
+            rows.sort(key=lambda r: (_tw(r), (r.get(field) or "")),
+                        reverse=True)
+        else:
+            rows.sort(key=lambda r: (-_tw(r), (r.get(field) or "")))
 
     return rows
 
@@ -919,6 +961,47 @@ async def import_customers(
              "total_rows": created + skipped + len(errors)}
 
 
+@router.get("/customers/rejection-reasons")
+async def list_rejection_reasons(user: dict = Depends(get_current_user)):
+    """Iter 160 — static picklist consumed by the reject-customer modal."""
+    return REJECTION_REASONS
+
+
+@router.get("/customers/rejection-trends")
+async def rejection_trends(
+    days: int = 90,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    """Iter 160 — aggregate rejected-customer counts by reason code
+    over the last N days (1-365). Powers the trends card in the
+    verification queue so managers can spot patterns."""
+    tid = user["tenant_id"]
+    days = max(1, min(int(days or 90), 365))
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    label_by_code = {r["code"]: r["label"] for r in REJECTION_REASONS}
+    counts: dict = {r["code"]: 0 for r in REJECTION_REASONS}
+    unlabeled = 0
+    total = 0
+    async for row in db.customers.aggregate([
+        {"$match": {"tenant_id": tid, "status": "rejected",
+                     "rejected_at": {"$gte": since}}},
+        {"$group": {"_id": "$rejected_reason_code", "n": {"$sum": 1}}},
+    ]):
+        code = row.get("_id"); n = int(row.get("n") or 0)
+        total += n
+        if code and code in counts:
+            counts[code] = n
+        else:
+            unlabeled += n
+    breakdown = [
+        {"code": code, "label": label_by_code[code], "count": counts[code]}
+        for code in counts
+    ]
+    breakdown.sort(key=lambda x: x["count"], reverse=True)
+    return {"since": since, "days": days, "total": total,
+             "unlabeled": unlabeled, "breakdown": breakdown}
+
+
 @router.get("/customers/{cid}")
 async def get_customer(cid: str, user: dict = Depends(get_current_user)):
     c = await db.customers.find_one({"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0})
@@ -1099,11 +1182,24 @@ async def verify_customer(cid: str, body: VerifyIn,
         update["approved_at"] = now
         update["approved_by_id"] = user["id"]
         update["approved_by_name"] = user.get("name") or user.get("email")
+        # Iter 160 — clear rejection metadata when a superadmin (or
+        # anyone) approves a previously-rejected row so the audit
+        # strip stops showing stale rejection details.
+        update["rejected_reason_code"] = None
     else:
+        # Iter 160 — rejections MUST carry a canonical reason code so
+        # ops can filter and trend-track.
+        if not body.reason_code:
+            raise HTTPException(
+                400,
+                "reason_code is required when rejecting. Allowed: "
+                + ", ".join(r["code"] for r in REJECTION_REASONS),
+            )
         update["rejected_at"] = now
         update["rejected_by_id"] = user["id"]
         update["rejected_by_name"] = user.get("name") or user.get("email")
         update["rejected_reason"] = body.note
+        update["rejected_reason_code"] = body.reason_code
     res = await db.customers.update_one(
         {"id": cid, "tenant_id": user["tenant_id"]},
         {"$set": update},
@@ -1111,7 +1207,7 @@ async def verify_customer(cid: str, body: VerifyIn,
     if res.matched_count == 0:
         raise HTTPException(404, "Not found")
     await audit(user["tenant_id"], user["id"], f"customer.verify.{decision}", cid,
-                meta={"note": body.note})
+                meta={"note": body.note, "reason_code": body.reason_code})
     return {"success": True, "status": decision}
 
 

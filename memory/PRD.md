@@ -6,7 +6,97 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
-### Iter 159 (2026-02) — Priority-tier backfill + Superadmin rejection override
+### Iter 161 (2026-02) — Ops · Customer-SR Inbox + Enlargeable Weekly Grid
+
+**Asks**:
+1. Weekly-schedule "+N more" chip should be clickable and open the
+   full day's list.
+2. Above the weekly schedules, add a **SR Requests from Customers**
+   section (day / week / month view). Regular SRs stay static; URGENT
+   / EMERGENCY SRs blink to demand attention.
+3. For each customer SR, fetch the customer GPS and live field-agent
+   GPS pings; show the **top 5 nearby agents within 10 km** ranked by
+   ROAD distance (OSRM, not radial) with an approximate reach time.
+   Include weather at the customer location.
+4. Inline **Quick Assign** and **Reschedule** buttons on each SR row
+   plus the existing "View SR" link.
+
+**Backend — new module `sr_inbox_routes.py`**
+- `GET /operations/sr-inbox?view=day|week|month&from_date=&to_date=`.
+  Only ingests SRs where `source == "customer_app"`; everything else
+  keeps flowing through the pre-existing weekly grid.
+- Pipeline per SR:
+  1. Extract customer GPS (`customers.location.{lat,lng}` — with
+     legacy fallbacks for `location.coords[]` and flat `lat/lng`).
+  2. Pull every field staff with a `staff_tracking` ping in the last
+     6 hours.
+  3. Haversine-prune to `NEARBY_RADIUS_KM = 10`, take top
+     `NEARBY_TOP_N = 5`, then run OSRM `road_route()` in parallel
+     (`asyncio.gather`) so ops sees truthful driving distance + ETA.
+     Each nearby-agent row carries `radial_km`, `road_km`, `eta_min`,
+     `route_source` ("osrm" or "fallback").
+  4. Fetch Open-Meteo current weather at the customer's location.
+     Cached in-memory for 10 minutes per (lat, lng) tile so we don't
+     hammer the free tier (they DO have a daily-request cap — the
+     endpoint gracefully returns `weather: null` on 429s).
+- Response is bucketed by date across the requested window and each
+  day carries `total_count` + `urgent_count`. Days with 0 SRs are
+  kept as empty buckets so the frontend can render a calendar-style
+  strip without gaps.
+- Wired into `server.py` (imports + `include_router`).
+
+**Frontend — `ServiceRequestList.jsx`**
+- New `<CustomerSrInbox/>` mounted ABOVE the pre-existing week strip.
+  Header shows live counters ("3 incoming · 3 agents live · <from> →
+  <to>") and three tabs — **Day / Week / Month** — that reload the
+  endpoint. Auto-refreshes every 60 s so new customer requests
+  surface without a manual reload.
+- Each SR row:
+  - URGENT tier → `sr-urgent-blink` class → 2.4 s slow red-pulse CSS
+    animation on both the row border AND the "N URGENT" pill in the
+    day header. Respects `prefers-reduced-motion`.
+  - VIP / VVIP badges (gold / purple gradient crown pill).
+  - Left column: SR#, priority, tier pill, customer name (linked),
+    phone, customer code, service category + slot + description
+    preview.
+  - Middle column: **Nearby active agents** — up to 3 shown inline
+    with `Path` icon (road km), `Timer` icon (ETA min), and a
+    "road" / "estimate" tag surfacing the routing source. Empty
+    state distinguishes "no customer GPS" from "no agent within 10 km".
+  - Right column: **Weather chip** (`ThermometerSimple` + temp + WMO
+    condition label + wind km/h), **Assign agent** (green),
+    **Re-schedule** (blue), **View SR** (gray) — three CTAs stacked
+    vertically for consistent tapping.
+- `<SrAssignModal/>` prefills with the nearby-agent list. Radio-pick
+  → date → slot → POST `/service-requests/{id}/schedule` (existing
+  endpoint; no backend change). Auto-creates the field-staff task
+  via the existing pipeline (`auto_create_task: true`).
+- `<SrRescheduleModal/>` prefills current date/slot → new date +
+  slot + mandatory 3-char reason → POST
+  `/service-requests/{id}/reschedule`.
+- `<DayScheduleModal/>` opened by the "+N more" chip on any weekly-
+  grid day — a text-searchable full list with priority dots, SR#s,
+  status pills, and click-through to the SR detail page.
+- New CSS `sr-urgent-blink` + `sr-urgent-pill` keyframes in
+  `index.css`. Both `prefers-reduced-motion:reduce` disables them.
+
+**Verified**
+- Backend: seeded manju's GPS + 2 staff pings + 1 URGENT + 2 NORMAL
+  customer-app SRs; `GET /operations/sr-inbox` returns 3 SRs across
+  the week with OSRM roads (`2.62 km · 5 min`, `9.38 km · 18 min`)
+  and correct urgency flags.
+- Frontend screenshot at `/operations/service-requests`: URGENT row
+  on Fri Aug 21 has red pulsing left-border and blinking URGENT pill;
+  agent chips show TEST_Iter29 (2.62 km · 5 min road), sam (3.99 km ·
+  8 min road), TEST Field 7685 (9.38 km · 18 min road). VVIP crown
+  badge visible on every manju row.
+- "+N more · view all" chip on Aug 17 opens a modal titled "Mon Aug
+  17 2026 · 9 of 9 requests" with a live filter box and clickable
+  rows.
+- Assign modal preloads both nearby agents with distance/ETA and a
+  radio selection; Reschedule modal enforces a ≥3-char reason.
+
+### Iter 160 (2026-02) — Priority-tier backfill + Rejection reasons + Superadmin override
 
 **Asks**:
 1. In Customer Management, VIP-sorting tag: ALL customers' default
