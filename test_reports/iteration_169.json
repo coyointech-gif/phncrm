@@ -1,0 +1,41 @@
+{
+  "summary": "Iter 169 — verified the 3 Assignment-module fixes (vehicle dropdown labels, build-route → db.tasks so SRs reach the field-staff app, and the 4-mode start-location picker) plus iteration_159 spot regressions. Backend: new pytest suite /app/backend/tests/test_iter169_assignment_startloc.py — 15/15 passing (vehicles label source, build-route→db.tasks shape, SR task_id back-link, GET /staff-app/tasks visibility with a real 'sam' phone-OTP staff token, idempotent rebuild, saved-drop / manual start, partial + invalid start_lat guardrails, matrix unassigned/q filters, summary parity). Frontend: Playwright on /operations/assignments with mocked geolocation (10.85/76.27) — f-veh, assign-veh, rb-veh all show 'KL 21 M 5374' (no blank/undefined), all 4 rb-start-mode chips work, saved-drop select populated (2 drops), browser-GPS button captured 10.850000,76.270000, and both GPS and manual pushes sent correct start_lat/start_lng/start_label in the build-route body (verified by intercepting the POST). Route pushed 4 tasks · 325.11 km · ~321 min via OSRM. One real defect found: re-pushing the same route with 'Create SR' checked duplicates SRs and orphans the previous batch.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/operations/assignments/build-route", "issue": "Not idempotent for SRs: tasks are upserted (tasks_created=0 on re-push) but a NEW service_request doc is inserted on every push with create_service_requests=true. Verified on date 2026-09-30: 2 pushes → 4 tasks but 8 SRs; the first batch (SR-RT-000562..565) became orphans (their task's service_request_id now points to the newer SR)."},
+      {"endpoint": "POST /api/operations/assignments/build-route", "issue": "task_id back-link is written only inside the 'new task' branch, so on a re-push (existing task updated) the newly created SRs never get task_id (SR-RT-000566..569 had task_id=null). Move the back-link out of the else-branch."},
+      {"endpoint": "POST /api/operations/assignments/build-route", "issue": "request_no is generated as count_documents(tenant)+1 → collision-prone under concurrency or after SR deletions (no unique index on request_no)."},
+      {"endpoint": "POST /api/operations/assignments/build-route", "issue": "Partial start (only start_lat or only start_lng) returns 200 and silently falls back to auto — no crash (guardrail OK) but no operator feedback; consider 422 for clarity."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Daily route → Optimize & push (re-push)", "issue": "Clicking 'Optimize & push' twice with 'Create SR for every selected customer' checked silently creates a second set of SRs for the same customers/date (backend defect above); UI gives no warning or dedupe.", "affected_selectors": ["[data-testid=rb-optimize]", "[data-testid=rb-create-sr]"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter169_assignment_startloc.py",
+    "/app/test_reports/pytest/iter169.xml"
+  ],
+  "action_items": [
+    "Make SR creation idempotent in build-route: look up an existing assignment_route SR for (tenant, customer, date) and update it instead of inserting a duplicate; delete/detach superseded SRs.",
+    "Always write the task_id back-link on the SR (also on the existing-task update path).",
+    "Replace count_documents-based request_no with a counters collection / unique index to avoid duplicate SR numbers."
+  ],
+  "critical_code_review_comments": [
+    "assignments_routes.py build_route: SR insert is inside the per-customer loop with no dedupe key — combined with the task upsert this guarantees SR duplication on every re-push.",
+    "assignments_routes.py: `sr_doc['request_no'] = f'SR-RT-{count+1:06d}'` computed inside the loop with count_documents per customer — O(n) extra DB round-trips and racy.",
+    "Assignments.jsx RouteBuilder is inside a ~1000-line page file; RouteBuilder/MatrixView/CalendarView should be split into separate components (file >700 lines)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter169_assignment_startloc.py"],
+  "success_rate": {"backend": "100% (15/15)", "frontend": "100% of scripted checks passed"},
+  "seed_data_creation": "Route pushes on today+40/41 (pytest) and 2026-09-30 (UI). All tasks + SRs with source=assignment_route for those dates deleted after verification (verified 0 residual).",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Admin reactdms@gmail.com / Kingsman@1 (token via /app/test_reports/gen_token_iter167.py); field staff sam 9447739059 via POST /api/public/staff/login/otp (dev_otp returned) — works without device_id.",
+  "context_for_next_testing_agent": "test_iter169_assignment_startloc.py is reusable: staff_client fixture mints a real sam staff token via phone OTP; cleanup fixture wipes tasks/SRs on today+40/41. Frontend Playwright pattern: inject localStorage 'rescigo_token'/'rescigo_user' from token_iter167.json via add_init_script, grant_permissions(['geolocation']) + set_geolocation before goto, and intercept the build-route POST to assert start_lat/start_lng/start_label. Only remaining open bug is SR duplication on re-push.",
+  "rca_of_the_issue": "All three reported user issues are fixed: (a) dropdown labels now read v.vehicle_no (verified 'KL 21 M 5374' in f-veh/assign-veh/rb-veh); (b) start-location picker sends start_lat/start_lng/start_label and tasks carry route_start_lat/lng/label; (c) build-route now writes db.tasks with assigned_staff_id, so GET /api/staff-app/tasks?date=<target> returns the created SR tasks with customer info + nav_url + SR number. Residual: SR creation lacks a dedupe key, so repeated pushes duplicate SRs and leave orphans without task_id."
+}

@@ -8701,3 +8701,69 @@ fixed with zero React duplicate-key warnings. Lint clean.
 - LSGD dropdown has 900+ options unfiltered — a searchable combobox would
   be kinder than a plain `<select>`.
 
+
+---
+
+## Iter 169 · Feb 19 2026 — Assignment Module: Vehicles, SR→Field-Staff Plumbing & Start Location
+
+**User ask (verbatim):**
+> "in Assignment Module. the vehicle /fleet saved data not fetching, and in
+> daily route the optimize and push option give a start location (show saved
+> drop/godown location / add latt longitude or auto fetch gps location). and
+> after submission sr not going to field staff app as tasks"
+
+### What shipped
+
+1. **Vehicle dropdown fix** — Fleet API returns `vehicle_no`, but the
+   Assignments UI was reading `v.registration_no || v.number` (both
+   undefined) so every option came back blank. Now reads
+   `v.vehicle_no || v.registration_no || v.number` across the filter,
+   Assign modal and Route Builder. `bulk_assign` on the backend also
+   prefers `vehicle_no` when snapshotting `assigned_vehicle_no`.
+
+2. **[P0] SRs now reach the field-staff app** — `build-route` was
+   inserting into the orphan collection `field_staff_tasks` with field
+   `staff_id`. `/staff-app/tasks` reads `db.tasks` with
+   `assigned_staff_id`. Route-created tasks never surfaced on the
+   agent's phone. Fixed by rewriting the insert to use `db.tasks` with
+   the canonical shape (matches `service_requests_routes.py:820`) —
+   `assigned_staff_id`, `vehicle_no`, `latitude/longitude` for
+   `nav_url`, `service_request_no`, `priority`, `ward_id`, `zone_id`.
+   The SR now also gets a `task_id` back-link (written on both new and
+   updated task paths).
+
+3. **Start location picker** — Daily Route builder now has 4 chip
+   modes (data-testid `rb-start-mode-{auto|drop|gps|manual}`):
+     - **Auto** — keeps current behaviour (staff last GPS ping).
+     - **Saved location** — dropdown from `GET /api/drop-locations`
+       (godowns / drop points).
+     - **My browser GPS** — `navigator.geolocation.getCurrentPosition`
+       with high accuracy, 8-sec timeout.
+     - **Custom lat/lng** — manual paste with optional label.
+   Backend `BuildRouteIn` accepts `start_lat` / `start_lng` /
+   `start_label`; each task carries `route_start_lat/lng/label` for
+   downstream visibility. Toast now reports "starts from …".
+
+4. **Idempotent re-push** — Re-pushing the same route with
+   `create_service_requests=true` used to duplicate SRs (tasks were
+   upserted, SRs weren't). Fixed with an existing-SR lookup on
+   `(tenant, customer_id, scheduled_date, source=assignment_route,
+   non-terminal status)`; refreshes mutable fields on hit instead of
+   inserting. Verified via live-DB test: 2 pushes → 4 SRs + 4 tasks
+   (not 8), `task_id` written on every SR.
+
+### Files
+- `/app/backend/assignments_routes.py`
+- `/app/frontend/src/pages/operations/Assignments.jsx`
+- `/app/backend/tests/test_iter169_assignment_startloc.py` (15/15 pass)
+
+Testing agent verified all 3 user-reported issues fixed
+(iteration_169.json) + admin self-test confirmed SR idempotency after
+the follow-up fix.
+
+### Deferred
+- Collision-safe `request_no` generation (still `count_documents+1`).
+- Split Assignments.jsx into MatrixView/CalendarView/MapView/
+  RouteBuilder modules (file is ~1000 lines).
+- LSGD combobox (searchable) instead of a 900-option select.
+

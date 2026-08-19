@@ -30,6 +30,7 @@ export default function Assignments() {
   const [vehicles, setVehicles] = useState([]);
   // Iter 167 — location + search state
   const [locations, setLocations] = useState({ districts: [], lsgds: [], wards: [], zones: [] });
+  const [dropLocations, setDropLocations] = useState([]);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(false);
   const [showAssignModal, setShowAssignModal] = useState(false);
@@ -40,7 +41,7 @@ export default function Assignments() {
     try {
       const params = { ...filters };
       if (q.trim()) params.q = q.trim();
-      const [c, s, fs, u, v, loc, zones] = await Promise.all([
+      const [c, s, fs, u, v, loc, zones, drops] = await Promise.all([
         api.get(`/operations/assignments/matrix?${new URLSearchParams(
           Object.entries(params).filter(([, v]) => v)
         )}`),
@@ -50,6 +51,7 @@ export default function Assignments() {
         api.get("/vehicles").catch(() => ({ data: [] })),
         api.get("/locations").catch(() => ({ data: [] })),
         api.get("/zones").catch(() => ({ data: [] })),
+        api.get("/drop-locations").catch(() => ({ data: [] })),
       ]);
       setCustomers(c.data.customers || []);
       setSummary(s.data);
@@ -57,6 +59,7 @@ export default function Assignments() {
       setStaff(arrayify(fs.data));
       setOfficeUsers(arrayify(u.data));
       setVehicles(arrayify(v.data));
+      setDropLocations(arrayify(drops.data));
       const locs = arrayify(loc.data);
       setLocations({
         districts: locs.filter(l => l.type === "district"),
@@ -136,7 +139,7 @@ export default function Assignments() {
         {tab === "calendar" && summary && <CalendarView summary={summary}/>}
         {tab === "map" && <MapView customers={customers} staff={staff}/>}
         {tab === "route" && (
-          <RouteBuilder staff={staff} vehicles={vehicles}/>
+          <RouteBuilder staff={staff} vehicles={vehicles} dropLocations={dropLocations}/>
         )}
 
         {showAssignModal && (
@@ -213,7 +216,7 @@ function MatrixView({ filters, setFilters, staff, officeUsers, vehicles, locatio
                          testid="f-os"/>
           <FilterSelect label="Vehicle" value={filters.vehicle_id}
                          onChange={v => upd("vehicle_id", v)}
-                         options={vehicles.map(v => ({ id: v.id, label: v.registration_no || v.number }))}
+                         options={vehicles.map(v => ({ id: v.id, label: v.vehicle_no || v.registration_no || v.number || "—" }))}
                          testid="f-veh"/>
           <FilterSelect label="Service day" value={filters.day}
                          onChange={v => upd("day", v)}
@@ -504,7 +507,7 @@ function AssignModal({ selectedIds, staff, officeUsers, vehicles, onClose, onDon
         <PickerSelect label="Office staff" value={os} onChange={setOs}
                        options={officeUsers.map(s => ({ id: s.id, label: s.name || s.email }))} testid="assign-os"/>
         <PickerSelect label="Vehicle" value={vid} onChange={setVid}
-                       options={vehicles.map(v => ({ id: v.id, label: v.registration_no || v.number }))} testid="assign-veh"/>
+                       options={vehicles.map(v => ({ id: v.id, label: v.vehicle_no || v.registration_no || v.number || "—" }))} testid="assign-veh"/>
         <div>
           <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">Service days</label>
           <div className="mt-1 flex flex-wrap gap-1.5">
@@ -718,7 +721,7 @@ function MapView({ customers, staff }) {
   );
 }
 
-function RouteBuilder({ staff, vehicles }) {
+function RouteBuilder({ staff, vehicles, dropLocations }) {
   const [fs, setFs] = useState(""); const [vid, setVid] = useState("");
   const [day, setDay] = useState(""); const [date, setDate] = useState("");
   const [customers, setCustomers] = useState([]);
@@ -727,6 +730,52 @@ function RouteBuilder({ staff, vehicles }) {
   const [result, setResult] = useState(null); const [busy, setBusy] = useState(false);
   // Iter 167 — checkbox: also create a Service Request for every picked customer
   const [createSr, setCreateSr] = useState(true);
+  // Iter 168 — start location picker.
+  //   startMode: "auto" (staff last GPS)
+  //            | "drop" (saved drop-location, uses startDropId)
+  //            | "gps"  (browser geolocation)
+  //            | "manual" (paste lat/lng)
+  const [startMode, setStartMode] = useState("auto");
+  const [startDropId, setStartDropId] = useState("");
+  const [startLat, setStartLat] = useState("");
+  const [startLng, setStartLng] = useState("");
+  const [startLabel, setStartLabel] = useState("");
+  const [gpsBusy, setGpsBusy] = useState(false);
+
+  const fetchBrowserGps = () => {
+    if (!navigator.geolocation) {
+      toast.error("This browser does not expose GPS."); return;
+    }
+    setGpsBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setStartLat(String(pos.coords.latitude.toFixed(6)));
+        setStartLng(String(pos.coords.longitude.toFixed(6)));
+        setStartLabel("My current location");
+        setGpsBusy(false);
+        toast.success("Captured browser GPS");
+      },
+      (err) => {
+        setGpsBusy(false);
+        toast.error(`GPS unavailable: ${err.message || "permission denied"}`);
+      },
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  };
+
+  const resolveStart = () => {
+    if (startMode === "drop") {
+      const d = (dropLocations || []).find(x => x.id === startDropId);
+      if (!d) return { error: "Pick a saved drop location" };
+      return { start_lat: d.latitude, start_lng: d.longitude, start_label: d.name };
+    }
+    if (startMode === "gps" || startMode === "manual") {
+      const la = parseFloat(startLat), ln = parseFloat(startLng);
+      if (!Number.isFinite(la) || !Number.isFinite(ln)) return { error: "Enter a valid lat and lng" };
+      return { start_lat: la, start_lng: ln, start_label: startLabel || (startMode === "gps" ? "Browser GPS" : "Manual") };
+    }
+    return {}; // auto — let backend fall back to staff last GPS
+  };
 
   const loadRoster = async () => {
     if (!fs && !vid && !day) { toast.error("Pick at least one filter"); return; }
@@ -753,6 +802,8 @@ function RouteBuilder({ staff, vehicles }) {
   const optimize = async () => {
     if (!date) { toast.error("Pick a target date"); return; }
     if (checked.size === 0) { toast.error("Select at least one customer"); return; }
+    const startPayload = resolveStart();
+    if (startPayload.error) { toast.error(startPayload.error); return; }
     setBusy(true); setResult(null);
     try {
       const r = await api.post("/operations/assignments/build-route", {
@@ -760,6 +811,7 @@ function RouteBuilder({ staff, vehicles }) {
         day_of_week: day || null, date,
         customer_ids: [...checked],
         create_service_requests: createSr,
+        ...startPayload,
       });
       setResult(r.data);
       // Reorder customers to reflect optimized sequence.
@@ -768,7 +820,8 @@ function RouteBuilder({ staff, vehicles }) {
       const srMsg = r.data.srs_created > 0
         ? ` · ${r.data.srs_created} SR${r.data.srs_created === 1 ? "" : "s"} created`
         : "";
-      toast.success(`Route optimized · ${r.data.tasks_created} task${r.data.tasks_created === 1 ? "" : "s"} pushed${srMsg}`);
+      const startMsg = startPayload.start_label ? ` · starts from ${startPayload.start_label}` : "";
+      toast.success(`Route optimized · ${r.data.tasks_created} task${r.data.tasks_created === 1 ? "" : "s"} pushed${srMsg}${startMsg}`);
     } catch (e) { toast.error(formatApiError(e)); }
     setBusy(false);
   };
@@ -779,7 +832,7 @@ function RouteBuilder({ staff, vehicles }) {
         <FilterSelect label="Field staff" value={fs} onChange={setFs}
                        options={staff.map(s => ({ id: s.id, label: s.name }))} testid="rb-fs"/>
         <FilterSelect label="Vehicle" value={vid} onChange={setVid}
-                       options={vehicles.map(v => ({ id: v.id, label: v.registration_no || v.number }))} testid="rb-veh"/>
+                       options={vehicles.map(v => ({ id: v.id, label: v.vehicle_no || v.registration_no || v.number || "—" }))} testid="rb-veh"/>
         <FilterSelect label="Day of week" value={day} onChange={setDay}
                        options={DAYS.map(d => ({ id: d.code, label: d.label }))} testid="rb-day"/>
         <div>
@@ -788,6 +841,86 @@ function RouteBuilder({ staff, vehicles }) {
                  data-testid="rb-date"
                  className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
         </div>
+      </div>
+
+      {/* Iter 168 — start location picker */}
+      <div className="border border-[#E5E2D9] rounded-md p-3 mb-3 bg-[#FAF9F5]"
+           data-testid="rb-start-picker">
+        <div className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold mb-2">
+          Route starts from
+        </div>
+        <div className="flex flex-wrap gap-2 mb-2">
+          {[
+            { code: "auto", label: "Auto (staff last GPS)" },
+            { code: "drop", label: "Saved location" },
+            { code: "gps",  label: "My browser GPS" },
+            { code: "manual", label: "Custom lat / lng" },
+          ].map(m => (
+            <button key={m.code} onClick={() => setStartMode(m.code)}
+                    data-testid={`rb-start-mode-${m.code}`}
+                    className={`px-3 h-8 rounded-full border text-xs font-medium ${
+                      startMode === m.code
+                        ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                        : "border-[#E5E2D9] bg-white text-[#5C5A55]"
+                    }`}>{m.label}</button>
+          ))}
+        </div>
+        {startMode === "drop" && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <FilterSelect label="Saved drop / godown" value={startDropId}
+                           onChange={setStartDropId}
+                           options={(dropLocations || []).map(d => ({
+                             id: d.id,
+                             label: `${d.name} (${(d.latitude || 0).toFixed(4)}, ${(d.longitude || 0).toFixed(4)})`,
+                           }))}
+                           testid="rb-start-drop"/>
+            {(!dropLocations || dropLocations.length === 0) && (
+              <div className="text-[11px] text-[#8A8780] italic self-end">
+                No drop locations saved. Add them under Masters → Drop Locations.
+              </div>
+            )}
+          </div>
+        )}
+        {startMode === "gps" && (
+          <div className="flex flex-wrap items-end gap-2">
+            <button onClick={fetchBrowserGps} disabled={gpsBusy}
+                    data-testid="rb-start-gps-btn"
+                    className="h-9 px-3 rounded border border-[#2D5A27] text-[#2D5A27] text-xs font-semibold bg-white disabled:opacity-60">
+              {gpsBusy ? "Locating…" : "Get browser GPS"}
+            </button>
+            {startLat && startLng && (
+              <span className="text-[11px] text-[#2D5A27] font-medium"
+                    data-testid="rb-start-gps-value">
+                ✓ {parseFloat(startLat).toFixed(6)}, {parseFloat(startLng).toFixed(6)}
+              </span>
+            )}
+          </div>
+        )}
+        {startMode === "manual" && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <div>
+              <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">Latitude</label>
+              <input value={startLat} onChange={e => setStartLat(e.target.value)}
+                     placeholder="10.85"
+                     data-testid="rb-start-lat"
+                     className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+            </div>
+            <div>
+              <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">Longitude</label>
+              <input value={startLng} onChange={e => setStartLng(e.target.value)}
+                     placeholder="76.27"
+                     data-testid="rb-start-lng"
+                     className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+            </div>
+            <div>
+              <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">Label (optional)</label>
+              <input value={startLabel} onChange={e => setStartLabel(e.target.value)}
+                     placeholder="e.g. Aluva depot"
+                     data-testid="rb-start-label"
+                     className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
+            </div>
+          </div>
+        )}
       </div>
       <div className="flex items-center gap-2 mb-3 flex-wrap">
         <button onClick={loadRoster} disabled={busy}

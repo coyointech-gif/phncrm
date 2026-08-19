@@ -66,6 +66,13 @@ class BuildRouteIn(BaseModel):
     # just anonymous "visit tasks".
     create_service_requests: bool = False
     sr_category: Optional[str] = "route_visit"
+    # Iter 168 — start location for the nearest-neighbour anchor.
+    # If start_lat + start_lng are provided, they win over the field
+    # staff's last GPS ping. `start_label` is stored on each task/SR
+    # so the field agent sees "starts from Aluva godown" etc.
+    start_lat: Optional[float] = None
+    start_lng: Optional[float] = None
+    start_label: Optional[str] = None
 
 
 # ─── Helpers ─────────────────────────────────────────────────────
@@ -124,9 +131,9 @@ async def bulk_assign(body: BulkAssignIn,
     if body.assigned_vehicle_id:
         v = await db.vehicles.find_one(
             {"id": body.assigned_vehicle_id, "tenant_id": tid},
-            {"_id": 0, "registration_no": 1, "number": 1})
+            {"_id": 0, "vehicle_no": 1, "registration_no": 1, "number": 1})
         if not v: raise HTTPException(404, "Vehicle not found")
-        vehicle_no = v.get("registration_no") or v.get("number")
+        vehicle_no = v.get("vehicle_no") or v.get("registration_no") or v.get("number")
 
     # Build the $set dict — only include fields the caller actually
     # supplied so ops can bulk-set vehicle without wiping staff.
@@ -438,10 +445,18 @@ async def build_route(body: BuildRouteIn,
     ).to_list(500)
     if not custs:
         raise HTTPException(404, "No customers found")
-    # Simple nearest-neighbour sequence from the field-staff's last
-    # known location (or from the first customer if we have nothing).
+    # Nearest-neighbour sequence anchored at (in this order):
+    #   1. explicit start_lat/start_lng from the caller (godown pin,
+    #      browser GPS, or manual lat/lng),
+    #   2. the field-staff's last known GPS ping,
+    #   3. the first customer.
     start = None
-    if body.field_staff_id:
+    if body.start_lat is not None and body.start_lng is not None:
+        try:
+            start = (float(body.start_lat), float(body.start_lng))
+        except Exception:
+            start = None
+    if start is None and body.field_staff_id:
         tr = await db.staff_tracking.find_one(
             {"tenant_id": tid, "staff_id": body.field_staff_id},
             {"_id": 0, "latitude": 1, "longitude": 1})
@@ -501,69 +516,138 @@ async def build_route(body: BuildRouteIn,
             total_traffic_min = round(total_traffic_min, 1) if any_traffic else None
         except Exception:
             total_km = total_min = total_traffic_min = None
-    # Create field-staff tasks (upserts to `field_staff_tasks`).
+    # Iter 168 · CRITICAL FIX — the field-staff app reads `db.tasks`
+    # with `assigned_staff_id`, not `db.field_staff_tasks` with
+    # `staff_id`. Previously route-builder tasks landed in an orphan
+    # collection and never surfaced on the agent's phone. We now
+    # upsert into `db.tasks` with the canonical shape used by
+    # /service-requests → task creation so /staff-app/tasks picks
+    # them up automatically.
     created = 0
     srs_created = 0
     field_staff_name = None
+    vehicle_no = None
+    if body.vehicle_id:
+        _veh = await db.vehicles.find_one(
+            {"id": body.vehicle_id, "tenant_id": tid},
+            {"_id": 0, "vehicle_no": 1, "registration_no": 1, "number": 1}) or {}
+        vehicle_no = _veh.get("vehicle_no") or _veh.get("registration_no") or _veh.get("number")
     if body.field_staff_id:
         _fs = await db.field_staff.find_one(
             {"id": body.field_staff_id, "tenant_id": tid},
             {"_id": 0, "name": 1}) or {}
         field_staff_name = _fs.get("name")
         for seq, c in enumerate(ordered, 1):
-            # Optionally create an SR first so the task links to a real request.
+            # Iter 169 · IDEMPOTENT SR: look up an existing
+            # assignment_route SR for this (customer, date). Re-pushing
+            # the same route must NOT create a duplicate.
             sr_id = None
+            sr_request_no = None
+            existing_sr = None
             if body.create_service_requests:
-                sr_doc = {
-                    "id": new_id(), "tenant_id": tid,
-                    "customer_id": c["id"],
-                    "customer_name": c.get("name"),
-                    "customer_phone": c.get("phone"),
-                    "service_category": body.sr_category or "route_visit",
-                    "priority": "NORMAL",
-                    "status": "SCHEDULED",
-                    "source": "assignment_route",
-                    "preferred_date": body.date,
-                    "scheduled_date": body.date,
-                    "assigned_staff_id": body.field_staff_id,
-                    "assigned_staff_name": field_staff_name,
-                    "assigned_vehicle_id": body.vehicle_id,
-                    "created_by": user["id"],
-                    "created_by_name": user.get("name") or user.get("email"),
-                    "created_at": now_iso(),
-                    "updated_at": now_iso(),
-                }
-                # Simple sequential request_no per tenant.
-                seq_count = await db.service_requests.count_documents(
-                    {"tenant_id": tid})
-                sr_doc["request_no"] = f"SR-RT-{seq_count + 1:06d}"
-                await db.service_requests.insert_one(sr_doc)
-                sr_id = sr_doc["id"]
-                srs_created += 1
-            existing = await db.field_staff_tasks.find_one({
-                "tenant_id": tid, "staff_id": body.field_staff_id,
+                existing_sr = await db.service_requests.find_one(
+                    {"tenant_id": tid, "customer_id": c["id"],
+                     "scheduled_date": body.date,
+                     "source": "assignment_route",
+                     "status": {"$nin": ["COMPLETED", "CANCELLED", "REJECTED", "DELETED"]}},
+                    {"_id": 0, "id": 1, "request_no": 1},
+                )
+                if existing_sr:
+                    sr_id = existing_sr["id"]
+                    sr_request_no = existing_sr.get("request_no")
+                    # Refresh the mutable fields so re-push picks up
+                    # new staff/vehicle/priority.
+                    await db.service_requests.update_one(
+                        {"id": sr_id, "tenant_id": tid},
+                        {"$set": {
+                            "assigned_staff_id": body.field_staff_id,
+                            "assigned_staff_name": field_staff_name,
+                            "assigned_vehicle_id": body.vehicle_id,
+                            "status": "SCHEDULED",
+                            "updated_at": now_iso(),
+                        }},
+                    )
+                else:
+                    sr_doc = {
+                        "id": new_id(), "tenant_id": tid,
+                        "customer_id": c["id"],
+                        "customer_name": c.get("name"),
+                        "customer_phone": c.get("phone"),
+                        "service_category": body.sr_category or "route_visit",
+                        "priority": "NORMAL",
+                        "status": "SCHEDULED",
+                        "source": "assignment_route",
+                        "preferred_date": body.date,
+                        "scheduled_date": body.date,
+                        "assigned_staff_id": body.field_staff_id,
+                        "assigned_staff_name": field_staff_name,
+                        "assigned_vehicle_id": body.vehicle_id,
+                        "latitude": (c.get("last_location") or c.get("location") or {}).get("lat") or c.get("latitude"),
+                        "longitude": (c.get("last_location") or c.get("location") or {}).get("lng") or c.get("longitude"),
+                        "ward_id": c.get("ward_id"),
+                        "zone_id": c.get("health_zone_id"),
+                        "created_by": user["id"],
+                        "created_by_name": user.get("name") or user.get("email"),
+                        "created_at": now_iso(),
+                        "updated_at": now_iso(),
+                    }
+                    # Simple sequential request_no per tenant.
+                    seq_count = await db.service_requests.count_documents(
+                        {"tenant_id": tid})
+                    sr_doc["request_no"] = f"SR-RT-{seq_count + 1:06d}"
+                    sr_request_no = sr_doc["request_no"]
+                    await db.service_requests.insert_one(sr_doc)
+                    sr_id = sr_doc["id"]
+                    srs_created += 1
+
+            # Canonical task shape used by /staff-app/tasks. Key fields
+            # that MUST match: collection = tasks, assigned_staff_id,
+            # date, status, latitude/longitude for nav_url, vehicle_no.
+            cust_coords = _cust_coords(c) or (None, None)
+            existing = await db.tasks.find_one({
+                "tenant_id": tid, "assigned_staff_id": body.field_staff_id,
                 "customer_id": c["id"], "date": body.date,
+                "source": "assignment_route",
             }, {"_id": 0, "id": 1})
-            doc = {
-                "tenant_id": tid, "staff_id": body.field_staff_id,
-                "customer_id": c["id"], "customer_name": c.get("name"),
+            task_doc = {
+                "tenant_id": tid,
+                "assigned_staff_id": body.field_staff_id,
+                "assigned_vehicle_id": body.vehicle_id,
+                "vehicle_no": vehicle_no,
+                "customer_id": c["id"],
+                "customer_name": c.get("name"),
                 "customer_phone": c.get("phone"),
+                "latitude": cust_coords[0], "longitude": cust_coords[1],
+                "ward_id": c.get("ward_id"),
+                "zone_id": c.get("health_zone_id"),
                 "date": body.date, "sequence": seq,
                 "status": "pending",
-                "assigned_vehicle_id": body.vehicle_id,
                 "source": "assignment_route",
                 "service_request_id": sr_id,
+                "service_request_no": sr_request_no,
+                "priority": "NORMAL",
                 "day_of_week": body.day_of_week,
+                "route_start_lat": start[0] if start != (0, 0) else None,
+                "route_start_lng": start[1] if start != (0, 0) else None,
+                "route_start_label": body.start_label,
                 "updated_at": now_iso(),
             }
             if existing:
-                await db.field_staff_tasks.update_one(
-                    {"id": existing["id"]}, {"$set": doc})
+                await db.tasks.update_one(
+                    {"id": existing["id"]}, {"$set": task_doc})
+                task_id_final = existing["id"]
             else:
-                doc["id"] = new_id()
-                doc["created_at"] = now_iso()
-                await db.field_staff_tasks.insert_one(doc)
+                task_doc["id"] = new_id()
+                task_doc["created_at"] = now_iso()
+                await db.tasks.insert_one(task_doc)
                 created += 1
+                task_id_final = task_doc["id"]
+            # Always back-link the SR to the (new or updated) task so
+            # /me/service-requests can render the assigned agent context.
+            if sr_id:
+                await db.service_requests.update_one(
+                    {"id": sr_id, "tenant_id": tid},
+                    {"$set": {"task_id": task_id_final}})
     return {
         "ok": True, "ordered_customer_ids": [c["id"] for c in ordered],
         "sequence_count": len(ordered),
