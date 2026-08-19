@@ -22,7 +22,11 @@ export const staffApi = axios.create({
 });
 
 staffApi.interceptors.request.use((config) => {
-  const token = sessionStorage.getItem(STAFF_TOKEN_KEY);
+  // Iter 156 — align with staffAuth.jsx which persists tokens in
+  // localStorage (was sessionStorage until Iter 152). Fall back to
+  // sessionStorage for very old tabs that haven't reloaded yet.
+  const token = localStorage.getItem(STAFF_TOKEN_KEY)
+                || sessionStorage.getItem(STAFF_TOKEN_KEY);
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -32,6 +36,8 @@ staffApi.interceptors.response.use(
   (err) => {
     if (err?.response?.status === 401 && window.location.pathname.startsWith("/staff-app") &&
         window.location.pathname !== "/staff-app/login") {
+      localStorage.removeItem(STAFF_TOKEN_KEY);
+      localStorage.removeItem(STAFF_USER_KEY);
       sessionStorage.removeItem(STAFF_TOKEN_KEY);
       sessionStorage.removeItem(STAFF_USER_KEY);
       window.location.href = "/staff-app/login";

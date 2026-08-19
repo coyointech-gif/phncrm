@@ -6,6 +6,31 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 156 (2026-02) — Field-staff login loop fix
+
+**Bug**: Field staff (and any other role using the staff-app) could log
+in successfully, get bounced instantly back to the login screen, and
+never reach the dashboard.
+
+**Root cause**: Iter 152 moved staff token storage from `sessionStorage`
+→ `localStorage` in `lib/staffAuth.jsx` (so sessions survive tab
+close), but the sibling `lib/staffApi.js` axios interceptor was
+STILL reading the token from `sessionStorage`. Every request after
+login had a missing `Authorization` header → backend 401 → the same
+interceptor's 401 handler cleared (empty) sessionStorage and hard-
+redirected to `/staff-app/login` → login again → loop.
+
+**Fix (`lib/staffApi.js`)**:
+- Request interceptor now reads `localStorage.getItem(STAFF_TOKEN_KEY)`
+  and falls back to `sessionStorage` for tabs still holding a stale
+  pre-Iter-152 token that hasn't reloaded yet.
+- 401 handler now clears BOTH stores before redirecting so no ghost
+  keys linger.
+
+Only 8 lines changed. Lint clean, no other staff-app code paths read
+staff tokens directly.
+
+
 ### Iter 155 (2026-02) — EagleEye · Partner subtypes · Theme · Reports · Bookmarks · Tight GPS
 
 **Everything under EagleEye** — URL `/admin/eagleeye`
