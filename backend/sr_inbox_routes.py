@@ -102,16 +102,48 @@ async def _fetch_weather(lat: float, lng: float) -> Optional[dict]:
 
 
 def _extract_customer_location(cust: dict) -> Optional[dict]:
-    """Customers may store gps under {location:{lat,lng}}, {location:{coords:[lng,lat]}}
-    or the older flat {lat,lng}. Normalize to a single {lat,lng} dict."""
-    loc = cust.get("location") or {}
-    lat = loc.get("lat") or loc.get("latitude") or cust.get("lat")
-    lng = loc.get("lng") or loc.get("longitude") or cust.get("lng")
+    """Iter 162 — pick the freshest customer GPS we can find. Priority:
+      1. `customers.last_location` (Iter 153 live ping — freshest, most
+         accurate).
+      2. `customers.location` in any of the shapes we've ever used
+         (`{lat,lng}`, `{latitude,longitude}`, `{coords:[lng,lat]}`).
+      3. Flat `customer.lat / lng`.
+      4. `customers.home_location` / `pickup_location` (older schemas
+         that appear in some production tenants).
+
+    Returning None means "we truly have no GPS" — the UI will then
+    show the fallback "customer has no saved GPS" chip. Previously
+    only step 2 was implemented, which is why the production panel
+    reported no GPS even though live pings were populating."""
+    # 1. Freshest live ping
+    ll = cust.get("last_location") or {}
+    lat = ll.get("lat") or ll.get("latitude")
+    lng = ll.get("lng") or ll.get("longitude")
+    # 2. Onboarding-form saved location
     if lat is None or lng is None:
-        coords = loc.get("coords") or loc.get("coordinates")
-        if isinstance(coords, (list, tuple)) and len(coords) >= 2:
-            # GeoJSON stores [lng, lat]
-            lng, lat = float(coords[0]), float(coords[1])
+        loc = cust.get("location") or {}
+        lat = loc.get("lat") or loc.get("latitude")
+        lng = loc.get("lng") or loc.get("longitude")
+        if lat is None or lng is None:
+            coords = loc.get("coords") or loc.get("coordinates")
+            if isinstance(coords, (list, tuple)) and len(coords) >= 2:
+                # GeoJSON stores [lng, lat]
+                try:
+                    lng, lat = float(coords[0]), float(coords[1])
+                except (TypeError, ValueError):
+                    lat = lng = None
+    # 3. Flat top-level lat/lng
+    if lat is None or lng is None:
+        lat = cust.get("lat"); lng = cust.get("lng")
+    # 4. Legacy home_location / pickup_location
+    if lat is None or lng is None:
+        for k in ("home_location", "pickup_location", "gps"):
+            v = cust.get(k) or {}
+            if v:
+                lat = v.get("lat") or v.get("latitude")
+                lng = v.get("lng") or v.get("longitude")
+                if lat is not None and lng is not None:
+                    break
     try:
         lat = float(lat); lng = float(lng)
     except (TypeError, ValueError):
@@ -119,6 +151,29 @@ def _extract_customer_location(cust: dict) -> Optional[dict]:
     if not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
         return None
     return {"lat": lat, "lng": lng}
+
+
+async def _hydrate_missing_gps(cust_ids: list, tid: str, cust_map: dict) -> None:
+    """Iter 162 — for any customer without a saved GPS in the doc,
+    look up the newest row in `gps_pings` (group="customer") and
+    inject it as `last_location` so `_extract_customer_location` picks
+    it up. Batch-friendly — one aggregate per call."""
+    need = [cid for cid in cust_ids
+             if not _extract_customer_location(cust_map.get(cid) or {})]
+    if not need:
+        return
+    async for row in db.gps_pings.aggregate([
+        {"$match": {"tenant_id": tid, "group": "customer",
+                     "entity_id": {"$in": need}}},
+        {"$sort": {"ts": -1}},
+        {"$group": {"_id": "$entity_id", "lat": {"$first": "$lat"},
+                     "lng": {"$first": "$lng"}, "ts": {"$first": "$ts"}}},
+    ]):
+        cid = row["_id"]
+        c = cust_map.get(cid) or {}
+        c["last_location"] = {"lat": row["lat"], "lng": row["lng"],
+                                "ts": row.get("ts"), "source": "gps_pings"}
+        cust_map[cid] = c
 
 
 async def _fetch_active_field_agents(tid: str, since_hours: int = 6) -> list[dict]:
@@ -200,6 +255,60 @@ async def _nearby_agents_with_road(
     return out
 
 
+ON_PREMISES_KEYWORDS = ("on-premises", "on_premises", "on premises",
+                          "onsite", "on-site")
+
+
+def _compute_delay(sr: dict) -> dict:
+    """Iter 162 — how overdue is this SR? Returns hours + a tier the
+    frontend maps to a blink colour:
+        yellow  → 2-8 h overdue
+        amber   → 8-24 h overdue
+        orange  → 24-48 h overdue
+        red     → 48 h+ overdue
+        none    → not started yet OR still within SLA.
+    We measure from `response_due_at` if present, else `preferred_date`
+    at 08:00 local (so a NEW SR scheduled for today doesn't scream
+    "delayed 8h" at 09:00 — SLA hours apply)."""
+    if sr.get("status") in ("COMPLETED", "CANCELLED", "REJECTED"):
+        return {"hours": 0.0, "tier": "none"}
+    now = datetime.now(timezone.utc)
+    due_iso = sr.get("response_due_at") or sr.get("completion_due_at")
+    if not due_iso and sr.get("preferred_date"):
+        try:
+            due_iso = sr["preferred_date"] + "T08:00:00+00:00"
+        except Exception:
+            due_iso = None
+    if not due_iso:
+        return {"hours": 0.0, "tier": "none"}
+    try:
+        due = datetime.fromisoformat(due_iso.replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        return {"hours": 0.0, "tier": "none"}
+    hours = (now - due).total_seconds() / 3600
+    if hours < 2:
+        return {"hours": round(max(hours, 0), 1), "tier": "none"}
+    if hours < 8:
+        tier = "yellow"
+    elif hours < 24:
+        tier = "amber"
+    elif hours < 48:
+        tier = "orange"
+    else:
+        tier = "red"
+    return {"hours": round(hours, 1), "tier": tier}
+
+
+def _is_on_premises(sr: dict) -> bool:
+    """Iter 162 — flag SRs that are for on-premises / on-site
+    packages. Frontend blinks these in pink."""
+    hay = " ".join(str(sr.get(k) or "") for k in (
+        "service_category", "service_category_type", "package_name",
+        "waste_category", "description",
+    )).lower()
+    return any(k in hay for k in ON_PREMISES_KEYWORDS)
+
+
 @router.get("/operations/sr-inbox")
 async def sr_inbox(
     from_date: Optional[str] = None,
@@ -249,9 +358,16 @@ async def sr_inbox(
         async for c in db.customers.find(
             {"tenant_id": tid, "id": {"$in": cust_ids}},
             {"_id": 0, "id": 1, "name": 1, "phone": 1, "priority_tier": 1,
-              "location": 1, "lat": 1, "lng": 1, "code": 1, "customer_code": 1},
+              "location": 1, "lat": 1, "lng": 1, "code": 1, "customer_code": 1,
+              # Iter 162 — production customers store their live GPS
+              # here (Iter 153 pings); include legacy fallbacks too.
+              "last_location": 1, "home_location": 1, "pickup_location": 1,
+              "gps": 1},
         ):
             cust_map[c["id"]] = c
+        # Iter 162 — for customers still missing a location on the
+        # profile doc, hydrate from the gps_pings collection.
+        await _hydrate_missing_gps(cust_ids, tid, cust_map)
     agents = await _fetch_active_field_agents(tid, since_hours=6)
     # ─── 3. Enrich each SR — nearby agents + weather in parallel ────
     async def _enrich(sr: dict) -> dict:
@@ -286,6 +402,9 @@ async def sr_inbox(
             "customer_location": loc,
             "nearby_agents": near,
             "weather": wx,
+            # Iter 162 — delay tier for the blink animation
+            "delay": _compute_delay(sr),
+            "is_on_premises": _is_on_premises(sr),
         }
     enriched = await asyncio.gather(*[_enrich(s) for s in srs])
     # ─── 4. Group by date ───────────────────────────────────────────

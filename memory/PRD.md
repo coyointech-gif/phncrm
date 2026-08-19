@@ -6,6 +6,120 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 162 (2026-02) — SR Inbox v2 · GPS fallback + Sort + Date picker + Delay tiers + On-premises + Notif chime + Full-form Scheduler
+
+**Production bug + user asks (verbatim from the message)**:
+1. **P0 prod bug** — SR list shows "customer has no saved GPS" for
+   customers whose live-pings clearly exist. Fix: broaden the GPS
+   extractor and add a `gps_pings` fallback.
+2. Sort options — by date, VIP priority, SR nature (normal/urgent/emergency).
+3. Date picker — pick any calendar day and view that day's SRs.
+4. Full "Schedule request" popup — Scheduled Date, Slot, Assign staff
+   (all field staff searchable, nearby staff pinned to the top),
+   Assign vehicle (optional), Auto-create task in Operations.
+5. Current SR status + delay ageing:
+   - > 2 h  overdue → **yellow** blink
+   - > 8 h  overdue → **amber** blink (interpreted the two "yellow"
+     tiers as light → deeper for clarity)
+   - > 24 h overdue → **orange** blink
+   - > 48 h overdue → **red** blink
+6. On-Premises package SRs → **pink** blink.
+7. Play the uploaded `zomato_notif_1.mp3` **only** on new-SR arrival
+   in this inbox (not elsewhere).
+
+**Fix 1 — GPS extractor + gps_pings fallback (`sr_inbox_routes.py`)**
+- `_extract_customer_location` now walks four fields in freshness
+  order: `last_location` (Iter 153 live ping), `location`
+  (`{lat,lng}` / `{latitude,longitude}` / GeoJSON `coords[lng,lat]`),
+  flat `lat/lng`, and legacy `home_location` / `pickup_location` /
+  `gps`.
+- New `_hydrate_missing_gps(cust_ids, tid, cust_map)` — for any
+  customer STILL missing a GPS after step 1, one aggregate on
+  `gps_pings` (group="customer", sorted desc) hydrates the freshest
+  ping onto `last_location`. Batched — one Mongo hit for the whole
+  page load.
+- Verified: manually wiped `customers.location` on the test row and
+  added a single `gps_pings` doc → endpoint now returns
+  `customer_location: {8.5241, 76.9366}` with 2 nearby agents (2.62
+  km road · 5 min ETA), same as before the wipe. Previously it
+  returned `customer_location: null`.
+
+**New backend fields**
+- Each SR row now carries `delay: {hours, tier}` where `tier ∈
+  {none, yellow, amber, orange, red}` (see `_compute_delay`) and
+  `is_on_premises: bool` (see `_is_on_premises` — matches "on-premises",
+  "on_premises", "on-site" etc. in service_category / package_name /
+  waste_category / description).
+
+**Frontend — Toolbar (`ServiceRequestList.jsx > CustomerSrInbox`)**
+- **🔔/🔕 chime toggle** (`sr-inbox-audio-toggle`): plays
+  `/sounds/sr-inbox-notify.mp3` on every poll that surfaces a NEW SR
+  id vs the last poll. First page-load never chimes (would ring for
+  every existing row). The play() promise rejection from browser
+  autoplay policies is caught quietly.
+- **Sort dropdown** (`sr-inbox-sort`): `date` (default — respects
+  server slot ordering), `tier` (VVIP > VIP > Priority > Regular),
+  `nature` (EMERGENCY > URGENT > HIGH > NORMAL > LOW). Applied
+  client-side over the enriched days.
+- **Date picker** (`sr-inbox-date`): switches the endpoint to
+  `view=day&from_date=to_date=` and hides the Day/Week/Month tabs.
+  A "clear" chip returns to the range view.
+
+**Frontend — Row rendering (`SrInboxRow`)**
+- Row background + left border animation precedence:
+  **on-premises → urgent → red → orange → amber → yellow → white**.
+  New CSS classes `sr-onprem-blink`, `sr-delay-yellow`,
+  `sr-delay-amber`, `sr-delay-orange`, `sr-delay-red` — each with
+  their own keyframes and speed (faster = worse). All disabled under
+  `prefers-reduced-motion`.
+- New pills next to the priority tag: **ON-PREMISES** (pink solid),
+  **{N}h/d OVERDUE** (colour-tinted per tier).
+- Row body also surfaces "Status: NEW · Assigned: <name>" so ops can
+  see the current state without opening the SR.
+
+**Frontend — Schedule modal (`SrAssignModal` → "Schedule request")**
+- Full form as spec'd:
+  - `Scheduled date` + `Slot` inputs.
+  - **Assign staff** — two-section list:
+    1. `NEARBY (N)`: pre-filtered from the SR's `nearby_agents`, each
+       showing road km · ETA min · route source · duty status.
+    2. `ALL STAFF`: `/staff` fetch, with a live search box (name or
+       phone) and up-to-30 result cap. Selecting an all-staff row
+       de-selects the nearby row (single radio group).
+  - **Assign vehicle · optional** — `/vehicles` dropdown; `""` sends
+    `assigned_vehicle_id: null` (backend already tolerates null).
+  - **Auto-create task in Operations** — a checkbox mapped to the
+    existing `auto_create_task` flag on `POST /service-requests/{id}/
+    schedule`. Explains what the toggle does under the label.
+- Backend field-name fix: the request body must use
+  `assigned_vehicle_id` (matches `ScheduleIn` model), not
+  `vehicle_id`.
+
+**Assets**
+- `zomato_notif_1.mp3` uploaded to
+  `/app/frontend/public/sounds/sr-inbox-notify.mp3`. Referenced via
+  the public static path so no bundler config change is needed.
+
+**Verified**
+- Live screenshot at `/operations/service-requests`:
+  - Toolbar: audio toggle, Sort dropdown, date input, D/W/M tabs.
+  - "2 new customer SRs" toast surfaced from the polling delta.
+  - Fri Aug 21 · SR2600192: URGENT + VVIP crown + **13D OVERDUE** red
+    pill + red pulsing left-border.
+  - Sat Aug 22 · SR2600193: NORMAL + VVIP crown + **ON-PREMISES**
+    pink pill + **12D OVERDUE** + pink pulsing left-border + soft
+    pink background.
+  - Sun Aug 23 · SR2600197: NORMAL + VVIP crown, no blink (within SLA).
+- Schedule modal: "SCHEDULE REQUEST · manju nath s · SR2600192 ·
+  D-BMW · asked for 2026-08-08". NEARBY (2) chips selected +
+  highlighted; ALL STAFF (15 total) list w/ search populated with
+  VIPIN, VYSHAJ, Jineesh…; vehicle dropdown; Auto-create checkbox
+  checked by default.
+
+**Note on production deployment**
+- All changes are in the preview environment. The user will need to
+  redeploy to push them to `https://rescigo.in`.
+
 ### Iter 161 (2026-02) — Ops · Customer-SR Inbox + Enlargeable Weekly Grid
 
 **Asks**:

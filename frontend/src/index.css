@@ -225,8 +225,49 @@ code {
   50%      { opacity: 0.55; }
 }
 .sr-urgent-pill { animation: srUrgentPill 1.6s ease-in-out infinite; }
+
+/* Iter 162 — Delay-tier pulses. Colour + speed scale with severity.
+   Ordered least → most severe so more specific classes can override. */
+@keyframes srDelayYellow {
+  0%,100% { box-shadow: inset 3px 0 0 0 rgba(212, 160, 23, 0.25);
+             background-color: rgba(255, 244, 214, 0.35); }
+  50%     { box-shadow: inset 4px 0 0 0 rgba(212, 160, 23, 0.9);
+             background-color: rgba(255, 244, 214, 0.85); }
+}
+@keyframes srDelayAmber {
+  0%,100% { box-shadow: inset 3px 0 0 0 rgba(230, 138, 25, 0.3);
+             background-color: rgba(253, 230, 190, 0.4); }
+  50%     { box-shadow: inset 4px 0 0 0 rgba(230, 138, 25, 0.95);
+             background-color: rgba(253, 230, 190, 0.85); }
+}
+@keyframes srDelayOrange {
+  0%,100% { box-shadow: inset 3px 0 0 0 rgba(214, 90, 15, 0.4);
+             background-color: rgba(252, 201, 155, 0.35); }
+  50%     { box-shadow: inset 5px 0 0 0 rgba(214, 90, 15, 1);
+             background-color: rgba(252, 201, 155, 0.85); }
+}
+@keyframes srDelayRed {
+  0%,100% { box-shadow: inset 4px 0 0 0 rgba(180, 40, 40, 0.55);
+             background-color: rgba(255, 220, 220, 0.4); }
+  50%     { box-shadow: inset 6px 0 0 0 rgba(180, 40, 40, 1);
+             background-color: rgba(255, 220, 220, 0.9); }
+}
+@keyframes srOnPrem {
+  0%,100% { box-shadow: inset 4px 0 0 0 rgba(219, 39, 119, 0.5);
+             background-color: rgba(252, 231, 243, 0.35); }
+  50%     { box-shadow: inset 6px 0 0 0 rgba(219, 39, 119, 1);
+             background-color: rgba(252, 231, 243, 0.9); }
+}
+.sr-delay-yellow  { animation: srDelayYellow  3.0s ease-in-out infinite; }
+.sr-delay-amber   { animation: srDelayAmber   2.5s ease-in-out infinite; }
+.sr-delay-orange  { animation: srDelayOrange  2.0s ease-in-out infinite; }
+.sr-delay-red     { animation: srDelayRed     1.4s ease-in-out infinite; }
+.sr-onprem-blink  { animation: srOnPrem       1.8s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
-  .sr-urgent-blink, .sr-urgent-pill { animation: none; }
+  .sr-urgent-blink, .sr-urgent-pill,
+  .sr-delay-yellow, .sr-delay-amber, .sr-delay-orange, .sr-delay-red,
+  .sr-onprem-blink { animation: none; }
 }
 
 /* Iter 138 — Typing dot pulse animation used in all chat surfaces
