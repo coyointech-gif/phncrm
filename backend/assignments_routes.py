@@ -61,6 +61,11 @@ class BuildRouteIn(BaseModel):
     day_of_week: Optional[str] = None
     date: str  # target date YYYY-MM-DD
     customer_ids: List[str] = Field(min_length=1)  # customer picks after uncheck
+    # Iter 167 — also create Service Requests for every picked
+    # customer so the field agent's queue reflects real SRs, not
+    # just anonymous "visit tasks".
+    create_service_requests: bool = False
+    sr_category: Optional[str] = "route_visit"
 
 
 # ─── Helpers ─────────────────────────────────────────────────────
@@ -182,26 +187,36 @@ async def matrix(
     vehicle_id: Optional[str] = None,
     day: Optional[str] = None,
     unassigned: bool = False,
+    q: Optional[str] = None,
     limit: int = 500,
     user: dict = Depends(require_roles(*OPS_ROLES)),
 ):
     tid = user["tenant_id"]
-    q: dict = {"tenant_id": tid}
-    if district_id:      q["district_id"] = district_id
-    if lsgd_id:          q["lsgd_id"] = lsgd_id
-    if ward_id:          q["ward_id"] = ward_id
-    if health_zone_id:   q["health_zone_id"] = health_zone_id
-    if field_staff_id:   q["responsible_field_staff_id"] = field_staff_id
-    if office_staff_id:  q["responsible_office_staff_id"] = office_staff_id
-    if vehicle_id:       q["assigned_vehicle_id"] = vehicle_id
-    if day:              q["service_days"] = day
+    query: dict = {"tenant_id": tid}
+    if district_id:      query["district_id"] = district_id
+    if lsgd_id:          query["lsgd_id"] = lsgd_id
+    if ward_id:          query["ward_id"] = ward_id
+    if health_zone_id:   query["health_zone_id"] = health_zone_id
+    if field_staff_id:   query["responsible_field_staff_id"] = field_staff_id
+    if office_staff_id:  query["responsible_office_staff_id"] = office_staff_id
+    if vehicle_id:       query["assigned_vehicle_id"] = vehicle_id
+    if day:              query["service_days"] = day
     if unassigned:
-        q["$or"] = [
+        query["$or"] = [
             {"responsible_field_staff_id": {"$in": [None, ""]}},
             {"responsible_field_staff_id": {"$exists": False}},
         ]
+    if q and q.strip():
+        # Iter 167 — customer search across name / phone / code. Uses a
+        # case-insensitive regex prefix so typing 3 chars is fast.
+        import re
+        rx = re.compile(re.escape(q.strip()), re.IGNORECASE)
+        query["$and"] = query.get("$and", []) + [{"$or": [
+            {"name": rx}, {"phone": rx},
+            {"customer_code": rx}, {"code": rx},
+        ]}]
     rows = await db.customers.find(
-        q,
+        query,
         {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1,
           "priority_tier": 1, "district_id": 1, "lsgd_id": 1, "ward_id": 1,
           "health_zone_id": 1, "responsible_field_staff_id": 1,
@@ -408,6 +423,15 @@ async def build_route(body: BuildRouteIn,
     """Build an optimized daily route from the picked customers,
     create field-staff tasks in the correct sequence."""
     tid = user["tenant_id"]
+    # Iter 167 — the task/SR insertion block below runs only when
+    # `field_staff_id` is set. Fail loudly instead of silently ignoring
+    # `create_service_requests=true` so the operator knows nothing was
+    # actually created.
+    if body.create_service_requests and not body.field_staff_id:
+        raise HTTPException(
+            422,
+            "Pick a field staff before creating SRs — SRs are tied to the assigned agent.",
+        )
     custs = await db.customers.find(
         {"tenant_id": tid, "id": {"$in": body.customer_ids}},
         {"_id": 0},
@@ -479,9 +503,43 @@ async def build_route(body: BuildRouteIn,
             total_km = total_min = total_traffic_min = None
     # Create field-staff tasks (upserts to `field_staff_tasks`).
     created = 0
+    srs_created = 0
+    field_staff_name = None
     if body.field_staff_id:
+        _fs = await db.field_staff.find_one(
+            {"id": body.field_staff_id, "tenant_id": tid},
+            {"_id": 0, "name": 1}) or {}
+        field_staff_name = _fs.get("name")
         for seq, c in enumerate(ordered, 1):
-            # Skip if a task already exists for this staff × customer × date.
+            # Optionally create an SR first so the task links to a real request.
+            sr_id = None
+            if body.create_service_requests:
+                sr_doc = {
+                    "id": new_id(), "tenant_id": tid,
+                    "customer_id": c["id"],
+                    "customer_name": c.get("name"),
+                    "customer_phone": c.get("phone"),
+                    "service_category": body.sr_category or "route_visit",
+                    "priority": "NORMAL",
+                    "status": "SCHEDULED",
+                    "source": "assignment_route",
+                    "preferred_date": body.date,
+                    "scheduled_date": body.date,
+                    "assigned_staff_id": body.field_staff_id,
+                    "assigned_staff_name": field_staff_name,
+                    "assigned_vehicle_id": body.vehicle_id,
+                    "created_by": user["id"],
+                    "created_by_name": user.get("name") or user.get("email"),
+                    "created_at": now_iso(),
+                    "updated_at": now_iso(),
+                }
+                # Simple sequential request_no per tenant.
+                seq_count = await db.service_requests.count_documents(
+                    {"tenant_id": tid})
+                sr_doc["request_no"] = f"SR-RT-{seq_count + 1:06d}"
+                await db.service_requests.insert_one(sr_doc)
+                sr_id = sr_doc["id"]
+                srs_created += 1
             existing = await db.field_staff_tasks.find_one({
                 "tenant_id": tid, "staff_id": body.field_staff_id,
                 "customer_id": c["id"], "date": body.date,
@@ -494,6 +552,7 @@ async def build_route(body: BuildRouteIn,
                 "status": "pending",
                 "assigned_vehicle_id": body.vehicle_id,
                 "source": "assignment_route",
+                "service_request_id": sr_id,
                 "day_of_week": body.day_of_week,
                 "updated_at": now_iso(),
             }
@@ -513,6 +572,7 @@ async def build_route(body: BuildRouteIn,
         "total_traffic_min": total_traffic_min,
         "route_source": route_source,
         "tasks_created": created,
+        "srs_created": srs_created,
     }
 
 

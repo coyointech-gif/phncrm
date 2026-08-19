@@ -447,6 +447,12 @@ async def create_indexes():
         [("tenant_id", 1), ("ward_id", 1), ("name_normalized", 1)], sparse=True,
     )
     await db.customers.create_index([("tenant_id", 1), ("status", 1)])
+    # Iter 167 · guard against duplicate customer ids that caused React
+    # duplicate-key ghost rows on the assignment matrix.
+    await db.customers.create_index(
+        [("tenant_id", 1), ("id", 1)], unique=True,
+        name="uniq_tenant_customer_id",
+    )
     await db.audit_logs.create_index([("tenant_id", 1), ("timestamp", -1)])
     await db.login_attempts.create_index("identifier")
     await db.field_staff.create_index([("tenant_id", 1), ("phone", 1)], unique=True)

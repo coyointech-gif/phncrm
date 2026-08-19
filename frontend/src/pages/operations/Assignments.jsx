@@ -5,8 +5,7 @@ import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
-  Users, UserPlus, ArrowsClockwise, Path, CalendarBlank,
-  Truck, MapPin, Clock, CheckCircle,
+  Users, UserPlus, ArrowsClockwise, Path, CheckCircle,
 } from "@phosphor-icons/react";
 
 const DAYS = [
@@ -29,6 +28,9 @@ export default function Assignments() {
   const [staff, setStaff] = useState([]);
   const [officeUsers, setOfficeUsers] = useState([]);
   const [vehicles, setVehicles] = useState([]);
+  // Iter 167 — location + search state
+  const [locations, setLocations] = useState({ districts: [], lsgds: [], wards: [], zones: [] });
+  const [q, setQ] = useState("");
   const [loading, setLoading] = useState(false);
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [historyFor, setHistoryFor] = useState(null);
@@ -36,26 +38,36 @@ export default function Assignments() {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [c, s, fs, u, v] = await Promise.all([
+      const params = { ...filters };
+      if (q.trim()) params.q = q.trim();
+      const [c, s, fs, u, v, loc, zones] = await Promise.all([
         api.get(`/operations/assignments/matrix?${new URLSearchParams(
-          Object.entries(filters).filter(([, v]) => v)
+          Object.entries(params).filter(([, v]) => v)
         )}`),
         api.get("/operations/assignments/summary"),
         api.get("/staff"),
-        api.get("/users").catch(() => ({ data: [] })),
+        api.get("/office-staff").catch(() => ({ data: [] })),
         api.get("/vehicles").catch(() => ({ data: [] })),
+        api.get("/locations").catch(() => ({ data: [] })),
+        api.get("/zones").catch(() => ({ data: [] })),
       ]);
       setCustomers(c.data.customers || []);
       setSummary(s.data);
       const arrayify = (d) => Array.isArray(d) ? d : (d.items || []);
       setStaff(arrayify(fs.data));
-      setOfficeUsers(arrayify(u.data).filter(x =>
-        ["office", "office_staff", "manager", "service_coordinator", "coordinator"].includes(x.role)));
+      setOfficeUsers(arrayify(u.data));
       setVehicles(arrayify(v.data));
+      const locs = arrayify(loc.data);
+      setLocations({
+        districts: locs.filter(l => l.type === "district"),
+        lsgds:     locs.filter(l => l.type === "lsgd"),
+        wards:     locs.filter(l => l.type === "ward"),
+        zones:     arrayify(zones.data),
+      });
     } catch (e) { toast.error(formatApiError(e)); }
     setLoading(false);
   };
-  useEffect(() => { loadAll(); /* eslint-disable-next-line */ }, [filters]);
+  useEffect(() => { loadAll(); }, [filters, q]);
 
   const toggleSelect = (id) => {
     const n = new Set(selected);
@@ -114,6 +126,7 @@ export default function Assignments() {
         {tab === "matrix" && (
           <MatrixView filters={filters} setFilters={setFilters}
                        staff={staff} officeUsers={officeUsers} vehicles={vehicles}
+                       locations={locations} q={q} setQ={setQ}
                        customers={customers} selected={selected}
                        toggleSelect={toggleSelect} toggleAll={toggleAll}
                        loading={loading}
@@ -152,23 +165,61 @@ function Tile({ label, value, tone }) {
   );
 }
 
-function MatrixView({ filters, setFilters, staff, officeUsers, vehicles, customers, selected, toggleSelect, toggleAll, loading, onAssign, onHistory }) {
+function MatrixView({ filters, setFilters, staff, officeUsers, vehicles, locations, q, setQ, customers, selected, toggleSelect, toggleAll, loading, onAssign, onHistory }) {
   const upd = (k, v) => setFilters({ ...filters, [k]: v });
+  // Iter 167 — LSGDs and wards filter by parent when parent is chosen.
+  const lsgdOpts = filters.district_id
+    ? locations.lsgds.filter(l => l.parent_id === filters.district_id)
+    : locations.lsgds;
+  const wardOpts = filters.lsgd_id
+    ? locations.wards.filter(w => w.parent_id === filters.lsgd_id)
+    : locations.wards;
   return (
     <>
-      <div className="bg-white border border-[#E5E2D9] rounded-md p-3 mb-4 grid grid-cols-2 md:grid-cols-4 gap-2 items-end">
-        <FilterInput label="District" value={filters.district_id} onChange={v => upd("district_id", v)} testid="f-district"/>
-        <FilterInput label="LSGD" value={filters.lsgd_id} onChange={v => upd("lsgd_id", v)} testid="f-lsgd"/>
-        <FilterInput label="Ward" value={filters.ward_id} onChange={v => upd("ward_id", v)} testid="f-ward"/>
-        <FilterInput label="Health zone" value={filters.health_zone_id} onChange={v => upd("health_zone_id", v)} testid="f-hz"/>
-        <FilterSelect label="Field staff" value={filters.field_staff_id}
-                       onChange={v => upd("field_staff_id", v)} options={staff.map(s => ({ id: s.id, label: s.name }))} testid="f-fs"/>
-        <FilterSelect label="Office staff" value={filters.office_staff_id}
-                       onChange={v => upd("office_staff_id", v)} options={officeUsers.map(s => ({ id: s.id, label: s.name || s.email }))} testid="f-os"/>
-        <FilterSelect label="Vehicle" value={filters.vehicle_id}
-                       onChange={v => upd("vehicle_id", v)} options={vehicles.map(v => ({ id: v.id, label: v.registration_no || v.number }))} testid="f-veh"/>
-        <FilterSelect label="Service day" value={filters.day}
-                       onChange={v => upd("day", v)} options={DAYS.map(d => ({ id: d.code, label: d.label }))} testid="f-day"/>
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-3 mb-4">
+        <div className="mb-3">
+          <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">
+            Customer search
+          </label>
+          <input value={q} onChange={e => setQ(e.target.value)}
+                 placeholder="Type name, phone or customer code…"
+                 data-testid="assign-cust-search"
+                 className="mt-1 w-full h-9 px-3 border border-[#E5E2D9] rounded text-sm"/>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 items-end">
+          <FilterSelect label="District" value={filters.district_id}
+                         onChange={v => setFilters({ ...filters, district_id: v, lsgd_id: "", ward_id: "" })}
+                         options={locations.districts.map(l => ({ id: l.id, label: l.name }))}
+                         testid="f-district"/>
+          <FilterSelect label="LSGD" value={filters.lsgd_id}
+                         onChange={v => setFilters({ ...filters, lsgd_id: v, ward_id: "" })}
+                         options={lsgdOpts.map(l => ({ id: l.id, label: l.name }))}
+                         testid="f-lsgd"/>
+          <FilterSelect label="Ward" value={filters.ward_id}
+                         onChange={v => upd("ward_id", v)}
+                         options={wardOpts.map(l => ({ id: l.id, label: l.name }))}
+                         testid="f-ward"/>
+          <FilterSelect label="Health zone" value={filters.health_zone_id}
+                         onChange={v => upd("health_zone_id", v)}
+                         options={locations.zones.map(z => ({ id: z.id, label: z.name }))}
+                         testid="f-hz"/>
+          <FilterSelect label="Field staff" value={filters.field_staff_id}
+                         onChange={v => upd("field_staff_id", v)}
+                         options={staff.map(s => ({ id: s.id, label: s.name }))}
+                         testid="f-fs"/>
+          <FilterSelect label="Office staff" value={filters.office_staff_id}
+                         onChange={v => upd("office_staff_id", v)}
+                         options={officeUsers.map(s => ({ id: s.id, label: s.name || s.email }))}
+                         testid="f-os"/>
+          <FilterSelect label="Vehicle" value={filters.vehicle_id}
+                         onChange={v => upd("vehicle_id", v)}
+                         options={vehicles.map(v => ({ id: v.id, label: v.registration_no || v.number }))}
+                         testid="f-veh"/>
+          <FilterSelect label="Service day" value={filters.day}
+                         onChange={v => upd("day", v)}
+                         options={DAYS.map(d => ({ id: d.code, label: d.label }))}
+                         testid="f-day"/>
+        </div>
       </div>
 
       <div className="flex items-center justify-between mb-2">
@@ -244,14 +295,6 @@ function MatrixView({ filters, setFilters, staff, officeUsers, vehicles, custome
   );
 }
 
-const FilterInput = ({ label, value, onChange, testid }) => (
-  <div>
-    <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">{label}</label>
-    <input value={value} onChange={e => onChange(e.target.value)}
-           data-testid={testid} placeholder="—"
-           className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
-  </div>
-);
 const FilterSelect = ({ label, value, onChange, options, testid }) => (
   <div>
     <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">{label}</label>
@@ -266,6 +309,44 @@ const FilterSelect = ({ label, value, onChange, options, testid }) => (
 
 function CalendarView({ summary }) {
   const max = Math.max(...summary.per_day.map(d => d.count), 1);
+  const [openFs, setOpenFs] = useState(null);
+  // Iter 167 · lazy-fetch the customer list for the expanded field staff.
+  const [expandedRows, setExpandedRows] = useState({}); // { field_staff_id: [customers] | "loading" | "error" }
+
+  // Build the row list from the AUTHORITATIVE /summary endpoint (not the
+  // filtered 500-row matrix) so counts match reality.
+  const grouped = useMemo(() => {
+    const rows = (summary.per_field_staff || []).map(fs => ({
+      id: fs.id, name: fs.name, count: fs.count,
+    }));
+    if (summary.unassigned > 0) {
+      rows.push({ id: "__unassigned__", name: "Unassigned", count: summary.unassigned, unassigned: true });
+    }
+    return rows;
+  }, [summary]);
+
+  const expand = async (row) => {
+    const isOpen = openFs === row.id;
+    if (isOpen) { setOpenFs(null); return; }
+    setOpenFs(row.id);
+    // Cache: don't re-fetch if we already have the list.
+    if (expandedRows[row.id] && expandedRows[row.id] !== "error") return;
+    setExpandedRows(prev => ({ ...prev, [row.id]: "loading" }));
+    try {
+      const params = new URLSearchParams();
+      if (row.unassigned) params.set("unassigned", "true");
+      else params.set("field_staff_id", row.id);
+      // Iter 168 — pass an explicit limit so the list matches the badge count
+      // (default is 500). Cap at 5000 to keep the payload sane.
+      params.set("limit", String(Math.min(Math.max(row.count || 500, 500), 5000)));
+      const r = await api.get(`/operations/assignments/matrix?${params}`);
+      setExpandedRows(prev => ({ ...prev, [row.id]: r.data.customers || [] }));
+    } catch (e) {
+      setExpandedRows(prev => ({ ...prev, [row.id]: "error" }));
+      toast.error(formatApiError(e));
+    }
+  };
+
   return (
     <div className="bg-white border border-[#E5E2D9] rounded-md p-4">
       <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-3">
@@ -284,6 +365,79 @@ function CalendarView({ summary }) {
           </div>
         ))}
       </div>
+
+      {/* Iter 167 — per-field-staff totals from /summary (authoritative),
+          customer list lazy-fetched from /matrix on expand. */}
+      <div className="mt-5">
+        <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-2">
+          Per field staff · click to expand customer list
+        </div>
+        <div className="border border-[#E5E2D9] rounded divide-y divide-[#F0ECE3]">
+          {grouped.map(row => {
+            const isOpen = openFs === row.id;
+            const data = expandedRows[row.id];
+            return (
+              <div key={row.id} data-testid={`cal-fs-${row.id}`}>
+                <button onClick={() => expand(row)}
+                        data-testid={`cal-fs-toggle-${row.id}`}
+                        className="w-full flex items-center justify-between px-3 py-2 hover:bg-[#F7F6F2] text-left">
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className={`inline-block transition-transform ${isOpen ? "rotate-90" : ""}`}>▸</span>
+                    <span className={`font-medium ${row.unassigned ? "italic text-[#8A8780]" : ""}`}>{row.name}</span>
+                  </div>
+                  <span className="text-xs font-semibold bg-[#F7F6F2] px-2 py-0.5 rounded-full">
+                    {row.count} customer{row.count === 1 ? "" : "s"}
+                  </span>
+                </button>
+                {isOpen && (
+                  <div className="bg-[#FAF9F5] px-4 py-2"
+                       data-testid={`cal-fs-list-${row.id}`}>
+                    {data === "loading" && (
+                      <div className="text-xs text-[#8A8780] italic py-2">Loading customers…</div>
+                    )}
+                    {data === "error" && (
+                      <div className="text-xs text-[#B42828] italic py-2">Failed to load.</div>
+                    )}
+                    {Array.isArray(data) && data.length === 0 && (
+                      <div className="text-xs text-[#8A8780] italic py-2">No customers.</div>
+                    )}
+                    {Array.isArray(data) && data.length > 0 && (
+                      <>
+                        {data.length < row.count && (
+                          <div className="text-[10px] italic text-[#8A8780] py-1">
+                            Showing first {data.length} of {row.count} customers.
+                          </div>
+                        )}
+                        <div className="divide-y divide-[#F0ECE3]">
+                        {data.map(c => (
+                          <div key={c.id} className="flex justify-between py-1.5 text-[12px]">
+                            <div className="min-w-0">
+                              <div className="font-medium truncate">{c.name}</div>
+                              <div className="text-[10px] text-[#8A8780]">
+                                {c.phone} {c.customer_code && <>· {c.customer_code}</>}
+                              </div>
+                            </div>
+                            <div className="text-[10px] text-[#5C5A55] whitespace-nowrap">
+                              {(c.service_days || []).map(d => d.toUpperCase()).join(" · ") || "no days"}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {grouped.length === 0 && (
+            <div className="p-4 text-center text-xs text-[#8A8780] italic">
+              No customers grouped yet.
+            </div>
+          )}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-5">
         <MiniTable title="Per field staff" rows={summary.per_field_staff.slice(0, 10)} keyFn={r => r.id} label={r => r.name} count={r => r.count}/>
         <MiniTable title="Per office staff" rows={summary.per_office_staff.slice(0, 10)} keyFn={r => r.id} label={r => r.name} count={r => r.count}/>
@@ -568,8 +722,11 @@ function RouteBuilder({ staff, vehicles }) {
   const [fs, setFs] = useState(""); const [vid, setVid] = useState("");
   const [day, setDay] = useState(""); const [date, setDate] = useState("");
   const [customers, setCustomers] = useState([]);
+  const [loaded, setLoaded] = useState(false);
   const [checked, setChecked] = useState(new Set());
   const [result, setResult] = useState(null); const [busy, setBusy] = useState(false);
+  // Iter 167 — checkbox: also create a Service Request for every picked customer
+  const [createSr, setCreateSr] = useState(true);
 
   const loadRoster = async () => {
     if (!fs && !vid && !day) { toast.error("Pick at least one filter"); return; }
@@ -580,8 +737,13 @@ function RouteBuilder({ staff, vehicles }) {
       if (vid) q.set("vehicle_id", vid);
       if (day) q.set("day", day);
       const r = await api.get(`/operations/assignments/matrix?${q}`);
-      setCustomers(r.data.customers || []);
-      setChecked(new Set((r.data.customers || []).map(c => c.id))); // all checked
+      const list = r.data.customers || [];
+      setCustomers(list);
+      setChecked(new Set(list.map(c => c.id))); // all checked
+      setLoaded(true);
+      if (list.length === 0) {
+        toast.info("No customers assigned for this staff/day yet.");
+      }
     } catch (e) { toast.error(formatApiError(e)); }
     setBusy(false);
   };
@@ -597,12 +759,16 @@ function RouteBuilder({ staff, vehicles }) {
         field_staff_id: fs || null, vehicle_id: vid || null,
         day_of_week: day || null, date,
         customer_ids: [...checked],
+        create_service_requests: createSr,
       });
       setResult(r.data);
       // Reorder customers to reflect optimized sequence.
       const map = new Map(customers.map(c => [c.id, c]));
       setCustomers(r.data.ordered_customer_ids.map(id => map.get(id)).filter(Boolean));
-      toast.success(`Route optimized · ${r.data.tasks_created} task${r.data.tasks_created === 1 ? "" : "s"} pushed`);
+      const srMsg = r.data.srs_created > 0
+        ? ` · ${r.data.srs_created} SR${r.data.srs_created === 1 ? "" : "s"} created`
+        : "";
+      toast.success(`Route optimized · ${r.data.tasks_created} task${r.data.tasks_created === 1 ? "" : "s"} pushed${srMsg}`);
     } catch (e) { toast.error(formatApiError(e)); }
     setBusy(false);
   };
@@ -623,12 +789,20 @@ function RouteBuilder({ staff, vehicles }) {
                  className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm"/>
         </div>
       </div>
-      <div className="flex items-center gap-2 mb-3">
+      <div className="flex items-center gap-2 mb-3 flex-wrap">
         <button onClick={loadRoster} disabled={busy}
                 data-testid="rb-load"
                 className="h-9 px-3 rounded border border-[#E5E2D9] text-sm inline-flex items-center gap-1">
           <ArrowsClockwise size={12}/>Load roster
         </button>
+        <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded border border-[#E5E2D9] text-xs cursor-pointer bg-[#FAF9F5]"
+               data-testid="rb-create-sr-label">
+          <input type="checkbox" checked={createSr}
+                 onChange={e => setCreateSr(e.target.checked)}
+                 data-testid="rb-create-sr"
+                 className="accent-[#2D5A27]"/>
+          Create SR for every selected customer
+        </label>
         <button onClick={optimize} disabled={busy || customers.length === 0}
                 data-testid="rb-optimize"
                 className="h-9 px-3 rounded bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center gap-1">
@@ -654,10 +828,18 @@ function RouteBuilder({ staff, vehicles }) {
           </span>
         )}
       </div>
-      <div className="border border-[#E5E2D9] rounded max-h-[520px] overflow-y-auto">
-        {customers.length === 0 && (
+      <div className="border border-[#E5E2D9] rounded max-h-[520px] overflow-y-auto"
+           data-testid="rb-list">
+        {customers.length === 0 && !loaded && (
           <div className="p-6 text-center text-sm text-[#8A8780] italic">
             Pick filters and click <strong>Load roster</strong>.
+          </div>
+        )}
+        {customers.length === 0 && loaded && (
+          <div className="p-6 text-center text-sm text-[#8A8780] italic"
+               data-testid="rb-empty">
+            No customers assigned for this staff/day yet. Try different filters
+            or use the Assignment list tab to assign customers first.
           </div>
         )}
         {customers.map((c, i) => (

@@ -8640,3 +8640,64 @@ Test credentials saved to `/app/memory/test_credentials.md`.
 Lint clean across all touched files; new endpoints return 401 when
 un-authed proving they're registered.
 
+
+---
+
+## Iter 168 · Feb 19 2026 — Assignment Module: Filters, Search, Calendar & Route SR Toggle
+
+**User ask (verbatim):**
+> "in customer staff assignments the filter options not working (not fetching
+> saved data)... give a customer search option... in calendar view show total
+> no and cust list per field staff... in daily route loader not working after
+> load daily route with all selected customers give option to create SR for
+> all…"
+
+### What shipped
+1. **Filters are real dropdowns backed by real data** — District, LSGD, Ward,
+   Health zone, Field staff, Office staff, Vehicle, Service day. LSGD filters
+   by the picked district, Ward filters by the picked LSGD. Fetched from
+   `/api/locations`, `/api/zones`, `/api/staff`, `/api/office-staff`,
+   `/api/vehicles`.
+2. **Customer search bar (`?q=…`)** — case-insensitive prefix match across
+   `name`, `phone`, `customer_code`, `code` in
+   `GET /api/operations/assignments/matrix`.
+3. **Calendar tab · per-field-staff expansion** — totals now come from the
+   authoritative `/assignments/summary` endpoint (not the filtered 500-row
+   matrix). Clicking a field-staff row (or "Unassigned") lazy-fetches the
+   customer list via `matrix?field_staff_id=<id>` / `?unassigned=true`
+   with a page size derived from the badge count (capped at 5000). Shows
+   a "Showing first N of M" hint if the server truncates.
+4. **Daily route builder · "Create SR for every selected customer"** — new
+   checkbox (default ON) that flips `create_service_requests` on
+   `POST /api/operations/assignments/build-route`. Each picked customer gets
+   a real `SR-RT-######` service request with status SCHEDULED, linked to
+   the field staff & vehicle. Toast reports both tasks and SRs created.
+5. **Route builder empty-state** — new `rb-empty` state + info toast when
+   Load Roster returns 0 (previously the placeholder made it look broken).
+6. **Data integrity fixes** — 3 duplicate customer docs deleted; new unique
+   index `uniq_tenant_customer_id` on `(tenant_id, id)` prevents recurrence.
+   Root cause of the reported "filters not fetching saved data" symptom
+   (duplicate React keys → orphan/ghost `<tr>` rows).
+7. **Backend guardrail** — `POST /assignments/build-route` returns HTTP 422
+   when `create_service_requests=true` and `field_staff_id` is null, so
+   callers can't silently no-op.
+
+### Files
+- `/app/frontend/src/pages/operations/Assignments.jsx`
+- `/app/backend/assignments_routes.py`
+- `/app/backend/seed.py` (unique index)
+- `/app/backend/tests/test_iter167_assignments.py` (21/21 pass)
+- `/app/backend/tests/test_iter168_assignment_fixes.py` (25/25 pass)
+
+Frontend Playwright verified through iteration_159.json — all four defects
+fixed with zero React duplicate-key warnings. Lint clean.
+
+### Deferred (documented, not blocking)
+- Assignments.jsx is 860+ lines; split MatrixView/CalendarView/MapView/
+  RouteBuilder into modules.
+- `request_no` generation is a `count_documents+1` inside a loop —
+  collision-prone under concurrency, needs a counter doc or unique index +
+  retry.
+- LSGD dropdown has 900+ options unfiltered — a searchable combobox would
+  be kinder than a plain `<select>`.
+

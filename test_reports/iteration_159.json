@@ -1,0 +1,43 @@
+{
+  "summary": "Iter 168 retest of the 4 Staff-Assignment fixes from iteration_158.json. Backend: new pytest suite /app/backend/tests/test_iter168_assignment_fixes.py — 25/25 PASS. Verified (1) customers collection has unique index uniq_tenant_customer_id on (tenant_id,id) unique=True, 2349 docs / 2349 distinct ids, zero duplicate ids, the 3 previously-duplicated ids now appear exactly once; (2) /assignments/summary parity: sum(per_field_staff)=3 + unassigned=2346 == 2349 total customer docs, and matrix?unassigned=true / matrix?field_staff_id=<id> counts match summary exactly; (3) build-route guardrail returns 422 with detail 'Pick a field staff before creating SRs…' when create_service_requests=true and field_staff_id is null, while happy paths still work (field_staff set + true -> 3 tasks + 3 SR docs with SR-RT- request_no and assigned_staff_id; + false -> srs_created=0, tasks_created=3, zero SR docs); (4) matrix for a zero-customer field staff returns count 0 / empty list. Regression: all filter params (district/lsgd/ward/health_zone/office_staff/vehicle/day), q case-insensitivity and bulk-assign roundtrip pass. Frontend (Playwright, admin token injected): search 'Swachh rank' -> header '1 CUSTOMER · 0 SELECTED' with exactly 1 rendered row, ZERO React duplicate-key/console warnings; filtering to VIPIN (0 customers) renders 0 rows + 'No customers match this filter' (ghost rows gone). Calendar tab now shows only 2 rows from /summary: 'sam 3 customers' + 'Unassigned 2346 customers' = 2349, Unassigned matches summary.unassigned; expanding sam fires GET /operations/assignments/matrix?field_staff_id=7a11c9d5… and renders the 3 customers, expanding Unassigned fires matrix?unassigned=true. Daily route with VIPIN: info toast 'No customers assigned for this staff/day yet.' + rb-empty empty-state shown, 'Pick filters and click Load roster' placeholder gone. All 8 filter dropdowns fire matrix with the correct query param; bulk Assign modal returns 'Assigned 1 customer', closes and the row refreshes. All 4 reported defects are FIXED.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/operations/assignments/build-route", "issue": "Still open from iter167: request_no is generated with count_documents(service_requests)+1 inside the customer loop (N+1 queries + collision risk under concurrency; no unique index on request_no)."},
+      {"endpoint": "POST /api/operations/assignments/build-route", "issue": "With field_staff_id=null and create_service_requests=false the call returns ok:true but creates 0 tasks (whole task block is gated on field_staff_id). Not a regression, but the response gives no hint that nothing was created."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CalendarView · Unassigned expanded list", "issue": "Badge says 2346 customers but the lazy-fetched list renders only 500 rows (server default limit=500) with no 'showing first 500 of 2346' hint or pagination — looks like data loss to the operator.", "selector": "[data-testid='cal-fs-list-__unassigned__']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Assign Field & Office Staff", "issues": ["LSGD dropdown still renders 910 options unfiltered until a district is picked — unusable as a plain select; a searchable combobox is still recommended (carry-over from iter167, not part of this fix set)."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter168_assignment_fixes.py",
+    "/app/test_reports/pytest/iter168_assignments.xml",
+    "/app/test_reports/verify_iter168_db.py"
+  ],
+  "action_items": [
+    "Optional: cap/paginate or label the CalendarView expanded list (limit=500) so 'Unassigned 2346' doesn't render only 500 rows silently.",
+    "Optional (carry-over): make SR request_no generation collision-safe in build-route."
+  ],
+  "critical_code_review_comments": [
+    "Assignments.jsx is now 859 lines with 6 components in one file — still needs splitting into MatrixView/CalendarView/MapView/RouteBuilder/modals modules.",
+    "CalendarView expand() caches per-staff lists but never invalidates them after a bulk assign, so counts (from summary) and the cached list can drift within a session."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter168_assignment_fixes.py",
+    "/app/test_reports/verify_iter168_db.py"
+  ],
+  "success_rate": {"backend": "100% (25/25)", "frontend": "100% (all 4 fixes verified + filter/search/bulk-assign regression)"},
+  "seed_data_creation": "No permanent seed data. build-route tests created tasks/SRs on today+31..+34 and deleted them in the session teardown fixture. Bulk-assign regression re-applied the existing sam/THU assignment for customer 'Swachh rank' (no net change).",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Admin reactdms@gmail.com / Kingsman@1 (2FA OTP read from mongo `emails` collection subject). Token helper: /app/test_reports/gen_token_iter167.py -> /app/test_reports/token_iter167.json (inject localStorage keys rescigo_token / rescigo_user).",
+  "context_for_next_testing_agent": "Correct testids on /operations/assignments: tabs assign-tab-{matrix|calendar|map|route}; search assign-cust-search; filters f-district/f-lsgd/f-ward/f-hz/f-fs/f-os/f-veh/f-day; rows assign-row-<id>; modal assign-modal + assign-fs/assign-day-<code>/assign-reason/assign-submit; route builder rb-fs/rb-veh/rb-day/rb-date/rb-load/rb-create-sr/rb-optimize/rb-empty; calendar cal-fs-toggle-<id> with the unassigned row id '__unassigned__'. Header count string is 'N CUSTOMER(S) · M SELECTED' (uppercase, singular when 1). Only field staff 'sam' (7a11c9d5-8baa-455b-86d5-d510cfe21ee8) has 3 customers (day=thu); VIPIN is d2fe8ba8-e925-49bd-b06b-844691563f9e with 0. Backend suite: pytest /app/backend/tests/test_iter168_assignment_fixes.py.",
+  "rca_of_the_issue": "All four iter158 defects confirmed fixed at their root: duplicate customer docs removed and a unique (tenant_id,id) index prevents recurrence (kills duplicate React keys / ghost rows); CalendarView now derives totals from /assignments/summary and lazy-fetches lists from /matrix; RouteBuilder distinguishes 'not loaded' from 'loaded but empty' via a `loaded` flag + rb-empty + sonner toast.info; build-route raises HTTPException(422) before the field_staff-gated create block."
+}

@@ -1,0 +1,48 @@
+{
+  "summary": "Iter 167 Staff Assignment submodule tested end-to-end. Backend: 21/21 pytest cases pass (matrix filters for district/lsgd/ward/health_zone/field_staff/office_staff/vehicle/day, ?q search case-insensitive + regex-safe + garbage->empty, summary shape/sorting/count parity with matrix, build-route with create_service_requests=true creating real SR docs (SR-RT-###### , status SCHEDULED, assigned_staff_id) vs false -> srs_created=0, 422/404 validation, bulk-assign regression + assignment_history). Frontend: /operations/assignments loads with admin token, all 4 tabs render, all 8 filters are real <select> elements populated from /api/locations,/zones,/staff,/office-staff,/vehicles and each selection fires a matrix call with the right query param, customer search fires ?q=..., Calendar shows 7 day tiles + 'Per field staff · click to expand' with expandable customer list (name/phone/code/days), Daily route loads roster, 'Create SR for every selected customer' defaults checked, Optimize & push created 3 tasks + 3 SR docs (verified in Mongo) and 0 SRs when unchecked. Bulk-assign UI flow returns 200 and updates the row. Two real defects found (ghost/stale table rows from duplicate customer ids; calendar per-staff counts derived from the 500-row capped list instead of summary).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/operations/assignments/build-route", "issue": "request_no is generated with count_documents(service_requests)+1 per SR inside the loop; concurrent/parallel route builds can collide on the same SR-RT-###### number (no unique index). Also tasks_created counts only new inserts, so re-pushing the same date returns 0 tasks even though rows were updated -> toast says '0 tasks pushed'."},
+      {"endpoint": "POST /api/operations/assignments/build-route", "issue": "create_service_requests is silently ignored when field_staff_id is omitted (whole task/SR block is inside `if body.field_staff_id`); caller gets ok:true, tasks_created=0, srs_created=0 with no error."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MatrixView customer table", "issue": "GHOST/STALE ROWS: after filtering or searching, rows from the previous result set stay rendered. Reproduced: search 'Swachh rank' -> header correctly says '1 customer' but 3 rows render (the 2 extras are 'Aparna Jayakumar Manacaud' and 'Sreelekshmi Kollam'); selecting field staff VIPIN (0 customers) left 2 ghost rows. Root cause: those two customers exist TWICE in the customers collection with the SAME `id` (938f0ab3-19f8-4bd4-ac0f-ccb175aea3b0, e041befc-3d77-4751-a5e1-d77cd2723a45), so React logs 'Encountered two children with the same key' and reconciliation leaves orphan <tr>s. This is very likely what the user perceived as 'filters not fetching saved data'.", "selector": "[data-testid^='assign-row-']", "priority": "HIGH"},
+      {"component": "CalendarView per-field-staff section", "issue": "Group counts/lists are computed from the matrix `customers` array (server limit 500 and affected by whatever filter/search is active in the Assignment-list tab), not from /assignments/summary. Result: 'Unassigned' badge shows 497 customers while the summary tile shows 2349 unassigned, and only field staff present in the first 500 rows appear. Counts must come from summary.per_field_staff (and the expandable list should lazy-fetch matrix?field_staff_id=<id>).", "selector": "[data-testid^='cal-fs-toggle-']", "priority": "HIGH"},
+      {"component": "RouteBuilder", "issue": "Load roster with a staff/day combination that has no customers silently keeps the 'Pick filters and click Load roster' placeholder — no 'No customers for this staff/day' feedback. First field-staff option (VIPIN) has 0 assigned customers, which reads as 'loader not working'. Add an empty-state/toast after a successful-but-empty load.", "selector": "[data-testid='rb-load']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Assign Field & Office Staff", "issues": ["LSGD dropdown renders 909 options unfiltered until a district is picked — practically unusable as a plain select; consider a searchable combobox.", "Summary tile 'Field staff active = 1' next to a 15-entry field-staff dropdown is confusing but factually correct."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter167_assignments.py",
+    "/app/test_reports/pytest/iter167_assignments.xml"
+  ],
+  "action_items": [
+    "Dedupe the customers collection (two docs share ids 938f0ab3-19f8-4bd4-ac0f-ccb175aea3b0 and e041befc-3d77-4751-a5e1-d77cd2723a45) and add a unique index on (tenant_id, id); this removes the React duplicate-key warning and the ghost rows in the assignment table.",
+    "Drive CalendarView per-field-staff totals from GET /assignments/summary (per_field_staff / unassigned) and fetch the customer list per staff on expand, instead of reusing the filtered/500-capped matrix list.",
+    "Add an explicit empty-state (or toast) in the Daily route builder when Load roster returns 0 customers.",
+    "Make SR request_no generation collision-safe (counter doc or unique index + retry) in build-route.",
+    "Return a 422/warning when create_service_requests=true but field_staff_id is null, since nothing is created today."
+  ],
+  "critical_code_review_comments": [
+    "Assignments.jsx is 806 lines with 6 components in one file — split MatrixView/CalendarView/MapView/RouteBuilder/modals into separate files.",
+    "CalendarView derives aggregate metrics from a paginated (limit 500) list — aggregation must stay server-side.",
+    "build-route inserts SRs inside the customer loop with a count_documents call per SR (N+1 queries + race on request_no)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter167_assignments.py",
+    "/app/test_reports/gen_token_iter167.py"
+  ],
+  "success_rate": {"backend": "100% (21/21)", "frontend": "80% (all requested features present and wired; 2 data/aggregation bugs + 1 missing empty state)"},
+  "seed_data_creation": "No permanent seed data. Route tasks/SRs created on today+9/+10/+11 (pytest) and today+21 (UI run) were deleted after verification. Bulk-assign regression re-applied the pre-existing sam/THU assignment for customer 'Swachh rank' (no net change).",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "Admin reactdms@gmail.com / Kingsman@1 (2FA OTP read from mongo `emails` collection subject). Helper: /app/test_reports/gen_token_iter167.py writes a bearer token to /app/test_reports/token_iter167.json for Playwright localStorage injection (keys rescigo_token / rescigo_user).",
+  "context_for_next_testing_agent": "Only field staff 'sam' (7a11c9d5-8baa-455b-86d5-d510cfe21ee8) has customers assigned (3, day=thu) — use it for route-builder/roster tests; VIPIN (d2fe8ba8...) has 0 and will legitimately return an empty roster. Search 'man' legitimately matches 243 customers. UI auth: inject localStorage rescigo_token via add_init_script then goto /operations/assignments (login page is /work). Backend suite: pytest /app/backend/tests/test_iter167_assignments.py.",
+  "rca_of_the_issue": "Ghost rows: duplicate customer documents sharing the same `id` produce duplicate React keys in the assignment table, so React keeps orphaned rows from the previous filter result — the visible symptom the user reported as 'filters not fetching saved data'. Calendar mismatch: per-field-staff grouping is computed client-side from the matrix response which is capped at limit=500 and reflects the active filter/search, so totals diverge from /assignments/summary."
+}
