@@ -226,6 +226,13 @@ code {
 }
 .sr-urgent-pill { animation: srUrgentPill 1.6s ease-in-out infinite; }
 
+/* Iter 172 — Live Ops staff pulse marker */
+@keyframes liveStaffPulse {
+  0%, 100% { stroke-width: 2px;  stroke-opacity: 0.95; }
+  50%      { stroke-width: 6px;  stroke-opacity: 0.55; }
+}
+.live-staff-pulse { animation: liveStaffPulse 1.6s ease-in-out infinite; }
+
 /* Iter 162 — Delay-tier pulses. Colour + speed scale with severity.
    Ordered least → most severe so more specific classes can override. */
 @keyframes srDelayYellow {

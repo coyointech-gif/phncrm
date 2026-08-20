@@ -65,17 +65,71 @@ async def live_kpis(date: Optional[str] = None, user: dict = Depends(get_current
 async def staff_locations(user: dict = Depends(get_current_user)):
     tid = user["tenant_id"]
     rows = await db.staff_tracking.find({"tenant_id": tid}, {"_id": 0}).to_list(500)
-    # Enrich with staff name
+    # Iter 172 · drop bogus (0,0) pings and rows whose field_staff doc is
+    # gone — they were the direct cause of the Live Ops map zooming out
+    # to the whole planet.
     staff_ids = list({r["staff_id"] for r in rows})
     staff = await db.field_staff.find(
         {"tenant_id": tid, "id": {"$in": staff_ids}},
         {"_id": 0, "id": 1, "name": 1, "phone": 1, "role": 1},
     ).to_list(500)
     smap = {s["id"]: s for s in staff}
+    out = []
     for r in rows:
+        try:
+            lat = float(r.get("latitude")); lng = float(r.get("longitude"))
+        except (TypeError, ValueError):
+            continue
+        if abs(lat) < 0.001 and abs(lng) < 0.001:
+            continue  # unset / 0,0 ping
         s = smap.get(r["staff_id"])
-        r["staff_name"] = s["name"] if s else r["staff_id"]
-        r["role"] = s["role"] if s else "?"
+        if not s:
+            continue  # orphan tracking row
+        r["latitude"] = lat; r["longitude"] = lng
+        r["staff_name"] = s["name"]
+        r["role"] = s.get("role", "?")
+        r["phone"] = s.get("phone")
+        out.append(r)
+    return out
+
+
+# Iter 172 — customer geo-layer for the Live Operations map. Returns
+# lightweight rows for every customer with valid lat/lng. Clients toggle
+# this layer on/off; kept as a separate endpoint to avoid inflating
+# /live/staff-locations for tenants with 3k+ customers.
+@router.get("/live/customer-locations")
+async def customer_locations(user: dict = Depends(get_current_user)):
+    tid = user["tenant_id"]
+    rows = []
+    async for c in db.customers.find(
+        {"tenant_id": tid, "status": {"$ne": "deleted"}},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1,
+         "priority_tier": 1, "latitude": 1, "longitude": 1,
+         "last_location": 1, "location": 1,
+         "responsible_field_staff_id": 1,
+         "responsible_field_staff_name": 1},
+    ):
+        ll = c.get("last_location") or c.get("location") or {}
+        # Iter 172 · explicit None checks so a legitimate 0.0 coord
+        # doesn't silently fall through the `or` chain.
+        def _pick(*vals):
+            for v in vals:
+                if v is not None: return v
+            return None
+        lat = _pick(c.get("latitude"), ll.get("lat"), ll.get("latitude"))
+        lng = _pick(c.get("longitude"), ll.get("lng"), ll.get("longitude"))
+        try:
+            lat = float(lat); lng = float(lng)
+        except (TypeError, ValueError):
+            continue
+        rows.append({
+            "id": c["id"], "name": c.get("name"), "phone": c.get("phone"),
+            "customer_code": c.get("customer_code"),
+            "priority_tier": c.get("priority_tier"),
+            "latitude": lat, "longitude": lng,
+            "responsible_field_staff_id": c.get("responsible_field_staff_id"),
+            "responsible_field_staff_name": c.get("responsible_field_staff_name"),
+        })
     return rows
 
 

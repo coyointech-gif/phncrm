@@ -1,0 +1,61 @@
+{
+  "summary": "Iter 173 verification of the 4 live-geo defect fixes + the redesigned A4 Tax Invoice PDF. Backend: 9/10 pytest cases pass (new suite /app/backend/tests/test_iter173_live_geo_pdf.py). Both live-geo backend fixes verified with seeded rows (0,0 pings, orphan staff_tracking rows dropped; a legit latitude=0.0 customer is no longer overridden by last_location). PDF v2 verified visually + textually: A4 default renders the red-branded design (893x1263 @scale 1.5, TAX INVOICE / BILL TO / AMOUNT IN WORDS / TOTAL PAYABLE / SCAN TO PAY present, invoice_no exactly once), A5 still legacy green, detailed=1 still appends the audit page(s), and PAY items render as green REFUND rows. Frontend: pulse fix and customer-layer polling verified live on /live. TWO NEW DEFECTS FOUND: (1) CRITICAL — the v2 renderer recurses from the top of the page on table overflow, so ANY invoice with >=27 line items returns HTTP 500 (RecursionError); a5/thermal are fine. (2) the Refresh button does not refetch the customer layer (only the 15 s poll does). Map initial view is zoom 6 (South-India-wide) — not the world view any more, but still not the >=8 the request expected, caused by 6 stale 'TEST FS' pings at 12.9,77.5 (Bengaluru) that FitAll includes.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/finance/invoices/{id}/pdf (paper=a4, default)", "issue": "HTTP 500 RecursionError for invoices with >=27 line items. invoice_pdf_v2.draw_invoice_v2() handles overflow by calling c.showPage() then re-invoking draw_invoice_v2() from the top of the item list (lines 301-306 and 341-345) — the new page re-renders the same rows, overflows again and recurses until 'maximum recursion depth exceeded'. Threshold measured: 26 items -> 200, 28 items -> 500. ?paper=a5 and ?paper=thermal return 200 for the same invoice, so this is a v2-only regression. detailed=1 also 500s. Consolidated multi-service/monthly invoices (segment headers + quota + excess rows) easily exceed 27 rows.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/finance/invoices/{id}/pdf", "issue": "Totals card can print Subtotal + GST that do not add up to TOTAL PAYABLE (RSG-INV-2026-000120: 1,700.00 + 84.76 shown, total 1,780.00 — GST-inclusive package lines). Pre-existing in the legacy layout too, but the new design makes the three numbers much more prominent; consider a 'GST (incl.)' note or deriving the displayed subtotal from total-gst."},
+      {"endpoint": "invoice_pdf_v2.py:348", "issue": "label = (item.get('label') or '').lstrip('PAY ') uses a character set, not a prefix — a refund label such as 'PAY APPLE crate' is mangled to 'LE crate'. Use removeprefix('PAY ')."},
+      {"endpoint": "GET /api/live/staff-locations", "issue": "Stale pings are still returned with no age filter — 6 rows for staff named 'TEST FS' at 12.9,77.5 are from 2026-07-02. Backend is contractually fine (they are real staff with real GPS) but they are the direct cause of the zoomed-out initial map (see frontend)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "LiveDashboard toolbar Refresh", "issue": "Clicking Refresh (data-testid live-refresh) calls load() only; it does not bump `tick`, so the customer layer is NOT refetched on manual refresh (observed: customer-locations calls stayed at 1 after Refresh, then went to 3 via the 15 s poll). Fix: have the Refresh handler also setTick(t=>t+1) or call loadCustomers().", "selector": "[data-testid=\"live-refresh\"]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Live Ops initial map bounds", "issue": "FitAll fits ALL returned staff pings, including 6 stale (2026-07-02) 'TEST FS' pings at 12.9,77.5 in Bengaluru, so the initial view renders at Leaflet zoom 6 (South-India-wide) instead of the Kerala cluster (would be ~zoom 11). The Gulf-of-Guinea/world view is gone (0,0 filter works), but the requested 'zoom >= 8' is not met. Fix options: exclude pings older than N hours from fitBounds (staff rows already carry `stale`), or clean the 6 stale staff_tracking rows for the duplicated 'TEST FS' field_staff docs.", "affected_selectors": ["[data-testid=\"live-map\"]", ".leaflet-container"]}
+    ],
+    "design_issues": [
+      {"screen": "Invoice PDF v2 page 1", "issues": ["With few line items (0-4) there is a ~5 cm empty band between the item table and AMOUNT IN WORDS because the bottom cards are anchored at a fixed y; consider a subtle 'end of items' rule or vertically centring the block", "Zero-item invoices render an empty table with no 'No charges' placeholder (legacy layout had one)"]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter173_live_geo_pdf.py",
+    "/app/test_reports/pytest/iter173.xml",
+    "/app/test_reports/render_iter173_pdf.py",
+    "/app/test_reports/render_iter173_rich.py",
+    "/app/test_reports/probe_iter173_overflow.py",
+    "/app/test_reports/probe_iter173_threshold.py",
+    "/app/test_reports/probe_iter173_legacy_ovf.py"
+  ],
+  "action_items": [
+    "CRITICAL: rewrite the overflow path in invoice_pdf_v2.draw_invoice_v2 — iterate items with an index/continuation cursor (or paginate items before drawing) instead of recursively re-calling draw_invoice_v2 with the full item list. Verify with a 32-item invoice (test_long_item_list_overflow in the new suite).",
+    "Make the Live Ops Refresh button also refresh the customer layer (setTick / loadCustomers).",
+    "Exclude stale pings from FitAll (or purge the 6 stale 'TEST FS' staff_tracking rows at 12.9,77.5) so the initial map view is the Kerala cluster at zoom >= 8.",
+    "invoice_pdf_v2.py:348 — replace lstrip('PAY ') with removeprefix('PAY ').",
+    "Consider a 'GST inclusive' note so Subtotal + GST visibly reconciles with TOTAL PAYABLE."
+  ],
+  "critical_code_review_comments": [
+    "invoice_pdf_v2.draw_invoice_v2 is self-recursive for pagination — unbounded recursion on any content that cannot fit; also duplicates the header/BILL TO/meta block per recursion, so even if recursion terminated the same rows would be reprinted.",
+    "invoice_pdf_v2.py has no row cap and no 'continued' marker; the legacy renderer at least advanced y across pages.",
+    "LiveDashboard.jsx: the manual Refresh handler and the poll handler diverge (poll bumps tick, Refresh doesn't) — unify them into one refreshAll() to avoid state-sync bugs like the customer layer.",
+    "live_routes.staff_locations returns pings of arbitrary age; consider an `age_seconds` field or a `?max_age` query param so clients don't have to guess staleness."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter173_live_geo_pdf.py",
+    "/app/test_reports/render_iter173_pdf.py",
+    "/app/test_reports/render_iter173_rich.py",
+    "/app/test_reports/probe_iter173_overflow.py",
+    "/app/test_reports/probe_iter173_threshold.py",
+    "/app/test_reports/probe_iter173_legacy_ovf.py"
+  ],
+  "success_rate": {"backend": "90% (9/10 pytest cases)", "frontend": "80% (pulse + customer poll + 0,0 filter pass; Refresh-does-not-refetch-customers and zoom>=8 fail)"},
+  "seed_data_creation": "All temporary: staff_tracking 0,0 + orphan rows, one field_staff 'TEST_ZeroStaff', one customer 'TEST_ZeroLat Customer' (latitude 0.0/longitude 76.0), and cloned invoices (TEST-REFUND-*, TEST-OVF-*, TEST-THR-*). Every one is deleted in the test/probe teardown — verified none remain. One real ping was sent for field staff 'sam' (lat +0.0007) via POST /api/live/ping to trigger the pulse; harmless and overwritten by the next real ping.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "Admin token via /app/test_reports/gen_token_iter167.py (reactdms@gmail.com, admin). Field staff sam 9447739059 via /api/public/staff/login/otp (dev_otp).",
+  "context_for_next_testing_agent": "Run `pytest /app/backend/tests/test_iter173_live_geo_pdf.py -v -p no:randomly`. All cases pass except TestInvoicePdfV2::test_long_item_list_overflow, which documents the CRITICAL 500 for >=27-item invoices (a5 = 200, a4 = 500). /api/staff-app/nearby returns layers ['center','radius_km','field_staff','drop_locations','godowns','customers'] (no 'tasks'/'bins' keys — the earlier expectation was wrong, test updated). Frontend Live Ops: inject localStorage rescigo_token/rescigo_user from token_iter167.json, then goto /live; pulse verification = POST /api/live/ping with lat+0.0007 for 'sam' then click [data-testid=live-refresh] and count .live-staff-pulse (was 1). Leaflet zoom can be read from .leaflet-tile src (/{z}/{x}/{y}.png) — currently 6.",
+  "rca_of_the_issue": "PDF 500: invoice_pdf_v2.draw_invoice_v2 lines 301-306/341-345 handle 'not enough vertical room' by calling c.showPage() then re-entering draw_invoice_v2(...) with the identical invoice dict and returning. Because nothing tracks which rows were already drawn, the new page re-renders the same rows, hits the same y-floor, and recurses ~1000 deep until RecursionError, which FastAPI surfaces as 500 (see /var/log/supervisor/backend.err.log 'Previous line repeated 954 more times'). Reproduce: clone any invoice with 32 simple items and GET /api/finance/invoices/{id}/pdf. Mitigation: draw rows from a cursor and re-run only the header/footer chrome on continuation pages. Customer-layer Refresh: the refetch effect depends on [showCustomers, tick]; the Refresh button handler is `load` which never mutates tick, so only the 15 s interval (which does setTick) refetches customers. Map zoom 6: FitAll includes 6 stale Bengaluru pings (12.9,77.5, 2026-07-02) that pass the backend filters, widening bounds from the Kerala cluster."
+}

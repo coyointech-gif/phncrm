@@ -1,0 +1,50 @@
+{
+  "summary": "Iter 172 tested end-to-end. Backend: new GET /api/live/customer-locations (auth guard, row shape, no _id/NaN, last_location fallback, skips coord-less customers) + /api/live/staff-locations phone field + /live/ping round-trip — 10/10 pytest pass. Regression: re-ran iter170+iter171 suites (27/27 pass) and staff-app /nearby four layers + /staff-app/tasks 200. Frontend Live Ops (/live, admin token injected): toolbar defaults (Staff=on, Customers=off, Leaflet active), Customers toggle fires GET /live/customer-locations and renders 556 pins (12 -> 568 leaflet markers, back to 12 on OFF), popup Navigate href correct, provider switch to Google loads Google Maps (key IS present in preview so the disabled/title case is not reachable) and back to Leaflet. Staff TaskMap (/staff-app/tasks, mocked geolocation): Focus Near Me toggle verified via patched Map.prototype.fitBounds — focused bounds = staff+nearby cluster (8.4668..8.46702 / 77.0022..77.00256) vs full-route bounds (8.4668..10 / 76.3..77.0022) when OFF, visual class toggles correctly; always-on watchPosition updates the self marker (8.4668,77.0022 -> 8.4700,77.0050) WITHOUT Start trip; 35 m pulsing accent Circle present. Two real defects found on Live Ops (pulse class never applied; 0,0 pings destroy map bounds).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/live/staff-locations", "issue": "Returns 2 rows with latitude=0/longitude=0 (staff 'ABHISHEK' and an orphaned staff_id 'ad79a0d0-...' whose staff_name falls back to the raw UUID because the field_staff doc is gone). These bogus 0,0 points are the direct cause of the Live Ops map zooming out to zoom-4 (Africa + India in frame), so 'accurate live location' is not achieved. Recommend filtering rows where lat==0 and lng==0 (or |lat|<0.001) and/or hiding orphaned staff_ids."},
+      {"endpoint": "GET /api/live/customer-locations", "issue": "Coord extraction uses `c.get('latitude') or ll.get('lat')` — a legitimate 0.0 coordinate is falsy and silently falls through to last_location. Cosmetic for Kerala data, but use explicit None checks."},
+      {"endpoint": "GET /api/live/customer-locations", "issue": "No pagination/limit — returns all 556 rows today (uncapped cursor). Fine now, but the docstring claims it protects tenants with 3k+ customers; consider a bbox/limit param."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "LiveDashboard / LeafletMap staff CircleMarker", "issue": "Movement indicator pulse never renders. After a real move (ping displacement ~600 m within window) the toolbar correctly shows '12 staff · 1 moving' and the marker does get radius 12 + green fill (#2D5A27), but document.querySelectorAll('.live-staff-pulse').length === 0 — the moved marker's class attribute stays 'leaflet-interactive'. Cause: Leaflet's setStyle() ignores pathOptions.className on updates, so the class is only applied at layer-creation time. Fix: include the flag in the React key (key={`s${loc.staff_id}-${loc.moving}`}) to force a remount, or grab the layer ref and toggle el.classList in an effect. CSS @keyframes liveStaffPulse itself IS loaded (verified in styleSheets).", "selector": ".live-staff-pulse", "priority": "HIGH"},
+      {"component": "LiveDashboard map bounds", "issue": "FitAll includes the 0,0 staff pings, so the default map view is zoom 4 spanning the Gulf of Guinea to India — real staff/customer pins are an unreadable cluster. Filter invalid/0,0 points out of the bounds computation (and ideally the markers) on the client too.", "selector": "[data-testid=\"live-map\"]", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "Live Ops customer layer refresh", "issue": "loadCustomers() only runs when `showCustomers && customers.length === 0`, so the customer layer is fetched exactly once and is never refreshed by the 15 s poll nor by the Refresh button; also if the endpoint returns [] it will be re-requested on every render pass of that effect.", "affected_selectors": ["[data-testid=\"live-toggle-customers\"]", "[data-testid=\"live-refresh\"]"]},
+      {"flow": "Live Ops provider=google", "issue": "Not a failure, but note REACT_APP_GOOGLE_MAPS_API_KEY IS set in the preview env, so the requested 'disabled button + title mentioning missing key' state could not be exercised. Code path reads correct by inspection (disabled={!GMAPS_KEY}, title='REACT_APP_GOOGLE_MAPS_API_KEY missing'). Google provider loads fine but logs deprecation warnings (google.maps.Marker deprecated; script loaded without loading=async)."}
+    ],
+    "design_issues": [
+      {"screen": "Live Operations", "issues": ["Panel header still reads 'Staff live map' even when the Customers layer is on — rename to 'Live map'.", "Stale markers (#B8B4A9) are visually identical in size to fresh ones; with 11/12 rows stale the map reads as 'nothing is live'.", "Toolbar chip row has no aria-pressed on the Staff/Customers/provider toggles — state is conveyed by colour only."]},
+      {"screen": "Staff TaskMap", "issues": ["'Focus near me' chip has no aria-pressed either (class-only state).", "With Focus near me ON and only 2 nearby pins the map zooms very deep (max zoom) — consider a minZoom clamp similar to Leaflet's maxZoom:15."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter172_live_geo.py",
+    "/app/test_reports/pytest/iter172_results.xml"
+  ],
+  "action_items": [
+    "Fix Live Ops moving-marker pulse: className in Leaflet pathOptions is not re-applied on update — remount via key or toggle classList via ref.",
+    "Filter out 0,0 / invalid staff_tracking rows (backend /live/staff-locations and/or client bounds) so the Live Ops map actually zooms to the real cluster.",
+    "Make the customer layer refresh with the 15 s poll / Refresh button instead of the one-shot `customers.length === 0` guard.",
+    "Handle orphaned staff_tracking rows (staff_name currently falls back to a raw UUID).",
+    "Optional: rename 'Staff live map' header, add aria-pressed to toggle chips."
+  ],
+  "critical_code_review_comments": [
+    "LiveDashboard.jsx: pathOptions.className is only honoured on Leaflet layer creation — the whole motion-pulse feature is dead code as written.",
+    "LiveDashboard.jsx: motion detection depends on `prev.ts !== cur.ts` from server updated_at; staff whose pings stop are silently 'not moving' (correct) but staff whose updated_at is unchanged between polls never re-evaluate — acceptable, but the 30 s window makes 'moving' visible for at most 2 polls, so an ops user may rarely see it.",
+    "live_routes.py: `or` based coord fallback treats 0 as missing; use explicit None checks.",
+    "TaskMap.jsx is 789 lines — consider splitting the Google overlay effects into hooks (file-size guideline >700 lines)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter172_live_geo.py"],
+  "success_rate": {"backend": "100% (10/10 new + 27/27 iter170/171 regression)", "frontend": "80% (toolbar/toggles/provider/navigate/focus-near-me/self-tracking pass; pulse class + map bounds fail)"},
+  "seed_data_creation": "Temporary TEST_iter172_* customers inserted directly into mongo for the last_location fallback test and deleted in the same test (no residue). /api/live/ping was used to move staff 37bbf3dc-404d-452f-8784-d4c4242eada3 to ~8.474,77.001 (live tracking row only).",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "Admin token helper: python /app/test_reports/gen_token_iter167.py -> /app/test_reports/token_iter167.json. Staff token: /app/test_reports/staff_token_iter172.json (sam 9447739059, OTP dev flow).",
+  "context_for_next_testing_agent": "Frontend auth for tests is done by injecting localStorage keys rescigo_token/rescigo_user (admin) and rescigo_staff_token/rescigo_staff_user + rescigo.staff_tasks_view='map' (staff) via add_init_script — no UI login/2FA needed. Live Ops route is /live. To assert TaskMap fitBounds, patch google.maps.Map.prototype.fitBounds / Circle / Marker in an init script polling for window.google (pattern in this iteration's playwright run). Verify the pulse fix with: ping a staff to a >15 m new position, click [data-testid=live-refresh], then document.querySelectorAll('.live-staff-pulse').length > 0.",
+  "rca_of_the_issue": "1) Pulse: react-leaflet applies pathOptions changes through Leaflet's setStyle(), which does not update the SVG element's class attribute; the marker element is created once with className '' (not moving) and keeps it, so .live-staff-pulse is never present even though radius/colour update correctly. 2) Bounds: db.staff_tracking contains two rows with latitude=0/longitude=0; FitAll/Google fitBounds extend over (0,0) forcing zoom 4."
+}

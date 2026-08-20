@@ -195,10 +195,15 @@ async def matrix(
     day: Optional[str] = None,
     unassigned: bool = False,
     q: Optional[str] = None,
-    limit: int = 500,
+    limit: int = 5000,
     user: dict = Depends(require_roles(*OPS_ROLES)),
 ):
     tid = user["tenant_id"]
+    # Iter 175 — cap raised from 500 → 5000 (max 20 000) so the
+    # Assign-Staff module shows every registered customer instead of
+    # silently truncating. `q` search / district / LSGD / ward filters
+    # already keep result sets modest.
+    limit = min(max(int(limit), 1), 20000)
     query: dict = {"tenant_id": tid}
     if district_id:      query["district_id"] = district_id
     if lsgd_id:          query["lsgd_id"] = lsgd_id
@@ -231,8 +236,8 @@ async def matrix(
           "responsible_office_staff_name": 1, "assigned_vehicle_id": 1,
           "assigned_vehicle_no": 1, "service_days": 1, "location": 1,
           "last_location": 1, "lat": 1, "lng": 1},
-    ).limit(int(limit)).to_list(int(limit))
-    return {"count": len(rows), "customers": rows}
+    ).limit(limit).to_list(limit)
+    return {"count": len(rows), "customers": rows, "limit": limit}
 
 
 # ─── Summary counts ──────────────────────────────────────────────

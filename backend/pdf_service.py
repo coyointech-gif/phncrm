@@ -75,7 +75,44 @@ def generate_invoice_pdf(invoice: dict, tenant: dict, customer: dict,
     """Iter 138 — `paper` selects page size (a4|a5). `pdf_cfg` carries
     tenant-configured header/footer/tax overrides from
     /finance/invoice-pdf-settings; missing keys fall back to sensible
-    defaults."""
+    defaults.
+
+    Iter 172 — A4 renders via the new red-branded layout in
+    `invoice_pdf_v2`. Set `pdf_cfg["legacy_layout"] = True` to keep the
+    older green layout. A5 always uses the compact original."""
+    if str(paper).lower() != "a5" and not (pdf_cfg or {}).get("legacy_layout"):
+        from invoice_pdf_v2 import generate_invoice_pdf_v2
+        pdf_bytes = generate_invoice_pdf_v2(
+            invoice, tenant, customer, verify_url, settings, pdf_cfg,
+        )
+        if invoice.get("_detailed"):
+            # Append the detailed audit page (unchanged from iter39).
+            import io as _io
+            from reportlab.pdfgen import canvas as _canvas
+            from reportlab.lib.pagesizes import A4 as _A4
+            from pypdf import PdfWriter, PdfReader
+            addl = _io.BytesIO()
+            c2 = _canvas.Canvas(addl, pagesize=_A4)
+            _draw_detailed_page(c2, invoice, tenant, customer, verify_url)
+            c2.showPage(); c2.save(); addl.seek(0)
+            writer = PdfWriter()
+            for p in PdfReader(_io.BytesIO(pdf_bytes)).pages:
+                writer.add_page(p)
+            for p in PdfReader(addl).pages:
+                writer.add_page(p)
+            out = _io.BytesIO(); writer.write(out); return out.getvalue()
+        return pdf_bytes
+    return _generate_invoice_pdf_legacy(
+        invoice, tenant, customer, verify_url, settings, paper, pdf_cfg,
+    )
+
+
+def _generate_invoice_pdf_legacy(invoice: dict, tenant: dict, customer: dict,
+                          verify_url: str, settings: Optional[dict] = None,
+                          paper: str = "a4",
+                          pdf_cfg: Optional[dict] = None) -> bytes:
+    """Original green-branded layout (kept for A5 + tenants opting into
+    the legacy design via `pdf_cfg.legacy_layout=True`)."""
     from reportlab.lib.pagesizes import A4, A5
     page_size = A5 if str(paper).lower() == "a5" else A4
     pdf_cfg = pdf_cfg or {}

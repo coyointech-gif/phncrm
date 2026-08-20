@@ -1,0 +1,58 @@
+{
+  "summary": "Iter 174 targeted re-test of the three iter173 defects. ALL THREE CORE FIXES VERIFIED. (1) PDF pagination: invoice_pdf_v2 is no longer recursive — 27/32/40/100-item invoices all return HTTP 200 multi-page A4 PDFs (2/2/2/4 pages), every row is drawn (100/100 labels found), page 1 carries BILL TO + full metadata, continuation pages carry the header + meta list with 'SERVICE / PACKAGE & DETAILS (continued)' and no BILL TO, and the LAST page carries AMOUNT IN WORDS + SCAN TO PAY + TOTAL PAYABLE (exactly once) + the 3 attribution badges. detailed=1 on a 32-item invoice yields 4 pages with the 'DETAILED INVOICE' audit page strictly AFTER the bottom-section page. (2) Refund label fix confirmed via pypdf: 'PAY APPLE crate' renders as 'REFUND · APPLE crate' (no 'LE crate'). (3) Frontend: Refresh (data-testid=live-refresh) now bumps tick — customer-locations network calls went 1 -> 2 within 2 s of the click; and FitAll excludes stale pings — with one FRESH Kerala ping posted for 'sam' the map fits to Kerala at Leaflet zoom 14 while the 8 stale pings (incl. the 6 Bengaluru 'TEST FS') still render as grey circles. Regressions all green: short 3-item invoice = 1 page, A5 still legacy (420x595, no TOTAL PAYABLE), A5 fine on a 40-item invoice, /live/staff-locations still drops (0,0) and orphan rows. The full iter173 suite is now 10/10 (previously 9/10). New suite: 12/13 — the one failure documents a pre-existing data/UX issue: /api/live/customer-locations returns 1791 of 2347 customers at (0,0). Two new PDF layout defects found on continuation pages (meta list collides with the table header; a trailing all-empty continuation page on very long invoices).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "invoice_pdf_v2._draw_top_chrome (continuation pages)", "issue": "LAYOUT COLLISION: on continuation pages the metadata list starts at H-3.0cm and its 5th row (Payment Status pill) lands at ~H-5.2cm, while TABLE_TOP_CONT is H-5.0cm — the item-table header band is drawn over the pill, which is visibly clipped/half-hidden (see /app/test_reports/iter174_27items_p2.png and iter174_100items_p4.png). Fix: lower TABLE_TOP_CONT to ~H-6.0cm, or render a compact single-line meta strip (Invoice No + Page x of y) on continuation pages."},
+      {"endpoint": "invoice_pdf_v2.draw_invoice_v2 (tail page)", "issue": "A 100-item invoice produces a 4th page that contains ONLY the header + meta + an EMPTY 'SERVICE / PACKAGE & DETAILS (continued)' table header and then the bottom section (rows=0). When the final `if y < BOTTOM_LIMIT: _new_page()` fires, the table header should be suppressed since no rows follow."},
+      {"endpoint": "GET /api/live/customer-locations", "issue": "1791 of 2347 rows are returned with latitude=0.0 AND longitude=0.0 (un-geocoded customers, e.g. XX26G0021, XX26G0061, XX26G0086). The frontend FitAll filters them out of the auto-fit bounds, but LeafletMap still renders a CircleMarker for every one of them at (0,0) in the Gulf of Guinea (2356 SVG markers total when Customers is ON — also a rendering-perf concern). Suggest filtering (0,0) server-side (or returning a `geocoded: false` flag) and/or skipping them in the customers.map() render."},
+      {"endpoint": "GET /api/live/staff-locations", "issue": "Still no age/staleness field in the payload; the client recomputes `stale` from updated_at. An `age_seconds` or `stale` boolean would remove the duplicated 5-minute threshold logic from the frontend (informational, unchanged from iter173)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Live Ops FitAll with all pings stale", "issue": "When EVERY staff ping is older than 5 min (the real state of the DB right now: 9/9 pings stale), the FitAll points array is empty and fitBounds is skipped entirely, so the map falls back to MapContainer zoom={11} centred on locations[0]. It happens to satisfy zoom>=8, but the viewport is then unrelated to the actual ping spread. Consider falling back to fitting the stale points (at a capped zoom) when there are no fresh ones.", "affected_selectors": ["[data-testid=\"live-map\"]", ".leaflet-container"]}
+    ],
+    "design_issues": [
+      {"screen": "Live Ops map with Customers layer ON", "issues": ["Leaflet zoom drops to 7 (not >=8) once the Customers layer is enabled — this is geometrically CORRECT, not a bug: the 556 geocoded customers span lat 7.53-11.21 / lng 75.00-77.06 (~410 km) so a 440px-tall map cannot fit them above zoom 7. If zoom>=8 is a hard requirement, add a minZoom floor or exclude the far outlier (TH26H0027 'Vintage Flat 3B' at 7.52946, 76.93245).", "1791 customer markers pile up at (0,0) off the West-African coast — visible as an artefact if the user pans/zooms out."]},
+      {"screen": "Invoice PDF v2 last page", "issues": ["Large empty band (~4-8 cm) between the last item row and AMOUNT IN WORDS because the bottom section is anchored at a fixed y — very pronounced on continuation pages (see iter174_27items_p2.png). Carried over from iter173.", "BILL TO card on the reference invoice prints the phone number as the customer NAME with no address line, leaving ~1.8 cm of the 3 cm card blank."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter174_pdf_pagination_live.py",
+    "/app/backend/tests/test_iter173_live_geo_pdf.py",
+    "/app/test_reports/pytest/iter174.xml",
+    "/app/test_reports/render_iter174_pdf.py",
+    "/app/test_reports/probe_iter174_zero_customers.py",
+    "/app/test_reports/probe_iter174_outliers.py",
+    "/app/test_reports/probe_iter174_freshping.py"
+  ],
+  "action_items": [
+    "invoice_pdf_v2: lower TABLE_TOP_CONT (or compact the continuation meta block) — the item-table header currently overlaps the Payment Status pill on every continuation page.",
+    "invoice_pdf_v2: skip the item-table header on the tail page created purely to hold the bottom section (100-item invoice page 4 is an empty table).",
+    "GET /api/live/customer-locations: drop or flag the 1791 customers with latitude=0.0/longitude=0.0, and skip them in LiveDashboard's customers.map() so 1791 markers are not rendered at (0,0) (also a perf win: 2356 -> ~565 SVG markers).",
+    "Optional: FitAll fallback when all staff pings are stale (currently fitBounds is skipped entirely).",
+    "Optional: reduce the fixed empty gap above AMOUNT IN WORDS on sparsely-filled last pages."
+  ],
+  "critical_code_review_comments": [
+    "invoice_pdf_v2: the recursion is gone and the y-cursor/_new_page() design is correct, but the two page-frame constants (TABLE_TOP_CONT = H-5.0cm vs the meta list ending near H-5.2cm) are hard-coded independently — derive the table top from the actual meta-list bottom so future meta rows can't collide.",
+    "invoice_pdf_v2.draw_invoice_v2 tracks `drawn_rows` but never uses it (dead variable); `total_rows` is only used for the empty-state check.",
+    "LiveDashboard.jsx: the 5-minute stale threshold is a magic number inside load(); hoist it to a STALE_MS constant next to MOTION_WINDOW_MS, and ideally have the backend supply age so client clock skew can't misclassify pings (a future-dated ping yields now-ts < 0 and is treated as fresh).",
+    "LiveDashboard.jsx renders one CircleMarker per customer with no clustering or coordinate filtering — 2347 markers on a single MapContainer; use react-leaflet-cluster or filter invalid coords before mapping."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter174_pdf_pagination_live.py",
+    "/app/test_reports/render_iter174_pdf.py",
+    "/app/test_reports/probe_iter174_zero_customers.py",
+    "/app/test_reports/probe_iter174_outliers.py",
+    "/app/test_reports/probe_iter174_freshping.py"
+  ],
+  "success_rate": {"backend": "92% (12/13 new cases + 10/10 iter173 cases; the single failure documents the pre-existing (0,0) customer rows)", "frontend": "100% of the two requested fixes (Refresh tick bump + FitAll stale exclusion) verified"},
+  "seed_data_creation": "Temporary cloned invoices only (TEST-OVF*/TEST-RAT*/TEST-DET/TEST-REFUND/TEST-SHORT/TEST-A5L/TEST-VIS-*) — all deleted in fixture/script teardown; verified 0 remaining (invoices with invoice_no ^TEST- or id ^TEST_ = 0). One real GPS ping posted for field staff 'sam' at 8.4674,77.0027 via POST /api/live/ping to exercise the stale filter (harmless, overwritten by the next real ping).",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Admin JWT from /app/test_reports/token_iter167.json (reactdms@gmail.com, admin). Field staff sam 9447739059 via /api/public/staff/login/otp (dev_otp).",
+  "context_for_next_testing_agent": "Run `pytest /app/backend/tests/test_iter174_pdf_pagination_live.py /app/backend/tests/test_iter173_live_geo_pdf.py -v -p no:randomly`. Only test_customer_locations_no_zero_coords fails (1791/2347 customers at 0,0) — it is a deliberate defect-documenting test. Measured PDF row capacity: page 1 = 23 rows, continuation pages = ~40 rows, so page counts are 27->2, 40->2, 100->4; the request's 'pages >= ceil(items/12)' heuristic does NOT hold and is not a defect (test_pdf_pagination_ceil_ratio only prints it). Rendered page PNGs for visual audit: /app/test_reports/iter174_{27,100}items_p*.png. Frontend Live Ops: inject localStorage rescigo_token/rescigo_user from token_iter167.json then goto /live; read zoom from `.leaflet-tile` src (/{z}/{x}/{y}.png). NOTE: all 9 staff pings in the DB are stale, so FitAll is a no-op and zoom shows the default 11 — to actually exercise the stale filter, first POST /api/live/ping for sam (script: /app/test_reports/probe_iter174_freshping.py) and then load /live (observed zoom 14, 8 grey stale markers still rendered).",
+  "rca_of_the_issue": "PDF: fixed — pagination now iterates a mutable y cursor and calls _new_page() -> _draw_top_chrome(continuation=True); no RecursionError in backend.err.log during this run and all 4 stress sizes return 200. Residual continuation-page defect: _draw_top_chrome draws the 5-row meta list from H-3.0cm downward (last row ~H-5.2cm) while the continuation table header is fixed at TABLE_TOP_CONT = H-5.0cm, so the header band paints over the Payment Status pill; and the final `if y < BOTTOM_LIMIT: _new_page()` re-draws the full table header even when no rows follow, producing an empty-table tail page. Refresh: the handler now does setTick(t=>t+1) + load(), and the [showCustomers, tick] effect refetches — verified +1 network call within 2 s. FitAll: LeafletMap's points memo skips l.stale (client-computed as updated_at older than 5 min), so the 6 Bengaluru 2026-07-02 pings no longer widen the bounds; the residual zoom-7 observation only occurs when the Customers layer is ON and is caused by the genuine 410 km spread of the 556 geocoded customers, not by stale pings."
+}

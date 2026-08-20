@@ -563,25 +563,45 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
     /* eslint-disable-next-line */
   }, [view, pickedDate, audioOn]);
 
-  // Iter 162 — Client-side sort applied on top of the server response.
-  // Server groups by date; we resort every day's requests.
+  // Iter 175 — Client-side sort. `date` keeps the per-day grouping;
+  // `tier` and `nature` FLATTEN every request across the week into a
+  // single virtual "day" so the highest-priority row is always at the
+  // top (previously the sort only re-ordered within a single day, so
+  // if two VVIPs were on different days the user couldn't see them
+  // together).
   const sortedDays = useMemo(() => {
     if (!data) return [];
     const tierRank = { vvip: 3, vip: 2, priority: 1, regular: 0 };
-    const natureRank = { EMERGENCY: 3, URGENT: 2, HIGH: 1, NORMAL: 0, LOW: -1 };
-    const compare = {
-      date: (a, b) => (a.preferred_slot || "").localeCompare(b.preferred_slot || "")
-                       || (a.created_at || "").localeCompare(b.created_at || ""),
-      tier: (a, b) =>
-        (tierRank[b.customer_priority_tier] || 0) - (tierRank[a.customer_priority_tier] || 0),
-      nature: (a, b) =>
-        (natureRank[(b.priority || "").toUpperCase()] || 0)
-        - (natureRank[(a.priority || "").toUpperCase()] || 0),
-    }[sortBy] || (() => 0);
-    return data.days.map(d => ({
-      ...d,
-      requests: [...d.requests].sort(compare),
-    }));
+    const natureRank = { EMERGENCY: 4, URGENT: 3, HIGH: 2, NORMAL: 1, LOW: 0 };
+    if (sortBy === "date") {
+      const cmp = (a, b) =>
+        (a.preferred_slot || "").localeCompare(b.preferred_slot || "")
+        || (a.created_at || "").localeCompare(b.created_at || "");
+      return data.days.map(d => ({ ...d, requests: [...d.requests].sort(cmp) }));
+    }
+    // Flatten every day's requests into one list, then group under a
+    // synthetic "Sorted by …" band so the UI still shows a day header.
+    const all = data.days.flatMap(d =>
+      d.requests.map(r => ({ ...r, _srcDate: d.date })),
+    );
+    const cmp = sortBy === "tier"
+      ? (a, b) =>
+          (tierRank[(b.customer_priority_tier || "").toLowerCase()] || 0)
+          - (tierRank[(a.customer_priority_tier || "").toLowerCase()] || 0)
+          || (a.preferred_date || "").localeCompare(b.preferred_date || "")
+      : (a, b) =>
+          (natureRank[(b.priority || "").toUpperCase()] || 0)
+          - (natureRank[(a.priority || "").toUpperCase()] || 0)
+          || (a.preferred_date || "").localeCompare(b.preferred_date || "");
+    all.sort(cmp);
+    const urgent_count = all.filter(r => r.is_urgent).length;
+    return [{
+      date: sortBy === "tier" ? "Sorted · VIP priority" : "Sorted · SR nature",
+      total_count: all.length,
+      urgent_count,
+      requests: all,
+      _flat: true,
+    }];
   }, [data, sortBy]);
 
   return (
@@ -689,12 +709,13 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
 }
 
 function SrInboxDay({ day, onAssign, onReschedule }) {
+  const isFlat = !!day._flat;
   return (
     <div className="rounded border border-[#F0ECE3] overflow-hidden"
          data-testid={`sr-inbox-day-${day.date}`}>
       <div className="flex items-center gap-2 px-3 py-1.5 bg-[#F7F6F2] border-b border-[#F0ECE3]">
         <div className="text-[10px] uppercase tracking-[0.18em] font-semibold text-[#5C5A55]">
-          {new Date(day.date).toDateString()}
+          {isFlat ? day.date : new Date(day.date).toDateString()}
         </div>
         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white border border-[#E5E2D9] text-[#5C5A55]">
           {day.total_count}
@@ -707,7 +728,7 @@ function SrInboxDay({ day, onAssign, onReschedule }) {
       </div>
       <div className="divide-y divide-[#F0ECE3]">
         {day.requests.map(r => (
-          <SrInboxRow key={r.id} r={r}
+          <SrInboxRow key={r.id} r={r} showDate={isFlat}
                       onAssign={onAssign} onReschedule={onReschedule}/>
         ))}
       </div>
@@ -715,7 +736,7 @@ function SrInboxDay({ day, onAssign, onReschedule }) {
   );
 }
 
-function SrInboxRow({ r, onAssign, onReschedule }) {
+function SrInboxRow({ r, onAssign, onReschedule, showDate }) {
   const urgent = r.is_urgent;
   const delayTier = r.delay?.tier || "none";
   const delayHours = r.delay?.hours || 0;
@@ -739,6 +760,12 @@ function SrInboxRow({ r, onAssign, onReschedule }) {
       <div className="md:col-span-4 min-w-0">
         <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
           <span className="font-mono text-[10px] text-[#8A8780]">{r.request_no}</span>
+          {showDate && r.preferred_date && (
+            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-[#F7F6F2] border border-[#E5E2D9] text-[#5C5A55]"
+                  data-testid="sr-inbox-row-date">
+              {new Date(r.preferred_date).toLocaleDateString(undefined, { day: "2-digit", month: "short" })}
+            </span>
+          )}
           <span className={`px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] rounded font-bold ${
             urgent ? "bg-[#C25D38] text-white"
                     : r.priority === "HIGH" ? "bg-[#F9E4B7] text-[#7A5A11]"

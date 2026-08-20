@@ -107,6 +107,9 @@ export default function TaskMap({ tasks, onOpenTask }) {
   const [nearby, setNearby] = useState({
     field_staff: [], drop_locations: [], godowns: [], customers: [],
   });
+  // Iter 172 — Focus Near Me: when ON, map fits only the nearby-pin
+  // cluster around the staff instead of the full route.
+  const [focusNearMe, setFocusNearMe] = useState(false);
 
   // Only consider tasks that (a) have GPS on the customer AND (b) are
   // still actionable — completed / missed / cancelled stops don't belong
@@ -210,6 +213,21 @@ export default function TaskMap({ tasks, onOpenTask }) {
     return () => { cancelled = true; };
   }, [staffPos, radiusKm]);
 
+  // -------- Always-on live self-tracking (Iter 172) --------
+  // The self marker used to update only when a trip was started. Ops
+  // asked for a persistent self-live-location so the pin follows the
+  // staff continuously while the tasks tab is open.
+  useEffect(() => {
+    if (!navigator.geolocation) return undefined;
+    if (liveTrack) return undefined; // already watched by the trip effect
+    const id = navigator.geolocation.watchPosition(
+      pos => setStaffPos({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      () => {}, // silent — the tripStarted effect surfaces errors
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 8000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [liveTrack]);
+
   // -------- Live tracking (only while a trip is started) --------
   useEffect(() => {
     if (!liveTrack || !navigator.geolocation) return undefined;
@@ -295,12 +313,15 @@ export default function TaskMap({ tasks, onOpenTask }) {
 
     const bounds = new G.LatLngBounds();
 
-    // Staff marker (start point)
+    // Staff marker — always-on live self-location (Iter 172). Green +
+    // slightly bigger when a trip is under way; blue-solid otherwise.
+    // A pulsing accent ring is drawn separately as a second circle so
+    // the base marker stays sharp.
     if (staffPos) {
       staffMarkerRef.current = new G.Marker({
         position: staffPos,
         map: mapRef.current,
-        title: tripStarted ? "You are here (live)" : "Start · Your location",
+        title: tripStarted ? "You are here (live · trip)" : "You are here (live)",
         icon: {
           path: G.SymbolPath.CIRCLE,
           scale: tripStarted ? 12 : 10,
@@ -311,6 +332,16 @@ export default function TaskMap({ tasks, onOpenTask }) {
         },
         zIndex: 999,
       });
+      // Pulsing accent ring — cosmetic, doesn't handle clicks.
+      const pulse = new G.Circle({
+        map: mapRef.current, center: staffPos,
+        radius: 35, // meters
+        strokeColor: tripStarted ? "#2D5A27" : "#1F3A57",
+        strokeOpacity: 0.35, strokeWeight: 2,
+        fillOpacity: 0, clickable: false,
+        zIndex: 998,
+      });
+      markersRef.current.push(pulse);
       bounds.extend(staffPos);
     }
 
@@ -368,9 +399,22 @@ export default function TaskMap({ tasks, onOpenTask }) {
     }
 
     if (!bounds.isEmpty()) {
-      mapRef.current.fitBounds(bounds, 60);
+      // Iter 172 · Focus Near Me — when on, ignore the route bounds and
+      // instead fit only the staff + visible nearby pins (radius-scaled).
+      if (focusNearMe && staffPos) {
+        const nearBounds = new G.LatLngBounds();
+        nearBounds.extend(staffPos);
+        const addAll = (arr) => arr.forEach(x => nearBounds.extend({ lat: x.lat, lng: x.lng }));
+        if (layers.staff)     addAll(nearby.field_staff || []);
+        if (layers.drops)     addAll(nearby.drop_locations || []);
+        if (layers.godowns)   addAll(nearby.godowns || []);
+        if (layers.customers) addAll(nearby.customers || []);
+        mapRef.current.fitBounds(nearBounds, 80);
+      } else {
+        mapRef.current.fitBounds(bounds, 60);
+      }
     }
-  }, [mapsReady, staffPos, displayOrder, tripStarted]);
+  }, [mapsReady, staffPos, displayOrder, tripStarted, focusNearMe, layers, nearby]);
 
   // Iter 170 — render nearby overlays (other staff / drops / godowns /
   // customers) as coloured pins with an infoWindow that has a Navigate
@@ -606,7 +650,15 @@ export default function TaskMap({ tasks, onOpenTask }) {
           </button>
         ))}
         <div className="ml-auto flex items-center gap-1">
-          <span className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780]">Radius</span>
+          <button onClick={() => setFocusNearMe(v => !v)}
+                  data-testid="staff-map-focus-near"
+                  className={`h-7 px-2 rounded-full text-[11px] font-medium border inline-flex items-center gap-1 ${
+                    focusNearMe ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white text-[#5C5A55] border-[#E5E2D9]"
+                  }`}>
+            <MapPin size={11} weight={focusNearMe ? "fill" : "regular"}/>
+            Focus near me
+          </button>
+          <span className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780] ml-2">Radius</span>
           {[2, 5, 10].map(r => (
             <button key={r}
                     onClick={() => setRadiusKm(r)}
