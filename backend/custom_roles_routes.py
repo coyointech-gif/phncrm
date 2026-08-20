@@ -37,11 +37,25 @@ _MANAGE = (ROLE_SUPERADMIN, ROLE_ADMIN)
 
 
 # ─────────────────────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────
 # Modules catalog — declarative list of what a role can be granted
 # access to. Every module exposes three CANONICAL capabilities
 # (view / edit / add) plus any module-specific advanced ones so the
 # admin UI can render a clean 3-column matrix by default, with an
 # "Advanced permissions" drawer for the rest.
+#
+# ┌─────────────────── DEV GUIDE — SOURCE OF TRUTH ───────────────────┐
+# │ Whenever you add a new admin module or submodule (a new folder    │
+# │ under /app/frontend/src/pages/ + a sidebar link + a FastAPI route │
+# │ prefix), you MUST add it below. The presence of a key here is     │
+# │ what makes the module appear in:                                  │
+# │   · Staff → Roles & Permission Management (checkbox matrix)       │
+# │   · Custom Role builder (Superadmin)                              │
+# │   · Sidebar visibility gates (via ProtectedRoute)                 │
+# │ Adding a new PUBLIC marketing page? Register it in                │
+# │ /app/backend/site_pages_routes.py::SITE_PAGES instead — that is   │
+# │ the CMS registry that drives Admin → Content Management.          │
+# └───────────────────────────────────────────────────────────────────┘
 # ─────────────────────────────────────────────────────────────
 def _mod(key: str, label: str, extra: Optional[List[dict]] = None,
          submodules: Optional[List[dict]] = None) -> dict:
@@ -141,9 +155,13 @@ MODULES_CATALOG = [
         {"key": "operations.planning",             "label": "Daily Planning & Tasks"},
         {"key": "operations.service_requests",     "label": "Service Requests"},
         {"key": "operations.service_requests_daily","label": "Daily Collection List"},
+        {"key": "operations.sr_inbox",             "label": "Customer-made SR Inbox"},
+        {"key": "operations.sr_alerts",            "label": "SR Push Alerts · Cascade"},
+        {"key": "operations.assignments",          "label": "Assign Field & Office Staff"},
         {"key": "operations.routes_daily",         "label": "Route · Daily View"},
         {"key": "operations.routes_new",           "label": "Route · Create Plan"},
         {"key": "operations.routes_optimized",     "label": "Route · Optimized"},
+        {"key": "operations.routes_ai_suggest",    "label": "Route · AI Suggest"},
         {"key": "operations.routes_jobs",          "label": "Route · Jobs"},
         {"key": "operations.live_ops",             "label": "Live Ops Dashboard"},
         {"key": "operations.qr_inventory",         "label": "QR & Inventory"},
@@ -226,6 +244,76 @@ MODULES_CATALOG = [
         {"key": "gov.applications",  "label": "Applications"},
         {"key": "gov.reports",       "label": "Government Reports"},
     ]),
+    # ── Iter 175 · standalone top-level admin modules ─────────────────
+    _mod("analytics", "Analytics", []),
+    _mod("audit_logs", "Audit Logs & Compliance", [
+        {"key": "audit_logs.export", "label": "Export CSV", "capability": "advanced"},
+    ]),
+    _mod("fraud", "Fraud Center", [
+        {"key": "fraud.resolve", "label": "Resolve cases", "capability": "advanced"},
+    ]),
+    _mod("emdispatch", "EmDispatch (Ambulance Console)", [], submodules=[
+        {"key": "emdispatch.console",  "label": "Dispatcher Console"},
+        {"key": "emdispatch.trips",    "label": "Trips"},
+    ]),
+    _mod("coordinator", "Coordinator Console", []),
+    _mod("franchise", "Franchise", [], submodules=[
+        {"key": "franchise.applications", "label": "Applications"},
+        {"key": "franchise.pipeline",     "label": "Pipeline"},
+    ]),
+    _mod("partner", "Partner Portal", []),
+    _mod("training_admin", "Training Admin", [], submodules=[
+        {"key": "training_admin.courses",     "label": "Courses"},
+        {"key": "training_admin.enrollments", "label": "Enrollments"},
+    ]),
+    _mod("careers", "Careers (Jobs Editor)", []),
+    # ── Iter 175 · additional admin route trees ───────────────────────
+    _mod("admin", "Admin Console (misc)", [], submodules=[
+        {"key": "admin.content",         "label": "Content · CMS Pages"},
+        {"key": "admin.media",           "label": "Media Library"},
+        {"key": "admin.nav_menus",       "label": "Navigation Menus"},
+        {"key": "admin.site_pages",      "label": "Site Pages Visibility"},
+        {"key": "admin.staff_mgmt",      "label": "Staff Management"},
+        {"key": "admin.customer_app_cms","label": "Customer App CMS"},
+        {"key": "admin.data_sync",       "label": "Data Sync"},
+        {"key": "admin.eagleeye",        "label": "EagleEye"},
+        {"key": "admin.otp_settings",    "label": "OTP Settings"},
+        {"key": "admin.registration_certs","label": "Registration Certificates"},
+        {"key": "admin.institutional_certs","label": "Institutional Certificates"},
+        {"key": "admin.gov_users",       "label": "Gov Users"},
+        {"key": "admin.agencies",        "label": "Agencies"},
+        {"key": "admin.hospitals",       "label": "Hospitals"},
+        {"key": "admin.service_partners","label": "Service Partners"},
+        {"key": "admin.training_partners","label": "Training Partners"},
+        {"key": "admin.manual_payments", "label": "Manual Payments"},
+        {"key": "admin.ad_banners",      "label": "Ad Banners"},
+        {"key": "admin.alarm_sounds",    "label": "Alarm Sounds"},
+        {"key": "admin.audit_ticket_purges","label": "Audit · Ticket Purges"},
+    ]),
+    _mod("pricing", "Pricing", [], submodules=[
+        {"key": "pricing.calculator",         "label": "Calculator"},
+        {"key": "pricing.charges",            "label": "Extra Charges"},
+        {"key": "pricing.distance",           "label": "Distance Charges"},
+        {"key": "pricing.packages",           "label": "Packages"},
+        {"key": "pricing.products",           "label": "Products"},
+        {"key": "pricing.service_categories", "label": "Service Categories"},
+        {"key": "pricing.services",           "label": "Services"},
+        {"key": "pricing.waste_report",       "label": "Waste Report"},
+        {"key": "pricing.waste_types",        "label": "Waste Types"},
+    ]),
+    _mod("service_partner", "Service Partner Console", [], submodules=[
+        {"key": "service_partner.dashboard",  "label": "Dashboard"},
+        {"key": "service_partner.deliveries", "label": "Deliveries"},
+        {"key": "service_partner.health",     "label": "Health Services"},
+        {"key": "service_partner.listings",   "label": "Listings"},
+        {"key": "service_partner.orders",     "label": "Orders"},
+    ]),
+    _mod("live", "Live Operations Dashboard", [], submodules=[
+        {"key": "live.dashboard", "label": "Dashboard"},
+    ]),
+    _mod("disposal", "Disposal Facility", []),
+    _mod("qr", "QR & Bag Portal", []),
+    _mod("training", "Training Portal (Staff/Students)", []),
 ]
 
 # Collect every permission key across modules AND submodules so the

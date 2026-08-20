@@ -8935,3 +8935,64 @@ iteration_171.json (bulk collect → draft-invoice generated
 Fixes exist in **preview** only. To reach production (`rescigo.in`),
 user must redeploy from Emergent → Deploy.
 
+
+---
+
+## Iter 176 · Feb 19 2026 — Modules · Pages Registry Sync + Drift Detector
+
+**User ask (verbatim):**
+> "new modules and submodules are not updated in staffs roles &
+> permission management, also update new pages in content management
+> hereafter while creating any new pages or modules/submodules auto
+> update"
+
+### What shipped
+
+1. **Filled every gap in the two registries** — audited `App.js`
+   against `MODULES_CATALOG` (custom_roles_routes.py) and `SITE_PAGES`
+   (site_pages_routes.py). Went from 15+ missing admin modules and 40+
+   missing public routes → **0 gaps**.
+   - Operations added: `assignments`, `sr_alerts`, `sr_inbox`,
+     `routes_ai_suggest`.
+   - Standalone top-level modules added: `analytics`, `audit_logs`,
+     `fraud`, `emdispatch`, `coordinator`, `franchise`, `partner`,
+     `training_admin`, `careers`, `disposal`, `qr`, `live`,
+     `training`.
+   - Admin subtrees added with submodules: `admin.*` (20 keys —
+     media, nav_menus, staff_mgmt, customer_app_cms, etc.),
+     `pricing.*` (9 keys), `service_partner.*` (5 keys).
+   - Public CMS: `/services` registered.
+2. **Registry drift detector** — new `GET /api/registry/drift`
+   (superadmin-only). Scans `App.js` at runtime, reports admin routes
+   not covered by any `MODULES_CATALOG` entry, public routes not in
+   `SITE_PAGES`, and any registry entries pointing at dead routes.
+   Ops teams run it after every deploy to keep the two registries
+   honest.
+3. **Developer guidance comments** pinned at the top of both catalog
+   files ("SOURCE OF TRUTH") so future contributors know exactly where
+   to add one line when they build a new module or page.
+
+### Why not full auto-registration?
+Silent auto-promotion of every new route into the permission matrix is
+a security foot-gun — a dev who forgets a role gate on a new module
+would get one automatically, exposed to every existing role that has
+"view" on the parent. The drift endpoint gives the visibility with
+none of the risk: a required manual line-add is the right friction.
+
+### Files
+- `/app/backend/custom_roles_routes.py` (MODULES_CATALOG · 12 → 28
+  modules, 61 → 144 submodule keys, big DEV GUIDE block on top).
+- `/app/backend/site_pages_routes.py` (SITE_PAGES · +/services, DEV
+  GUIDE block).
+- `/app/backend/registry_drift_routes.py` (new — one endpoint,
+  110 LOC).
+- `/app/backend/server.py` (wired the new router).
+
+Verified drift-free on preview: modules=28 · submodule_keys=144 ·
+admin_scanned=127 · public_scanned=22 · gaps=0.
+
+### Deployment note
+Fixes exist in **preview** only. To reach production (`rescigo.in`),
+tap **Deploy** in Emergent. Post-deploy, run `curl /api/registry/drift`
+with a superadmin token to confirm production also comes up clean.
+

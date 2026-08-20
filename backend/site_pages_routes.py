@@ -29,12 +29,28 @@ admin_router = APIRouter(prefix="/admin/site-pages", tags=["site-pages-admin"])
 ADMIN_DEP = require_roles("superadmin", "admin")
 DEFAULT_TENANT = os.environ.get("DEFAULT_TENANT_ID", "tenant_rescigo_default")
 
+# ─────────────────────────────────────────────────────────────
 # Canonical catalog of toggleable pages (display order = render order)
+#
+# ┌─────────────────── DEV GUIDE — SOURCE OF TRUTH ───────────────────┐
+# │ Whenever you add a new PUBLIC / MARKETING page under              │
+# │ /app/frontend/src/pages/marketing/ (or any public route in        │
+# │ /app/frontend/src/App.js), append one line below. The presence of │
+# │ the entry here is what makes the page appear in:                  │
+# │   · Admin → Content Management (page visibility toggles)          │
+# │   · Sidebar navigation editor (Menu Navigation)                   │
+# │   · Public sitemap.xml generation                                 │
+# │ Adding a new ADMIN module/submodule instead? Register it in       │
+# │ /app/backend/custom_roles_routes.py::MODULES_CATALOG — that       │
+# │ drives Staff Roles & Permission Management.                       │
+# └───────────────────────────────────────────────────────────────────┘
+# ─────────────────────────────────────────────────────────────
 SITE_PAGES = [
     # Main
     {"path": "/",                    "label": "Home",                "group": "Main"},
     {"path": "/health",              "label": "Health Services",     "group": "Main"},
     {"path": "/hygiene",             "label": "Hygiene Services",    "group": "Main"},
+    {"path": "/services",            "label": "All Services",        "group": "Main"},
     {"path": "/about",               "label": "About Us",            "group": "Main"},
     {"path": "/contact",             "label": "Contact",             "group": "Main"},
 
