@@ -8996,3 +8996,50 @@ Fixes exist in **preview** only. To reach production (`rescigo.in`),
 tap **Deploy** in Emergent. Post-deploy, run `curl /api/registry/drift`
 with a superadmin token to confirm production also comes up clean.
 
+
+---
+
+## Iter 177 · Feb 19 2026 — Customer App · Login Location Prompt
+
+**User ask (verbatim):**
+> "if customers saved location is 0,0, or africa or country, in customer
+> app while login popup to update current location, fetch and update
+> customer location"
+
+### What shipped
+1. **`GET /api/me/location/status`** — returns `{needs_update, reason,
+   latitude, longitude}`. `reason` ∈ `missing | zero_zero |
+   out_of_country | ok`. The prompt shows when reason ≠ ok.
+2. **`POST /api/me/location/update`** — writes the CANONICAL
+   `customer.latitude/longitude` (not just the transient
+   `last_location` ping). Also stamps `location_verified_at` +
+   `location_source: customer_app_prompt` for audit. Rejects invalid
+   lat/lng (422) and accuracy > 100 m (422).
+3. **`LocationUpdatePrompt` modal** — mounted globally in `MeLayout`;
+   fires `/me/location/status` on first render after login and, if
+   `needs_update`, pops a rounded sheet-style modal with:
+     - Contextual headline based on `reason` (missing / (0,0) / off-country).
+     - Green **"Share my current location"** CTA triggering
+       `navigator.geolocation.getCurrentPosition` → POST to `/update`.
+     - **Skip for now** stored in `sessionStorage` so the same tab
+       doesn't re-prompt in a loop; re-appears on next login until a
+       valid coord is saved.
+4. **India bounding box** used as the "in-country" gate (lat 6..36 ·
+   lng 68..98) — configurable if we open Rescigo in other countries.
+
+### Files
+- `/app/backend/customer_app_routes.py` (three new symbols:
+  `CustomerLocationUpdateIn`, `customer_location_update`,
+  `customer_location_status`, plus a private `_is_location_invalid`).
+- `/app/frontend/src/pages/me/LocationUpdatePrompt.jsx` (new).
+- `/app/frontend/src/pages/me/MeLayout.jsx` (mounts the prompt).
+
+End-to-end verified with 3 real customers (missing/(0,0)/out-of-country
+→ `needs_update:true`, real coords → `needs_update:false`, update flow
+flips status to `ok`; both 422 validations rejected).
+
+### Deployment note
+All changes are in **preview** only. Redeploy to push to
+`rescigo.in`. After redeploy, the next customer login on any
+non-geocoded account will see the modal automatically.
+

@@ -9,6 +9,7 @@ import {
 import { useCustAuth } from "../../lib/customerAuth";
 import { useCustomerCms } from "../../lib/useCustomerCms";
 import MeReminderAlarm from "./MeReminderAlarm";
+import LocationUpdatePrompt from "./LocationUpdatePrompt";
 
 /**
  * Rescigo Health — customer shell (2026 nav revamp)
@@ -155,6 +156,10 @@ export default function MeLayout() {
 
         {/* Global reminder alarm engine */}
         <MeReminderAlarm/>
+
+        {/* Iter 177 — location update prompt (shows once per session
+            if the customer's saved coords are missing / (0,0) / off-country) */}
+        <LocationUpdatePrompt/>
 
         {/* ── Floating chat FAB (hidden on /chat) ── */}
         {!location.pathname.startsWith("/me/chat") && (

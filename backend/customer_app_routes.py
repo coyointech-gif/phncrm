@@ -1119,3 +1119,93 @@ async def customer_location_ping(body: CustomerLocationPingIn,
     )
     return {"ok": True, "ts": now}
 
+
+class CustomerLocationUpdateIn(BaseModel):
+    latitude: float
+    longitude: float
+    accuracy_m: Optional[float] = None
+    address: Optional[str] = None  # reverse-geocoded string (best-effort)
+
+
+# Iter 177 — when a customer's saved service address has no coords (or
+# has a bogus 0,0 / off-country fallback), the customer app prompts
+# them to update on next login. This endpoint writes the canonical
+# `latitude`/`longitude` on the customer doc (not just the transient
+# last_location ping), so downstream Ops screens (Live Ops map,
+# Assignment matrix, EagleEye) see the real service address.
+@router.post("/me/location/update")
+async def customer_location_update(body: CustomerLocationUpdateIn,
+                                     cust: dict = Depends(get_current_customer)):
+    if not (-90 <= body.latitude <= 90) or not (-180 <= body.longitude <= 180):
+        raise HTTPException(422, "Invalid latitude / longitude")
+    if body.accuracy_m is not None and body.accuracy_m > 100:
+        # Slightly looser cap than the ping endpoint because this is a
+        # one-shot manual update that the customer explicitly initiated.
+        raise HTTPException(422, f"GPS accuracy {body.accuracy_m}m exceeds 100m cap")
+    upd: dict = {
+        "latitude": float(body.latitude),
+        "longitude": float(body.longitude),
+        "location_verified_at": now_iso(),
+        "location_source": "customer_app_prompt",
+        "last_location": {
+            "lat": float(body.latitude), "lng": float(body.longitude),
+            "accuracy_m": body.accuracy_m, "ts": now_iso(),
+        },
+    }
+    if body.address:
+        upd["address"] = body.address.strip()[:500]
+    await db.customers.update_one(
+        {"id": cust["id"], "tenant_id": cust["tenant_id"]},
+        {"$set": upd},
+    )
+    # Also drop a ping so the breadcrumb polyline picks it up.
+    try:
+        from gps_pings_service import record_ping
+        await record_ping(
+            tenant_id=cust["tenant_id"], actor_id=cust["id"], group="customer",
+            lat=body.latitude, lng=body.longitude, source="customer_app_prompt",
+        )
+    except Exception:
+        pass
+    return {"ok": True, "latitude": body.latitude, "longitude": body.longitude}
+
+
+def _is_location_invalid(customer: dict) -> bool:
+    """Return True if the customer's saved service address coords are
+    missing, (0,0), or well outside the tenant's country bounding box
+    (India for Rescigo — lat 6..36, lng 68..98)."""
+    try:
+        lat = customer.get("latitude")
+        lng = customer.get("longitude")
+        if lat is None or lng is None:
+            return True
+        lat = float(lat); lng = float(lng)
+    except (TypeError, ValueError):
+        return True
+    if abs(lat) < 0.1 and abs(lng) < 0.1:
+        return True
+    # India bounding box (loose).
+    if lat < 6 or lat > 36 or lng < 68 or lng > 98:
+        return True
+    return False
+
+
+@router.get("/me/location/status")
+async def customer_location_status(cust: dict = Depends(get_current_customer)):
+    """Iter 177 — the customer app calls this on first render after
+    login; if `needs_update=True` it shows the 'Please share your
+    location' modal."""
+    invalid = _is_location_invalid(cust)
+    return {
+        "needs_update": invalid,
+        "latitude": cust.get("latitude"),
+        "longitude": cust.get("longitude"),
+        "reason": (
+            "missing" if cust.get("latitude") is None else
+            "zero_zero" if abs(float(cust.get("latitude") or 0)) < 0.1
+                          and abs(float(cust.get("longitude") or 0)) < 0.1 else
+            "out_of_country" if invalid else
+            "ok"
+        ),
+    }
+
