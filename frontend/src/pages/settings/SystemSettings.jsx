@@ -4,6 +4,7 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Gear, Shield, Key, Plus, Trash, Database, Toggle, Warning, Image as ImageIcon } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
+import DangerZoneModal from "../../components/DangerZoneModal";
 
 const TABS = ["tenant", "branding", "invoice-pdf", "features", "security", "api-keys", "roles", "backup", "data-reset"];
 
@@ -456,21 +457,34 @@ function DataResetTab() {
     .filter(s => picked.has(s.scope))
     .reduce((sum, s) => sum + (s.current_count || 0), 0);
 
+  // Iter 178 — 2-step danger-zone gate: submit now opens a modal
+  // that collects the caller's password → server emails a 6-digit
+  // OTP → caller enters it → server verifies and only THEN runs
+  // the wipe. Same flow will be reused for other destructive ops.
+  const [dzOpen, setDzOpen] = useState(false);
+
   const submit = async () => {
     if (picked.size === 0) { toast.error("Pick at least one scope"); return; }
     if (confirm !== "RESET") { toast.error("Type RESET to confirm"); return; }
+    setDzOpen(true);
+  };
+
+  const executeReset = async ({ challenge_id, otp }) => {
     setBusy(true);
     try {
       const r = await api.post("/admin/data-reset", {
         scopes: Array.from(picked), confirm: "RESET",
+        challenge_id, otp,
       });
       setLastResult(r.data);
       toast.success(`Reset complete — ${Object.values(r.data.deleted || {}).filter(v => typeof v === 'number').reduce((a, b) => a + b, 0)} records deleted`);
       setConfirm("");
       setPicked(new Set());
+      setDzOpen(false);
       load();
     } catch (e) {
       toast.error(formatApiError(e));
+      throw e; // let modal decide whether to close
     } finally {
       setBusy(false);
     }
@@ -565,6 +579,16 @@ function DataResetTab() {
             ))}
           </div>
         </div>
+      )}
+
+      {dzOpen && (
+        <DangerZoneModal
+          action="data_reset"
+          summary={`Wipe ${totalPicked.toLocaleString()} records across ${picked.size} scope(s)`}
+          busy={busy}
+          onConfirm={executeReset}
+          onCancel={() => setDzOpen(false)}
+        />
       )}
     </div>
   );

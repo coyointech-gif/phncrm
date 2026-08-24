@@ -103,6 +103,11 @@ class DataResetIn(BaseModel):
                      "selectable scope.")
     confirm: str = Field(...,
         description="Must equal the literal string 'RESET' (uppercase).")
+    # Iter 178 — mandatory danger-zone double verification.
+    challenge_id: str = Field(min_length=1,
+        description="Returned by POST /api/admin/danger/request-otp")
+    otp: str = Field(min_length=1,
+        description="6-digit code emailed to the superadmin")
 
 
 class DataResetSummaryOut(BaseModel):
@@ -144,6 +149,10 @@ async def reset_data(body: DataResetIn,
         raise HTTPException(400, "Confirm phrase must be exactly 'RESET'.")
     if not body.scopes:
         raise HTTPException(400, "At least one scope required.")
+    # Iter 178 — verify the double-factor challenge before any wipe.
+    from danger_zone_routes import verify_danger_challenge
+    await verify_danger_challenge(body.challenge_id, body.otp, user,
+                                   action="data_reset")
 
     tid = user["tenant_id"]
     if "all" in body.scopes:

@@ -1,0 +1,49 @@
+{
+  "summary": "Iter 179 verification of the two iter-178 CRITICAL fixes on the superadmin danger-zone 2-step gate. Backend: 27/27 pytest cases pass — updated /app/backend/tests/test_iter178_danger_zone.py to the new 400 semantics (21 pass) and added /app/backend/tests/test_iter179_danger_flow.py (6 new cases) covering the real end-to-end 2-step flows and the 401 regression. request-otp now SUCCEEDS with the real superadmin password (password_hash re-fetch works) returning {challenge_id, expires_in_seconds:300, email} with a purpose='danger_zone', consumed=false row in db.login_otps and an admin.danger.otp_issued audit row. Wrong password -> 400 'Password verification failed' (no OTP row created, admin.danger.password_reject logged). Wrong OTP -> 400 'Incorrect code' with attempts++ and admin.danger.otp_invalid; correct OTP -> destructive action runs, challenge consumed, admin.danger.otp_verified logged, replay -> 400 'Code already used'. invoices/bulk-delete deleted exactly the targeted invoice (deleted:1); data-reset with scope ['otps'] returned 200. Frontend: /settings Data Reset full happy path verified live in the browser with a known-OTP DB watcher — wrong password and wrong OTP both keep the user on /settings with rescigo_token intact (no more forced logout), step 2 renders, correct OTP closes the modal and renders the reset summary. /finance/invoices: build resolves DangerZoneModal ('../lib/api' fix retained), Delete Selected -> old confirm modal -> DangerZoneModal with ZERO /bulk-delete requests fired, wrong password stays on page + authenticated, Cancel closes cleanly with zero destructive calls. Regression confirmed: an invalid/expired token on an ordinary authenticated route still 401s, clears rescigo_token and redirects to /.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/admin/data-reset", "issue": "Scope 'otps' maps to the (empty) collection 'otps' only; the real OTP challenges live in db.login_otps (also training_otps, partner_login_otps, hospital_otp_challenges). Response was 200 {\"scopes\":[\"otps\"],\"deleted\":{}} — the scope is effectively a no-op. Pre-existing, unrelated to iter178/179."},
+      {"endpoint": "POST /api/admin/data-reset", "issue": "SCOPES['audit'] -> collection 'audit', but core.audit() writes to 'audit_logs' — 'audit' scope is a silent no-op (carried over from iter178)."},
+      {"endpoint": "DELETE /api/finance/invoices/{id}", "issue": "Still no single-invoice delete route (405). Deleting one invoice requires the full password+OTP gate. Confirm intended UX."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/settings → Data Reset → 'Last reset summary'", "issues": ["When the backend returns deleted:{} (nothing matched) the summary card renders only 'Scopes: otps' with an empty grid — no 'No records deleted' empty state, which reads like a partial render."]},
+      {"screen": "/finance/invoices filter bar", "issues": ["Date range uses native browser date inputs (mm/dd/yyyy) instead of the shadcn calendar used elsewhere — pre-existing inconsistency."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter178_danger_zone.py",
+    "/app/backend/tests/test_iter179_danger_flow.py",
+    "/app/test_reports/pytest/iter179_dz.xml",
+    "/app/test_reports/pytest/iter179_flow.xml",
+    "/app/test_reports/iter179_seed.py",
+    "/app/test_reports/iter179_shape_check.py"
+  ],
+  "action_items": [
+    "Optional: map the data-reset 'otps' scope to login_otps/training_otps/partner_login_otps (currently a no-op) and fix 'audit' -> audit_logs.",
+    "Optional: show an explicit 'No records deleted' empty state in the Data Reset summary card when deleted is {}."
+  ],
+  "critical_code_review_comments": [
+    "danger_zone_routes.py:76 comment still says 'return a generic 401' while the code raises 400 — update the comment to match the intentional 400 (interceptor-safe) semantics.",
+    "The 400-instead-of-401 approach is a semantic compromise: a wrong password on request-otp is an authentication failure returned as 400. Consider instead exempting the three danger-zone paths in src/lib/api.js from the logout interceptor so HTTP semantics stay correct.",
+    "Wrong password/OTP on the danger gate is not rate-limited at the password step (only the OTP step caps at 5 attempts) — an attacker with a hijacked session can brute-force the password field indefinitely."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter178_danger_zone.py",
+    "/app/backend/tests/test_iter179_danger_flow.py",
+    "/app/test_reports/iter179_seed.py",
+    "/app/test_reports/iter179_shape_check.py"
+  ],
+  "success_rate": {"backend": "100% (27/27 pytest cases)", "frontend": "100% (all 8 flow checks passed)"},
+  "seed_data_creation": "Throwaway TEST-DZ-INV-* invoices and TEST-DZ-* login_otps challenges created and deleted; a background watcher temporarily rewrote the otp_hash of freshly-minted danger_zone challenges to bcrypt('123456') for the browser happy path. All test rows cleaned up (0 danger_zone otps, 0 TEST-DZ invoices remaining); watcher process killed.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Superadmin hello.reactdm@gmail.com / Devalokam@1 (bcrypt $2b$ hash verified); token minted directly with JWT_SECRET to bypass the email-OTP login for tests.",
+  "context_for_next_testing_agent": "Both iter178 blockers are resolved and verified. Reusable helpers: /app/test_reports/iter179_seed.py ('token' prints a minted superadmin JWT+user for localStorage injection, 'watch N' rewrites new danger_zone OTP hashes to 123456 for N seconds — launch it with setsid nohup ... & disown, plain nohup gets killed, 'cleanup' removes consumed danger_zone otps + TEST-DZ invoices). Playwright auth pattern: page.add_init_script setting localStorage rescigo_token/rescigo_user; note add_init_script re-injects on redirect, so use page.evaluate when asserting logout behaviour. Remaining untested surface: 'Delete All' (all:true) invoice bulk-delete via UI and the destructive scopes of data-reset other than 'otps' (intentionally not exercised on live data).",
+  "rca_of_the_issue": "iter178 root causes confirmed fixed: (1) core.get_current_user projects password_hash out, so verify_password compared against '' — danger_zone_routes.request_danger_otp now re-fetches {'password_hash':1} from db.users before verifying, and the success path is reproducible end-to-end; (2) the global axios 401 interceptor wiped the session on any 401 — the danger gate now returns 400 for wrong password/wrong OTP, so the modal stays open and the session survives, while genuine 401s from other endpoints still trigger logout (verified)."
+}

@@ -9043,3 +9043,83 @@ All changes are in **preview** only. Redeploy to push to
 `rescigo.in`. After redeploy, the next customer login on any
 non-geocoded account will see the modal automatically.
 
+
+---
+
+## Iter 178-179 · Feb 19 2026 — Superadmin Danger-Zone 2-Step Gate
+
+**User ask (verbatim):**
+> "I ACCEDENTLY DELETED ALL INVOICES IN PRODUCTION APP, HOW CAN I
+> RESTORE IT. I WANT TO RESTORE. AND IN SUPERADMIN FOR DELETEALL
+> OPTION ASK SUPERADMIN PASSWORD AND EMAIL OTP"
+
+### Part 1 — Restore (support routed)
+Data recovery from production Mongo isn't something the app can do
+in-code — user was routed to Emergent Support (see support_agent
+guidance) with the exact payload to send: deployment URL, tenant id,
+timestamp of the accidental delete, collection name (`invoices`).
+
+### Part 2 — Prevent the next accident (shipped)
+
+Every superadmin destructive endpoint now goes through a **2-step
+gate**:
+
+1. **`POST /api/admin/danger/request-otp`** (new) — caller re-enters
+   their login password. Server bcrypt-verifies it (re-fetching
+   `password_hash` from db.users since `get_current_user` strips it),
+   mints a 6-digit code hashed into `db.login_otps`
+   (`purpose='danger_zone'`, TTL 5 min, max 5 attempts, action tag),
+   emails it, and returns `{challenge_id, expires_in_seconds, email}`.
+2. Every destructive endpoint takes `{challenge_id, otp}` in its
+   body and calls `verify_danger_challenge(...)` from the same module.
+   Enforces: challenge exists, purpose matches, not consumed, user
+   matches, action matches, TTL, attempt cap, then marks consumed.
+
+Wired into:
+- `POST /api/finance/invoices/bulk-delete` (the endpoint that caused
+  the incident)
+- `POST /api/admin/data-reset` (broad tenant wipe utility)
+
+**Frontend**: shared `<DangerZoneModal action={...} summary={...}
+onConfirm={({challenge_id, otp}) => ...}/>` in
+`/app/frontend/src/components/`. Renders 2 steps (password →
+OTP), Cancel closes without side effects. Wired into Invoices
+bulk-delete AND Data Reset Tab. Wrong password/OTP returns HTTP 400
+(intentional — a 401 would trip the global axios logout interceptor
+and boot the superadmin out mid-flow; genuine 401s from other
+endpoints still log out as before).
+
+### Files
+- `/app/backend/danger_zone_routes.py` (new — request-otp handler +
+  `verify_danger_challenge` helper)
+- `/app/backend/finance_routes.py` (bulk_delete_invoices)
+- `/app/backend/data_reset_routes.py` (reset_data)
+- `/app/backend/server.py` (router register)
+- `/app/frontend/src/components/DangerZoneModal.jsx` (new)
+- `/app/frontend/src/pages/settings/SystemSettings.jsx`
+- `/app/frontend/src/pages/finance/Invoices.jsx`
+- `/app/backend/tests/test_iter178_danger_zone.py` + `test_iter179_danger_flow.py` — 27/27 pass, Playwright happy path passes.
+
+### Audit trail
+Every step emits an audit row: `admin.danger.password_reject`,
+`admin.danger.otp_issued`, `admin.danger.otp_invalid`,
+`admin.danger.otp_verified`. Available in
+`/audit-logs` for after-the-fact review.
+
+### Deferred / follow-ups (from testing agent code review)
+- Rate-limit the password step (currently unrestricted; only the OTP
+  step caps at 5 attempts).
+- Consider exempting danger-zone paths from the axios 401 interceptor
+  instead of the 401→400 workaround (cleaner HTTP semantics).
+- Fix pre-existing `data-reset` scope mappings: `otps` targets an
+  empty collection, `audit` targets `audit` instead of `audit_logs`.
+- Data Reset summary card: show explicit "No records deleted" empty
+  state when `deleted:{}`.
+- Optionally protect single-invoice `DELETE` with the same gate.
+
+### Deployment note
+Changes are in **preview**. To close the production door that caused
+the incident, **redeploy** from Emergent → Deploy. Post-deploy, any
+superadmin tapping Delete All / Reset will be forced through the
+password + email OTP gate.
+

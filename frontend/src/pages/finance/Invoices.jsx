@@ -3,6 +3,7 @@ import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { thermalPrint, pairPrinter } from "../../lib/thermalPrinter";
+import DangerZoneModal from "../../components/DangerZoneModal";
 import { buildInvoiceReceipt } from "../../lib/receiptBuilder";
 import {
   Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
@@ -23,6 +24,9 @@ export default function Invoices() {
   const [openPay, setOpenPay] = useState(null);
   const [selected, setSelected] = useState(new Set());
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // Iter 178 · Danger-zone modal state.
+  const [dzOpen, setDzOpen] = useState(null);
+  const [dzBusy, setDzBusy] = useState(false);
   const { user } = useAuth();
   const isSuper = user?.role === "superadmin";
 
@@ -512,13 +516,40 @@ export default function Invoices() {
           mode={deleteOpen.mode}
           count={deleteOpen.mode === "all" ? items.length : selected.size}
           onClose={() => setDeleteOpen(false)}
-          onConfirm={async () => {
-            const body = { confirm: "DELETE" };
-            if (deleteOpen.mode === "all") body.all = true;
-            else body.ids = Array.from(selected);
-            const r = await api.post("/finance/invoices/bulk-delete", body);
-            toast.success(`${r.data.deleted} invoice(s) deleted`);
-            setSelected(new Set()); setDeleteOpen(false); load();
+          onConfirm={() => {
+            // Iter 178 · gated behind the shared 2-step danger-zone modal.
+            setDeleteOpen(false);
+            setDzOpen({
+              mode: deleteOpen.mode,
+              count: deleteOpen.mode === "all" ? items.length : selected.size,
+              ids: Array.from(selected),
+            });
+          }}
+        />
+      )}
+      {dzOpen && (
+        <DangerZoneModal
+          action="invoices.bulk_delete"
+          summary={`Delete ${dzOpen.count.toLocaleString()} invoice${dzOpen.count === 1 ? "" : "s"}`}
+          busy={dzBusy}
+          onCancel={() => setDzOpen(false)}
+          onConfirm={async ({ challenge_id, otp }) => {
+            setDzBusy(true);
+            try {
+              const body = { confirm: "DELETE", challenge_id, otp };
+              if (dzOpen.mode === "all") body.all = true;
+              else body.ids = dzOpen.ids;
+              const r = await api.post("/finance/invoices/bulk-delete", body);
+              toast.success(`${r.data.deleted} invoice(s) deleted`);
+              setSelected(new Set());
+              setDzOpen(false);
+              load();
+            } catch (e) {
+              toast.error(formatApiError(e));
+              throw e;
+            } finally {
+              setDzBusy(false);
+            }
           }}
         />
       )}

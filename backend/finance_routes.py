@@ -1231,6 +1231,11 @@ class InvoiceBulkDeleteIn(BaseModel):
     ids: List[str] = Field(default_factory=list)
     all: bool = False
     confirm: str = Field(min_length=1)
+    # Iter 178 — double-verify. Callers must first hit
+    # POST /api/admin/danger/request-otp to receive `challenge_id`
+    # then submit that plus the emailed `otp` here.
+    challenge_id: str = Field(min_length=1)
+    otp: str = Field(min_length=1)
 
 
 @router.post("/finance/invoices/bulk-delete")
@@ -1240,12 +1245,16 @@ async def bulk_delete_invoices(
 ):
     """SUPERADMIN ONLY — delete selected or all invoices.
     Cascades to linked payouts/transactions owned by the invoice.
-    For dummy/test data cleanup only.
+    Iter 178 · now requires the caller to complete the danger-zone
+    2-step (password re-entry + email OTP) via /admin/danger/*.
     """
     if body.confirm != "DELETE":
         raise HTTPException(400, "confirm must equal 'DELETE' to proceed")
     if not body.all and not body.ids:
         raise HTTPException(400, "Provide ids[] or set all=true")
+    from danger_zone_routes import verify_danger_challenge
+    await verify_danger_challenge(body.challenge_id, body.otp, user,
+                                   action="invoices.bulk_delete")
     tid = user["tenant_id"]
     # Collect invoice_nos before delete so we can cascade to payouts/transactions
     q: dict = {"tenant_id": tid}

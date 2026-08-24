@@ -1,0 +1,74 @@
+{
+  "summary": "Iter 178 retest of the superadmin danger-zone 2-step gate (password re-entry + email OTP) on POST /api/admin/danger/request-otp, POST /api/finance/invoices/bulk-delete and POST /api/admin/data-reset, plus the DangerZoneModal wiring on /settings (Data Reset) and /finance/invoices. Backend: 21 pytest cases written (/app/backend/tests/test_iter178_danger_zone.py), 20 pass. The entire security surface (role gate, 422/404/400 action-mismatch, expired, wrong-OTP attempts++, 429 cap + auto-consume, cross-user challenge 403, happy path via a known-OTP DB backdoor, replay rejection, audit rows) behaves exactly as designed. TWO BLOCKERS found: (1) request-otp can NEVER succeed because get_current_user strips password_hash, so the whole gate — and therefore Delete All / Data Reset — is unusable for real users; (2) DangerZoneModal.jsx imported '../../lib/api', which broke the ENTIRE webpack build (app did not compile at all) — I fixed that one-line path so UI testing was possible. Frontend gating itself verified working: both invoice bulk-delete paths and Data Reset now open the DangerZoneModal and fire NO destructive request until the OTP step; cancel/close closes cleanly with zero destructive calls.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/admin/danger/request-otp",
+        "issue": "Always returns 401 'Password verification failed', even with the correct superadmin password (verified: bcrypt.checkpw('Devalokam@1', db hash) == True). Root cause: core.get_current_user (core.py:183) projects out password_hash ({'_id':0,'password_hash':0}), so danger_zone_routes.py:68 does verify_password(body.password, '') which can never match. Consequence: no OTP challenge can ever be minted -> Delete All (invoices bulk-delete) and Data Reset are now permanently blocked for every user. Fix: re-read the hash inside request_danger_otp, e.g. row = await db.users.find_one({'id': user['id']}, {'_id':0,'password_hash':1}) and verify against row['password_hash'].",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "POST /api/admin/data-reset",
+        "issue": "SCOPES['audit'] maps to collection 'audit', but core.audit() writes to 'audit_logs'. The 'audit' reset scope is a silent no-op (pre-existing, unrelated to iter 178)."
+      },
+      {
+        "endpoint": "DELETE /api/finance/invoices/{id}",
+        "issue": "No single-invoice delete route exists (405 Method Not Allowed). All invoice deletion now flows through the gated bulk-delete, so deleting ONE invoice requires password + email OTP. Confirm this is intended UX."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "DangerZoneModal.jsx",
+        "issue": "BUILD BREAKER (fixed by tester): imported '../../lib/api' from src/components/ -> 'Relative imports outside of src/ are not supported'; webpack compiled with 1 error and the whole SPA failed to build. Changed to '../lib/api'. Main agent should keep this fix.",
+        "selector": "src/components/DangerZoneModal.jsx:2",
+        "priority": "CRITICAL"
+      },
+      {
+        "component": "lib/api.js response interceptor",
+        "issue": "Any 401 wipes rescigo_token/rescigo_user and hard-redirects to '/'. The danger-zone flow returns 401 for a wrong password AND for a wrong OTP, so one typo in the modal logs the superadmin out of the console and dumps them on the marketing homepage (reproduced live). Exempt /admin/danger/request-otp, /finance/invoices/bulk-delete and /admin/data-reset from the interceptor (or return 400 from those paths).",
+        "selector": "src/lib/api.js:49-62",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Danger-zone step 2 (OTP entry -> destructive call)",
+        "issue": "Could not be exercised end-to-end in the UI because request-otp always 401s (backend blocker above). Step 1 -> step 2 transition, dz-otp input, dz-verify and the success path remain UNVERIFIED in the browser (they are verified at API level with a seeded known-OTP challenge).",
+        "affected_selectors": ["[data-testid=\"dz-request-otp\"]", "[data-testid=\"dz-otp\"]", "[data-testid=\"dz-verify\"]"]
+      }
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter178_danger_zone.py",
+    "/app/test_reports/pytest/iter178_danger_zone.xml"
+  ],
+  "action_items": [
+    "CRITICAL: fix request_danger_otp password verification (password_hash is stripped by get_current_user) — the gate currently makes Delete All / Data Reset impossible for anyone.",
+    "HIGH: stop the global axios 401 interceptor from logging the user out on danger-zone 401s (wrong password / wrong OTP).",
+    "Keep the DangerZoneModal import fix ('../lib/api').",
+    "Optional: map data-reset 'audit' scope to the real 'audit_logs' collection.",
+    "Re-run the UI happy path (dz-otp -> dz-verify -> reset/bulk-delete executes) after the password fix."
+  ],
+  "critical_code_review_comments": [
+    "danger_zone_routes.request_danger_otp relies on user['password_hash'] but core.get_current_user explicitly excludes that field — always-fail auth. Add a targeted db.users lookup for the hash.",
+    "verify_danger_challenge raises 401 for a wrong OTP; combined with the frontend's blanket 401->logout interceptor this destroys the session mid-flow. Prefer 400/403 for OTP mismatch or whitelist these paths in the interceptor.",
+    "verify_danger_challenge order-of-checks is otherwise solid (purpose, consumed, user match, action match, TTL, attempt cap, consume-on-success) and login_otps reuse keeps bcrypt hashing consistent ($2b$ verified).",
+    "audit rows are written to db.audit_logs with field user_id (not 'actor') — update the spec/docs; meta.action and meta.challenge_id are present as expected."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter178_danger_zone.py",
+    "/app/frontend/src/components/DangerZoneModal.jsx"
+  ],
+  "success_rate": {"backend": "95% (20/21 pytest cases)", "frontend": "80% (gating + cancel paths pass; OTP step blocked by backend bug)"},
+  "seed_data_creation": "Transient TEST-DZ-INV-* invoices and TEST-DZ-* login_otps challenge rows created directly in mongo and deleted by fixtures. One 'otps' scope data-reset executed (empty collection, no real data touched). One TEST-DZ regression invoice created via API and removed.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "Superadmin hello.reactdm@gmail.com / Devalokam@1 (password verified valid against the DB bcrypt hash); admin reactdms@gmail.com used for 403 role checks. Browser tests inject a minted superadmin JWT into localStorage rescigo_token/rescigo_user to bypass 2FA.",
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter178_danger_zone.py -v. Only TestRequestOtp::test_success_creates_challenge fails (password_hash projection bug). The file contains a known_challenge fixture that inserts a danger_zone challenge with OTP '123456' pre-hashed, which is how the happy paths are exercised without SMTP. After the backend fix, re-run the browser flow: inject a superadmin JWT into localStorage, /settings -> sys-tab-data-reset -> data-reset-scope-otps -> RESET -> data-reset-submit-btn -> danger-zone-modal -> dz-password -> dz-request-otp -> read the OTP hash row from db.login_otps (or replace it with a known hash) -> dz-otp -> dz-verify.",
+  "rca_of_the_issue": "get_current_user() returns the user document with password_hash projected out, so danger_zone_routes' verify_password(body.password, user.get('password_hash','')) compares against an empty string and always fails -> request-otp returns 401 for every caller, making the 2-step gate (and thus every destructive superadmin action) unreachable. Separately, DangerZoneModal.jsx used a '../../lib/api' import from src/components/, which CRA rejects as outside src/, breaking the entire frontend compilation until corrected to '../lib/api'."
+}
