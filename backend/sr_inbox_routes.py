@@ -339,6 +339,11 @@ async def sr_inbox(
             week_start = today - timedelta(days=dow)
             from_date = week_start.isoformat()
             to_date = (week_start + timedelta(days=6)).isoformat()
+    # Iter 184.1 — only include undated open SRs when the requested
+    # range contains today (they otherwise get counted but rendered
+    # under a day that's not in the response window, which confuses
+    # the chime + counter).
+    include_undated = from_date <= today.isoformat() <= to_date
     # ─── 1. Pull customer-created SRs in range ──────────────────────
     q: dict = {
         "tenant_id": tid,
@@ -346,11 +351,23 @@ async def sr_inbox(
         "deleted_at": {"$in": [None, ""]},
         # We want either scheduled_date or preferred_date to fall
         # inside the range. Simplest: OR on both.
+        # Iter 184 — ALSO include open SRs that carry no date at all
+        # (customer created an emergency/high-priority request without
+        # picking a date). We bucket them under `today` so ops see them
+        # at the top of the current day.
         "$or": [
             {"scheduled_date": {"$gte": from_date, "$lte": to_date}},
             {"preferred_date": {"$gte": from_date, "$lte": to_date}},
         ],
     }
+    if include_undated:
+        q["$or"].append({"$and": [
+            {"$or": [{"scheduled_date": {"$in": [None, ""]}},
+                      {"scheduled_date": {"$exists": False}}]},
+            {"$or": [{"preferred_date": {"$in": [None, ""]}},
+                      {"preferred_date": {"$exists": False}}]},
+            {"status": {"$nin": ["COMPLETED", "CANCELLED", "REJECTED"]}},
+        ]})
     srs = await db.service_requests.find(q, {"_id": 0}).to_list(500)
     # ─── 2. Prefetch customers + agents (one Mongo hit each) ────────
     cust_ids = list({sr.get("customer_id") for sr in srs if sr.get("customer_id")})
@@ -401,6 +418,10 @@ async def sr_inbox(
             "description": sr.get("description"),
             "preferred_date": sr.get("preferred_date"),
             "scheduled_date": sr.get("scheduled_date"),
+            # Iter 184 — flag SRs the customer created without a date
+            # so the FE can badge them "NEEDS SCHEDULING".
+            "is_undated": not (sr.get("scheduled_date")
+                                or sr.get("preferred_date")),
             "preferred_slot": sr.get("preferred_slot"),
             "scheduled_slot": sr.get("scheduled_slot"),
             "created_at": sr.get("created_at"),
@@ -421,11 +442,12 @@ async def sr_inbox(
         }
     enriched = await asyncio.gather(*[_enrich(s) for s in srs])
     # ─── 4. Group by date ───────────────────────────────────────────
+    today_iso = today.isoformat()
     by_date: dict = {}
     for r in enriched:
-        key = r.get("scheduled_date") or r.get("preferred_date")
-        if not key:
-            continue
+        # Iter 184 — undated open SRs bubble to today so ops see them
+        # immediately (badge in the FE row identifies them).
+        key = r.get("scheduled_date") or r.get("preferred_date") or today_iso
         by_date.setdefault(key, []).append(r)
     days = []
     d = datetime.fromisoformat(from_date).date()
@@ -433,9 +455,11 @@ async def sr_inbox(
     while d <= end:
         iso = d.isoformat()
         rows = by_date.get(iso, [])
-        # Sort urgent first, then by preferred_slot then created_at.
+        # Sort urgent first, then undated (needs scheduling), then by
+        # preferred_slot then created_at.
         rows.sort(key=lambda r: (
             0 if r["is_urgent"] else 1,
+            0 if r.get("is_undated") else 1,
             r.get("preferred_slot") or r.get("scheduled_slot") or "",
             r.get("created_at") or "",
         ))
@@ -462,3 +486,29 @@ async def _noop_list():
 
 async def _noop_none():
     return None
+
+
+# Iter 184 — Global "live agents radar" panel used by the SR inbox
+# and (later) other ops screens. Returns every field staff with a
+# GPS ping in the last N hours, plus a friendly "minutes ago".
+@router.get("/operations/live-agents")
+async def live_agents(
+    since_hours: int = 6,
+    user: dict = Depends(require_roles(*STAFF_ROLES)),
+):
+    tid = user["tenant_id"]
+    agents = await _fetch_active_field_agents(tid, since_hours=max(1, min(since_hours, 24)))
+    now = datetime.now(timezone.utc)
+    out = []
+    for a in agents:
+        mins = None
+        if a.get("last_seen_at"):
+            try:
+                seen = datetime.fromisoformat(a["last_seen_at"].replace("Z", "+00:00"))
+                mins = round((now - seen).total_seconds() / 60.0)
+            except (TypeError, ValueError):
+                mins = None
+        out.append({**a, "minutes_ago": mins})
+    # Freshest ping first.
+    out.sort(key=lambda x: x.get("minutes_ago") if x.get("minutes_ago") is not None else 9999)
+    return {"count": len(out), "agents": out}

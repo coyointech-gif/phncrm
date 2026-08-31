@@ -677,6 +677,9 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
         </div>
       </header>
       <div className="p-3">
+        {/* Iter 184 — Global live-agents radar. Sits above the day list
+             so ops can search / dispatch without opening an SR. */}
+        <LiveAgentsRadar/>
         {!data && loading && <div className="text-sm text-[#8A8780] italic p-6 text-center">Loading customer requests…</div>}
         {data && data.total_requests === 0 && (
           <div className="text-sm text-[#8A8780] italic p-6 text-center">
@@ -736,7 +739,120 @@ function SrInboxDay({ day, onAssign, onReschedule }) {
   );
 }
 
+function LiveAgentsRadar() {
+  const [data, setData] = useState(null);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await api.get("/operations/live-agents?since_hours=6");
+      setData(r.data);
+    } catch (e) { /* silent — this is background */ }
+    setLoading(false);
+  }, []);
+
+  // Poll every 30s while the panel is open.
+  useEffect(() => {
+    load();
+    if (!open) return;
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, [open, load]);
+
+  const agents = data?.agents || [];
+  const filtered = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    if (!s) return agents;
+    return agents.filter(a =>
+      (a.name || "").toLowerCase().includes(s)
+      || (a.phone || "").toLowerCase().includes(s)
+      || (a.duty_status || "").toLowerCase().includes(s));
+  }, [agents, q]);
+
+  const freshest = agents[0]?.minutes_ago;
+  return (
+    <div className="mb-3 rounded-md border border-[#E5E2D9] bg-gradient-to-r from-[#F7F6F2] to-white overflow-hidden"
+         data-testid="live-agents-radar">
+      <button type="button" onClick={() => setOpen(v => !v)}
+              data-testid="live-agents-toggle"
+              className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-[#F0ECE3]">
+        <span className="relative flex h-2 w-2">
+          <span className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${agents.length ? "bg-[#2D5A27] animate-ping" : "bg-[#8A8780]"}`}/>
+          <span className={`relative inline-flex rounded-full h-2 w-2 ${agents.length ? "bg-[#2D5A27]" : "bg-[#8A8780]"}`}/>
+        </span>
+        <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780] font-semibold">
+          Live agents radar
+        </div>
+        <div className="text-[12px] text-[#1A1A1A] font-semibold">
+          {data ? `${agents.length} live` : "…"}
+          {freshest != null && (
+            <span className="ml-1 text-[10px] text-[#8A8780] font-normal">
+              · fresh {freshest} min ago
+            </span>
+          )}
+        </div>
+        {loading && <span className="text-[10px] italic text-[#8A8780]">refreshing…</span>}
+        <span className="ml-auto text-[11px] text-[#5C5A55]">{open ? "▾" : "▸"}</span>
+      </button>
+      {open && (
+        <div className="border-t border-[#E5E2D9] p-3">
+          <input value={q} onChange={e => setQ(e.target.value)}
+                 data-testid="live-agents-search"
+                 placeholder="Search all live staff by name / phone / duty status…"
+                 className="w-full h-8 px-2 mb-2 border border-[#E5E2D9] rounded text-[12px]
+                            focus:outline-none focus:border-[#2D5A27]"/>
+          {agents.length === 0 && (
+            <div className="text-[12px] italic text-[#8A8780] py-3 text-center">
+              No field staff have pinged in the last 6 hours.
+            </div>
+          )}
+          {agents.length > 0 && filtered.length === 0 && (
+            <div className="text-[12px] italic text-[#8A8780] py-3 text-center">
+              No live staff matches "{q}".
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-72 overflow-y-auto">
+            {filtered.map(a => (
+              <a key={a.id}
+                 href={`https://www.google.com/maps/search/?api=1&query=${a.lat},${a.lng}`}
+                 target="_blank" rel="noopener noreferrer"
+                 data-testid={`live-agent-${a.id}`}
+                 className="flex items-start gap-2 px-2 py-1.5 rounded border border-[#F0ECE3] bg-white hover:border-[#2D5A27] transition">
+                <div className={`mt-1 w-1.5 h-1.5 rounded-full flex-none ${
+                  (a.minutes_ago ?? 999) < 15 ? "bg-[#2D5A27]"
+                    : (a.minutes_ago ?? 999) < 60 ? "bg-[#D4A017]"
+                    : "bg-[#8A8780]"
+                }`}/>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-medium text-[12px] text-[#1A1A1A] truncate">{a.name}</span>
+                    {a.duty_status && a.duty_status !== "active" && (
+                      <span className="text-[9px] px-1 py-0.5 rounded bg-[#F7F6F2] text-[#8A8780] uppercase font-semibold">
+                        {a.duty_status}
+                      </span>
+                    )}
+                  </div>
+                  {a.phone && <div className="text-[10px] font-mono text-[#5C5A55]">{a.phone}</div>}
+                  <div className="text-[10px] text-[#8A8780]">
+                    {a.minutes_ago != null ? `${a.minutes_ago} min ago` : "—"}
+                    {" · "}
+                    <span className="font-mono">{a.lat?.toFixed(4)}, {a.lng?.toFixed(4)}</span>
+                  </div>
+                </div>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SrInboxRow({ r, onAssign, onReschedule, showDate }) {
+  const nav = useNavigate();
   const urgent = r.is_urgent;
   const delayTier = r.delay?.tier || "none";
   const delayHours = r.delay?.hours || 0;
@@ -777,13 +893,37 @@ function SrInboxRow({ r, onAssign, onReschedule, showDate }) {
               {new Date(r.preferred_date).toLocaleDateString(undefined, { day: "2-digit", month: "short" })}
             </span>
           )}
-          <span className={`px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] rounded font-bold ${
-            urgent ? "bg-[#C25D38] text-white"
-                    : r.priority === "HIGH" ? "bg-[#F9E4B7] text-[#7A5A11]"
-                    : "bg-[#E5E2D9] text-[#5C5A55]"
-          }`}>
-            {r.priority}
-          </span>
+          {/* Iter 184 — priority pill: blink violet for EMERGENCY,
+                blink purple for HIGH, red for other URGENT-tier priorities. */}
+          {(() => {
+            const p = (r.priority || "NORMAL").toUpperCase();
+            const isEmergency = p === "EMERGENCY";
+            const isHigh = p === "HIGH";
+            const isUrgent = urgent && !isEmergency && !isHigh;
+            const cls = isEmergency
+              ? "bg-[#6D28D9] text-white animate-pulse shadow-[0_0_0_2px_rgba(109,40,217,0.35)]"
+              : isHigh
+                ? "bg-[#A855F7] text-white animate-pulse shadow-[0_0_0_2px_rgba(168,85,247,0.30)]"
+                : isUrgent
+                  ? "bg-[#C25D38] text-white"
+                  : "bg-[#E5E2D9] text-[#5C5A55]";
+            return (
+              <button type="button"
+                       data-testid={`sr-priority-${r.id}`}
+                       title={`${p} priority — click to open SR ${r.request_no}`}
+                       onClick={() => nav(`/service-requests/${r.id}`)}
+                       className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.14em] rounded font-bold cursor-pointer hover:brightness-110 focus:outline-none ${cls}`}>
+                {p}
+              </button>
+            );
+          })()}
+          {r.is_undated && (
+            <span data-testid={`sr-undated-${r.id}`}
+                  title="Customer submitted this SR without a preferred date — please schedule it"
+                  className="px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] rounded-full font-bold bg-[#F59E0B] text-[#3B2A00] animate-pulse">
+              Needs scheduling
+            </span>
+          )}
           {r.customer_priority_tier && r.customer_priority_tier !== "regular" && (
             <span className={`px-1.5 py-0.5 text-[9px] uppercase font-bold rounded-full ${
               r.customer_priority_tier === "vvip"

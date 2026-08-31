@@ -1,0 +1,27 @@
+{
+  "summary": "Iter 184 verified end-to-end (backend pytest + Playwright FE) on the preview URL. New pytest /app/backend/tests/test_iter184_sr_inbox_radar.py: 10/11 passed. GET /api/operations/live-agents works (200, correct shape, sorted by minutes_ago ASC, 401/403 without auth, since_hours clamped for 0/-5/999). GET /api/operations/sr-inbox now returns undated open customer_app SRs bucketed under today with is_undated=true; COMPLETED undated SRs correctly excluded; dated SRs + Iter183 responsible_field/office_staff_name surfaces intact. FE: LiveAgentsRadar renders above the day list, header '3 live · fresh 4 min ago', collapsed by default, expands to show search + 3 live-agent-<id> cards each with a correct Google Maps href; name/phone/duty_status filters all narrow correctly, garbage query shows 'No live staff matches'; mocked empty response shows '0 live' + 'No field staff have pinged in the last 6 hours.'. HIGH pill = rgb(168,85,247)+animate-pulse, EMERGENCY = rgb(109,40,217)+animate-pulse, click navigates to /service-requests/<id>. NEEDS SCHEDULING pill present on both undated rows and absent on the dated row; rows grouped under MON AUG 31 2026 (today). Regressions OK: sr-inbox-audio-toggle/sort/date/view-day|week|month, sr-inbox-assignment-*, sr-nearby-search-*, weather card, Schedule/Re-schedule/View SR, and the new-SR toast ('3 new customer SRs') fired. Zero console errors. Seed data cleaned up.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/operations/sr-inbox?from_date=&to_date= (explicit range that excludes today)", "issue": "Undated open SRs are always matched by the new 3rd $or branch regardless of the requested range, so they are counted in total_requests (2) but bucketed under today's iso key, which is not in the returned days[] -> rows silently vanish (grouped rows 0 vs total_requests 2). Header count/new-SR chime therefore over-report when ops pick a past/future date via sr-inbox-date. Suggested fix: bucket into max(from_date, min(today, to_date)) or exclude the undated branch when the range does not contain today.", "priority": "LOW"}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "LiveAgentsRadar initial load", "issue": "GET /api/operations/live-agents fired 3 times during mount+first toggle (effect depends on `open` so it re-fetches on every expand/collapse in addition to the mount fetch). Functionally fine, just redundant network chatter; consider fetching on mount once and only (re)starting the interval on open.", "affected_selectors": ["live-agents-toggle"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter184_sr_inbox_radar.py", "/app/test_reports/iter184_seed.py"],
+  "action_items": ["(LOW) Fix undated-SR bucketing when the requested sr-inbox range does not include today so total_requests matches rendered rows", "(OPTIONAL) De-duplicate LiveAgentsRadar fetches on mount/toggle"],
+  "critical_code_review_comments": ["sr_inbox_routes.py grouping uses today_iso unconditionally (line ~444) while days[] is built strictly from from_date..to_date — any range not containing today drops the undated rows while still counting them in total_requests.", "ServiceRequestList.jsx is 1391 lines; LiveAgentsRadar/SrInboxRow/CustomerSrInbox should be extracted into their own modules (>700-line guideline)."],
+  "updated_files": ["/app/backend/tests/test_iter184_sr_inbox_radar.py", "/app/test_reports/iter184_seed.py"],
+  "success_rate": {"backend": "91% (10/11; the 1 failure is the LOW-priority past-range bucketing edge case)", "frontend": "100% of the Iter184 acceptance points"},
+  "seed_data_creation": "/app/test_reports/iter184_seed.py seed|cleanup — TEST184-SR-DATED (NORMAL, today), TEST184-SR-HIGH (HIGH, undated), TEST184-SR-EMERG (EMERGENCY, undated), TEST184-SR-DONE (HIGH undated COMPLETED negative case) + 3 field_staff TEST184-A1..A3 with staff_tracking pings 3/12/45 min old. All removed after the run.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Superadmin hello.reactdm@gmail.com / Devalokam@1; FE session created by injecting localStorage rescigo_token/rescigo_user from `python /app/test_reports/iter179_seed.py token` (bypasses email OTP).",
+  "context_for_next_testing_agent": "Server clock is 2026-08-31 (Mon). Use /app/test_reports/iter184_seed.py seed|cleanup for undated HIGH/EMERGENCY SRs + live agents; iter183_seed_fe.py still works for nearby-agent rows. FE auth: goto /adentry, set localStorage rescigo_token + rescigo_user from iter179_seed.py token, then goto /operations/service-requests. Empty live-agents state is best tested by page.route mocking {count:0,agents:[]}. Only open item: sr-inbox undated bucketing for ranges excluding today (test_past_range_does_not_drop_undated_silently in test_iter184_sr_inbox_radar.py).",
+  "rca_of_the_issue": "The Iter184 $or branch for undated SRs is range-independent, but grouping keys them to today_iso while days[] is generated only for from_date..to_date; when today is outside that window the bucket has no matching day and the rows are dropped from the response payload even though total_requests counts them."
+}

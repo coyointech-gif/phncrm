@@ -9259,3 +9259,50 @@ also goes away.
 
 ### Notes
 - Preview only. Ship to `rescigo.in` on the next redeploy.
+
+
+---
+## Iter 184 (Feb 2026) · SR inbox: undated SRs + priority blink + global live-agents radar
+
+### Delivered
+- **Undated open SRs are now listed** — customer emergencies /
+  high-priority requests submitted without a date used to be dropped
+  by the `scheduled_date OR preferred_date` filter. Now they show up
+  under today's day card with a pulsing amber `NEEDS SCHEDULING` pill.
+- **Priority pill is now a clickable link** and blinks:
+  - `EMERGENCY` → violet `#6D28D9` + `animate-pulse`
+  - `HIGH` → purple `#A855F7` + `animate-pulse`
+  - Clicking opens the SR detail.
+- **Global Live Agents Radar** — new collapsible panel above the day
+  list. Polls `GET /api/operations/live-agents` every 30 s while open,
+  shows total live count + freshness, and lets ops search all live
+  field staff by name / phone / duty status. Each agent card opens
+  Google Maps at the agent's coordinates.
+
+### Backend
+- `sr_inbox_routes.py::sr_inbox` — added a 3rd `$or` branch pulling
+  open undated SRs, only when the requested date range contains today
+  (avoids ghost counts in past/future views). Undated SRs are bucketed
+  under today and each row carries `is_undated=true`.
+- New endpoint `GET /api/operations/live-agents?since_hours=6` returns
+  `{count, agents: [{id,name,phone,role,duty_status,lat,lng,last_seen_at,minutes_ago}]}`,
+  clamped to 1-24 h, sorted by freshness.
+
+### Frontend
+- `ServiceRequestList.jsx`:
+  - New `LiveAgentsRadar` component (data-testid `live-agents-radar`)
+    inside `CustomerSrInbox` body.
+  - `SrInboxRow` now uses `useNavigate`; priority pill converted to a
+    button with EMERGENCY / HIGH treatments described above.
+  - `Needs scheduling` pill on undated rows.
+
+### Tests
+- `/app/backend/tests/test_iter184_sr_inbox_radar.py` — 11/11 green
+  after the 184.1 fix (previous run was 10/11).
+- Playwright E2E — 100 % of acceptance points (Iter 184).
+- No regressions.
+
+### Notes
+- Preview only. Ship to `rescigo.in` on the next redeploy.
+- Suggested backlog: **extract** `ServiceRequestList.jsx` (~1400 lines)
+  into `LiveAgentsRadar`, `SrInboxRow`, `CustomerSrInbox` modules.
