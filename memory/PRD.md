@@ -9222,3 +9222,40 @@ The fixes are in preview only. **Redeploy from Emergent → Deploy**
 to close the timeout on rescigo.in. Consider a **tier bump** on the
 deployer to give the pod room above 512 Mi so the OOM co-factor
 also goes away.
+
+
+---
+## Iter 183 (Feb 2026) · SR Inbox — fixed-assignment names + nearby-agents search
+
+### Delivered
+- **Fixed-assignment row** on every customer-made SR: pill row shows
+  `FIELD <name>` and/or `OFFICE <name>` from the customer profile
+  (values maintained in Ops · Assign Field & Office Staff). Rendered
+  under the "Status · Assigned" line; hidden when the customer has no
+  fixed assignment.
+- **Per-row search** in the "Nearby active agents" block. When the
+  customer has GPS and one or more nearby active staff, an input lets
+  ops filter by staff name / phone / code. The list is capped at
+  3 when idle (with `+ N more · type to search` hint); typing shows
+  all matches or `No live staff matches "xyz".`.
+
+### Backend
+- `sr_inbox_routes.py::sr_inbox` — `cust_map` projection now includes
+  `responsible_field_staff_name` and `responsible_office_staff_name`;
+  `_enrich()` copies them onto every returned SR row.
+
+### Frontend
+- `pages/operations/ServiceRequestList.jsx::SrInboxRow` — new local
+  `agentQ` state + `filteredAgents` memo; new pill row with
+  `data-testid=sr-inbox-assignment-<id>`; new search input with
+  `data-testid=sr-nearby-search-<id>`; header now shows `· N live`
+  counter for context.
+
+### Tests
+- `/app/backend/tests/test_iter183_sr_inbox_assignment.py` — 3 pass
+- Playwright E2E — 12/12 checks pass; seeded 4 today-dated SRs and 5
+  active field staff, cleaned up on teardown.
+- 100 % / 100 %; no regressions.
+
+### Notes
+- Preview only. Ship to `rescigo.in` on the next redeploy.

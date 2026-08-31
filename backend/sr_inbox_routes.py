@@ -363,7 +363,14 @@ async def sr_inbox(
               # Iter 162 — production customers store their live GPS
               # here (Iter 153 pings); include legacy fallbacks too.
               "last_location": 1, "home_location": 1, "pickup_location": 1,
-              "gps": 1},
+              "gps": 1,
+              # Iter 183 — surface the customer's fixed assignment so
+              # ops can see who owns the customer alongside the SR-
+              # level assignment.
+              "responsible_field_staff_id": 1,
+              "responsible_field_staff_name": 1,
+              "responsible_office_staff_id": 1,
+              "responsible_office_staff_name": 1},
         ):
             cust_map[c["id"]] = c
         # Iter 162 — for customers still missing a location on the
@@ -400,6 +407,11 @@ async def sr_inbox(
             "is_urgent": (sr.get("priority") or "").upper() in URGENT_PRIORITIES,
             "assigned_staff_id": sr.get("assigned_staff_id"),
             "assigned_staff_name": sr.get("assigned_staff_name"),
+            # Iter 183 — customer's fixed assignment (from Operations ·
+            # Assign Field & Office Staff). Useful for ops even when the
+            # SR itself isn't scheduled yet.
+            "responsible_field_staff_name": cust.get("responsible_field_staff_name"),
+            "responsible_office_staff_name": cust.get("responsible_office_staff_name"),
             "customer_location": loc,
             "nearby_agents": near,
             "weather": wx,

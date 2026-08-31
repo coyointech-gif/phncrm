@@ -1,0 +1,31 @@
+{
+  "summary": "Iter 183 verification of Ops · Service Requests customer-made SR inbox: (a) customer fixed assignment names in payload + assignment pill row, (b) per-row nearby-agents search. Backend pytest (6 tests) run against preview URL with superadmin JWT; full Playwright pass on /operations/service-requests with seeded today-dated customer_app SRs and 5 seeded nearby active field agents. All requested behaviours PASS; no defects found.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Ops SR inbox header (customer-made SR requests)", "issues": ["Date filter uses the native browser date input (renders as mm/dd/yyyy) instead of the shadcn calendar used elsewhere — pre-existing, not part of Iter 183"]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter183_sr_inbox_assignment.py",
+    "/app/test_reports/pytest/iter183.xml",
+    "/app/test_reports/iter183_seed_fe.py",
+    "/app/test_reports/iter183_probe.py"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "sr_inbox_routes.py: cust_map projection + _enrich correctly surface responsible_field_staff_name / responsible_office_staff_name; keys always present (None when unset) so FE conditional render is safe. No _id leakage.",
+    "ServiceRequestList.jsx SrInboxRow: filteredAgents useMemo also matches agent code/phone (superset of the spec) — fine. Note: with an active query the list is intentionally uncapped (all 5 matches can render); harmless because NEARBY_TOP_N=5.",
+    "Live data caveat (not a bug): tenant currently has only 3 real customer_app SRs (Aug 8–22) and 0 active field agents in the last 6h, so on an untouched preview DB the inbox is empty for the current week and neither the pill nor the search box is reachable without seeding."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter183_sr_inbox_assignment.py"],
+  "success_rate": { "backend": "100% (3 passed, 3 skipped due to empty current-week window; skips covered by the seeded-SR test)", "frontend": "100% (12/12 checks)" },
+  "seed_data_creation": "Temporary (fully deleted after test): SRs TEST183-SR-GPS (cust 8769131f, field=sam, GPS), TEST183-SR-NOGPS (cust 59a94cea, field=sam, no GPS), TEST183-SR-PLAIN (cust cfd4f46b, no assignment), TEST183-SR-BOTH (cust 07155d61, field=sam + office=Lekshmi, GPS); 5 field_staff TEST183-A1..A5 + staff_tracking pings near 8.5241/76.9366. Cleanup verified (4 SRs, 5 staff, 5 tracking rows removed).",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": false,
+  "test_credentials": "superadmin hello.reactdm@gmail.com / Devalokam@1; scripted access via `python /app/test_reports/iter179_seed.py token` (JWT injected into localStorage keys rescigo_token / rescigo_user)",
+  "context_for_next_testing_agent": "Server clock is 2026-08-31. Real customer_app SRs are dated Aug 8–22 so view=week returns 0 rows; use /app/test_reports/iter183_seed_fe.py seed|cleanup to create today-dated SRs plus nearby active field agents (staff_tracking.updated_at must be < 6h old; field_staff doc supplies name/phone). Verified: GET /api/operations/sr-inbox returns 200 with responsible_field_staff_name/responsible_office_staff_name on every row and matching the customer doc; 401 without auth. FE verified: sr-inbox-assignment-<id> pill shows 'FIELD sam' / 'OFFICE Lekshmi', hidden for unassigned customers; sr-nearby-search-<id> present only when customer_location && nearby_agents>0; header '· 5 live'; list capped at 3 with '+ 2 more · type to search'; name filter ('bhav') and phone filter ('9000000003') both narrow to 1 row; garbage query shows 'No live staff matches “xyz”.' with 0 rows; clearing restores cap of 3; no-GPS rows show 'customer has no saved GPS' and no search box. Regressions OK: priority/URGENT pill, VVIP/VIP tier pill, 7H OVERDUE delay pill, weather card, Schedule/Re-schedule/View SR buttons, and the '2 new customer SRs' new-SR toast fired (chime code path triggered; audio itself not verifiable headlessly). On-premises pill not exercised (no on-premises SR seeded).",
+  "rca_of_the_issue": "N/A — no failures."
+}

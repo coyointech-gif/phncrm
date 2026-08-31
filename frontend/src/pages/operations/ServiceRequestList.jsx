@@ -740,6 +740,17 @@ function SrInboxRow({ r, onAssign, onReschedule, showDate }) {
   const urgent = r.is_urgent;
   const delayTier = r.delay?.tier || "none";
   const delayHours = r.delay?.hours || 0;
+  // Iter 183 — per-row search over the nearby-agents list.
+  const [agentQ, setAgentQ] = useState("");
+  const filteredAgents = useMemo(() => {
+    const list = r.nearby_agents || [];
+    const q = agentQ.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(a =>
+      (a.name || "").toLowerCase().includes(q)
+      || (a.phone || "").toLowerCase().includes(q)
+      || (a.code || "").toLowerCase().includes(q));
+  }, [r.nearby_agents, agentQ]);
   // Precedence: on_premises (pink) → urgent (red pulse) → delay-tier.
   // Only the highest-priority animation renders so the row never
   // becomes a rave.
@@ -817,6 +828,24 @@ function SrInboxRow({ r, onAssign, onReschedule, showDate }) {
           Status: <strong className="text-[#1A1A1A]">{r.status}</strong>
           {r.assigned_staff_name && <> · Assigned: <strong>{r.assigned_staff_name}</strong></>}
         </div>
+        {/* Iter 183 — Customer's fixed assignment (Ops · Assign Staff). */}
+        {(r.responsible_field_staff_name || r.responsible_office_staff_name) && (
+          <div className="text-[10px] text-[#5C5A55] mt-1 flex flex-wrap gap-x-2 gap-y-0.5"
+                data-testid={`sr-inbox-assignment-${r.id}`}>
+            {r.responsible_field_staff_name && (
+              <span className="inline-flex items-center gap-1">
+                <span className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780]">Field</span>
+                <strong className="text-[#1A3317]">{r.responsible_field_staff_name}</strong>
+              </span>
+            )}
+            {r.responsible_office_staff_name && (
+              <span className="inline-flex items-center gap-1">
+                <span className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780]">Office</span>
+                <strong className="text-[#0B2B66]">{r.responsible_office_staff_name}</strong>
+              </span>
+            )}
+          </div>
+        )}
         {r.description && (
           <div className="text-[11px] text-[#8A8780] italic mt-1 line-clamp-2">
             &ldquo;{r.description}&rdquo;
@@ -826,26 +855,52 @@ function SrInboxRow({ r, onAssign, onReschedule, showDate }) {
 
       {/* Middle — nearby agents */}
       <div className="md:col-span-5">
-        <div className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-1 flex items-center gap-1">
+        <div className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-1 flex items-center gap-1 flex-wrap">
           <MapPin size={10}/> Nearby active agents
+          {r.customer_location && r.nearby_agents.length > 0 && (
+            <span className="text-[#5C5A55] normal-case tracking-normal font-normal">
+              · {r.nearby_agents.length} live
+            </span>
+          )}
           {!r.customer_location && (
             <span className="text-[#C25D38] normal-case tracking-normal font-normal">
               · customer has no saved GPS
             </span>
           )}
         </div>
+        {/* Iter 183 — search across live nearby staff */}
+        {r.customer_location && r.nearby_agents.length > 0 && (
+          <input value={agentQ} onChange={e => setAgentQ(e.target.value)}
+                 data-testid={`sr-nearby-search-${r.id}`}
+                 placeholder="Search live nearby staff by name / phone…"
+                 className="w-full h-7 px-2 mb-1.5 border border-[#E5E2D9] rounded text-[11px]
+                            focus:outline-none focus:border-[#2D5A27]"/>
+        )}
         {r.customer_location && r.nearby_agents.length === 0 && (
           <div className="text-[11px] text-[#8A8780] italic">
             No active agent within 10 km.
           </div>
         )}
+        {r.customer_location && r.nearby_agents.length > 0
+          && filteredAgents.length === 0 && (
+          <div className="text-[11px] text-[#8A8780] italic">
+            No live staff matches “{agentQ}”.
+          </div>
+        )}
         <div className="space-y-1">
-          {r.nearby_agents.slice(0, 3).map(a => (
+          {(agentQ ? filteredAgents : filteredAgents.slice(0, 3)).map(a => (
             <div key={a.id} data-testid={`sr-agent-${r.id}-${a.id}`}
                  className="flex items-center gap-2 text-[11px] bg-[#F7F6F2] rounded px-2 py-1">
               <div className="w-1.5 h-1.5 rounded-full bg-[#2D5A27]"/>
               <div className="flex-1 min-w-0">
-                <div className="font-medium text-[#1A1A1A] truncate">{a.name}</div>
+                <div className="font-medium text-[#1A1A1A] truncate">
+                  {a.name}
+                  {a.phone && (
+                    <span className="ml-1.5 text-[10px] text-[#8A8780] font-mono font-normal">
+                      {a.phone}
+                    </span>
+                  )}
+                </div>
                 <div className="text-[10px] text-[#5C5A55] flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-0.5"><Path size={9}/>{a.road_km} km</span>
                   <span className="inline-flex items-center gap-0.5">
@@ -863,6 +918,11 @@ function SrInboxRow({ r, onAssign, onReschedule, showDate }) {
               </div>
             </div>
           ))}
+          {!agentQ && filteredAgents.length > 3 && (
+            <div className="text-[10px] text-[#8A8780] italic pl-1">
+              + {filteredAgents.length - 3} more · type to search
+            </div>
+          )}
         </div>
       </div>
 
