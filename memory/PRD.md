@@ -9123,3 +9123,53 @@ the incident, **redeploy** from Emergent → Deploy. Post-deploy, any
 superadmin tapping Delete All / Reset will be forced through the
 password + email OTP gate.
 
+
+
+---
+## Iter 180-181 (Feb 2026) · Assignments Roster + Map filters
+
+### Delivered
+- **New "Customer roster" tab** in Operations · Assign Field & Office Staff:
+  Filterable table (field staff / office staff / service day / status) with
+  quick-edit buttons for GPS, Package and Active/Inactive status. Exports
+  the same view as **CSV** or **PDF** via
+  `GET /api/operations/assignments/roster/export?fmt=csv|pdf`.
+- **PATCH /api/operations/assignments/customers/{cid}/quick-edit**
+  supports `latitude/longitude`, `package_id` and `status` in one call.
+- **Map view inline filters** (field staff / office staff / assigned day)
+  wired into the parent `filters` state so the plot refetches live.
+  Header now shows `X customer(s) · Y on map · Z without GPS`.
+
+### Iter 180.1 fixes (from testing agent)
+- `_custCoords` now prefers `c.latitude/c.longitude` and drops the 0,0
+  Africa sentinel — plotted points went from 4 → 844.
+- RosterView status filter changed to "inactive vs everything else" and
+  the pill renders lifecycle statuses (approved / pending_verification)
+  as a distinct yellow badge that refuses toggle to protect verification
+  state.
+- `download()` now checks `r.ok` and surfaces a toast error if the
+  export returns 401/500.
+- Both `/matrix` and `/roster/export` enrich rows with `package_name`
+  looked up from `db.packages` when only `package_id` is cached.
+
+### Iter 180.2 polish
+- `roster/export?status=active` matches the UI (`$nin: [inactive, deleted]`).
+- Map header calls out `<n> without GPS` in red.
+
+### Tests
+- `/app/backend/tests/test_iter180_roster.py` — 18 pytest cases
+- `/app/backend/tests/test_iter181_roster_fixes.py` — 9 pytest cases
+- 27/27 green. Playwright E2E via `iter179_seed.py` JWT injection.
+
+### Files touched
+- `/app/frontend/src/pages/operations/Assignments.jsx`
+- `/app/backend/assignments_routes.py`
+- Fixed pre-existing blockers: `/app/backend/franchise_routes.py`
+  (route shadowing), `/app/backend/routing_service.py` (duplicate
+  `multi_leg_route`).
+
+### Deferred (P2/P3)
+- Split `Assignments.jsx` (~1300 lines) into MapView / RosterView / RosterEditModal modules
+- Paginate/virtualise roster table (~2450 DOM rows)
+- Back-fill 141 dangling `package_id` values (5 deleted packages)
+- Roster export: also honour district/lsgd/ward/zone/q/unassigned filters

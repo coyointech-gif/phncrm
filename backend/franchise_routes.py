@@ -79,6 +79,13 @@ async def list_franchises(status: Optional[str] = None,
     return rows
 
 
+@router.get("/franchise/training")
+async def list_training(user: dict = Depends(get_current_user)):
+    return await db.training_modules.find(
+        {"tenant_id": user["tenant_id"]}, {"_id": 0}
+    ).to_list(100)
+
+
 @router.get("/franchise/{fid}")
 async def get_franchise(fid: str, user: dict = Depends(get_current_user)):
     f = await db.franchises.find_one({"id": fid, "tenant_id": user["tenant_id"]}, {"_id": 0})
@@ -194,10 +201,3 @@ async def add_training(body: TrainingIn,
     await audit(user["tenant_id"], user["id"], "franchise.training.create", doc["id"])
     doc.pop("_id", None)
     return doc
-
-
-@router.get("/franchise/training")
-async def list_training(user: dict = Depends(get_current_user)):
-    return await db.training_modules.find(
-        {"tenant_id": user["tenant_id"]}, {"_id": 0}
-    ).to_list(100)

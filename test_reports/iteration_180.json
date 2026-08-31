@@ -1,0 +1,46 @@
+{
+  "summary": "Iter 180 verification of Operations · Assign Field & Office Staff: new Customer Roster tab + Map View inline filters. Backend: created /app/backend/tests/test_iter180_roster.py (18 pytest cases, all passing) covering PATCH quick-edit (GPS/package/status + 422/404/400/401 edge cases), GET roster/export?fmt=csv|pdf (content-type, headers, non-empty body, filters) and matrix regression (field_staff_id / office_staff_id / day filters, no _id leakage, 2450 customers). Frontend (Playwright, superadmin JWT injected into localStorage since email-OTP 2FA blocks scripted login): all 5 tabs render; map-view-filters row present with map-f-fs/os/day and live count updates (2450 customer(s) · 4 on map -> day=thu -> 4 customer(s) · 2 on map, Clear(1) works); roster toolbar (roster-f-fs/os/day/status + export CSV/PDF) present; GPS quick-edit modal -> PATCH 200 -> badge '✓ OK'; package modal -> PATCH 200 -> cell shows 'RED DROP'; status pill toggles ACTIVE->INACTIVE with 200; CSV (212 KB) and PDF (181 KB) downloads succeed. All feature requirements in the review request verified working. Mutated test customer (8769131f…) was restored to its original lat/lng/status/package afterwards.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PATCH /api/operations/assignments/customers/{id}/quick-edit", "issue": "status quick-edit only accepts active|inactive and blindly overwrites customers.status. Live data holds other lifecycle states ('approved', 'pending_verification', 'rejected' — 1748 of 2450 customers). One roster pill click silently destroys the verification state. Consider a dedicated service_active flag or rejecting the toggle for non active/inactive states."},
+      {"endpoint": "GET /api/operations/assignments/roster/export", "issue": "Export accepts only field_staff_id/office_staff_id/day/status, but the on-screen roster is fed by the parent matrix query which also honours district/lsgd/ward/zone/q/unassigned. With those set the download does NOT match the view (docstring claims it does)."},
+      {"endpoint": "GET /api/operations/assignments/matrix", "issue": "day filter is used verbatim (query['service_days']=day) while roster/export lowercases and validates against DAYS — inconsistent handling of the same param across two endpoints."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MapView / _custCoords (Assignments.jsx ~line 628)", "issue": "Map plots only 4 of 2450 customers ('4 on map') because _custCoords reads only last_location/location/lat/lng and ignores c.latitude / c.longitude. In DB: latitude present on 2446 customers, lat/lng/location on 0, last_location on 4. Consequence: the whole Map View (and the new inline filters) is effectively empty, and GPS fixed via the new roster quick-edit (which writes latitude/longitude) never shows up on the map. RosterView.hasValidGps already handles c.latitude — apply the same fallback in _custCoords.", "selector": "[data-testid=\"assign-map\"]", "priority": "HIGH"},
+      {"component": "RosterView status pill / roster-f-status", "issue": "Pill renders ACTIVE for every status that is not exactly 'inactive', but the client-side filter is a strict equality check (c.status !== filters.status). Selecting Status=Active drops rows from 2450 to 702 while all 2450 were shown as ACTIVE — confusing/incorrect filtering for approved/pending_verification/rejected customers.", "selector": "[data-testid=\"roster-f-status\"]", "priority": "MEDIUM"},
+      {"component": "RosterView Package column / CSV+PDF Package column", "issue": "676 customers have package_id but package_name is never stored (0 docs), so the roster shows '— set' and the exports leave Package blank even though a package is assigned. Resolve name from /packages by package_id (or backfill package_name).", "selector": "[data-testid^=\"roster-pkg-\"]", "priority": "MEDIUM"},
+      {"component": "RosterView download()", "issue": "fetch() result is turned into a blob without checking r.ok, so a 401/500 silently downloads an error body as customer-roster.csv with a green 'Downloaded CSV' toast.", "selector": "[data-testid=\"roster-export-csv\"]", "priority": "MEDIUM"},
+      {"component": "RosterView table", "issue": "Renders all 2450 rows unvirtualised/unpaginated (~17k DOM nodes); tab switch and filter changes are visibly sluggish. Add pagination or virtualisation.", "selector": "[data-testid^=\"roster-row-\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Customer Roster", "issues": ["Package cell is a bare underlined link labelled '— set' — low affordance vs the GPS/status pill buttons in the same row", "No loading skeleton while the 2450-row matrix refetches after a filter change; the table just freezes"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter180_roster.py", "/app/test_reports/pytest/pytest_iter180.xml"],
+  "action_items": [
+    "HIGH: fix _custCoords to fall back to c.latitude/c.longitude so Map View actually plots customers (currently 4/2450) and reflects roster GPS quick-edits",
+    "Populate/resolve package_name so roster + CSV/PDF exports show the assigned package (676 customers affected)",
+    "Reconcile roster status pill vs roster-f-status filter for non active/inactive statuses, and stop quick-edit from overwriting approved/pending_verification",
+    "Check r.ok in RosterView.download() before creating the blob; surface API errors as toasts",
+    "Pass the remaining parent filters (district/lsgd/ward/zone/q/unassigned) to roster/export or document that exports are unfiltered by them",
+    "Paginate/virtualise the roster table"
+  ],
+  "critical_code_review_comments": [
+    "Assignments.jsx is 1284 lines with 6+ view components in one file — split MapView/RosterView/RosterEditModal into modules",
+    "GPS validity logic is duplicated in three places (backend export `abs(lat)>0.1`, RosterView.hasValidGps, _custCoords) with different rules — extract one shared helper per layer",
+    "assignments_routes.py roster_export does local imports of reportlab/csv inside the handler; move to module scope so an ImportError fails at boot, not on user click"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter180_roster.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% of requested flows functional; 1 HIGH pre-existing map-coordinate bug found"},
+  "seed_data_creation": "None. Used existing tenant_rescigo_default customer 8769131f-db26-4a8c-b8e3-564634ef5e17 (manju nath s) for quick-edit tests and restored lat/lng/status/package afterwards.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "Superadmin hello.reactdm@gmail.com / Devalokam@1 (2FA email OTP; OTP is bcrypt-hashed in db.login_otps and there is NO /api/dev/last-otp endpoint, so scripted UI login is impossible — use `python3 /app/test_reports/iter179_seed.py token` to mint a JWT and inject localStorage rescigo_token/rescigo_user).",
+  "context_for_next_testing_agent": "Backend suite for iter180: /app/backend/tests/test_iter180_roster.py (18 tests, all green; restores customer state via module fixture). Playwright auth = page.add_init_script setting localStorage rescigo_token/rescigo_user from iter179_seed.py token. Data facts useful for assertions: tenant has 2450 customers, 2446 with latitude/longitude, only 4 with last_location and 4 with a field staff (all 'sam'), service_days only ['thu','fri'], 0 customers with package_name, statuses = active/approved/pending_verification/rejected, 5 packages. Untested: office-staff roster filter with real data (no customer has responsible_office_staff_id), roster-edit-gps-btn (browser geolocation), export with district/q filters.",
+  "rca_of_the_issue": "Map View emptiness RCA: customer GPS is persisted as top-level `latitude`/`longitude` (confirmed for 2446 docs, and quick-edit writes those same keys), but MapView's _custCoords only inspects c.last_location / c.location / c.lat / c.lng. Only the 4 docs holding a legacy last_location object produce a coordinate, so the map renders 4 dots and the new inline filters appear to do nothing meaningful. Fix: add `c.latitude`/`c.longitude` as the first fallback in _custCoords (same rule RosterView.hasValidGps uses)."
+}

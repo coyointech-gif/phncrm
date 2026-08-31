@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="5" time="2.357" timestamp="2026-08-31T10:38:09.980232+00:00" hostname="agent-env-9c636b93-c34f-4571-a4a9-4001a4f4cb51"><testcase classname="tests.test_iter136_auth_playbook" name="test_admin_bcrypt_hash_uses_2b_format" time="0.006" /><testcase classname="tests.test_iter136_auth_playbook" name="test_real_password_otp_login_sets_httponly_cookies" time="1.226" /><testcase classname="tests.test_iter136_auth_playbook" name="test_cors_uses_explicit_origin_and_allows_credentials" time="0.105"><failure message="AssertionError: assert '*' == 'https://resc...gentagent.com'&#10;  &#10;  - https://rescigo-master-panel.preview.emergentagent.com&#10;  + *">def test_cors_uses_explicit_origin_and_allows_credentials():
+        origin = "https://rescigo-master-panel.preview.emergentagent.com"
+        response = requests.options(
+            f"{API}/auth/login",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+            timeout=20,
+        )
+        assert response.status_code in (200, 204), response.text
+&gt;       assert response.headers.get("access-control-allow-origin") == origin
+E       AssertionError: assert '*' == 'https://resc...gentagent.com'
+E         
+E         - https://rescigo-master-panel.preview.emergentagent.com
+E         + *
+
+tests/test_iter136_auth_playbook.py:88: AssertionError</failure></testcase><testcase classname="tests.test_iter136_auth_playbook" name="test_brute_force_lockout_after_five_failures" time="0.750" /><testcase classname="tests.test_iter136_auth_playbook" name="test_seed_admin_converges_changed_password_hash" time="0.001" /></testsuite></testsuites>

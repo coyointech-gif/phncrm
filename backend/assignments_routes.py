@@ -21,7 +21,7 @@ from typing import Optional, List, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import (db, new_id, now_iso, get_current_user, require_roles,
+from core import (db, audit, new_id, now_iso, get_current_user, require_roles,
                     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
                     ROLE_OFFICE, ROLE_OFFICE_NEW)
 from routing_service import road_route, haversine_km
@@ -235,9 +235,174 @@ async def matrix(
           "responsible_field_staff_name": 1, "responsible_office_staff_id": 1,
           "responsible_office_staff_name": 1, "assigned_vehicle_id": 1,
           "assigned_vehicle_no": 1, "service_days": 1, "location": 1,
-          "last_location": 1, "lat": 1, "lng": 1},
+          "last_location": 1, "lat": 1, "lng": 1,
+          # Iter 180 — extra fields for the Customer Roster tab so the
+          # roster can render GPS status, package + service status in
+          # one round-trip.
+          "latitude": 1, "longitude": 1, "package_id": 1,
+          "package_name": 1, "status": 1, "address": 1},
     ).limit(limit).to_list(limit)
+    # Iter 180.1 — resolve package_name for rows that only carry package_id
+    # (676 customers had id but no cached name).
+    missing = {r.get("package_id") for r in rows
+                if r.get("package_id") and not r.get("package_name")}
+    if missing:
+        pkgs = await db.packages.find(
+            {"tenant_id": tid, "id": {"$in": list(missing)}},
+            {"_id": 0, "id": 1, "name": 1},
+        ).to_list(len(missing))
+        pkg_map = {p["id"]: p.get("name") for p in pkgs}
+        for r in rows:
+            if r.get("package_id") and not r.get("package_name"):
+                r["package_name"] = pkg_map.get(r["package_id"])
     return {"count": len(rows), "customers": rows, "limit": limit}
+
+
+# ── Iter 180 · Customer Roster quick-edit + export ─────────────────
+class QuickEditIn(BaseModel):
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    package_id: Optional[str] = None
+    status: Optional[str] = None  # 'active' | 'inactive'
+
+
+@router.patch("/operations/assignments/customers/{cid}/quick-edit")
+async def customer_quick_edit(cid: str, body: QuickEditIn,
+                                user: dict = Depends(require_roles(*OPS_ROLES))):
+    tid = user["tenant_id"]
+    cust = await db.customers.find_one({"id": cid, "tenant_id": tid},
+                                          {"_id": 0, "id": 1, "name": 1})
+    if not cust: raise HTTPException(404, "Customer not found")
+    upd: dict = {}
+    if body.latitude is not None and body.longitude is not None:
+        if not (-90 <= body.latitude <= 90) or not (-180 <= body.longitude <= 180):
+            raise HTTPException(422, "Invalid latitude / longitude")
+        upd["latitude"] = float(body.latitude)
+        upd["longitude"] = float(body.longitude)
+        upd["location_source"] = "operations_quick_edit"
+        upd["location_verified_at"] = now_iso()
+    if body.package_id is not None:
+        pkg = await db.packages.find_one(
+            {"id": body.package_id, "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1}) if body.package_id else None
+        if body.package_id and not pkg:
+            raise HTTPException(404, "Package not found")
+        upd["package_id"] = body.package_id or None
+        upd["package_name"] = (pkg or {}).get("name") if pkg else None
+    if body.status is not None:
+        if body.status not in ("active", "inactive"):
+            raise HTTPException(422, "status must be 'active' or 'inactive'")
+        upd["status"] = body.status
+    if not upd:
+        raise HTTPException(400, "Nothing to update")
+    upd["updated_at"] = now_iso()
+    await db.customers.update_one({"id": cid, "tenant_id": tid}, {"$set": upd})
+    await audit(tid, user["id"], "assignments.quick_edit", cid,
+                meta={"fields": list(upd.keys())})
+    return {"ok": True, "updated": upd}
+
+
+@router.get("/operations/assignments/roster/export")
+async def roster_export(
+    fmt: str = "csv",
+    field_staff_id: Optional[str] = None,
+    office_staff_id: Optional[str] = None,
+    day: Optional[str] = None,
+    status: Optional[str] = None,
+    user: dict = Depends(require_roles(*OPS_ROLES)),
+):
+    """Iter 180 — Customer Roster export. `fmt=csv|pdf`. Filters mirror
+    the on-screen roster so the download always matches the view."""
+    from fastapi.responses import Response, StreamingResponse
+    tid = user["tenant_id"]
+    query: dict = {"tenant_id": tid, "status": {"$ne": "deleted"}}
+    if field_staff_id: query["responsible_field_staff_id"] = field_staff_id
+    if office_staff_id: query["responsible_office_staff_id"] = office_staff_id
+    if day and day.lower() in DAYS: query["service_days"] = day.lower()
+    # Iter 180.2 — align with roster UI: status=active means "not inactive"
+    # (matches the client-side filter which shows every non-inactive row).
+    if status == "active":
+        query["status"] = {"$nin": ["inactive", "deleted"]}
+    elif status == "inactive":
+        query["status"] = "inactive"
+    rows = await db.customers.find(query, {
+        "_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1,
+        "responsible_field_staff_name": 1, "responsible_office_staff_name": 1,
+        "package_id": 1, "package_name": 1, "service_days": 1, "status": 1,
+        "latitude": 1, "longitude": 1, "address": 1,
+    }).limit(20000).to_list(20000)
+    # Resolve package_name where only package_id is stored.
+    missing = {r.get("package_id") for r in rows
+                if r.get("package_id") and not r.get("package_name")}
+    if missing:
+        pkgs = await db.packages.find(
+            {"tenant_id": tid, "id": {"$in": list(missing)}},
+            {"_id": 0, "id": 1, "name": 1},
+        ).to_list(len(missing))
+        pkg_map = {p["id"]: p.get("name") for p in pkgs}
+        for r in rows:
+            if r.get("package_id") and not r.get("package_name"):
+                r["package_name"] = pkg_map.get(r["package_id"])
+    if fmt == "pdf":
+        import io as _io
+        from reportlab.pdfgen import canvas as _canvas
+        from reportlab.lib.pagesizes import A4 as _A4
+        from reportlab.lib.units import cm as _cm
+        buf = _io.BytesIO(); c = _canvas.Canvas(buf, pagesize=_A4)
+        W, H = _A4
+        c.setFillColorRGB(0.89, 0.13, 0.13); c.rect(0, 0, 0.35 * _cm, H, fill=1, stroke=0)
+        c.setFillColorRGB(0, 0, 0); c.setFont("Helvetica-Bold", 16)
+        c.drawString(1.6 * _cm, H - 1.6 * _cm, "Customer Roster")
+        c.setFont("Helvetica", 8); c.setFillColorRGB(0.4, 0.4, 0.4)
+        c.drawString(1.6 * _cm, H - 2.1 * _cm,
+                      f"{len(rows)} customer(s) · {now_iso()[:19]}")
+        y = H - 2.9 * _cm
+        c.setFont("Helvetica-Bold", 8)
+        headers = ["Code", "Name", "Phone", "Field Staff", "Package", "Days", "GPS", "Status"]
+        xs = [1.6, 3.4, 7.4, 9.7, 12.5, 15.5, 17.4, 19.0]
+        for x, h in zip(xs, headers):
+            c.drawString(x * _cm, y, h)
+        y -= 0.35 * _cm
+        c.setFont("Helvetica", 7)
+        for r in rows:
+            if y < 1.5 * _cm:
+                c.showPage(); y = H - 1.5 * _cm; c.setFont("Helvetica", 7)
+            gps = "OK" if (r.get("latitude") and r.get("longitude") and abs(r["latitude"]) > 0.1) else "—"
+            row = [
+                (r.get("customer_code") or "")[:8],
+                (r.get("name") or "")[:22],
+                (r.get("phone") or "")[:12],
+                (r.get("responsible_field_staff_name") or "")[:16],
+                (r.get("package_name") or "")[:18],
+                ",".join((r.get("service_days") or [])[:3])[:14],
+                gps, (r.get("status") or "active")[:8],
+            ]
+            for x, v in zip(xs, row): c.drawString(x * _cm, y, str(v))
+            y -= 0.32 * _cm
+        c.showPage(); c.save()
+        return Response(content=buf.getvalue(), media_type="application/pdf",
+                         headers={"Content-Disposition": 'attachment; filename="customer-roster.pdf"'})
+    # CSV
+    import csv as _csv
+    from io import StringIO as _SIO
+    out = _SIO(); w = _csv.writer(out)
+    w.writerow(["Customer Code", "Name", "Phone", "Field Staff", "Office Staff",
+                 "Package", "Service Days", "Latitude", "Longitude", "GPS OK",
+                 "Address", "Status"])
+    for r in rows:
+        gps_ok = bool(r.get("latitude") and r.get("longitude") and abs(r["latitude"]) > 0.1)
+        w.writerow([
+            r.get("customer_code", ""), r.get("name", ""), r.get("phone", ""),
+            r.get("responsible_field_staff_name", ""),
+            r.get("responsible_office_staff_name", ""),
+            r.get("package_name", ""),
+            "|".join(r.get("service_days") or []),
+            r.get("latitude", ""), r.get("longitude", ""),
+            "yes" if gps_ok else "no",
+            r.get("address", ""), r.get("status", "active"),
+        ])
+    return Response(content=out.getvalue(), media_type="text/csv",
+                     headers={"Content-Disposition": 'attachment; filename="customer-roster.csv"'})
 
 
 # ─── Summary counts ──────────────────────────────────────────────

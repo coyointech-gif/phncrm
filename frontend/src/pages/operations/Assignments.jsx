@@ -112,7 +112,7 @@ export default function Assignments() {
 
         {/* Tabs */}
         <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden mb-4">
-          {["matrix", "calendar", "map", "route"].map(t => (
+          {["matrix", "calendar", "map", "route", "roster"].map(t => (
             <button key={t} onClick={() => setTab(t)}
                     data-testid={`assign-tab-${t}`}
                     className={`px-3 h-9 text-xs font-medium capitalize ${
@@ -121,7 +121,8 @@ export default function Assignments() {
               {t === "matrix" ? "Assignment list"
                 : t === "calendar" ? "Calendar"
                 : t === "map" ? "Map view"
-                : "Daily route"}
+                : t === "route" ? "Daily route"
+                : "Customer roster"}
             </button>
           ))}
         </div>
@@ -137,9 +138,16 @@ export default function Assignments() {
                        onHistory={setHistoryFor}/>
         )}
         {tab === "calendar" && summary && <CalendarView summary={summary}/>}
-        {tab === "map" && <MapView customers={customers} staff={staff}/>}
+        {tab === "map" && (
+          <MapView customers={customers} staff={staff} officeUsers={officeUsers}
+                    filters={filters} setFilters={setFilters}/>
+        )}
         {tab === "route" && (
           <RouteBuilder staff={staff} vehicles={vehicles} dropLocations={dropLocations}/>
+        )}
+        {tab === "roster" && (
+          <RosterView customers={customers} staff={staff} officeUsers={officeUsers}
+                       filters={filters} setFilters={setFilters} onRefresh={loadAll}/>
         )}
 
         {showAssignModal && (
@@ -620,14 +628,25 @@ const PALETTE = ["#2D5A27", "#0B2B66", "#7A2E18", "#D4A017", "#4A1976",
 
 function _custCoords(c) {
   const ll = c.last_location || c.location || {};
-  const lat = ll.lat ?? ll.latitude ?? c.lat;
-  const lng = ll.lng ?? ll.longitude ?? c.lng;
+  // Iter 180.1 — prefer the canonical `latitude`/`longitude` fields
+  // (2446 / 2450 customers) so quick-edited GPS shows up on the map.
+  const lat = c.latitude ?? ll.lat ?? ll.latitude ?? c.lat;
+  const lng = c.longitude ?? ll.lng ?? ll.longitude ?? c.lng;
   const nlat = Number(lat), nlng = Number(lng);
   if (!Number.isFinite(nlat) || !Number.isFinite(nlng)) return null;
+  // Africa/0,0 sentinel — treat as missing so we don't cluster over Ghana.
+  if (Math.abs(nlat) < 0.1 && Math.abs(nlng) < 0.1) return null;
   return [nlat, nlng];
 }
 
-function MapView({ customers, staff }) {
+function MapView({ customers, staff, officeUsers, filters, setFilters }) {
+  const setF = (k, v) => setFilters(prev => ({ ...prev, [k]: v }));
+  const clearFilters = () => setFilters(prev => ({
+    ...prev, field_staff_id: "", office_staff_id: "", day: "",
+  }));
+  const activeCount = [filters.field_staff_id, filters.office_staff_id, filters.day]
+    .filter(Boolean).length;
+
   const colorFor = useMemo(() => {
     const map = new Map();
     let i = 0;
@@ -662,6 +681,36 @@ function MapView({ customers, staff }) {
   return (
     <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden"
          data-testid="assign-map">
+      {/* Iter 180 — inline filters (mirror parent state) */}
+      <div className="flex flex-wrap items-end gap-2 p-3 border-b border-[#E5E2D9]"
+            data-testid="map-view-filters">
+        <FilterSelect label="Field staff" value={filters.field_staff_id || ""}
+                       onChange={v => setF("field_staff_id", v)}
+                       options={staff.map(s => ({ id: s.id, label: s.name }))}
+                       testid="map-f-fs"/>
+        <FilterSelect label="Office staff" value={filters.office_staff_id || ""}
+                       onChange={v => setF("office_staff_id", v)}
+                       options={officeUsers.map(s => ({ id: s.id, label: s.name || s.email }))}
+                       testid="map-f-os"/>
+        <FilterSelect label="Assigned day" value={filters.day || ""}
+                       onChange={v => setF("day", v)}
+                       options={DAYS.map(d => ({ id: d.code, label: d.label }))}
+                       testid="map-f-day"/>
+        {activeCount > 0 && (
+          <button onClick={clearFilters} data-testid="map-f-clear"
+                   className="h-9 px-3 rounded border border-[#E5E2D9] text-xs">
+            Clear ({activeCount})
+          </button>
+        )}
+        <div className="ml-auto text-[11px] text-[#8A8780]">
+          {customers.length} customer(s) · {points.length} on map
+          {customers.length > points.length && (
+            <span className="ml-2 text-[#B31A1A]">
+              · {customers.length - points.length} without GPS
+            </span>
+          )}
+        </div>
+      </div>
       <div className="grid grid-cols-1 md:grid-cols-4">
         <div className="md:col-span-3" style={{ height: 560 }}>
           {points.length === 0
@@ -999,3 +1048,267 @@ function RouteBuilder({ staff, vehicles, dropLocations }) {
     </div>
   );
 }
+
+// Iter 180 — Customer Roster tab. Filterable table with GPS status,
+// package + on/off toggle. Quick-edit modals for GPS + package. CSV
+// and PDF export via /operations/assignments/roster/export.
+function RosterView({ customers, staff, officeUsers, filters, setFilters, onRefresh }) {
+  const [packages, setPackages] = useState([]);
+  const [edit, setEdit] = useState(null); // {mode:"gps"|"package"|"status", cust}
+  useEffect(() => {
+    api.get("/packages").then(r => setPackages(r.data || []))
+       .catch(() => setPackages([]));
+  }, []);
+
+  const isInactive = (c) => c.status === "inactive";
+  const filtered = useMemo(() => customers.filter(c => {
+    if (filters.status === "active"   && isInactive(c)) return false;
+    if (filters.status === "inactive" && !isInactive(c)) return false;
+    return true;
+  }), [customers, filters.status]);
+
+  const hasValidGps = (c) => {
+    const lat = c.latitude ?? c.location?.lat ?? c.last_location?.lat;
+    const lng = c.longitude ?? c.location?.lng ?? c.last_location?.lng;
+    if (typeof lat !== "number" || typeof lng !== "number") return false;
+    return Math.abs(lat) > 0.1 || Math.abs(lng) > 0.1;
+  };
+
+  const download = async (fmt) => {
+    const params = new URLSearchParams({ fmt });
+    if (filters.field_staff_id) params.set("field_staff_id", filters.field_staff_id);
+    if (filters.office_staff_id) params.set("office_staff_id", filters.office_staff_id);
+    if (filters.day) params.set("day", filters.day);
+    if (filters.status) params.set("status", filters.status);
+    const url = `${process.env.REACT_APP_BACKEND_URL}/api/operations/assignments/roster/export?${params}`;
+    try {
+      const token = localStorage.getItem("rescigo_token");
+      const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) {
+        const msg = await r.text().catch(() => "");
+        throw new Error(`Export failed (${r.status}) ${msg.slice(0, 200)}`);
+      }
+      const blob = await r.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = fmt === "pdf" ? "customer-roster.pdf" : "customer-roster.csv";
+      a.click(); URL.revokeObjectURL(a.href);
+      toast.success(`Downloaded ${fmt.toUpperCase()}`);
+    } catch (e) { toast.error(e?.message || formatApiError(e)); }
+  };
+
+  const toggleStatus = async (c) => {
+    // Only allow simple active⇄inactive toggle. Non-lifecycle statuses
+    // ('approved', 'pending_verification', 'rejected') must be changed
+    // from the customer profile page — silently overwriting them here
+    // would destroy verification state.
+    if (c.status && c.status !== "active" && c.status !== "inactive") {
+      toast.error(`Cannot toggle from '${c.status}' — open the customer profile.`);
+      return;
+    }
+    const next = c.status === "inactive" ? "active" : "inactive";
+    try {
+      await api.patch(`/operations/assignments/customers/${c.id}/quick-edit`,
+                       { status: next });
+      toast.success(`${c.name} → ${next}`);
+      onRefresh();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md p-4">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-end gap-2 mb-3" data-testid="roster-toolbar">
+        <FilterSelect label="Field staff" value={filters.field_staff_id || ""}
+                      onChange={v => setFilters(f => ({ ...f, field_staff_id: v }))}
+                      options={staff.map(s => ({ id: s.id, label: s.name }))}
+                      testid="roster-f-fs"/>
+        <FilterSelect label="Office staff" value={filters.office_staff_id || ""}
+                      onChange={v => setFilters(f => ({ ...f, office_staff_id: v }))}
+                      options={officeUsers.map(s => ({ id: s.id, label: s.name || s.email }))}
+                      testid="roster-f-os"/>
+        <FilterSelect label="Service day" value={filters.day || ""}
+                      onChange={v => setFilters(f => ({ ...f, day: v }))}
+                      options={[
+                        { id: "mon", label: "Monday" }, { id: "tue", label: "Tuesday" },
+                        { id: "wed", label: "Wednesday" }, { id: "thu", label: "Thursday" },
+                        { id: "fri", label: "Friday" }, { id: "sat", label: "Saturday" },
+                        { id: "sun", label: "Sunday" },
+                      ]} testid="roster-f-day"/>
+        <FilterSelect label="Status" value={filters.status || ""}
+                      onChange={v => setFilters(f => ({ ...f, status: v }))}
+                      options={[
+                        { id: "active", label: "Active" },
+                        { id: "inactive", label: "Inactive" },
+                      ]} testid="roster-f-status"/>
+        <div className="ml-auto flex gap-2">
+          <button onClick={() => download("csv")} data-testid="roster-export-csv"
+                  className="h-9 px-3 rounded border border-[#E5E2D9] text-xs">Export CSV</button>
+          <button onClick={() => download("pdf")} data-testid="roster-export-pdf"
+                  className="h-9 px-3 rounded bg-[#2D5A27] text-white text-xs font-medium">Export PDF</button>
+        </div>
+      </div>
+      <div className="text-[11px] text-[#8A8780] mb-2">{filtered.length} customer(s)</div>
+
+      {/* Table */}
+      <div className="overflow-x-auto border border-[#F0ECE3] rounded">
+        <table className="min-w-full text-[12px]">
+          <thead className="bg-[#FAF9F5] text-[10px] uppercase tracking-[0.14em] text-[#5C5A55]">
+            <tr>
+              <th className="p-2 text-left">Customer</th>
+              <th className="p-2 text-left">Phone</th>
+              <th className="p-2 text-left">Field staff</th>
+              <th className="p-2 text-left">Days</th>
+              <th className="p-2 text-left">GPS</th>
+              <th className="p-2 text-left">Package</th>
+              <th className="p-2 text-left">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#F0ECE3]">
+            {filtered.map(c => {
+              const gpsOk = hasValidGps(c);
+              return (
+                <tr key={c.id} data-testid={`roster-row-${c.id}`}>
+                  <td className="p-2">
+                    <div className="font-medium">{c.name}</div>
+                    <div className="text-[10px] text-[#8A8780]">{c.customer_code}</div>
+                  </td>
+                  <td className="p-2">{c.phone}</td>
+                  <td className="p-2">{c.responsible_field_staff_name || <span className="italic text-[#8A8780]">—</span>}</td>
+                  <td className="p-2 text-[10px] uppercase">{(c.service_days || []).join(" · ") || "—"}</td>
+                  <td className="p-2">
+                    <button onClick={() => setEdit({ mode: "gps", cust: c })}
+                            data-testid={`roster-gps-${c.id}`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold ${
+                              gpsOk ? "bg-[#DCEEDC] text-[#1A3317]" : "bg-[#FCE7E7] text-[#B31A1A] border border-[#E42020]"
+                            }`}>
+                      {gpsOk ? "✓ OK" : "✎ Add GPS"}
+                    </button>
+                  </td>
+                  <td className="p-2">
+                    <button onClick={() => setEdit({ mode: "package", cust: c })}
+                            data-testid={`roster-pkg-${c.id}`}
+                            className="text-[11px] underline text-[#2D5A27]">
+                      {c.package_name || <span className="italic text-[#8A8780]">— set</span>}
+                    </button>
+                  </td>
+                  <td className="p-2">
+                    {(() => {
+                      const s = c.status || "active";
+                      const isLifecycle = s !== "active" && s !== "inactive";
+                      const cls = s === "inactive"
+                        ? "bg-[#F7F6F2] text-[#8A8780]"
+                        : isLifecycle
+                          ? "bg-[#FFF3D6] text-[#7A5B00] border border-[#E7C356]"
+                          : "bg-[#DCEEDC] text-[#1A3317]";
+                      return (
+                        <button onClick={() => toggleStatus(c)}
+                                 data-testid={`roster-status-${c.id}`}
+                                 title={isLifecycle ? "Open customer profile to change lifecycle status" : "Toggle active / inactive"}
+                                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${cls}`}>
+                          {s.toUpperCase().replace("_", " ")}
+                        </button>
+                      );
+                    })()}
+                  </td>
+                </tr>
+              );
+            })}
+            {filtered.length === 0 && (
+              <tr><td colSpan={7} className="p-6 text-center text-xs text-[#8A8780] italic">
+                No customers match the current filters.
+              </td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {edit && (
+        <RosterEditModal edit={edit} packages={packages}
+                          onClose={() => setEdit(null)}
+                          onDone={() => { setEdit(null); onRefresh(); }}/>
+      )}
+    </div>
+  );
+}
+
+function RosterEditModal({ edit, packages, onClose, onDone }) {
+  const { mode, cust } = edit;
+  const [lat, setLat] = useState(cust.latitude || "");
+  const [lng, setLng] = useState(cust.longitude || "");
+  const [pkg, setPkg] = useState(cust.package_id || "");
+  const [busy, setBusy] = useState(false);
+
+  const captureGps = () => {
+    if (!navigator.geolocation) { toast.error("GPS not available"); return; }
+    navigator.geolocation.getCurrentPosition(
+      p => { setLat(p.coords.latitude.toFixed(6)); setLng(p.coords.longitude.toFixed(6)); },
+      e => toast.error(`GPS: ${e.message}`),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const body = mode === "gps"
+        ? { latitude: Number(lat), longitude: Number(lng) }
+        : mode === "package" ? { package_id: pkg || null }
+        : {};
+      await api.patch(`/operations/assignments/customers/${cust.id}/quick-edit`, body);
+      toast.success("Saved");
+      onDone();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center px-4"
+         onClick={onClose} data-testid="roster-edit-modal">
+      <div className="bg-white rounded-xl max-w-md w-full p-5" onClick={e => e.stopPropagation()}>
+        <div className="font-heading text-lg mb-1">
+          {mode === "gps" ? "Update GPS" : "Change Package"}
+        </div>
+        <div className="text-xs text-[#8A8780] mb-4">{cust.name}</div>
+        {mode === "gps" && (
+          <>
+            <div className="grid grid-cols-2 gap-2 mb-3">
+              <div><label className="text-[10px] uppercase text-[#5C5A55] font-semibold">Latitude</label>
+                <input value={lat} onChange={e => setLat(e.target.value)}
+                       data-testid="roster-edit-lat"
+                       className="w-full h-9 mt-1 px-2 border border-[#E5E2D9] rounded text-sm font-mono"/></div>
+              <div><label className="text-[10px] uppercase text-[#5C5A55] font-semibold">Longitude</label>
+                <input value={lng} onChange={e => setLng(e.target.value)}
+                       data-testid="roster-edit-lng"
+                       className="w-full h-9 mt-1 px-2 border border-[#E5E2D9] rounded text-sm font-mono"/></div>
+            </div>
+            <button onClick={captureGps} data-testid="roster-edit-gps-btn"
+                    className="w-full h-9 border border-[#2D5A27] text-[#2D5A27] rounded text-xs font-semibold mb-3">
+              Use my browser GPS
+            </button>
+          </>
+        )}
+        {mode === "package" && (
+          <div className="mb-3">
+            <label className="text-[10px] uppercase text-[#5C5A55] font-semibold">Package</label>
+            <select value={pkg} onChange={e => setPkg(e.target.value)}
+                    data-testid="roster-edit-pkg"
+                    className="w-full h-9 mt-1 px-2 border border-[#E5E2D9] rounded text-sm">
+              <option value="">— None</option>
+              {packages.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+        )}
+        <div className="flex gap-2 justify-end">
+          <button onClick={onClose} className="h-9 px-3 border border-[#E5E2D9] rounded text-xs">Cancel</button>
+          <button onClick={save} disabled={busy}
+                  data-testid="roster-edit-save"
+                  className="h-9 px-4 bg-[#2D5A27] text-white rounded text-xs font-semibold disabled:opacity-60">
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+

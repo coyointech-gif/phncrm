@@ -1,0 +1,43 @@
+{
+  "summary": "Iter 181 retest of all six iter180 fixes on Operations · Assign Field & Office Staff. ALL FIXES VERIFIED WORKING. Backend: new /app/backend/tests/test_iter181_roster_fixes.py (9 tests, all pass) + rerun of /app/backend/tests/test_iter180_roster.py (18 tests, all pass) = 27/27 green. Frontend (Playwright, superadmin JWT injected via iter179_seed.py because email-OTP 2FA blocks scripted login): (1) MapView now plots 844 dots vs 4 before — header shows '2450 customer(s) · 844 on map'; day=thu -> '4 customer(s) · 4 on map'; field-staff filter updates plot; Clear(1) restores 2450/844. DB verification explains the 844 (not 2446): 2446 customers hold float latitude, but 1603 of them are the 0.0/0.0 sentinel which the fix deliberately drops, leaving 843 real coords + 1 legacy last_location = 844. So the fix is behaving exactly as designed. (2) Lifecycle pill: 'PENDING VERIFICATION' renders as yellow badge (bg #FFF3D6 / border #E7C356); click produced toast \"Cannot toggle from 'pending_verification' — open the customer profile.\" and ZERO PATCH requests fired (verified via request listener). (3) Active pill toggled ACTIVE->INACTIVE with PATCH 200 and was restored to ACTIVE. (4) roster-f-status=active -> 2450 rows (all non-inactive), =inactive -> 0 rows + 'No customers match the current filters.' (DB currently has 0 inactive customers), correct new semantics. (5) Package enrichment: customer 59a94cea (package_id only, no cached name) now shows 'RED STAR' in the Package column; CSV export has >100 rows with a populated package column. (6) download() r.ok check works: with a bogus token the CSV click produced red toast 'Export failed (401) {\"detail\":\"Invalid token\"}' and NO file was written; valid-token CSV (217 KB) and PDF (181 KB, %PDF magic bytes) still download with correct Content-Type. No regressions found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/operations/assignments/matrix", "issue": "Package enrichment works, but 141 of 675 customers with package_id still show no package name because their package_id points at packages that no longer exist in db.packages (5 dangling ids: f8bcd557…, 361b7146…, 0d8da7a5…, e0fc47ef…, 76432425…; tenant only has 5 live packages). Data-cleanup / backfill issue, not a code bug. UI shows '— set' for them, which is indistinguishable from 'no package assigned'."},
+      {"endpoint": "GET /api/operations/assignments/roster/export", "issue": "status filter semantics now DIVERGE from the UI: the export does query['status']=status, so fmt=csv&status=active returns only status=='active' (703 rows) while the roster screen with Status=Active shows all 2450 non-inactive rows. Export no longer matches the view for that filter."},
+      {"endpoint": "GET /api/operations/assignments/roster/export", "issue": "Still ignores district/lsgd/ward/zone/q/unassigned parent filters (carried over from iter180) — download does not match a filtered view."},
+      {"endpoint": "OPTIONS /api/auth/login (playbook check)", "issue": "Pre-existing, not from this iter: CORS is allow_origins=['*'] with allow_credentials=False (server.py:289-291), so no httpOnly-cookie auth; app uses Bearer token in localStorage. tests/test_iter136_auth_playbook.py::test_cors_uses_explicit_origin_and_allows_credentials fails on this. bcrypt $2b$ hashes, brute-force lockout and seed_admin checks in that file all pass."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "RosterView Package column", "issue": "For the 141 customers with a dangling package_id the cell renders the same italic '— set' as a genuinely unassigned customer. Consider 'Unknown package' / show the id so ops can spot bad data.", "selector": "[data-testid^=\"roster-pkg-\"]", "priority": "LOW"},
+      {"component": "RosterView table", "issue": "Still renders all 2450 rows unpaginated/unvirtualised (~17k DOM nodes); tab switch and filter changes take 3-5 s. Known deferred item.", "selector": "[data-testid^=\"roster-row-\"]", "priority": "LOW"},
+      {"component": "MapView", "issue": "1603 customers have 0.0/0.0 GPS and are silently excluded from the map with no on-screen hint. Suggest showing 'N without GPS' next to 'X on map' so ops know the gap size (Unassigned tile already says 2446).", "selector": "[data-testid=\"map-view-filters\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Customer Roster", "issues": ["No loading skeleton during the 2450-row matrix refetch after a filter change (carried over)", "Package cell remains a bare underlined link with weaker affordance than the GPS/status pills"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter181_roster_fixes.py", "/app/backend/tests/test_iter180_roster.py", "/app/test_reports/pytest/pytest_iter181.xml", "/app/test_reports/pytest/pytest_iter181_auth.xml", "/app/test_reports/iter181_geocheck.py", "/app/test_reports/iter181_pkgcheck.py", "/app/test_reports/iter181_statuscheck.py"],
+  "action_items": [
+    "Optional data cleanup: 141 customers reference 5 non-existent package_ids — backfill or clear those package_id values",
+    "Align roster/export status filter with the new UI semantics (status=active should mean 'not inactive'), or document the difference",
+    "Optionally show '<n> without GPS' in the map header so the 1603 zero-coordinate customers are visible as a data gap"
+  ],
+  "critical_code_review_comments": [
+    "Assignments.jsx is still ~1290 lines with 6 view components — MapView/RosterView/RosterEditModal should be extracted (deferred by main agent, still valid)",
+    "GPS-validity rule is now duplicated in three places with three different thresholds (backend export abs>0.1, RosterView.hasValidGps requires typeof number, _custCoords uses Number() coercion) — extract one shared helper per layer",
+    "Package-name enrichment block is copy-pasted verbatim in matrix and roster_export (~12 lines) — extract an `_enrich_package_names(rows, tid)` helper",
+    "roster_export still does local imports of reportlab/csv inside the handler; move to module scope so ImportError surfaces at boot"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter181_roster_fixes.py", "/app/test_reports/iter181_geocheck.py", "/app/test_reports/iter181_pkgcheck.py", "/app/test_reports/iter181_statuscheck.py"],
+  "success_rate": {"backend": "100% (27/27 iter180+181 tests)", "frontend": "100% of requested flows verified"},
+  "seed_data_creation": "None. Mutated customer 8769131f-db26-4a8c-b8e3-564634ef5e17 (status + lat/lng) during toggle/GPS tests and restored it to active with original coordinates.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Superadmin hello.reactdm@gmail.com / Devalokam@1 (email-OTP 2FA; scripted UI login impossible — use `python3 /app/test_reports/iter179_seed.py token` and inject localStorage rescigo_token/rescigo_user).",
+  "context_for_next_testing_agent": "Data facts (Aug 2026): tenant_rescigo_default has 2450 customers; 2446 with float latitude of which 1603 are 0.0/0.0 sentinel -> 844 plottable on Map View (843 latitude + 1 last_location). Statuses: active 703, pending_verification 1743, rejected 3, approved 1, inactive 0. 675 customers have package_id, 534 resolve to a name, 141 point at 5 deleted packages. 5 live packages (RED DROP/STAR/500/ATGL 56/ELITE). Useful ids: active pill test 8769131f-db26-4a8c-b8e3-564634ef5e17, lifecycle pill 89b3ec47-abb4-4ba3-9bfc-2e2c29887e00 (pending_verification), package-enrichment check 59a94cea-2ccd-407f-836d-0c2adac64db0 (RED STAR). Toast assertions must be read within ~4 s of the action (sonner auto-dismiss) — do not wrap the click in a long expect_download timeout or the toast is gone. Untested still: roster office-staff filter (no customer has responsible_office_staff_id), roster-edit-gps-btn browser geolocation path, export with district/q filters.",
+  "rca_of_the_issue": "Map 'only 844 of 2446' is NOT a bug: _custCoords intentionally rejects the 0,0 Africa sentinel and 1603 customers store latitude=0.0/longitude=0.0. Package '— set' residue for 141 customers is a dangling-foreign-key data problem (package_id refers to packages deleted from db.packages), not an enrichment failure — the lookup resolves every id that still exists."
+}
