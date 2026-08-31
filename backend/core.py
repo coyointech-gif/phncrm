@@ -10,7 +10,18 @@ from motor.motor_asyncio import AsyncIOMotorClient
 
 # ---------- Database ----------
 mongo_url = os.environ["MONGO_URL"]
-_client = AsyncIOMotorClient(mongo_url)
+# Iter 182 · Production RCA (2026-08-31) — default motor pool of 5 was
+# exhausted by the un-debounced Assignments typeahead (1 req/keystroke)
+# + background pollers, parking every read for the 10 s pool wait then
+# tripping the 20 s axios timeout. Raise to 100 to give room for
+# realistic concurrency on the assignments/customers hot paths.
+_client = AsyncIOMotorClient(
+    mongo_url,
+    maxPoolSize=100,
+    minPoolSize=5,
+    waitQueueTimeoutMS=8000,
+    serverSelectionTimeoutMS=8000,
+)
 db = _client[os.environ["DB_NAME"]]
 
 

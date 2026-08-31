@@ -476,4 +476,24 @@ async def create_indexes():
         [("tenant_id", 1), ("customer_id", 1)], unique=True,
         name="uniq_customer_presence",
     )
+    # Iter 182 · Production RCA — indexes flagged missing on rescigo.in.
+    # `/api/customers` full-scans service_requests on every call for the
+    # last-serviced aggregation, and sorts customers by updated_at.
+    await db.customers.create_index(
+        [("tenant_id", 1), ("updated_at", -1)],
+        name="tenant_updated_desc",
+    )
+    await db.service_requests.create_index(
+        [("tenant_id", 1), ("customer_id", 1), ("status", 1)],
+        name="tenant_customer_status",
+    )
+    # Assignment matrix filters:
+    await db.customers.create_index(
+        [("tenant_id", 1), ("responsible_field_staff_id", 1)],
+        name="tenant_field_staff",
+    )
+    await db.customers.create_index(
+        [("tenant_id", 1), ("service_days", 1)],
+        name="tenant_service_days",
+    )
 

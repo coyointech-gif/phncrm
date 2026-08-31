@@ -36,15 +36,21 @@ export default function Assignments() {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [historyFor, setHistoryFor] = useState(null);
 
-  const loadAll = async () => {
+  const loadAll = async (signal) => {
     setLoading(true);
     try {
       const params = { ...filters };
       if (q.trim()) params.q = q.trim();
-      const [c, s, fs, u, v, loc, zones, drops] = await Promise.all([
-        api.get(`/operations/assignments/matrix?${new URLSearchParams(
+      // Iter 182 · only the matrix call needs cancel + light mode —
+      // the other reference lists rarely change and don't block the pool.
+      const matrixP = api.get(
+        `/operations/assignments/matrix?${new URLSearchParams(
           Object.entries(params).filter(([, v]) => v)
-        )}`),
+        )}`,
+        { signal }
+      );
+      const [c, s, fs, u, v, loc, zones, drops] = await Promise.all([
+        matrixP,
         api.get("/operations/assignments/summary"),
         api.get("/staff"),
         api.get("/office-staff").catch(() => ({ data: [] })),
@@ -67,10 +73,27 @@ export default function Assignments() {
         wards:     locs.filter(l => l.type === "ward"),
         zones:     arrayify(zones.data),
       });
-    } catch (e) { toast.error(formatApiError(e)); }
+    } catch (e) {
+      // Silently swallow AbortError from typeahead cancel.
+      if (e?.code === "ERR_CANCELED" || e?.name === "CanceledError"
+           || e?.name === "AbortError") { setLoading(false); return; }
+      toast.error(formatApiError(e));
+    }
     setLoading(false);
   };
-  useEffect(() => { loadAll(); }, [filters, q]);
+  // Iter 182 · debounce the typeahead (300 ms) + cancel in-flight
+  // matrix requests so a fast typer stops firing 1 req/keystroke and
+  // draining the Mongo pool in production.
+  const abortRef = React.useRef(null);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (abortRef.current) abortRef.current.abort();
+      abortRef.current = new AbortController();
+      loadAll(abortRef.current.signal);
+    }, q ? 300 : 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters, q]);
 
   const toggleSelect = (id) => {
     const n = new Set(selected);

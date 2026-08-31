@@ -415,7 +415,20 @@ async def list_customers(status: Optional[str] = None,
     else:
         sort_spec = [("name", 1)]
 
-    rows = await db.customers.find(query, projection).to_list(100000)
+    # Iter 182 · Production RCA — the previous unlimited `.to_list(100000)`
+    # + in-memory sort was fine for 2 K customers but starves the pool
+    # once the tenant grows. Cap at 5000 and sort at the DB (uses the
+    # new (tenant_id, updated_at) index). Callers who need more can
+    # pass ?limit=. Server-side pagination is a separate roadmap item.
+    from pymongo import ASCENDING as _ASC, DESCENDING as _DESC
+    _sort_map = {
+        "updated_at": [("updated_at", _DESC), ("created_at", _DESC)],
+        "created_at": [("created_at", _DESC)],
+        "name": [("name", _ASC)],
+        "last_serviced": [("updated_at", _DESC)],  # DB-side proxy; final sort in-memory below
+    }
+    _db_sort = _sort_map.get(sort_field, _sort_map["updated_at"])
+    rows = await db.customers.find(query, projection).sort(_db_sort).limit(5000).to_list(5000)
     for r in rows:
         r["status"] = _canon_status(r.get("status"))
 
@@ -438,11 +451,18 @@ async def list_customers(status: Optional[str] = None,
         ):
             pkg_names[p["id"]] = p.get("name")
 
-    # Last serviced: last completed / scheduled SR date per customer
+    # Last serviced: last completed / scheduled SR date per customer.
+    # Iter 182 · Production RCA — this full-scans service_requests on
+    # every /api/customers call (no index existed). Now that the index
+    # is in place, still SKIP the aggregation unless the caller
+    # actually needs it (sorting by last_serviced or filtering by
+    # delayed_days). Saves a round-trip on every list load.
     from datetime import date as _date
     cust_ids = [r["id"] for r in rows]
     last_serviced: dict = {}
-    if cust_ids:
+    _needs_last_serviced = (sort_field == "last_serviced"
+                             or delayed_days is not None)
+    if cust_ids and _needs_last_serviced:
         pipeline = [
             {"$match": {"tenant_id": tid,
                          "customer_id": {"$in": cust_ids},

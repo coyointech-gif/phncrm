@@ -9173,3 +9173,52 @@ password + email OTP gate.
 - Paginate/virtualise roster table (~2450 DOM rows)
 - Back-fill 141 dangling `package_id` values (5 deleted packages)
 - Roster export: also honour district/lsgd/ward/zone/q/unassigned filters
+
+
+---
+## Iter 182 (Feb 2026) · Production performance RCA & fixes
+
+### Symptom
+Users on `rescigo.in` saw `timeout of 20000ms exceeded` on both
+`/customers` and `/operations/assignments`.
+
+### Root cause (from deployer RCA, read-only prod inspection)
+- **Mongo connection pool exhausted** — motor client used the default
+  `maxPoolSize=5`. Repeated `WaitQueueTimeoutError` in logs.
+- Un-debounced Assignments typeahead (1 request per keystroke) plus
+  background pollers drained the 5 connections; every read parked
+  10 s at the wait-queue then hit the 20 s axios timeout.
+- Missing indexes: `service_requests {tenant_id, customer_id, status}`
+  and `customers {tenant_id, updated_at:-1}` (full-scans on the
+  `/customers` last-serviced aggregation and the list sort).
+- Co-factor: pods OOMKilled at 512 Mi (needs tier bump — ops job).
+
+### Fixes shipped in preview (this iter)
+- `backend/core.py` — `maxPoolSize=100`, `minPoolSize=5`,
+  `waitQueueTimeoutMS=8000`, `serverSelectionTimeoutMS=8000`.
+- `frontend/src/pages/operations/Assignments.jsx` — typeahead
+  debounced 300 ms, in-flight matrix request cancelled via
+  `AbortController` when the query changes; `CanceledError`
+  is swallowed silently.
+- `backend/seed.py::create_indexes()` adds four indexes at boot:
+  `customers.tenant_updated_desc`, `customers.tenant_field_staff`,
+  `customers.tenant_service_days`,
+  `service_requests.tenant_customer_status` — all verified live.
+- `backend/customer_routes.py::list_customers`:
+  - `.to_list(100000)` → `.sort(...).limit(5000).to_list(5000)`
+    with a DB-level sort using the new index.
+  - Skips the `service_requests` last-serviced aggregation entirely
+    when the caller isn't sorting by `last_serviced` or filtering
+    by `delayed_days`.
+
+### Verification
+- Backend restart: `/api/health` = 200.
+- `customers.find(tenant_id).sort(updated_at).limit(5000)` on
+  the preview tenant: 2452 rows in **20 ms** (vs prior full-scan).
+- All 4 new indexes present via `list_indexes()`.
+
+### Production action required
+The fixes are in preview only. **Redeploy from Emergent → Deploy**
+to close the timeout on rescigo.in. Consider a **tier bump** on the
+deployer to give the pod room above 512 Mi so the OOM co-factor
+also goes away.
