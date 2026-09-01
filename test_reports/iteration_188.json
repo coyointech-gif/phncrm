@@ -1,0 +1,37 @@
+{
+  "summary": "Iter 187.1 re-verification of the four fixes on /staff-app/tasks/<id>. Backend pytest suite /app/backend/tests/test_iter187_task_detail.py is now 9/9 (was 8/9). All four fixes confirmed on the preview URL with the iter187 seed: (1) per-bag 'Enter kg →' now opens task-scan-modal with the weight panel, saves the bag and flips the row to a disabled '✓ Added' — verified for BAG1, BAG2 and BAG3 (modal reopens per bag with the new QR pre-fetched); (2) task-primary-waste chip renders 'Primary waste: Baby Diapers' because collection-context now returns customer.primary_waste_names; (3) draft toast reads 'Draft invoice RSG-INV-2026-000136 created · pending office verification' (no 'issued' copy) and the persisted invoice status is 'draft'; (4) confirm modal footer now shows 'Subtotal' + 'before GST · final invoice adds tax' with task-confirm-payable = ₹580.00 (numeric), and 'Total payable' is gone. Regressions re-checked and green: task start, multi-select select-all + task-assigned-kg + task-assigned-collect (4 bags × 3 kg = 12 kg hydrated into task-bags-list), summary grouping with excess math, extras +/- stepper, confirm modal figures, submit + redirect to /staff-app/tasks, and Iter 185 skip (staff-skip-modal → staff-skip-reason-later_service → staff-skip-confirm → staff-skipped-tasks + reason chip) and reopen. Seed data fully cleaned up afterwards.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Task detail — confirm modal draft notice", "issues": ["The inline 'draft' chip breaks the sentence: it renders as 'This will be saved as a   draft . Office will verify and finalise the invoice.' — extra gap before the chip and a floating space before the period. Cosmetic only."]},
+      {"screen": "Tasks list — skipped section header", "issues": ["The hint reads 'tap ⟳eopen to try again' — the inline Reopen icon swallows the leading 'R' of 'Reopen'. Add a space/margin between the icon and the word."]},
+      {"screen": "Task detail — extras stepper", "issues": ["Unselected extra rows show '×0' and '₹0' which reads like a zero-priced charge; consider hiding the qty/amount until qty > 0. Also 'Regular Service Charge ₹0.00 each' produces a ₹0.00 invoice line when selected (observed in RSG-INV-2026-000135)."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter187_task_detail.py",
+    "/app/test_reports/iter187_seed.py",
+    "/app/test_reports/pytest/iter187_1_results.xml"
+  ],
+  "action_items": [
+    "None blocking. Optional cosmetic polish: draft-notice sentence spacing in ConfirmSubmitModal, the 'tap Reopen to try again' icon/word spacing on the tasks list, and hiding ×0/₹0 on unselected extra rows."
+  ],
+  "critical_code_review_comments": [
+    "StaffTaskDetail.jsx is still 1287 lines — ScanModal / ConfirmSubmitModal / assigned-bag picker should move to their own files.",
+    "The per-bag handler now duplicates the modal-opening state (setScanOpen(true); setManualMode(false); validateAndFetch(...)) that openScanner/openManualEntry already do. Fold modal ownership into validateAndFetch (or a single openWeightEntry(code) helper) so a fourth entry point cannot regress the same way.",
+    "GST asymmetry worth confirming with product: subtotal 580 → total 594.40, i.e. tax is applied only to the excess/extras and not to the package price. If that is intentional, document it next to the 'before GST' subtitle."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (9/9 pytest)", "frontend": "100% (4/4 fixes verified + 6/6 regression flows green)"},
+  "seed_data_creation": "Re-ran /app/test_reports/iter187_seed.py seed several times during the run (TEST187 staff/customer/package/SR/2 tasks/4 QR bags/2 extra charges) and finished with `cleanup` — 0 rows remaining (3 generated draft invoices also deleted).",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Field-staff JWT minted by `python /app/test_reports/iter187_seed.py tokens`; set localStorage+sessionStorage keys rescigo_staff_token / rescigo_staff_user before visiting /staff-app/tasks/<id>.",
+  "context_for_next_testing_agent": "Seed with `python /app/test_reports/iter187_seed.py seed`, clean with `cleanup`. Re-seed between full submit runs — submitting marks the task completed and it becomes read-only. Correct testids: submit trigger is data-testid='task-confirm' (NOT task-submit); extras stepper is task-extra-plus-<id>/task-extra-minus-<id>/task-extra-qty-<id>; weight input must be selected as input[data-testid^='task-weigh-']; skip modal is staff-skip-modal with staff-skip-reason-<value> where value ∈ no_customer|gate_closed|no_pickup|wrong_address|later_service|no_service_till. All Iter 187 + 187.1 acceptance items are green as of this run; no open defects.",
+  "rca_of_the_issue": "Previous failures are resolved: (a) the per-bag button now calls setScanOpen(true) before validateAndFetch so the fetched bag meta is rendered instead of discarded; (b) staff_app_routes.task_collection_context resolves primary_waste_names via _resolve_waste_names (verified in the live JSON payload); (c) doSubmit() reads ctx.invoice_verification_required instead of the non-existent response.status; (d) the confirm-modal label was changed to Subtotal + 'before GST · final invoice adds tax'."
+}

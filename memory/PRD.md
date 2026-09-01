@@ -9389,3 +9389,64 @@ also goes away.
 
 ### Notes
 - Preview only. Redeploy from **Emergent → Deploy** to ship.
+
+
+---
+## Iter 187 + 187.1 (Feb 2026) · Field staff · Task Detail overhaul
+
+### Delivered
+- **Customer hero card** now shows the info a field staff actually
+  needs at the door:
+  - Priority tier pill (VVIP violet / VIP purple) — staff-only badge
+  - Big `#<house_no>` display (`text-2xl font-heading`)
+  - `Landmark: …` on its own line with a marker icon
+  - Primary waste chip (`Primary waste: <names>`) — resolved from
+    `customer.primary_waste_types` server-side
+  - Vehicle-access chip (green/red) with `vehicle_type` appended
+- **QR bag collection · per-bag click-to-enter** — every row in
+  "Bags at this customer" now has an `Enter kg →` button that opens
+  the same weight-entry modal the scanner uses (with the QR
+  pre-fetched). Once saved, the row flips to `✓ Added` (disabled).
+  The existing multi-select + shared-weight bulk collect flow is
+  untouched.
+- **Extra charges +/− stepper** — replaced the checkboxes. `+` adds
+  another copy of the id, `−` removes one. `×N` and per-line total
+  render only when qty > 0. Backend semantics unchanged: the id
+  repeats in `extra_charge_ids` and `_calc_items` books one line
+  per repeat.
+- **Pre-submit confirmation modal** — before generating the
+  invoice, a modal shows: total bags, total kg, package price,
+  excess (with excess-rate math), grouped extras `label × N + ₹`,
+  and the **Subtotal** (green tile, labelled *before GST — final
+  invoice adds tax*). Confirm posts the draft-invoice; Cancel
+  keeps the entries.
+
+### Backend
+- `staff_app_routes.task_collection_context` resolves
+  `customer.primary_waste_names` from `primary_waste_types` and
+  returns them alongside the customer payload.
+
+### Frontend
+- `staff-app/StaffTaskDetail.jsx`:
+  - Customer hero rewritten (~line 353).
+  - Extras stepper (~line 855).
+  - Live summary now groups repeated extras by id (~line 590).
+  - `submit()` split into `submit()` (validates + opens modal) and
+    `doSubmit()` (actually POSTs).
+  - New `ConfirmSubmitModal` component appended.
+  - Per-bag `task-assigned-enter-<qr>` sets `scanOpen=true` then
+    calls `validateAndFetch(qr)`.
+  - Toast copy driven by `ctx.invoice_verification_required`.
+
+### Tests
+- `/app/backend/tests/test_iter187_task_detail.py` — 9/9 green.
+- Playwright E2E — 100 % of Iter 187 acceptance items + all Iter
+  185 skip / reopen regressions green.
+- Seed / cleanup: `/app/test_reports/iter187_seed.py`.
+
+### Notes
+- Preview only. Redeploy to ship to rescigo.in.
+- Deferred (P2): split `StaffTaskDetail.jsx` (~1290 lines) into
+  `ScanModal`, `ConfirmSubmitModal`, `AssignedBagsPicker` modules.
+- Product decision (deferred): whether GST should apply to package
+  price too. Currently ISBILL taxes only excess/extras.

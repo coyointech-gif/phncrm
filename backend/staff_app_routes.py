@@ -1027,6 +1027,10 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
     if customer and customer.get("ward_id"):
         w = await db.wards.find_one({"id": customer["ward_id"]}, {"_id": 0, "name": 1})
         ward_name = (w or {}).get("name")
+    # Iter 187.1 — resolve primary_waste_names for the hero chip.
+    pw_names: list[str] = []
+    if customer and customer.get("primary_waste_types"):
+        pw_names = await _resolve_waste_names(tid, customer["primary_waste_types"])
 
     # Iter 132 — same-day pending bag-delivery banner data.
     pending_bag_delivery = None
@@ -1050,7 +1054,10 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
 
     return {
         "task": t,
-        "customer": (customer or {}) | {"lsgd_name": lsgd_name, "ward_name": ward_name}
+        "customer": (customer or {}) | {
+            "lsgd_name": lsgd_name, "ward_name": ward_name,
+            "primary_waste_names": pw_names,
+        }
                      if customer else None,
         "service_request": {
             "id": (sr or {}).get("id"),

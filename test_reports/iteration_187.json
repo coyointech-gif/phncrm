@@ -1,0 +1,51 @@
+{
+  "summary": "Iter 187 field-staff Task Detail — tested all 5 enhancements end-to-end on the preview URL with a seeded VVIP customer (house_no 42B, landmark, vehicle_access/pickup, primary_waste_types=[Baby Diapers]), a 2 kg-allowance package (₹20/kg excess), 4 in-house QR bags and 2 tenant extra charges. Backend: 9 pytest cases (8 pass / 1 fail). Frontend: hero badges, extras stepper, summary grouping, confirm modal totals, multi-select shared-weight collect, QR manual-entry regression and submit→redirect all verified. Two defects found: per-bag 'Enter kg →' button is a silent no-op (modal never opens) and the primary-waste chip can never render because collection-context does not resolve primary_waste_names.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/staff-app/tasks/{id}/collection-context", "issue": "Returns the raw customer doc, which only has primary_waste_types (UUIDs). The UI reads c.primary_waste_names, so data-testid=task-primary-waste NEVER renders. Resolve names server-side (helper _resolve_waste_names already exists at staff_app_routes.py:804 / used in tasks list at :2266)."},
+      {"endpoint": "POST /api/staff-app/tasks/{id}/draft-invoice", "issue": "Response has no 'status' field, but StaffTaskDetail.doSubmit() reads r.data.status === 'draft' → the success toast always says 'Invoice X issued' even when the invoice is persisted as status=draft (verified RSG-INV-2026-000131 status=draft). Either return status or use ctx.invoice_verification_required for the toast."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffTaskDetail — per-bag click-to-enter (Iter 187 item 3)", "issue": "Clicking task-assigned-enter-<qr> calls validateAndFetch() which sets entryFor, but the ScanModal is rendered only when scanOpen===true (line 938) and the handler never calls setScanOpen(true). Result: the QR is fetched (network 200) and then nothing happens — no modal, no toast, no weight entry. Reproduced twice on TEST187BAG1 and TEST187BAG3: task-scan-modal count = 0, task-weigh-panel count = 0. Fix: setScanOpen(true) (and reset manualMode) before/inside the per-bag handler.", "selector": "[data-testid='task-assigned-enter-<qr>']", "priority": "CRITICAL"},
+      {"component": "StaffTaskDetail — primary waste chip", "issue": "data-testid=task-primary-waste absent on the hero because the backend does not send customer.primary_waste_names (see backend minor issue). All other hero elements render correctly: task-priority-tier-vvip ('vvip'), task-house-no ('#42B'), task-landmark, task-vehicle-access ('Vehicle OK · pickup').", "selector": "[data-testid='task-primary-waste']", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "Confirm modal payable vs final invoice total", "issue": "Modal labels ₹880.00 as 'TOTAL PAYABLE' (pkg 500 + excess 200 + extras 180 = subtotal), but the created invoice total is ₹948.40 (18% GST on the taxable part). Staff quoting this figure to the customer will under-collect. Consider labelling it 'Subtotal (before GST)' or including GST.", "affected_selectors": ["[data-testid='task-confirm-payable']"]}
+    ],
+    "design_issues": [
+      {"screen": "Task detail — live summary card", "issues": ["task-summary (and therefore task-summary-extra-<id>) is gated on bags.length>0 || totalKg>0, so extras added before any weight is entered are invisible in the summary; the ×N stepper row is the only feedback."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter187_task_detail.py",
+    "/app/test_reports/iter187_seed.py",
+    "/app/test_reports/verify_iter187_invoice.py",
+    "/app/test_reports/pytest/iter187_results.xml"
+  ],
+  "action_items": [
+    "CRITICAL: add setScanOpen(true) so task-assigned-enter-<qr> opens the ScanModal in weight-entry mode (StaffTaskDetail.jsx ~line 693).",
+    "Resolve customer.primary_waste_names in /staff-app/tasks/{id}/collection-context so the task-primary-waste chip renders.",
+    "Fix the draft/issued toast copy (draft-invoice response has no 'status').",
+    "Clarify that task-confirm-payable is pre-GST (or add GST) so the field figure matches the invoice total."
+  ],
+  "critical_code_review_comments": [
+    "StaffTaskDetail.jsx is 1277 lines — split ScanModal / ConfirmSubmitModal / assigned-bag picker into separate components.",
+    "validateAndFetch() is reused by three entry points (camera decode, manual lookup, per-bag button) but only two of them open the modal; make the function own the modal state to avoid this class of bug.",
+    "Verified extras repeat semantics are unchanged server-side: extra_charge_ids [EX1,EX1,EX1,EX2] → 3 'Extra: TEST187_night_visit' lines + 1 heavy_lift line, subtotal 880 (finance_routes._calc_items loops without dedupe)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter187_task_detail.py",
+    "/app/test_reports/iter187_seed.py",
+    "/app/test_reports/verify_iter187_invoice.py"
+  ],
+  "success_rate": {"backend": "89% (8/9 pytest)", "frontend": "80% (4/5 Iter-187 items pass; per-bag enter broken, primary-waste chip missing)"},
+  "seed_data_creation": "iter187_seed.py created TEST187 staff (+active duty session), VVIP customer, 2 kg-allowance package, SR, 2 tasks, 4 assigned QR bags, 2 extra charges. All seed data + generated invoice/task_logs deleted on teardown (verified 0 remaining).",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "Field-staff JWT minted by /app/test_reports/iter187_seed.py (python iter187_seed.py tokens); put it in localStorage keys rescigo_staff_token + rescigo_staff_user before visiting /staff-app/tasks/<id>.",
+  "context_for_next_testing_agent": "Re-seed with `python /app/test_reports/iter187_seed.py seed` (prints token, task ids TEST187-TASK / TEST187-TASK-B, extras TEST187-EX1/EX2, bags TEST187BAG1-4) and clean with `cleanup`. VERIFIED WORKING: hero tier/house/landmark/vehicle chips; task-start; multi-select select-all + task-assigned-kg + task-assigned-collect (4 bags × 3 kg = 12 kg, bags hydrate into task-bags-list, '✓ Added' disabled state correct); manual QR entry (task-manual-bag → task-manual-code → task-manual-lookup → input[data-testid^=task-weigh-] → task-weigh-save); camera panel + switch-to-manual; extras +/− stepper (×3 then −1 then +1); task-summary-extra grouping ('label × 3 + ₹150.00'); empty-state toast blocks the confirm modal; confirm modal bags/kg/pkg/excess/extra/payable (4 · 12.00 kg · ₹500 · +₹200 · ₹150 · ₹30 · ₹880) ; cancel/X close; submit POSTs and redirects to /staff-app/tasks with invoice RSG-INV-2026-000131 (subtotal 880, 3 repeat extra lines). STILL BROKEN: task-assigned-enter-<qr> (no modal) and task-primary-waste chip. Note the weight input selector must be input[data-testid^='task-weigh-'] — the bare prefix also matches the panel div.",
+  "rca_of_the_issue": "Per-bag enter: ScanModal render is conditioned on `scanOpen` state only (line 938); the new per-bag button calls validateAndFetch(qr) which sets `entryFor` but leaves scanOpen=false → the fetched bag meta is stored and discarded silently. Primary-waste chip: collection-context spreads the raw customers doc which stores primary_waste_types (UUIDs); primary_waste_names is only computed in the tasks-list and customer routes, so the chip's condition (c.primary_waste_names?.length) is always false."
+}

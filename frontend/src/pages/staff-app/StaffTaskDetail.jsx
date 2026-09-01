@@ -5,6 +5,7 @@ import {
   QrCode, Package, Scales, Play, CheckCircle, MapPin, Phone, User,
   Keyboard, Plus, Warning, WhatsappLogo, ArrowRight, X, Camera,
   Receipt, Lightning, Clock, ListChecks, ArrowLeft, Trash, Info,
+  Truck, Minus,
 } from "@phosphor-icons/react";
 import { Html5Qrcode } from "html5-qrcode";
 import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
@@ -244,14 +245,25 @@ export default function StaffTaskDetail() {
     return { perType, perCategory, totalKg, bagsN };
   }, [bags, nonQrWeights, ctx?.use_qr_bags, ctx?.included_types]);
 
-  const submit = async () => {
+  // Iter 187 — confirm modal state; submit() opens it, doSubmit() performs
+  // the POST after the user taps Confirm.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const submit = () => {
     if (!ctx?.package?.id) {
       toast.error("No package on this task"); return;
     }
-    // Build waste_lines — QR-scanned bags PLUS non-QR entries (when the
-    // superadmin has allowed the category). Iter 170 · already-saved bags
-    // (bulk-collected) are re-submitted with their recorded weight; the
-    // server-side handler treats them as an idempotent no-op.
+    // Fail fast BEFORE opening the modal so the field staff sees the
+    // toast on the entry they need to fix.
+    const anyBags = ctx.use_qr_bags
+      ? bags.some((b) => Number(b.weight_kg) > 0 && b.waste_type_id)
+      : false;
+    const anyNonQr = Object.values(nonQrWeights).some((v) => Number(v) > 0);
+    if (!anyBags && !anyNonQr && (ctx.collected_bags || []).length === 0) {
+      toast.error("Add at least one bag / weight before confirming"); return;
+    }
+    setConfirmOpen(true);
+  };
+  const doSubmit = async () => {
     const qrLines = ctx.use_qr_bags
       ? bags
           .filter((b) => Number(b.weight_kg) > 0 && b.waste_type_id)
@@ -266,9 +278,6 @@ export default function StaffTaskDetail() {
       .filter(([, kg]) => Number(kg) > 0)
       .map(([wt, kg]) => ({ waste_type_id: wt, quantity_kg: Number(kg), manual: false }));
     const wasteLines = [...qrLines, ...nonQrLines];
-    if (wasteLines.length === 0 && (ctx.collected_bags || []).length === 0) {
-      toast.error("Add at least one bag / weight before confirming"); return;
-    }
     setBusy(true);
     try {
       const gps = await getGps().catch(() => ({ latitude: 0, longitude: 0, accuracy: null, address: null }));
@@ -288,18 +297,40 @@ export default function StaffTaskDetail() {
         latitude: gps.latitude, longitude: gps.longitude,
         gps_accuracy: gps.accuracy || null, gps_address: gps.address || null,
       });
-      const isDraft = r.data.status === "draft";
+      const isDraft = ctx.invoice_verification_required;
       toast.success(
         isDraft
           ? `Draft invoice ${r.data.invoice_no} created · pending office verification`
           : `Invoice ${r.data.invoice_no} issued`,
       );
+      setConfirmOpen(false);
       nav("/staff-app/tasks");
     } catch (e) {
       toast.error(formatStaffErr(e));
     }
     setBusy(false);
   };
+
+  // Iter 187 — pre-submit totals for the confirm modal.
+  const previewTotals = useMemo(() => {
+    // Extra charges: sum(amount) grouped by id×count.
+    const extraCounts = extras.reduce((m, id) => { m[id] = (m[id] || 0) + 1; return m; }, {});
+    const extraSum = Object.entries(extraCounts).reduce((sum, [eid, qty]) => {
+      const x = (ctx?.extra_charges || []).find((e) => e.id === eid);
+      return sum + (x ? Number(x.amount) * qty : 0);
+    }, 0);
+    // Package base price.
+    const pkgPrice = Number(ctx?.package?.price || 0);
+    // Excess = sum over categories of max(0, collectedKg - allowedKg) × excessRate.
+    let excessSum = 0;
+    (ctx?.category_allowances || []).forEach((ca) => {
+      const kg = total.perCategory[ca.category] || 0;
+      const over = ca.allowed_quantity_kg > 0 ? Math.max(0, kg - ca.allowed_quantity_kg) : 0;
+      excessSum += over * Number(ca.excess_rate_per_kg || 0);
+    });
+    const payable = pkgPrice + excessSum + extraSum;
+    return { pkgPrice, excessSum, extraSum, extraCounts, payable };
+  }, [extras, ctx?.extra_charges, ctx?.package, ctx?.category_allowances, total]);
 
   if (err) {
     return (
@@ -344,21 +375,50 @@ export default function StaffTaskDetail() {
           </span>
         </div>
 
-        {/* Customer info */}
+        {/* Customer info — Iter 187: house_no big, priority tier badge,
+             landmark, vehicle access, primary waste chip. */}
         <div className="flex items-start gap-3 pt-1">
           <div className="w-11 h-11 rounded-md bg-[#D4E0D1] flex items-center justify-center">
             <User size={20} color="#2D5A27" weight="duotone" />
           </div>
           <div className="flex-1 min-w-0">
-            <div className="font-heading text-lg leading-tight truncate">{c.name || "—"}</div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="font-heading text-lg leading-tight truncate">{c.name || "—"}</div>
+              {c.priority_tier && c.priority_tier !== "regular" && (
+                <span data-testid={`task-priority-tier-${c.priority_tier}`}
+                       title="Priority tier — staff-only badge"
+                       className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-[0.16em] ${
+                         c.priority_tier === "vvip"
+                           ? "bg-[#6D28D9] text-white"
+                           : "bg-[#A855F7] text-white"
+                       }`}>
+                  {c.priority_tier}
+                </span>
+              )}
+            </div>
             {c.phone && (
               <a href={`tel:${c.phone}`} className="text-xs text-[#2D5A27] font-mono inline-flex items-center gap-1">
                 <Phone size={12} weight="fill" />{c.phone}
               </a>
             )}
+            {/* House number — big prominent line so field staff can spot the
+                 door from the road */}
+            {c.house_no && (
+              <div className="mt-1 text-2xl font-heading text-[#1A1A1A] leading-none"
+                    data-testid="task-house-no">
+                #{c.house_no}
+              </div>
+            )}
+            {c.landmark && (
+              <div className="text-[12px] text-[#7A5A11] mt-1"
+                    data-testid="task-landmark">
+                <MapPin size={11} weight="fill" className="inline -mt-0.5 mr-0.5"/>
+                Landmark: <strong>{c.landmark}</strong>
+              </div>
+            )}
             {c.address && (
               <div className="text-[11px] text-[#5C5A55] mt-0.5">
-                {c.address} {c.landmark ? `· ${c.landmark}` : ""}
+                {c.address}
               </div>
             )}
             {(c.lsgd_name || c.ward_name) && (
@@ -366,9 +426,31 @@ export default function StaffTaskDetail() {
                 {[c.lsgd_name, c.ward_name].filter(Boolean).join(" · ")}
               </div>
             )}
-            {c.haritha_mithram_id && (
-              <div className="text-[10px] text-[#7A5A11] mt-0.5 font-mono">HM: {c.haritha_mithram_id}</div>
-            )}
+            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+              {(c.primary_waste_names || []).length > 0 && (
+                <span data-testid="task-primary-waste"
+                       className="text-[10px] px-1.5 py-0.5 rounded bg-[#F0F7EE] text-[#1A3317] border border-[#B5D5AC] font-semibold">
+                  Primary waste: {(c.primary_waste_names || []).join(", ")}
+                </span>
+              )}
+              {c.vehicle_access !== null && c.vehicle_access !== undefined && (
+                <span data-testid="task-vehicle-access"
+                       className={`text-[10px] px-1.5 py-0.5 rounded font-semibold border ${
+                         c.vehicle_access
+                           ? "bg-[#F0F7EE] text-[#1A3317] border-[#B5D5AC]"
+                           : "bg-[#F9EDE7] text-[#7A2E18] border-[#F4C7B9]"
+                       }`}>
+                  <Truck size={9} weight="fill" className="inline -mt-0.5 mr-0.5"/>
+                  Vehicle {c.vehicle_access ? "OK" : "NO"}
+                  {c.vehicle_type ? ` · ${c.vehicle_type}` : ""}
+                </span>
+              )}
+              {c.haritha_mithram_id && (
+                <span className="text-[10px] text-[#7A5A11] font-mono">
+                  HM: {c.haritha_mithram_id}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -538,16 +620,23 @@ export default function StaffTaskDetail() {
           {extras.length > 0 && (ctx.extra_charges || []).length > 0 && (
             <div className="border-t border-white/20 pt-1.5 mt-1 space-y-1" data-testid="task-summary-extras">
               <div className="text-[9px] uppercase tracking-[0.18em] opacity-70">Extra charges</div>
-              {extras.map((eid) => {
-                const x = (ctx.extra_charges || []).find((e) => e.id === eid);
-                if (!x) return null;
-                return (
-                  <div key={eid} className="text-[11px] flex items-center justify-between" data-testid={`task-summary-extra-${eid}`}>
-                    <span className="opacity-80">{extraChargeLabel(x)}</span>
-                    <span className="font-mono">+ ₹{Number(x.amount).toFixed(2)}</span>
-                  </div>
-                );
-              })}
+              {(() => {
+                // Iter 187 — group repeats so extras added multiple times
+                // (via the +/- stepper) render as a single row with ×N.
+                const counts = extras.reduce((m, id) => { m[id] = (m[id] || 0) + 1; return m; }, {});
+                return Object.entries(counts).map(([eid, qty]) => {
+                  const x = (ctx.extra_charges || []).find((e) => e.id === eid);
+                  if (!x) return null;
+                  const total = Number(x.amount) * qty;
+                  return (
+                    <div key={eid} className="text-[11px] flex items-center justify-between"
+                          data-testid={`task-summary-extra-${eid}`}>
+                      <span className="opacity-80">{extraChargeLabel(x)} × {qty}</span>
+                      <span className="font-mono">+ ₹{total.toFixed(2)}</span>
+                    </div>
+                  );
+                });
+              })()}
             </div>
           )}
         </div>
@@ -579,16 +668,16 @@ export default function StaffTaskDetail() {
               </div>
               <div className="divide-y divide-[#F0ECE3] border border-[#F0ECE3] rounded max-h-56 overflow-y-auto">
                 {(assignedBags.in_house || []).map(b => (
-                  <label key={b.qr_code}
-                         data-testid={`task-assigned-row-${b.qr_code}`}
-                         className={`flex items-center gap-2 px-2 py-1.5 text-[12px] cursor-pointer ${
-                           selectedAssigned.has(b.qr_code) ? "bg-[#F0F7EE]" : ""
-                         }`}>
+                  <div key={b.qr_code}
+                        data-testid={`task-assigned-row-${b.qr_code}`}
+                        className={`flex items-center gap-2 px-2 py-1.5 text-[12px] ${
+                          selectedAssigned.has(b.qr_code) ? "bg-[#F0F7EE]" : ""
+                        }`}>
                     <input type="checkbox"
-                           checked={selectedAssigned.has(b.qr_code)}
-                           onChange={() => toggleAssigned(b.qr_code)}
-                           data-testid={`task-assigned-check-${b.qr_code}`}
-                           className="accent-[#2D5A27]"/>
+                            checked={selectedAssigned.has(b.qr_code)}
+                            onChange={() => toggleAssigned(b.qr_code)}
+                            data-testid={`task-assigned-check-${b.qr_code}`}
+                            className="accent-[#2D5A27]"/>
                     <div className="flex-1 min-w-0">
                       <div className="font-mono text-[11px] truncate">{b.qr_code}</div>
                       <div className="text-[10px] text-[#8A8780]">
@@ -599,7 +688,24 @@ export default function StaffTaskDetail() {
                         }`}>{b.status}</span>
                       </div>
                     </div>
-                  </label>
+                    {/* Iter 187 — per-bag click-to-enter: reuse the scan-mode
+                         weight-entry modal with this QR pre-filled. */}
+                    <button type="button"
+                             onClick={() => {
+                               // Iter 187.1 — open the weight-entry modal AND
+                               // reset manual-mode so the per-bag click uses
+                               // the same modal the scanner uses.
+                               setScanOpen(true);
+                               setManualMode(false);
+                               validateAndFetch(b.qr_code);
+                             }}
+                             disabled={busy || bags.some(x => x.qr_code === b.qr_code)}
+                             data-testid={`task-assigned-enter-${b.qr_code}`}
+                             title="Enter this bag's weight individually"
+                             className="h-8 px-2 rounded-md border border-[#B5D5AC] text-[10px] font-semibold text-[#2D5A27] hover:bg-[#F0F7EE] disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1">
+                      {bags.some(x => x.qr_code === b.qr_code) ? "✓ Added" : "Enter kg →"}
+                    </button>
+                  </div>
                 ))}
               </div>
               {/* Iter 170 — shared per-bag weight; billed as `waste_lines` when
@@ -762,27 +868,58 @@ export default function StaffTaskDetail() {
                        className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md text-sm"/>
           </div>
           {(ctx.extra_charges || []).length > 0 && (
-            <details className="bg-white border border-[#E5E2D9] rounded-md p-3" data-testid="task-extras">
-              <summary className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] cursor-pointer">
+            <div className="bg-white border border-[#E5E2D9] rounded-md p-3" data-testid="task-extras">
+              <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mb-2 font-semibold">
                 Extra charges
-              </summary>
-              <div className="pt-2 space-y-1.5">
-                {ctx.extra_charges.map((x) => (
-                  <label key={x.id} className="flex items-center gap-2 text-xs">
-                    <input type="checkbox" checked={extras.includes(x.id)}
-                            onChange={(e) => setExtras(
-                              e.target.checked
-                                ? [...extras, x.id]
-                                : extras.filter((y) => y !== x.id),
-                            )}
-                            data-testid={`task-extra-${x.id}`}
-                            className="w-4 h-4 accent-[#2D5A27]"/>
-                    <span className="flex-1 truncate">{extraChargeLabel(x)}</span>
-                    <span className="text-[#8A8780] font-mono">₹{x.amount}</span>
-                  </label>
-                ))}
               </div>
-            </details>
+              <div className="space-y-1.5">
+                {ctx.extra_charges.map((x) => {
+                  const qty = extras.filter((id) => id === x.id).length;
+                  const inc = () => setExtras([...extras, x.id]);
+                  const dec = () => {
+                    const i = extras.indexOf(x.id);
+                    if (i < 0) return;
+                    const next = [...extras]; next.splice(i, 1); setExtras(next);
+                  };
+                  return (
+                    <div key={x.id} className="flex items-center gap-2 text-xs"
+                         data-testid={`task-extra-row-${x.id}`}>
+                      <button type="button" onClick={inc}
+                               data-testid={`task-extra-plus-${x.id}`}
+                               aria-label={`Add one more ${extraChargeLabel(x)}`}
+                               className="w-8 h-8 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] text-white inline-flex items-center justify-center">
+                        <Plus size={12} weight="bold"/>
+                      </button>
+                      <div className="flex-1 min-w-0">
+                        <div className="truncate">{extraChargeLabel(x)}</div>
+                        <div className="text-[10px] text-[#8A8780]">
+                          ₹{Number(x.amount).toFixed(2)} each
+                        </div>
+                      </div>
+                      {qty > 0 && (
+                        <button type="button" onClick={dec}
+                                 data-testid={`task-extra-minus-${x.id}`}
+                                 aria-label="Remove one"
+                                 className="w-7 h-7 rounded-full border border-[#F4C7B9] text-[#7A2E18] hover:bg-[#F9EDE7] inline-flex items-center justify-center">
+                          <Minus size={11} weight="bold"/>
+                        </button>
+                      )}
+                      {qty > 0 && (
+                        <>
+                          <span data-testid={`task-extra-qty-${x.id}`}
+                                 className="min-w-[2.25rem] text-center text-[13px] font-mono font-semibold text-[#2D5A27]">
+                            ×{qty}
+                          </span>
+                          <span className="text-[11px] font-mono text-[#5C5A55] w-16 text-right">
+                            ₹{(Number(x.amount) * qty).toFixed(0)}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
           <button onClick={submit} disabled={busy}
                   data-testid="task-confirm"
@@ -823,6 +960,24 @@ export default function StaffTaskDetail() {
           onSave={saveBagEntry}
           included={ctx.included_types || []}
           onSwitchManual={() => setManualMode(true)}
+        />
+      )}
+
+      {/* Iter 187 — Pre-submit confirmation with totals */}
+      {confirmOpen && (
+        <ConfirmSubmitModal
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={doSubmit}
+          busy={busy}
+          asDraft={ctx.invoice_verification_required}
+          total={total}
+          extraCounts={previewTotals.extraCounts}
+          extraCharges={ctx.extra_charges || []}
+          pkgName={pkg?.name}
+          pkgPrice={previewTotals.pkgPrice}
+          excessSum={previewTotals.excessSum}
+          extraSum={previewTotals.extraSum}
+          payable={previewTotals.payable}
         />
       )}
     </div>
@@ -1025,3 +1180,114 @@ function ScanModal({
     </div>
   );
 }
+
+// ═════════════════════════════════════════════════════════════════════
+// Iter 187 — Pre-submit confirmation modal. Shows total bags + weight +
+// payable so the field staff double-checks before draft/issue.
+// ═════════════════════════════════════════════════════════════════════
+function ConfirmSubmitModal({
+  onCancel, onConfirm, busy, asDraft, total, extraCounts, extraCharges,
+  pkgName, pkgPrice, excessSum, extraSum, payable,
+}) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-3"
+         onClick={onCancel} data-testid="task-confirm-modal">
+      <div className="bg-white rounded-t-xl sm:rounded-xl w-full max-w-md border border-[#E5E2D9] shadow-lg"
+           onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-[#F0ECE3]">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.18em] text-[#2D5A27] font-semibold">
+              Confirm collection
+            </div>
+            <div className="font-heading text-[16px] text-[#1A1A1A]">
+              Review before {asDraft ? "sending draft" : "issuing invoice"}
+            </div>
+          </div>
+          <button onClick={onCancel} data-testid="task-confirm-close"
+                   className="p-1.5 rounded hover:bg-[#F7F6F2]" aria-label="Close">
+            <X size={14}/>
+          </button>
+        </div>
+        <div className="p-4 space-y-3 text-[13px]">
+          <div className="bg-[#0F1F0C] text-white rounded-md p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] uppercase tracking-[0.18em] opacity-70">Bags collected</span>
+              <span className="text-[10px] uppercase tracking-[0.18em] opacity-70">Total weight</span>
+            </div>
+            <div className="flex items-baseline justify-between mt-1">
+              <span className="font-heading text-2xl" data-testid="task-confirm-bags">
+                {total.bagsN}
+              </span>
+              <span className="font-heading text-2xl font-mono" data-testid="task-confirm-kg">
+                {total.totalKg.toFixed(2)} kg
+              </span>
+            </div>
+          </div>
+
+          <div className="border border-[#F0ECE3] rounded-md divide-y divide-[#F0ECE3]">
+            <div className="flex items-center justify-between px-3 py-2">
+              <span className="text-[#5C5A55]">Package · <strong>{pkgName || "—"}</strong></span>
+              <span className="font-mono" data-testid="task-confirm-pkg">₹{pkgPrice.toFixed(2)}</span>
+            </div>
+            {excessSum > 0 && (
+              <div className="flex items-center justify-between px-3 py-2 bg-[#FFF7E6]">
+                <span className="text-[#7A5A11]">Excess weight charges</span>
+                <span className="font-mono text-[#7A5A11]" data-testid="task-confirm-excess">
+                  + ₹{excessSum.toFixed(2)}
+                </span>
+              </div>
+            )}
+            {Object.entries(extraCounts).map(([eid, qty]) => {
+              const x = (extraCharges || []).find((e) => e.id === eid);
+              if (!x) return null;
+              const amt = Number(x.amount) * qty;
+              return (
+                <div key={eid} className="flex items-center justify-between px-3 py-1.5"
+                      data-testid={`task-confirm-extra-${eid}`}>
+                  <span className="text-[#5C5A55] truncate">
+                    {(x.type || "Extra").replace(/_/g, " ")} × {qty}
+                  </span>
+                  <span className="font-mono text-[#5C5A55]">+ ₹{amt.toFixed(2)}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between px-3 py-3 bg-[#2D5A27] text-white rounded-md">
+            <div>
+              <div className="text-[11px] uppercase tracking-[0.18em] opacity-80">Subtotal</div>
+              <div className="text-[9px] opacity-70">before GST · final invoice adds tax</div>
+            </div>
+            <span className="font-heading text-2xl font-mono" data-testid="task-confirm-payable">
+              ₹{payable.toFixed(2)}
+            </span>
+          </div>
+
+          {asDraft && (
+            <div className="text-[11px] text-[#7A5A11] bg-[#FFF7E6] border border-[#F5C518] rounded p-2 inline-flex items-start gap-1.5">
+              <Info size={12} className="mt-0.5 flex-shrink-0"/>
+              <span>
+                This will be saved as a <strong>draft</strong>.
+                Office will verify and finalise the invoice.
+              </span>
+            </div>
+          )}
+        </div>
+        <div className="p-3 border-t border-[#F0ECE3] flex gap-2">
+          <button onClick={onCancel} data-testid="task-confirm-cancel"
+                   disabled={busy}
+                   className="flex-1 h-11 rounded-md border border-[#E5E2D9] text-[13px] font-semibold text-[#5C5A55] hover:bg-[#F7F6F2] disabled:opacity-50">
+            Review again
+          </button>
+          <button onClick={onConfirm} disabled={busy}
+                   data-testid="task-confirm-submit"
+                   className="flex-1 h-11 rounded-md bg-[#C89E3E] hover:bg-[#B38A2F] text-white text-[13px] font-semibold disabled:opacity-60 inline-flex items-center justify-center gap-1.5">
+            <Receipt size={14} weight="fill"/>
+            {busy ? "Submitting…" : (asDraft ? "Send draft" : "Issue invoice")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+

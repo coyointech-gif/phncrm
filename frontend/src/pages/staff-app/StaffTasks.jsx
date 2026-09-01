@@ -195,7 +195,7 @@ export default function StaffTasks() {
             Skipped
             <Pill count={skipped.length} tone="warn" />
             <span className="ml-1 normal-case tracking-normal text-[10px] text-[#7A5A11]/80 font-normal">
-              tap Reopen to try again
+              tap "Reopen" to try again
             </span>
           </div>
           <div className="space-y-2">
