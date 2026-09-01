@@ -9362,3 +9362,30 @@ also goes away.
 - Preview only. Ship to `rescigo.in` on the next redeploy.
 - Suggested backlog (deferred): split `ServiceRequestList.jsx` and
   `StaffTasks.jsx` into per-component modules (>700-line rule).
+
+
+---
+## Iter 186 (Feb 2026) · Ask Rigo — customer-only + dismissible
+
+### Delivered
+- Ask Rigo FAB now hidden for **all** staff / admin / field-staff
+  sessions (checks both `rescigo_token` and `rescigo_staff_token` in
+  local + session storage). Also added `/admin`, `/adentry`,
+  `/login`, `/emdispatch` to the hide-by-path allowlist so admins
+  who bookmark those routes don't see the widget.
+- Added a small **× close** button on the FAB. Persists a
+  `rescigo:public_chat_dismissed_at` timestamp; widget stays hidden
+  for 6 hours so the customer isn't nagged every navigation. Comes
+  back automatically after that window.
+
+### Verified
+- Smoke test with the screenshot tool: public visitor sees the FAB
+  and the close button; injecting `rescigo_token` hides the FAB;
+  setting the dismiss timestamp hides the FAB. All three states
+  return the expected DOM.
+
+### File touched
+- `/app/frontend/src/components/PublicChatWidget.jsx`
+
+### Notes
+- Preview only. Redeploy from **Emergent → Deploy** to ship.

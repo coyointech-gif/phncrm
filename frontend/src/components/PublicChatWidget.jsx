@@ -41,17 +41,34 @@ const QUICK_LINKS_EXISTING = [
   { id: "chat",       label: "Chat with team", handoff: true },
 ];
 
+const DISMISS_KEY = "rescigo:public_chat_dismissed_at";
+const DISMISS_HOURS = 6;   // FAB reappears after this many hours
+
 // --------------------------------------------------------------
 export default function PublicChatWidget() {
   const [cfg, setCfg] = useState(null);
   const [open, setOpen] = useState(false);
+  // Iter 186 — user-dismissible FAB. Persist for DISMISS_HOURS in
+  // localStorage so the icon doesn't reappear on every navigation.
+  const [dismissed, setDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const ts = Number(localStorage.getItem(DISMISS_KEY) || 0);
+    return ts && (Date.now() - ts) < DISMISS_HOURS * 3600 * 1000;
+  });
+  const dismiss = () => {
+    localStorage.setItem(DISMISS_KEY, String(Date.now()));
+    setDismissed(true);
+  };
 
-  // Hide entirely for logged-in staff/admin users — the topbar bell is
-  // their entry point. Also hide inside the /me customer app (which
-  // has its own /me/chat page) and /staff-app (field-staff mobile).
+  // Iter 186 — chat is customer-facing only. Hide whenever any staff /
+  // admin / field-staff token is present (they get support via the
+  // topbar bell / staff app). Also hide on staff-only routes.
+  const hasAnyStaffToken = typeof window !== "undefined" && (
+    !!localStorage.getItem("rescigo_token")
+    || !!localStorage.getItem("rescigo_staff_token")
+    || !!sessionStorage.getItem("rescigo_staff_token")
+  );
   const path = typeof window !== "undefined" ? window.location.pathname : "";
-  const hasStaffToken = typeof window !== "undefined" &&
-    !!localStorage.getItem("rescigo_token");
   const hideByPath = path.startsWith("/me") || path.startsWith("/staff-app")
       || path.startsWith("/dashboard") || path.startsWith("/customers")
       || path.startsWith("/operations") || path.startsWith("/crm")
@@ -59,17 +76,19 @@ export default function PublicChatWidget() {
       || path.startsWith("/reports") || path.startsWith("/gov")
       || path.startsWith("/partners") || path.startsWith("/inventory")
       || path.startsWith("/qr") || path.startsWith("/routes")
-      || path.startsWith("/staff") || path.startsWith("/workforce");
+      || path.startsWith("/staff") || path.startsWith("/workforce")
+      || path.startsWith("/admin") || path.startsWith("/adentry")
+      || path.startsWith("/login") || path.startsWith("/emdispatch");
 
   useEffect(() => {
-    if (hasStaffToken || hideByPath) return;
+    if (hasAnyStaffToken || hideByPath) return;
     fetch(`${API}/public/chat/config`)
       .then(r => (r.ok ? r.json() : Promise.reject()))
       .then(d => { if (d.enabled) setCfg(d); })
       .catch(() => {});
-  }, [hasStaffToken, hideByPath]);
+  }, [hasAnyStaffToken, hideByPath]);
 
-  if (hasStaffToken || hideByPath || !cfg) return null;
+  if (hasAnyStaffToken || hideByPath || !cfg || dismissed) return null;
 
   return (
     <>
@@ -85,16 +104,28 @@ export default function PublicChatWidget() {
             <span className="w-1.5 h-1.5 rounded-full bg-[#2D5A27] animate-pulse"/>
             Ask Rigo
           </button>
-          <button
-            data-testid="public-chat-fab"
-            onClick={() => setOpen(true)}
-            aria-label="Chat with Rigo"
-            className="w-16 h-16 rounded-full bg-white ring-2 ring-[#C25D38]/60 shadow-2xl hover:scale-105 transition-transform overflow-hidden group"
-          >
-            <img src={RIGO_AVATAR_URL} alt="Rigo"
-                 className="w-full h-full object-cover group-hover:scale-110 transition-transform"/>
-            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#C25D38] ring-2 ring-white animate-pulse"/>
-          </button>
+          <div className="relative">
+            <button
+              data-testid="public-chat-fab"
+              onClick={() => setOpen(true)}
+              aria-label="Chat with Rigo"
+              className="w-16 h-16 rounded-full bg-white ring-2 ring-[#C25D38]/60 shadow-2xl hover:scale-105 transition-transform overflow-hidden group"
+            >
+              <img src={RIGO_AVATAR_URL} alt="Rigo"
+                   className="w-full h-full object-cover group-hover:scale-110 transition-transform"/>
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#C25D38] ring-2 ring-white animate-pulse"/>
+            </button>
+            {/* Iter 186 — user can dismiss the FAB for DISMISS_HOURS. */}
+            <button
+              data-testid="public-chat-fab-close"
+              onClick={dismiss}
+              aria-label="Hide Ask Rigo"
+              title="Hide Ask Rigo for a while"
+              className="absolute -top-1 -left-1 w-5 h-5 rounded-full bg-white border border-[#E5E2D9] text-[#5C5A55] hover:text-[#7A2E18] hover:border-[#C25D38] shadow-md flex items-center justify-center"
+            >
+              <X size={11} weight="bold"/>
+            </button>
+          </div>
           <style>{`
             @keyframes rigo-tag-bounce {
               0%, 92%, 100% { transform: translateY(0); }
