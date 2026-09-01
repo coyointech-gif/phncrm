@@ -9649,3 +9649,32 @@ in-transit / with the staff until the challan is closed.
 - Deferred (from testing agent): update stale `/app/backend/tests/test_staff_app.py`
   admin_token fixture for the 2FA OTP verify flow; split
   `staff_app_routes.py` (~3040 lines) into task/bag/duty modules.
+
+
+---
+## Iter 195 (Feb 2026) · Bag Delivery section on Task detail
+
+### Delivered
+- On `/staff-app/tasks/<id>`, a new **Bag delivery** section sits
+  BEFORE the Service Package section (data-testid=task-bag-delivery-section).
+- Two states:
+  - Pending → the existing tap-target banner (challan, bag count,
+    status) — links to `/staff-app/deliveries?open=<id>`.
+  - No delivery → a neutral chip (data-testid=task-no-bag-delivery)
+    reading *"No bag delivery assigned to you for this customer today."*
+- Section is ALWAYS visible on the task detail (both pre- and
+  post-Start), so field staff can confirm delivery status at a
+  glance instead of scanning for a banner.
+- Removed the previous conditional banner between Package and
+  Start button — its rendering is now consolidated into the new
+  section.
+
+### Backend
+- No changes. Iter 194 delivered-only bag filter still in effect;
+  `pending_bag_delivery` payload untouched.
+
+### Notes
+- Preview only. Redeploy to ship to rescigo.in.
+- Deferred: humanise `pending_bag_delivery.status` (`out_for_delivery`
+  → "Out for delivery"); split StaffTaskDetail.jsx (~1355 lines) into
+  smaller modules.

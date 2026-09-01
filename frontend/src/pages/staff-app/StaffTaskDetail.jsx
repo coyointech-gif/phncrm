@@ -482,6 +482,47 @@ export default function StaffTaskDetail() {
         </div>
       </div>
 
+      {/* Iter 195 — Bag delivery section. ALWAYS visible so the staff
+           can confirm at a glance whether they also have a delivery to
+           make for this customer today. Positioned before the service
+           package so it can't be missed. */}
+      <div className="bg-white border border-[#E5E2D9] rounded-lg p-4"
+            data-testid="task-bag-delivery-section">
+        <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-2">
+          Bag delivery
+        </div>
+        {ctx.pending_bag_delivery ? (
+          <button
+            type="button"
+            onClick={() => nav(`/staff-app/deliveries?open=${ctx.pending_bag_delivery.id}`)}
+            data-testid="task-pending-bag-delivery-banner"
+            className="w-full text-left bg-[#F9E4B7] border-2 border-[#C25D38] rounded-md p-3 flex items-center gap-3 hover:bg-[#F4C7B9]">
+            <Package size={22} weight="duotone" className="text-[#7A2E18] flex-shrink-0"/>
+            <div className="flex-1 min-w-0">
+              <div className="text-[13px] font-semibold text-[#7A2E18]">
+                Bag delivery pending for this customer
+              </div>
+              <div className="text-[11px] text-[#5C5A55] mt-0.5">
+                Challan <b className="font-mono">{ctx.pending_bag_delivery.challan_no}</b>
+                {ctx.pending_bag_delivery.bag_count != null && (
+                  <> · {ctx.pending_bag_delivery.bag_count} bag{ctx.pending_bag_delivery.bag_count !== 1 ? "s" : ""}</>
+                )}
+                {ctx.pending_bag_delivery.status && (
+                  <> · {(ctx.pending_bag_delivery.status || "").replace(/_/g, " ")}</>
+                )} · complete delivery first, then collect
+              </div>
+            </div>
+            <ArrowRight size={14} weight="bold" className="text-[#7A2E18]"/>
+          </button>
+        ) : (
+          <div data-testid="task-no-bag-delivery"
+                className="flex items-center gap-2 text-[12px] text-[#5C5A55] bg-[#F7F6F2] border border-[#E5E2D9] rounded-md p-3">
+            <Package size={16} weight="regular" className="text-[#8A8780] flex-shrink-0"/>
+            <span>No bag delivery assigned to you for this customer today.</span>
+          </div>
+        )}
+      </div>
+
       {/* Package + Included items info */}
       {pkg && (
         <div className="bg-white border border-[#E5E2D9] rounded-lg p-4 space-y-2" data-testid="task-package-info">
@@ -544,31 +585,8 @@ export default function StaffTaskDetail() {
         </div>
       )}
 
-      {/* Iter 132 — Same-day pending bag delivery banner. Shows before
-          the Start button so the staff completes the delivery FIRST.
-          Iter 189 — also show it during in_progress so the delivery
-          reminder doesn't disappear once the staff hits Start. */}
-      {ctx.pending_bag_delivery && (status === "pending" || status === "in_progress") && (
-        <button
-          type="button"
-          onClick={() => nav(`/staff-app/deliveries?open=${ctx.pending_bag_delivery.id}`)}
-          data-testid="task-pending-bag-delivery-banner"
-          className="w-full text-left bg-[#F9E4B7] border-2 border-[#C25D38] rounded-md p-3 flex items-center gap-3 hover:bg-[#F4C7B9]">
-          <Package size={22} weight="duotone" className="text-[#7A2E18] flex-shrink-0"/>
-          <div className="flex-1 min-w-0">
-            <div className="text-[13px] font-semibold text-[#7A2E18]">
-              Bag delivery pending for this customer
-            </div>
-            <div className="text-[11px] text-[#5C5A55] mt-0.5">
-              Challan <b className="font-mono">{ctx.pending_bag_delivery.challan_no}</b>
-              {ctx.pending_bag_delivery.bag_count != null && (
-                <> · {ctx.pending_bag_delivery.bag_count} bag{ctx.pending_bag_delivery.bag_count !== 1 ? "s" : ""}</>
-              )} · complete delivery first, then collect
-            </div>
-          </div>
-          <ArrowRight size={14} weight="bold" className="text-[#7A2E18]"/>
-        </button>
-      )}
+      {/* Iter 195 — old inline banner removed; the always-visible
+           "Bag delivery" section above now covers both states. */}
 
       {/* Start button */}
       {status === "pending" && (
