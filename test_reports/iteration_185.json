@@ -1,0 +1,37 @@
+{
+  "summary": "Iter 185 full BE+FE verification. Backend: 19 pytest cases in /app/backend/tests/test_iter185_duty_skip.py — all PASS (live-agents duty enrichment for on_task/on_break/off_duty/idle incl. break_minutes/current_task_id/employee_status; /staff-app/tasks/{id}/skip keep vs cancel reasons, no_service_till SR reschedule, 400/404 edge cases; /reopen happy + error paths; skipped rows visible in today/backlog/upcoming with locked=False). Frontend: ops SR inbox radar renders Leaflet mini-map (1 container, 6 CircleMarkers) BEFORE the search input, duty chips correct per agent; SR-row duty chips + quick-assign verified end-to-end (POST /service-requests/{id}/schedule with assigned_staff_id/scheduled_date/scheduled_slot/auto_create_task=true → 200, DB shows SR SCHEDULED + auto task, toast 'Assigned to TEST185 Idle (2026-09-01)'). Staff-app skip flow verified: Skip button on active task → modal with all 6 reason radios, snooze date only for no_service_till (confirm blocked without date), later_service → Skipped section with reason label + notes, Reopen returns task to Today; no_service_till + 2026-09-15 → task cancelled and SR rescheduled to 2026-09-15/SCHEDULED. Regressions: iter184 (radar toggle, HIGH/EMERGENCY blink pills, undated pill, nearby search), iter183 fixed-assignment pill, iter182 assignments debounce (2 requests for 5 keystrokes) all pass. All seed data cleaned up.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Ops SR inbox — duty chips", "issues": ["Chip wording is inconsistent between the two surfaces: LiveAgentsRadar renders 'Idle' for duty_status='idle' (ServiceRequestList.jsx dutyChip ~line 816) while the SR-row chip renders 'Free' (~line 1113). The Iter 185 spec asks for 'Free'; pick one label for both."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter185_duty_skip.py",
+    "/app/test_reports/pytest/iter185_results.xml",
+    "/app/test_reports/iter185_seed.py"
+  ],
+  "action_items": [
+    "Optional/cosmetic: unify the idle duty chip label ('Idle' in LiveAgentsRadar vs 'Free' in SR row).",
+    "Optional: skip_task does not clear a previously set `reopened_at` (and reopen leaves `skip_reason` on the doc); harmless today but makes task history ambiguous if a task is skipped→reopened→skipped."
+  ],
+  "critical_code_review_comments": [
+    "Duty precedence in _fetch_active_field_agents(): an OPEN break or a closed attendance (end_at) outranks an in_progress task, so a staff with an in_progress task who also punched out shows 'Off duty' rather than 'On task'. Intentional-looking but worth confirming with product.",
+    "duty enrichment queries db.tasks + db.attendance with $in over all live staff ids (bounded at 500) — fine, no N+1 introduced.",
+    "ServiceRequestList.jsx is ~1494 lines and StaffTasks.jsx ~540; ServiceRequestList should be split (LiveAgentsRadar / SrInboxRow into own files) per the >700-line rule.",
+    "skip_task cascades SR CANCELLED/reschedule but does not write the skip entry into SR skip_history for cancel reasons other than no_service_till (only no_service_till appends history) — inconsistent audit trail on the SR."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter185_duty_skip.py (new)",
+    "/app/test_reports/iter185_seed.py (new, seed/cleanup/tokens)"
+  ],
+  "success_rate": { "backend": "100% (19/19)", "frontend": "100% of Iter185 acceptance items + all listed regressions" },
+  "seed_data_creation": "Seeded and then fully removed: field_staff TEST185-S-* / TEST185F-A-*, staff_tracking pings, attendance rows (open break / end_at), tasks TEST185*-T-*, service_requests TEST185*-SR-*, plus iter184 seed re-run and cleaned. Verified 0 residual TEST18* docs in field_staff/attendance/staff_tracking/tasks/service_requests.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Superadmin JWT minted via /app/test_reports/iter179_seed.py token; field-staff JWT minted by /app/test_reports/iter185_seed.py (HS256 with backend JWT_SECRET, type=staff). FE sessions injected via localStorage keys rescigo_token/rescigo_user and rescigo_staff_token/rescigo_staff_user.",
+  "context_for_next_testing_agent": "Reusable seed: `python /app/test_reports/iter185_seed.py seed|cleanup|tokens` seeds 4 live agents in the 4 duty states + a skip-staff with 3 pending today tasks and SRs (customer 8769131f-... has GPS so nearby_agents populate). Ops FE needs ~20-45s for the SR inbox to finish loading (OSRM/weather enrichment) before sr-quick-assign-* testids exist — wait_for_selector, not fixed sleeps. Staff-app auth is localStorage rescigo_staff_token. All iter185 acceptance criteria verified green; only cosmetic chip-label inconsistency (Idle vs Free) outstanding.",
+  "rca_of_the_issue": "No functional defects found. Only label inconsistency: LiveAgentsRadar.dutyChip maps 'idle'→'Idle' while SrInboxRow maps 'idle'→'Free'."
+}

@@ -193,21 +193,60 @@ async def _fetch_active_field_agents(tid: str, since_hours: int = 6) -> list[dic
             {"_id": 0, "id": 1, "name": 1, "phone": 1, "status": 1, "role": 1},
         ).to_list(500)
     }
+    # Iter 185 — enrich each agent with current duty context so the FE
+    # can render an accurate 'On task' / 'On break · N min' chip and
+    # ops don't dispatch someone who can't respond.
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    on_task_map: dict = {}
+    async for t in db.tasks.find(
+        {"tenant_id": tid, "assigned_staff_id": {"$in": ids},
+          "status": "in_progress"},
+        {"_id": 0, "assigned_staff_id": 1, "id": 1, "start_time": 1},
+    ):
+        on_task_map[t["assigned_staff_id"]] = t
+    break_map: dict = {}
+    async for att in db.attendance.find(
+        {"tenant_id": tid, "staff_id": {"$in": ids}, "date": today},
+        {"_id": 0, "staff_id": 1, "break_events": 1, "end_at": 1},
+    ):
+        # Open break = last break_events entry with start but no end.
+        evts = att.get("break_events") or []
+        open_evt = next((e for e in reversed(evts) if e.get("start") and not e.get("end")), None)
+        break_map[att["staff_id"]] = {"open_break": open_evt, "off_duty": bool(att.get("end_at"))}
+
+    now = datetime.now(timezone.utc)
     agents: list[dict] = []
     for t in tracks:
         try:
             lat = float(t["latitude"]); lng = float(t["longitude"])
         except (TypeError, ValueError, KeyError):
             continue
-        s = staff.get(t.get("staff_id")) or {}
-        # Only "active"-ish staff. Off-duty rows still bubble up if the
-        # ping is fresh, but we tag the status so the picker can filter.
+        sid = t.get("staff_id")
+        s = staff.get(sid) or {}
+        att_ctx = break_map.get(sid) or {}
+        duty = "idle"
+        break_mins = None
+        if att_ctx.get("open_break"):
+            duty = "on_break"
+            try:
+                bstart = datetime.fromisoformat(
+                    att_ctx["open_break"]["start"].replace("Z", "+00:00"))
+                break_mins = round((now - bstart).total_seconds() / 60.0)
+            except (TypeError, ValueError, KeyError):
+                break_mins = None
+        elif att_ctx.get("off_duty"):
+            duty = "off_duty"
+        elif sid in on_task_map:
+            duty = "on_task"
         agents.append({
-            "id": t["staff_id"],
-            "name": s.get("name") or t["staff_id"],
+            "id": sid,
+            "name": s.get("name") or sid,
             "phone": s.get("phone"),
             "role": s.get("role") or "field_staff",
-            "duty_status": s.get("status") or "unknown",
+            "duty_status": duty,
+            "employee_status": s.get("status") or "unknown",
+            "break_minutes": break_mins,
+            "current_task_id": (on_task_map.get(sid) or {}).get("id"),
             "lat": lat,
             "lng": lng,
             "last_seen_at": t.get("updated_at"),

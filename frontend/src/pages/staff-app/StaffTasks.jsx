@@ -3,8 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   MapPin, Phone, Truck, CheckCircle, Package, Lock, Lightning, Clock,
   ArrowRight, House, CalendarBlank, CalendarCheck, MapTrifold, ListBullets,
+  SkipForward, X, ArrowClockwise,
 } from "@phosphor-icons/react";
-import { staffApi } from "../../lib/staffApi";
+import { toast } from "sonner";
+import { staffApi, formatStaffErr } from "../../lib/staffApi";
 import TaskMap from "./TaskMap";
 
 const PRIORITY_STYLE = {
@@ -54,6 +56,7 @@ export default function StaffTasks() {
   const nav = useNavigate();
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [skipFor, setSkipFor] = useState(null);   // task being skipped
   // Iter 122 — list ↔ map view toggle. Persist across mounts so a
   // staff who prefers the map doesn't have to re-select every visit.
   const [view, setView] = useState(() =>
@@ -64,14 +67,25 @@ export default function StaffTasks() {
     localStorage.setItem("rescigo.staff_tasks_view", v);
   };
 
-  useEffect(() => {
+  const load = () => {
+    setLoading(true);
     staffApi.get("/staff-app/tasks")
       .then((r) => setTasks(r.data))
       .finally(() => setLoading(false));
-  }, []);
+  };
+  useEffect(() => { load(); }, []);
+
+  const reopen = async (t) => {
+    try {
+      await staffApi.post(`/staff-app/tasks/${t.id}/reopen`);
+      toast.success("Task reopened");
+      load();
+    } catch (e) { toast.error(formatStaffErr(e)); }
+  };
 
   const iso = todayIso();
   const isOpen = (t) => t.status === "pending" || t.status === "in_progress";
+  const isSkipped = (t) => t.status === "skipped";
 
   // Iter 80 — three time-based buckets so field staff can eyeball
   // what needs clearing today vs later.
@@ -80,6 +94,8 @@ export default function StaffTasks() {
   const upcoming = tasks.filter((t) => !t.is_backlog && t.date && t.date > iso && isOpen(t));
   const current = todayTasks.find((t) => t.is_current);
   const todayQueue = todayTasks.filter((t) => !current || t.id !== current.id);
+  // Iter 185 — skipped bucket (later_service / wrong_address) — tap to reopen.
+  const skipped = tasks.filter(isSkipped);
   const done = tasks.filter(
     (t) => !t.is_backlog && (t.status === "completed" || t.status === "missed"),
   );
@@ -143,7 +159,7 @@ export default function StaffTasks() {
             </span>
           </div>
           <div className="space-y-2">
-            {backlog.map((t) => <Card key={t.id} t={t} backlog />)}
+            {backlog.map((t) => <Card key={t.id} t={t} backlog onSkip={setSkipFor} />)}
           </div>
         </section>
       )}
@@ -160,14 +176,31 @@ export default function StaffTasks() {
               <div className="text-[10px] uppercase tracking-[0.2em] text-[#2D5A27] mb-1 inline-flex items-center gap-1">
                 <Lightning size={10} weight="fill" />Current job
               </div>
-              <Card t={current} primary />
+              <Card t={current} primary onSkip={setSkipFor} />
             </div>
           )}
           {todayQueue.length > 0 && (
             <div className="space-y-2">
-              {todayQueue.map((t) => <Card key={t.id} t={t} locked />)}
+              {todayQueue.map((t) => <Card key={t.id} t={t} locked onSkip={setSkipFor} />)}
             </div>
           )}
+        </section>
+      )}
+
+      {/* Iter 185 — Skipped bucket. Tap Reopen to move back to pending. */}
+      {view === "list" && skipped.length > 0 && (
+        <section data-testid="staff-skipped-tasks">
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#7A5A11] font-semibold mb-2 inline-flex items-center gap-1.5">
+            <SkipForward size={12} weight="fill" />
+            Skipped
+            <Pill count={skipped.length} tone="warn" />
+            <span className="ml-1 normal-case tracking-normal text-[10px] text-[#7A5A11]/80 font-normal">
+              tap Reopen to try again
+            </span>
+          </div>
+          <div className="space-y-2">
+            {skipped.map((t) => <Card key={t.id} t={t} skipped onReopen={reopen} />)}
+          </div>
         </section>
       )}
 
@@ -198,11 +231,17 @@ export default function StaffTasks() {
           </div>
         </section>
       )}
+
+      {skipFor && (
+        <SkipModal task={skipFor}
+                    onClose={() => setSkipFor(null)}
+                    onDone={() => { setSkipFor(null); load(); }}/>
+      )}
     </div>
   );
 }
 
-const Card = ({ t, primary, locked, muted, backlog, upcoming }) => {
+const Card = ({ t, primary, locked, muted, backlog, upcoming, skipped, onSkip, onReopen }) => {
   const c = t.customer || {};
   const isLocked = locked && t.locked;
   const cardCls = primary
@@ -211,11 +250,13 @@ const Card = ({ t, primary, locked, muted, backlog, upcoming }) => {
       ? "bg-[#F9EDE7] border border-[#F4C7B9] hover:border-[#C25D38]"
       : upcoming
         ? "bg-[#F1F5FA] border border-[#DDE7F1] hover:border-[#5A7FA6]"
-        : isLocked
-          ? "bg-[#F7F6F2] border border-dashed border-[#E5E2D9] opacity-80"
-          : muted
-            ? "bg-white border border-[#E5E2D9] opacity-75"
-            : "bg-white border border-[#E5E2D9] hover:border-[#2D5A27]";
+        : skipped
+          ? "bg-[#FFF7E6] border border-[#F5C518] hover:border-[#D4A017]"
+          : isLocked
+            ? "bg-[#F7F6F2] border border-dashed border-[#E5E2D9] opacity-80"
+            : muted
+              ? "bg-white border border-[#E5E2D9] opacity-75"
+              : "bg-white border border-[#E5E2D9] hover:border-[#2D5A27]";
   const Inner = (
     <div className={`block rounded-lg p-4 transition-all ${cardCls}`}>
       <div className="flex items-start gap-3">
@@ -321,6 +362,40 @@ const Card = ({ t, primary, locked, muted, backlog, upcoming }) => {
               Start collection <ArrowRight size={11} weight="bold" />
             </div>
           )}
+          {/* Iter 185 — Skip reason label on skipped cards. */}
+          {skipped && t.skip_reason && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px]"
+                  data-testid={`task-skip-reason-${t.id}`}>
+              <span className="uppercase tracking-[0.14em] text-[#7A5A11] font-semibold">
+                Skipped · {t.skip_reason.replace(/_/g, " ")}
+              </span>
+              {t.skip_notes && (
+                <span className="text-[#5C5A55] italic">"{t.skip_notes}"</span>
+              )}
+            </div>
+          )}
+          {/* Iter 185 — Action row: Skip on active cards, Reopen on skipped. */}
+          {(!skipped && !muted && onSkip && !isLocked
+             && (t.status === "pending" || t.status === "in_progress")) && (
+            <div className="mt-2">
+              <button type="button"
+                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSkip(t); }}
+                       data-testid={`task-skip-${t.id}`}
+                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#7A5A11] hover:text-[#5A4200] px-2 py-1 rounded-md border border-[#F5C518] bg-[#FFF7E6]">
+                <SkipForward size={10} weight="fill"/>Skip
+              </button>
+            </div>
+          )}
+          {skipped && onReopen && (
+            <div className="mt-2">
+              <button type="button"
+                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); onReopen(t); }}
+                       data-testid={`task-reopen-${t.id}`}
+                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2D5A27] hover:text-[#1A3317] px-2 py-1 rounded-md border border-[#B5D5AC] bg-[#F0F7EE]">
+                <ArrowClockwise size={10} weight="fill"/>Reopen
+              </button>
+            </div>
+          )}
           {muted && t.completed_at && (
             <div className="text-[10px] text-[#8A8780] mt-1 inline-flex items-center gap-1">
               <Clock size={9} />Completed {new Date(t.completed_at).toLocaleTimeString()}
@@ -346,3 +421,117 @@ const Card = ({ t, primary, locked, muted, backlog, upcoming }) => {
     </Link>
   );
 };
+
+// Iter 185 — Skip a task with a reason. `later_service` / `wrong_address`
+// keep the task in the list under Skipped (reopen-able); other reasons
+// cancel the underlying SR.
+const SKIP_OPTIONS = [
+  { value: "no_customer",      label: "No customer / no response",      cancels: true },
+  { value: "gate_closed",      label: "Gate closed / locked",           cancels: true },
+  { value: "no_pickup",        label: "Nothing to pick up",             cancels: true },
+  { value: "wrong_address",    label: "Wrong address (keep in list)",   cancels: false },
+  { value: "later_service",    label: "Come back later (keep in list)", cancels: false },
+  { value: "no_service_till",  label: "No service till date (customer travelling)", cancels: true, needsDate: true },
+];
+
+const SkipModal = ({ task, onClose, onDone }) => {
+  const [reason, setReason] = useState("");
+  const [notes, setNotes] = useState("");
+  const [snooze, setSnooze] = useState("");
+  const [busy, setBusy] = useState(false);
+  const opt = SKIP_OPTIONS.find(o => o.value === reason);
+
+  const submit = async () => {
+    if (!reason) { toast.error("Pick a reason"); return; }
+    if (opt?.needsDate && !snooze) { toast.error("Pick the resume date"); return; }
+    setBusy(true);
+    try {
+      await staffApi.post(`/staff-app/tasks/${task.id}/skip`, {
+        reason, notes: notes || null, snooze_until: opt?.needsDate ? snooze : null,
+      });
+      toast.success(opt?.cancels ? "Task cancelled" : "Task skipped — reopen anytime");
+      onDone();
+    } catch (e) { toast.error(formatStaffErr(e)); }
+    setBusy(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-3"
+         onClick={onClose} data-testid="staff-skip-modal">
+      <div className="bg-white rounded-t-xl sm:rounded-xl w-full max-w-md border border-[#E5E2D9] shadow-lg"
+           onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-[#F0ECE3]">
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.18em] text-[#7A5A11] font-semibold">
+              Skip task
+            </div>
+            <div className="font-semibold text-[15px] text-[#1A1A1A] truncate max-w-[240px]">
+              {task.customer?.name || task.sr_request_no || task.id}
+            </div>
+          </div>
+          <button onClick={onClose} data-testid="staff-skip-close"
+                   className="p-1.5 rounded hover:bg-[#F7F6F2]">
+            <X size={14}/>
+          </button>
+        </div>
+        <div className="p-4 space-y-3">
+          <div className="space-y-1.5">
+            {SKIP_OPTIONS.map(o => (
+              <label key={o.value}
+                      data-testid={`staff-skip-reason-${o.value}`}
+                      className={`flex items-start gap-2 p-2 rounded-md border cursor-pointer ${
+                        reason === o.value
+                          ? "border-[#7A5A11] bg-[#FFF7E6]"
+                          : "border-[#E5E2D9] hover:border-[#B5B2AB]"
+                      }`}>
+                <input type="radio" name="reason" value={o.value}
+                        checked={reason === o.value}
+                        onChange={() => setReason(o.value)}
+                        className="mt-0.5"/>
+                <div className="flex-1">
+                  <div className="text-[13px] font-medium text-[#1A1A1A]">{o.label}</div>
+                  <div className={`text-[10px] uppercase tracking-[0.14em] mt-0.5 ${o.cancels ? "text-[#7A2E18]" : "text-[#2D5A27]"}`}>
+                    {o.cancels ? "cancels service" : "keeps in skipped list"}
+                  </div>
+                </div>
+              </label>
+            ))}
+          </div>
+          {opt?.needsDate && (
+            <div>
+              <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">
+                Resume service on
+              </label>
+              <input type="date" value={snooze} onChange={e => setSnooze(e.target.value)}
+                     data-testid="staff-skip-snooze-date"
+                     min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)}
+                     className="w-full mt-1 h-9 px-2 border border-[#E5E2D9] rounded text-[13px]"/>
+            </div>
+          )}
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">
+              Notes (optional)
+            </label>
+            <textarea value={notes} onChange={e => setNotes(e.target.value)}
+                       data-testid="staff-skip-notes"
+                       rows={2}
+                       placeholder="e.g., gate padlocked, security said family away"
+                       className="w-full mt-1 px-2 py-1.5 border border-[#E5E2D9] rounded text-[13px] resize-none"/>
+          </div>
+        </div>
+        <div className="p-3 border-t border-[#F0ECE3] flex gap-2">
+          <button onClick={onClose} data-testid="staff-skip-cancel"
+                   className="flex-1 h-10 rounded-md border border-[#E5E2D9] text-[13px] font-semibold text-[#5C5A55] hover:bg-[#F7F6F2]">
+            Never mind
+          </button>
+          <button onClick={submit} disabled={busy || !reason}
+                   data-testid="staff-skip-confirm"
+                   className="flex-1 h-10 rounded-md bg-[#7A5A11] text-white text-[13px] font-semibold hover:bg-[#5A4200] disabled:opacity-50 inline-flex items-center justify-center gap-1">
+            <SkipForward size={12} weight="fill"/>{busy ? "Skipping…" : "Confirm skip"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+

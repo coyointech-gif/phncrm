@@ -9306,3 +9306,59 @@ also goes away.
 - Preview only. Ship to `rescigo.in` on the next redeploy.
 - Suggested backlog: **extract** `ServiceRequestList.jsx` (~1400 lines)
   into `LiveAgentsRadar`, `SrInboxRow`, `CustomerSrInbox` modules.
+
+
+---
+## Iter 185 (Feb 2026) · Radar map · Duty chips · Quick-assign · Skip flow
+
+### Delivered
+- **LiveAgentsRadar Leaflet mini-map** — expanded panel now shows a
+  clustered CircleMarker map of every live agent (green = fresh ping
+  <15 m, amber <60 m, grey older). Click a marker for a popup with
+  name / phone / duty status.
+- **Duty chip everywhere** — `_fetch_active_field_agents()` now
+  enriches each agent with `duty_status ∈ {on_task, on_break,
+  off_duty, idle}` plus `break_minutes` and `current_task_id`. The FE
+  renders a small pill "On task" / "On break · 12 min" / "Off duty" /
+  "Free" on every card (LiveAgentsRadar + SR row nearby list).
+- **SR-row Quick assign** — every nearby agent card has an
+  `Assign →` link that dispatches the SR to that staff without
+  opening the modal (POST `/service-requests/{id}/schedule` with
+  today's date and the SR's slot).
+- **Staff-app Skip flow** — Skip button on every active task opens a
+  reason picker: `no_customer / gate_closed / no_pickup /
+  wrong_address / later_service / no_service_till (+ date)`.
+  - `later_service` and `wrong_address` set status='skipped'; task
+    stays in list under a new **Skipped** section with a **Reopen**
+    button.
+  - Other reasons set status='cancelled' and cancel the SR
+    (`no_service_till` reschedules the SR to the given date instead).
+
+### Backend
+- `sr_inbox_routes.py::_fetch_active_field_agents()` enriches each
+  agent using `db.tasks (status=in_progress)` and
+  `db.attendance.break_events`.
+- `staff_app_routes.py`:
+  - New `POST /staff-app/tasks/{id}/skip` (body: `{reason,notes?,snooze_until?}`).
+  - New `POST /staff-app/tasks/{id}/reopen`.
+  - `my_tasks()` includes `status='skipped'` rows; skipped rows are
+    always `locked=False`.
+
+### Frontend
+- `ServiceRequestList.jsx` — Leaflet `MapContainer` inside
+  `LiveAgentsRadar`; `dutyChip()` helper; `quickAssign()`
+  handler; `SrInboxDay` and `SrInboxRow` thread `onQuickAssign`.
+- `StaffTasks.jsx` — `SkipModal` component; **Skipped** section;
+  Skip button on active cards; Reopen on skipped cards; `load()`
+  reused after skip / reopen.
+
+### Tests
+- `/app/backend/tests/test_iter185_duty_skip.py` — 19/19 green.
+- Playwright E2E — 100 % of acceptance points, all previous iter
+  regressions green.
+- Seed / cleanup script: `/app/test_reports/iter185_seed.py`.
+
+### Notes
+- Preview only. Ship to `rescigo.in` on the next redeploy.
+- Suggested backlog (deferred): split `ServiceRequestList.jsx` and
+  `StaffTasks.jsx` into per-component modules (>700-line rule).

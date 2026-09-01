@@ -715,10 +715,10 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
          "$or": [
              {"date": d},
              {"date": {"$lt": d},
-              "status": {"$in": ["pending", "in_progress"]},
+              "status": {"$in": ["pending", "in_progress", "skipped"]},
               "sr_deleted": {"$ne": True}, "sr_detached_at": None},
              {"date": {"$gt": d},
-              "status": {"$in": ["pending", "in_progress"]},
+              "status": {"$in": ["pending", "in_progress", "skipped"]},
               "sr_deleted": {"$ne": True}, "sr_detached_at": None},
          ]},
         {"_id": 0},
@@ -844,6 +844,8 @@ async def my_tasks(date: Optional[str] = None, staff: dict = Depends(get_current
         # can clear them in any order.
         if t["status"] in ("completed", "missed", "cancelled"):
             t["locked"] = False  # historic
+        elif t["status"] == "skipped":
+            t["locked"] = False  # Iter 185 — always tap-able so staff can reopen
         elif t.get("date") and t["date"] < d:
             t["locked"] = False  # backlog — always accessible
         elif next_active_id is None:
@@ -2016,6 +2018,117 @@ async def miss_task(tid_: str, staff: dict = Depends(get_current_staff)):
     )
     await audit(tid, staff["id"], "staff.task.miss", tid_)
     return {"success": True}
+
+
+# Iter 185 · Field staff Skip flow.
+# Reasons that KEEP the task in the list (skipped → reopen later):
+#   later_service     — customer asked to come later today / this week
+#   wrong_address     — address mismatch; ops will correct, task stays open
+# Reasons that CANCEL the underlying SR:
+#   no_customer       — customer wasn't home / didn't respond
+#   gate_closed
+#   no_pickup         — nothing to collect (already handed to municipality etc.)
+#   no_service_till   — customer travelling; snooze_until date used to
+#                       reschedule the SR to that date (and cancel today's task)
+SKIP_KEEP_REASONS = {"later_service", "wrong_address"}
+SKIP_CANCEL_REASONS = {"no_customer", "gate_closed", "no_pickup", "no_service_till"}
+
+
+class TaskSkipIn(BaseModel):
+    reason: str
+    notes: Optional[str] = None
+    # For no_service_till only; ISO YYYY-MM-DD.
+    snooze_until: Optional[str] = None
+
+
+@router.post("/staff-app/tasks/{tid_}/skip")
+async def skip_task(tid_: str, body: TaskSkipIn,
+                     staff: dict = Depends(get_current_staff)):
+    tid = staff["tenant_id"]
+    reason = (body.reason or "").strip().lower()
+    if reason not in SKIP_KEEP_REASONS and reason not in SKIP_CANCEL_REASONS:
+        raise HTTPException(400, f"Unknown skip reason '{body.reason}'")
+    t = await db.tasks.find_one(
+        {"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]},
+        {"_id": 0},
+    )
+    if not t:
+        raise HTTPException(404, "Task not found")
+    if t["status"] not in ("pending", "in_progress"):
+        raise HTTPException(400, f"Cannot skip task in '{t['status']}'")
+
+    keep = reason in SKIP_KEEP_REASONS
+    now = now_iso()
+    task_patch: dict = {
+        "skip_reason": reason,
+        "skip_notes": body.notes,
+        "skipped_at": now,
+        "skipped_by": staff["id"],
+        "updated_at": now,
+    }
+    if keep:
+        task_patch["status"] = "skipped"        # stays in list, reopen-able
+    else:
+        task_patch["status"] = "cancelled"
+        task_patch["end_time"] = now
+
+    await db.tasks.update_one(
+        {"id": tid_, "tenant_id": tid}, {"$set": task_patch},
+    )
+
+    # Cascade to the underlying SR when a cancel-reason is chosen.
+    sr_id = t.get("service_request_id")
+    if sr_id and not keep:
+        if reason == "no_service_till" and body.snooze_until:
+            # Reschedule the SR to the snooze date, keep task cancelled.
+            await db.service_requests.update_one(
+                {"id": sr_id, "tenant_id": tid},
+                {"$set": {"scheduled_date": body.snooze_until,
+                            "status": "SCHEDULED",
+                            "updated_at": now,
+                            "skip_history": t.get("skip_history", []) + [{
+                                "task_id": tid_, "reason": reason,
+                                "snooze_until": body.snooze_until,
+                                "notes": body.notes, "at": now,
+                                "by": staff["id"],
+                            }]}},
+            )
+        else:
+            await db.service_requests.update_one(
+                {"id": sr_id, "tenant_id": tid},
+                {"$set": {"status": "CANCELLED",
+                            "cancellation_reason": reason,
+                            "cancelled_at": now,
+                            "cancelled_by": staff["id"],
+                            "updated_at": now}},
+            )
+    await audit(tid, staff["id"], f"staff.task.skip.{reason}", tid_)
+    return {"success": True, "status": task_patch["status"], "reason": reason}
+
+
+@router.post("/staff-app/tasks/{tid_}/reopen")
+async def reopen_skipped_task(tid_: str,
+                                staff: dict = Depends(get_current_staff)):
+    """Move a task back from 'skipped' to 'pending' so the field staff
+    can pick it up again the same day."""
+    tid = staff["tenant_id"]
+    t = await db.tasks.find_one(
+        {"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]},
+        {"_id": 0},
+    )
+    if not t:
+        raise HTTPException(404, "Task not found")
+    if t["status"] != "skipped":
+        raise HTTPException(400, f"Task is '{t['status']}' — nothing to reopen")
+    await db.tasks.update_one(
+        {"id": tid_, "tenant_id": tid},
+        {"$set": {"status": "pending",
+                    "reopened_at": now_iso(),
+                    "updated_at": now_iso()},
+          "$unset": {"skipped_at": ""}},
+    )
+    await audit(tid, staff["id"], "staff.task.reopen", tid_)
+    return {"success": True, "status": "pending"}
 
 
 # ═══════════════════════════════════════════════════════════════════════

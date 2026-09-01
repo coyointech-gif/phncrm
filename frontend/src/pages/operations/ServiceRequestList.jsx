@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
+import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
+import "leaflet/dist/leaflet.css";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
@@ -604,6 +606,24 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
     }];
   }, [data, sortBy]);
 
+  // Iter 185 — quick-assign in the row: post directly to /schedule
+  // with today + the SR's preferred slot (or empty).
+  const quickAssign = async (sr, agent) => {
+    const date = sr.scheduled_date || sr.preferred_date
+                 || new Date().toISOString().slice(0, 10);
+    try {
+      await api.post(`/service-requests/${sr.id}/schedule`, {
+        assigned_staff_id: agent.id,
+        scheduled_date: date,
+        scheduled_slot: sr.scheduled_slot || sr.preferred_slot || null,
+        auto_create_task: true,
+      });
+      toast.success(`Assigned to ${agent.name} (${date})`);
+      load();
+      onAssign?.();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
   return (
     <section className="bg-white border border-[#E5E2D9] rounded-md mb-5"
              data-testid="sr-inbox">
@@ -691,6 +711,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
             {sortedDays.filter(d => d.total_count > 0).map(day => (
               <SrInboxDay key={day.date} day={day}
                           onAssign={setAssignFor}
+                          onQuickAssign={quickAssign}
                           onReschedule={setRescheduleFor}/>
             ))}
           </div>
@@ -711,7 +732,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
   );
 }
 
-function SrInboxDay({ day, onAssign, onReschedule }) {
+function SrInboxDay({ day, onAssign, onReschedule, onQuickAssign }) {
   const isFlat = !!day._flat;
   return (
     <div className="rounded border border-[#F0ECE3] overflow-hidden"
@@ -732,7 +753,8 @@ function SrInboxDay({ day, onAssign, onReschedule }) {
       <div className="divide-y divide-[#F0ECE3]">
         {day.requests.map(r => (
           <SrInboxRow key={r.id} r={r} showDate={isFlat}
-                      onAssign={onAssign} onReschedule={onReschedule}/>
+                      onAssign={onAssign} onReschedule={onReschedule}
+                      onQuickAssign={onQuickAssign}/>
         ))}
       </div>
     </div>
@@ -773,6 +795,29 @@ function LiveAgentsRadar() {
   }, [agents, q]);
 
   const freshest = agents[0]?.minutes_ago;
+  // Iter 185 — Leaflet mini-map center + zoom based on agent spread.
+  const mapCenter = useMemo(() => {
+    if (agents.length === 0) return [10.85, 76.27];
+    const lats = agents.map(a => a.lat).filter(v => Number.isFinite(v));
+    const lngs = agents.map(a => a.lng).filter(v => Number.isFinite(v));
+    if (lats.length === 0) return [10.85, 76.27];
+    return [
+      (Math.min(...lats) + Math.max(...lats)) / 2,
+      (Math.min(...lngs) + Math.max(...lngs)) / 2,
+    ];
+  }, [agents]);
+  const dutyChip = (a) => {
+    const s = (a.duty_status || "unknown").toLowerCase();
+    if (s === "active" || s === "on_duty" || s === "on_task")
+      return { text: "On task", cls: "bg-[#DCEEDC] text-[#1A3317]" };
+    if (s === "break" || s === "on_break")
+      return { text: `On break${a.break_minutes ? ` · ${a.break_minutes} min` : ""}`,
+                cls: "bg-[#F9E4B7] text-[#7A5A11]" };
+    if (s === "idle") return { text: "Free", cls: "bg-[#E6E6E6] text-[#5C5A55]" };
+    if (s === "off_duty" || s === "off")
+      return { text: "Off duty", cls: "bg-[#F4C7B9] text-[#7A2E18]" };
+    return { text: s.toUpperCase(), cls: "bg-[#F7F6F2] text-[#8A8780]" };
+  };
   return (
     <div className="mb-3 rounded-md border border-[#E5E2D9] bg-gradient-to-r from-[#F7F6F2] to-white overflow-hidden"
          data-testid="live-agents-radar">
@@ -798,11 +843,41 @@ function LiveAgentsRadar() {
         <span className="ml-auto text-[11px] text-[#5C5A55]">{open ? "▾" : "▸"}</span>
       </button>
       {open && (
-        <div className="border-t border-[#E5E2D9] p-3">
+        <div className="border-t border-[#E5E2D9] p-3 space-y-3">
+          {/* Iter 185 — mini-map so ops can see agent clusters at a glance. */}
+          {agents.length > 0 && (
+            <div className="h-56 rounded overflow-hidden border border-[#F0ECE3]"
+                  data-testid="live-agents-map">
+              <MapContainer center={mapCenter} zoom={11} style={{ height: "100%", width: "100%" }}
+                             scrollWheelZoom={false}>
+                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                            attribution='&copy; OpenStreetMap'/>
+                {agents.filter(a => Number.isFinite(a.lat) && Number.isFinite(a.lng)).map(a => {
+                  const fresh = (a.minutes_ago ?? 999) < 15;
+                  const stale = (a.minutes_ago ?? 999) >= 60;
+                  const color = fresh ? "#2D5A27" : stale ? "#8A8780" : "#D4A017";
+                  return (
+                    <CircleMarker key={a.id} center={[a.lat, a.lng]}
+                                   radius={7} pathOptions={{ color, fillColor: color, fillOpacity: 0.75 }}>
+                      <Popup>
+                        <div className="text-[12px]">
+                          <div className="font-semibold">{a.name}</div>
+                          {a.phone && <div className="font-mono text-[10px]">{a.phone}</div>}
+                          <div className="text-[10px] text-gray-500">
+                            {a.minutes_ago != null ? `${a.minutes_ago} min ago` : "—"} · {dutyChip(a).text}
+                          </div>
+                        </div>
+                      </Popup>
+                    </CircleMarker>
+                  );
+                })}
+              </MapContainer>
+            </div>
+          )}
           <input value={q} onChange={e => setQ(e.target.value)}
                  data-testid="live-agents-search"
                  placeholder="Search all live staff by name / phone / duty status…"
-                 className="w-full h-8 px-2 mb-2 border border-[#E5E2D9] rounded text-[12px]
+                 className="w-full h-8 px-2 border border-[#E5E2D9] rounded text-[12px]
                             focus:outline-none focus:border-[#2D5A27]"/>
           {agents.length === 0 && (
             <div className="text-[12px] italic text-[#8A8780] py-3 text-center">
@@ -815,35 +890,37 @@ function LiveAgentsRadar() {
             </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-72 overflow-y-auto">
-            {filtered.map(a => (
-              <a key={a.id}
-                 href={`https://www.google.com/maps/search/?api=1&query=${a.lat},${a.lng}`}
-                 target="_blank" rel="noopener noreferrer"
-                 data-testid={`live-agent-${a.id}`}
-                 className="flex items-start gap-2 px-2 py-1.5 rounded border border-[#F0ECE3] bg-white hover:border-[#2D5A27] transition">
-                <div className={`mt-1 w-1.5 h-1.5 rounded-full flex-none ${
-                  (a.minutes_ago ?? 999) < 15 ? "bg-[#2D5A27]"
-                    : (a.minutes_ago ?? 999) < 60 ? "bg-[#D4A017]"
-                    : "bg-[#8A8780]"
-                }`}/>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-medium text-[12px] text-[#1A1A1A] truncate">{a.name}</span>
-                    {a.duty_status && a.duty_status !== "active" && (
-                      <span className="text-[9px] px-1 py-0.5 rounded bg-[#F7F6F2] text-[#8A8780] uppercase font-semibold">
-                        {a.duty_status}
+            {filtered.map(a => {
+              const chip = dutyChip(a);
+              return (
+                <a key={a.id}
+                   href={`https://www.google.com/maps/search/?api=1&query=${a.lat},${a.lng}`}
+                   target="_blank" rel="noopener noreferrer"
+                   data-testid={`live-agent-${a.id}`}
+                   className="flex items-start gap-2 px-2 py-1.5 rounded border border-[#F0ECE3] bg-white hover:border-[#2D5A27] transition">
+                  <div className={`mt-1 w-1.5 h-1.5 rounded-full flex-none ${
+                    (a.minutes_ago ?? 999) < 15 ? "bg-[#2D5A27]"
+                      : (a.minutes_ago ?? 999) < 60 ? "bg-[#D4A017]"
+                      : "bg-[#8A8780]"
+                  }`}/>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-medium text-[12px] text-[#1A1A1A] truncate">{a.name}</span>
+                      <span className={`text-[9px] px-1 py-0.5 rounded font-semibold ${chip.cls}`}
+                             data-testid={`live-agent-duty-${a.id}`}>
+                        {chip.text}
                       </span>
-                    )}
+                    </div>
+                    {a.phone && <div className="text-[10px] font-mono text-[#5C5A55]">{a.phone}</div>}
+                    <div className="text-[10px] text-[#8A8780]">
+                      {a.minutes_ago != null ? `${a.minutes_ago} min ago` : "—"}
+                      {" · "}
+                      <span className="font-mono">{a.lat?.toFixed(4)}, {a.lng?.toFixed(4)}</span>
+                    </div>
                   </div>
-                  {a.phone && <div className="text-[10px] font-mono text-[#5C5A55]">{a.phone}</div>}
-                  <div className="text-[10px] text-[#8A8780]">
-                    {a.minutes_ago != null ? `${a.minutes_ago} min ago` : "—"}
-                    {" · "}
-                    <span className="font-mono">{a.lat?.toFixed(4)}, {a.lng?.toFixed(4)}</span>
-                  </div>
-                </div>
-              </a>
-            ))}
+                </a>
+              );
+            })}
           </div>
         </div>
       )}
@@ -851,7 +928,7 @@ function LiveAgentsRadar() {
   );
 }
 
-function SrInboxRow({ r, onAssign, onReschedule, showDate }) {
+function SrInboxRow({ r, onAssign, onReschedule, onQuickAssign, showDate }) {
   const nav = useNavigate();
   const urgent = r.is_urgent;
   const delayTier = r.delay?.tier || "none";
@@ -1028,36 +1105,62 @@ function SrInboxRow({ r, onAssign, onReschedule, showDate }) {
           </div>
         )}
         <div className="space-y-1">
-          {(agentQ ? filteredAgents : filteredAgents.slice(0, 3)).map(a => (
-            <div key={a.id} data-testid={`sr-agent-${r.id}-${a.id}`}
-                 className="flex items-center gap-2 text-[11px] bg-[#F7F6F2] rounded px-2 py-1">
-              <div className="w-1.5 h-1.5 rounded-full bg-[#2D5A27]"/>
-              <div className="flex-1 min-w-0">
-                <div className="font-medium text-[#1A1A1A] truncate">
-                  {a.name}
-                  {a.phone && (
-                    <span className="ml-1.5 text-[10px] text-[#8A8780] font-mono font-normal">
-                      {a.phone}
+          {(agentQ ? filteredAgents : filteredAgents.slice(0, 3)).map(a => {
+            const dutyText = a.duty_status === "on_task" ? "On task"
+              : a.duty_status === "on_break"
+                ? `On break${a.break_minutes ? ` · ${a.break_minutes} min` : ""}`
+                : a.duty_status === "off_duty" ? "Off duty"
+                : a.duty_status === "idle" ? "Free" : null;
+            const dutyCls = a.duty_status === "on_task" ? "bg-[#DCEEDC] text-[#1A3317]"
+              : a.duty_status === "on_break" ? "bg-[#F9E4B7] text-[#7A5A11]"
+              : a.duty_status === "off_duty" ? "bg-[#F4C7B9] text-[#7A2E18]"
+              : "bg-[#E6E6E6] text-[#5C5A55]";
+            return (
+              <div key={a.id} data-testid={`sr-agent-${r.id}-${a.id}`}
+                   className="flex items-center gap-2 text-[11px] bg-[#F7F6F2] rounded px-2 py-1">
+                <div className="w-1.5 h-1.5 rounded-full bg-[#2D5A27]"/>
+                <div className="flex-1 min-w-0">
+                  <div className="font-medium text-[#1A1A1A] truncate flex items-center gap-1.5 flex-wrap">
+                    <span>{a.name}</span>
+                    {a.phone && (
+                      <span className="text-[10px] text-[#8A8780] font-mono font-normal">
+                        {a.phone}
+                      </span>
+                    )}
+                    {dutyText && (
+                      <span data-testid={`sr-agent-duty-${a.id}`}
+                             className={`text-[9px] px-1 py-0.5 rounded font-semibold ${dutyCls}`}>
+                        {dutyText}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-[#5C5A55] flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-0.5"><Path size={9}/>{a.road_km} km</span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <Timer size={9}/>
+                      {a.eta_traffic_min != null ? Math.round(a.eta_traffic_min) : Math.round(a.eta_min)} min
                     </span>
-                  )}
-                </div>
-                <div className="text-[10px] text-[#5C5A55] flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-0.5"><Path size={9}/>{a.road_km} km</span>
-                  <span className="inline-flex items-center gap-0.5">
-                    <Timer size={9}/>
-                    {a.eta_traffic_min != null ? Math.round(a.eta_traffic_min) : Math.round(a.eta_min)} min
-                  </span>
-                  {a.eta_traffic_min != null
-                    ? <span className="text-[#7A2E18] font-semibold" title="Live traffic ETA (Google Directions)">live traffic</span>
-                    : a.route_source === "google"
-                      ? <span className="text-[#2D5A27]">google</span>
-                      : a.route_source === "fallback"
-                        ? <span className="italic text-[#8A8780]">estimate</span>
-                        : <span className="text-[#2D5A27]">road</span>}
+                    {a.eta_traffic_min != null
+                      ? <span className="text-[#7A2E18] font-semibold" title="Live traffic ETA (Google Directions)">live traffic</span>
+                      : a.route_source === "google"
+                        ? <span className="text-[#2D5A27]">google</span>
+                        : a.route_source === "fallback"
+                          ? <span className="italic text-[#8A8780]">estimate</span>
+                          : <span className="text-[#2D5A27]">road</span>}
+                    {/* Iter 185 — quick assign to this specific agent */}
+                    <button type="button"
+                             onClick={() => onQuickAssign?.(r, a)}
+                             disabled={a.duty_status === "off_duty"}
+                             data-testid={`sr-quick-assign-${r.id}-${a.id}`}
+                             title={a.duty_status === "off_duty" ? "Off duty" : `Quick-assign to ${a.name}`}
+                             className="ml-auto text-[10px] font-semibold text-[#2D5A27] hover:underline disabled:text-[#B5B2AB] disabled:no-underline">
+                      Assign →
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           {!agentQ && filteredAgents.length > 3 && (
             <div className="text-[10px] text-[#8A8780] italic pl-1">
               + {filteredAgents.length - 3} more · type to search
