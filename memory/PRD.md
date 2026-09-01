@@ -9564,3 +9564,45 @@ also goes away.
 - Preview only. Redeploy to ship to rescigo.in.
 - Deferred: shadcn calendar / Today shortcut / CSV export on the
   duty roster; split `Assignments.jsx` into per-tab modules.
+
+
+---
+## Iter 192 (Feb 2026) · Duty roster export + reassign + Skip Analytics
+
+### Delivered
+- **Duty roster CSV & PDF export** (per-staff briefing sheets) via
+  `GET /operations/assignments/duty-roster/export?date=&fmt=csv|pdf`.
+  PDF is landscape A4, one page per field staff.
+- **Duty roster reassign** — every active task row has a `Reassign →`
+  link opening a modal that lists every field staff. Picking one
+  POSTs to `/operations/assignments/duty-roster/reassign` and refreshes.
+  Same-day duplicate guard returns HTTP 409 if the target already
+  owns that customer on the same date. Cascades to the linked SR.
+- **NEW /operations/skip-analytics** page + `GET /api/operations/skip-analytics`
+  endpoint (defaults last 7 days). Response: reason totals, top staff
+  by skips, and a **repeat-offender customers** table (≥ 2 skips in
+  window). FE renders three panels: reason bars, staff table, repeat
+  table + date-range filters + summary total.
+- Sidebar entry with Clock icon; permission `operations.skip_analytics`.
+
+## Iter 193 + 193.1 (Feb 2026) · Task-list pending-delivery banners
+
+### Delivered
+- **Top banner** in `/staff-app/tasks` — aggregates every pending
+  bag delivery for the staff+day. Each row deep-links to
+  `/staff-app/deliveries?open=<challan_id>`.
+- **Per-card banner** — the pending-delivery chip on each task card
+  is now a proper tap-target styled as a mini banner, and clicks
+  route to the same URL.
+- 193.1 fix — chip is a `<button>` + `useNavigate` (not `<a>`) so it
+  no longer nests inside the Card's `<Link>` (removes React
+  validateDOMNesting warning and forces client-side SPA navigation
+  instead of a full document reload).
+
+### Notes
+- Preview only for both iters. Redeploy to ship to rescigo.in.
+- Deferred (design polish): humanise the delivery status label in
+  the top banner ('Not delivered yet' / 'Out for delivery'); split
+  `StaffTasks.jsx` (~610 lines) — extract SkipModal + Card into own
+  files; project `delivery_pin` out of `GET /api/staff-app/deliveries`
+  (pre-existing security concern from Iter 67).

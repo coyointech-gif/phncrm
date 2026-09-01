@@ -971,6 +971,241 @@ async def duty_roster(
     }
 
 
+# ─── Iter 192 · Duty roster export (CSV / PDF) ────────────────────
+@router.get("/operations/assignments/duty-roster/export")
+async def duty_roster_export(
+    date: Optional[str] = None,
+    fmt: str = "csv",
+    user: dict = Depends(require_roles(*OPS_ROLES)),
+):
+    """Same data as the roster tab, flattened for a per-staff print-out."""
+    import csv as _csv
+    import io as _io
+    from fastapi.responses import StreamingResponse
+    payload = await duty_roster(date=date, user=user)
+    day = payload["date"]
+    header = ["#", "Field staff", "Customer", "Phone", "Package",
+               "SR no", "Priority", "Status", "Start", "End", "Source"]
+
+    def _rows():
+        for g in payload["field_staff"]:
+            for t in g["tasks"]:
+                yield [
+                    t.get("sequence") or "",
+                    g["field_staff_name"], t["customer_name"],
+                    t.get("customer_phone") or "",
+                    t.get("package_name") or "",
+                    t.get("sr_request_no") or "",
+                    t.get("sr_priority") or "",
+                    t.get("status"),
+                    t.get("start_time") or "", t.get("end_time") or "",
+                    (t.get("source") or "").replace("_", " "),
+                ]
+
+    if fmt == "pdf":
+        from reportlab.lib.pagesizes import A4, landscape
+        from reportlab.platypus import (
+            SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak,
+        )
+        from reportlab.lib import colors
+        from reportlab.lib.styles import getSampleStyleSheet
+        buf = _io.BytesIO()
+        doc = SimpleDocTemplate(buf, pagesize=landscape(A4),
+                                 leftMargin=18, rightMargin=18,
+                                 topMargin=18, bottomMargin=18)
+        styles = getSampleStyleSheet()
+        story: list = []
+        for i, g in enumerate(payload["field_staff"]):
+            if i:
+                story.append(PageBreak())
+            story.append(Paragraph(f"<b>Duty roster · {day}</b>", styles["Title"]))
+            story.append(Paragraph(
+                f"<b>{g['field_staff_name']}</b>"
+                + (f" · {g['field_staff_code']}" if g.get("field_staff_code") else "")
+                + (f" · {g['field_staff_phone']}" if g.get("field_staff_phone") else "")
+                + f" — {len(g['tasks'])} customer(s)",
+                styles["Normal"],
+            ))
+            story.append(Spacer(1, 6))
+            data = [header[:1] + header[2:]]  # drop 'Field staff' col — same all rows
+            for t in g["tasks"]:
+                data.append([
+                    t.get("sequence") or "",
+                    t["customer_name"], t.get("customer_phone") or "",
+                    t.get("package_name") or "",
+                    t.get("sr_request_no") or "", t.get("sr_priority") or "",
+                    t.get("status"),
+                    t.get("start_time") or "", t.get("end_time") or "",
+                    (t.get("source") or "").replace("_", " "),
+                ])
+            data = [[(str(c)[:32] + "…") if len(str(c)) > 32 else c for c in r]
+                     for r in data]
+            tbl = Table(data, repeatRows=1)
+            tbl.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2D5A27")),
+                ("TEXTCOLOR",  (0, 0), (-1, 0), colors.white),
+                ("FONTSIZE",   (0, 0), (-1, -1), 7),
+                ("GRID",       (0, 0), (-1, -1), 0.25, colors.HexColor("#CCCCCC")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+                  [colors.white, colors.HexColor("#F7F6F2")]),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]))
+            story.append(tbl)
+        if not payload["field_staff"]:
+            story = [Paragraph(f"No customers pushed for {day}.", styles["Normal"])]
+        doc.build(story)
+        buf.seek(0)
+        return StreamingResponse(
+            buf, media_type="application/pdf",
+            headers={"Content-Disposition":
+                       f'attachment; filename="duty-roster-{day}.pdf"'},
+        )
+
+    # CSV
+    out = _io.StringIO()
+    w = _csv.writer(out)
+    w.writerow(header)
+    for r in _rows():
+        w.writerow(r)
+    return StreamingResponse(
+        _io.BytesIO(out.getvalue().encode()), media_type="text/csv",
+        headers={"Content-Disposition":
+                   f'attachment; filename="duty-roster-{day}.csv"'},
+    )
+
+
+class DutyReassignIn(BaseModel):
+    task_id: str
+    to_staff_id: str
+
+
+@router.post("/operations/assignments/duty-roster/reassign")
+async def duty_roster_reassign(
+    body: DutyReassignIn,
+    user: dict = Depends(require_roles(*OPS_ROLES)),
+):
+    """Reassign a single pushed task to a different field staff.
+    Also updates the linked SR (if any) so the customer app / SR
+    inbox reflect the new owner."""
+    tid = user["tenant_id"]
+    t = await db.tasks.find_one(
+        {"id": body.task_id, "tenant_id": tid}, {"_id": 0},
+    )
+    if not t:
+        raise HTTPException(404, "Task not found")
+    if t.get("status") in ("completed", "cancelled", "missed"):
+        raise HTTPException(400, f"Cannot reassign task in '{t.get('status')}'")
+    new_staff = await db.field_staff.find_one(
+        {"id": body.to_staff_id, "tenant_id": tid},
+        {"_id": 0, "id": 1, "name": 1},
+    )
+    if not new_staff:
+        raise HTTPException(400, "Target field staff not found")
+    if t.get("assigned_staff_id") == new_staff["id"]:
+        return {"ok": True, "unchanged": True}
+    # Iter 192 — block if target already owns a task for same customer
+    # on same date (dup guard consistent with build-route).
+    same_day = await db.tasks.find_one({
+        "tenant_id": tid, "date": t.get("date"),
+        "customer_id": t.get("customer_id"),
+        "assigned_staff_id": new_staff["id"],
+        "status": {"$nin": ["completed", "cancelled", "missed"]},
+        "id": {"$ne": body.task_id},
+    }, {"_id": 0, "id": 1})
+    if same_day:
+        raise HTTPException(
+            409, f"{new_staff['name']} already has this customer on "
+                  f"{t.get('date')}. Reassign the other task first.")
+    prev_staff_id = t.get("assigned_staff_id")
+    await db.tasks.update_one(
+        {"id": body.task_id, "tenant_id": tid},
+        {"$set": {"assigned_staff_id": new_staff["id"],
+                    "assigned_staff_name": new_staff["name"],
+                    "updated_at": now_iso(),
+                    "reassigned_at": now_iso(),
+                    "reassigned_by": user["id"],
+                    "reassigned_from": prev_staff_id}},
+    )
+    if t.get("service_request_id"):
+        await db.service_requests.update_one(
+            {"id": t["service_request_id"], "tenant_id": tid},
+            {"$set": {"assigned_staff_id": new_staff["id"],
+                       "assigned_staff_name": new_staff["name"],
+                       "updated_at": now_iso()}},
+        )
+    await audit(tid, user["id"], "assignments.duty_roster.reassign",
+                 body.task_id)
+    return {"ok": True, "task_id": body.task_id,
+             "new_staff_id": new_staff["id"],
+             "new_staff_name": new_staff["name"]}
+
+
+@router.get("/operations/skip-analytics")
+async def skip_analytics(
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    user: dict = Depends(require_roles(*OPS_ROLES)),
+):
+    """Weekly (or arbitrary window) skip-reason analytics for ops."""
+    tid = user["tenant_id"]
+    today = datetime.now(timezone.utc).date()
+    if not date_to:
+        date_to = today.isoformat()
+    if not date_from:
+        date_from = (today - timedelta(days=6)).isoformat()
+
+    q = {"tenant_id": tid, "skip_reason": {"$exists": True, "$ne": None},
+          "date": {"$gte": date_from, "$lte": date_to}}
+
+    # Aggregate reason totals + repeat customers.
+    tasks = await db.tasks.find(q, {
+        "_id": 0, "id": 1, "date": 1, "skip_reason": 1, "skip_notes": 1,
+        "customer_id": 1, "customer_name": 1, "assigned_staff_id": 1,
+        "assigned_staff_name": 1, "skipped_at": 1,
+    }).sort([("date", -1), ("skipped_at", -1)]).to_list(10000)
+
+    by_reason: dict = {}
+    by_customer: dict = {}
+    by_staff: dict = {}
+    for t in tasks:
+        r = t.get("skip_reason") or "unknown"
+        by_reason[r] = by_reason.get(r, 0) + 1
+        cid = t.get("customer_id")
+        if cid:
+            g = by_customer.setdefault(cid, {
+                "customer_id": cid, "customer_name": t.get("customer_name") or "—",
+                "count": 0, "reasons": {}, "last_skipped_at": t.get("skipped_at"),
+            })
+            g["count"] += 1
+            g["reasons"][r] = g["reasons"].get(r, 0) + 1
+        sid = t.get("assigned_staff_id")
+        if sid:
+            g = by_staff.setdefault(sid, {
+                "field_staff_id": sid,
+                "field_staff_name": t.get("assigned_staff_name") or "—",
+                "count": 0,
+            })
+            g["count"] += 1
+
+    repeat_customers = sorted(
+        [c for c in by_customer.values() if c["count"] >= 2],
+        key=lambda c: c["count"], reverse=True,
+    )[:50]
+    top_staff = sorted(by_staff.values(),
+                        key=lambda s: s["count"], reverse=True)[:20]
+    reasons = [{"reason": k, "count": v}
+                for k, v in sorted(by_reason.items(),
+                                    key=lambda x: x[1], reverse=True)]
+
+    return {
+        "date_from": date_from, "date_to": date_to,
+        "total_skips": len(tasks),
+        "reasons": reasons,
+        "repeat_customers": repeat_customers,
+        "top_staff": top_staff,
+    }
+
+
 # ─── Daily 00:05 sweep — expire temp overrides ────────────────────
 async def _expire_temp_assignments_loop():
     """Runs at boot, then every 6h. Marks temp overrides whose

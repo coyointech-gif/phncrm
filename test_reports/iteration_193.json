@@ -1,0 +1,44 @@
+{
+  "summary": "Iter 193 frontend-only verification of the staff task-list pending-bag-delivery surfacing. Seeded /app/test_reports/iter193_seed.py (TEST193): 2 field staff, 3 customers, 3 SRs, 3 tasks on today (2026-09-01) and 1 delivery_challan {assigned_staff_id=TEST193-STAFF, customer_id=TEST193-CUST-1, delivery_date=today, status=assigned, count=3, challan_no=CH-T193-001}. BE contract re-checked with curl: GET /api/staff-app/tasks returns pending_bag_delivery={id,challan_no,bag_count:3,delivery_date,status:'assigned'} on TASK-A and null on TASK-B (different customer) — unchanged Iter 132 behaviour, no _id leakage. FE (390x844 mobile): (1) [data-testid=staff-tasks-pending-deliveries-banner] renders at the top of /staff-app/tasks with counter '1', customer 'TEST193 Cust Alpha', 'CH-T193-001', '3 bags · assigned' and a 'Deliver →' affordance; clicking [data-testid=staff-tasks-pending-delivery-TEST193-CH-1] (A, href=/staff-app/deliveries?open=TEST193-CH-1) lands on /staff-app/deliveries, the ?open handler fires and [data-testid=staff-delivery-pin-modal] for that challan opens (URL scrubbed as designed). (2) Per-card chip [data-testid=task-pending-delivery-TEST193-TASK-A] is an <a> styled as a banner with the same href; a real (non-forced) click navigates straight to /staff-app/deliveries?open=... and opens the PIN modal — the navigation trail contains NO /staff-app/tasks/TEST193-TASK-A entry, so the parent Card Link never fires (stopPropagation works). No chip on TASK-B. (3) Logged in as TEST193-STAFF2 (1 task, no challan): task card renders and the top banner is NOT in the DOM (count 0). (4) Task detail /staff-app/tasks/TEST193-TASK-A: [data-testid=task-pending-bag-delivery-banner] (a <button>) renders for status=pending AND after flipping the task to in_progress, and clicking it still deep-links to the deliveries page + opens the PIN modal; the task-list top banner also stays visible for the in_progress task. Regression: pytest tests/test_iter191_duty_roster.py 14/14 PASS; staff-app duty (/staff-app), deliveries and tasks tabs all load. Both seeds cleaned up and verified (0 TEST193 docs across tasks/customers/field_staff/delivery_challans/service_requests/packages; iter191_seed cleanup run).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/staff-app/deliveries", "issue": "Response includes `delivery_pin` (verified: \"delivery_pin\":\"193193\"). The Iter 67 design is that the staff must obtain the 6-digit PIN from the customer, but the staff app is served the PIN in plain text, so the handover proof can be self-forged. Pre-existing, not touched this iter — recommend projecting delivery_pin out of this list endpoint."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffTasks Card — per-card pending-delivery chip", "issue": "Invalid DOM nesting: the chip is a raw <a href> rendered inside the Card's react-router <Link> (also an <a>). React logs on every task-list render: 'In HTML, <a> cannot be a descendant of <a>. This will cause a hydration error.' and '<a> cannot contain a nested <a>.' Functionally it works, but (a) it is invalid HTML/an SSR-hydration hazard and (b) because it is a plain <a> and not a <Link>, the click does a FULL document reload of the SPA (navigation trail shows a hard load of /staff-app/deliveries?open=..., not a client-side transition) — slower and the whole staff shell remounts. Fix: render the chip outside the Link (e.g. move the Link wrapper to the card body only, or convert the Card to onClick+useNavigate) and use <Link ... onClick={e=>e.stopPropagation()}>.", "selector": "[data-testid=task-pending-delivery-<task_id>]", "priority": "MEDIUM"},
+      {"component": "StaffTasks Card — chip layout", "issue": "On a 390px viewport the chip's inline-flex content ('Bag delivery pending — Deliver first · CH-T193-001 · 3 bags') wraps into 3 ragged lines with the gap-1.5 separators stranded at line ends. Consider a two-line block layout (title + meta) like the top banner rows.", "selector": "[data-testid=task-pending-delivery-<task_id>]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/staff-app/tasks", "issues": ["Top banner and the per-card chip repeat the same information for the same challan back-to-back on a single-task day — visually noisy; consider suppressing the chip when the task's challan is already listed in the top banner (or vice-versa).", "The top banner row shows the raw status token ('assigned') next to the bag count; 'Not delivered yet' / 'Out for delivery' would read better to a field-staff user.", "The banner counter pill (white on #F9EDE7 with #F4C7B9 border) is very low-emphasis for the primary count; the rest of the banner uses #7A2E18 on #F9EDE7 which contrasts fine."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/test_reports/iter193_seed.py",
+    "/app/test_reports/pytest/iter193_regression.xml"
+  ],
+  "action_items": [
+    "StaffTasks.jsx ~line 399: eliminate the nested <a> inside the Card's <Link> (React DOM-nesting error on every render) and make the chip a client-side <Link> so the tap does not hard-reload the SPA.",
+    "Optional polish: de-duplicate the top banner vs per-card chip for the same challan, humanise the status label, and fix the chip's 3-line wrap on 390px.",
+    "Optional (pre-existing): stop returning delivery_pin from GET /api/staff-app/deliveries."
+  ],
+  "critical_code_review_comments": [
+    "StaffTasks.jsx pendingDeliveries useMemo de-duplicates by challan id and falls back to t.customer?.name — correct; note it does NOT filter by t.date === today, so a backlog/upcoming task carrying a pending_bag_delivery would surface in the 'assigned to you for the day' banner. Backend keys the lookup on (customer_id, task.date) so the challan's delivery_date always equals the task date, but the banner copy says 'for the day' — consider filtering on d.delivery_date === todayIso() to keep the promise.",
+    "The top banner is rendered outside the `view === 'list'` guards, so it also shows in Map view. That is arguably desirable, but it is an implicit behaviour worth a comment.",
+    "StaffTasks.jsx is 606 lines with the list, Card and SkipModal in one file — approaching the 700-line split threshold; SkipModal is a natural extraction."
+  ],
+  "updated_files": [
+    "/app/test_reports/iter193_seed.py (new)",
+    "/app/test_reports/iteration_193.json (new)"
+  ],
+  "success_rate": {"backend": "100% (contract check on /api/staff-app/tasks + /deliveries; iter191 regression 14/14)", "frontend": "100% of the 4 Iter-193 acceptance criteria pass; 1 MEDIUM code-quality/perf defect (nested anchor + hard reload)"},
+  "seed_data_creation": "/app/test_reports/iter193_seed.py — TEST193 prefix: 2 field_staff (STAFF/STAFF2 phones 9100000193/4), 3 customers, 1 package, 3 service_requests, 3 tasks on today, 1 delivery_challan (CH-T193-001, pin 193193). `seed|cleanup|tokens` modes; tokens minted from JWT_SECRET. Cleaned up and verified 0 remaining docs. iter191_seed also seeded for the regression run and cleaned up afterwards.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Staff-app browser bootstrap: localStorage rescigo_staff_token / rescigo_staff_user (localStorage, not sessionStorage — staffApi.js:26). Tokens: `python /app/test_reports/iter193_seed.py tokens`.",
+  "context_for_next_testing_agent": "Preview URL https://rescigo-master-panel.preview.emergentagent.com. Server 'today' is 2026-09-01 UTC — iter191/192 seeds target 2026-07-x days and no longer overlap with 'today'. To re-test Iter 193: `python /app/test_reports/iter193_seed.py seed`, bootstrap localStorage with the printed staff_token, visit /staff-app/tasks, then `... cleanup`. StaffDeliveries scrubs ?open from the URL after opening the modal, so assert on [data-testid=staff-delivery-pin-modal] rather than on the query string. Remaining open item: the nested-<a> / hard-reload chip in StaffTasks.jsx (~line 399).",
+  "rca_of_the_issue": "Nested-anchor console error: the Card body is wrapped in `<Link to={/staff-app/tasks/<id>}>` (an <a>), and Iter 193 added the pending-delivery chip as a plain `<a href>` inside that body, producing <a><a></a></a>. React's validateDOMNesting logs an error and the plain href bypasses react-router, so the browser performs a full document navigation instead of a client-side route change. stopPropagation on the inner React onClick does correctly prevent the outer Link's handler, so behaviour is right — only the markup and the navigation mechanism are wrong."
+}

@@ -118,6 +118,8 @@ const MODULES = [
         roles: ["superadmin", "admin", "manager", "service_coordinator", "office_staff", "office"] },
       { to: "/operations/timing", label: "Operations Timing", icon: Clock, perm: "operations.timing",
         roles: ["superadmin", "admin", "manager", "service_coordinator"] },
+      { to: "/operations/skip-analytics", label: "Skip Analytics", icon: Clock, perm: "operations.skip_analytics",
+        roles: ["superadmin", "admin", "manager", "service_coordinator"] },
       { to: "/operations/sr-alerts", label: "Urgent SR Push History", icon: Bell, perm: "operations.sr_alerts",
         roles: ["superadmin", "admin", "manager", "service_coordinator", "office_staff", "office"] },
       { to: "/operations/service-requests/daily", label: "Daily Collection List", icon: Calendar, perm: "operations.service_requests_daily" },

@@ -1354,6 +1354,8 @@ function DutyRosterView() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [q, setQ] = useState("");
+  const [reassignFor, setReassignFor] = useState(null); // task obj
+  const [staffList, setStaffList] = useState([]);
 
   const load = async () => {
     setLoading(true);
@@ -1364,6 +1366,37 @@ function DutyRosterView() {
     setLoading(false);
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [date]);
+  useEffect(() => {
+    api.get("/staff").then(r => {
+      const arr = Array.isArray(r.data) ? r.data : (r.data.items || []);
+      setStaffList(arr);
+    }).catch(() => {});
+  }, []);
+
+  const download = async (fmt) => {
+    try {
+      const token = localStorage.getItem("rescigo_token");
+      const url = `${process.env.REACT_APP_BACKEND_URL}/api/operations/assignments/duty-roster/export?date=${date}&fmt=${fmt}`;
+      const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (!r.ok) throw new Error(`Export failed (${r.status})`);
+      const blob = await r.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = fmt === "pdf" ? `duty-roster-${date}.pdf` : `duty-roster-${date}.csv`;
+      a.click(); URL.revokeObjectURL(a.href);
+      toast.success(`Downloaded ${fmt.toUpperCase()}`);
+    } catch (e) { toast.error(e?.message || formatApiError(e)); }
+  };
+
+  const doReassign = async (toStaffId) => {
+    if (!reassignFor) return;
+    try {
+      await api.post("/operations/assignments/duty-roster/reassign",
+                      { task_id: reassignFor.task_id, to_staff_id: toStaffId });
+      toast.success("Task reassigned");
+      setReassignFor(null); load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
 
   const filtered = useMemo(() => {
     const groups = data?.field_staff || [];
@@ -1419,8 +1452,22 @@ function DutyRosterView() {
                   data-testid="duty-roster-search"
                   className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-[13px]"/>
         </label>
-        <div className="text-[11px] text-[#8A8780] ml-auto">
-          {data ? `${filtered.length} staff · ${filteredCount} pushed` : ""}
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-[11px] text-[#8A8780]">
+            {data ? `${filtered.length} staff · ${filteredCount} pushed` : ""}
+          </span>
+          <button onClick={() => download("csv")}
+                   data-testid="duty-roster-export-csv"
+                   disabled={!data || data.count === 0}
+                   className="h-8 px-3 rounded border border-[#E5E2D9] bg-white hover:bg-[#F0ECE3] disabled:opacity-50 text-[12px] font-semibold">
+            CSV
+          </button>
+          <button onClick={() => download("pdf")}
+                   data-testid="duty-roster-export-pdf"
+                   disabled={!data || data.count === 0}
+                   className="h-8 px-3 rounded border border-[#E5E2D9] bg-white hover:bg-[#F0ECE3] disabled:opacity-50 text-[12px] font-semibold">
+            PDF
+          </button>
         </div>
       </div>
 
@@ -1468,6 +1515,7 @@ function DutyRosterView() {
                     <th className="text-left p-2">Start</th>
                     <th className="text-left p-2">End</th>
                     <th className="text-left p-2">Source</th>
+                    <th className="text-right p-2"> </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1511,6 +1559,16 @@ function DutyRosterView() {
                         {(t.source || "manual").replace(/_/g, " ")}
                         {t.vehicle_no && ` · ${t.vehicle_no}`}
                       </td>
+                      <td className="p-2 text-right">
+                        {["pending", "in_progress", "skipped"].includes(t.status) && (
+                          <button type="button"
+                                   onClick={() => setReassignFor({ ...t, from_staff_name: g.field_staff_name })}
+                                   data-testid={`duty-roster-reassign-${t.task_id}`}
+                                   className="text-[10px] font-semibold text-[#2D5A27] hover:underline">
+                            Reassign →
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1519,6 +1577,50 @@ function DutyRosterView() {
           </section>
         ))}
       </div>
+
+      {reassignFor && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3"
+              onClick={() => setReassignFor(null)}
+              data-testid="duty-roster-reassign-modal">
+          <div onClick={e => e.stopPropagation()}
+                className="bg-white rounded-md w-full max-w-md border border-[#E5E2D9] shadow-lg overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#F0ECE3]">
+              <div className="text-[10px] uppercase tracking-[0.18em] text-[#2D5A27] font-semibold">
+                Reassign task
+              </div>
+              <div className="text-[13px] font-medium mt-0.5">
+                <strong>{reassignFor.customer_name}</strong> is currently with{" "}
+                <strong>{reassignFor.from_staff_name}</strong>. Pick a new field staff.
+              </div>
+            </div>
+            <div className="max-h-80 overflow-y-auto divide-y divide-[#F0ECE3]">
+              {staffList
+                .filter(s => s.id !== reassignFor.from_staff_id)
+                .map(s => (
+                <button key={s.id}
+                         onClick={() => doReassign(s.id)}
+                         data-testid={`duty-roster-reassign-pick-${s.id}`}
+                         className="w-full flex items-center gap-2 p-3 text-left hover:bg-[#F0ECE3]">
+                  <div className="w-8 h-8 rounded-full bg-[#DCEEDC] text-[#1A3317] font-bold flex items-center justify-center text-[12px]">
+                    {(s.name || "?").slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-medium text-[13px] truncate">{s.name}</div>
+                    {s.phone && <div className="text-[10px] font-mono text-[#8A8780]">{s.phone}</div>}
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="p-3 border-t border-[#F0ECE3] text-right">
+              <button onClick={() => setReassignFor(null)}
+                       data-testid="duty-roster-reassign-cancel"
+                       className="h-9 px-3 rounded border border-[#E5E2D9] text-[12px] hover:bg-[#F7F6F2]">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   MapPin, Phone, Truck, CheckCircle, Package, Lock, Lightning, Clock,
@@ -99,6 +99,22 @@ export default function StaffTasks() {
   const done = tasks.filter(
     (t) => !t.is_backlog && (t.status === "completed" || t.status === "missed"),
   );
+  // Iter 193 — aggregate pending bag deliveries across all tasks assigned
+  // to this staff so we can surface a top banner.
+  const pendingDeliveries = useMemo(() => {
+    const seen = new Set();
+    return tasks
+      .filter((t) => t.pending_bag_delivery)
+      .filter((t) => {
+        const id = t.pending_bag_delivery.id;
+        if (seen.has(id)) return false;
+        seen.add(id); return true;
+      })
+      .map((t) => ({
+        ...t.pending_bag_delivery,
+        customer_name: t.customer?.name || t.customer_name || "Customer",
+      }));
+  }, [tasks]);
 
   return (
     <div className="space-y-5" data-testid="staff-tasks">
@@ -132,6 +148,49 @@ export default function StaffTasks() {
           </button>
         </div>
       </div>
+
+      {/* Iter 193 — Top banner listing every pending bag delivery for
+           this staff+day. Tap to jump to that delivery job. */}
+      {pendingDeliveries.length > 0 && (
+        <div className="bg-[#F9EDE7] border border-[#C25D38] rounded-md p-3"
+              data-testid="staff-tasks-pending-deliveries-banner">
+          <div className="flex items-center gap-2 mb-1.5">
+            <Package size={14} weight="fill" className="text-[#7A2E18]"/>
+            <div className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#7A2E18]">
+              Bag delivery pending — assigned to you
+            </div>
+            <span className="ml-auto text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-white text-[#7A2E18] border border-[#F4C7B9]">
+              {pendingDeliveries.length}
+            </span>
+          </div>
+          <div className="space-y-1">
+            {pendingDeliveries.map(d => (
+              <Link key={d.id}
+                     to={`/staff-app/deliveries?open=${d.id}`}
+                     data-testid={`staff-tasks-pending-delivery-${d.id}`}
+                     className="flex items-center gap-2 text-[12px] bg-white rounded px-2 py-1.5 border border-[#F4C7B9] hover:border-[#C25D38]">
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold text-[#1A1A1A] truncate">
+                    {d.customer_name}
+                    {d.challan_no && (
+                      <span className="ml-2 text-[10px] font-mono text-[#8A8780]">
+                        {d.challan_no}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-[#7A2E18]">
+                    {d.bag_count != null ? `${d.bag_count} bag${d.bag_count !== 1 ? "s" : ""}` : "—"}
+                    {d.status && ` · ${d.status.replace(/_/g, " ")}`}
+                  </div>
+                </div>
+                <span className="text-[11px] font-semibold text-[#7A2E18]">
+                  Deliver →
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {view === "map" && !loading && (
         <TaskMap tasks={tasks} onOpenTask={(t) => nav(`/staff-app/tasks/${t.id}`)}/>
@@ -242,6 +301,7 @@ export default function StaffTasks() {
 }
 
 const Card = ({ t, primary, locked, muted, backlog, upcoming, skipped, onSkip, onReopen }) => {
+  const nav = useNavigate();
   const c = t.customer || {};
   const isLocked = locked && t.locked;
   const cardCls = primary
@@ -333,14 +393,32 @@ const Card = ({ t, primary, locked, muted, backlog, upcoming, skipped, onSkip, o
               )}
             </div>
           )}
-          {/* Iter 132 — pending bag delivery chip on the task card. */}
+          {/* Iter 132 — pending bag delivery chip. Iter 193 — tap opens
+                the delivery job. Iter 193.1 — must be a <button> (not <a>)
+                because the whole Card is already wrapped in a <Link>; a
+                nested anchor triggers React validateDOMNesting and forces
+                a full page reload. */}
           {t.pending_bag_delivery && (
-            <div data-testid={`task-pending-delivery-${t.id}`}
-                 className="mt-2 inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#7A2E18] bg-[#F4C7B9] border border-[#C25D38] rounded-md px-1.5 py-0.5">
-              <Package size={10} weight="fill"/>
-              Bag delivery pending
-              <span className="font-mono">· {t.pending_bag_delivery.challan_no}</span>
-            </div>
+            <button type="button"
+                     onClick={(e) => {
+                       e.preventDefault(); e.stopPropagation();
+                       nav(`/staff-app/deliveries?open=${t.pending_bag_delivery.id}`);
+                     }}
+                     data-testid={`task-pending-delivery-${t.id}`}
+                     className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-[11px] font-semibold text-[#7A2E18] bg-[#F9EDE7] border border-[#C25D38] rounded-md px-2 py-1 hover:bg-[#F4C7B9] w-full sm:w-auto">
+              <span className="inline-flex items-center gap-1.5">
+                <Package size={11} weight="fill"/>
+                Bag delivery pending — <span className="underline">Deliver first</span>
+              </span>
+              <span className="text-[10px] opacity-80 font-normal">
+                {t.pending_bag_delivery.challan_no && (
+                  <span className="font-mono">{t.pending_bag_delivery.challan_no}</span>
+                )}
+                {t.pending_bag_delivery.bag_count != null && (
+                  <> · {t.pending_bag_delivery.bag_count} bag{t.pending_bag_delivery.bag_count !== 1 ? "s" : ""}</>
+                )}
+              </span>
+            </button>
           )}
           {/* Iter 74 — customer's declared primary waste (D-BMW). Helps
               staff pack the right bags before knocking. */}
