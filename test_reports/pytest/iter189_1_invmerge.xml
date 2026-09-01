@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="3" time="2.487" timestamp="2026-09-01T09:27:35.377430+00:00" hostname="agent-env-9c636b93-c34f-4571-a4a9-4001a4f4cb51"><testcase classname="tests.test_iter189_1_inv_merge.TestInvAggMerge" name="test_real_staff_invoice_weight_counted" time="2.045"><failure message="AssertionError: non-QR weight from a real staff_field invoice (items[].qty_kg) is not merged: total_weight_kg=0.0&#10;assert 0.0 == 4.25 ± 4.2e-06&#10;  &#10;  comparison failed&#10;  Obtained: 0.0&#10;  Expected: 4.25 ± 4.2e-06">self = &lt;test_iter189_1_inv_merge.TestInvAggMerge object at 0xfcf71f6d6690&gt;
+client = &lt;requests.sessions.Session object at 0xfcf71f6d4790&gt;
+seeded = {'category': 'Plastic', 'lsgd_a': 'TEST189-LSGD-A', 'lsgd_b': 'TEST189-LSGD-B', 'old': '2026-08-02', ...}
+
+    def test_real_staff_invoice_weight_counted(self, client, seeded):
+        row = _row(client, seeded, TASK_NO_BAGS)
+        assert row is not None, f"{TASK_NO_BAGS} missing from timing rows"
+&gt;       assert row["total_weight_kg"] == pytest.approx(4.25), (
+            "non-QR weight from a real staff_field invoice (items[].qty_kg) is "
+            f"not merged: total_weight_kg={row['total_weight_kg']}"
+        )
+E       AssertionError: non-QR weight from a real staff_field invoice (items[].qty_kg) is not merged: total_weight_kg=0.0
+E       assert 0.0 == 4.25 ± 4.2e-06
+E         
+E         comparison failed
+E         Obtained: 0.0
+E         Expected: 4.25 ± 4.2e-06
+
+tests/test_iter189_1_inv_merge.py:107: AssertionError</failure></testcase><testcase classname="tests.test_iter189_1_inv_merge.TestInvAggMerge" name="test_waste_lines_shape_is_merged" time="0.085"><failure message="AssertionError: waste_lines without qr_code yield bag_count=0 (got 0)&#10;assert 0 &gt;= 1">self = &lt;test_iter189_1_inv_merge.TestInvAggMerge object at 0xfcf71f6d7110&gt;
+client = &lt;requests.sessions.Session object at 0xfcf71f6d4790&gt;
+seeded = {'category': 'Plastic', 'lsgd_a': 'TEST189-LSGD-A', 'lsgd_b': 'TEST189-LSGD-B', 'old': '2026-08-02', ...}
+
+    def test_waste_lines_shape_is_merged(self, client, seeded):
+        async def add():
+            mc, db = _db()
+            await db.invoices.replace_one({"id": INV_WL}, {
+                "id": INV_WL, "tenant_id": TID, "invoice_no": INV_WL,
+                "task_id": TASK_NO_BAGS, "status": "draft",
+                "waste_lines": [{"quantity_kg": 2.0}, {"quantity_kg": 1.5}],
+                "items": [],
+            }, upsert=True)
+            mc.close()
+    
+        async def drop():
+            mc, db = _db()
+            await db.invoices.delete_one({"id": INV_WL})
+            mc.close()
+    
+        _run(add())
+        try:
+            row = _row(client, seeded, TASK_NO_BAGS)
+            assert row is not None
+            # 3.5 kg from waste_lines; +4.25 only if items[] were also read.
+            assert row["total_weight_kg"] &gt;= 3.5, (
+                "waste_lines weights not merged at all: "
+                f"total_weight_kg={row['total_weight_kg']}")
+&gt;           assert row["bag_count"] &gt;= 1, (
+                "waste_lines without qr_code yield bag_count=0 "
+                f"(got {row['bag_count']})")
+E               AssertionError: waste_lines without qr_code yield bag_count=0 (got 0)
+E               assert 0 &gt;= 1
+
+tests/test_iter189_1_inv_merge.py:139: AssertionError</failure></testcase><testcase classname="tests.test_iter189_1_inv_merge.TestInvAggMerge" name="test_qr_task_totals_not_double_counted" time="0.076" /></testsuite></testsuites>

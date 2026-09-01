@@ -9450,3 +9450,68 @@ also goes away.
   `ScanModal`, `ConfirmSubmitModal`, `AssignedBagsPicker` modules.
 - Product decision (deferred): whether GST should apply to package
   price too. Currently ISBILL taxes only excess/extras.
+
+
+---
+## Iter 189 + 189.1 + 190 (Feb 2026) · Task-detail polish + new Operations Timing dashboard
+
+### Delivered
+- **QR weight entry restricted to primary waste** — the weight-entry
+  form now shows only the customer's `primary_waste_types` rows when
+  set (falls back to full included list otherwise).
+- **"Total weight (kg)"** input in the multi-select assigned-bags
+  panel: input disabled until at least one bag is checked; entered
+  total is distributed evenly per bag (`≈ N kg/bag` helper text).
+- **Pending bag-delivery banner** now persists during `in_progress`,
+  not only `pending`.
+- **JobTimer** — a live "On job — timer running" card on the task
+  detail; ticks every second from `task.start_time` and disappears
+  once the task is completed / cancelled.
+- **NEW /operations/timing dashboard** (Ops menu with a Clock icon,
+  perm `operations.timing`):
+  - Backend `GET /api/operations/timing` returns every completed task
+    with field-staff name, customer name, items collected, bags,
+    total kg (qr + non-QR merged), start/submit time, duration
+    (minutes). Filters: date_from, date_to, lsgd_id, health_zone_id,
+    field_staff_id.
+  - Backend `GET /api/operations/timing/export?fmt=csv|pdf` — CSV +
+    landscape A4 PDF exports respecting the same filters.
+  - Frontend page lists, filters (searchable native selects), totals
+    (bags / kg / on-site duration) and CSV/PDF download buttons.
+
+### Fixes rolled into 189.1 / 190
+- OperationsTiming filter dropdowns now call `/api/locations?type=lsgd`
+  and `/api/special-health-zones` (correct endpoints; previous
+  `/api/lsgds` and `/api/health-zones` returned 404).
+- Per-bag `Enter kg →` opens the weight-entry modal with
+  `manualMode=true` so `html5-qrcode` never spins up its `<video>`
+  — no more CRA overlay covering the modal.
+- Backend inv_agg now reads `invoice.items[*].qty_kg` (correct schema)
+  and skips rows that already carry a `qr_code` — non-QR / manual
+  collections now count towards `bag_count` and `total_weight_kg`
+  without double-counting QR bags.
+
+### Backend
+- New file `/app/backend/operations_timing_routes.py` (endpoint +
+  export).
+- `staff_app_routes.task_collection_context` unchanged this iter.
+- New permission key `operations.timing` in `custom_roles_routes`.
+
+### Frontend
+- New page `/app/frontend/src/pages/operations/OperationsTiming.jsx`.
+- New route + sidebar entry (Clock icon).
+- `pages/staff-app/StaffTaskDetail.jsx` — filtered included, disabled
+  total-weight input, in_progress banner persistence, `JobTimer`.
+
+### Tests
+- `/app/backend/tests/test_iter189_ops_timing.py` — 13/13
+- `/app/backend/tests/test_iter189_1_inv_merge.py` — 3/3 (after 190
+  schema fix)
+- Playwright E2E — 100 % of the FE acceptance items across
+  Iter 189, 189.1 and 190; all previous-iter regressions still green.
+
+### Notes
+- Preview only. Redeploy to ship to rescigo.in.
+- Deferred (P2): searchable LSGD combobox (909 options), Clear
+  filters control on /operations/timing, split StaffTaskDetail.jsx
+  into module files.

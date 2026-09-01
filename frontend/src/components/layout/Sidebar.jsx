@@ -6,7 +6,7 @@ import {
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
   Wallet,
   GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer, Scales,
-  Sparkle, Phone, Bell,
+  Sparkle, Phone, Bell, Clock,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { api } from "../../lib/api";
@@ -116,6 +116,8 @@ const MODULES = [
       { to: "/operations/service-requests", label: "Service Requests", icon: ChatsCircle, perm: "operations.service_requests" },
       { to: "/operations/assignments", label: "Assign Field & Office Staff", icon: Users, perm: "operations.assignments",
         roles: ["superadmin", "admin", "manager", "service_coordinator", "office_staff", "office"] },
+      { to: "/operations/timing", label: "Operations Timing", icon: Clock, perm: "operations.timing",
+        roles: ["superadmin", "admin", "manager", "service_coordinator"] },
       { to: "/operations/sr-alerts", label: "Urgent SR Push History", icon: Bell, perm: "operations.sr_alerts",
         roles: ["superadmin", "admin", "manager", "service_coordinator", "office_staff", "office"] },
       { to: "/operations/service-requests/daily", label: "Daily Collection List", icon: Calendar, perm: "operations.service_requests_daily" },

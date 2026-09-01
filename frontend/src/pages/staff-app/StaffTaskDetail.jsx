@@ -117,14 +117,17 @@ export default function StaffTaskDetail() {
     if (selectedAssigned.size === 0) {
       toast.error("Select at least one bag"); return;
     }
-    const kg = Number(bulkKgPerBag);
-    if (!Number.isFinite(kg) || kg <= 0) {
-      toast.error("Enter a per-bag weight (kg) first"); return;
+    // Iter 189 — the input now captures TOTAL weight across selected
+    // bags. Distribute evenly per bag.
+    const totalKg = Number(bulkKgPerBag);
+    if (!Number.isFinite(totalKg) || totalKg <= 0) {
+      toast.error("Enter total weight (kg) for the selected bags first"); return;
     }
+    const perBag = totalKg / selectedAssigned.size;
     setBusy(true);
     try {
       const gps = await getGps().catch(() => ({}));
-      const items = [...selectedAssigned].map(qr => ({ qr_code: qr, weight_kg: kg }));
+      const items = [...selectedAssigned].map(qr => ({ qr_code: qr, weight_kg: perBag }));
       const r = await staffApi.post(`/staff-app/tasks/${id}/collect-bulk`, {
         items, latitude: gps.latitude, longitude: gps.longitude,
       });
@@ -542,8 +545,10 @@ export default function StaffTaskDetail() {
       )}
 
       {/* Iter 132 — Same-day pending bag delivery banner. Shows before
-          the Start button so the staff completes the delivery FIRST. */}
-      {ctx.pending_bag_delivery && status === "pending" && (
+          the Start button so the staff completes the delivery FIRST.
+          Iter 189 — also show it during in_progress so the delivery
+          reminder doesn't disappear once the staff hits Start. */}
+      {ctx.pending_bag_delivery && (status === "pending" || status === "in_progress") && (
         <button
           type="button"
           onClick={() => nav(`/staff-app/deliveries?open=${ctx.pending_bag_delivery.id}`)}
@@ -571,6 +576,12 @@ export default function StaffTaskDetail() {
                 className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
           <Play size={16} weight="fill" />{busy ? "Starting…" : "Start job (GPS + time)"}
         </button>
+      )}
+
+      {/* Iter 189 — Live "on job" timer. Starts ticking when the task
+           transitions to in_progress; freezes on completion. */}
+      {canWork && t.start_time && (
+        <JobTimer startIso={t.start_time}/>
       )}
 
       {/* Live collection summary */}
@@ -692,11 +703,12 @@ export default function StaffTaskDetail() {
                          weight-entry modal with this QR pre-filled. */}
                     <button type="button"
                              onClick={() => {
-                               // Iter 187.1 — open the weight-entry modal AND
-                               // reset manual-mode so the per-bag click uses
-                               // the same modal the scanner uses.
+                               // Iter 187.1 + 189.1 — open the weight-entry
+                               // modal without spinning up the QR scanner
+                               // (we already know the code). manualMode
+                               // suppresses the html5-qrcode video start.
                                setScanOpen(true);
-                               setManualMode(false);
+                               setManualMode(true);
                                validateAndFetch(b.qr_code);
                              }}
                              disabled={busy || bags.some(x => x.qr_code === b.qr_code)}
@@ -708,21 +720,22 @@ export default function StaffTaskDetail() {
                   </div>
                 ))}
               </div>
-              {/* Iter 170 — shared per-bag weight; billed as `waste_lines` when
-                  the invoice is drafted. */}
+              {/* Iter 189 — total weight across selected bags; disabled
+                   until at least one bag is picked. */}
               <div className="flex items-center gap-2 pt-1">
                 <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold flex-shrink-0">
-                  Weight per bag
+                  Total weight (kg)
                 </label>
                 <input inputMode="decimal" value={bulkKgPerBag}
                        onChange={e => setBulkKgPerBag(e.target.value)}
                        placeholder="0.0"
+                       disabled={selectedAssigned.size === 0}
                        data-testid="task-assigned-kg"
-                       className="w-24 h-9 px-2 border border-[#E5E2D9] rounded text-sm font-mono text-right bg-white"/>
+                       className="w-24 h-9 px-2 border border-[#E5E2D9] rounded text-sm font-mono text-right bg-white disabled:bg-[#F7F6F2] disabled:text-[#B5B2AB] disabled:cursor-not-allowed"/>
                 <span className="text-[11px] text-[#8A8780]">kg</span>
                 {selectedAssigned.size > 0 && Number(bulkKgPerBag) > 0 && (
                   <span className="ml-auto text-[11px] text-[#2D5A27] font-medium">
-                    = {(selectedAssigned.size * Number(bulkKgPerBag)).toFixed(2)} kg total
+                    ≈ {(Number(bulkKgPerBag) / selectedAssigned.size).toFixed(2)} kg/bag
                   </span>
                 )}
               </div>
@@ -958,7 +971,18 @@ export default function StaffTaskDetail() {
           entryWeights={entryWeights}
           setEntryWeights={setEntryWeights}
           onSave={saveBagEntry}
-          included={ctx.included_types || []}
+          included={
+            // Iter 189 — restrict the weight-entry form to the customer's
+            // primary_waste_types only when they have any set.
+            (() => {
+              const primary = c.primary_waste_types || [];
+              const all = ctx.included_types || [];
+              const filtered = primary.length
+                ? all.filter(it => primary.includes(it.waste_type_id))
+                : all;
+              return filtered.length ? filtered : all;
+            })()
+          }
           onSwitchManual={() => setManualMode(true)}
         />
       )}
@@ -1071,7 +1095,8 @@ function ScanModal({
             {manualMode ? <Keyboard size={16}/> : <QrCode size={16}/>}
             {inWeighing ? "Enter weight" : manualMode ? "Enter QR bag ID" : "Scan QR bag"}
           </div>
-          <button onClick={onCancel} className="p-1.5 rounded hover:bg-[#F7F6F2]">
+          <button onClick={onCancel} data-testid="task-scan-close"
+                  className="p-1.5 rounded hover:bg-[#F7F6F2]">
             <X size={16} />
           </button>
         </div>
@@ -1130,7 +1155,7 @@ function ScanModal({
               ));
             })()}
             <div className="flex gap-2 pt-1">
-              <button onClick={onCancel} className="flex-1 h-11 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+              <button onClick={onCancel} data-testid="task-weigh-cancel" className="flex-1 h-11 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
               <button onClick={onSave} data-testid="task-weigh-save"
                       className="flex-1 h-11 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
                 <CheckCircle size={14} weight="bold" />Save bag
@@ -1287,6 +1312,40 @@ function ConfirmSubmitModal({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+
+// ═════════════════════════════════════════════════════════════════════
+// Iter 189 — Live job timer. Ticks every second from task.start_time.
+// ═════════════════════════════════════════════════════════════════════
+function JobTimer({ startIso }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const startMs = new Date(startIso).getTime();
+  const elapsedSec = Math.max(0, Math.floor((now - startMs) / 1000));
+  const h = Math.floor(elapsedSec / 3600);
+  const m = Math.floor((elapsedSec % 3600) / 60);
+  const s = elapsedSec % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    <div className="bg-[#2D5A27] text-white rounded-lg px-4 py-3 flex items-center gap-3"
+          data-testid="task-timer">
+      <Clock size={22} weight="fill" className="opacity-80 flex-shrink-0"/>
+      <div className="flex-1 min-w-0">
+        <div className="text-[10px] uppercase tracking-[0.2em] opacity-70">On job — timer running</div>
+        <div className="font-mono text-2xl leading-none mt-0.5" data-testid="task-timer-value">
+          {h > 0 ? `${pad(h)}:` : ""}{pad(m)}:{pad(s)}
+        </div>
+      </div>
+      <span className="relative flex h-2 w-2 flex-shrink-0">
+        <span className="absolute inline-flex h-full w-full rounded-full bg-white opacity-70 animate-ping"/>
+        <span className="relative inline-flex rounded-full h-2 w-2 bg-white"/>
+      </span>
     </div>
   );
 }

@@ -1,0 +1,52 @@
+{
+  "summary": "Iter 189.1 re-verification. FE bug (a) LSGD/health-zone filters: FIXED — /operations/timing now loads 909 LSGD options (via /api/locations?type=lsgd) and 1 real zone option (via /api/special-health-zones); selecting 'Kochi Municipal Corp' refetched with lsgd_id=... and narrowed 3 rows -> 1 row (only the matching customer); same for the health-zone select. FE bug (b) per-bag 'Enter kg': FIXED — clicking task-assigned-enter-<qr> (normal click, no force) opens task-scan-modal with ZERO <video>/#task-html5-qr nodes and no CRA overlay iframe; task-weigh-panel shows only the customer's primary waste type (Baby Diapers), entering 2.75 and clicking task-weigh-save (normal click) adds the bag to task-bags-list and flips the row button to '✓ Added' + disabled; modal closes via X and via Cancel with normal clicks. Regressions re-checked: pending-bag-delivery banner persists during in_progress, JobTimer ticks (01:59 -> 02:02), 'Total weight (kg)' (data-testid=task-assigned-kg) disabled while no bag selected, empty-weight save shows the validation toast. Backend: existing test_iter189_ops_timing.py still 13/13 green. BE bug (c) inv_agg merge: NOT actually fixed — see backend_issues.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "/api/operations/timing", "issue": "The inv_agg merge reads invoice['waste_lines'], but NO invoice document in the DB has that key (0/10 invoices; verified via /app/test_reports/probe_iter189_1_inv.py). staff_app_routes.submit_task_invoice writes weights into invoice['items'][*]['qty_kg'] only. Result: a completed task whose collection produced only non-QR/manual weights STILL reports total_weight_kg=0 and bag_count=0 — the reported Iter189 bug is unresolved. Fix: aggregate items[] where qty_kg>0 (skip package_quota_summary/section_header lines) or use task.field_bag_count/field_* fields.", "priority": "HIGH"},
+      {"endpoint": "/api/operations/timing", "issue": "Even with a synthetic waste_lines array present, bag_count stays 0 because add_bags only counts lines that HAVE a qr_code (non-QR lines by definition don't). Also, when a waste_line does carry a qr_code that bag is already counted by the qr_bags aggregation, so that branch can only double-count. Non-QR collections need a distinct 'lines' count (or bag_count should be documented as QR-bags-only).", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "/api/operations/timing", "issue": "Still carries over from Iter 189: tasks with a missing/None date are silently dropped whenever date_from/date_to are supplied (the FE always sends a default 7-day window)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/operations/timing", "issues": ["LSGD select renders 909 native <option>s with no search/typeahead — practically unusable; use a searchable combobox.", "From/To still use the native browser date input instead of the shadcn calendar used elsewhere in the admin panel.", "No 'Clear filters' / reset control."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter189_ops_timing.py",
+    "/app/backend/tests/test_iter189_1_inv_merge.py",
+    "/app/test_reports/pytest/iter189_1_results.xml",
+    "/app/test_reports/pytest/iter189_1_invmerge.xml",
+    "/app/test_reports/probe_iter189_1_inv.py",
+    "/app/test_reports/iter189_1_fe_seed.py",
+    "/app/test_reports/iter189_1_task_inprogress.py"
+  ],
+  "action_items": [
+    "operations_timing_routes.py: replace the invoice['waste_lines'] read with an aggregation over invoice['items'] (qty_kg, excluding package_quota_summary / section_header rows) — waste_lines does not exist on any persisted invoice, so the Iter189.1 merge is still dead code and non-QR collections report 0 kg / 0 bags.",
+    "Decide + implement the bag_count semantics for non-QR collections (currently always 0); avoid double counting QR bags already present in qr_bags.",
+    "Optional UX: make the 909-option LSGD filter searchable and add a Clear-filters control on /operations/timing."
+  ],
+  "critical_code_review_comments": [
+    "operations_timing_routes.py inv_agg: schema mismatch with staff_app_routes invoice writer — the field it reads (waste_lines) is never written; add an integration test that goes through POST /staff-app/tasks/{id}/submit rather than asserting on a hand-built invoice doc.",
+    "inv_agg add_bags = count of waste_lines with a qr_code is logically wrong on both branches (0 for non-QR, double-count for QR).",
+    "StaffTaskDetail.jsx is still 1353 lines — ScanModal / ConfirmSubmitModal / JobTimer belong in their own files (>700-line rule)."
+  ],
+  "updated_files": [
+    "/app/frontend/src/pages/staff-app/StaffTaskDetail.jsx (added data-testid=task-scan-close on the modal X and data-testid=task-weigh-cancel on the weigh-panel Cancel — testability only, no behaviour change)",
+    "/app/backend/tests/test_iter189_1_inv_merge.py (new)",
+    "/app/test_reports/probe_iter189_1_inv.py (new)",
+    "/app/test_reports/iter189_1_fe_seed.py (new)",
+    "/app/test_reports/iter189_1_task_inprogress.py (new)"
+  ],
+  "success_rate": {"backend": "88% (14/16 — 13/13 existing suite green, 1/3 new inv-merge tests green)", "frontend": "100% (both HIGH FE bugs fixed, all regression items green)"},
+  "seed_data_creation": "Re-ran iter189_seed.py + iter189_staff_seed.py; iter189_1_fe_seed.py repointed TEST189-CUST-A at the real 'Kochi Municipal Corp' LSGD + 'attingal spl zone'; iter189_1_task_inprogress.py flipped TEST187-TASK to in_progress and inserted an ON_DUTY workforce_session. ALL of it was cleaned up / reverted afterwards (TEST189* deleted, TEST187-TASK reset to pending, iter187_seed.py re-seeded, TEST1891 invoices deleted).",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "Superadmin JWT via `python /app/test_reports/iter179_seed.py token`; staff JWT via `python /app/test_reports/iter187_seed.py tokens`. Browser bootstrap: localStorage rescigo_token/rescigo_user (admin) and rescigo_staff_token/rescigo_staff_user (staff-app).",
+  "context_for_next_testing_agent": "Preview URL https://rescigo-master-panel.preview.emergentagent.com. To reproduce the staff-app per-bag flow: python iter189_staff_seed.py seed && python iter189_1_task_inprogress.py start (the per-bag rows only render when the task is in_progress AND the staff has an ON_DUTY workforce_session; DB flip avoids the GPS-dependent Start button). Remember to run `iter189_1_task_inprogress.py reset` + `iter187_seed.py seed` afterwards. /app/backend/tests/test_iter189_1_inv_merge.py currently has 2 EXPECTED failures documenting the unfixed inv_agg bug — it should go 3/3 once operations_timing_routes.py reads invoice items[].qty_kg.",
+  "rca_of_the_issue": "Iter189.1 attempted to merge non-QR weights by summing invoice['waste_lines'][*]['quantity_kg'], but the staff-app invoice writer (staff_app_routes.py ~line 1548) never persists a top-level waste_lines array — waste weights land in invoice['items'] entries as qty_kg. A DB probe confirmed 0 of 10 invoices carry waste_lines, so inv_agg always yields {add_kg: 0, add_bags: 0} and the timing row for a non-QR collection is still 0 kg / 0 bags. Secondarily, add_bags counts only waste_lines that carry a qr_code, which is empty for exactly the non-QR case it is meant to cover."
+}

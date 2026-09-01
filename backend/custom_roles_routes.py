@@ -158,6 +158,7 @@ MODULES_CATALOG = [
         {"key": "operations.sr_inbox",             "label": "Customer-made SR Inbox"},
         {"key": "operations.sr_alerts",            "label": "SR Push Alerts · Cascade"},
         {"key": "operations.assignments",          "label": "Assign Field & Office Staff"},
+        {"key": "operations.timing",               "label": "Operations Timing"},
         {"key": "operations.routes_daily",         "label": "Route · Daily View"},
         {"key": "operations.routes_new",           "label": "Route · Create Plan"},
         {"key": "operations.routes_optimized",     "label": "Route · Optimized"},
