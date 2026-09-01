@@ -695,6 +695,7 @@ async def build_route(body: BuildRouteIn,
     # them up automatically.
     created = 0
     srs_created = 0
+    skipped_reasons: list = []   # Iter 191 · duplicate-task skip log
     field_staff_name = None
     vehicle_no = None
     if body.vehicle_id:
@@ -773,6 +774,27 @@ async def build_route(body: BuildRouteIn,
             # Canonical task shape used by /staff-app/tasks. Key fields
             # that MUST match: collection = tasks, assigned_staff_id,
             # date, status, latitude/longitude for nav_url, vehicle_no.
+            # Iter 191 — extra guard: skip creating a NEW task if this
+            # customer already has an OPEN task for the same (date,
+            # package_id) via ANY source (route push, manual SR,
+            # customer app). Idempotent re-push still refreshes the
+            # existing route task, but we never fan out two tasks for
+            # the same package on the same day.
+            same_pkg_task = await db.tasks.find_one({
+                "tenant_id": tid, "customer_id": c["id"], "date": body.date,
+                "package_id": (existing_sr or {}).get("package_id") or c.get("package_id"),
+                "status": {"$nin": ["completed", "cancelled", "missed"]},
+                "source": {"$ne": "assignment_route"},
+            }, {"_id": 0, "id": 1, "assigned_staff_name": 1})
+            if same_pkg_task:
+                skipped_reasons.append({
+                    "customer_id": c["id"],
+                    "customer_name": c.get("name"),
+                    "reason": "duplicate_task_same_package",
+                    "existing_task_id": same_pkg_task["id"],
+                    "existing_assigned": same_pkg_task.get("assigned_staff_name"),
+                })
+                continue
             cust_coords = _cust_coords(c) or (None, None)
             existing = await db.tasks.find_one({
                 "tenant_id": tid, "assigned_staff_id": body.field_staff_id,
@@ -827,6 +849,125 @@ async def build_route(body: BuildRouteIn,
         "route_source": route_source,
         "tasks_created": created,
         "srs_created": srs_created,
+        # Iter 191 · customers that were skipped because a same-package
+        # task already existed for the same date via another source.
+        "skipped_duplicates": skipped_reasons,
+    }
+
+
+# ─── Iter 191 · Daily duty roster ─────────────────────────────────
+@router.get("/operations/assignments/duty-roster")
+async def duty_roster(
+    date: Optional[str] = None,
+    user: dict = Depends(require_roles(*OPS_ROLES)),
+):
+    """List every field staff and the customers pushed to them for the
+    given day. Powers the 'Assigned Daily Duty Roster' tab under
+    Operations · Assign Field & Office Staff."""
+    tid = user["tenant_id"]
+    day = date or datetime.now(timezone.utc).date().isoformat()
+
+    tasks = await db.tasks.find(
+        {"tenant_id": tid, "date": day,
+          "status": {"$nin": ["cancelled"]},
+          "assigned_staff_id": {"$ne": None}},
+        {"_id": 0, "id": 1, "assigned_staff_id": 1, "customer_id": 1,
+          "customer_name": 1, "customer_phone": 1, "service_request_id": 1,
+          # Iter 191.1 — task writers use `service_request_no`, `priority`,
+          # `vehicle_no`. Kept the sr_* projection as a defensive fallback.
+          "service_request_no": 1, "sr_request_no": 1,
+          "priority": 1, "sr_priority": 1,
+          "vehicle_no": 1, "assigned_vehicle_no": 1,
+          "package_name": 1, "package_id": 1, "sequence": 1,
+          "status": 1, "start_time": 1, "end_time": 1, "source": 1,
+          "assigned_vehicle_id": 1, "skip_reason": 1},
+    ).sort([("assigned_staff_id", 1), ("sequence", 1)]).to_list(5000)
+
+    if not tasks:
+        return {"date": day, "count": 0, "field_staff": []}
+
+    staff_ids = list({t["assigned_staff_id"] for t in tasks})
+    staff_map = {
+        s["id"]: s
+        for s in await db.field_staff.find(
+            {"tenant_id": tid, "id": {"$in": staff_ids}},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "code": 1},
+        ).to_list(1000)
+    }
+
+    # Iter 191.1 — join customers for missing name/phone/package
+    # (many task rows are not denormalised).
+    cust_ids = list({t["customer_id"] for t in tasks if t.get("customer_id")})
+    cust_map = {
+        c["id"]: c
+        for c in await db.customers.find(
+            {"tenant_id": tid, "id": {"$in": cust_ids}},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1,
+              "package_id": 1, "package_name": 1},
+        ).to_list(len(cust_ids) or 1)
+    }
+    # Also pick up SR-side package on tasks that only carry
+    # service_request_id (used by staff-app manual SRs).
+    sr_ids = list({t["service_request_id"] for t in tasks
+                    if t.get("service_request_id")
+                    and not t.get("package_name")})
+    sr_map = {}
+    if sr_ids:
+        sr_map = {
+            s["id"]: s
+            for s in await db.service_requests.find(
+                {"tenant_id": tid, "id": {"$in": sr_ids}},
+                {"_id": 0, "id": 1, "package_id": 1, "package_name": 1,
+                  "request_no": 1, "priority": 1},
+            ).to_list(len(sr_ids))
+        }
+
+    groups: dict = {}
+    for t in tasks:
+        sid = t["assigned_staff_id"]
+        s = staff_map.get(sid) or {}
+        g = groups.setdefault(sid, {
+            "field_staff_id": sid,
+            "field_staff_name": s.get("name") or "—",
+            "field_staff_phone": s.get("phone"),
+            "field_staff_code": s.get("code"),
+            "tasks": [],
+            "counts": {"pending": 0, "in_progress": 0, "completed": 0,
+                        "missed": 0, "skipped": 0},
+        })
+        cust = cust_map.get(t.get("customer_id")) or {}
+        sr = sr_map.get(t.get("service_request_id")) or {}
+        g["tasks"].append({
+            "task_id": t["id"],
+            "customer_id": t.get("customer_id"),
+            "customer_name": t.get("customer_name") or cust.get("name") or "—",
+            "customer_phone": t.get("customer_phone") or cust.get("phone"),
+            "sr_id": t.get("service_request_id"),
+            # Task writers use `service_request_no` / `priority`; older
+            # tasks may carry `sr_request_no` / `sr_priority`.
+            "sr_request_no": t.get("service_request_no") or t.get("sr_request_no")
+                              or sr.get("request_no"),
+            "sr_priority": t.get("priority") or t.get("sr_priority")
+                             or sr.get("priority"),
+            "package_id": t.get("package_id") or sr.get("package_id") or cust.get("package_id"),
+            "package_name": t.get("package_name") or sr.get("package_name") or cust.get("package_name"),
+            "sequence": t.get("sequence"),
+            "status": t.get("status") or "pending",
+            "start_time": t.get("start_time"),
+            "end_time": t.get("end_time"),
+            "source": t.get("source"),
+            "vehicle_no": t.get("vehicle_no") or t.get("assigned_vehicle_no"),
+            "skip_reason": t.get("skip_reason"),
+        })
+        g["counts"][t.get("status") or "pending"] = \
+            g["counts"].get(t.get("status") or "pending", 0) + 1
+    field_staff = sorted(groups.values(),
+                          key=lambda g: g["field_staff_name"].lower())
+    total_tasks = sum(len(g["tasks"]) for g in field_staff)
+    return {
+        "date": day,
+        "count": total_tasks,
+        "field_staff": field_staff,
     }
 
 

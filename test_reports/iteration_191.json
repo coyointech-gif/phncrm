@@ -1,0 +1,56 @@
+{
+  "summary": "Iter 191 tested end-to-end. BE: new pytest /app/backend/tests/test_iter191_duty_roster.py (14 tests, 13 pass). GET /operations/assignments/duty-roster is correct on shape, grouping, staff-name ASC sort, sequence ASC sort within a staff, counts pills, cancelled + assigned_staff_id=null exclusion, empty state (count=0/field_staff=[]), default date = today (UTC), no raw mongo _id, 401 unauth, 403 for a non-OPS role (hr). build-route duplicate guard verified: an OPEN manual task on the same (customer, package, date) returns skipped_duplicates=[{customer_id, customer_name, reason:'duplicate_task_same_package', existing_task_id, existing_assigned}] with tasks_created=0 and NO second task in db.tasks; a pre-existing assignment_route task is refreshed in place (not skipped, 1 doc, tasks_created=0); a completed task does NOT block; a different-package open task does NOT block. ONE REAL BUG FOUND (HIGH): the roster projects field names that the real task writers never persist, so for production/route-created tasks Package, SR no, Priority and Vehicle all come back null. FE: /operations/assignments → Duty Roster tab renders duty-roster, duty-roster-date (defaults today), duty-roster-search, per-staff cards duty-roster-staff-<id> with name/code/phone/counts pills, per-task rows duty-roster-row-<task_id> with all 8 columns; date change refetches (?date=2026-07-15); search matches customer name, customer phone and SR no; empty date shows 'No field staff pushed for 2026-07-19.'. All 6 assignment tabs + /operations/timing still load with 0 console errors. Regression suite (iter183/184/185/187/189) 57/58 — the single failure is a pre-existing stale-data test expectation, unrelated to iter191.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/operations/assignments/duty-roster", "issue": "FIELD-NAME MISMATCH — the projection/mapping reads t['sr_request_no'], t['sr_priority'], t['package_id'], t['package_name'], t['assigned_vehicle_no'], but db.tasks documents (written by build-route ~line 795 and by the SR/staff-app writers) store service_request_no, priority, vehicle_no and carry NO package fields at all (verified across all 15 live task docs + a live build-route push). Result: for every real task the roster returns sr_request_no=null, sr_priority=null, package_id/package_name=null, vehicle_no=null and the FE columns render blank/'—'. Repro: pytest test_route_created_task_surfaces_all_roster_columns (fails), and the live 2026-09-01 roster in the UI shows '—' for Customer/Package/SR-Priority. Fix: read service_request_no/priority/vehicle_no with the sr_* names as fallbacks, and join the customer (or the SR) to resolve package_id/package_name.", "priority": "HIGH"},
+      {"endpoint": "GET /api/operations/assignments/duty-roster", "issue": "No fallback for customer_name/customer_phone — tasks that were not denormalised (7 of 15 live tasks have no customer_name, 11 have no customer_phone) render as '—' in the roster. Join db.customers on customer_id when the task lacks the denormalised values.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/operations/assignments/build-route", "issue": "Duplicate guard package resolution is dead code on one branch: `(existing_sr or {}).get('package_id')` can never return a package because the existing_sr projection is only {id, request_no}; and existing_sr is only fetched when create_service_requests=true. In practice the guard always falls back to customer.package_id — if the customer has no package_id the query degenerates to package_id:null and can skip on an unrelated open task."},
+      {"endpoint": "POST /api/operations/assignments/build-route", "issue": "Guard's open-status set is $nin:[completed, cancelled, missed] — a task already 'skipped' (Iter 185 skip flow) still counts as OPEN and blocks the push, so an operator cannot re-push a customer whose visit was skipped earlier the same day. Confirm this is intended."},
+      {"endpoint": "GET /api/operations/assignments/duty-roster", "issue": "Default day uses UTC (datetime.now(timezone.utc)), while the FE default uses the browser's local date — for IST after 18:30 the two disagree by a day when the operator relies on the default."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "DutyRosterView search", "issue": "Searching a FIELD STAFF name keeps the staff card but renders an EMPTY table: the memo filters g.tasks by customer/phone/SR first and only then keeps the group on a staff-name match. Verified: search 'Zulu' -> staff card = 1, task rows = 0. When the staff name matches, all of that staff's tasks should be retained.", "selector": "[data-testid=duty-roster-search]", "priority": "MEDIUM"},
+      {"component": "DutyRosterView toolbar", "issue": "The 'N staff · N pushed' summary is computed from the unfiltered payload, so it keeps saying '2 staff · 3 pushed' even when the search shows 0 rows.", "selector": "[data-testid=duty-roster]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Duty roster mount", "issue": "duty-roster is fetched twice on mount (two identical GET ?date=<today> requests) — double effect/render. Harmless but wasteful.", "affected_selectors": ["[data-testid=duty-roster]"]}
+    ],
+    "design_issues": [
+      {"screen": "/operations/assignments → Duty Roster", "issues": ["Date uses the native browser date input instead of the shadcn calendar used elsewhere in the admin panel (same note as Iter 189 /operations/timing).", "No 'Today' / reset control next to the date, and no CSV/print export on a roster that operators will want to hand out.", "Because of the BE field mismatch the Package and SR/Priority columns are empty for real tasks, so the table currently looks broken to an operator.", "Vehicle no is appended to the Source cell rather than having its own column, though the spec lists it as a field."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter191_duty_roster.py",
+    "/app/test_reports/iter191_seed.py",
+    "/app/test_reports/pytest/iter191_results.xml",
+    "/app/test_reports/pytest/iter191_regression.xml"
+  ],
+  "action_items": [
+    "assignments_routes.py duty_roster: map sr_request_no <- service_request_no, sr_priority <- priority, vehicle_no <- vehicle_no (keep assigned_vehicle_no as fallback), and resolve package_id/package_name via a customers (or service_requests) join — today all four columns are null for every real task.",
+    "duty_roster: fall back to db.customers for customer_name/customer_phone when the task is not denormalised (7/15 live tasks show '—').",
+    "Assignments.jsx DutyRosterView: when the search term matches the field-staff name, keep ALL of that staff's task rows (currently the card renders with an empty table); make the toolbar count reflect the filtered set.",
+    "build-route guard: include package_id in the existing_sr projection (or drop that branch) and decide whether status='skipped' should keep blocking a re-push.",
+    "Align the roster's default date with the operator's timezone (or send the FE's local date explicitly)."
+  ],
+  "critical_code_review_comments": [
+    "duty_roster's projection was written against an assumed task schema — no producer in the codebase writes sr_request_no/sr_priority/package_name onto db.tasks. Any new read model over db.tasks should be validated against build-route's task_doc (assignments_routes.py ~line 795) and the staff-app task writer.",
+    "The dup-guard query relies on package_id equality; because most tasks/customers can have package_id=None the match silently becomes 'any open non-route task for that customer that also lacks a package', which is a broader skip than the spec.",
+    "Assignments.jsx is 1516 lines with 6+ view components in one file — split DutyRosterView (and the other tab views) into their own modules (>700-line rule)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter191_duty_roster.py (new)",
+    "/app/test_reports/iter191_seed.py (new)",
+    "/app/backend/tests/test_iter183_sr_inbox_assignment.py (test-only fix: `\"_id\" not in json` false-positive — it matched customer_id/tenant_id; now asserts on the quoted key)"
+  ],
+  "success_rate": {"backend": "93% (13/14 iter191 tests; the 1 failure is the real HIGH field-mismatch bug) · regression 57/58", "frontend": "90% (tab, roster, date refetch, rows, columns, empty state all pass; staff-name search leaves an empty table)"},
+  "seed_data_creation": "/app/test_reports/iter191_seed.py seeded 2 packages, 1 vehicle, 2 field staff (TEST191-FS-Z/B), 4 customers and 5 tasks on 2026-07-15 (incl. one cancelled + one unassigned task for the exclusion assertions). ALL of it was removed afterwards (`python iter191_seed.py cleanup` verified: 0 TEST191 docs in tasks/customers/field_staff/vehicles/packages/service_requests, 0 tasks on 2026-07-15, db.tasks back to the original 15 docs).",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "Superadmin JWT: `python /app/test_reports/iter179_seed.py token`; browser bootstrap via localStorage rescigo_token / rescigo_user. HR token (403 negative case) minted ad-hoc from db.users + JWT_SECRET.",
+  "context_for_next_testing_agent": "Preview URL https://rescigo-master-panel.preview.emergentagent.com. Re-run: `python /app/test_reports/iter191_seed.py seed` then `pytest /app/backend/tests/test_iter191_duty_roster.py`; always finish with `python /app/test_reports/iter191_seed.py cleanup`. test_route_created_task_surfaces_all_roster_columns is the EXPECTED failure documenting the field-name mismatch — it should go green once duty_roster maps service_request_no/priority/vehicle_no + package. Playwright note: `locator.fill()` alone on duty-roster-date does not reliably trigger the React refetch — use click() + fill() + press('Enter') then wait ~2.5s. Pre-existing unrelated failure: test_iter184_sr_inbox_radar::test_shape_and_sorting expects duty_status 'active' but gets 'idle' (stale seed/live-tracking dependency).",
+  "rca_of_the_issue": "duty_roster (assignments_routes.py ~line 855) was coded against a task schema that does not exist: a DB sweep of every task document shows keys service_request_no, priority and vehicle_no — never sr_request_no, sr_priority, assigned_vehicle_no — and no package_id/package_name at all (build-route's task_doc never writes package fields). Because the seeded fixture in my first pass used the endpoint's own names, the roster looked correct; pushing a REAL route (POST build-route) and reading the roster back returned sr_request_no=null, sr_priority=null, package_id=null, vehicle_no=null, which is exactly what the live 2026-09-01 roster shows in the UI ('—' in Package and SR/Priority, plus '—' Customer for tasks that were never denormalised). The build-route duplicate guard itself is functionally correct."
+}

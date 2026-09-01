@@ -44,7 +44,9 @@ def _rows(payload):
 class TestSrInboxAssignment:
     def test_status_and_shape(self, inbox):
         assert isinstance(inbox.get("days"), list)
-        assert "_id" not in json.dumps(inbox)
+        # NOTE: must match the JSON key exactly — plain "_id" also
+        # matches legitimate keys such as "customer_id"/"tenant_id".
+        assert '"_id"' not in json.dumps(inbox)
 
     def test_new_keys_present_on_every_row(self, inbox):
         rows = _rows(inbox)

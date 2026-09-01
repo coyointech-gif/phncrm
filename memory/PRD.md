@@ -9515,3 +9515,52 @@ also goes away.
 - Deferred (P2): searchable LSGD combobox (909 options), Clear
   filters control on /operations/timing, split StaffTaskDetail.jsx
   into module files.
+
+
+---
+## Iter 191 + 191.1 (Feb 2026) · Duty Roster tab + duplicate-task guard
+
+### Delivered
+- **New "Duty roster" tab** under Operations · Assign Field & Office
+  Staff (`assign-tab-duty`). Read-only view that lists every field
+  staff with their pushed customers for a picked date. Per-row:
+  sequence, customer + phone, package, SR + priority, status, start,
+  end, source + vehicle. Local search across staff / customer / SR;
+  status count pills; empty & loading states.
+- **Duplicate-task guard on Daily Route push** — `build-route` now
+  skips a customer when an OPEN task on the same `(customer, package,
+  date)` already exists via a different source (manual SR, staff-app,
+  customer SR). Skipped rows are surfaced in the response as
+  `skipped_duplicates: [{customer_id, customer_name, reason,
+  existing_task_id, existing_assigned}]`. Same-source re-push stays
+  idempotent (in-place refresh).
+- **SR creation** already blocked same-day duplicates (Iter 132, HTTP
+  409) — no change this iter, regressed to confirm.
+
+### Backend
+- `assignments_routes.py`:
+  - New `GET /operations/assignments/duty-roster?date=` endpoint.
+  - Iter 191.1 fixes — reads `service_request_no` / `priority` /
+    `vehicle_no` (task writers' real keys, not the assumed `sr_*`);
+    joins `db.customers` for name / phone / package name; joins
+    `db.service_requests` when the task only carries the SR id;
+    keeps sr_* keys as defensive fallbacks.
+  - Skip log in build-route with reason `duplicate_task_same_package`.
+
+### Frontend
+- `pages/operations/Assignments.jsx`:
+  - New `duty` tab entry + `DutyRosterView` component with date +
+    search filters, sequence-ordered per-staff cards, counts pills.
+  - Iter 191.1 — staff-name search now keeps ALL of that staff's
+    tasks; toolbar count reflects the filtered set.
+
+### Tests
+- `/app/backend/tests/test_iter191_duty_roster.py` — 14/14 green
+  (post-191.1; was 13/14).
+- Playwright — 100 % of Iter 191 acceptance items + all Iter 189
+  regressions green.
+
+### Notes
+- Preview only. Redeploy to ship to rescigo.in.
+- Deferred: shadcn calendar / Today shortcut / CSV export on the
+  duty roster; split `Assignments.jsx` into per-tab modules.

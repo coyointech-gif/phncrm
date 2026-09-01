@@ -135,7 +135,7 @@ export default function Assignments() {
 
         {/* Tabs */}
         <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden mb-4">
-          {["matrix", "calendar", "map", "route", "roster"].map(t => (
+          {["matrix", "calendar", "map", "route", "roster", "duty"].map(t => (
             <button key={t} onClick={() => setTab(t)}
                     data-testid={`assign-tab-${t}`}
                     className={`px-3 h-9 text-xs font-medium capitalize ${
@@ -145,7 +145,8 @@ export default function Assignments() {
                 : t === "calendar" ? "Calendar"
                 : t === "map" ? "Map view"
                 : t === "route" ? "Daily route"
-                : "Customer roster"}
+                : t === "roster" ? "Customer roster"
+                : "Duty roster"}
             </button>
           ))}
         </div>
@@ -172,6 +173,7 @@ export default function Assignments() {
           <RosterView customers={customers} staff={staff} officeUsers={officeUsers}
                        filters={filters} setFilters={setFilters} onRefresh={loadAll}/>
         )}
+        {tab === "duty" && <DutyRosterView/>}
 
         {showAssignModal && (
           <AssignModal selectedIds={[...selected]}
@@ -1330,6 +1332,192 @@ function RosterEditModal({ edit, packages, onClose, onDone }) {
             {busy ? "Saving…" : "Save"}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+
+// ═════════════════════════════════════════════════════════════════════
+// Iter 191 — Assigned Daily Duty Roster
+// Shows every field staff and the customers pushed to them for a day.
+// ═════════════════════════════════════════════════════════════════════
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const fmtHm = (iso) => {
+  if (!iso) return "—";
+  try { return new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true }); }
+  catch { return iso; }
+};
+
+function DutyRosterView() {
+  const [date, setDate] = useState(todayIso());
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [q, setQ] = useState("");
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const r = await api.get(`/operations/assignments/duty-roster?date=${date}`);
+      setData(r.data);
+    } catch (e) { toast.error(formatApiError(e)); }
+    setLoading(false);
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [date]);
+
+  const filtered = useMemo(() => {
+    const groups = data?.field_staff || [];
+    const s = q.trim().toLowerCase();
+    if (!s) return groups;
+    // Iter 191.1 — if the search term matches the field staff name,
+    // keep ALL of that staff's tasks. Otherwise filter tasks by
+    // customer / phone / SR number and keep the group when it still
+    // has at least one match.
+    return groups
+      .map(g => {
+        const staffMatches = (g.field_staff_name || "").toLowerCase().includes(s);
+        if (staffMatches) return g;
+        return {
+          ...g,
+          tasks: g.tasks.filter(t =>
+            (t.customer_name || "").toLowerCase().includes(s)
+            || (t.customer_phone || "").toLowerCase().includes(s)
+            || (t.sr_request_no || "").toLowerCase().includes(s)),
+        };
+      })
+      .filter(g => g.tasks.length > 0);
+  }, [data, q]);
+  const filteredCount = useMemo(
+    () => filtered.reduce((n, g) => n + g.tasks.length, 0),
+    [filtered],
+  );
+
+  const statusCls = (s) => ({
+    pending: "bg-[#F7F6F2] text-[#5C5A55]",
+    in_progress: "bg-[#F9E4B7] text-[#7A5A11] animate-pulse",
+    completed: "bg-[#DCEEDC] text-[#1A3317]",
+    missed: "bg-[#F9EDE7] text-[#7A2E18]",
+    skipped: "bg-[#FFF7E6] text-[#7A5A11]",
+  }[s] || "bg-[#F7F6F2] text-[#5C5A55]");
+
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden"
+          data-testid="duty-roster">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-end gap-2 p-3 border-b border-[#E5E2D9]">
+        <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">
+          <div className="mb-1">Date</div>
+          <input type="date" value={date}
+                  onChange={e => setDate(e.target.value)}
+                  data-testid="duty-roster-date"
+                  className="h-9 px-2 border border-[#E5E2D9] rounded text-[13px]"/>
+        </label>
+        <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold flex-1 min-w-[200px]">
+          <div className="mb-1">Search</div>
+          <input placeholder="Field staff · customer · SR no…"
+                  value={q} onChange={e => setQ(e.target.value)}
+                  data-testid="duty-roster-search"
+                  className="w-full h-9 px-2 border border-[#E5E2D9] rounded text-[13px]"/>
+        </label>
+        <div className="text-[11px] text-[#8A8780] ml-auto">
+          {data ? `${filtered.length} staff · ${filteredCount} pushed` : ""}
+        </div>
+      </div>
+
+      {loading && <div className="p-6 text-center italic text-[#8A8780]">Loading…</div>}
+      {!loading && filtered.length === 0 && (
+        <div className="p-6 text-center italic text-[#8A8780]">
+          No field staff pushed for {date}.
+        </div>
+      )}
+
+      <div className="divide-y divide-[#F0ECE3]">
+        {filtered.map(g => (
+          <section key={g.field_staff_id}
+                    data-testid={`duty-roster-staff-${g.field_staff_id}`}
+                    className="p-3">
+            <header className="flex flex-wrap items-center gap-2 mb-2">
+              <div className="font-heading text-base text-[#1A1A1A]">{g.field_staff_name}</div>
+              {g.field_staff_code && (
+                <span className="text-[10px] font-mono text-[#8A8780]">{g.field_staff_code}</span>
+              )}
+              {g.field_staff_phone && (
+                <a href={`tel:${g.field_staff_phone}`}
+                    className="text-[11px] font-mono text-[#2D5A27] hover:underline">
+                  {g.field_staff_phone}
+                </a>
+              )}
+              <span className="ml-auto text-[11px] font-mono text-[#5C5A55]">
+                {g.tasks.length} customer{g.tasks.length !== 1 ? "s" : ""}
+              </span>
+              {Object.entries(g.counts).filter(([, v]) => v > 0).map(([k, v]) => (
+                <span key={k} className={`text-[10px] px-1.5 py-0.5 rounded font-semibold uppercase tracking-[0.14em] ${statusCls(k)}`}>
+                  {k.replace(/_/g, " ")} · {v}
+                </span>
+              ))}
+            </header>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[12px]">
+                <thead>
+                  <tr className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.14em] text-[#5C5A55]">
+                    <th className="text-left p-2 w-10">#</th>
+                    <th className="text-left p-2">Customer</th>
+                    <th className="text-left p-2">Package</th>
+                    <th className="text-left p-2">SR / Priority</th>
+                    <th className="text-left p-2">Status</th>
+                    <th className="text-left p-2">Start</th>
+                    <th className="text-left p-2">End</th>
+                    <th className="text-left p-2">Source</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.tasks.map(t => (
+                    <tr key={t.task_id}
+                         data-testid={`duty-roster-row-${t.task_id}`}
+                         className="border-t border-[#F0ECE3] hover:bg-[#F7F6F2]">
+                      <td className="p-2 font-mono text-[#8A8780]">{t.sequence ?? "—"}</td>
+                      <td className="p-2">
+                        <div className="font-medium">{t.customer_name}</div>
+                        {t.customer_phone && (
+                          <div className="text-[10px] font-mono text-[#8A8780]">{t.customer_phone}</div>
+                        )}
+                      </td>
+                      <td className="p-2 text-[11px]">{t.package_name || "—"}</td>
+                      <td className="p-2">
+                        {t.sr_request_no && (
+                          <div className="font-mono text-[11px] text-[#2D5A27]">{t.sr_request_no}</div>
+                        )}
+                        {t.sr_priority && t.sr_priority !== "NORMAL" && (
+                          <div className={`text-[9px] uppercase tracking-[0.14em] font-bold ${
+                            t.sr_priority === "EMERGENCY" ? "text-[#6D28D9]"
+                              : t.sr_priority === "HIGH" ? "text-[#A855F7]"
+                              : "text-[#C25D38]"
+                          }`}>{t.sr_priority}</div>
+                        )}
+                      </td>
+                      <td className="p-2">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-[0.14em] ${statusCls(t.status)}`}>
+                          {t.status.replace(/_/g, " ")}
+                        </span>
+                        {t.skip_reason && (
+                          <div className="text-[9px] text-[#7A5A11] mt-0.5">
+                            {t.skip_reason.replace(/_/g, " ")}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-2 font-mono text-[11px]">{fmtHm(t.start_time)}</td>
+                      <td className="p-2 font-mono text-[11px]">{fmtHm(t.end_time)}</td>
+                      <td className="p-2 text-[10px] text-[#8A8780]">
+                        {(t.source || "manual").replace(/_/g, " ")}
+                        {t.vehicle_no && ` · ${t.vehicle_no}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ))}
       </div>
     </div>
   );
