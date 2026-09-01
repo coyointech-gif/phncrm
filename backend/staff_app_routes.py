@@ -979,11 +979,19 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
                     "transaction_type": w.get("transaction_type") or "CHARGE",
                 })
 
-    # Assigned & still-usable QR bags for this customer (or task)
+    # Iter 193 fix — assigned_bags previously included "generated" and
+    # "assigned" statuses. Those bags haven't been physically handed
+    # to the customer yet (they're still with the field staff / on a
+    # pending delivery challan). Showing them here made staff wrongly
+    # believe the customer already had the bags, and hid the "Bag
+    # delivery pending" banner. Restrict to `delivered` only.
+    # `task_id` fallback stays so already-attached bags remain visible.
     assigned_bags = await db.qr_bags.find(
         {"tenant_id": tid,
-         "$or": [{"customer_id": t.get("customer_id")}, {"task_id": tid_}],
-         "status": {"$in": ["generated", "assigned", "delivered"]}},
+         "$or": [
+             {"customer_id": t.get("customer_id"), "status": "delivered"},
+             {"task_id": tid_, "status": {"$in": ["delivered", "collected", "received", "processed"]}},
+         ]},
         {"_id": 0, "id": 1, "qr_code": 1, "status": 1, "color": 1,
          "bag_type": 1, "waste_type_id": 1, "customer_id": 1, "prefix": 1},
     ).sort("qr_code", 1).to_list(200)
@@ -1780,9 +1788,12 @@ async def collect_bag(tid_: str, body: CollectIn, staff: dict = Depends(get_curr
     return {"success": True, "bag": updated}
 
 
-# Iter 170 — customer bag ledger for the multi-select Start-Job screen.
-# Returns every bag currently AT the customer (status = assigned OR
-# delivered) plus a summary of totals + already-collected counts.
+# Iter 170 · Customer bag ledger for the multi-select Start-Job screen.
+# Iter 194 · Restricted to status='delivered' — bags in 'assigned' or
+# 'out_for_delivery' are still with the field staff and shouldn't be
+# collected as if they were at the customer. Returns every bag
+# physically at the customer plus a summary of totals + already-
+# collected counts.
 @router.get("/staff-app/tasks/{tid_}/customer-bags")
 async def customer_bags(tid_: str, staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
@@ -1798,10 +1809,11 @@ async def customer_bags(tid_: str, staff: dict = Depends(get_current_staff)):
             "total_at_customer": 0, "assigned": 0, "delivered": 0,
             "collected_ever": 0, "collected_today": 0,
         }}
-    # In-house = status assigned or delivered (not yet collected)
+    # In-house = only status=delivered (Iter 193 fix). Bags in status
+    # "assigned" are still with the staff / on an open challan and are
+    # NOT yet at the customer.
     in_house = await db.qr_bags.find(
-        {"tenant_id": tid, "customer_id": cust_id,
-         "status": {"$in": ["assigned", "delivered"]}},
+        {"tenant_id": tid, "customer_id": cust_id, "status": "delivered"},
         {"_id": 0, "id": 1, "qr_code": 1, "seq": 1, "status": 1,
          "color": 1, "waste_category": 1, "waste_type_id": 1,
          "waste_name": 1, "weight_kg": 1,
@@ -1823,8 +1835,11 @@ async def customer_bags(tid_: str, staff: dict = Depends(get_current_staff)):
         "in_house": in_house,
         "totals": {
             "total_at_customer": len(in_house),
-            "assigned": sum(1 for b in in_house if b["status"] == "assigned"),
-            "delivered": sum(1 for b in in_house if b["status"] == "delivered"),
+            # Iter 193 fix — `in_house` is now delivered-only, so
+            # `assigned` here is always 0. Kept in the payload for FE
+            # backward compat.
+            "assigned": 0,
+            "delivered": len(in_house),
             "collected_ever": collected_ever,
             "collected_today": collected_today,
         },

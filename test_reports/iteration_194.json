@@ -1,0 +1,35 @@
+{
+  "summary": "Backend-only verification of the Iter 194 delivered-only bag filter. Created seed /app/test_reports/iter194_seed.py (TEST194 prefix: staff, customer, task today 2026-09-01, 4 qr_bags [delivered / assigned / out_for_delivery / collected-on-task], 1 delivery_challan status=out_for_delivery) and pytest /app/backend/tests/test_iter194_bag_filter.py (8 tests, all PASS). Verified: (a) collection-context assigned_bags returns ONLY the delivered bag from the customer branch — 'assigned' and 'out_for_delivery' bags absent; (b) customer-bags in_house delivered-only with totals.assigned=0, delivered=1, total_at_customer=1, collected_ever=1; (c) idempotency — the task_id bag with status='collected' still appears in assigned_bags and in collected_bags, use_qr_bags=true; (d) pending_bag_delivery unchanged on GET /api/staff-app/tasks (task row), task detail and collection-context (id=TEST194-CH-1, status=out_for_delivery, bag_count=3, delivery_date=2026-09-01); plus 401/403 on unauthenticated customer-bags and no raw mongo _id in payloads. Regression suites re-run green: test_iter191_duty_roster (14/14), test_iter189_ops_timing, test_iter192_roster_export_reassign_skip, test_iter192_skip_flow_integration, test_iter185_duty_skip — 70 passed total. FE testing skipped per request.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/auth/login (test harness only)", "issue": "PRE-EXISTING/unrelated: /app/backend/tests/test_staff_app.py is stale — its admin_token fixture expects access_token directly from /api/auth/login, but admin login now returns {requires_otp, challenge_id} (2FA). 22 setup errors, 10 pass. No product defect; the file needs updating to the OTP verify flow (cannot be automated without inbox access)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter194_bag_filter.py",
+    "/app/test_reports/iter194_seed.py",
+    "/app/test_reports/pytest/iter194_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "customer_bags totals.assigned is now hardcoded to 0 while in_house is delivered-only — acceptable for FE back-compat, but if any FE screen shows a real 'assigned (with staff)' count it will now read 0; consider deriving it from a separate count_documents(status='assigned') instead of a literal.",
+    "The docstring above /staff-app/tasks/{id}/customer-bags still says 'status = assigned OR delivered' (line ~1792) — stale comment vs the new delivered-only query; update to avoid future regressions.",
+    "staff_app_routes.py is ~3040 lines — exceeds the 700-line guideline; consider splitting task/bag/duty route groups into modules."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter194_bag_filter.py",
+    "/app/test_reports/iter194_seed.py"
+  ],
+  "success_rate": {"backend": "100% (8/8 new + 70/70 regression)", "frontend": "not tested (out of scope)"},
+  "seed_data_creation": "TEST194-* staff/customer/package/SR/task/4 qr_bags/1 delivery_challan via /app/test_reports/iter194_seed.py; cleaned up after run (verified 0 docs remaining).",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use `python /app/test_reports/iter194_seed.py seed|tokens|cleanup` for staff-app bag-filter fixtures (backend today = 2026-09-01 UTC; JWT minted directly with JWT_SECRET, type=staff). test_iter194_bag_filter.py self-seeds and self-cleans at module scope. NOTE: /app/backend/tests/test_staff_app.py is stale due to the admin 2FA OTP login change and will show 22 setup errors regardless of the code under test.",
+  "rca_of_the_issue": "Not applicable — the Iter 194 fix is verified correct. Root cause of the original bug was the assigned_bags/in_house queries including non-terminal statuses (generated/assigned/out_for_delivery), which represent bags still held by field staff; now restricted to status='delivered' for the customer branch while the task_id branch retains delivered/collected/received/processed for idempotency."
+}

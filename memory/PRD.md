@@ -9606,3 +9606,46 @@ also goes away.
   `StaffTasks.jsx` (~610 lines) — extract SkipModal + Card into own
   files; project `delivery_pin` out of `GET /api/staff-app/deliveries`
   (pre-existing security concern from Iter 67).
+
+
+---
+## Iter 194 (Feb 2026) · Delivered-only bag filter in task views
+
+### Bug reported
+Field-staff app: bags that were still on an OPEN delivery challan
+(status `assigned` / `out_for_delivery`, i.e., still with the field
+staff) were rendering in the task's "Bags at this customer" picker
+AND in `customer-bags.in_house`, which:
+- Misled staff into believing the customer already had those bags.
+- Hid the "Bag delivery pending" banner from the task view (the SRO
+  code trusted the picker as the source of truth).
+
+### Root cause
+Two Mongo queries pulled bags with `status ∈ {generated, assigned,
+delivered}` even though only `delivered` bags are physically at the
+customer's premises. `assigned` / `out_for_delivery` bags are
+in-transit / with the staff until the challan is closed.
+
+### Fix
+- `staff_app_routes.task_collection_context.assigned_bags` — now
+  filters `status='delivered'` on the customer branch. The `task_id`
+  branch keeps `delivered/collected/received/processed` so
+  already-attached QR bags stay visible (idempotency).
+- `staff_app_routes.customer_bags.in_house` — restricted to
+  `status='delivered'`. `totals.assigned` hard-set to 0 (kept in
+  payload for FE back-compat).
+- Docstring on `/customer-bags` updated to reflect the new rule.
+
+### Tests
+- `/app/backend/tests/test_iter194_bag_filter.py` — 8/8 green
+  (delivered-only in assigned_bags, delivered-only in in_house,
+  task_id idempotency for collected bags, pending_bag_delivery still
+  surfaces, no ObjectId leakage, auth guards).
+- Full backend regression — 70/70 (iter185, iter189, iter191,
+  iter192 suites all green).
+
+### Notes
+- Preview only. Redeploy to ship to rescigo.in.
+- Deferred (from testing agent): update stale `/app/backend/tests/test_staff_app.py`
+  admin_token fixture for the 2FA OTP verify flow; split
+  `staff_app_routes.py` (~3040 lines) into task/bag/duty modules.
