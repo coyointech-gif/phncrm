@@ -44,9 +44,15 @@ def _parse(v):
     if not v:
         return None
     try:
-        return datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
     except Exception:
         return None
+    # Iter 203 fix · normalise naive timestamps to UTC-aware so
+    # subtraction against `_utcnow()` (tz-aware) never raises
+    # "can't subtract offset-naive and offset-aware datetimes".
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
 
 
 async def _sla_cfg(tenant_id: str) -> dict:
@@ -122,10 +128,16 @@ async def _enrich(sr: dict) -> dict:
     # after-service invoice snapshot. Powers the Operations SR detail
     # panels: total payable before schedule, live "job started" details
     # from the field-staff app, and the resulting invoice once billed.
-    sr["payable_total"] = round(
-        float(sr.get("package_price") or 0) + float(sr.get("extra_charges_total") or 0),
-        2,
-    )
+    # Iter 203 fix · payable_total = null when neither package nor
+    # extras nor quote present — prevents misleading ₹0 on list cards.
+    _pkg_price = sr.get("package_price")
+    _extras_total = sr.get("extra_charges_total") or 0
+    if _pkg_price is None and not _extras_total and not sr.get("quote_amount"):
+        sr["payable_total"] = None
+    else:
+        sr["payable_total"] = round(
+            float(_pkg_price or 0) + float(_extras_total), 2,
+        )
     if sr.get("task_id"):
         task = await db.tasks.find_one(
             {"tenant_id": sr.get("tenant_id"), "id": sr["task_id"]},

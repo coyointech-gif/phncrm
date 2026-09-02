@@ -225,7 +225,7 @@ class TestPrepaidInvoice:
     def _complete(self, mongo, sr_id):
         mongo.service_requests.update_one(
             {"id": sr_id},
-            {"$set": {"status": "COMPLETED", "completed_at": "2026-07-01T00:00:00"}},
+            {"$set": {"status": "COMPLETED", "completed_at": "2026-07-01T00:00:00+00:00"}},
         )
 
     def test_prepaid_sr_invoice_is_paid_after_finalize(self, cust_client, admin_client,

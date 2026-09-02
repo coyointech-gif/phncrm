@@ -236,44 +236,69 @@ export default function MeRequests() {
 // them directly.
 // -----------------------------------------------------------------
 
-const SrRow = ({ r }) => (
-  <Link to={`/me/tracking/${r.id}`}
-        className="block bg-white border border-[#E5E2D9] rounded-md p-4 hover:border-[#DC2626] transition-colors"
-        data-testid={`mr-sr-${r.id}`}>
-    <div className="flex items-start gap-3">
-      <div className="w-10 h-10 rounded-md bg-[#FEE2E2] flex items-center justify-center shrink-0">
-        <Truck size={16} color="#DC2626" weight="fill"/>
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]">Service</span>
-          <span className="font-mono text-[11px] text-[#DC2626]"
-                data-testid={`mr-sr-no-${r.id}`}>{r.request_no}</span>
-          <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${STATE_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status}</span>
-          {r.priority && r.priority !== "NORMAL" && (
-            <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${PRIORITY_STYLE[r.priority] || "bg-[#E5E2D9]"}`}>{r.priority}</span>
-          )}
-          {r.requires_admin_confirmation && (
-            <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#F4C7B9] text-[#7A2E18]">
-              <WarningCircle size={9} className="inline mr-1"/>Awaiting admin
-            </span>
-          )}
+const SrRow = ({ r }) => {
+  // Iter 203 — richer list card: shows package + preferred date +
+  // amount + payment pill inline, so the customer sees everything
+  // important without opening the detail view.
+  const paid = r.paid_upfront || r.payment_status === "paid";
+  const awaiting = !paid && r.razorpay_order_id;
+  return (
+    <Link to={`/me/tracking/${r.id}`}
+          className="block bg-white border border-[#E5E2D9] rounded-xl p-3 hover:border-[#DC2626] hover:shadow-md transition-all"
+          data-testid={`mr-sr-${r.id}`}>
+      <div className="flex items-start gap-3">
+        <div className="w-11 h-11 rounded-lg bg-gradient-to-br from-[#FEE2E2] to-[#FCA5A5] flex items-center justify-center shrink-0">
+          <Truck size={18} color="#7F1D1D" weight="fill"/>
         </div>
-        <div className="text-sm mt-1 truncate">{r.package_name || "—"}</div>
-        <div className="text-[11px] text-[#8A8780]">
-          {r.preferred_date ? `📅 ${r.preferred_date}${r.preferred_slot ? ` · ${r.preferred_slot}` : ""}` : "Date pending admin"}
-          {r.scheduled_date && r.scheduled_date !== r.preferred_date && <> · scheduled <strong>{r.scheduled_date}</strong></>}
-        </div>
-        {r.quote_amount && (
-          <div className="text-xs text-[#DC2626] mt-0.5">
-            <CurrencyInr size={11} className="inline"/>{r.quote_amount}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="font-mono text-[11px] text-[#DC2626] font-bold"
+                   data-testid={`mr-sr-no-${r.id}`}>{r.request_no}</span>
+            <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider font-semibold ${STATE_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status}</span>
+            {r.priority && r.priority !== "NORMAL" && (
+              <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider font-semibold ${PRIORITY_STYLE[r.priority] || "bg-[#E5E2D9]"}`}>{r.priority}</span>
+            )}
+            {paid && (
+              <span className="text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20] font-semibold inline-flex items-center gap-1"
+                     data-testid={`mr-sr-paid-${r.id}`}>
+                <CheckCircle size={9} weight="fill"/>Paid
+              </span>
+            )}
+            {awaiting && (
+              <span className="text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider bg-[#FEE9C0] text-[#7A5A11] font-semibold">
+                Awaiting pay
+              </span>
+            )}
+            {r.requires_admin_confirmation && (
+              <span className="text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider bg-[#F4C7B9] text-[#7A2E18]">
+                <WarningCircle size={9} className="inline mr-0.5"/>Admin review
+              </span>
+            )}
           </div>
-        )}
+          <div className="text-sm font-medium mt-1 truncate text-[#1A1A1A]">{r.package_name || "Package pending"}</div>
+          <div className="text-[11px] text-[#5C5A55] mt-0.5 flex items-center gap-1.5">
+            <Calendar size={10}/>
+            {r.preferred_date
+              ? new Date(r.preferred_date).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
+              : "Date pending"}
+            {r.preferred_slot && <span> · {r.preferred_slot}</span>}
+            {r.scheduled_date && r.scheduled_date !== r.preferred_date && (
+              <span> · <strong>{r.scheduled_date}</strong></span>
+            )}
+          </div>
+        </div>
+        <div className="text-right shrink-0">
+          {(r.payable_total != null || r.quote_amount) && (
+            <div className="font-mono text-sm font-semibold text-[#1A1A1A]">
+              ₹{Number(r.payable_total ?? r.quote_amount).toFixed(0)}
+            </div>
+          )}
+          <ArrowRight size={14} className="text-[#8A8780] ml-auto mt-1"/>
+        </div>
       </div>
-      <ArrowRight size={14} className="text-[#8A8780] shrink-0 mt-1"/>
-    </div>
-  </Link>
-);
+    </Link>
+  );
+};
 
 const COLOR_SWATCH = {
   yellow: "#F5C518", blue: "#1E5FA0", red: "#C0392B",
@@ -755,22 +780,31 @@ function CreateRequestWizard({ onClose, onCreated }) {
                 </div>
               )}
 
-              {/* Service Type Cards */}
-              <div className="space-y-2">
+              {/* Service Type Cards — Swiggy-style tile picker */}
+              <div className="grid grid-cols-2 gap-3">
                 {[
-                  { v: "home_service", l: "Home / On-Premises Service", d: "Our team comes to your address", I: House },
-                  { v: "drop", l: "Drop Service", d: "Drop your waste at our nearest center", I: Truck },
-                ].map(opt => (
-                  <button key={opt.v} onClick={() => setF(s => ({ ...s, service_category_type: opt.v }))}
-                          data-testid={`mr-type-${opt.v}`}
-                          className={`w-full text-left p-4 rounded-md border transition flex items-center gap-3 ${f.service_category_type === opt.v ? "border-[#DC2626] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
-                    <opt.I size={22} weight={f.service_category_type === opt.v ? "fill" : "regular"} className={f.service_category_type === opt.v ? "text-[#DC2626]" : "text-[#5C5A55]"}/>
-                    <div className="flex-1">
-                      <div className="text-sm font-medium">{opt.l}</div>
-                      <div className="text-[11px] text-[#5C5A55]">{opt.d}</div>
-                    </div>
-                  </button>
-                ))}
+                  { v: "home_service", l: "Home Service", d: "We come to your door", I: House, tone: "#DC2626", bg: "#FEE2E2" },
+                  { v: "drop", l: "Drop Service", d: "Drop at our center", I: Truck, tone: "#0B2B66", bg: "#EAF0FF" },
+                ].map(opt => {
+                  const on = f.service_category_type === opt.v;
+                  return (
+                    <button key={opt.v} onClick={() => setF(s => ({ ...s, service_category_type: opt.v }))}
+                            data-testid={`mr-type-${opt.v}`}
+                            className={`text-left p-4 rounded-xl border-2 transition-all shadow-sm hover:shadow-md ${on ? "border-[#DC2626] ring-2 ring-[#FEE2E2]" : "border-[#E5E2D9] hover:border-[#DC2626]/40"} bg-white`}>
+                      <div className="w-11 h-11 rounded-lg flex items-center justify-center mb-2"
+                            style={{ backgroundColor: opt.bg }}>
+                        <opt.I size={22} weight="duotone" style={{ color: opt.tone }}/>
+                      </div>
+                      <div className="font-heading text-sm font-bold text-[#1A1A1A] leading-tight">{opt.l}</div>
+                      <div className="text-[10px] text-[#5C5A55] mt-0.5 leading-snug">{opt.d}</div>
+                      {on && (
+                        <div className="mt-2 flex items-center gap-1 text-[9px] uppercase tracking-wider text-[#DC2626] font-bold">
+                          <CheckCircle size={11} weight="fill"/> Selected
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Alternate locations — drop service only */}
@@ -868,95 +902,114 @@ function CreateRequestWizard({ onClose, onCreated }) {
                           return (
                           <button key={p.id} onClick={() => setF(s => ({ ...s, package_id: p.id }))}
                                   data-testid={`mr-pkg-${p.id}`}
-                                  className={`w-full text-left p-3 border rounded-md transition ${isSelected ? "border-[#DC2626] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
-                            <div className="flex items-center gap-2">
-                              <PackageI size={14} className="text-[#DC2626]" weight={isSelected ? "fill" : "regular"}/>
-                              <span className="text-sm font-medium flex-1 truncate">{p.name}</span>
-                              <span className="font-mono text-sm text-[#1A1A1A]">₹{Number(p.price).toFixed(0)}</span>
+                                  className={`w-full text-left rounded-xl border-2 transition-all shadow-sm hover:shadow-md ${isSelected ? "border-[#DC2626] bg-white ring-2 ring-[#FEE2E2]" : "border-[#E5E2D9] bg-white hover:border-[#DC2626]/40"}`}>
+                            {/* Header strip — package name + price, Swiggy card style */}
+                            <div className={`px-4 pt-3 pb-2 rounded-t-xl relative overflow-hidden ${isSelected ? "bg-gradient-to-r from-[#FEE2E2] to-[#FFF] " : "bg-gradient-to-r from-[#F7F6F2] to-white"}`}>
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <PackageI size={18} className="text-[#DC2626] shrink-0" weight={isSelected ? "fill" : "duotone"}/>
+                                  <div className="min-w-0">
+                                    <div className="font-heading text-base font-bold text-[#1A1A1A] truncate">{p.name}</div>
+                                    <div className="text-[10px] text-[#8A8780] mt-0.5 flex flex-wrap gap-1">
+                                      <span data-testid={`mr-pkg-fulfil-${p.id}`}
+                                             className="uppercase tracking-[0.14em] px-1.5 py-0.5 rounded bg-[#EFF3EE] text-[#2D5A27] font-semibold">
+                                        {fulfil}
+                                      </span>
+                                      {p.billing_cycle && (
+                                        <span className="uppercase tracking-[0.14em] px-1.5 py-0.5 rounded bg-[#F0EDF7] text-[#3B2C7F] font-semibold">
+                                          {String(p.billing_cycle).replace(/_/g, " ")}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className="font-heading text-lg font-bold text-[#1A1A1A]">
+                                    ₹{Number(p.price).toFixed(0)}
+                                  </div>
+                                  <div className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780]">Onwards</div>
+                                </div>
+                              </div>
                             </div>
-                            <div className="flex flex-wrap gap-1.5 mt-1.5">
-                              <span data-testid={`mr-pkg-fulfil-${p.id}`}
-                                     className="inline-block text-[9px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded bg-[#EFF3EE] text-[#2D5A27] font-semibold">
-                                {fulfil}
-                              </span>
-                              {p.billing_cycle && (
-                                <span className="inline-block text-[9px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded bg-[#F7F6F2] text-[#5C5A55] font-semibold">
-                                  {String(p.billing_cycle).replace(/_/g, " ")}
-                                </span>
+                            {/* Body — description + inclusions + allowances */}
+                            <div className="px-4 pt-2 pb-3 space-y-2">
+                              {p.description && (
+                                <div className="text-[11px] text-[#5C5A55] whitespace-pre-line leading-snug"
+                                      data-testid={`mr-pkg-desc-${p.id}`}>
+                                  {p.description}
+                                </div>
                               )}
-                            </div>
-                            {p.description && (
-                              <div className="text-[11px] text-[#5C5A55] mt-1.5 whitespace-pre-line"
-                                    data-testid={`mr-pkg-desc-${p.id}`}>
-                                {p.description}
-                              </div>
-                            )}
-                            {(wasteItems.length > 0 || otherItems.length > 0) && (
-                              <div className="text-[10px] text-[#5C5A55] mt-2"
-                                    data-testid={`mr-pkg-items-${p.id}`}>
-                                <div className="uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-0.5">
-                                  Included items
-                                </div>
-                                <ul className="list-disc list-inside space-y-0.5">
-                                  {wasteItems.map((i, ix) => {
-                                    // Iter 197.1 — skip trailing '· category'
-                                    // when the item name already contains it
-                                    // (e.g. name='Category: D-BMW', category='D-BMW').
-                                    const label = i.name || i.category || "Waste";
-                                    const catExtra = i.category && i.name
-                                      && !label.toLowerCase().includes(String(i.category).toLowerCase())
-                                        ? ` · ${i.category}` : "";
-                                    return <li key={`w${ix}`}>{label}{catExtra}</li>;
-                                  })}
-                                  {otherItems.map((i, ix) => (
-                                    <li key={`o${ix}`}>
-                                      {i.name || i.kind || "Extra"}
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-                            {allowances.length > 0 && (
-                              <div className="text-[10px] text-[#5C5A55] mt-2"
-                                    data-testid={`mr-pkg-allowance-${p.id}`}>
-                                <div className="uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-0.5">
-                                  Allowed quantity · excess charge
-                                </div>
-                                <table className="w-full">
-                                  <thead>
-                                    <tr className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780]">
-                                      <th className="text-left pr-2 py-0.5 font-semibold">Category</th>
-                                      <th className="text-left pr-2 py-0.5 font-semibold">Allowed</th>
-                                      <th className="text-left py-0.5 font-semibold">Excess</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {allowances.map(a => (
-                                      <tr key={a.category} className="text-[10px]">
-                                        <td className="pr-2 py-0.5">{a.category}</td>
-                                        <td className="pr-2 py-0.5 font-mono">{a.allowed_quantity_kg} kg</td>
-                                        <td className="py-0.5 font-mono text-[#7A5A11]">
-                                          ₹{Number(a.excess_rate_per_kg || 0).toFixed(2)} /kg extra
-                                        </td>
-                                      </tr>
+                              {(wasteItems.length > 0 || otherItems.length > 0) && (
+                                <div className="text-[10px] text-[#5C5A55]"
+                                      data-testid={`mr-pkg-items-${p.id}`}>
+                                  <div className="uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-1">
+                                    What's included
+                                  </div>
+                                  <ul className="space-y-0.5">
+                                    {wasteItems.map((i, ix) => {
+                                      const label = i.name || i.category || "Waste";
+                                      const catExtra = i.category && i.name
+                                        && !label.toLowerCase().includes(String(i.category).toLowerCase())
+                                          ? ` · ${i.category}` : "";
+                                      return (
+                                        <li key={`w${ix}`} className="flex items-start gap-1.5">
+                                          <CheckCircle size={10} weight="fill" className="text-[#2D5A27] mt-0.5 shrink-0"/>
+                                          <span>{label}{catExtra}</span>
+                                        </li>
+                                      );
+                                    })}
+                                    {otherItems.map((i, ix) => (
+                                      <li key={`o${ix}`} className="flex items-start gap-1.5">
+                                        <CheckCircle size={10} weight="fill" className="text-[#2D5A27] mt-0.5 shrink-0"/>
+                                        <span>{i.name || i.kind || "Extra"}</span>
+                                      </li>
                                     ))}
-                                  </tbody>
-                                </table>
+                                  </ul>
+                                </div>
+                              )}
+                              {allowances.length > 0 && (
+                                <div className="text-[10px] text-[#5C5A55] mt-1 bg-[#FBF6E0] border border-[#E5DAB7] rounded-md p-2"
+                                      data-testid={`mr-pkg-allowance-${p.id}`}>
+                                  <div className="uppercase tracking-[0.14em] text-[#7A5A11] font-semibold mb-1">
+                                    Allowance · excess rate
+                                  </div>
+                                  <table className="w-full">
+                                    <tbody>
+                                      {allowances.map(a => (
+                                        <tr key={a.category} className="text-[10px]">
+                                          <td className="py-0.5 pr-2">{a.category}</td>
+                                          <td className="py-0.5 pr-2 font-mono text-[#1A1A1A]">{a.allowed_quantity_kg} kg</td>
+                                          <td className="py-0.5 font-mono text-[#7A5A11] text-right">
+                                            +₹{Number(a.excess_rate_per_kg || 0).toFixed(2)}/kg
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+                              {isBiomed && (
+                                <div data-testid={`mr-pkg-biohazard-note-${p.id}`}
+                                      className="text-[10px] text-[#7A2E18] p-2 bg-[#FEE2E2] border border-[#F4C7B9] rounded whitespace-pre-line leading-snug">
+                                  <strong>Note:</strong> Biohazard bag charges and packing
+                                  charges will be applicable if the required biohazard bags
+                                  are not purchased from us or if the waste is not
+                                  properly packed before collection.{"\n\n"}
+                                  Please place your QR-coded, non-chlorinated 55-micron
+                                  biohazard bag order in advance, pack the biomedical
+                                  waste properly in the designated bags, and keep the
+                                  waste ready for handover at the scheduled collection time.
+                                </div>
+                              )}
+                              {/* Swiggy-style ADD button */}
+                              <div className="pt-1 flex justify-end">
+                                <span className={`inline-flex items-center gap-1 h-8 px-3 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors ${isSelected ? "bg-[#DC2626] text-white" : "border border-[#DC2626] text-[#DC2626] bg-white"}`}>
+                                  {isSelected ? (
+                                    <><CheckCircle size={12} weight="fill"/>Selected</>
+                                  ) : "Add"}
+                                </span>
                               </div>
-                            )}
-                            {isBiomed && (
-                              <div data-testid={`mr-pkg-biohazard-note-${p.id}`}
-                                    className="text-[10px] text-[#7A2E18] mt-2 p-2 bg-[#FEE2E2] border border-[#F4C7B9] rounded whitespace-pre-line leading-snug">
-                                <strong>Note:</strong> Biohazard bag charges and packing
-                                charges will be applicable if the required biohazard bags
-                                are not purchased from us or if the waste is not
-                                properly packed before collection.{"\n\n"}
-                                Please place your QR-coded, non-chlorinated 55-micron
-                                biohazard bag order in advance, pack the biomedical
-                                waste properly in the designated bags, and keep the
-                                waste ready for handover at the scheduled collection time.
-                              </div>
-                            )}
+                            </div>
                           </button>
                           );
                         })}

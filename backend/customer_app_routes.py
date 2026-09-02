@@ -631,30 +631,132 @@ def _haversine_km(lat1, lon1, lat2, lon2):
 @router.get("/me/tasks/{tid_}/tracking")
 async def track_task(tid_: str, cust: dict = Depends(get_current_customer)):
     tid = cust["tenant_id"]
+    # Iter 203 · shared enrichment — pulls package, extra charges, invoice
+    # and vehicle so the customer detail view can show the full life
+    # cycle of their booking (booked → scheduled → out → collected →
+    # invoiced → paid) without extra round-trips.
+    async def _enrich_sr(sr: dict) -> dict:
+        if not sr:
+            return sr
+        sr.pop("_id", None)
+        if sr.get("package_id"):
+            pkg = await db.packages.find_one(
+                {"tenant_id": tid, "id": sr["package_id"]},
+                {"_id": 0, "name": 1, "price": 1, "billing_cycle": 1,
+                 "features": 1, "colour": 1, "color": 1},
+            )
+            if pkg:
+                sr["package_name"] = sr.get("package_name") or pkg.get("name")
+                sr["package_price"] = float(pkg.get("price") or 0)
+                sr["package_billing_cycle"] = pkg.get("billing_cycle")
+                sr["package_features"] = pkg.get("features") or []
+                sr["package_colour"] = pkg.get("colour") or pkg.get("color")
+        ids = sr.get("extra_charge_ids") or []
+        if ids:
+            rows = await db.extra_charges.find(
+                {"tenant_id": tid, "id": {"$in": ids}},
+                {"_id": 0, "id": 1, "type": 1, "amount": 1,
+                 "description": 1, "priority": 1},
+            ).to_list(len(ids) + 5)
+            # Iter 203 · drop zero-amount extras — they're noise on the
+            # customer detail page (e.g. "Regular Service Charge · ₹0.00").
+            sr["extra_charges"] = [{
+                "id": r["id"],
+                "label": r.get("description") or r.get("type") or "Extra",
+                "amount": float(r.get("amount") or 0),
+                "priority": r.get("priority"),
+            } for r in rows if float(r.get("amount") or 0) > 0]
+        sr["extra_charges_total"] = round(
+            sum(x.get("amount", 0) for x in (sr.get("extra_charges") or [])), 2,
+        )
+        # Iter 203 fix · payable_total = null (not 0) when neither a
+        # package nor a quote is on the SR — prevents the mobile UI
+        # from confidently rendering a misleading '₹0' amount.
+        _pkg_price = sr.get("package_price")
+        _extras_total = sr.get("extra_charges_total") or 0
+        if _pkg_price is None and not _extras_total and not sr.get("quote_amount"):
+            sr["payable_total"] = None
+        else:
+            sr["payable_total"] = round(
+                float(_pkg_price or 0) + float(_extras_total), 2,
+            )
+        # Invoice snapshot — prefer finalised invoice_id, fall back to draft.
+        inv_id = sr.get("invoice_id") or sr.get("draft_invoice_id")
+        if inv_id:
+            inv = await db.invoices.find_one(
+                {"tenant_id": tid, "id": inv_id},
+                {"_id": 0, "id": 1, "invoice_no": 1, "status": 1,
+                 "payment_status": 1, "total": 1, "subtotal": 1,
+                 "excess_kg": 1, "excess_total": 1, "excess_lines": 1,
+                 "issued_at": 1, "issued_date": 1, "paid_at": 1,
+                 "public_pay_url": 1, "pay_url": 1,
+                 "ebill_url": 1, "payment_link_url": 1},
+            )
+            if inv:
+                # Iter 203 fix · public_pay_url may be blank on legacy
+                # invoices; fall back to the always-present ebill_url
+                # (no-auth /ebill/{invoice_no} page which itself has a
+                # Pay Now button using the public_create_order route).
+                inv.setdefault(
+                    "public_pay_url",
+                    inv.get("ebill_url") or inv.get("payment_link_url"),
+                )
+                sr["invoice"] = inv
+        return sr
+
     t = await db.tasks.find_one(
         {"id": tid_, "tenant_id": tid, "customer_id": cust["id"]},
         {"_id": 0},
     )
     if not t:
-        # The id may be a service_request that has not been scheduled/converted
-        # into a task yet. Surface a friendly pending state instead of 404.
         sr = await db.service_requests.find_one(
             {"id": tid_, "tenant_id": tid, "customer_id": cust["id"]},
             {"_id": 0},
         )
-        if sr:
-            return {
-                "task": None,
-                "staff": None,
-                "staff_location": None,
-                "eta_minutes": None,
-                "pending_scheduling": True,
-                "service_request": sr,
-                "message": ("Your request is pending review and scheduling. "
-                             "You'll see live tracking here once a pickup is assigned."),
-            }
-        raise HTTPException(404, "Task not found")
+        # Iter 203 fix · MeRequests.jsx links with the SR id, so the
+        # path id will match the SR row NOT its task. Resolve sr.task_id
+        # here and fall through to the full task+staff+vehicle payload
+        # instead of always returning pending_scheduling.
+        if sr and sr.get("task_id"):
+            t = await db.tasks.find_one(
+                {"id": sr["task_id"], "tenant_id": tid},
+                {"_id": 0},
+            )
+        if not t:
+            if sr:
+                enriched = await _enrich_sr(sr)
+                return {
+                    "task": None,
+                    "staff": None,
+                    "staff_location": None,
+                    "eta_minutes": None,
+                    "pending_scheduling": True,
+                    "service_request": enriched,
+                    "message": ("Your request is pending review and scheduling. "
+                                 "You'll see live tracking here once a pickup is assigned."),
+                }
+            raise HTTPException(404, "Task not found")
     tracking = {"task": t, "staff": None, "staff_location": None, "eta_minutes": None}
+    # Iter 203 · attach the source SR too so the mobile detail view can
+    # keep showing package + invoice + priority even after a task is
+    # spawned.
+    sr_ref = None
+    if t.get("service_request_id"):
+        sr_ref = await db.service_requests.find_one(
+            {"id": t["service_request_id"], "tenant_id": tid},
+            {"_id": 0},
+        )
+    if sr_ref:
+        tracking["service_request"] = await _enrich_sr(sr_ref)
+    # Vehicle details (if any)
+    if t.get("assigned_vehicle_id"):
+        veh = await db.vehicles.find_one(
+            {"tenant_id": tid, "id": t["assigned_vehicle_id"]},
+            {"_id": 0, "id": 1, "vehicle_no": 1, "registration_no": 1,
+             "type": 1, "capacity_kg": 1, "model": 1},
+        )
+        if veh:
+            tracking["vehicle"] = veh
     if t.get("assigned_staff_id"):
         staff = await db.field_staff.find_one(
             {"id": t["assigned_staff_id"], "tenant_id": tid},

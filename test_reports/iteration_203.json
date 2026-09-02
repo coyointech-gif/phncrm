@@ -1,0 +1,79 @@
+{
+  "summary": "Iter203 full-stack test of customer app UI overhaul. Backend: new pytest suite (10 tests) for GET /api/me/tasks/{id}/tracking enrichment (package, extra_charges, payable_total, invoice snapshot, vehicle, staff/ETA, pending path, auth/404) — all pass. Regression iter199+iter200+iter202 suites green (53 passed / 1 skipped) after fixing a naive-datetime test fixture. Frontend: verified new /me/tracking/{id} detail page (all mt-* testids render for task-id route), 20s auto-refresh, Swiggy-style wizard Step1/2/3 (all mr-* testids preserved, ADD->SELECTED works, Step 3/3 shows both mr-submit and mr-pay-book), /me/requests SrRow polish, and ops SR detail regression (sr-payable / sr-job-execution / sr-invoice-panel all OK). Found 3 HIGH issues: SR-id route on the detail page never shows assignment/vehicle/ETA; invoice pay link can never render because nothing populates public_pay_url; invoice PDF anchor returns 401.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/me/tasks/{sr_id}/tracking", "issue": "When called with a SERVICE REQUEST id (which is exactly what /me/requests links to — MeRequests.jsx line 246 `/me/tracking/${r.id}`), the handler always returns pending_scheduling=true, task=null, staff=null, vehicle=null — even when sr.task_id is set. Verified with SR2600198 (af900cfd…, SCHEDULED, task 65d7daca… with staff 'sam'): detail page renders `mt-pending-notice` (\"Awaiting scheduling\") and NO mt-assignment / mt-vehicle-no / mt-eta / mt-distance. Fix: in the no-task branch, if sr.get('task_id') exists, load that task and fall through to the full tracking payload.", "priority": "CRITICAL"},
+      {"endpoint": "GET /api/me/tasks/{id}/tracking -> sr.invoice.public_pay_url", "issue": "No backend code anywhere writes `public_pay_url` or `pay_url` on invoices (grep: only 2 read-side projections in customer_app_routes.py:683 and service_requests_routes.py:162; DB has 0/12 invoices with either field). Therefore the `mt-invoice-pay` (\"Pay now\") button — user ask 'pay link if unpaid' — can NEVER render in production. Confirmed: after temporarily seeding public_pay_url the button appears and is enabled, so the FE logic is correct and the gap is purely backend.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/me/service-requests (service_requests_routes._enrich, line 86)", "issue": "500 TypeError: can't subtract offset-naive and offset-aware datetimes if any SR row has a tz-naive created_at/completed_at. Reproduced deterministically (traceback in backend.err.log). Production writers always use tz-aware isoformat so real-world risk is low, but `_parse` should normalise to UTC-aware before arithmetic so one bad row cannot 500 the whole customer list."},
+      {"endpoint": "_enrich_sr payable_total", "issue": "payable_total = package_price + extras only; it ignores quote_amount and defaults to 0 when the SR has no package. Result: /me/requests cards and the detail header display a confident '₹0' for packageless SRs (seen for SR2600729 / SR2600727 / SR2600726). Suggest returning null instead of 0 when no package/quote exists."},
+      {"endpoint": "GET /api/me/tasks/{id}/tracking", "issue": "eta_minutes/distance_km are only computed when a staff_tracking row exists AND the customer has lat/long; otherwise both are silently absent with no indication to the UI."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeTracking invoice panel", "issue": "Download-PDF anchor uses a relative, unauthenticated URL `/api/me/invoices/{id}/pdf`. That endpoint requires a Bearer token (Depends(get_current_customer)); a plain browser navigation sends no Authorization header → verified 401 via curl. The link is broken for every customer. Also it bypasses process.env.REACT_APP_BACKEND_URL. Fix: fetch the PDF via custApi as a blob + createObjectURL, or add a signed/public PDF route.", "selector": "[data-testid=\"mt-invoice-pdf\"]", "priority": "HIGH"},
+      {"component": "MeTracking detail (SR-id route)", "issue": "Assignment/vehicle/ETA panels absent when the page is reached from /me/requests (SR id). Root cause is the backend endpoint (see backend_issues). User-visible symptom: the primary ask of iter203 is not delivered on the path the customer actually uses.", "selector": "[data-testid=\"mt-assignment\"]", "priority": "CRITICAL"}
+    ],
+    "integration_issues": [
+      {"flow": "Customer SR detail auto-refresh", "issue": "Works — 4 calls to /me/tasks/{id}/tracking observed within 25s (initial + 20s interval). No issue.", "affected_selectors": ["[data-testid=\"me-tracking-detail\"]"]},
+      {"flow": "mt-prepaid-notice", "issue": "Could NOT be exercised: DB has 0 SRs with paid_upfront=true and no invoice, so this branch is untested. Needs a seeded prepaid SR to verify.", "affected_selectors": ["[data-testid=\"mt-prepaid-notice\"]"]},
+      {"flow": "mt-invoice-paid-at", "issue": "Untested — no paid invoice exists for the test customer (only RSG-INV-2026-000118, unpaid).", "affected_selectors": ["[data-testid=\"mt-invoice-paid-at\"]"]}
+    ],
+    "design_issues": [
+      {"screen": "/me/tracking/{id} detail (mobile 390px)", "issues": [
+        "Floating chat FAB (bottom-right) sits on top of the package card's 'BASE ₹380' price — the amount is partially obscured. Add bottom/right padding to the last card or shift the FAB.",
+        "Header shows 'AMOUNT ₹380' (package payable) while the invoice panel further down shows 'TOTAL ₹675.00'. Two different totals with no explanation is confusing; label the header 'Pre-service amount' or show the invoice total once billed.",
+        "Timeline 'Scheduled' step prints the date twice — 'Sat, Sep 5, 12:00 AM' plus a raw ISO ' 2026-09-05' note. Drop the duplicate and the meaningless midnight time.",
+        "mt-invoice-status renders the raw backend value lowercase ('issued'); should be title-cased/mapped.",
+        "Package card lists a ₹0 extra charge line ('Regular Service Charge · AUTO +₹0.00'); zero-amount extras should be filtered out."
+      ]},
+      {"screen": "/me/requests list", "issues": [
+        "Cards for SRs without a package show a confident '₹0' amount alongside 'Package pending' — should show no amount instead.",
+        "37 active cards render in one unpaginated list; no grouping/pagination."
+      ]},
+      {"screen": "Booking wizard Step 3 (Confirm)", "issues": [
+        "Sticky footer is cramped: the 'STEP 3 / 3' label is squeezed into a narrow left column and visually collides with the note/wallet panel above the Confirm and Pay & Book buttons.",
+        "The wizard sheet overlays the app header so the 'rescigo health' logo/tagline is half-clipped at the top."
+      ]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter203_tracking_enrich.py",
+    "/app/test_reports/pytest/iter203_results.xml",
+    "/app/test_reports/iter203_probe.py",
+    "/app/test_reports/iter203_rca_list500.py",
+    "/app/test_reports/iter203_poll_naive.py"
+  ],
+  "action_items": [
+    "CRITICAL: In customer_app_routes.track_task, resolve sr.task_id in the no-task branch so /me/tracking/{sr_id} returns task+staff+vehicle+ETA instead of pending_scheduling. (Alternative: have MeRequests link to r.task_id when present.)",
+    "HIGH: Populate invoice.public_pay_url (Razorpay payment link or /pay/{invoice_no} public route) when an invoice is issued unpaid — otherwise mt-invoice-pay is dead code.",
+    "HIGH: Fix mt-invoice-pdf — the plain <a href='/api/me/invoices/{id}/pdf'> returns 401 (no Bearer header). Download via custApi blob or add a token-scoped public PDF route, and use REACT_APP_BACKEND_URL.",
+    "MEDIUM: Make service_requests_routes._enrich datetime handling tz-safe so a single naive timestamp cannot 500 GET /api/me/service-requests.",
+    "MEDIUM: Return null (not 0) for payable_total when an SR has no package/quote; hide the ₹ amount on list cards and detail header in that case.",
+    "LOW (design): chat FAB overlapping package price, duplicated scheduled date in timeline, two conflicting totals on detail page, ₹0 extra-charge line, cramped Step 3/3 footer.",
+    "Seed a paid_upfront SR without invoice and a paid invoice so mt-prepaid-notice / mt-invoice-paid-at can be verified next iteration."
+  ],
+  "critical_code_review_comments": [
+    "customer_app_routes.py:693-710 — the no-task branch ignores sr['task_id']; this single omission defeats the whole iter203 detail view because MeRequests links by SR id.",
+    "MeTracking.jsx:413 — hardcoded relative '/api/...' href breaks the REACT_APP_BACKEND_URL contract and cannot carry the customer Bearer token.",
+    "service_requests_routes.py:70-86 — datetime comparisons on values parsed from mixed-tz strings with no normalisation; wrap _parse to force UTC-aware.",
+    "customer_app_routes.py:670 — payable_total silently coerces missing package price to 0.0, producing a misleading '₹0' in the UI.",
+    "MeRequests.jsx is 1370 lines and MeTracking.jsx 477 lines — MeRequests exceeds the 700-line guideline (wizard + list + rows in one file); split into MeRequestsList / BookingWizard / rows."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter203_tracking_enrich.py",
+    "/app/backend/tests/test_iter199_fixes.py",
+    "/app/test_reports/iter203_probe.py",
+    "/app/test_reports/iter203_rca_list500.py",
+    "/app/test_reports/iter203_poll_naive.py"
+  ],
+  "success_rate": {"backend": "100% (53 passed / 1 skipped incl. iter199-203)", "frontend": "~75% (wizard + list + task-id detail + ops regression pass; SR-id detail, pay link and PDF link fail)"},
+  "seed_data_creation": "No permanent seed data. Temporarily attached a vehicle to task 65d7daca and set public_pay_url on invoice 536fd46e for verification — BOTH REVERTED. One TEST_iter203 SR created via API for RCA and deleted. Test-fixture fix in test_iter199_fixes.py changed completed_at to '2026-07-01T00:00:00+00:00'.",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "Customer 9019069059 (dev_otp returned by /api/public/customer/login/otp). Superadmin token via `python /app/test_reports/iter179_seed.py token`; inject into localStorage keys rescigo_token / rescigo_user. Customer token keys: rescigo_cust_token / rescigo_cust_user.",
+  "context_for_next_testing_agent": "Backend suite: /app/backend/tests/test_iter203_tracking_enrich.py (10 tests). Useful ids — golden task 65d7daca-abb9-45e1-8d35-6772f53deaa1 (SR2600198, staff 'sam', no vehicle), invoiced task 3e635303-81e9-477d-af3f-a5637c107dbe (SR2600190 COMPLETED, invoice RSG-INV-2026-000118 unpaid ₹675, has vehicle KL 21 M 5374). Ops SR detail route is /operations/service-requests/{id} (NOT /service-requests/{id}). Wizard entry button testid is `mr-new` (not mr-new-sr); Next button is `mr-next` labelled 'Continue'; package cards use full UUIDs so do not count dashes to parse testids. mt-prepaid-notice and mt-invoice-paid-at remain UNVERIFIED (no suitable data).",
+  "rca_of_the_issue": "1) /me/tracking/{sr_id} pending bug: track_task first looks up db.tasks by the path id; an SR id misses, so it falls into the SR branch which hardcodes pending_scheduling=True and returns staff/vehicle/eta as None without ever dereferencing sr['task_id']. Since MeRequests.jsx:246 links with the SR id, every customer arriving from the list sees 'Awaiting scheduling'. 2) mt-invoice-pay never renders: FE gates on invoice.public_pay_url || invoice.pay_url, but no backend writer sets either field (0/12 invoices in DB). 3) mt-invoice-pdf 401: /api/me/invoices/{iid}/pdf is protected by get_current_customer, and a plain anchor navigation cannot attach the localStorage Bearer token. 4) /api/me/service-requests 500: service_requests_routes._enrich subtracts _parse(created_at) from _parse(completed_at) without tz normalisation; a tz-naive completed_at (written by the iter199 test fixture) raised TypeError and 500'd the whole list — fixture corrected, but the endpoint remains fragile."
+}

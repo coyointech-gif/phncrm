@@ -9882,3 +9882,39 @@ in-transit / with the staff until the challan is closed.
 - Address occasionally saved as `""` on wizard-created SRs (pre-existing iter200 issue, low impact — customer can edit later).
 - `MeRequests.jsx` (~1230 lines) still needs the wizard-step component split.
 
+
+### Iter 203 (2026-02) — Customer app UI overhaul
+
+**Features / fixes**:
+1. **Rich SR detail view** (`/me/tracking/{id}`, `MeTracking.jsx`) — replaces the plain "Awaiting scheduling" placeholder with:
+   - Red-gradient **header card** (`mt-request-no`, `mt-payable-total`) with priority + status + Paid badge.
+   - **Lifecycle timeline** (`mt-timeline`) — 6 icon-driven steps (Booked → Scheduled → On the way → Collected → Invoiced → Paid), each auto-marked done from SR + task + invoice state.
+   - **Your package** panel (`mt-package`) — package name + base price + billing cycle + extra charges list + total payable + preferred date + address.
+   - **Assignment** panel (`mt-assignment`) — staff avatar, name + role + tap-to-call, vehicle (registration + type + capacity), distance + ETA + auto-refresh badge.
+   - **Invoice** panel (`mt-invoice`) — invoice_no + status + subtotal + excess-quantity + total, **Download PDF** button (blob-fetch with Bearer), **Pay now** button (opens `ebill_url` when unpaid), "Paid on…" chip when paid.
+   - **Prepaid notice** (`mt-prepaid-notice`) — appears when SR paid_upfront but no invoice yet.
+   - Auto-refreshes every 20 s.
+2. **Swiggy-style wizard** (`MeRequests.jsx`):
+   - Step 1 (Service type) — 2-column tile picker with colored icon backgrounds (red Home / navy Drop) and "SELECTED" tag with checkmark.
+   - Step 2 (Package) — rounded-xl card, gradient header strip with icon + name + price + ONWARDS label, chip badges (HOME / BILLING_CYCLE), "What's included" bullet list with green ✓, amber allowance box, red biohazard note, Swiggy-style ADD → Selected button in bottom-right.
+   - Step 3 (Confirm) — unchanged from iter202 (multi-date banner, Confirm + Pay & Book side-by-side).
+3. **List polish** (`/me/requests` SrRow) — richer card: package name + preferred date + amount + payment pills (Paid / Awaiting pay / Admin review), gradient truck icon, hover shadow.
+4. **Backend enrichment** — `track_task` returns `service_request` enriched (package snapshot, extra_charges, extra_charges_total, payable_total, invoice snapshot with `public_pay_url` falling back to `ebill_url`), plus `vehicle` snapshot alongside `staff` + `eta_minutes` + `distance_km`.
+5. **CRITICAL fix** — `track_task` now resolves `sr.task_id` in the no-task branch, so `/me/tracking/{sr_id}` (the URL customers actually hit from the list) surfaces the assigned staff + vehicle + ETA instead of always saying "Awaiting scheduling".
+6. **HIGH fix** — `invoice.public_pay_url` falls back to `ebill_url` so the **Pay now** button is no longer dead code.
+7. **HIGH fix** — `mt-invoice-pdf` now downloads the PDF via `custApi` blob (Bearer token attached) and opens the object URL instead of a 401'ing anchor.
+8. **MEDIUM fix** — `_parse` in `service_requests_routes.py` now normalises naive timestamps to UTC-aware, so a single tz-naive row can't 500 `/me/service-requests` any more.
+9. **MEDIUM fix** — `payable_total` returns `null` (not `0`) when the SR has no package / no extras / no quote, preventing misleading `₹0` on the list & header. Frontend hides the amount block when null.
+10. **LOW fixes** — zero-amount extra charges are filtered out of enrichment; timeline "Scheduled" step no longer double-prints the date; invoice status renders with underscores replaced by spaces.
+
+**Verified**
+- Backend pytest: `test_iter203_tracking_enrich.py` 10/10, `test_iter202_multibook_webhook.py` 22/22, `test_iter200_razorpay_sr.py` 12/12, `test_iter199_fixes.py` 9/1 pass/skip. **53 pass, 1 skip total.**
+- Frontend @ 390×900: SR-id detail page renders assignment (sam · 9447739059), vehicle (KL 21 M 5374 · 2 Wheeler · 100kg), distance 6.55 km / ETA ~20 min, invoice RSG-INV-2026-000118 ISSUED ₹675 with **Download PDF** + **Pay now** buttons live.
+
+**Open (deferred)**
+- Chat FAB overlaps the package card price on some viewports — add bottom padding to the last card or shift the FAB.
+- Two totals on the detail page (pre-service ₹380 vs invoice ₹675) — needs a label like "Pre-service" vs "Final bill".
+- Sticky wizard footer "Step 3/3" label collides visually with the wallet banner above the buttons on mobile.
+- MeRequests.jsx now 1370 lines — refactor pending (`MeRequestsList` / `BookingWizard` / `SrRow`).
+- `mt-prepaid-notice` and `mt-invoice-paid-at` UI paths still un-exercised (no test data — no paid invoice or prepaid SR in DB).
+
