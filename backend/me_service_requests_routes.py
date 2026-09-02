@@ -37,6 +37,13 @@ class CustomerRequestIn(BaseModel):
     description: Optional[str] = None
     photos: List[str] = Field(default_factory=list)
     estimated_weight_kg: Optional[float] = None
+    # Iter 199 · Optional add-on extra charges the customer confirmed on the
+    # Confirm step. Merged with the priority-mapped auto charge on the SR.
+    extra_charge_ids: List[str] = Field(default_factory=list)
+    # Iter 199 · Signals the customer chose "Pay & Book Now" — stamps
+    # `paid_upfront=True` on the SR so the invoice generated later can be
+    # marked payment_status=paid automatically.
+    paid_upfront: bool = False
 
 
 @router.post("/me/service-requests")
@@ -86,11 +93,16 @@ async def me_create(body: CustomerRequestIn,
                 f"{preferred_date} is a holiday for your area. Please pick a different date.",
             )
 
-    # Auto-attach the priority-mapped extra charge, if one exists.
+    # Auto-attach the priority-mapped extra charge, if one exists. Merge
+    # with customer-selected add-ons (Iter 199) so the SR stores every
+    # charge the customer actually confirmed in the wizard.
     auto_charge = await db.extra_charges.find_one(
         {"tenant_id": tid, "priority": priority}, {"_id": 0},
     )
-    extra_charge_ids = [auto_charge["id"]] if auto_charge else []
+    extra_charge_ids = list(dict.fromkeys(
+        list(body.extra_charge_ids or [])
+        + ([auto_charge["id"]] if auto_charge else [])
+    ))
 
     # Iter 75 — duplicate guard: block a second SR for the same
     # customer + package + preferred_date while an earlier one is
@@ -132,6 +144,10 @@ async def me_create(body: CustomerRequestIn,
         "priority": priority,
         "requires_admin_confirmation": requires_admin_confirmation,
         "extra_charge_ids": extra_charge_ids,
+        # Iter 199 · Customer prepayment intent. When True, the invoice
+        # generated from this SR will be marked payment_status=paid.
+        "paid_upfront": bool(body.paid_upfront),
+        "payment_status": "paid" if body.paid_upfront else "unpaid",
         "description": body.description,
         "photos": body.photos,
         "estimated_weight_kg": body.estimated_weight_kg,
@@ -235,6 +251,18 @@ async def me_extra_charges(c: dict = Depends(get_current_customer)):
     if not by_priority["EMERGENCY"] and by_priority["URGENT"]:
         by_priority["EMERGENCY"] = by_priority["URGENT"]
     return by_priority
+
+
+# Iter 198 · Customer-visible feature flags. Currently only surfaces
+# the pay_and_book toggle so the new-SR wizard can show / hide the
+# Razorpay "Confirm & Pay Now" button.
+@router.get("/me/feature-flags")
+async def me_feature_flags(c: dict = Depends(get_current_customer)):
+    doc = await db.feature_flags.find_one(
+        {"tenant_id": c["tenant_id"]}, {"_id": 0, "features": 1},
+    )
+    features = (doc or {}).get("features") or {}
+    return {"pay_and_book": bool(features.get("pay_and_book", False))}
 
 
 @router.get("/me/extra-charges-list")

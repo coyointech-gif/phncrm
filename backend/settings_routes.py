@@ -14,6 +14,10 @@ DEFAULT_FEATURES = {
     "fleet": True, "qr": True, "disposal": True, "fraud": True,
     "finance": True, "certificates": True, "franchise": True,
     "government_portal": False, "mobile_customer": False,
+    # Iter 198 · Razorpay "Confirm by Pay & Book Now" button on the
+    # customer new-SR flow. Off by default; superadmin toggles it on
+    # from Settings → Features.
+    "pay_and_book": False,
 }
 DEFAULT_SECURITY = {
     "password_min_length": 8,

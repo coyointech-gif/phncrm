@@ -1,0 +1,49 @@
+{
+  "summary": "Iter198 full BE+FE verification of the flat 3-step customer SR wizard and the pay_and_book feature flag. Backend: new pytest /app/backend/tests/test_iter198_feature_flag.py (12 tests) + iter194/iter196 regression suites -> 32/32 PASS. GET /api/settings/features exposes pay_and_book (default false), PUT persists both ways, unknown flags ignored, 401 without token, customer JWT rejected (403). GET /api/me/feature-flags returns exactly {pay_and_book: bool}, mirrors the tenant flag, 401/403 without a customer JWT and rejects an admin JWT. Frontend (mobile 390x844, customer 9019069059): wizard header counter goes 1/3 -> 2/3 correctly, but on the Confirm step for home_service it renders 'Step 4 / 3' with a BLANK step title (only the footer shows 3/3) — the single functional defect of this iteration. Everything else passes: mr-step-type with mr-type-home_service/mr-type-drop, mr-step-package with mr-pkg-<id> cards (iter197 detail blocks still render), mr-step-confirm with mr-confirm-priority + mr-prio-NORMAL/HIGH/EMERGENCY, date picker, bill summary, mr-confirm-excess-note (exact fixed copy) and mr-submit. Flag OFF -> mr-pay-book absent (0); after PUT true + reload -> mr-pay-book renders next to mr-submit ('Pay & Book · ₹500'); clicking it POSTs /me/service-requests (SR2600200/SR2600201 created in DB), shows both toasts 'Request created · SR…' and 'Opening payment page…' (verified in DOM at 250/450/650ms) and redirects to /me/wallet. Drop regression: confirm header shows 'Step 3 / 3', mr-confirm-priority count = 0, pay-book still shown. HIGH priority hides the date picker (4 -> 0 options) and restores on NORMAL. Back navigation confirm->package->type works. Flag restored to false and test SRs deleted after the run.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/me/chat/notify-poll", "issue": "Still 404s on every /me page load (console error, swallowed). Pre-existing, carried over from iter197."},
+      {"endpoint": "POST /api/me/service-requests", "issue": "CustomerRequestIn has no `extra_charge_ids` field, so the optional add-on charges the customer ticks on the Confirm step (and which ARE included in /me/preview-bill total) are silently dropped — the SR only stores the priority-mapped auto charge. Pre-existing, but it means the bill the customer confirmed can differ from what is billed."},
+      {"endpoint": "POST /api/service-requests (_next_request_no)", "issue": "Data integrity: 15+ request_no values (SR2600185…SR2600201) exist on 2 documents each. The per-year counter in `counters` was not advanced past legacy/seeded SRs that carry hard-coded request numbers, so newly created SRs re-use existing numbers. Customer-visible duplicate request IDs."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CreateRequestWizard header (MeRequests.jsx ~line 531-532)", "issue": "On the Confirm step for home_service the header renders 'Step 4 / 3' and the step title is EMPTY. Cause: internal step state is still 4 for Confirm, and the header only maps step->display for `isDrop && step >= 3` (`{isDrop && step >= 3 ? step - 1 : step}`), so the non-drop branch leaks the raw 4; stepLabel(4) is undefined. The footer (line 1042) uses the correct `step === 4 ? 3 : step` mapping. Fix: use the same mapping in the header (or renumber Confirm to step 3).", "selector": "[data-testid=\"mr-wizard\"] header 'Step n / 3'", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Confirm step footer (mobile 390px)", "issues": ["With pay_and_book ON, 'Confirm · ₹500' and 'Pay & Book · ₹500' both wrap to two lines and consume the whole footer width; readable but cramped — consider stacking full-width buttons on <400px."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter198_feature_flag.py",
+    "/app/test_reports/pytest/iter198_results.xml"
+  ],
+  "action_items": [
+    "HIGH: fix the wizard header step counter/label on the Confirm step for home_service ('Step 4 / 3' + blank title). Preferably renumber Confirm from 4 to 3 and delete the dead legacy priority block (`step === \"2p_legacy\"`, lines ~642-675) whose duplicate mr-prio-* testids can never render.",
+    "MEDIUM: persist `extra_charge_ids` on POST /me/service-requests so confirmed optional add-ons are actually billed.",
+    "MEDIUM: repair/seed the service_request counter so request_no stops colliding with legacy SRs (duplicates SR2600185-SR2600201).",
+    "LOW: submitAndPay() skips the guards that submit() has (no package / no date toast) and uses window.location.href (full page reload) instead of the router — fine for the stop-gap, revisit with the real Razorpay order endpoint.",
+    "LOW: remove or implement /api/me/chat/notify-poll (404 on every /me page load)."
+  ],
+  "critical_code_review_comments": [
+    "MeRequests.jsx is 1079 lines — split the wizard steps (type / package / confirm) into separate components; the Confirm step alone is ~200 lines of inline JSX.",
+    "Step numbering is now non-contiguous (1,2,4) with goNext/goBack special-casing and two different step->display mappings (header vs footer). That inconsistency is exactly what produced the 'Step 4 / 3' bug — renumber to 1,2,3.",
+    "`step === \"2p_legacy\"` block is unreachable dead code that duplicates the mr-prio-* data-testids; delete it to avoid future selector ambiguity.",
+    "/me/feature-flags reads db.feature_flags directly instead of reusing settings_routes._get_features(), so it will not pick up future DEFAULT_FEATURES defaults that are not False — acceptable today, but a shared helper would be safer.",
+    "submitAndPay duplicates submit() (toast + payload + busy handling) — extract a shared createSr() helper (DRY)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter198_feature_flag.py",
+    "/app/test_reports/iteration_198.json"
+  ],
+  "success_rate": {"backend": "100% (32/32 pytest)", "frontend": "92% (11/12 acceptance checks; header step counter fails on home_service Confirm)"},
+  "seed_data_creation": "No seed documents added. Two real SRs were created through the Pay & Book flow (SR2600200 / SR2600201, RED 500, 2026-09-12 / 2026-09-19) and deleted afterwards — the delete_many by request_no removed 4 docs because of the pre-existing duplicate-request_no problem, i.e. two legacy same-numbered SRs (one dated 2026-08-02 with no customer) were also removed. Tenant flag pay_and_book was toggled true then restored to false.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Superadmin token via `python /app/test_reports/iter179_seed.py token`. Customer 9019069059 — POST /api/public/customer/login/otp then /verify (dev_otp returned); FE requires BOTH localStorage keys rescigo_cust_token and rescigo_cust_user.",
+  "context_for_next_testing_agent": "pay_and_book flag is left OFF. Wizard internal step for Confirm is 4 (not 3) — select via data-testid=mr-step-confirm, never by step number. Duplicate-guard 409s: customer 8769131f… already has live SRs for RED STAR on 2026-09-05 and RED ELITE 2026-08-23, so pick RED 500 (8cd167ba-21e7-4c52-aa5f-a5a4657db2d8) with a fresh date when exercising SR creation. Wallet balance 1551 (>=1000 required to book). Regression suites re-run green this iteration: test_iter194_bag_filter (8), test_iter196_inbox_invoice_hide (12), test_iter198_feature_flag (12). Iter197 package-detail UI not re-verified beyond confirming the mr-pkg-* detail testids still render.",
+  "rca_of_the_issue": "Header 'Step 4 / 3': the iter198 refactor set totalSteps=3 and stepLabel to a 3-entry array but kept the Confirm step's internal state value at 4 (goNext: 2 -> 4). The header expression `isDrop && step >= 3 ? step - 1 : step` only normalises the drop path, so for home_service the raw 4 is printed and stepLabel(4) returns undefined (blank title). The footer uses a different, correct mapping (`step === 4 ? 3 : step`), which is why only the header is wrong."
+}

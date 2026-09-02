@@ -1,0 +1,48 @@
+{
+  "summary": "Iter199 BE+FE verification of the five iter198 P0/P1 fixes plus the new Operations 'Customer confirmed' panel and prepaid-invoice flow. Backend: new pytest /app/backend/tests/test_iter199_fixes.py -> 9 passed / 1 skipped (wallet precondition skipped: no /api/me/profile endpoint). Verified (a) POST /api/me/service-requests persists BOTH extra_charge_ids (merged with the priority auto-charge, order-preserving dedupe) and paid_upfront, response + DB show paid_upfront=true / payment_status='paid'; paid_upfront=false -> payment_status='unpaid'; (b) _enrich attaches extra_charges [{id,label,amount,priority}], extra_charges_total (matches sum), package_name and package_price on both POST and GET /api/me/service-requests and on admin GET /api/service-requests/{id} (no _id leak); (c) request_no collisions fixed for NEW SRs — 2 fresh SRs got distinct numbers and count_documents({request_no}) == 1 for both; (d) GET /api/me/chat/notify-poll now 200 {unread:int} with a customer JWT and 401/403 with an admin JWT; admin GET /api/chat/notify-poll still 200; (e) create_invoice_from_request on a paid_upfront SR stores prepaid=true + prepaid_source='pay_and_book' and finalize sets payment_status='paid', status='issued', paid_at, payment_source='prepaid_pay_and_book' (verified again via GET /finance/invoices/{id}); non-prepaid SR finalises to 'unpaid'. Regression suites test_iter194_bag_filter + test_iter196_inbox_invoice_hide + test_iter198_feature_flag = 32/32 PASS. Frontend: customer wizard at 390x844 — header now reads 'Step 3 / 3' with title 'Confirm' (iter198 HIGH bug FIXED), footer matches (2 occurrences of 'Step 3 / 3', zero 'Step 4'), mr-confirm-priority + 3 mr-prio-* render exactly once (dead 2p_legacy block gone), HIGH hides the 4 date options and NORMAL restores them, bill total renders, back nav confirm->package works. With pay_and_book ON, mr-submit and mr-pay-book stack vertically full-width at 390px (x=93 both, y 740/788). Operations SR detail: sr-priority-pill, sr-paid-pill ('PAID · PAY & BOOK'), sr-customer-confirmed panel with sr-confirmed-package (RED 500), sr-extra-charges (auto + selected add-on) and sr-extra-total (Rs 18.00) all render for source=customer_app; a non-prepaid customer_app SR shows sr-unpaid-pill + 'PAYMENT PENDING' and no paid pill; an admin-created SR correctly renders NO sr-customer-confirmed panel. /me/chat/notify-poll no longer 404s on /me page loads (only failed call observed was a pre-token 401 on /me/cms/customer-app during the seeding navigation — 200 with a real token, false positive).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/finance/invoices/from-request/{rid}", "issue": "Response payload is stale: the prepaid / prepaid_source / service_request_id linkage is written with a $set AFTER the response dict is built, so the API returns the invoice WITHOUT those fields (DB has them). Any UI relying on the create response to show 'prepaid' will read undefined. Re-fetch the invoice before returning."},
+      {"endpoint": "_next_request_no (service_requests_routes.py)", "issue": "Fix stops NEW collisions but by linear probing: it $incs the counter once per attempt and does one find per candidate. Over this test session the counter jumped 202 -> 742 (hundreds of DB round-trips per create) and it hard-caps at 1000 attempts before falling back to an epoch-suffixed number. Seed the counter from max(existing request_no) once instead."},
+      {"endpoint": "data (service_requests)", "issue": "15 legacy duplicate request_no values still exist (SR2600185-SR2600199, SR2600202, 2 docs each). New SRs are unique now, but the historical duplicates were not repaired — customer-visible duplicate request IDs remain and delete-by-request_no operations still remove 2 docs."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Operations SR detail for legacy/admin SRs (e.g. SR2600131)", "issues": ["Breadcrumb renders 'RESCIGO ADMIN / UNDEFINED ·' and 'PREFERRED  undefined' — raw JS undefined leaks into the UI when customer_name / preferred_date are absent; use an em-dash fallback like the other rows."]},
+      {"screen": "Customer wizard Confirm (390px)", "issues": ["Cosmetic: mobile stacking uses `flex-col sm:flex-row` (breakpoint 640px, not the requested 400px) so the two buttons also stack on 400-639px tablets/phablets — acceptable, just noting the divergence from the stated <400px requirement."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter199_fixes.py",
+    "/app/test_reports/pytest/iter199_results.xml",
+    "/app/test_reports/iter199_fe_seed.py"
+  ],
+  "action_items": [
+    "MINOR: re-read the invoice after the prepaid/linkage $set in create_invoice_from_request so the response includes prepaid, prepaid_source and service_request_id.",
+    "MINOR: replace the probing loop in _next_request_no with a one-time counter seed from max(existing request_no) (current version does hundreds of $inc+find round trips per create and caps at 1000).",
+    "MINOR: one-off data migration to renumber the 15 remaining duplicate request_no pairs (SR2600185-SR2600199, SR2600202).",
+    "COSMETIC: guard the Operations SR detail breadcrumb/PREFERRED row against undefined customer_name / preferred_date (renders literal 'undefined')."
+  ],
+  "critical_code_review_comments": [
+    "MeRequests.jsx step numbering is now contiguous (1/2/3) with a single mapping in both header and footer — the iter198 'Step 4 / 3' class of bug is structurally eliminated. File is still ~1030 lines; splitting the three steps into components remains worthwhile.",
+    "me_create merges body.extra_charge_ids with the priority auto-charge using dict.fromkeys — correct dedupe, but it does not validate that the submitted ids exist / belong to the tenant, so a crafted request can persist arbitrary ids on the SR (they are silently dropped by _enrich but land in the invoice's extra_charge_ids). Validate against db.extra_charges.",
+    "payment_status is stamped 'paid' purely from the client-supplied paid_upfront boolean — no payment gateway verification. Any customer can POST paid_upfront=true and get a prepaid invoice. Must be replaced by a server-side Razorpay order/webhook check before go-live.",
+    "finalize_draft_invoice computes prepaid from inv.prepaid only; if the draft was created before the SR was flagged paid_upfront it will finalise as unpaid. Consider re-reading the SR at finalise time."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter199_fixes.py",
+    "/app/test_reports/iter199_fe_seed.py",
+    "/app/test_reports/iteration_199.json"
+  ],
+  "success_rate": {"backend": "100% (9 passed, 1 skipped in iter199 suite; 32/32 regression)", "frontend": "100% (all 10 acceptance checks for the wizard + Operations panel passed)"},
+  "seed_data_creation": "No seed documents added. 7 real SRs were created through POST /api/me/service-requests (RED 500, Nov/Dec 2026 dates, description TEST_iter199) and all were deleted by the pytest session fixture + iter199_fe_seed.py delete; leftover count verified 0. 2 draft->issued invoices generated from those SRs were deleted with them. Tenant flag pay_and_book toggled true for the mobile stacking check and restored to false (verified via GET /api/settings/features).",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Superadmin token: `python /app/test_reports/iter179_seed.py token`. Customer 9019069059: POST /api/public/customer/login/otp (returns dev_otp) then POST /api/public/customer/login/verify with {phone, otp} — no challenge_id needed. FE requires localStorage rescigo_cust_token + rescigo_cust_user (admin: rescigo_token + rescigo_user).",
+  "context_for_next_testing_agent": "pay_and_book flag left OFF. All 5 iter198 defects verified fixed. Wizard steps are now 1/2/3 — select by data-testid (mr-step-type/package/confirm); header text is CSS-uppercased so match 'STEP 3 / 3' case-insensitively in Playwright. Duplicate-guard: use RED 500 (8cd167ba-21e7-4c52-aa5f-a5a4657db2d8) with a random fresh date; helper _create_sr in test_iter199_fixes.py retries on 409. Ops-detail probes must use wait_until='domcontentloaded' (networkidle never settles because of the bell polling). Reusable: /app/test_reports/iter199_fe_seed.py create|delete <id> makes a paid_upfront customer_app SR with an extra charge for FE panel testing. Remaining open items are all MINOR (stale invoice-create response, request_no probing cost, 15 legacy duplicate request_nos, 'undefined' in Ops breadcrumb).",
+  "rca_of_the_issue": "Header 'Step 4 / 3' is gone because Confirm is now internal step 3 and both header and footer use the same `Step {step} / {totalSteps}` expression with stepLabel = [Service type, Package, Confirm]. extra_charge_ids now reach the DB because CustomerRequestIn declares the field and me_create merges it with the priority auto charge before insert. Prepaid invoices work because create_invoice_from_request copies sr.paid_upfront onto invoice.prepaid and finalize_draft_invoice branches on that flag; the only residual gap is that the create endpoint returns the pre-$set dict, so prepaid is absent from the HTTP response even though it is persisted."
+}

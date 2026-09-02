@@ -284,6 +284,21 @@ async def me_get_conversation(customer: dict = Depends(get_current_customer)):
             "in_office_hours": _is_office_hours(cfg)}
 
 
+# Iter 199 · Customer-app bell-poll counterpart to /chat/notify-poll.
+# Returns unread count for THIS customer's own conversation so the
+# customer nav can badge "chat with Rigo" without leaking tenant-wide
+# counts. Non-critical — MeLayout swallows errors, but a 200 keeps the
+# console clean.
+@router.get("/me/chat/notify-poll")
+async def me_chat_notify_poll(customer: dict = Depends(get_current_customer)):
+    conv = await db.chat_conversations.find_one(
+        {"tenant_id": customer["tenant_id"], "customer_id": customer["id"]},
+        {"_id": 0, "unread_count_customer": 1},
+    )
+    unread = int((conv or {}).get("unread_count_customer") or 0)
+    return {"unread": unread}
+
+
 @router.get("/me/chat/messages")
 async def me_list_messages(
     since: Optional[str] = None,

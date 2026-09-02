@@ -381,6 +381,27 @@ const BagRow = ({ r }) => {
 function CreateRequestWizard({ onClose, onCreated }) {
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
+  // Iter 198 · tenant feature flag for Razorpay Pay-and-Book button.
+  const [payAndBookEnabled, setPayAndBookEnabled] = useState(false);
+  useEffect(() => {
+    custApi.get("/me/feature-flags")
+      .then(r => setPayAndBookEnabled(!!r.data?.pay_and_book))
+      .catch(() => {});
+  }, []);
+  const submitAndPay = async () => {
+    if (!f.package_id) { toast.error("Pick a package"); return; }
+    if (!isHighOrEmergency && !f.preferred_date) { toast.error("Pick a service date"); return; }
+    setBusy(true);
+    try {
+      const payload = { ...buildSrPayload(), paid_upfront: true };
+      const r = await custApi.post("/me/service-requests", payload);
+      toast.success(`Request created · ${r.data.request_no}`);
+      toast.info("Opening payment page…", { duration: 3000 });
+      // TODO: swap for a real /me/service-requests/{id}/razorpay-order.
+      setTimeout(() => { window.location.href = "/me/wallet"; }, 800);
+    } catch (e) { toast.error(formatErr(e)); }
+    setBusy(false);
+  };
   const [me, setMe] = useState(null);
   const [charges, setCharges] = useState({});
   const [categories, setCategories] = useState([]);
@@ -458,24 +479,24 @@ function CreateRequestWizard({ onClose, onCreated }) {
   const isHighOrEmergency = !isDrop &&
     (f.priority === "HIGH" || f.priority === "URGENT" || f.priority === "EMERGENCY");
   // Skip the priority step entirely for drop service
-  const totalSteps = isDrop ? 3 : 4;
-  const stepLabel = (n) => {
-    if (isDrop) return ["Service type", "Package", "Confirm"][n - 1];
-    return ["Service type", "Priority", "Package", "Confirm"][n - 1];
-  };
+  // Iter 198 — flat 3-step wizard (Type → Package → Confirm). Priority
+  // moved into the Confirm step so it's shown alongside date, bill and
+  // submit buttons.
+  const totalSteps = 3;
+  const stepLabel = (n) => ["Service type", "Package", "Confirm"][n - 1];
 
+  const buildSrPayload = () => ({
+    ...f,
+    priority: isDrop ? "NORMAL" : f.priority,
+    service_category: f.waste_category || "general",
+    preferred_date: isHighOrEmergency ? null : f.preferred_date,
+  });
   const submit = async () => {
     if (!f.package_id) { toast.error("Pick a package"); return; }
     if (!isHighOrEmergency && !f.preferred_date) { toast.error("Pick a service date"); return; }
     setBusy(true);
     try {
-      await custApi.post("/me/service-requests", {
-        ...f,
-        priority: isDrop ? "NORMAL" : f.priority,
-        service_category: f.waste_category || "general",
-        // For HIGH/EMERGENCY — preferred_date is null
-        preferred_date: isHighOrEmergency ? null : f.preferred_date,
-      });
+      await custApi.post("/me/service-requests", buildSrPayload());
       toast.success(isHighOrEmergency
         ? "Request submitted — admin will confirm date"
         : "Request created");
@@ -484,20 +505,14 @@ function CreateRequestWizard({ onClose, onCreated }) {
     setBusy(false);
   };
 
-  // Step navigation flow: 1=type, (skip-2-if-drop)=priority, 2/3=package, 3/4=confirm
-  const goNext = () => {
-    if (step === 1 && isDrop) setStep(3); // skip priority
-    else setStep(s => s + 1);
-  };
-  const goBack = () => {
-    if (step === 3 && isDrop) setStep(1); // back-skip priority
-    else setStep(s => s - 1);
-  };
+  // Step navigation flow (Iter 199): step 1 = type, 2 = package,
+  // 3 = confirm (dates + priority + bill + submit).
+  const goNext = () => setStep(s => Math.min(s + 1, 3));
+  const goBack = () => setStep(s => Math.max(s - 1, 1));
   const canNext = (
     (step === 1 && !!f.service_category_type) ||
-    (step === 2 && !!f.priority) ||
-    (step === 3 && !!f.package_id) ||
-    (step === 4)
+    (step === 2 && !!f.package_id) ||
+    (step === 3)
   );
 
   return (
@@ -506,8 +521,8 @@ function CreateRequestWizard({ onClose, onCreated }) {
         <div className="sticky top-0 bg-white p-5 border-b border-[#E5E2D9] flex items-center gap-2">
           {step > 1 && <button onClick={goBack} data-testid="mr-back" className="p-1.5 hover:bg-[#F7F6F2] rounded"><ArrowLeft size={14}/></button>}
           <div>
-            <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Step {isDrop && step >= 3 ? step - 1 : step} / {totalSteps}</div>
-            <div className="font-heading text-lg">{stepLabel(isDrop && step >= 3 ? step - 1 : step)}</div>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Step {step} / {totalSteps}</div>
+            <div className="font-heading text-lg">{stepLabel(step)}</div>
           </div>
           <button onClick={onClose} className="ml-auto text-[#8A8780] hover:text-[#1A1A1A]"><XCircle size={20}/></button>
         </div>
@@ -615,39 +630,8 @@ function CreateRequestWizard({ onClose, onCreated }) {
             </div>
           )}
 
-          {/* ---------- Step 2 — Priority (skipped when drop) ---------- */}
+          {/* ---------- Step 2 — Waste Category → Package ---------- */}
           {step === 2 && (
-            <div className="space-y-2" data-testid="mr-step-priority">
-              {[
-                { v: "NORMAL", l: "Normal", d: "Routine pickup on next available date", k: "NORMAL" },
-                { v: "HIGH", l: "High", d: "Same/next day · admin will confirm", k: "HIGH" },
-                { v: "EMERGENCY", l: "Emergency", d: "Instant attention · admin will confirm", k: "EMERGENCY" },
-              ].map(opt => {
-                const charge = charges[opt.k];
-                return (
-                  <button key={opt.v} onClick={() => setF(s => ({ ...s, priority: opt.v }))}
-                          data-testid={`mr-prio-${opt.v}`}
-                          className={`w-full text-left p-4 rounded-md border transition ${f.priority === opt.v ? "border-[#DC2626] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
-                    <div className="flex items-center gap-2">
-                      <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${PRIORITY_STYLE[opt.v]}`}>{opt.l}</span>
-                      {charge && <span className="ml-auto text-[11px] font-mono text-[#7A2E18]">+₹{Number(charge.amount).toFixed(0)}</span>}
-                    </div>
-                    <div className="text-[11px] text-[#5C5A55] mt-1">{opt.d}</div>
-                    {charge?.description && <div className="text-[10px] text-[#8A8780] mt-0.5">{charge.description}</div>}
-                  </button>
-                );
-              })}
-              {isHighOrEmergency && (
-                <div className="mt-2 p-3 bg-[#F9E4B7] border border-[#E5DAB7] rounded-md text-[11px] text-[#7A5A11] flex gap-2 items-start">
-                  <WarningCircle size={14} weight="fill" className="shrink-0 mt-0.5"/>
-                  <span>Date will be set by our admin team after they review the request. You&apos;ll be notified once confirmed.</span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ---------- Step 3 — Waste Category → Package ---------- */}
-          {step === 3 && (
             <div className="space-y-3" data-testid="mr-step-package">
               <div>
                 <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Waste category</div>
@@ -812,9 +796,38 @@ function CreateRequestWizard({ onClose, onCreated }) {
             </div>
           )}
 
-          {/* ---------- Step 4 — Confirm ---------- */}
-          {step === 4 && (
+          {/* ---------- Step 3 — Confirm ---------- */}
+          {step === 3 && (
             <div className="space-y-3" data-testid="mr-step-confirm">
+              {/* Iter 199 — Priority selector (moved from legacy step 2). */}
+              {!isDrop && (
+                <div data-testid="mr-confirm-priority">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">
+                    Priority
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { v: "NORMAL", l: "Normal" },
+                      { v: "HIGH", l: "High" },
+                      { v: "EMERGENCY", l: "Emergency" },
+                    ].map(opt => {
+                      const charge = charges[opt.v];
+                      return (
+                        <button key={opt.v} onClick={() => setF(s => ({ ...s, priority: opt.v }))}
+                                 data-testid={`mr-prio-${opt.v}`}
+                                 className={`p-2 rounded-md border text-center text-[11px] transition ${f.priority === opt.v ? "border-[#DC2626] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                          <span className={`inline-block text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider ${PRIORITY_STYLE[opt.v]}`}>{opt.l}</span>
+                          {charge && (
+                            <div className="text-[10px] font-mono text-[#7A2E18] mt-1">
+                              +₹{Number(charge.amount).toFixed(0)}
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {!isHighOrEmergency ? (
                 <div>
                   <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2 flex items-center gap-2">
@@ -983,17 +996,39 @@ function CreateRequestWizard({ onClose, onCreated }) {
 
         {/* Footer */}
         <div className="sticky bottom-0 bg-white p-4 border-t border-[#E5E2D9] flex justify-between gap-3">
-          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] self-center">Step {isDrop && step >= 3 ? step - 1 : step} / {totalSteps}</div>
-          {step < 4 ? (
+          <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] self-center">
+            Step {step} / {totalSteps}
+          </div>
+          {step < 3 ? (
             <button onClick={goNext} disabled={!canNext} data-testid="mr-next"
                     className="h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
               Continue<ArrowRight size={14}/>
             </button>
           ) : (
-            <button onClick={submit} disabled={busy} data-testid="mr-submit"
-                    className="h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
-              <CheckCircle size={14} weight="bold"/>{busy ? "Submitting…" : `Confirm · ₹${(bill?.total || 0).toFixed(0)}`}
-            </button>
+            <div className="flex flex-col gap-2 items-stretch flex-1">
+              <div className="text-[10px] text-[#7A2E18] bg-[#FEE2E2] border border-[#F4C7B9] rounded p-2 leading-snug"
+                    data-testid="mr-confirm-excess-note">
+                <strong>Note:</strong> If the quantity of waste collected exceeds
+                the quantity included in the selected package, the additional
+                quantity will be charged separately. The applicable
+                extra-quantity charges will be added to the final bill after
+                the collection is completed.
+              </div>
+              <div className={`flex gap-2 justify-end ${payAndBookEnabled ? "flex-col sm:flex-row" : ""}`}>
+                <button onClick={submit} disabled={busy} data-testid="mr-submit"
+                         className={`h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 ${payAndBookEnabled ? "w-full sm:w-auto" : ""}`}>
+                  <CheckCircle size={14} weight="bold"/>{busy ? "Submitting…" : `Confirm · ₹${(bill?.total || 0).toFixed(0)}`}
+                </button>
+                {payAndBookEnabled && (
+                  <button onClick={submitAndPay} disabled={busy}
+                           data-testid="mr-pay-book"
+                           title="Pay via Razorpay and reserve your slot now"
+                           className="h-10 px-4 bg-[#0B2B66] hover:bg-[#081E4A] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 w-full sm:w-auto">
+                    {busy ? "Redirecting…" : `Pay & Book · ₹${(bill?.total || 0).toFixed(0)}`}
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
       </div>

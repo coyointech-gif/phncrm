@@ -2526,8 +2526,13 @@ async def finalize_draft_invoice(
     if inv.get("payment_status") not in ("draft", None) and inv.get("status") != "draft":
         raise HTTPException(400, f"Invoice is not in draft state (currently {inv.get('payment_status')})")
     base = await _public_base_url_for_tenant(request, tid)
+    # Iter 199 — invoices auto-generated from a paid-upfront SR (Pay &
+    # Book) should carry `payment_status=paid` when finalised, so the
+    # office doesn't have to click "record payment" for a bill the
+    # customer already settled.
+    prepaid = bool(inv.get("prepaid"))
     upd = {
-        "payment_status": "unpaid",
+        "payment_status": "paid" if prepaid else "unpaid",
         # Iter 136 fix — canonical terminal status is "issued" (matches
         # the manual approve path). "active" was inherited from older
         # POS code and caused list filters to treat finalised drafts as
@@ -2559,6 +2564,9 @@ async def finalize_draft_invoice(
         upd["total"] = _agg["total"]
     if body.notes is not None:
         upd["finalize_notes"] = body.notes
+    if prepaid:
+        upd["paid_at"] = now_iso()
+        upd["payment_source"] = "prepaid_pay_and_book"
     await db.invoices.update_one({"id": iid, "tenant_id": tid}, {"$set": upd})
     # Back-link on the SR
     if inv.get("service_request_id"):
@@ -2646,15 +2654,22 @@ async def create_invoice_from_request(
     invoice["status"] = "draft"
     invoice["payment_status"] = "draft"
     # Stamp source linkage on the invoice + back-link on the request
+    # Iter 199 — if the customer paid upfront (Pay & Book flow), stamp
+    # the invoice as paid immediately so the draft finalise step retains
+    # payment status when marking it issued.
+    paid_upfront = bool(sr.get("paid_upfront"))
+    linkage_upd = {
+        "service_request_id": sr["id"],
+        "service_request_no": sr.get("request_no"),
+        "service_completed_at": sr.get("completed_at"),
+        "service_assigned_staff_name": sr.get("assigned_staff_name"),
+        "auto_from_request": True,
+        "prepaid": paid_upfront,
+        "prepaid_source": "pay_and_book" if paid_upfront else None,
+    }
     await db.invoices.update_one(
         {"id": invoice["id"], "tenant_id": tid},
-        {"$set": {
-            "service_request_id": sr["id"],
-            "service_request_no": sr.get("request_no"),
-            "service_completed_at": sr.get("completed_at"),
-            "service_assigned_staff_name": sr.get("assigned_staff_name"),
-            "auto_from_request": True,
-        }},
+        {"$set": linkage_upd},
     )
     await db.service_requests.update_one(
         {"id": sr["id"], "tenant_id": tid},
@@ -2674,4 +2689,10 @@ async def create_invoice_from_request(
                 meta={"request_no": sr.get("request_no"),
                        "customer_id": sr.get("customer_id"),
                        "total": invoice["total"]})
-    return invoice
+    # Iter 199 — re-read the invoice so the response reflects the
+    # prepaid / service_request_id linkage $set above; otherwise the
+    # HTTP response omits those fields even though they are persisted.
+    fresh = await db.invoices.find_one(
+        {"id": invoice["id"], "tenant_id": tid}, {"_id": 0},
+    )
+    return fresh or invoice

@@ -84,6 +84,40 @@ async def _enrich(sr: dict) -> dict:
     completed = _parse(sr.get("completed_at"))
     if created and completed:
         sr["completion_minutes"] = int((completed - created).total_seconds() / 60)
+    # Iter 199 — extra_charges summary (name + amount) for the operations
+    # SR-detail view so the office can see exactly what the customer
+    # confirmed at booking time.
+    extra_ids = sr.get("extra_charge_ids") or []
+    if extra_ids:
+        rows = await db.extra_charges.find(
+            {"tenant_id": sr.get("tenant_id"), "id": {"$in": extra_ids}},
+            {"_id": 0, "id": 1, "type": 1, "amount": 1,
+             "description": 1, "priority": 1},
+        ).to_list(len(extra_ids) + 5)
+        sr["extra_charges"] = [{
+            "id": r["id"],
+            "label": r.get("description") or r.get("type") or "Extra",
+            "amount": float(r.get("amount") or 0),
+            "priority": r.get("priority"),
+        } for r in rows]
+        sr["extra_charges_total"] = round(
+            sum(x["amount"] for x in sr["extra_charges"]), 2,
+        )
+    else:
+        sr["extra_charges"] = []
+        sr["extra_charges_total"] = 0.0
+    # Iter 199 — package snapshot (name + price) already stored on SR, but
+    # expose the current package price for the "Confirmed package" panel.
+    if sr.get("package_id") and not sr.get("package_price"):
+        pkg = await db.packages.find_one(
+            {"tenant_id": sr.get("tenant_id"), "id": sr["package_id"]},
+            {"_id": 0, "price": 1, "name": 1, "billing_cycle": 1},
+        )
+        if pkg:
+            sr["package_price"] = float(pkg.get("price") or 0)
+            if not sr.get("package_name"):
+                sr["package_name"] = pkg.get("name")
+            sr["package_billing_cycle"] = pkg.get("billing_cycle")
     return sr
 
 
@@ -492,12 +526,37 @@ async def create_request(body: ServiceRequestIn,
 
 async def _next_request_no(tid: str) -> str:
     y = _utcnow().strftime("%y")
-    seq = await db.counters.find_one_and_update(
-        {"_id": f"service_request_{tid}_{y}"},
+    counter_id = f"service_request_{tid}_{y}"
+    # Iter 199 fix — seed the counter from max(existing SRnnnnn) the first
+    # time we run this year, so freshly-issued numbers can never collide
+    # with legacy/seeded request_nos inserted outside this counter. After
+    # the first successful seed we go straight to the incremental $inc.
+    existing = await db.counters.find_one({"_id": counter_id}, {"_id": 0, "seq": 1})
+    if not existing:
+        prefix = f"SR{y}"
+        top = await db.service_requests.find_one(
+            {"tenant_id": tid, "request_no": {"$regex": f"^{prefix}\\d{{5}}$"}},
+            {"_id": 0, "request_no": 1},
+            sort=[("request_no", -1)],
+        )
+        seed_from = 0
+        if top and top.get("request_no", "").startswith(prefix):
+            try:
+                seed_from = int(top["request_no"][len(prefix):])
+            except ValueError:
+                seed_from = 0
+        # upsert-only when missing; ignore races.
+        await db.counters.update_one(
+            {"_id": counter_id},
+            {"$setOnInsert": {"seq": seed_from}},
+            upsert=True,
+        )
+    seq_doc = await db.counters.find_one_and_update(
+        {"_id": counter_id},
         {"$inc": {"seq": 1}},
         upsert=True, return_document=True,
     )
-    return f"SR{y}{(seq or {}).get('seq', 1):05d}"
+    return f"SR{y}{(seq_doc or {}).get('seq', 1):05d}"
 
 
 @router.get("/service-requests")

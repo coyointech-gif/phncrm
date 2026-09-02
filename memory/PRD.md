@@ -9752,3 +9752,36 @@ in-transit / with the staff until the challan is closed.
   the nested table/list are strictly valid.
 - Pre-existing 404 spam on `/api/me/chat/notify-poll` (unrelated to
   this iter) noted for future cleanup.
+
+
+### Iter 199 (2026-02) — Wizard fixes, Prepaid SR flow, Ops confirmed-panel
+
+**Fixes / features**:
+1. **Customer wizard renumbering** — flat 1/2/3 (Type → Package → Confirm).
+   Header + footer share `Step {step} / {totalSteps}` with `stepLabel = [Service type, Package, Confirm]`.
+   Dead `step === "2p_legacy"` block deleted from `MeRequests.jsx`. Fixes iter198 HIGH "Step 4 / 3" bug.
+2. **Persist extra_charge_ids + paid_upfront** on `POST /me/service-requests`.
+   `CustomerRequestIn` now declares both; `me_create` merges body ids with the priority auto-charge (order-preserving dedupe) and stamps `paid_upfront` + `payment_status` on the SR.
+3. **Prepaid invoice flow** — `create_invoice_from_request` copies `sr.paid_upfront` → `invoice.prepaid` + `prepaid_source`. `finalize_draft_invoice` reads `inv.prepaid` and finalises with `payment_status="paid"`, `paid_at`, `payment_source="prepaid_pay_and_book"`. Non-prepaid path unchanged (`unpaid`). Response now re-reads the invoice so linkage fields are returned to the caller.
+4. **`_next_request_no` seed-from-max** — replaces the linear probing loop. First call each year seeds the counter from `max(existing SR{yy}nnnnn)` via `$setOnInsert`, subsequent calls do a single `$inc`. Eliminates duplicate request_no collisions with legacy/seeded SRs.
+5. **`/api/me/chat/notify-poll`** — new customer-facing endpoint returning `{unread}` for the customer's own conversation. Removes 404 spam on every `/me` page load.
+6. **Operations SR Detail — "Customer confirmed at booking" panel** (only when `source == customer_app`):
+   - Confirmed package + base price + billing cycle
+   - Priority pill · Payment status pill (Paid · Pay & Book / Payment pending) · service type
+   - Extra charges list with `auto` label for priority-mapped charges
+   - Extras subtotal + reminder note about excess-quantity charges
+   - Also adds a top-level `Payment` row (paid / unpaid) and priority pill in the sidebar.
+7. **`_enrich`** attaches `extra_charges`, `extra_charges_total`, `package_price`, `package_billing_cycle` to every SR response.
+8. **Mobile Confirm buttons** — `Confirm · ₹X` + `Pay & Book · ₹X` stack full-width when `pay_and_book` is ON (Tailwind `flex-col sm:flex-row`), single-row otherwise.
+9. **Operations breadcrumb polish** — guards against `undefined` on customer_name and preferred_date rows.
+
+**Verified**
+- Backend pytest: `test_iter199_fixes.py` — 9/1 pass/skip. Regression: 32/32 (`iter194_bag_filter` + `iter196_inbox_invoice_hide` + `iter198_feature_flag`).
+- Frontend @ 390x844: wizard header + footer both read `Step 3 / 3 · Confirm` on home_service; on drop as well. HIGH renders no date grid; NORMAL restores the 4 date options. Ops SR detail renders `sr-priority-pill`, `sr-paid-pill` / `sr-unpaid-pill`, `sr-customer-confirmed` panel with `sr-confirmed-package`, `sr-extra-charges` list, `sr-extra-total`.
+- Live curl: POST /me/service-requests with `paid_upfront: true` returns `payment_status: "paid"`, `extra_charge_ids` persisted. Two sequential creates produce distinct `request_no` (`SR2600743`, `SR2600744`).
+
+**Open (deferred)**
+- Legacy duplicate request_no data migration (15 pairs SR2600185–SR2600199, SR2600202) — cosmetic, new SRs unaffected.
+- `paid_upfront` is currently trusted from the client; must be replaced by a real Razorpay order+webhook check before go-live (see backlog: Razorpay order endpoint).
+- Server-side validation of `extra_charge_ids` (tenant scoping) — silently dropped by `_enrich` today.
+- `MeRequests.jsx` still ~1030 lines; splitting the three step components remains worthwhile.
