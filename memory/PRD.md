@@ -9973,3 +9973,22 @@ in-transit / with the staff until the challan is closed.
 - Chat FAB could learn to hide when a modal or bottom-sheet is open (e.g. wizard footer) — currently the wizard's own footer sits above the FAB and is fine, but future modals should call an "fab-suppress" event.
 - Bottom-nav could get a "Chat" tab so the FAB becomes redundant on the small screens where it competes for space with prices/actions.
 
+
+### Iter 206 (2026-02) — Package card redesign + Step 3 CTA hints
+
+**Fixes**:
+1. **Package card body reorder** (`MeRequests.jsx`, Step 2) — moved **Extra Charges** callout to the TOP of the card body (was buried at the bottom under allowance table). Shows a red-tinted banner with the highest `excess_rate_per_kg` as `+₹XX.00 / kg` so pricing is transparent before the customer scrolls.
+2. **"What's Included" now a proper 3-column table** — `Waste Type | Allowed Quantity | Extra Charges` with amber header and alternating row shading. Non-allowance items still render as green ✓ bullets above the table.
+3. **Full-width Select button** — replaced the tiny "ADD" pill in the bottom-right with a full-width dashed-border **SELECT THIS PACKAGE** call-to-action (flips to solid red "SELECTED" with check when picked). Matches the Swiggy card affordance the user referenced.
+4. **Step 3 button hints** — clarifies the difference between the two CTAs:
+   - Below `mr-submit` (Confirm · ₹X): orange ⚠ **"Service confirmation is subject to slot availability."**
+   - Below `mr-pay-book` (Pay & Book · ₹X): navy 🛡 **"Secure your pickup in advance to avoid delays and ensure timely service."**
+5. Buttons on Step 3 grew from `h-10` → `h-11` and now stretch equally with `flex-1` on desktop for a balanced side-by-side pair. Multi-date mode still hides the Confirm side (Pay & Book only).
+
+**Verified**
+- Frontend @ 390×900: package card renders Extra Charges banner + 3-column allowance table + full-width dashed SELECT THIS PACKAGE. Step 3 renders both hints below their respective buttons.
+- Regression: iter199-205 pytest still 53 pass / 1 skip.
+
+**Open**
+- Extra Charges banner shows the MAX excess rate per package — when a package has multiple categories with different rates this is a simplification. Future: show "starting +₹X / kg" or the rate per row.
+

@@ -6,7 +6,7 @@ import {
   Plus, PaperPlaneTilt, CheckCircle, XCircle, Clock, CurrencyInr,
   House, Truck, Package as PackageI, Recycle, ArrowRight, ArrowLeft,
   WarningCircle, Calendar, CaretDown, CaretUp, ShoppingBag,
-  Copy, Check, ArrowsClockwise,
+  Copy, Check, ArrowsClockwise, ShieldCheck,
 } from "@phosphor-icons/react";
 
 const STATE_STYLE = {
@@ -931,83 +931,124 @@ function CreateRequestWizard({ onClose, onCreated }) {
                                 </div>
                               </div>
                             </div>
-                            {/* Body — description + inclusions + allowances */}
-                            <div className="px-4 pt-2 pb-3 space-y-2">
+                            {/* Body — extra-charge banner, description, inclusions table */}
+                            <div className="px-4 pt-3 pb-3 space-y-3">
                               {p.description && (
                                 <div className="text-[11px] text-[#5C5A55] whitespace-pre-line leading-snug"
                                       data-testid={`mr-pkg-desc-${p.id}`}>
                                   {p.description}
                                 </div>
                               )}
-                              {(wasteItems.length > 0 || otherItems.length > 0) && (
-                                <div className="text-[10px] text-[#5C5A55]"
-                                      data-testid={`mr-pkg-items-${p.id}`}>
-                                  <div className="uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-1">
-                                    What's included
+                              {/* Iter 206 · Extra-charge banner surfaced at
+                                    the TOP of the body (was buried at bottom)
+                                    so pricing is transparent before the
+                                    customer scrolls. Prefer the tenant-set
+                                    excess-rate; fall back to the highest
+                                    allowance rate. */}
+                              {allowances.length > 0 && (
+                                <div className="flex items-start gap-3 rounded-md border border-[#F4C7B9] bg-[#FFF7F5] px-3 py-2"
+                                      data-testid={`mr-pkg-extra-banner-${p.id}`}>
+                                  <div className="w-8 h-8 rounded-full bg-white border border-[#F4C7B9] flex items-center justify-center shrink-0">
+                                    <CurrencyInr size={14} weight="bold" className="text-[#7A2E18]"/>
                                   </div>
-                                  <ul className="space-y-0.5">
-                                    {wasteItems.map((i, ix) => {
-                                      const label = i.name || i.category || "Waste";
-                                      const catExtra = i.category && i.name
-                                        && !label.toLowerCase().includes(String(i.category).toLowerCase())
-                                          ? ` · ${i.category}` : "";
-                                      return (
-                                        <li key={`w${ix}`} className="flex items-start gap-1.5">
-                                          <CheckCircle size={10} weight="fill" className="text-[#2D5A27] mt-0.5 shrink-0"/>
-                                          <span>{label}{catExtra}</span>
-                                        </li>
-                                      );
-                                    })}
-                                    {otherItems.map((i, ix) => (
-                                      <li key={`o${ix}`} className="flex items-start gap-1.5">
-                                        <CheckCircle size={10} weight="fill" className="text-[#2D5A27] mt-0.5 shrink-0"/>
-                                        <span>{i.name || i.kind || "Extra"}</span>
-                                      </li>
-                                    ))}
-                                  </ul>
+                                  <div className="flex-1 min-w-0">
+                                    <div className="text-[12px] font-semibold text-[#1A1A1A] leading-tight">Extra Charges</div>
+                                    <div className="text-[10px] text-[#5C5A55] mt-0.5 leading-tight">
+                                      Applicable if waste exceeds the allowed quantity
+                                    </div>
+                                  </div>
+                                  <div className="text-[12px] font-bold text-[#DC2626] shrink-0 whitespace-nowrap">
+                                    +₹{Number(Math.max(...allowances.map(a => a.excess_rate_per_kg || 0))).toFixed(2)} / kg
+                                  </div>
                                 </div>
                               )}
-                              {allowances.length > 0 && (
-                                <div className="text-[10px] text-[#5C5A55] mt-1 bg-[#FBF6E0] border border-[#E5DAB7] rounded-md p-2"
-                                      data-testid={`mr-pkg-allowance-${p.id}`}>
-                                  <div className="uppercase tracking-[0.14em] text-[#7A5A11] font-semibold mb-1">
-                                    Allowance · excess rate
+                              {(wasteItems.length > 0 || otherItems.length > 0 || allowances.length > 0) && (
+                                <div className="text-[10px] text-[#5C5A55]"
+                                      data-testid={`mr-pkg-items-${p.id}`}>
+                                  <div className="uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-1.5">
+                                    What's Included
                                   </div>
-                                  <table className="w-full">
-                                    <tbody>
-                                      {allowances.map(a => (
-                                        <tr key={a.category} className="text-[10px]">
-                                          <td className="py-0.5 pr-2">{a.category}</td>
-                                          <td className="py-0.5 pr-2 font-mono text-[#1A1A1A]">{a.allowed_quantity_kg} kg</td>
-                                          <td className="py-0.5 font-mono text-[#7A5A11] text-right">
-                                            +₹{Number(a.excess_rate_per_kg || 0).toFixed(2)}/kg
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
+                                  {/* Iter 206 · When we have allowances, show them
+                                        as a proper 3-column table (Waste Type ·
+                                        Allowed Quantity · Extra Charges). Non-
+                                        allowance items still render as green
+                                        check bullets above the table. */}
+                                  {(() => {
+                                    const allowanceCategories = new Set(allowances.map(a => a.category));
+                                    const bullets = [];
+                                    wasteItems.forEach((i, ix) => {
+                                      const label = i.name || i.category || "Waste";
+                                      const category = i.category || "";
+                                      if (allowanceCategories.has(category) || allowanceCategories.has(label)) return;
+                                      bullets.push({ key: `w${ix}`, label, category });
+                                    });
+                                    otherItems.forEach((i, ix) => {
+                                      bullets.push({ key: `o${ix}`, label: i.name || i.kind || "Extra", category: "" });
+                                    });
+                                    return (
+                                      <>
+                                        {bullets.length > 0 && (
+                                          <ul className="space-y-0.5 mb-2">
+                                            {bullets.map(b => (
+                                              <li key={b.key} className="flex items-start gap-1.5">
+                                                <CheckCircle size={10} weight="fill" className="text-[#2D5A27] mt-0.5 shrink-0"/>
+                                                <span>
+                                                  {b.category ? `Category: ${b.category}` : b.label}
+                                                </span>
+                                              </li>
+                                            ))}
+                                          </ul>
+                                        )}
+                                        {allowances.length > 0 && (
+                                          <div className="rounded-md border border-[#E5DAB7] overflow-hidden"
+                                                data-testid={`mr-pkg-allowance-${p.id}`}>
+                                            <table className="w-full text-[11px]">
+                                              <thead className="bg-[#FBF6E0]">
+                                                <tr className="text-[10px] uppercase tracking-[0.12em] text-[#7A5A11]">
+                                                  <th className="text-left px-2 py-1.5 font-semibold">Waste Type</th>
+                                                  <th className="text-center px-2 py-1.5 font-semibold">Allowed Quantity</th>
+                                                  <th className="text-right px-2 py-1.5 font-semibold">Extra Charges</th>
+                                                </tr>
+                                              </thead>
+                                              <tbody>
+                                                {allowances.map((a, ai) => (
+                                                  <tr key={a.category}
+                                                      className={ai % 2 ? "bg-[#FDFAEF]" : "bg-white"}>
+                                                    <td className="px-2 py-1.5 text-[#1A1A1A]">{a.category}</td>
+                                                    <td className="px-2 py-1.5 text-center font-mono text-[#1A1A1A]">
+                                                      {a.allowed_quantity_kg} kg
+                                                    </td>
+                                                    <td className="px-2 py-1.5 text-right font-mono text-[#DC2626] font-semibold">
+                                                      +₹{Number(a.excess_rate_per_kg || 0).toFixed(2)} / kg
+                                                    </td>
+                                                  </tr>
+                                                ))}
+                                              </tbody>
+                                            </table>
+                                          </div>
+                                        )}
+                                      </>
+                                    );
+                                  })()}
                                 </div>
                               )}
                               {isBiomed && (
                                 <div data-testid={`mr-pkg-biohazard-note-${p.id}`}
-                                      className="text-[10px] text-[#7A2E18] p-2 bg-[#FEE2E2] border border-[#F4C7B9] rounded whitespace-pre-line leading-snug">
-                                  <strong>Note:</strong> Biohazard bag charges and packing
-                                  charges will be applicable if the required biohazard bags
-                                  are not purchased from us or if the waste is not
-                                  properly packed before collection.{"\n\n"}
-                                  Please place your QR-coded, non-chlorinated 55-micron
-                                  biohazard bag order in advance, pack the biomedical
-                                  waste properly in the designated bags, and keep the
-                                  waste ready for handover at the scheduled collection time.
+                                      className="flex items-start gap-2 text-[11px] text-[#7A2E18] p-3 bg-[#FEE2E2] border border-[#F4C7B9] rounded-md whitespace-pre-line leading-snug">
+                                  <WarningCircle size={14} weight="fill" className="mt-0.5 shrink-0 text-[#7A2E18]"/>
+                                  <div className="flex-1">
+                                    <strong>Note:</strong> Biohazard bag charges and packing charges will be applicable if the required biohazard bags are not purchased from us or if the waste is not properly packed before collection.{"\n\n"}
+                                    Please place your QR-coded, non-chlorinated 55-micron biohazard bag order in advance, pack the biomedical waste properly in the designated bags, and keep the waste ready for handover at the scheduled collection time.
+                                  </div>
                                 </div>
                               )}
-                              {/* Swiggy-style ADD button */}
-                              <div className="pt-1 flex justify-end">
-                                <span className={`inline-flex items-center gap-1 h-8 px-3 rounded-md text-[11px] font-bold uppercase tracking-wider transition-colors ${isSelected ? "bg-[#DC2626] text-white" : "border border-[#DC2626] text-[#DC2626] bg-white"}`}>
+                              {/* Full-width Add / Selected pill (Swiggy-style but stretched) */}
+                              <div className="pt-1">
+                                <div className={`w-full h-10 rounded-md flex items-center justify-center gap-2 text-[12px] font-bold uppercase tracking-[0.18em] transition-colors ${isSelected ? "bg-[#DC2626] text-white" : "border-2 border-dashed border-[#DC2626] text-[#DC2626] bg-white"}`}>
                                   {isSelected ? (
-                                    <><CheckCircle size={12} weight="fill"/>Selected</>
-                                  ) : "Add"}
-                                </span>
+                                    <><CheckCircle size={14} weight="fill"/>Selected</>
+                                  ) : "Select this package"}
+                                </div>
                               </div>
                             </div>
                           </button>
@@ -1341,25 +1382,39 @@ function CreateRequestWizard({ onClose, onCreated }) {
                 extra-quantity charges will be added to the final bill after
                 the collection is completed.
               </div>
-              <div className="flex flex-col sm:flex-row gap-2 justify-end">
+              <div className="flex flex-col sm:flex-row gap-3 justify-stretch">
                 {!multiDateMode && (
-                  <button onClick={submit} disabled={busy || !walletOK} data-testid="mr-submit"
-                           className="h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 w-full sm:w-auto">
-                    <CheckCircle size={14} weight="bold"/>{busy ? "Submitting…" : `Confirm · ₹${(bill?.total || 0).toFixed(0)}`}
-                  </button>
+                  <div className="flex-1 flex flex-col gap-1.5">
+                    <button onClick={submit} disabled={busy || !walletOK} data-testid="mr-submit"
+                             className="h-11 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-semibold inline-flex items-center justify-center gap-2 w-full">
+                      <CheckCircle size={14} weight="bold"/>{busy ? "Submitting…" : `Confirm · ₹${(bill?.total || 0).toFixed(0)}`}
+                    </button>
+                    <div className="text-[10px] text-[#7A5A11] flex items-start gap-1 leading-snug"
+                          data-testid="mr-confirm-hint">
+                      <WarningCircle size={11} weight="fill" className="mt-0.5 shrink-0 text-[#B45309]"/>
+                      <span>Service confirmation is subject to slot availability.</span>
+                    </div>
+                  </div>
                 )}
-                <button onClick={submitAndPay}
-                         disabled={busy || !walletOK || (multiDateMode && multiDates.length < 2)}
-                         data-testid="mr-pay-book"
-                         title={multiDateMode && multiDates.length < 2
-                           ? "Pick at least 2 dates for multi-date booking"
-                           : "Pay via Razorpay and reserve your slot now"}
-                         className="h-10 px-4 bg-[#0B2B66] hover:bg-[#081E4A] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 w-full sm:w-auto">
-                  {busy ? "Redirecting…"
-                    : multiDateMode
-                      ? `Pay & Book · ${multiDates.length} ${multiDates.length === 1 ? "date" : "dates"} · ₹${(((bill?.total || 0)) * multiDates.length).toFixed(0)}`
-                      : `Pay & Book · ₹${(bill?.total || 0).toFixed(0)}`}
-                </button>
+                <div className="flex-1 flex flex-col gap-1.5">
+                  <button onClick={submitAndPay}
+                           disabled={busy || !walletOK || (multiDateMode && multiDates.length < 2)}
+                           data-testid="mr-pay-book"
+                           title={multiDateMode && multiDates.length < 2
+                             ? "Pick at least 2 dates for multi-date booking"
+                             : "Pay via Razorpay and reserve your slot now"}
+                           className="h-11 px-4 bg-[#0B2B66] hover:bg-[#081E4A] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-semibold inline-flex items-center justify-center gap-2 w-full">
+                    {busy ? "Redirecting…"
+                      : multiDateMode
+                        ? `Pay & Book · ${multiDates.length} ${multiDates.length === 1 ? "date" : "dates"} · ₹${(((bill?.total || 0)) * multiDates.length).toFixed(0)}`
+                        : `Pay & Book · ₹${(bill?.total || 0).toFixed(0)}`}
+                  </button>
+                  <div className="text-[10px] text-[#1B4E99] flex items-start gap-1 leading-snug"
+                        data-testid="mr-pay-book-hint">
+                    <ShieldCheck size={11} weight="fill" className="mt-0.5 shrink-0 text-[#0B2B66]"/>
+                    <span>Secure your pickup in advance to avoid delays and ensure timely service.</span>
+                  </div>
+                </div>
               </div>
             </div>
           )}
