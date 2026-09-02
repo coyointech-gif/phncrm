@@ -381,13 +381,21 @@ const BagRow = ({ r }) => {
 function CreateRequestWizard({ onClose, onCreated }) {
   const [step, setStep] = useState(1);
   const [busy, setBusy] = useState(false);
-  // Iter 198 · tenant feature flag for Razorpay Pay-and-Book button.
-  const [payAndBookEnabled, setPayAndBookEnabled] = useState(false);
+  // Iter 201 · Show BOTH Confirm and Pay-and-Book buttons on Step 3
+  // regardless of the tenant feature flag, since minimum ₹1000 wallet
+  // balance guard now protects the booking flow either way.
+  const MIN_WALLET_BALANCE = 1000;
+  const [walletBalance, setWalletBalance] = useState(null);
+  const [walletLoading, setWalletLoading] = useState(true);
   useEffect(() => {
-    custApi.get("/me/feature-flags")
-      .then(r => setPayAndBookEnabled(!!r.data?.pay_and_book))
-      .catch(() => {});
+    let alive = true;
+    custApi.get("/me/wallet")
+      .then(r => { if (alive) setWalletBalance(Number(r.data?.balance || 0)); })
+      .catch(() => { if (alive) setWalletBalance(0); })
+      .finally(() => { if (alive) setWalletLoading(false); });
+    return () => { alive = false; };
   }, []);
+  const walletOK = walletBalance != null && walletBalance >= MIN_WALLET_BALANCE;
   // Iter 200 · load Razorpay Standard Checkout script once.
   const loadRazorpayScript = () => new Promise((resolve) => {
     if (window.Razorpay) return resolve(true);
@@ -401,6 +409,14 @@ function CreateRequestWizard({ onClose, onCreated }) {
   const submitAndPay = async () => {
     if (!f.package_id) { toast.error("Pick a package"); return; }
     if (!isHighOrEmergency && !f.preferred_date) { toast.error("Pick a service date"); return; }
+    // Iter 201 · minimum wallet balance guard.
+    if (!walletOK) {
+      toast.error(
+        `Minimum wallet balance of ₹${MIN_WALLET_BALANCE} required to book. `
+        + `You have ₹${(walletBalance || 0).toFixed(0)}. Top up from Wallet.`
+      );
+      return;
+    }
     setBusy(true);
     let created = null;
     try {
@@ -556,6 +572,16 @@ function CreateRequestWizard({ onClose, onCreated }) {
   const submit = async () => {
     if (!f.package_id) { toast.error("Pick a package"); return; }
     if (!isHighOrEmergency && !f.preferred_date) { toast.error("Pick a service date"); return; }
+    // Iter 201 · minimum wallet balance guard applies to Confirm too —
+    // ensures the customer has enough on-account to settle the invoice
+    // after service, matching Pay & Book's up-front assurance.
+    if (!walletOK) {
+      toast.error(
+        `Minimum wallet balance of ₹${MIN_WALLET_BALANCE} required to book. `
+        + `You have ₹${(walletBalance || 0).toFixed(0)}. Top up from Wallet.`
+      );
+      return;
+    }
     setBusy(true);
     try {
       await custApi.post("/me/service-requests", buildSrPayload());
@@ -1068,6 +1094,31 @@ function CreateRequestWizard({ onClose, onCreated }) {
             </button>
           ) : (
             <div className="flex flex-col gap-2 items-stretch flex-1">
+              {/* Iter 201 · Wallet balance banner — always visible on
+                    Step 3 so the customer sees the minimum balance
+                    requirement before tapping either action. */}
+              <div className={`text-[11px] rounded p-2 border flex items-center justify-between gap-2 ${
+                walletLoading
+                  ? "bg-[#F7F6F2] border-[#E5E2D9] text-[#5C5A55]"
+                  : walletOK
+                    ? "bg-[#EFF3EE] border-[#C8E6C9] text-[#1B5E20]"
+                    : "bg-[#FEE2E2] border-[#F4C7B9] text-[#7A2E18]"
+              }`} data-testid="mr-wallet-status">
+                <span>
+                  {walletLoading
+                    ? "Checking wallet balance…"
+                    : walletOK
+                      ? `Wallet balance ₹${(walletBalance || 0).toFixed(0)} · ready to book`
+                      : `Minimum ₹${MIN_WALLET_BALANCE} balance required · you have ₹${(walletBalance || 0).toFixed(0)}`}
+                </span>
+                {!walletLoading && !walletOK && (
+                  <a href="/me/wallet"
+                      data-testid="mr-wallet-topup-link"
+                      className="text-[10px] uppercase tracking-wider underline font-semibold hover:no-underline">
+                    Top up
+                  </a>
+                )}
+              </div>
               <div className="text-[10px] text-[#7A2E18] bg-[#FEE2E2] border border-[#F4C7B9] rounded p-2 leading-snug"
                     data-testid="mr-confirm-excess-note">
                 <strong>Note:</strong> If the quantity of waste collected exceeds
@@ -1076,19 +1127,17 @@ function CreateRequestWizard({ onClose, onCreated }) {
                 extra-quantity charges will be added to the final bill after
                 the collection is completed.
               </div>
-              <div className={`flex gap-2 justify-end ${payAndBookEnabled ? "flex-col sm:flex-row" : ""}`}>
-                <button onClick={submit} disabled={busy} data-testid="mr-submit"
-                         className={`h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 ${payAndBookEnabled ? "w-full sm:w-auto" : ""}`}>
+              <div className="flex flex-col sm:flex-row gap-2 justify-end">
+                <button onClick={submit} disabled={busy || !walletOK} data-testid="mr-submit"
+                         className="h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 w-full sm:w-auto">
                   <CheckCircle size={14} weight="bold"/>{busy ? "Submitting…" : `Confirm · ₹${(bill?.total || 0).toFixed(0)}`}
                 </button>
-                {payAndBookEnabled && (
-                  <button onClick={submitAndPay} disabled={busy}
-                           data-testid="mr-pay-book"
-                           title="Pay via Razorpay and reserve your slot now"
-                           className="h-10 px-4 bg-[#0B2B66] hover:bg-[#081E4A] disabled:opacity-40 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 w-full sm:w-auto">
-                    {busy ? "Redirecting…" : `Pay & Book · ₹${(bill?.total || 0).toFixed(0)}`}
-                  </button>
-                )}
+                <button onClick={submitAndPay} disabled={busy || !walletOK}
+                         data-testid="mr-pay-book"
+                         title="Pay via Razorpay and reserve your slot now"
+                         className="h-10 px-4 bg-[#0B2B66] hover:bg-[#081E4A] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 w-full sm:w-auto">
+                  {busy ? "Redirecting…" : `Pay & Book · ₹${(bill?.total || 0).toFixed(0)}`}
+                </button>
               </div>
             </div>
           )}

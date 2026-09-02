@@ -1383,13 +1383,21 @@ function SrAssignModal({ sr, onClose, onDone }) {
                     data-testid="sr-assign-vehicle"
                     className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
               <option value="">— No vehicle —</option>
-              {vehicles.map(v => (
-                <option key={v.id} value={v.id}>
-                  {v.registration_no || v.number || v.id}
-                  {v.type ? ` · ${v.type}` : ""}
-                  {v.status && v.status !== "active" ? ` (${v.status})` : ""}
-                </option>
-              ))}
+              {vehicles.map(v => {
+                // Iter 201 · vehicles are stored with `vehicle_no` on this
+                // tenant; older seeds also expose `registration_no`/`number`.
+                // Show a friendly reg-no + type instead of the raw UUID.
+                const reg = v.vehicle_no || v.registration_no || v.number;
+                const typeLabel = v.type ? String(v.type).replace(/_/g, " ") : "";
+                return (
+                  <option key={v.id} value={v.id}>
+                    {reg || `Vehicle ${v.id.slice(0, 6)}`}
+                    {typeLabel ? ` · ${typeLabel}` : ""}
+                    {v.capacity_kg ? ` · ${v.capacity_kg}kg` : ""}
+                    {v.status && v.status !== "active" ? ` (${v.status})` : ""}
+                  </option>
+                );
+              })}
             </select>
           </div>
 

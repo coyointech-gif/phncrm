@@ -9814,3 +9814,35 @@ in-transit / with the staff until the challan is closed.
 - Orphaned Razorpay orders when tenant edits an extra-charge amount between two clicks — should call Razorpay's order-cancel before creating the new one.
 - `MeRequests.jsx` (1103 lines) + `ServiceRequestDetail.jsx` (630 lines) refactor into wizard-step / panel components.
 
+
+### Iter 201 (2026-02) — Vehicle labels + Always-on Pay & Book
+
+**Fixes**:
+1. **Ops Schedule Request · Vehicle dropdown** — was rendering raw UUIDs
+   because the fallback chain was `registration_no || number || id` but
+   this tenant stores the field as `vehicle_no`. Now:
+   `vehicle_no || registration_no || number` + friendly type
+   (`2 wheeler`) + capacity (`· 100kg`) + status suffix when not active.
+   Applies to `ServiceRequestList.jsx` schedule modal.
+2. **Customer wizard — Pay & Book always visible on Step 3** — dropped
+   the `pay_and_book` feature-flag gate so BOTH `Confirm` and
+   `Pay & Book (Razorpay)` render side-by-side (`flex-col sm:flex-row`).
+3. **Minimum ₹1000 wallet balance guard** — server-side guard already
+   existed (Iter 161, `HTTP 402`); now surfaced client-side too as a
+   sticky banner on Step 3 (`mr-wallet-status`) showing current balance
+   ± the required minimum, with a **Top up** deep link
+   (`mr-wallet-topup-link`) when short. Both action buttons disable
+   automatically when the wallet is under ₹1000.
+4. Fetches `GET /me/wallet` on wizard mount so the banner and button
+   states settle immediately.
+
+**Verified**
+- Backend pytest regression `test_iter200_razorpay_sr.py`+`test_iter199_fixes.py`: 21/1 pass/skip.
+- Live curl: POST `/me/service-requests` with `wallet_balance=500` → `HTTP 402` (Iter-161 guard). At `wallet_balance=1551` (real) → success.
+- Frontend @ 390×900: Step 3 renders both `mr-submit` (₹380) and `mr-pay-book` (₹380), banner reads `Wallet balance ₹1551 · ready to book`.
+- Frontend @ 1400×900: Schedule modal shows `KL 21 M 5374 · 2 wheeler · 100kg` (was `7fd16964-... · 2_wheeler`).
+
+**Open (deferred)**
+- Real Razorpay end-to-end (customer payment through to `paid_upfront=true` flip on production) — pending user test on live keys.
+- Payment reconciliation webhook / poll — still on backlog from Iter 200.
+
