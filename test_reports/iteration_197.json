@@ -1,0 +1,39 @@
+{
+  "summary": "Iter197 FE-only verification of the expanded 'Available packages' card in the customer New Service Request wizard (/me/requests). Seeded two packages (biomedical D-BMW + non-biomed Plastic) with full details, logged in as customer 9019069059 (token+user injected into localStorage keys rescigo_cust_token / rescigo_cust_user), walked steps type -> priority -> package for both home_service and drop paths. All 6 acceptance criteria (a-f) PASS: name+price, fulfil chip ('home service' / 'drop'), whitespace-pre-line description (computed white-space=pre-line, both lines rendered), one <li> per items[] entry with waste-kind first then non-waste, allowance table with 'N kg' + '₹M /kg extra' per category_allowances row, and biohazard note shown for biomed packages with BOTH paragraphs while the non-biomed Plastic package correctly shows NO note. Selection still sets package_id, applies the border-[#DC2626] ring and un-gates Next (disabled True -> False). BE: GET /api/me/packages returns items[], category_allowances[], service_category_type, billing_cycle, description untouched; no new endpoint. Regression: iter191 duty-roster pytest 14/14 passed. Seed data cleaned up after the run.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/me/chat/notify-poll", "issue": "Returns 404 on every /me page load (console error, swallowed by MeLayout catch). Pre-existing, unrelated to iter197."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeRequests package card — allowance table", "issue": "NONE of the real tenant packages (RED DROP, RED STAR, RED 500, RED ELITE, TEST187) have a `category_allowances` field — their allowance data lives inside items[] as `allowed_quantity` / `excess_rate`. Result: mr-pkg-allowance-<id> renders 0 times for real data, so the headline feature of this iteration (allowed qty + excess charge) is invisible to actual customers. Only the synthetic seed showed it. Suggest falling back to items[].allowed_quantity / items[].excess_rate (grouped by items[].category) when category_allowances is empty.", "selector": "[data-testid^=\"mr-pkg-allowance-\"]", "priority": "HIGH"},
+      {"component": "MeRequests package card — included items", "issue": "Legacy items are stored with name='Category: D-BMW' and category='D-BMW', so the bullet renders as 'Category: D-BMW · D-BMW' (duplicated/odd copy). Consider skipping the ' · category' suffix when name already contains the category.", "selector": "[data-testid^=\"mr-pkg-items-\"] li", "priority": "MEDIUM"},
+      {"component": "MeRequests package card — desc/billing chip", "issue": "All real packages have description=null and billing_cycle=null, so those blocks never render in production data; cards remain sparse (name, price, fulfil chip, 1 item bullet, biohazard note). Data-entry/admin-side gap rather than a code bug, but worth flagging so the feature is actually visible.", "selector": "[data-testid^=\"mr-pkg-desc-\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "New request → Package step (390x844)", "issues": ["Biohazard note (#7A2E18 on #FEE2E2) contrast is acceptable; note block is visually dominant on legacy cards because those cards have no description/allowance content — card looks like 'name + warning' only.", "Allowance table cells use tab-like spacing with no column headers; a small 'category / allowed / excess' header row would read better."]}
+    ]
+  },
+  "test_report_links": ["/app/test_reports/iter197_seed.py", "/app/backend/tests/test_iter191_duty_roster.py"],
+  "action_items": [
+    "HIGH: make the allowance table fall back to items[].allowed_quantity / items[].excess_rate when category_allowances is absent — otherwise no live package shows allowances.",
+    "MEDIUM: de-duplicate the item bullet label when item.name already starts with/contains the category (e.g. 'Category: D-BMW · D-BMW').",
+    "LOW: /api/me/chat/notify-poll 404 on every /me page load — remove the call or implement the route."
+  ],
+  "critical_code_review_comments": [
+    "MeRequests.jsx is very large (>950 lines) — the wizard steps (type/priority/package/confirm) should be extracted into separate components; the new package card is now ~90 lines inline inside a map inside a JSX conditional.",
+    "The biomed regex includes the broad token `medical` which also matches 'biomedical' and any package whose name merely contains 'medical' (e.g. a future 'Medical waste consultation' non-collection package) — acceptable for now but flagged as a false-positive risk.",
+    "Package cards are <button> elements containing a <table> and <ul>; valid but consider role/div + onClick to avoid nested interactive/complex content inside a button."
+  ],
+  "updated_files": ["/app/test_reports/iter197_seed.py", "/app/test_reports/iteration_197.json"],
+  "success_rate": {"backend": "100%", "frontend": "100% (all iter197 acceptance criteria a-f pass)"},
+  "seed_data_creation": "Temporarily inserted packages TEST197-DBMW-PKG (biomedical, monthly, 2 waste + 1 bag item, 2 category_allowances, multiline description) and TEST197-PLASTIC-PKG (non-biomed control). Both deleted after the run via `python /app/test_reports/iter197_seed.py cleanup`.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Customer 9019069059 (manju nath s), OTP via POST /api/public/customer/login/otp (dev_otp returned). FE auth requires BOTH localStorage keys rescigo_cust_token and rescigo_cust_user (JSON customer) — setting only the token redirects to /me/login.",
+  "context_for_next_testing_agent": "Iter197 UI is verified correct against well-formed data. The real gap is data shape: live packages carry allowance info inside items[] (allowed_quantity/excess_rate) and have no category_allowances/description/billing_cycle, so those new blocks stay hidden. Use /app/test_reports/iter197_seed.py add|cleanup to re-seed full-detail packages. Customer 9019069059 has package_id=null so all tenant packages are visible. Regression not re-run this iteration: iter196 chime + inbox invoice-hide, iter194 delivered-only bag filter (out of scope, UI untouched); iter191 duty roster pytest re-run and 14/14 green.",
+  "rca_of_the_issue": "N/A for the feature itself. For the hidden allowance table: the new UI reads p.category_allowances, a field that exists only on newer package documents; all currently seeded/production packages store allowance data per item (items[].allowed_quantity / excess_rate), so the conditional never fires."
+}

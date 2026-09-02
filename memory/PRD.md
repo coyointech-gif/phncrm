@@ -9711,3 +9711,44 @@ in-transit / with the staff until the challan is closed.
 - Deferred (from testing agent): pause the poll on `document.hidden`;
   bound the seen-id Set for very long-lived sessions; keep the
   in-memory guard until the Mongo push is battle-tested.
+
+
+---
+## Iter 197 + 197.1 (Feb 2026) · Customer new-SR: full package details
+
+### Delivered
+- On `/me/requests → New request` the "Available packages" step now
+  shows a full-detail card per package instead of a truncated
+  one-liner:
+  - Name + ₹price
+  - Fulfilment-type chip (`home service` / `drop`) —
+    data-testid=mr-pkg-fulfil-<id>
+  - Billing-cycle chip when set
+  - Full description with `whitespace-pre-line`
+  - Included items — bulleted list (waste first, then non-waste)
+  - **Allowed quantity + excess-charge table** with a header row
+    (Category / Allowed / Excess) — data-testid=mr-pkg-allowance-<id>
+  - Biohazard note (D-BMW / medical / biomedical packages only) —
+    exact copy provided by product owner —
+    data-testid=mr-pkg-biohazard-note-<id>
+
+### 197.1 fixes (post-review)
+- **Allowance fallback** — real tenant packages carry allowance data
+  inside `items[].allowed_quantity` + `items[].excess_rate` rather
+  than in `category_allowances`. The card now derives the table from
+  `items[]` (grouped by category) when `category_allowances` is
+  empty, so live packages actually display the table.
+- **Included-items dedupe** — when `item.name` already contains the
+  `item.category` (legacy shape `name='Category: D-BMW'`), skip the
+  trailing `· category` suffix so the bullet reads clean.
+
+### Notes
+- Backend unchanged. `/me/packages` already returns items[],
+  category_allowances[], service_category_type, description.
+- Preview only. Redeploy to ship to rescigo.in.
+- Deferred (from code review): break `MeRequests.jsx` (~950 lines)
+  into wizard-step modules; tighten the biomed regex; consider
+  replacing the outer `<button>` with a keyboard-navigable div so
+  the nested table/list are strictly valid.
+- Pre-existing 404 spam on `/api/me/chat/notify-poll` (unrelated to
+  this iter) noted for future cleanup.

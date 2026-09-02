@@ -673,24 +673,137 @@ function CreateRequestWizard({ onClose, onCreated }) {
                       </div>
                     ) : (
                       <div className="space-y-2">
-                        {packages.map(p => (
+                        {packages.map(p => {
+                          const isSelected = f.package_id === p.id;
+                          const items = p.items || [];
+                          const wasteItems = items.filter(i => i.kind === "waste");
+                          const otherItems = items.filter(i => i.kind !== "waste");
+                          const allowancesRaw = p.category_allowances || [];
+                          // Iter 197.1 — real tenant packages carry
+                          // allowance data inside items[] instead of
+                          // category_allowances. Fall back to that
+                          // shape so the feature is visible on prod data.
+                          let allowances = allowancesRaw;
+                          if (allowances.length === 0) {
+                            const grouped = {};
+                            items.forEach(i => {
+                              if (i.allowed_quantity == null && i.excess_rate == null) return;
+                              const key = i.category || i.name || "—";
+                              if (!grouped[key]) {
+                                grouped[key] = {
+                                  category: key,
+                                  allowed_quantity_kg: Number(i.allowed_quantity || 0),
+                                  excess_rate_per_kg: Number(i.excess_rate || 0),
+                                };
+                              } else {
+                                grouped[key].allowed_quantity_kg
+                                  += Number(i.allowed_quantity || 0);
+                              }
+                            });
+                            allowances = Object.values(grouped);
+                          }
+                          // Iter 197 — biohazard packing / bag note for the
+                          // biomedical categories only.
+                          const isBiomed = /bio[- ]?med|d[-\s]?bmw|medical/i.test(
+                            `${p.name || ""} ${(p.waste_categories || []).join(" ")} ${wasteItems.map(w => w.category || "").join(" ")}`,
+                          );
+                          const fulfil = (p.service_category_type || "home_service")
+                            .replace(/_/g, " ");
+                          return (
                           <button key={p.id} onClick={() => setF(s => ({ ...s, package_id: p.id }))}
                                   data-testid={`mr-pkg-${p.id}`}
-                                  className={`w-full text-left p-3 border rounded-md transition ${f.package_id === p.id ? "border-[#DC2626] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                                  className={`w-full text-left p-3 border rounded-md transition ${isSelected ? "border-[#DC2626] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
                             <div className="flex items-center gap-2">
-                              <PackageI size={14} className="text-[#DC2626]" weight={f.package_id === p.id ? "fill" : "regular"}/>
+                              <PackageI size={14} className="text-[#DC2626]" weight={isSelected ? "fill" : "regular"}/>
                               <span className="text-sm font-medium flex-1 truncate">{p.name}</span>
                               <span className="font-mono text-sm text-[#1A1A1A]">₹{Number(p.price).toFixed(0)}</span>
                             </div>
-                            {p.description && <div className="text-[11px] text-[#8A8780] mt-1">{p.description}</div>}
-                            {(p.items || []).length > 0 && (
-                              <div className="text-[10px] text-[#5C5A55] mt-1.5">
-                                Includes: {(p.items || []).slice(0, 3).map(i => i.name || i.category || i.kind).join(" · ")}
-                                {(p.items || []).length > 3 && ` +${p.items.length - 3} more`}
+                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                              <span data-testid={`mr-pkg-fulfil-${p.id}`}
+                                     className="inline-block text-[9px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded bg-[#EFF3EE] text-[#2D5A27] font-semibold">
+                                {fulfil}
+                              </span>
+                              {p.billing_cycle && (
+                                <span className="inline-block text-[9px] uppercase tracking-[0.14em] px-1.5 py-0.5 rounded bg-[#F7F6F2] text-[#5C5A55] font-semibold">
+                                  {String(p.billing_cycle).replace(/_/g, " ")}
+                                </span>
+                              )}
+                            </div>
+                            {p.description && (
+                              <div className="text-[11px] text-[#5C5A55] mt-1.5 whitespace-pre-line"
+                                    data-testid={`mr-pkg-desc-${p.id}`}>
+                                {p.description}
+                              </div>
+                            )}
+                            {(wasteItems.length > 0 || otherItems.length > 0) && (
+                              <div className="text-[10px] text-[#5C5A55] mt-2"
+                                    data-testid={`mr-pkg-items-${p.id}`}>
+                                <div className="uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-0.5">
+                                  Included items
+                                </div>
+                                <ul className="list-disc list-inside space-y-0.5">
+                                  {wasteItems.map((i, ix) => {
+                                    // Iter 197.1 — skip trailing '· category'
+                                    // when the item name already contains it
+                                    // (e.g. name='Category: D-BMW', category='D-BMW').
+                                    const label = i.name || i.category || "Waste";
+                                    const catExtra = i.category && i.name
+                                      && !label.toLowerCase().includes(String(i.category).toLowerCase())
+                                        ? ` · ${i.category}` : "";
+                                    return <li key={`w${ix}`}>{label}{catExtra}</li>;
+                                  })}
+                                  {otherItems.map((i, ix) => (
+                                    <li key={`o${ix}`}>
+                                      {i.name || i.kind || "Extra"}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                            {allowances.length > 0 && (
+                              <div className="text-[10px] text-[#5C5A55] mt-2"
+                                    data-testid={`mr-pkg-allowance-${p.id}`}>
+                                <div className="uppercase tracking-[0.14em] text-[#8A8780] font-semibold mb-0.5">
+                                  Allowed quantity · excess charge
+                                </div>
+                                <table className="w-full">
+                                  <thead>
+                                    <tr className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780]">
+                                      <th className="text-left pr-2 py-0.5 font-semibold">Category</th>
+                                      <th className="text-left pr-2 py-0.5 font-semibold">Allowed</th>
+                                      <th className="text-left py-0.5 font-semibold">Excess</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {allowances.map(a => (
+                                      <tr key={a.category} className="text-[10px]">
+                                        <td className="pr-2 py-0.5">{a.category}</td>
+                                        <td className="pr-2 py-0.5 font-mono">{a.allowed_quantity_kg} kg</td>
+                                        <td className="py-0.5 font-mono text-[#7A5A11]">
+                                          ₹{Number(a.excess_rate_per_kg || 0).toFixed(2)} /kg extra
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                            {isBiomed && (
+                              <div data-testid={`mr-pkg-biohazard-note-${p.id}`}
+                                    className="text-[10px] text-[#7A2E18] mt-2 p-2 bg-[#FEE2E2] border border-[#F4C7B9] rounded whitespace-pre-line leading-snug">
+                                <strong>Note:</strong> Biohazard bag charges and packing
+                                charges will be applicable if the required biohazard bags
+                                are not purchased from us or if the waste is not
+                                properly packed before collection.{"\n\n"}
+                                Please place your QR-coded, non-chlorinated 55-micron
+                                biohazard bag order in advance, pack the biomedical
+                                waste properly in the designated bags, and keep the
+                                waste ready for handover at the scheduled collection time.
                               </div>
                             )}
                           </button>
-                        ))}
+                          );
+                        })}
                       </div>
                     )
                   }
