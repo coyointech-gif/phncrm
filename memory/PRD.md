@@ -9918,3 +9918,34 @@ in-transit / with the staff until the challan is closed.
 - MeRequests.jsx now 1370 lines — refactor pending (`MeRequestsList` / `BookingWizard` / `SrRow`).
 - `mt-prepaid-notice` and `mt-invoice-paid-at` UI paths still un-exercised (no test data — no paid invoice or prepaid SR in DB).
 
+
+### Iter 204 (2026-02) — Navigate-gated live tracking + Ops customer search
+
+**Features**:
+1. **Navigate-gated live tracking** — the customer detail page (`/me/tracking/{id}`) no longer shows distance/ETA the moment a task is assigned. Three states now:
+   - **Staff assigned, before Navigate tap** → yellow banner `mt-assignment-waiting-nav`: "Field staff assigned. Live tracking will start when the collector heads to your location." No ETA/distance.
+   - **Navigate tapped, job in progress** → green live ETA + km + auto-refresh (as before).
+   - **Job completed / invoice created (draft or issued)** → green chip `mt-assignment-completed` "Assignment completed · service done · billed". No ETA/distance.
+2. **New endpoint** `POST /staff-app/tasks/{tid}/navigation-started` — stamps `navigation_started_at` + `navigation_started_by` on the task. Idempotent (returns `already: true` if already navigated).
+3. **Staff app Navigate button** (StaffTaskDetail.jsx) — now fires the new endpoint fire-and-forget when the collector opens Google Maps, so the customer's tracking page flips to live mode.
+4. **track_task** returns `navigation_started_at` + `assignment_terminal` and only computes `eta_minutes` / `distance_km` while navigation is active and the task isn't terminal.
+5. **Ops SR list — customer search + bucket filters** (`ServiceRequestList.jsx`):
+   - Typeahead input `sr-customer-search` — 250ms debounced `GET /customers?q=…&sort_by=name`, shows top-8 suggestions (`sr-customer-suggestions`) with name + customer_code + phone.
+   - When a customer is picked, renders a green pill `sr-selected-customer` with name + code + phone + Clear button (`sr-clear-customer`).
+   - Bucket-filter tabs `sr-bucket-{all|pending|scheduled|completed}` with per-bucket count badge:
+     - **All** = every SR
+     - **Pending** = NEW + QUOTED + APPROVED
+     - **Scheduled** = SCHEDULED + IN_PROGRESS
+     - **Completed** = COMPLETED
+   - Server-side filter uses the pre-existing `customer_id` query param; bucket filter is client-side (no extra round-trip when the ops user toggles between buckets for the same customer).
+
+**Verified**
+- Backend pytest: 53 pass / 1 skip across iter199-203 (no regressions).
+- Frontend @ 390×900: SR2600198 (staff `sam` assigned, no nav) renders `mt-assignment-waiting-nav`, hides ETA. SR2600190 (COMPLETED + invoice RSG-INV-2026-000118) renders `mt-assignment-completed`, hides ETA. Progress timeline correctly shows all 5 steps done.
+- Frontend @ 1400×900: search "manju" → 46 SRs, buckets read `All 46 · Pending 33 · Scheduled 4 · Completed 7`, tapping `Completed` filters the table to 7 rows.
+
+**Open (deferred)**
+- Ops SR list needs pagination — a customer with 46 SRs currently renders every row in one scroll.
+- `navigation_started_at` doesn't reset if the staff cancels navigation and goes back to task list — could add `POST /tasks/{id}/navigation-ended` to clear it.
+- Live-tracking polling on customer app is 20s — could push over WebSocket for smoother ETA updates.
+

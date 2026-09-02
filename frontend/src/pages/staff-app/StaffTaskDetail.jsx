@@ -462,6 +462,13 @@ export default function StaffTaskDetail() {
           {c.latitude && c.longitude && (
             <a href={`https://www.google.com/maps/dir/?api=1&destination=${c.latitude},${c.longitude}`}
                 target="_blank" rel="noreferrer" data-testid="task-navigate"
+                onClick={() => {
+                  // Iter 204 · fire-and-forget — stamp
+                  // navigation_started_at on the task so the customer's
+                  // detail page flips to live tracking (ETA + distance).
+                  staffApi.post(`/staff-app/tasks/${id}/navigation-started`)
+                    .catch(() => {});
+                }}
                 className="flex-1 h-10 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center justify-center gap-1.5 hover:bg-[#F7F6F2]">
               <MapPin size={13} weight="fill" />Navigate
             </a>

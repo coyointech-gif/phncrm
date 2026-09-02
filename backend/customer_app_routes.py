@@ -757,27 +757,47 @@ async def track_task(tid_: str, cust: dict = Depends(get_current_customer)):
         )
         if veh:
             tracking["vehicle"] = veh
+    # Iter 204 · Expose navigation_started_at + terminal-state flag so
+    # the customer app can gate ETA/distance behind an actual navigate
+    # tap (not just "task assigned") and switch to "Assignment
+    # completed" once the job is done / invoiced.
+    tracking["navigation_started_at"] = t.get("navigation_started_at")
+    tracking["assignment_terminal"] = bool(
+        t.get("status") == "completed"
+        or (sr_ref and (sr_ref.get("status") == "COMPLETED"
+                          or sr_ref.get("invoice_id")
+                          or sr_ref.get("draft_invoice_id")))
+    )
     if t.get("assigned_staff_id"):
         staff = await db.field_staff.find_one(
             {"id": t["assigned_staff_id"], "tenant_id": tid},
             {"_id": 0, "id": 1, "name": 1, "phone": 1, "role": 1},
         )
         tracking["staff"] = staff
-        loc = await db.staff_tracking.find_one(
-            {"staff_id": t["assigned_staff_id"], "tenant_id": tid}, {"_id": 0}
+        # Iter 204 · Only expose live location + ETA once the collector
+        # has tapped Navigate AND the job isn't already done. Before
+        # that we show only "field staff assigned"; afterwards it flips
+        # to "Assignment completed".
+        show_live = (
+            t.get("navigation_started_at")
+            and not tracking["assignment_terminal"]
         )
-        if loc:
-            tracking["staff_location"] = {
-                "latitude": loc.get("latitude"), "longitude": loc.get("longitude"),
-                "activity": loc.get("activity"), "updated_at": loc.get("updated_at"),
-            }
-            if cust.get("latitude") and cust.get("longitude") and \
-               loc.get("latitude") and loc.get("longitude"):
-                km = _haversine_km(cust["latitude"], cust["longitude"],
-                                   loc["latitude"], loc["longitude"])
-                # rough ETA at 20 km/h urban average
-                tracking["eta_minutes"] = round(km / 20 * 60)
-                tracking["distance_km"] = round(km, 2)
+        if show_live:
+            loc = await db.staff_tracking.find_one(
+                {"staff_id": t["assigned_staff_id"], "tenant_id": tid}, {"_id": 0}
+            )
+            if loc:
+                tracking["staff_location"] = {
+                    "latitude": loc.get("latitude"), "longitude": loc.get("longitude"),
+                    "activity": loc.get("activity"), "updated_at": loc.get("updated_at"),
+                }
+                if cust.get("latitude") and cust.get("longitude") and \
+                   loc.get("latitude") and loc.get("longitude"):
+                    km = _haversine_km(cust["latitude"], cust["longitude"],
+                                       loc["latitude"], loc["longitude"])
+                    # rough ETA at 20 km/h urban average
+                    tracking["eta_minutes"] = round(km / 20 * 60)
+                    tracking["distance_km"] = round(km, 2)
     return tracking
 
 

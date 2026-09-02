@@ -371,19 +371,48 @@ export default function MeTracking() {
               </div>
             </div>
           )}
-          {(data.eta_minutes != null || data.distance_km != null) && (
-            <div className="mt-3 pt-3 border-t border-[#E5E2D9] grid grid-cols-2 gap-3">
-              <div>
-                <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">Distance</div>
-                <div className="font-heading text-xl" data-testid="mt-distance">{data.distance_km ?? "—"} km</div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">ETA</div>
-                <div className="font-heading text-xl text-[#DC2626]" data-testid="mt-eta">~{data.eta_minutes ?? "—"} min</div>
-              </div>
+          {(data.assignment_terminal || data.eta_minutes != null || data.distance_km != null) && (
+            <div className="mt-3 pt-3 border-t border-[#E5E2D9]">
+              {data.assignment_terminal ? (
+                <div className="flex items-center gap-2 text-xs" data-testid="mt-assignment-completed">
+                  <div className="w-6 h-6 rounded-full bg-[#EFF3EE] flex items-center justify-center">
+                    <CheckCircle size={13} weight="fill" className="text-[#1B5E20]"/>
+                  </div>
+                  <span className="font-semibold text-[#1B5E20]">Assignment completed</span>
+                  <span className="text-[#8A8780] text-[10px]">
+                    · service done{invoice ? " · billed" : ""}
+                  </span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">Distance</div>
+                    <div className="font-heading text-xl" data-testid="mt-distance">
+                      {data.distance_km != null ? `${data.distance_km} km` : "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-[0.22em] text-[#8A8780]">ETA</div>
+                    <div className="font-heading text-xl text-[#DC2626]" data-testid="mt-eta">
+                      {data.eta_minutes != null ? `~${data.eta_minutes} min` : "—"}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
-          {data.staff_location && (
+          {/* Iter 204 · Pre-navigate placeholder: staff assigned but
+                collector hasn't tapped Navigate yet, so no live tracking
+                is shown. */}
+          {!data.assignment_terminal && !data.navigation_started_at && data.staff && (
+            <div className="mt-3 pt-3 border-t border-[#E5E2D9] flex items-center gap-2 text-xs text-[#7A5A11] bg-[#FEF3C7] border border-[#F9E4B7] rounded-md p-2"
+                  data-testid="mt-assignment-waiting-nav">
+              <Clock size={12} weight="fill"/>
+              Field staff assigned. Live tracking will start when the
+              collector heads to your location.
+            </div>
+          )}
+          {data.staff_location && !data.assignment_terminal && (
             <div className="mt-3 flex items-center gap-2 text-[11px] text-[#8A8780]">
               <MapPin size={12} /> Last update {new Date(data.staff_location.updated_at).toLocaleTimeString()}
               <Clock size={12} className="ml-1" /> auto-refresh 20s

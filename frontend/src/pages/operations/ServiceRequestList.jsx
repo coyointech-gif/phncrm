@@ -82,6 +82,11 @@ export default function ServiceRequestList() {
   const [status, setStatus] = useState("");
   const [priority, setPriority] = useState("");
   const [overdue, setOverdue] = useState(false);
+  // Iter 204 · Customer search + filter tabs
+  const [customerQ, setCustomerQ] = useState("");
+  const [customerSuggestions, setCustomerSuggestions] = useState([]);
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [customerBucket, setCustomerBucket] = useState("all");  // all | pending | scheduled | completed
   // Week strip state
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
   const [weekItems, setWeekItems] = useState([]);
@@ -114,6 +119,7 @@ export default function ServiceRequestList() {
       if (status) params.set("status", status);
       if (priority) params.set("priority", priority);
       if (overdue) params.set("overdue", "true");
+      if (selectedCustomer?.id) params.set("customer_id", selectedCustomer.id);
       const [r, s] = await Promise.all([
         api.get(`/service-requests?${params}`),
         api.get("/service-requests-stats/summary"),
@@ -122,7 +128,50 @@ export default function ServiceRequestList() {
       setStats(s.data);
     } catch (e) { toast.error(formatApiError(e)); }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [status, priority, overdue]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [status, priority, overdue, selectedCustomer]);
+
+  // Iter 204 · Debounced customer typeahead — only fires while there is
+  // no customer selected. Once a customer is picked we clamp the SR
+  // list to their bookings until the user clears the chip.
+  useEffect(() => {
+    if (selectedCustomer) return;
+    const q = customerQ.trim();
+    if (q.length < 2) { setCustomerSuggestions([]); return; }
+    let alive = true;
+    const t = setTimeout(async () => {
+      try {
+        const r = await api.get(`/customers?q=${encodeURIComponent(q)}&sort_by=name`);
+        if (alive) setCustomerSuggestions((r.data?.items || r.data || []).slice(0, 8));
+      } catch {}
+    }, 250);
+    return () => { alive = false; clearTimeout(t); };
+  }, [customerQ, selectedCustomer]);
+
+  // Iter 204 · Bucket-filter items in the browser once we already
+  // loaded them for a specific customer — avoids a second round-trip
+  // when the ops user just wants to toggle All / Pending / Scheduled /
+  // Completed for the same customer.
+  const bucketedItems = useMemo(() => {
+    if (!selectedCustomer) return items;
+    if (customerBucket === "all") return items;
+    if (customerBucket === "pending") {
+      return items.filter(r => ["NEW", "QUOTED", "APPROVED"].includes(r.status));
+    }
+    if (customerBucket === "scheduled") {
+      return items.filter(r => ["SCHEDULED", "IN_PROGRESS"].includes(r.status));
+    }
+    if (customerBucket === "completed") {
+      return items.filter(r => r.status === "COMPLETED");
+    }
+    return items;
+  }, [items, customerBucket, selectedCustomer]);
+
+  const bucketCounts = useMemo(() => ({
+    all: items.length,
+    pending: items.filter(r => ["NEW", "QUOTED", "APPROVED"].includes(r.status)).length,
+    scheduled: items.filter(r => ["SCHEDULED", "IN_PROGRESS"].includes(r.status)).length,
+    completed: items.filter(r => r.status === "COMPLETED").length,
+  }), [items]);
 
   const delRequest = async (r) => {
     const reason = window.prompt(
@@ -315,6 +364,81 @@ export default function ServiceRequestList() {
         </label>
       </div>
 
+      {/* Iter 204 · Customer search + bucket filter tabs */}
+      <div className="mb-4 relative" data-testid="sr-customer-search-wrap">
+        {selectedCustomer ? (
+          <div className="flex items-center flex-wrap gap-2 p-3 bg-[#EFF3EE] border border-[#C8E6C9] rounded-md"
+                data-testid="sr-selected-customer">
+            <User size={14} className="text-[#1B5E20]"/>
+            <div className="font-medium text-sm text-[#1A1A1A]">{selectedCustomer.name}</div>
+            {selectedCustomer.customer_code && (
+              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-[#C8E6C9] text-[#1B5E20]">
+                {selectedCustomer.customer_code}
+              </span>
+            )}
+            {selectedCustomer.phone && (
+              <span className="text-[11px] text-[#5C5A55] flex items-center gap-1">
+                <Phone size={11}/>{selectedCustomer.phone}
+              </span>
+            )}
+            <button onClick={() => { setSelectedCustomer(null); setCustomerQ(""); setCustomerBucket("all"); }}
+                     data-testid="sr-clear-customer"
+                     className="ml-auto text-[11px] text-[#7A2E18] hover:underline inline-flex items-center gap-1">
+              <XIcon size={11}/>Clear
+            </button>
+          </div>
+        ) : (
+          <div className="relative">
+            <input type="text" value={customerQ} onChange={e => setCustomerQ(e.target.value)}
+                   data-testid="sr-customer-search"
+                   placeholder="Search customer by name, phone or code…"
+                   className="w-full h-10 pl-9 pr-3 border border-[#E5E2D9] rounded-md text-sm focus:outline-none focus:border-[#DC2626]"/>
+            <User size={14} className="absolute left-3 top-3 text-[#8A8780]"/>
+            {customerSuggestions.length > 0 && (
+              <div className="absolute z-30 top-11 left-0 right-0 bg-white border border-[#E5E2D9] rounded-md shadow-lg max-h-72 overflow-y-auto"
+                    data-testid="sr-customer-suggestions">
+                {customerSuggestions.map(c => (
+                  <button key={c.id}
+                          onClick={() => { setSelectedCustomer(c); setCustomerQ(""); setCustomerSuggestions([]); }}
+                          data-testid={`sr-cust-opt-${c.id}`}
+                          className="w-full text-left px-3 py-2 hover:bg-[#F7F6F2] border-b border-[#E5E2D9] last:border-0 flex items-center gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium truncate">{c.name}</div>
+                      <div className="text-[11px] text-[#5C5A55] flex gap-2">
+                        {c.customer_code && <span className="font-mono">{c.customer_code}</span>}
+                        {c.phone && <span>{c.phone}</span>}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {selectedCustomer && (
+          <div className="mt-3 flex gap-1 flex-wrap" data-testid="sr-customer-buckets">
+            {[
+              { k: "all", l: "All" },
+              { k: "pending", l: "Pending" },
+              { k: "scheduled", l: "Scheduled" },
+              { k: "completed", l: "Completed" },
+            ].map(b => (
+              <button key={b.k} onClick={() => setCustomerBucket(b.k)}
+                       data-testid={`sr-bucket-${b.k}`}
+                       className={`h-8 px-3 rounded-md text-xs font-medium transition inline-flex items-center gap-1.5 ${
+                         customerBucket === b.k
+                           ? "bg-[#DC2626] text-white"
+                           : "bg-white border border-[#E5E2D9] text-[#5C5A55] hover:border-[#DC2626]"}`}>
+                {b.l}
+                <span className={`text-[10px] px-1 py-0.5 rounded ${customerBucket === b.k ? "bg-white/20" : "bg-[#F7F6F2]"}`}>
+                  {bucketCounts[b.k]}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="bg-white border border-[#E5E2D9] rounded-md overflow-x-auto">
         <table className="w-full text-sm" data-testid="sr-table">
           <thead>
@@ -332,8 +456,8 @@ export default function ServiceRequestList() {
             </tr>
           </thead>
           <tbody>
-            {items.length === 0 && <tr><td colSpan={10} className="px-6 py-12 text-center text-[#8A8780]">No requests.</td></tr>}
-            {items.map((r, i) => (
+            {bucketedItems.length === 0 && <tr><td colSpan={10} className="px-6 py-12 text-center text-[#8A8780]">No requests.</td></tr>}
+            {bucketedItems.map((r, i) => (
               <tr key={r.id} className={`${i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"} ${(r.is_overdue_response || r.is_overdue_completion) ? "border-l-2 border-[#C25D38]" : ""}`}
                   data-testid={`sr-row-${r.id}`}>
                 <td className="px-4 py-3 font-mono text-xs">{r.request_no}</td>

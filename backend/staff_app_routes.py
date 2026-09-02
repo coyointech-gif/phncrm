@@ -1095,6 +1095,30 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
 
 
 
+@router.post("/staff-app/tasks/{tid_}/navigation-started")
+async def mark_navigation_started(tid_: str, staff: dict = Depends(get_current_staff)):
+    """Iter 204 · Called by the staff app when the collector taps Navigate.
+    Stamps `navigation_started_at` so the customer's tracking page can
+    switch from "field staff assigned" to "on the way · ETA X min"."""
+    tid = staff["tenant_id"]
+    t = await db.tasks.find_one(
+        {"id": tid_, "tenant_id": tid, "assigned_staff_id": staff["id"]},
+        {"_id": 0, "id": 1, "navigation_started_at": 1},
+    )
+    if not t:
+        raise HTTPException(404, "Task not found")
+    if t.get("navigation_started_at"):
+        return {"already": True,
+                 "navigation_started_at": t["navigation_started_at"]}
+    now = datetime.now(timezone.utc).isoformat()
+    await db.tasks.update_one(
+        {"id": tid_, "tenant_id": tid},
+        {"$set": {"navigation_started_at": now,
+                    "navigation_started_by": staff.get("name")}},
+    )
+    return {"ok": True, "navigation_started_at": now}
+
+
 @router.post("/staff-app/tasks/{tid_}/start")
 async def start_task(tid_: str, staff: dict = Depends(get_current_staff)):
     tid = staff["tenant_id"]
