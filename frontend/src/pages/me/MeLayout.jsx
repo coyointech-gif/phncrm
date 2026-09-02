@@ -43,6 +43,27 @@ export default function MeLayout() {
   const nav = useNavigate();
   const location = useLocation();
   const cms = useCustomerCms();
+  // Iter 205 · auto-hide chat FAB while the customer is scrolling so
+  // it never sits on top of price / action buttons on smaller screens.
+  // Shows again ~300ms after scroll settles.
+  const [fabHidden, setFabHidden] = useState(false);
+  useEffect(() => {
+    let idleTimer;
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      // Hide immediately while actively scrolling.
+      if (Math.abs(y - lastY) > 6) setFabHidden(true);
+      lastY = y;
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => setFabHidden(false), 350);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      clearTimeout(idleTimer);
+    };
+  }, []);
 
   const visibleTabs = cms.orderPages(
     BOTTOM_TABS.filter(t => cms.isPageVisible(t.key)),
@@ -148,7 +169,7 @@ export default function MeLayout() {
           </button>
         </header>
 
-        <main className="flex-1 pb-24 px-0" data-testid="me-main">
+        <main className="flex-1 pb-44 px-0" data-testid="me-main">
           <div className="min-w-0">
             <Outlet />
           </div>
@@ -161,19 +182,24 @@ export default function MeLayout() {
             if the customer's saved coords are missing / (0,0) / off-country) */}
         <LocationUpdatePrompt/>
 
-        {/* ── Floating chat FAB (hidden on /chat) ── */}
+        {/* ── Floating chat FAB (hidden on /chat, auto-hides while scrolling) ── */}
         {!location.pathname.startsWith("/me/chat") && (
           <Link
             to="/me/chat"
             data-testid="me-chat-fab"
-            className="fixed z-30 bottom-24 right-[calc(50%-215px)] max-[500px]:right-4
-                       w-14 h-14 rounded-full bg-gradient-to-br from-[#DC2626] to-[#B91C1C]
+            aria-hidden={fabHidden}
+            className={`fixed z-30 bottom-28 right-[calc(50%-215px)] max-[500px]:right-3
+                       w-12 h-12 rounded-full bg-gradient-to-br from-[#DC2626] to-[#B91C1C]
                        text-white flex items-center justify-center
-                       shadow-[0_10px_30px_rgba(220,38,38,0.35)]
-                       active:scale-95 transition-transform"
+                       shadow-[0_10px_30px_rgba(220,38,38,0.35)] ring-2 ring-white/90
+                       active:scale-95 transition-all duration-200 ${
+                         fabHidden
+                           ? "opacity-0 translate-y-2 pointer-events-none"
+                           : "opacity-100 translate-y-0"
+                       }`}
             title="Chat with Rigo">
-            <ChatCircleDots size={26} weight="fill"/>
-            <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#86D67D] ring-2 ring-white animate-pulse"/>
+            <ChatCircleDots size={22} weight="fill"/>
+            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#86D67D] ring-2 ring-white animate-pulse"/>
           </Link>
         )}
 

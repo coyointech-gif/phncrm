@@ -9949,3 +9949,27 @@ in-transit / with the staff until the challan is closed.
 - `navigation_started_at` doesn't reset if the staff cancels navigation and goes back to task list — could add `POST /tasks/{id}/navigation-ended` to clear it.
 - Live-tracking polling on customer app is 20s — could push over WebSocket for smoother ETA updates.
 
+
+### Iter 205 (2026-02) — Ops SR pagination + Chat FAB polish
+
+**Fixes**:
+1. **Ops SR list pagination** (`ServiceRequestList.jsx`):
+   - Client-side pagination with 25 rows/page default, configurable to 10/25/50/100 via `sr-page-size` selector.
+   - Footer strip (`sr-pagination`) shows `Showing 26–50 of 782 (filtered from 782)` info + `« First · ‹ Prev · 2 / 32 · Next › · Last »` controls.
+   - Page resets to 1 whenever any filter (status / priority / overdue / customer / bucket) changes. `clampedPage` guards against orphaned deep pages when a filter shrinks the list.
+   - Pagination is applied AFTER the customer-bucket filter, so per-bucket counts on the tabs remain accurate and paging works cleanly for a customer with 46+ SRs.
+2. **Chat FAB scroll-hide** (`MeLayout.jsx`):
+   - New scroll listener hides the FAB while the customer is actively scrolling (delta > 6 px) and fades it back in ~350 ms after scroll settles.
+   - FAB is now visually lighter: `w-12 h-12` (was 14), `bottom-28` (was 24), tighter `right-3` on mobile, `ring-2 ring-white/90` for content separation.
+   - `<main>` bottom padding bumped to `pb-44` so the last card can never be hidden behind FAB + bottom nav.
+
+**Verified**
+- Backend pytest: 53 pass / 1 skip (no regressions).
+- Frontend @ 1400×900: SR list renders 25 rows out of 782, indicator `2 / 32`, Next › and Last » work.
+- Frontend @ 390×700: FAB opacity `1 → 0.54 → 1` around a `window.scrollBy(0, 400)` — proves the scroll-hide fade animation. After scroll the FAB is clearly visible between Package and Assignment cards, no overlap with the ₹380 price.
+
+**Open (deferred)**
+- Ops SR list is still one-shot server load — server-side pagination (skip/limit) will matter once a tenant crosses ~2 000 SRs.
+- Chat FAB could learn to hide when a modal or bottom-sheet is open (e.g. wizard footer) — currently the wizard's own footer sits above the FAB and is fine, but future modals should call an "fab-suppress" event.
+- Bottom-nav could get a "Chat" tab so the FAB becomes redundant on the small screens where it competes for space with prices/actions.
+

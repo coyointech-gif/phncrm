@@ -82,6 +82,11 @@ export default function ServiceRequestList() {
   const [status, setStatus] = useState("");
   const [priority, setPriority] = useState("");
   const [overdue, setOverdue] = useState(false);
+  // Iter 205 · Pagination — client-side, 25 per page. Ops rarely needs
+  // deep archives so a slice-based approach beats server-side keyset
+  // pagination for the load-everything endpoint we already have.
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   // Iter 204 · Customer search + filter tabs
   const [customerQ, setCustomerQ] = useState("");
   const [customerSuggestions, setCustomerSuggestions] = useState([]);
@@ -172,6 +177,17 @@ export default function ServiceRequestList() {
     scheduled: items.filter(r => ["SCHEDULED", "IN_PROGRESS"].includes(r.status)).length,
     completed: items.filter(r => r.status === "COMPLETED").length,
   }), [items]);
+
+  // Iter 205 · reset to page 1 whenever the filter set changes, and
+  // clamp `page` so a deep page can't be "orphaned" after a filter
+  // shrinks the list.
+  useEffect(() => { setPage(1); }, [status, priority, overdue, selectedCustomer, customerBucket]);
+  const totalPages = Math.max(1, Math.ceil(bucketedItems.length / pageSize));
+  const clampedPage = Math.min(page, totalPages);
+  const pagedItems = useMemo(() => {
+    const start = (clampedPage - 1) * pageSize;
+    return bucketedItems.slice(start, start + pageSize);
+  }, [bucketedItems, clampedPage, pageSize]);
 
   const delRequest = async (r) => {
     const reason = window.prompt(
@@ -457,7 +473,7 @@ export default function ServiceRequestList() {
           </thead>
           <tbody>
             {bucketedItems.length === 0 && <tr><td colSpan={10} className="px-6 py-12 text-center text-[#8A8780]">No requests.</td></tr>}
-            {bucketedItems.map((r, i) => (
+            {pagedItems.map((r, i) => (
               <tr key={r.id} className={`${i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"} ${(r.is_overdue_response || r.is_overdue_completion) ? "border-l-2 border-[#C25D38]" : ""}`}
                   data-testid={`sr-row-${r.id}`}>
                 <td className="px-4 py-3 font-mono text-xs">{r.request_no}</td>
@@ -535,6 +551,43 @@ export default function ServiceRequestList() {
           </tbody>
         </table>
       </div>
+      {/* Iter 205 · Pagination footer */}
+      {bucketedItems.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 justify-between text-xs" data-testid="sr-pagination">
+          <div className="text-[#5C5A55]" data-testid="sr-pagination-info">
+            Showing <strong>{(clampedPage - 1) * pageSize + 1}</strong>
+            –<strong>{Math.min(clampedPage * pageSize, bucketedItems.length)}</strong>
+            {" of "}<strong>{bucketedItems.length}</strong>
+            {bucketedItems.length !== items.length && (
+              <span className="text-[#8A8780]"> (filtered from {items.length})</span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <label className="text-[#5C5A55]">Rows</label>
+            <select value={pageSize}
+                     onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }}
+                     data-testid="sr-page-size"
+                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs">
+              {[10, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <button onClick={() => setPage(1)} disabled={clampedPage === 1}
+                     data-testid="sr-page-first"
+                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">« First</button>
+            <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={clampedPage === 1}
+                     data-testid="sr-page-prev"
+                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">‹ Prev</button>
+            <span className="px-2 font-mono" data-testid="sr-page-indicator">
+              {clampedPage} / {totalPages}
+            </span>
+            <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={clampedPage >= totalPages}
+                     data-testid="sr-page-next"
+                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">Next ›</button>
+            <button onClick={() => setPage(totalPages)} disabled={clampedPage >= totalPages}
+                     data-testid="sr-page-last"
+                     className="h-7 px-2 border border-[#E5E2D9] rounded bg-white text-xs disabled:opacity-40 hover:border-[#DC2626]">Last »</button>
+          </div>
+        </div>
+      )}
       {dayModal && (
         <DayScheduleModal date={dayModal.date} list={dayModal.list}
                           onClose={() => setDayModal(null)}/>
