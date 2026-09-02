@@ -407,7 +407,27 @@ async def sr_inbox(
                       {"preferred_date": {"$exists": False}}]},
             {"status": {"$nin": ["COMPLETED", "CANCELLED", "REJECTED"]}},
         ]})
+    # Iter 196 — push invoice + terminal-status filter into the Mongo
+    # query so the .to_list(500) cap never truncates open rows when
+    # the tenant has a lot of already-billed customer SRs. We keep the
+    # in-memory guard below as a defensive net.
+    q["invoice_id"] = {"$in": [None, ""]}
+    q["invoice_no"] = {"$in": [None, ""]}
+    q["status"] = {"$nin": ["COMPLETED", "CANCELLED", "REJECTED"]}
     srs = await db.service_requests.find(q, {"_id": 0}).to_list(500)
+    # Iter 196 — hide SRs that already have an invoice generated.
+    # The customer request lifecycle is: created → scheduled → in
+    # progress → invoice drafted / issued. Once an invoice exists, ops
+    # doesn't need to see the SR in the "customer requests" inbox any
+    # more (it has moved to the finance queue). Also drop anything
+    # whose backend status has already been marked COMPLETED /
+    # CANCELLED / REJECTED so a stale sr row can't linger.
+    srs = [
+        sr for sr in srs
+        if not sr.get("invoice_id")
+        and not sr.get("invoice_no")
+        and sr.get("status") not in ("COMPLETED", "CANCELLED", "REJECTED")
+    ]
     # ─── 2. Prefetch customers + agents (one Mongo hit each) ────────
     cust_ids = list({sr.get("customer_id") for sr in srs if sr.get("customer_id")})
     cust_map: dict = {}

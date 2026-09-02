@@ -627,7 +627,8 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
   return (
     <section className="bg-white border border-[#E5E2D9] rounded-md mb-5"
              data-testid="sr-inbox">
-      <audio ref={audioRef} src="/sounds/sr-inbox-notify.mp3" preload="auto"/>
+      <audio ref={audioRef} src="/sounds/sr-inbox-notify.mp3" preload="auto"
+              data-testid="sr-inbox-chime-audio"/>
       <header className="flex items-center justify-between px-4 py-3 border-b border-[#F0ECE3] flex-wrap gap-2">
         <div className="flex items-center gap-2">
           <User size={15} weight="duotone" color="#7A2E18"/>

@@ -1,0 +1,42 @@
+{
+  "summary": "Iter 196 tested end-to-end. Backend: new pytest suite /app/backend/tests/test_iter196_inbox_invoice_hide.py — 12/12 pass. GET /api/operations/sr-inbox?view=day returns fresh customer_app SRs; setting invoice_id OR invoice_no hides the row; status COMPLETED/CANCELLED/REJECTED hides the row; clearing the field brings it back; other open SRs unaffected (no over-filtering); null/empty invoice fields do NOT hide; open statuses (NEW/ASSIGNED/IN_PROGRESS/SCHEDULED) still visible; response shape (days/total_requests/active_agents) unchanged; Iter184 undated-open branch and Iter183 assigned-staff row fields intact; unauth returns 401/403. Frontend (Playwright, superadmin session): GlobalSrChime mounts on /dashboard (data-testid=global-sr-chime-audio), polls /operations/sr-inbox?view=day every 25s, first load seeds ids silently, a genuinely new customer SR (seeded in Mongo mid-session) produced toast '1 new customer SR' / '2 new customer SRs' with description 'Latest: TEST196 Chime Customer', the audio element's play() was invoked with currentTime reset to 0 (mp3 200/62KB, readyState 4), and the toast 'Open' action navigated to /operations/service-requests. Suppression on the inbox route verified (global chime absent, page's own audio present and its own chime still fires). Non-chime role (hr) does not mount; unauthenticated does not mount. Regressions re-run: iter194 bag filter + iter191 duty roster + iter189 timing = 35/35 pass. One spec deviation found: the localStorage kill switch silences polling/chime but the <audio> element still renders.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "GlobalSrChime", "issue": "localStorage['rescigo:sr_chime_disabled']='1' correctly stops polling and the chime (0 sr-inbox requests in 35s, 0 toasts), but the component does NOT return null — the render guard at line 85 is `if (!eligible || onInboxPage) return null;` and omits `userDisabled`, so data-testid=global-sr-chime-audio is still present in the DOM. Spec says it should not mount.", "selector": "[data-testid=\"global-sr-chime-audio\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter196_inbox_invoice_hide.py",
+    "/app/test_reports/pytest/pytest_iter196.xml",
+    "/app/test_reports/iter196_fe_driver.py",
+    "/app/test_reports/iter196_fe_seed.py",
+    "/app/test_reports/iter196_token.py"
+  ],
+  "action_items": [
+    "GlobalSrChime.jsx line 85: include `userDisabled` in the render guard (`if (!eligible || onInboxPage || userDisabled) return null;`) so the kill switch truly unmounts the element (functionally already silent — cosmetic/spec-only).",
+    "Optional: the 'customer role does not mount' case cannot be exercised from the admin panel (auth hydrates the role from /api/auth/me, so a localStorage role override is overwritten). Verified instead with a real non-chime admin role (hr) — chime absent. Note this in the spec."
+  ],
+  "critical_code_review_comments": [
+    "sr_inbox_routes.py Iter 196 filter is applied in Python after the Mongo fetch that is capped at .to_list(500); on a busy tenant the 500-doc cap is consumed by invoiced/closed rows before filtering, so open SRs could be dropped. Prefer pushing the filter into the Mongo query ($or on invoice_id/invoice_no null/absent + status $nin).",
+    "GlobalSrChime polls unconditionally every 25s per tab with no visibility check (document.hidden) — consider pausing on hidden tabs to cut backend load; each poll hits the enrich path (weather/nearby-agent) which is comparatively expensive.",
+    "GlobalSrChime `knownIdsRef` Set grows unbounded across a long-lived session (minor memory drift)."
+  ],
+  "updated_files": [
+    "/app/frontend/src/pages/operations/ServiceRequestList.jsx (added missing data-testid=\"sr-inbox-chime-audio\" on the existing <audio> ref — testability only)",
+    "/app/backend/tests/test_iter196_inbox_invoice_hide.py (new)",
+    "/app/test_reports/iter196_fe_driver.py, iter196_fe_seed.py, iter196_token.py (new test helpers)"
+  ],
+  "success_rate": {"backend": "100% (12/12 iter196 + 35/35 regression)", "frontend": "90% (5/6 checks; kill-switch element-unmount deviation)"},
+  "seed_data_creation": "Temporary Mongo SRs TEST196-SR-* and TEST196-FE-* (source=customer_app, today-dated, customer 8769131f-...) — all deleted; verified 0 leftover TEST196 docs.",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_self_test": true,
+  "test_credentials": "Superadmin token minted via `python /app/test_reports/iter179_seed.py token`; any admin user token via `python /app/test_reports/iter196_token.py <email>`. Browser session established by writing rescigo_token/rescigo_user into localStorage (bypasses email OTP).",
+  "context_for_next_testing_agent": "To test the global chime you must create a genuinely NEW customer_app SR AFTER the page's first poll. Use `setsid nohup python /app/test_reports/iter196_fe_driver.py run 12 &` — it purges TEST196-FE* then inserts a uniquely-id'd today-dated customer_app SR every 20s, so any browser session started afterwards sees a new id. Always run `python /app/test_reports/iter196_fe_driver.py cleanup` afterwards. Instrument audio by patching HTMLMediaElement.prototype.play via page.evaluate AFTER load (add_init_script did not stick in this harness). The audio element is hidden, so use state='attached' or .count() rather than wait_for_selector default visibility.",
+  "rca_of_the_issue": "Kill-switch deviation: GlobalSrChime computes `userDisabled` and uses it to short-circuit the polling effect, but the JSX return guard (line 85) only checks `!eligible || onInboxPage`, so the <audio> tag renders even when disabled. Impact is cosmetic — no polling, no sound, no toast were observed with the flag set."
+}

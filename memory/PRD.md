@@ -9678,3 +9678,36 @@ in-transit / with the staff until the challan is closed.
 - Deferred: humanise `pending_bag_delivery.status` (`out_for_delivery`
   → "Out for delivery"); split StaffTaskDetail.jsx (~1355 lines) into
   smaller modules.
+
+
+---
+## Iter 196 (Feb 2026) · Hide invoiced SRs + Global SR chime
+
+### Delivered
+- **Backend inbox filter** — `GET /api/operations/sr-inbox` now
+  drops any SR whose `invoice_id` OR `invoice_no` is set OR whose
+  status is `COMPLETED / CANCELLED / REJECTED`. Filter pushed into
+  the Mongo query (top-level `$in [null,'']` on invoice fields +
+  `$nin` on status) so the `.to_list(500)` cap can't truncate open
+  rows even on busy tenants. In-memory guard retained as a defensive
+  net.
+- **NEW `<GlobalSrChime/>` component** — mounted globally under
+  `<PublicChatWidget/>` in App.js. Polls `/api/operations/sr-inbox?view=day`
+  every 25 s from ANY admin page. Fires the mp3 chime + Sonner toast
+  (with an 'Open' action to the inbox) only for genuinely new
+  customer SRs (first-load ids are seeded silently). Suppressed on
+  the SR inbox route (which has its own audible ping), on non-staff
+  roles, and when `localStorage['rescigo:sr_chime_disabled']==='1'`
+  (kill switch also unmounts the `<audio>` element).
+
+### Tests
+- `/app/backend/tests/test_iter196_inbox_invoice_hide.py` — 12/12
+  green (post-filter push). Regression suite (iter189/191/192/194)
+  35/35 green.
+- Playwright — 100 % after 196.1 kill-switch unmount fix.
+
+### Notes
+- Preview only. Redeploy to ship to rescigo.in.
+- Deferred (from testing agent): pause the poll on `document.hidden`;
+  bound the seen-id Set for very long-lived sessions; keep the
+  in-memory guard until the Mongo push is battle-tested.

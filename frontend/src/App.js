@@ -195,6 +195,7 @@ import ReplyTemplates from "./pages/settings/ReplyTemplates";
 import TicketsArchive from "./pages/crm/TicketsArchive";
 import AuditTicketPurges from "./pages/admin/AuditTicketPurges";
 import PublicChatWidget from "./components/PublicChatWidget";
+import GlobalSrChime from "./components/GlobalSrChime";
 import PublicPartner from "./pages/public/PublicPartner";
 import { CustomerAuthProvider } from "./lib/customerAuth";
 import { StaffAuthProvider } from "./lib/staffAuth";
@@ -253,6 +254,7 @@ function App() {
                 Reads /public/chat/config and hides itself when the
                 super-admin flips public_chat_enabled off. */}
             <PublicChatWidget />
+            <GlobalSrChime />
             <Routes>
               <Route path="/" element={<RootGate/>} />
               <Route path="/health" element={<G path="/health" label="Health Services"><HealthLanding /></G>} />
