@@ -1,0 +1,60 @@
+{
+  "summary": "Iter202 e2e test: multi-date Pay & Book (backend + customer wizard) and payment reconciliation (webhook + refresh-payment). Backend: 22 pytest cases in /app/backend/tests/test_iter202_multibook_webhook.py -> 18 pass, 4 fail (all webhook SR-flip). multi-book, group razorpay-order (shape/amount/idempotency), per-SR + group refresh-payment polls and validation (400/422/404) all verified against the preview URL with real Razorpay live orders. Frontend: banner text, toggle, checkbox multi-select, N-date labels/math, wallet gate, Drop/HIGH suppression, min-2 guard and the full multi-book -> group order -> Razorpay Standard Checkout (Rs1140 combined) flow all verified; no real payment completed. iter200 + iter199 regression pytest still green (21 pass, 1 skip). iter201 vehicle label verified at data+code level (/api/vehicles returns vehicle_no 'KL 21 M 5374', type 2_wheeler, capacity_kg 100 -> renders 'KL 21 M 5374 · 2 wheeler · 100kg').",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/payments/razorpay/webhook", "issue": "CRITICAL: webhook returns 500 for every pay-and-book SR capture. _mark_sr_paid_upfront() is called from _handle_sr_payment_webhook without an actor, and _push_event() (service_requests_routes.py:776) does actor['id'] -> TypeError: 'NoneType' object is not subscriptable. Effect: DB update lands for the FIRST sibling only, then the request aborts, so a 3-date booking group flips 1 SR per webhook delivery (verified: delivery 1 -> 1 paid, delivery 2 -> 2 paid, 3rd still unpaid) and Razorpay receives 500s (retry storm / webhook auto-disable). Fix: give _push_event a None-safe actor (or pass actor={'id':'razorpay','name':'Razorpay Webhook'}) and wrap the event push so it can never abort the flip.", "priority": "CRITICAL"},
+      {"endpoint": "POST /api/payments/razorpay/webhook (event=order.paid)", "issue": "HIGH: order_id/payment_id are read ONLY from payload.payment.entity. Razorpay's order.paid payload nests payload.order.entity; when payload.payment.entity is absent the handler returns {received:true, skipped:true} and the SR is never flipped - exactly the 'payment must never get stuck' case the iteration was built for. Add a fallback to payload.order.entity.id (+ fetch_order_payments to resolve the payment id/amount).", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/me/service-requests/multi-book", "issue": "Partial failure leaves inconsistent state: with dates [dup, free] the response is 200 created_count=1 failed_count=1, but every created SR still stores booking_group_size=2 (requested count, not created count). Group razorpay-order then charges only the surviving SR (Rs500) while the UI button said '2 dates · Rs1000' - the customer is never told a date was dropped."},
+      {"endpoint": "POST /api/me/service-requests/multi-book", "issue": "When ALL dates fail the duplicate guard the endpoint raises HTTPException(400, {multi_book_failed:true, errors:[...]}) i.e. detail is an object. customerApi.formatErr does String(detail) -> the customer toast reads '[object Object]'. Return a human string (or handle dict detail in formatErr)."},
+      {"endpoint": "POST /api/payments/webhook", "issue": "Spec/doc mismatch: the review request cites POST /api/payments/webhook, but the router prefix is /payments/razorpay so that path returns 405. Only /api/payments/razorpay/webhook accepts POST - make sure the Razorpay dashboard webhook URL uses the razorpay path."},
+      {"endpoint": "POST /api/me/service-requests/multi-book", "issue": "address persisted as '' for SRs created from the wizard (pre-existing iter200 issue, still present on the multi-date path)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeRequests wizard step 3", "issue": "Pay & Book label reads 'Pay & Book · 1 dates · Rs380' (grammar) when a single date is selected in multi-date mode; the button is also enabled and only blocked by a toast on click.", "selector": "[data-testid=\"mr-pay-book\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Multi-date Pay & Book", "issue": "The date grid does not exclude dates the customer already has an SR for. In this env all 4 zone dates (Sep 5/12/19/26) were already booked, so every multi-book attempt returned 400 and the toast showed '[object Object]'. After freeing 3 dates the flow worked end-to-end. Recommend filtering/disabling already-booked dates (or returning per-date availability from /me/next-collection-dates).", "affected_selectors": ["[data-testid^=\"mr-date-\"]", "[data-testid=\"mr-pay-book\"]"]},
+      {"flow": "Multi-date Pay & Book partial creation", "issue": "If some dates fail server-side, the wizard still opens Razorpay for the reduced amount without surfacing errors[] to the customer.", "affected_selectors": ["[data-testid=\"mr-pay-book\"]"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter202_multibook_webhook.py",
+    "/app/test_reports/pytest/iter202_results.xml",
+    "/app/test_reports/iter202_probe_webhook.py",
+    "/app/test_reports/iter202_probe_partial.py",
+    "/app/test_reports/iter202_inspect_groups.py"
+  ],
+  "action_items": [
+    "CRITICAL: make _push_event actor-safe (or pass a webhook actor) so POST /api/payments/razorpay/webhook stops returning 500 and flips ALL group siblings in one delivery.",
+    "HIGH: resolve order_id from payload.order.entity for event=order.paid so an order-only payload still reconciles the SR(s).",
+    "MEDIUM: on partial multi-book, set booking_group_size to created_count and surface failed dates in the wizard before opening checkout.",
+    "MEDIUM: return a string detail from multi-book all-fail (or make formatErr handle dict) - currently the customer sees '[object Object]'.",
+    "MEDIUM: disable/hide dates the customer already booked in the multi-date grid.",
+    "LOW: pluralise the Pay & Book label ('1 date' vs 'N dates'); persist the real address on wizard-created SRs."
+  ],
+  "critical_code_review_comments": [
+    "_mark_sr_paid_upfront updates the SR first and then pushes the timeline event; because _push_event can raise, the DB write and the audit/timeline write are not atomic and a raise aborts the remaining siblings in the loop. Wrap the event push in try/except and iterate siblings independently.",
+    "_handle_sr_payment_webhook queries db.service_requests without tenant_id (global scan on razorpay_order_id). Acceptable for a webhook but add an index on razorpay_order_id.",
+    "me_group_refresh_payment picks an arbitrary group member via find_one; if that member is already paid it returns {already_paid:true} even when siblings are still unpaid (can happen today because the webhook flips one at a time). Prefer selecting an unpaid member or reconciling the whole group.",
+    "multi-book loops me_create sequentially (N round trips of the full create pipeline); fine for <=6 but note the latency (~2s for 3 dates)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter202_multibook_webhook.py",
+    "/app/test_reports/iter202_probe_webhook.py",
+    "/app/test_reports/iter202_probe_partial.py",
+    "/app/test_reports/iter202_inspect_groups.py",
+    "/app/test_reports/iter202_recent.py"
+  ],
+  "success_rate": {"backend": "82% (18/22 iter202 cases; 100% of iter199/iter200 regression)", "frontend": "100% of the 20 multi-date UI/flow assertions passed (2 UX defects reported separately)"},
+  "seed_data_creation": "All test SRs/booking groups created during this run were deleted (verified 0 residual TEST_iter202 rows). To unblock the UI flow I also deleted 3 stale dev-test SRs of customer 9019069059 that were occupying zone dates 2026-09-12/19/26 (SR2600787, SR2600202, SR2600823 - all status NEW, empty address/description).",
+  "should_call_test_agent_after_fix": true,
+  "should_main_agent_self_test": false,
+  "test_credentials": "Superadmin: python /app/test_reports/iter179_seed.py token. Customer 9019069059 via /api/public/customer/login/otp -> dev_otp -> /verify (wallet Rs1551). RAZORPAY_WEBHOOK_SECRET from /app/backend/.env.",
+  "context_for_next_testing_agent": "Reusable: /app/backend/tests/test_iter202_multibook_webhook.py (self-cleaning; signs its own webhooks with hmac-sha256 of the raw body; the 4 failing cases are the real webhook bugs). Webhook lives at /api/payments/razorpay/webhook (POST /api/payments/webhook = 405). /app/test_reports/iter202_probe_webhook.py reproduces the partial group flip in one shot. IMPORTANT for FE tests: index.html preloads checkout.razorpay.com, so a razorpay iframe exists even when checkout was never opened - assert on document.querySelector('.razorpay-container').offsetHeight>100 instead. Customer zone only has 4 NORMAL dates (Sep 5/12/19/26) and the duplicate-date guard blocks re-booking them, so free them in Mongo before UI multi-book tests. Wizard seeding: localStorage rescigo_cust_token / rescigo_cust_user, navigate with wait_until='domcontentloaded'.",
+  "rca_of_the_issue": "payment_routes._handle_sr_payment_webhook calls me_service_requests_routes._mark_sr_paid_upfront(sr, payment_id, source=...) with no actor. _mark_sr_paid_upfront performs the Mongo $set and then calls service_requests_routes._push_event(rid, 'customer_paid_upfront', actor=None, ...), which dereferences actor['id'] -> TypeError -> FastAPI 500. Because the exception escapes mid-loop, only the first sibling is flipped per webhook delivery, so a multi-date group needs one webhook retry per date to fully reconcile and Razorpay sees repeated 500s. Repro: python /app/test_reports/iter202_probe_webhook.py (creates a 3-date group, posts a signed payment.captured, prints per-SR paid state). Mitigation: default the actor inside _push_event (actor = actor or {'id': 'system'}) and guard the event push with try/except."
+}

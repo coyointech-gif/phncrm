@@ -771,9 +771,12 @@ async def delete_request(rid: str, body: DeleteIn, hard: bool = False,
     return {"success": True, "soft_deleted": True}
 
 
-async def _push_event(rid: str, event_type: str, *, actor: dict, extra: dict = None):
+async def _push_event(rid: str, event_type: str, *, actor: Optional[dict] = None, extra: dict = None):
+    # Iter 202 · actor-safe fallback so webhook / system flows can push
+    # events without carrying a user dict.
+    actor = actor or {"id": "system", "name": "System"}
     ev = {"ts": _utcnow().isoformat(), "type": event_type,
-          "actor": actor["id"], "actor_name": actor.get("name")}
+          "actor": actor.get("id", "system"), "actor_name": actor.get("name")}
     if extra:
         ev.update(extra)
     await db.service_requests.update_one({"id": rid}, {"$push": {"events": ev}})

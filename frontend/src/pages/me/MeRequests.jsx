@@ -408,7 +408,15 @@ function CreateRequestWizard({ onClose, onCreated }) {
 
   const submitAndPay = async () => {
     if (!f.package_id) { toast.error("Pick a package"); return; }
-    if (!isHighOrEmergency && !f.preferred_date) { toast.error("Pick a service date"); return; }
+    // Iter 202 · Multi-date path validation.
+    if (multiDateMode) {
+      if (multiDates.length < 2) {
+        toast.error("Pick at least 2 dates for multi-date booking");
+        return;
+      }
+    } else if (!isHighOrEmergency && !f.preferred_date) {
+      toast.error("Pick a service date"); return;
+    }
     // Iter 201 · minimum wallet balance guard.
     if (!walletOK) {
       toast.error(
@@ -418,20 +426,57 @@ function CreateRequestWizard({ onClose, onCreated }) {
       return;
     }
     setBusy(true);
-    let created = null;
+    let created = null;      // single-date: SR row · multi-date: { booking_group_id, service_requests }
+    let orderEndpoint = null;
+    let verifyEndpoint = null;
+    let describe = "";
+    let poller = null;       // /refresh-payment fallback if the tab closes before verify
     try {
-      // 1. Create the SR first (paid_upfront intent). Server will keep
-      //    paid_upfront=false until the Razorpay signature is verified.
-      const payload = { ...buildSrPayload(), paid_upfront: true };
-      const r = await custApi.post("/me/service-requests", payload);
-      created = r.data;
-      toast.success(`Request created · ${created.request_no}`);
-      // 2. Create the Razorpay Order server-side.
-      const ord = await custApi.post(
-        `/me/service-requests/${created.id}/razorpay-order`,
-      );
+      if (multiDateMode) {
+        // Iter 202 · Multi-book — creates N SRs and one Razorpay Order.
+        const base = buildSrPayload();
+        const payload = {
+          service_category_type: base.service_category_type,
+          waste_category: base.waste_category,
+          service_category: base.service_category,
+          address: base.address,
+          description: base.description,
+          package_id: base.package_id,
+          photos: base.photos,
+          extra_charge_ids: base.extra_charge_ids,
+          preferred_slot: base.preferred_slot,
+          dates: [...multiDates].sort(),
+        };
+        const r = await custApi.post("/me/service-requests/multi-book", payload);
+        created = r.data;
+        // Iter 202 fix · surface any partial failures so the customer
+        // isn't silently charged for fewer dates than they picked.
+        if (created.failed_count > 0) {
+          const missed = (created.errors || [])
+            .map(e => `${e.date} (${e.error})`).join(", ");
+          toast.warning(
+            `${created.created_count} of ${created.created_count + created.failed_count} dates booked — skipped: ${missed}`,
+            { duration: 6000 },
+          );
+        } else {
+          toast.success(`${created.created_count} requests created`);
+        }
+        orderEndpoint = `/me/service-requests/group/${created.booking_group_id}/razorpay-order`;
+        verifyEndpoint = `/me/service-requests/${created.service_requests[0].id}/razorpay-verify`;
+        poller = `/me/service-requests/group/${created.booking_group_id}/refresh-payment`;
+        describe = `Pay & Book · ${created.created_count} dates`;
+      } else {
+        const payload = { ...buildSrPayload(), paid_upfront: true };
+        const r = await custApi.post("/me/service-requests", payload);
+        created = r.data;
+        toast.success(`Request created · ${created.request_no}`);
+        orderEndpoint = `/me/service-requests/${created.id}/razorpay-order`;
+        verifyEndpoint = `/me/service-requests/${created.id}/razorpay-verify`;
+        poller = `/me/service-requests/${created.id}/refresh-payment`;
+        describe = `Pay & Book · ${created.request_no}`;
+      }
+      const ord = await custApi.post(orderEndpoint);
       const orderData = ord.data;
-      // 3. Load Standard Checkout script + open the modal.
       const ok = await loadRazorpayScript();
       if (!ok || !window.Razorpay) {
         toast.error("Payment SDK failed to load. You can pay later from the request.");
@@ -441,30 +486,51 @@ function CreateRequestWizard({ onClose, onCreated }) {
       const rzp = new window.Razorpay({
         key: orderData.key_id,
         amount: orderData.amount, currency: orderData.currency,
-        name: "Rescigo", description: `Pay & Book · ${created.request_no}`,
+        name: "Rescigo", description: describe,
         order_id: orderData.order_id,
         prefill: orderData.prefill,
         theme: { color: "#0B2B66" },
         handler: async (resp) => {
           try {
-            await custApi.post(
-              `/me/service-requests/${created.id}/razorpay-verify`,
-              {
-                razorpay_order_id: resp.razorpay_order_id,
-                razorpay_payment_id: resp.razorpay_payment_id,
-                razorpay_signature: resp.razorpay_signature,
-              },
-            );
+            await custApi.post(verifyEndpoint, {
+              razorpay_order_id: resp.razorpay_order_id,
+              razorpay_payment_id: resp.razorpay_payment_id,
+              razorpay_signature: resp.razorpay_signature,
+            });
             toast.success("Payment received · slot confirmed");
           } catch (err) {
-            toast.error(`Payment verify failed: ${formatErr(err)}`);
+            // Verify path failed — fall back to the server-side
+            // reconciler in case Razorpay already captured the payment.
+            try {
+              const rec = await custApi.post(poller);
+              if (rec.data?.reconciled) {
+                toast.success("Payment received · slot confirmed");
+              } else {
+                toast.error(`Payment verify failed: ${formatErr(err)}`);
+              }
+            } catch {
+              toast.error(`Payment verify failed: ${formatErr(err)}`);
+            }
           } finally {
             onCreated?.(created); onClose?.();
           }
         },
         modal: {
-          ondismiss: () => {
-            toast.info("Payment cancelled — your request is unpaid. Pay later from My Requests.");
+          ondismiss: async () => {
+            // Iter 202 · Poll the server once — if the customer paid
+            // but the handler never fired (tab focus lost, redirected
+            // to bank), the /refresh-payment endpoint will find the
+            // captured payment and flip the SR(s) to paid.
+            try {
+              const rec = await custApi.post(poller);
+              if (rec.data?.reconciled) {
+                toast.success("Payment received · slot confirmed");
+              } else {
+                toast.info("Payment cancelled — your request is unpaid. Pay later from My Requests.");
+              }
+            } catch {
+              toast.info("Payment cancelled — pay later from My Requests.");
+            }
             onCreated?.(created); onClose?.();
           },
         },
@@ -497,16 +563,25 @@ function CreateRequestWizard({ onClose, onCreated }) {
     description: "",
     extra_charge_ids: [],
   });
+  // Iter 202 · Multi-date Pay & Book — customer picks 2-6 dates in one
+  // go, we mint a single Razorpay order for the combined amount and
+  // create N SRs linked by booking_group_id.
+  const [multiDateMode, setMultiDateMode] = useState(false);
+  const [multiDates, setMultiDates] = useState([]);
   const [extraCharges, setExtraCharges] = useState([]); // optional add-ons
   const [bill, setBill] = useState(null);
   const [zoneSnap, setZoneSnap] = useState(null);
   const [altLocations, setAltLocations] = useState([]);
   const [specialDates, setSpecialDates] = useState([]);   // upcoming rules for this zone
+  // Iter 202 · dates the customer already has an active booking on
+  // (same package). Used to grey these out in the multi-date grid so
+  // the customer doesn't hit the duplicate-guard 400 mid-flow.
+  const [bookedDates, setBookedDates] = useState(new Set());
 
   useEffect(() => {
     (async () => {
       try {
-        const [meR, ch, cats, dates, ec, zs, alt, sp] = await Promise.all([
+        const [meR, ch, cats, dates, ec, zs, alt, sp, my] = await Promise.all([
           custApi.get("/me"),
           custApi.get("/me/extra-charges"),
           custApi.get("/me/waste-categories"),
@@ -515,6 +590,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
           custApi.get("/me/zone-snapshot").catch(() => ({ data: null })),
           custApi.get("/me/alternate-locations?days=14").catch(() => ({ data: { items: [] } })),
           custApi.get("/me/special-collection-dates").catch(() => ({ data: { rules: [] } })),
+          custApi.get("/me/service-requests").catch(() => ({ data: [] })),
         ]);
         setMe(meR.data);
         setF(s => ({ ...s, address: meR.data?.address || "" }));
@@ -525,6 +601,14 @@ function CreateRequestWizard({ onClose, onCreated }) {
         setZoneSnap(zs.data);
         setAltLocations(alt.data?.items || []);
         setSpecialDates(sp.data?.rules || []);
+        // Iter 202 · build the set of already-booked dates from active
+        // SRs so the multi-date grid can disable them.
+        const active = ["NEW", "QUOTED", "APPROVED", "SCHEDULED", "IN_PROGRESS"];
+        setBookedDates(new Set(
+          (my.data || [])
+            .filter(x => active.includes(x.status) && x.preferred_date)
+            .map(x => x.preferred_date)
+        ));
       } catch (e) { toast.error(formatErr(e)); }
     })();
   }, []);
@@ -918,11 +1002,60 @@ function CreateRequestWizard({ onClose, onCreated }) {
               )}
               {!isHighOrEmergency ? (
                 <div>
+                  {/* Iter 202 · Multi-date Pay & Book banner + toggle.
+                        Only shown for NORMAL priority home_service where
+                        the customer has multiple regular collection
+                        dates available. Multi-date bookings can ONLY be
+                        paid via Razorpay Pay & Book — the wallet-only
+                        `Confirm` path is hidden while the toggle is on. */}
+                  {!isDrop && dateOptions.length >= 2 && (
+                    <div className="mb-3 rounded-md border border-[#0B2B66]/25 bg-gradient-to-br from-[#F7F9FF] to-[#EAF0FF] p-3"
+                          data-testid="mr-multi-date-banner">
+                      <div className="flex items-start gap-2">
+                        <div className="text-[#0B2B66] mt-0.5"><Calendar size={16}/></div>
+                        <div className="flex-1">
+                          <div className="text-sm font-semibold text-[#0B2B66]">
+                            Pay Now & Schedule Multiple Service Dates!
+                          </div>
+                          <div className="text-[11px] text-[#0B2B66]/80 mt-0.5 leading-snug">
+                            Make your payment now and select multiple service dates in advance.
+                            <br/>
+                            <span className="opacity-80">No queues · Confirmed services · Hassle-free scheduling.</span>
+                            <br/>
+                            Plan your biomedical waste collection services ahead and enjoy a smoother experience.
+                          </div>
+                          <label className="mt-2 inline-flex items-center gap-2 cursor-pointer select-none"
+                                  data-testid="mr-multi-date-toggle">
+                            <input type="checkbox"
+                                    checked={multiDateMode}
+                                    onChange={(e) => {
+                                      const on = e.target.checked;
+                                      setMultiDateMode(on);
+                                      if (on) {
+                                        setMultiDates(f.preferred_date ? [f.preferred_date] : []);
+                                      } else {
+                                        setMultiDates([]);
+                                      }
+                                    }}
+                                    className="h-4 w-4 accent-[#0B2B66]"/>
+                            <span className="text-xs font-medium text-[#0B2B66]">
+                              Enable multi-date booking (Pay & Book only)
+                            </span>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2 flex items-center gap-2">
-                    <span>Service date</span>
+                    <span>{multiDateMode ? "Pick 2 or more dates" : "Service date"}</span>
                     {isDrop && zoneSnap?.default_drop_location?.schedule_type && (
                       <span className="px-2 py-0.5 bg-[#FEE2E2] text-[#DC2626] rounded text-[9px] tracking-[0.15em]">
                         {zoneSnap.default_drop_location.schedule_type === "alternate_week" ? "Alternate Week" : "Weekly"}
+                      </span>
+                    )}
+                    {multiDateMode && (
+                      <span className="ml-auto text-[10px] font-mono text-[#0B2B66]" data-testid="mr-multi-date-count">
+                        {multiDates.length} selected
                       </span>
                     )}
                   </div>
@@ -944,16 +1077,44 @@ function CreateRequestWizard({ onClose, onCreated }) {
                       <>
                         {dates.length > 0 && (
                           <div className="grid grid-cols-2 gap-2">
-                            {dates.map(d => (
-                              <button key={d} onClick={() => setF(s => ({
-                                        ...s, preferred_date: d,
-                                        description: _stripAnyOfMarker(s.description),
-                                      }))}
-                                      data-testid={`mr-date-${d}`}
-                                      className={`p-2.5 border rounded-md text-sm flex items-center gap-2 ${f.preferred_date === d ? "border-[#DC2626] bg-[#EFF3EE] text-[#DC2626]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
-                                <Calendar size={12}/>{new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
-                              </button>
-                            ))}
+                            {dates.map(d => {
+                              const isBooked = bookedDates.has(d);
+                              const isSelected = multiDateMode
+                                ? multiDates.includes(d)
+                                : f.preferred_date === d;
+                              const onPick = () => {
+                                if (isBooked) return;
+                                if (multiDateMode) {
+                                  setMultiDates(cur => cur.includes(d)
+                                    ? cur.filter(x => x !== d)
+                                    : [...cur, d].slice(0, 6));
+                                } else {
+                                  setF(s => ({ ...s, preferred_date: d,
+                                                 description: _stripAnyOfMarker(s.description) }));
+                                }
+                              };
+                              return (
+                                <button key={d} onClick={onPick} disabled={isBooked}
+                                        data-testid={`mr-date-${d}`}
+                                        title={isBooked ? "You've already booked this date" : ""}
+                                        className={`p-2.5 border rounded-md text-sm flex items-center gap-2 ${
+                                          isBooked
+                                            ? "border-[#E5E2D9] bg-[#F7F6F2] text-[#8A8780] cursor-not-allowed line-through"
+                                            : isSelected
+                                              ? (multiDateMode
+                                                  ? "border-[#0B2B66] bg-[#EAF0FF] text-[#0B2B66]"
+                                                  : "border-[#DC2626] bg-[#EFF3EE] text-[#DC2626]")
+                                              : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                                  {multiDateMode && !isBooked && (
+                                    <span className={`h-3 w-3 rounded-sm border ${isSelected ? "bg-[#0B2B66] border-[#0B2B66]" : "border-[#8A8780]"} inline-flex items-center justify-center`}>
+                                      {isSelected && <CheckCircle size={10} weight="fill" color="white"/>}
+                                    </span>
+                                  )}
+                                  <Calendar size={12}/>{new Date(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+                                  {isBooked && <span className="ml-auto text-[9px] uppercase tracking-wider">booked</span>}
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
                         {dates.length === 0 && hasSpecial && (
@@ -1128,15 +1289,23 @@ function CreateRequestWizard({ onClose, onCreated }) {
                 the collection is completed.
               </div>
               <div className="flex flex-col sm:flex-row gap-2 justify-end">
-                <button onClick={submit} disabled={busy || !walletOK} data-testid="mr-submit"
-                         className="h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 w-full sm:w-auto">
-                  <CheckCircle size={14} weight="bold"/>{busy ? "Submitting…" : `Confirm · ₹${(bill?.total || 0).toFixed(0)}`}
-                </button>
-                <button onClick={submitAndPay} disabled={busy || !walletOK}
+                {!multiDateMode && (
+                  <button onClick={submit} disabled={busy || !walletOK} data-testid="mr-submit"
+                           className="h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 w-full sm:w-auto">
+                    <CheckCircle size={14} weight="bold"/>{busy ? "Submitting…" : `Confirm · ₹${(bill?.total || 0).toFixed(0)}`}
+                  </button>
+                )}
+                <button onClick={submitAndPay}
+                         disabled={busy || !walletOK || (multiDateMode && multiDates.length < 2)}
                          data-testid="mr-pay-book"
-                         title="Pay via Razorpay and reserve your slot now"
+                         title={multiDateMode && multiDates.length < 2
+                           ? "Pick at least 2 dates for multi-date booking"
+                           : "Pay via Razorpay and reserve your slot now"}
                          className="h-10 px-4 bg-[#0B2B66] hover:bg-[#081E4A] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2 w-full sm:w-auto">
-                  {busy ? "Redirecting…" : `Pay & Book · ₹${(bill?.total || 0).toFixed(0)}`}
+                  {busy ? "Redirecting…"
+                    : multiDateMode
+                      ? `Pay & Book · ${multiDates.length} ${multiDates.length === 1 ? "date" : "dates"} · ₹${(((bill?.total || 0)) * multiDates.length).toFixed(0)}`
+                      : `Pay & Book · ₹${(bill?.total || 0).toFixed(0)}`}
                 </button>
               </div>
             </div>

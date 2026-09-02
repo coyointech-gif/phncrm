@@ -6,6 +6,7 @@ admin module to avoid duplication.
 """
 from __future__ import annotations
 
+import logging
 from datetime import timedelta, datetime
 from typing import List, Literal, Optional
 
@@ -13,6 +14,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from core import db, get_current_customer, new_id
+
+logger = logging.getLogger(__name__)
 
 from service_requests_routes import (
     CancelIn, PRIORITIES, _enrich, _next_request_no, _push_event, _sla_cfg,
@@ -669,6 +672,73 @@ async def _sr_computed_total(sr: dict) -> dict:
     }
 
 
+async def _mark_sr_paid_upfront(sr: dict, payment_id: str,
+                                  source: str = "pay_and_book_razorpay",
+                                  actor: Optional[dict] = None) -> bool:
+    """Iter 202 · Idempotent SR pay-and-book flip. Reused by:
+    - /razorpay-verify (customer completes checkout inline)
+    - /razorpay/webhook (Razorpay POSTs `payment.captured`)
+    - /refresh-payment (customer polls after closing the checkout tab)
+    Returns True if the SR was newly flipped, False if it was already
+    paid or not eligible.
+    """
+    if sr.get("paid_upfront"):
+        return False
+    tid = sr["tenant_id"]
+    rid = sr["id"]
+    now = _utcnow().isoformat()
+    upd = await db.service_requests.update_one(
+        {"id": rid, "tenant_id": tid, "paid_upfront": {"$ne": True}},
+        {"$set": {
+            "paid_upfront": True,
+            "payment_status": "paid",
+            "paid_at": now,
+            "payment_source": source,
+            "razorpay_payment_id": payment_id,
+            "razorpay_signature_ok_at": now,
+        }},
+    )
+    if upd.modified_count:
+        # Iter 202 · Event push must never abort the sibling loop —
+        # a raise here would leave the group only partially reconciled.
+        try:
+            await _push_event(rid, "customer_paid_upfront",
+                               actor=actor,
+                               extra={"razorpay_payment_id": payment_id,
+                                        "amount_paise": sr.get("razorpay_order_amount_paise"),
+                                        "source": source})
+        except Exception:  # noqa: BLE001
+            logger.exception("push_event failed for SR %s (non-fatal)", rid)
+        return True
+    return False
+
+
+async def _cross_check_payment(provider, payment_id: str, order_id: str,
+                                 expected_paise: Optional[int]) -> dict:
+    """Verify a Razorpay payment id: fetched, captured, on the right
+    order, and (when known) at the right amount. Raises HTTPException
+    when something looks off; returns the payment dict on success."""
+    payment = provider.fetch_payment(payment_id)
+    if not payment:
+        raise HTTPException(400, "Payment fetch failed — unable to verify capture")
+    if payment.get("demo"):
+        return payment
+    if payment.get("status") != "captured":
+        raise HTTPException(
+            400,
+            f"Payment not captured (status={payment.get('status')}). Please retry.",
+        )
+    if payment.get("order_id") != order_id:
+        raise HTTPException(400, "Payment order_id mismatch")
+    if expected_paise and int(payment.get("amount") or 0) != int(expected_paise):
+        raise HTTPException(
+            400,
+            f"Payment amount mismatch — expected {expected_paise} paise, "
+            f"received {payment.get('amount')} paise",
+        )
+    return payment
+
+
 @router.post("/me/service-requests/{rid}/razorpay-order")
 async def me_sr_razorpay_order(rid: str,
                                 c: dict = Depends(get_current_customer)):
@@ -775,48 +845,300 @@ async def me_sr_razorpay_verify(rid: str, body: SrRazorpayVerifyIn,
     if not provider or not provider.verify_payment_signature(body.model_dump()):
         raise HTTPException(400, "Payment signature verification failed")
 
-    # Iter 200 · Cross-check with Razorpay's server before flipping paid.
-    # Signature alone doesn't prove capture. Reject if the payment isn't
-    # captured, is on the wrong order, or the amount doesn't match.
-    payment = provider.fetch_payment(body.razorpay_payment_id)
-    if not payment:
-        raise HTTPException(400, "Payment fetch failed — unable to verify capture")
-    if not payment.get("demo"):
-        if payment.get("status") != "captured":
-            raise HTTPException(
-                400,
-                f"Payment not captured (status={payment.get('status')}). "
-                f"Please retry from the request.",
-            )
-        if payment.get("order_id") != body.razorpay_order_id:
-            raise HTTPException(400, "Payment order_id mismatch")
-        expected_paise = sr.get("razorpay_order_amount_paise")
-        if expected_paise and int(payment.get("amount") or 0) != int(expected_paise):
-            raise HTTPException(
-                400,
-                f"Payment amount mismatch — expected {expected_paise} paise, "
-                f"received {payment.get('amount')} paise",
-            )
-
-    now = _utcnow().isoformat()
-    await db.service_requests.update_one(
-        {"id": rid, "tenant_id": tid},
-        {"$set": {
-            "paid_upfront": True,
-            "payment_status": "paid",
-            "paid_at": now,
-            "payment_source": "pay_and_book_razorpay",
-            "razorpay_payment_id": body.razorpay_payment_id,
-            "razorpay_signature_ok_at": now,
-        }},
+    await _cross_check_payment(
+        provider, body.razorpay_payment_id, body.razorpay_order_id,
+        sr.get("razorpay_order_amount_paise"),
     )
-    await _push_event(rid, "customer_paid_upfront",
-                       actor={"id": c["id"], "name": c.get("name")},
-                       extra={"razorpay_payment_id": body.razorpay_payment_id,
-                                "amount_paise": sr.get("razorpay_order_amount_paise")})
+    # Group-booking flip: propagate paid_upfront across every sibling SR
+    # that shares this razorpay order (booking_group_id + razorpay_order_id).
+    gid = sr.get("booking_group_id")
+    if gid:
+        siblings = await db.service_requests.find(
+            {"tenant_id": tid, "booking_group_id": gid,
+             "razorpay_order_id": body.razorpay_order_id},
+            {"_id": 0},
+        ).to_list(50)
+        flipped = 0
+        for sib in siblings:
+            flipped += 1 if await _mark_sr_paid_upfront(
+                sib, body.razorpay_payment_id,
+                actor={"id": c["id"], "name": c.get("name")},
+            ) else 0
+        return {"success": True, "booking_group_id": gid,
+                 "sr_count": len(siblings), "flipped": flipped,
+                 "payment_status": "paid"}
+    await _mark_sr_paid_upfront(
+        sr, body.razorpay_payment_id,
+        actor={"id": c["id"], "name": c.get("name")},
+    )
     return {"success": True, "request_no": sr.get("request_no"),
              "payment_status": "paid"}
 
+
+@router.post("/me/service-requests/{rid}/refresh-payment")
+async def me_sr_refresh_payment(rid: str,
+                                  c: dict = Depends(get_current_customer)):
+    """Iter 202 · Reconciliation poll for the "customer closed tab
+    before verify landed" edge case. We ask Razorpay for the payments
+    against this SR's order; if a captured one exists, we flip the SR
+    (and every group sibling) to paid_upfront=true. Safe to call any
+    number of times."""
+    from payment_providers import get_provider
+    tid = c["tenant_id"]
+    sr = await db.service_requests.find_one(
+        {"id": rid, "tenant_id": tid, "customer_id": c["id"]}, {"_id": 0},
+    )
+    if not sr:
+        raise HTTPException(404, "Request not found")
+    if sr.get("paid_upfront"):
+        return {"already_paid": True}
+    order_id = sr.get("razorpay_order_id")
+    if not order_id:
+        return {"already_paid": False, "reason": "no_order"}
+    provider = get_provider("razorpay")
+    if not provider:
+        raise HTTPException(503, "Razorpay is not configured")
+    payments = provider.fetch_order_payments(order_id)
+    captured = next((p for p in payments if p.get("status") == "captured"), None)
+    if not captured:
+        return {"already_paid": False,
+                "attempted_payments": len(payments)}
+    # Amount safety-net — must match the order the SR was priced for.
+    expected_paise = sr.get("razorpay_order_amount_paise")
+    if expected_paise and int(captured.get("amount") or 0) != int(expected_paise):
+        return {"already_paid": False, "reason": "amount_mismatch"}
+    payment_id = captured.get("id")
+    gid = sr.get("booking_group_id")
+    if gid:
+        siblings = await db.service_requests.find(
+            {"tenant_id": tid, "booking_group_id": gid,
+             "razorpay_order_id": order_id},
+            {"_id": 0},
+        ).to_list(50)
+        flipped = 0
+        for sib in siblings:
+            flipped += 1 if await _mark_sr_paid_upfront(
+                sib, payment_id,
+                source="pay_and_book_razorpay_reconciled",
+                actor={"id": c["id"], "name": c.get("name")},
+            ) else 0
+        return {"success": True, "reconciled": True,
+                 "flipped": flipped, "sr_count": len(siblings)}
+    flipped = await _mark_sr_paid_upfront(
+        sr, payment_id,
+        source="pay_and_book_razorpay_reconciled",
+        actor={"id": c["id"], "name": c.get("name")},
+    )
+    return {"success": True, "reconciled": True,
+             "flipped": 1 if flipped else 0}
+
+
+# ══════════════════════════════════════════════════════════════════════
+# Iter 202 · Multi-date Pay & Book
+# ══════════════════════════════════════════════════════════════════════
+# The customer picks 2-4 preferred dates in one go. The endpoint creates
+# an SR per date, links them via `booking_group_id`, and returns the
+# group so the wizard can call the group-order endpoint next. Wallet
+# guard, duplicate guard and priority rules from single-date booking
+# still apply per SR.
+
+class MultiBookIn(BaseModel):
+    service_category_type: Optional[Literal["home_service", "drop"]] = None
+    waste_category: Optional[str] = None
+    service_category: str = "bulk_pickup"
+    dates: List[str] = Field(min_length=2, max_length=6)
+    preferred_slot: Optional[str] = None
+    address: str
+    package_id: str
+    description: Optional[str] = None
+    photos: List[str] = Field(default_factory=list)
+    extra_charge_ids: List[str] = Field(default_factory=list)
+
+
+@router.post("/me/service-requests/multi-book")
+async def me_multi_book(body: MultiBookIn,
+                          c: dict = Depends(get_current_customer)):
+    """Create N SRs (one per date) sharing a `booking_group_id`. Only
+    supports NORMAL priority — HIGH/URGENT need admin scheduling and
+    can't be pre-booked. Wallet & duplicate guards inherited from
+    `me_create` are honoured — we call it in a loop to reuse them."""
+    from customer_wallet_routes import MIN_BOOKING_BALANCE  # local import
+    tid = c["tenant_id"]
+    # Wallet guard up-front (single check — the inner calls will all
+    # pass through the same guard, but this gives a clearer error).
+    cust_row = await db.customers.find_one(
+        {"id": c["id"]}, {"_id": 0, "wallet_balance": 1},
+    )
+    if float((cust_row or {}).get("wallet_balance") or 0) < MIN_BOOKING_BALANCE:
+        raise HTTPException(
+            402,
+            f"Minimum wallet balance of ₹{int(MIN_BOOKING_BALANCE)} required "
+            f"to book. Please top up from Wallet.",
+        )
+    # Dedupe dates while preserving order.
+    dates = list(dict.fromkeys([d for d in body.dates if d]))
+    if len(dates) < 2:
+        raise HTTPException(400, "Pick at least 2 different dates for multi-booking")
+
+    booking_group_id = new_id()
+    created: list = []
+    errors: list = []
+    for d in dates:
+        try:
+            single = CustomerRequestIn(
+                service_category_type=body.service_category_type,
+                waste_category=body.waste_category,
+                service_category=body.service_category,
+                preferred_date=d,
+                preferred_slot=body.preferred_slot,
+                address=body.address,
+                priority="NORMAL",
+                package_id=body.package_id,
+                description=body.description,
+                photos=body.photos,
+                extra_charge_ids=body.extra_charge_ids,
+                paid_upfront=True,  # intent-only, honored by me_create
+            )
+            sr = await me_create(single, c)
+            sr["booking_group_id"] = booking_group_id
+            created.append(sr)
+        except HTTPException as he:
+            errors.append({"date": d, "error": he.detail, "code": he.status_code})
+    if not created:
+        # Iter 202 fix · return a plain-string detail so customerApi's
+        # formatErr renders the first blocker (not "[object Object]").
+        summary = ", ".join(f"{e['date']}: {e['error']}" for e in errors[:3])
+        raise HTTPException(400,
+            f"Multi-date booking failed. {summary}"
+            + ("" if len(errors) <= 3 else f" (+{len(errors) - 3} more)"))
+    # Iter 202 fix · booking_group_size reflects what was ACTUALLY
+    # created, not what was requested — the group Razorpay order will
+    # only bill for the surviving SRs.
+    await db.service_requests.update_many(
+        {"id": {"$in": [s["id"] for s in created]}, "tenant_id": tid},
+        {"$set": {"booking_group_id": booking_group_id,
+                    "booking_group_size": len(created)}},
+    )
+    for s in created:
+        s["booking_group_size"] = len(created)
+    return {
+        "booking_group_id": booking_group_id,
+        "requested_dates": dates,
+        "created_count": len(created),
+        "failed_count": len(errors),
+        "errors": errors,
+        "service_requests": [
+            {"id": s["id"], "request_no": s.get("request_no"),
+              "preferred_date": s.get("preferred_date")}
+            for s in created
+        ],
+    }
+
+
+@router.post("/me/service-requests/group/{gid}/razorpay-order")
+async def me_group_razorpay_order(gid: str,
+                                    c: dict = Depends(get_current_customer)):
+    """Create ONE Razorpay Order for the combined total of every SR in
+    a booking group. Idempotent — reuses the same order if the total
+    is unchanged and no SR has already been paid."""
+    from payment_providers import get_provider
+    tid = c["tenant_id"]
+    srs = await db.service_requests.find(
+        {"tenant_id": tid, "customer_id": c["id"], "booking_group_id": gid},
+        {"_id": 0},
+    ).to_list(50)
+    if not srs:
+        raise HTTPException(404, "Booking group not found")
+    if any(s.get("paid_upfront") for s in srs):
+        return {"already_paid": True,
+                 "order_id": srs[0].get("razorpay_order_id")}
+
+    totals_per_sr: list = []
+    grand_total = 0.0
+    for sr in srs:
+        t = await _sr_computed_total(sr)
+        grand_total += t["grand_total"]
+        totals_per_sr.append({
+            "id": sr["id"], "request_no": sr.get("request_no"),
+            "preferred_date": sr.get("preferred_date"),
+            "grand_total": t["grand_total"],
+        })
+    if grand_total <= 0:
+        raise HTTPException(400, "Total payable is zero — nothing to charge")
+    amount_paise = int(round(grand_total * 100))
+
+    provider = get_provider("razorpay")
+    if not provider:
+        raise HTTPException(503, "Razorpay is not configured")
+
+    # Idempotency — if every SR already carries the same order_id and
+    # amount, reuse it.
+    existing_ids = {s.get("razorpay_order_id") for s in srs}
+    existing_amounts = {s.get("razorpay_order_amount_paise") for s in srs}
+    if len(existing_ids) == 1 and existing_amounts == {amount_paise}:
+        existing = next(iter(existing_ids))
+        if existing:
+            return {
+                "order_id": existing, "amount": amount_paise, "currency": "INR",
+                "key_id": provider.key_id, "demo": provider.demo,
+                "prefill": {"name": c.get("name"), "email": c.get("email"),
+                              "contact": c.get("phone")},
+                "reused": True,
+                "booking_group_id": gid,
+                "grand_total": grand_total,
+                "per_sr": totals_per_sr,
+            }
+
+    order = await provider.create_order(
+        amount=amount_paise, currency="INR",
+        meta={"customer_id": c["id"], "booking_group_id": gid,
+                "purpose": "pay_and_book_multi_date",
+                "sr_count": len(srs)},
+    )
+    if not order or not order.get("order_id"):
+        raise HTTPException(503, "Failed to create Razorpay order")
+    await db.service_requests.update_many(
+        {"tenant_id": tid, "booking_group_id": gid,
+          "customer_id": c["id"]},
+        {"$set": {
+            "razorpay_order_id": order["order_id"],
+            "razorpay_order_amount_paise": amount_paise,
+            "razorpay_order_created_at": _utcnow().isoformat(),
+        }},
+    )
+    return {
+        "order_id": order["order_id"], "amount": amount_paise, "currency": "INR",
+        "key_id": order.get("key_id"), "demo": order.get("demo", False),
+        "checkout_url": order.get("checkout_url"),
+        "prefill": {"name": c.get("name"), "email": c.get("email"),
+                      "contact": c.get("phone")},
+        "booking_group_id": gid,
+        "grand_total": grand_total,
+        "per_sr": totals_per_sr,
+    }
+
+
+@router.post("/me/service-requests/group/{gid}/refresh-payment")
+async def me_group_refresh_payment(gid: str,
+                                     c: dict = Depends(get_current_customer)):
+    """Group-level reconciliation. Same semantics as the per-SR poll
+    but reuses the SR-level helper against ONE unpaid member of the
+    group (the flip helper propagates across siblings)."""
+    tid = c["tenant_id"]
+    # Iter 202 fix · pick an unpaid sibling so we actually reconcile the
+    # remainder of the group. Falls back to any member if none unpaid.
+    sr = await db.service_requests.find_one(
+        {"tenant_id": tid, "customer_id": c["id"],
+          "booking_group_id": gid,
+          "paid_upfront": {"$ne": True}},
+        {"_id": 0, "id": 1},
+    ) or await db.service_requests.find_one(
+        {"tenant_id": tid, "customer_id": c["id"], "booking_group_id": gid},
+        {"_id": 0, "id": 1},
+    )
+    if not sr:
+        raise HTTPException(404, "Booking group not found")
+    return await me_sr_refresh_payment(sr["id"], c)
 
 
 # ---------- Customer Bag Requests + Summary ----------

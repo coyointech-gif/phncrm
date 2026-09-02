@@ -627,6 +627,39 @@ async def public_verify(body: VerifyIn):
 
 
 # --------------------------- Webhook ---------------------------
+async def _handle_sr_payment_webhook(order_id: str, payment_id: str,
+                                       event: str, pe: dict) -> int:
+    """Iter 202 · Flip pay-and-book SR(s) when Razorpay confirms
+    capture via webhook. Handles both single-SR and multi-date group
+    bookings — the SR-side helper walks siblings when a
+    `booking_group_id` is present. Returns the number of SRs flipped.
+    """
+    if event not in ("payment.captured", "order.paid"):
+        return 0
+    srs = await db.service_requests.find(
+        {"razorpay_order_id": order_id, "paid_upfront": {"$ne": True}},
+        {"_id": 0},
+    ).to_list(50)
+    if not srs:
+        return 0
+    # Late-import to avoid a routing cycle
+    from me_service_requests_routes import _mark_sr_paid_upfront
+    flipped = 0
+    for sr in srs:
+        # Amount safety-net: only auto-flip when the paid amount
+        # matches what the SR was priced for.
+        expected = sr.get("razorpay_order_amount_paise")
+        if expected and int(pe.get("amount") or 0) != int(expected):
+            continue
+        ok = await _mark_sr_paid_upfront(
+            sr, payment_id,
+            source="pay_and_book_razorpay_webhook",
+        )
+        if ok:
+            flipped += 1
+    return flipped
+
+
 @router.post("/webhook")
 async def razorpay_webhook(request: Request):
     """Razorpay POSTs here on payment.captured / payment.failed / order.paid.
@@ -653,12 +686,53 @@ async def razorpay_webhook(request: Request):
     pe = (payload.get("payload", {}).get("payment", {}) or {}).get("entity", {}) or {}
     order_id = pe.get("order_id")
     payment_id = pe.get("id")
+    # Iter 202 fix · order.paid payloads carry ONLY payload.order.entity
+    # (no payment.entity). Fall back to the order entity + resolve the
+    # captured payment id via SDK so the SR still reconciles.
+    if not order_id:
+        oe = (payload.get("payload", {}).get("order", {}) or {}).get("entity", {}) or {}
+        order_id = oe.get("id")
+        if order_id:
+            # Trust the signed order-entity amount — Razorpay signed the
+            # whole payload, so we don't need `fetch_order_payments` to
+            # know the paid total. Payment id can still be resolved via
+            # SDK when available.
+            if oe.get("amount") is not None:
+                pe = dict(pe or {})
+                pe.setdefault("amount", oe.get("amount"))
+            if not payment_id:
+                try:
+                    from payment_providers import get_provider
+                    provider = get_provider("razorpay")
+                    if provider:
+                        payments = provider.fetch_order_payments(order_id)
+                        captured = next((p for p in payments if p.get("status") == "captured"), None)
+                        if captured:
+                            payment_id = captured.get("id")
+                            pe["amount"] = pe.get("amount") or captured.get("amount")
+                            pe["status"] = captured.get("status")
+                except Exception:  # noqa: BLE001
+                    pass
+            # Synthesise a payment_id if the SDK didn't help — the webhook
+            # only fires for genuine order.paid events, so the DB flip is
+            # still safe (idempotent via SR.paid_upfront guard).
+            if not payment_id:
+                payment_id = f"order_paid:{order_id}"
     if not order_id:
         return {"received": True, "skipped": True}
 
+    # Iter 202 · Route the webhook to the correct handler. An order can
+    # belong to an invoice (`db.payments` row) OR a pay-and-book SR
+    # (`db.service_requests.razorpay_order_id`). Handle both paths so a
+    # webhook arriving while the customer is still on Razorpay's page
+    # can reconcile either flow.
+    sr_hits = await _handle_sr_payment_webhook(order_id, payment_id, event, pe)
+
     pay = await db.payments.find_one({"razorpay_order_id": order_id}, {"_id": 0})
     if not pay:
-        # Record orphan webhook for forensics
+        if sr_hits:
+            return {"received": True, "sr_hits": sr_hits, "event": event}
+        # Orphan — no invoice payment row AND no SR match. Save for forensics.
         await db.payments.insert_one({
             "id": new_id(), "tenant_id": (pe.get("notes") or {}).get("tenant_id", "*"),
             "razorpay_order_id": order_id,
@@ -691,7 +765,11 @@ async def razorpay_webhook(request: Request):
     if new_status == "captured":
         # Re-read the payment row so _mark_invoice_paid sees the just-stamped payment_id
         pay = await db.payments.find_one({"razorpay_order_id": order_id}, {"_id": 0}) or pay
-        await _mark_invoice_paid(pay["tenant_id"], pay["invoice_id"], pay)
+        # Iter 202 · Only orchestrate invoice flip when this payment row
+        # is actually linked to an invoice. Pay-and-book SR rows are
+        # already handled by `_handle_sr_payment_webhook` above.
+        if pay.get("invoice_id"):
+            await _mark_invoice_paid(pay["tenant_id"], pay["invoice_id"], pay)
 
     return {"received": True, "event": event, "status": new_status}
 

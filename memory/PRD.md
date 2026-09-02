@@ -9846,3 +9846,39 @@ in-transit / with the staff until the challan is closed.
 - Real Razorpay end-to-end (customer payment through to `paid_upfront=true` flip on production) — pending user test on live keys.
 - Payment reconciliation webhook / poll — still on backlog from Iter 200.
 
+
+### Iter 202 (2026-02) — Payment reconciliation + Multi-date Pay & Book
+
+**Features / fixes**:
+1. **Multi-date Pay & Book** — customer picks 2-6 dates in one wizard flow:
+   - New banner (`mr-multi-date-banner`): _"Pay Now & Schedule Multiple Service Dates! …"_ with a toggle.
+   - When toggled ON, the date grid becomes multi-select (checkboxes), the wallet `Confirm` button is hidden, and only `Pay & Book · N dates · ₹X` is shown.
+   - New endpoints: `POST /me/service-requests/multi-book` (creates N SRs sharing a `booking_group_id`, wallet + duplicate guards inherited), `POST /me/service-requests/group/{gid}/razorpay-order` (single combined Razorpay Order, idempotent), `POST /me/service-requests/group/{gid}/refresh-payment` (group reconciler — picks an unpaid sibling).
+   - `razorpay-verify` propagates `paid_upfront` across every group sibling in one call.
+   - Multi-date grid greys-out already-booked dates so the customer never hits the duplicate-guard mid-flow.
+2. **Payment reconciliation** — no more "customer paid, tab closed, SR stuck":
+   - `POST /me/service-requests/{id}/refresh-payment` and `.../group/{gid}/refresh-payment` — customer-app poll that calls `client.order.payments(order_id)` and flips paid when a captured payment matches.
+   - Razorpay webhook (`POST /api/payments/razorpay/webhook`) now branches to `_handle_sr_payment_webhook` which flips SR pay-and-book rows (single + group) on `payment.captured` and `order.paid`. Idempotent via `paid_upfront` guard.
+   - Handler reads `order_id` from `payload.payment.entity` **or** `payload.order.entity` — some Razorpay integrations send order-only payloads on `order.paid`.
+   - Amount safety-net at both webhook and refresh: rejects any payment whose paise total doesn't match the order the SR was priced for.
+   - Wizard's `Pay & Book` modal `ondismiss` handler now calls `refresh-payment` so tabs closed mid-payment still reconcile automatically.
+3. **Robustness fixes** (from iter202 testing report):
+   - `_push_event` now defaults `actor` to `{id: "system"}` and `_mark_sr_paid_upfront` wraps the event push in try/except — a webhook can no longer 500 mid-loop, so every sibling flips in one delivery.
+   - `_mark_sr_paid_upfront` uses a compound `$ne: True` filter so double webhook deliveries no-op.
+   - `_handle_sr_payment_webhook` sets `payment_source = pay_and_book_razorpay_webhook` and pulls into the SR pipeline BEFORE the invoice-payment branch to avoid `KeyError('invoice_id')` on SR-only webhooks.
+   - `multi-book` returns a string detail on all-fail (was `[object Object]`) and stamps `booking_group_size = len(created)` (not requested count), so partial failures never overcharge.
+   - Frontend surfaces `errors[]` to the customer via a warning toast when some dates fail before opening Razorpay.
+   - Pluralisation: `Pay & Book · 1 date`, `Pay & Book · 2 dates`.
+   - `Pay & Book` button disables with a title-tooltip when `multiDates.length < 2` in multi mode.
+
+**Verified**
+- Backend pytest: `test_iter202_multibook_webhook.py` 22/22, `test_iter200_razorpay_sr.py` 12/12, `test_iter199_fixes.py` 9/1 pass/skip. **43 pass, 1 skip.**
+- Frontend @ 390×900: banner + toggle render on NORMAL home_service with ≥2 dates; multi-select updates count + Pay & Book label + hides Confirm; already-booked dates greyed with "booked" tag.
+- Live curl: multi-book(3) → ₹1500 Razorpay live order (`order_TXEIa…`), verify propagates across all 3 SRs, webhook (both `payment.captured` and `order.paid`-order-only) reconciles idempotently.
+
+**Open (deferred)**
+- Multi-book is sequential (~500ms per SR); switch to `asyncio.gather` when N > 3 becomes common.
+- Group razorpay-order abandons an in-flight order if the customer changes their date list — should cancel the old Razorpay order first.
+- Address occasionally saved as `""` on wizard-created SRs (pre-existing iter200 issue, low impact — customer can edit later).
+- `MeRequests.jsx` (~1230 lines) still needs the wizard-step component split.
+

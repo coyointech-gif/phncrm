@@ -141,6 +141,24 @@ class RazorpayProvider:
             logger.exception("Razorpay payment.fetch failed for %s", payment_id)
             return None
 
+    def fetch_order_payments(self, order_id: str) -> list:
+        """Iter 202 · List all payments for a given Razorpay Order.
+
+        Powers the /refresh-payment poll so a customer who closed their
+        tab mid-payment can reconcile the SR without waiting for the
+        webhook. Returns items shaped like fetch_payment(); empty list
+        in demo or on error.
+        """
+        client = _rzp_client()
+        if client is None:
+            return []
+        try:
+            resp = client.order.payments(order_id)
+            return list((resp or {}).get("items") or [])
+        except Exception:  # noqa: BLE001
+            logger.exception("Razorpay order.payments failed for %s", order_id)
+            return []
+
     async def verify_webhook(self, payload: bytes, signature: str) -> bool:
         client = _rzp_client()
         if client is None:
