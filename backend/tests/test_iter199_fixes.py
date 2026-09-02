@@ -153,9 +153,10 @@ class TestCustomerSrCreate:
         sr = _create_sr(cust_client, created_sr_ids, paid_upfront=True,
                         extra_ids=[pick["id"]])
 
-        # response assertions
-        assert sr["paid_upfront"] is True
-        assert sr["payment_status"] == "paid"
+        # response assertions — Iter200: client paid_upfront is INTENT only
+        assert sr["paid_upfront"] is False
+        assert sr["payment_status"] == "unpaid"
+        assert sr["pay_and_book_intent"] is True
         assert pick["id"] in sr["extra_charge_ids"]
         assert sr["package_name"]
         assert float(sr["package_price"]) > 0
@@ -171,15 +172,16 @@ class TestCustomerSrCreate:
         doc = mongo.service_requests.find_one({"id": sr["id"]}, {"_id": 0})
         assert doc is not None
         assert pick["id"] in doc["extra_charge_ids"]
-        assert doc["paid_upfront"] is True
-        assert doc["payment_status"] == "paid"
+        assert doc["paid_upfront"] is False
+        assert doc["payment_status"] == "unpaid"
+        assert doc["pay_and_book_intent"] is True
 
         # list endpoint enrichment
         rows = cust_client.get(f"{BASE_URL}/api/me/service-requests", timeout=60)
         assert rows.status_code == 200
         row = next((x for x in rows.json() if x["id"] == sr["id"]), None)
         assert row is not None
-        assert row["paid_upfront"] is True
+        assert row["paid_upfront"] is False
         assert row["extra_charges_total"] >= pick["amount"]
         assert row["package_price"] > 0
 
@@ -229,6 +231,13 @@ class TestPrepaidInvoice:
     def test_prepaid_sr_invoice_is_paid_after_finalize(self, cust_client, admin_client,
                                                         mongo, created_sr_ids):
         sr = _create_sr(cust_client, created_sr_ids, paid_upfront=True)
+        # Iter200: paid_upfront is now only set by razorpay-verify. Simulate a
+        # verified payment so the prepaid-invoice flow can still be exercised.
+        mongo.service_requests.update_one(
+            {"id": sr["id"]},
+            {"$set": {"paid_upfront": True, "payment_status": "paid",
+                      "payment_source": "pay_and_book_razorpay"}},
+        )
         self._complete(mongo, sr["id"])
         r = admin_client.post(f"{BASE_URL}/api/finance/invoices/from-request/{sr['id']}", timeout=90)
         assert r.status_code == 200, f"{r.status_code}: {r.text[:400]}"
@@ -274,10 +283,15 @@ class TestPrepaidInvoice:
 # ------------------- admin SR detail payload (FE panel source) -------------------
 class TestAdminSrDetail:
     def test_admin_detail_exposes_customer_confirmed_fields(self, cust_client, admin_client,
-                                                             created_sr_ids):
+                                                             mongo, created_sr_ids):
         lst = cust_client.get(f"{BASE_URL}/api/me/extra-charges-list", timeout=60)
         pick = lst.json()[0]
         sr = _create_sr(cust_client, created_sr_ids, paid_upfront=True, extra_ids=[pick["id"]])
+        # Iter200: simulate the server-verified Razorpay payment
+        mongo.service_requests.update_one(
+            {"id": sr["id"]},
+            {"$set": {"paid_upfront": True, "payment_status": "paid"}},
+        )
         r = admin_client.get(f"{BASE_URL}/api/service-requests/{sr['id']}", timeout=60)
         assert r.status_code == 200, r.text[:300]
         d = r.json()

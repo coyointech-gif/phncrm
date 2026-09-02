@@ -108,6 +108,12 @@ export default function ServiceRequestDetail() {
                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20] border border-[#C8E6C9]">
                     <CheckCircle size={10} weight="fill"/>Paid · Pay & Book
                   </span>
+                ) : r.razorpay_order_id ? (
+                  <span data-testid="sr-awaiting-payment-pill"
+                         className="inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#FEE9C0] text-[#7A5A11] border border-[#F5D688]"
+                         title="Customer opened Razorpay Checkout but hasn't completed payment yet">
+                    Awaiting payment
+                  </span>
                 ) : (
                   <span data-testid="sr-unpaid-pill"
                          className="inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#F9E4B7] text-[#7A5A11] border border-[#E5DAB7]">
@@ -278,97 +284,290 @@ export default function ServiceRequestDetail() {
                 <div className="text-sm mt-1">{r.description}</div>
               </div>
             )}
-            {/* Iter 199 — Customer-confirmed booking snapshot: package,
-                priority, payment status + extra charges. Only shown when
-                the SR was created by the customer app. */}
+            {/* Iter 200 — booking-time chips (priority + service type + paid
+                status). The full package/extras breakdown lives in the
+                "Total payable" panel below, so this row is now a compact
+                strip instead of a full card. */}
             {r.source === "customer_app" && (
               <div className="mt-4 pt-4 border-t border-[#E5E2D9]" data-testid="sr-customer-confirmed">
                 <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-2">
                   Customer confirmed at booking
                 </div>
-                <div className="rounded-md border border-[#E5E2D9] bg-[#F7F6F2] p-3 space-y-2 text-xs">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780]">Package</div>
-                      <div className="font-medium text-[#1A1A1A]" data-testid="sr-confirmed-package">
-                        {r.package_name || r.package_id}
-                      </div>
-                      {r.package_billing_cycle && (
-                        <div className="text-[10px] text-[#8A8780] uppercase tracking-[0.14em] mt-0.5">
-                          {String(r.package_billing_cycle).replace(/_/g, " ")}
-                        </div>
-                      )}
-                    </div>
-                    {r.package_price != null && (
-                      <div className="text-right">
-                        <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780]">Base</div>
-                        <div className="font-mono text-[#1A1A1A]">₹{Number(r.package_price).toFixed(0)}</div>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-2 items-center">
-                    <span className={`inline-flex px-2 py-0.5 rounded text-[9px] uppercase tracking-wider border ${PRIORITY_STYLE[r.priority] || PRIORITY_STYLE.NORMAL}`}>
-                      Priority · {r.priority}
+                <div className="flex flex-wrap gap-2 items-center">
+                  <span className={`inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider border ${PRIORITY_STYLE[r.priority] || PRIORITY_STYLE.NORMAL}`}>
+                    Priority · {r.priority}
+                  </span>
+                  {r.paid_upfront || r.payment_status === "paid" ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20] border border-[#C8E6C9]"
+                           data-testid="sr-confirmed-paid">
+                      <CheckCircle size={10} weight="fill"/>Paid · Pay & Book
                     </span>
-                    {r.paid_upfront || r.payment_status === "paid" ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[9px] uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20] border border-[#C8E6C9]"
-                             data-testid="sr-confirmed-paid">
-                        <CheckCircle size={9} weight="fill"/>Paid · Pay & Book
-                      </span>
-                    ) : (
-                      <span className="inline-flex px-2 py-0.5 rounded text-[9px] uppercase tracking-wider bg-[#F9E4B7] text-[#7A5A11] border border-[#E5DAB7]"
-                             data-testid="sr-confirmed-unpaid">
-                        Payment pending
-                      </span>
-                    )}
-                    {r.service_category_type && (
-                      <span className="inline-flex px-2 py-0.5 rounded text-[9px] uppercase tracking-wider bg-white text-[#5C5A55] border border-[#E5E2D9]">
-                        {String(r.service_category_type).replace(/_/g, " ")}
-                      </span>
-                    )}
-                  </div>
-                  {(r.extra_charges || []).length > 0 && (
-                    <div>
-                      <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780] mb-1">
-                        Extra charges confirmed
-                      </div>
-                      <div className="space-y-1" data-testid="sr-extra-charges">
-                        {r.extra_charges.map((ec) => (
-                          <div key={ec.id}
-                                data-testid={`sr-extra-${ec.id}`}
-                                className="flex items-center justify-between text-[11px]">
-                            <span className="text-[#1A1A1A]">
-                              {ec.label}
-                              {ec.priority && (
-                                <span className="ml-1 text-[9px] text-[#8A8780] uppercase tracking-wider">
-                                  · auto ({ec.priority})
-                                </span>
-                              )}
-                            </span>
-                            <span className="font-mono text-[#7A2E18]">
-                              +₹{Number(ec.amount).toFixed(2)}
-                            </span>
-                          </div>
-                        ))}
-                        <div className="flex items-center justify-between pt-1 mt-1 border-t border-[#E5E2D9] text-[11px] font-semibold">
-                          <span>Extras subtotal</span>
-                          <span className="font-mono" data-testid="sr-extra-total">
-                            ₹{Number(r.extra_charges_total || 0).toFixed(2)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+                  ) : r.razorpay_order_id ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#FEE9C0] text-[#7A5A11] border border-[#F5D688]"
+                           data-testid="sr-confirmed-pay-attempted"
+                           title="Customer opened Razorpay checkout but hasn't completed payment yet">
+                      Awaiting payment
+                    </span>
+                  ) : r.pay_and_book_intent ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#F9E4B7] text-[#7A5A11] border border-[#E5DAB7]"
+                           data-testid="sr-confirmed-intent">
+                      Pay & Book · pending
+                    </span>
+                  ) : (
+                    <span className="inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#F9E4B7] text-[#7A5A11] border border-[#E5DAB7]"
+                           data-testid="sr-confirmed-unpaid">
+                      Payment pending
+                    </span>
                   )}
-                  <div className="text-[10px] text-[#7A2E18] bg-[#FEE2E2] border border-[#F4C7B9] rounded p-2 leading-snug mt-2">
-                    <strong>Note:</strong> If the collected quantity exceeds the
-                    package allowance, extra-quantity charges will be added
-                    automatically to the final invoice.
-                  </div>
+                  {r.service_category_type && (
+                    <span className="inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-white text-[#5C5A55] border border-[#E5E2D9]">
+                      {String(r.service_category_type).replace(/_/g, " ")}
+                    </span>
+                  )}
+                  <span className="text-[10px] text-[#8A8780]" data-testid="sr-confirmed-package">
+                    {r.package_name || r.package_id || ""}
+                  </span>
                 </div>
               </div>
             )}
             {/* Iter 64 — attached bag deliveries (Iter 61 clubbing) */}
           </div>
+
+          {/* Iter 200 — Total payable summary (before service scheduling).
+              Only rendered when there is an actual package or a non-zero
+              payable — a route/admin-created SR with no package would
+              otherwise show ₹0.00 next to a real invoice total. */}
+          {(r.package_id || (r.payable_total || 0) > 0) && (
+          <div className="bg-white border border-[#E5E2D9] rounded-md p-5" data-testid="sr-payable">
+            <div className="flex items-center justify-between mb-3">
+              <div className="font-heading text-lg">Total payable</div>
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">
+                Before service {r.completed_at ? "· pre-service snapshot" : "schedule"}
+              </div>
+            </div>
+            <div className="rounded-md border border-[#E5E2D9] divide-y divide-[#E5E2D9] text-sm">
+              <div className="px-4 py-2 flex items-center justify-between">
+                <span className="text-[#5C5A55]">Package rate
+                  <span className="ml-2 text-[10px] uppercase tracking-wider text-[#8A8780]">
+                    {r.package_name || "—"}
+                  </span>
+                </span>
+                <span className="font-mono" data-testid="sr-payable-pkg">
+                  ₹{Number(r.package_price || 0).toFixed(2)}
+                </span>
+              </div>
+              {(r.extra_charges || []).length > 0 ? (
+                (r.extra_charges || []).map((ec) => (
+                  <div key={ec.id} className="px-4 py-2 flex items-center justify-between">
+                    <span className="text-[#5C5A55]">
+                      {ec.label}
+                      {ec.priority && (
+                        <span className="ml-1 text-[10px] text-[#8A8780] uppercase tracking-wider">
+                          · auto ({ec.priority})
+                        </span>
+                      )}
+                    </span>
+                    <span className="font-mono text-[#7A2E18]">+₹{Number(ec.amount).toFixed(2)}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="px-4 py-2 text-[11px] text-[#8A8780] italic">No extra charges</div>
+              )}
+              <div className="px-4 py-2 flex items-center justify-between bg-[#F7F6F2]">
+                <span className="font-semibold">Grand total payable</span>
+                <span className="font-mono font-semibold" data-testid="sr-payable-total">
+                  ₹{Number(r.payable_total ?? ((r.package_price || 0) + (r.extra_charges_total || 0))).toFixed(2)}
+                </span>
+              </div>
+              <div className="px-4 py-2 flex items-center justify-between">
+                <span className="text-[#5C5A55]">Payment status</span>
+                {r.paid_upfront || r.payment_status === "paid" ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20] border border-[#C8E6C9]"
+                         data-testid="sr-payable-paid">
+                    <CheckCircle size={10} weight="fill"/>Paid
+                    {r.payment_source === "pay_and_book_razorpay" ? " · Razorpay" : ""}
+                  </span>
+                ) : r.razorpay_order_id ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#FEE9C0] text-[#7A5A11] border border-[#F5D688]"
+                         data-testid="sr-payable-awaiting">
+                    Awaiting payment · Razorpay order created
+                  </span>
+                ) : (
+                  <span className="inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#F9E4B7] text-[#7A5A11] border border-[#E5DAB7]"
+                         data-testid="sr-payable-unpaid">
+                    Payment pending
+                  </span>
+                )}
+              </div>
+              {r.paid_at && (
+                <div className="px-4 py-2 flex items-center justify-between text-[11px] text-[#8A8780]">
+                  <span>Paid at</span>
+                  <span className="font-mono">{new Date(r.paid_at).toLocaleString()}</span>
+                </div>
+              )}
+              {r.razorpay_payment_id && (
+                <div className="px-4 py-2 flex items-center justify-between text-[11px] text-[#8A8780]">
+                  <span>Razorpay ref</span>
+                  <span className="font-mono">{r.razorpay_payment_id}</span>
+                </div>
+              )}
+            </div>
+            {r.completed_at && (
+              <div className="mt-2 text-[10px] text-[#5C5A55]">
+                Note — the excess-quantity waste collected on-site is billed separately on the invoice below.
+              </div>
+            )}
+          </div>
+          )}
+
+          {/* Iter 200 — Assignment & Job execution snapshot */}
+          {(r.assigned_staff_name || r.task || r.scheduled_date) && (
+            <div className="bg-white border border-[#E5E2D9] rounded-md p-5" data-testid="sr-job-execution">
+              <div className="font-heading text-lg mb-3">Assignment & job execution</div>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+                {r.assigned_staff_name && (
+                  <Row k="Assigned staff" v={
+                    <span data-testid="sr-job-staff" className="inline-flex items-center gap-1">
+                      <Truck size={11}/>{r.assigned_staff_name}
+                    </span>
+                  }/>
+                )}
+                {r.assigned_vehicle_no && (
+                  <Row k="Vehicle" v={r.assigned_vehicle_no}/>
+                )}
+                {r.scheduled_date && (
+                  <Row k="Scheduled" v={`${r.scheduled_date}${r.scheduled_slot ? " · " + r.scheduled_slot : ""}`}/>
+                )}
+                {r.task?.sequence != null && (
+                  <Row k="Route order" v={`#${r.task.sequence}`}/>
+                )}
+                {r.task?.status && (
+                  <Row k="Task status" v={
+                    <span data-testid="sr-job-task-status"
+                           className={`inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider ${
+                             r.task.status === "completed" ? "bg-[#2D5A27] text-white"
+                               : r.task.status === "in_progress" ? "bg-[#F9E4B7] text-[#7A5A11]"
+                               : "bg-[#E5E2D9] text-[#5C5A55]"
+                           }`}>
+                      {String(r.task.status).replace(/_/g, " ")}
+                    </span>
+                  }/>
+                )}
+                {r.task?.started_at && (
+                  <Row k="Job started" v={
+                    <span data-testid="sr-job-started">
+                      {new Date(r.task.started_at).toLocaleString()}
+                      {r.task.started_by_staff_name && (
+                        <span className="text-[10px] text-[#8A8780] ml-1">
+                          by {r.task.started_by_staff_name}
+                        </span>
+                      )}
+                    </span>
+                  }/>
+                )}
+                {r.task?.arrival_time && (
+                  <Row k="Arrived at site" v={new Date(r.task.arrival_time).toLocaleString()}/>
+                )}
+                {r.task?.completed_at && (
+                  <Row k="Job completed" v={
+                    <span data-testid="sr-job-completed">
+                      {new Date(r.task.completed_at).toLocaleString()}
+                    </span>
+                  }/>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Iter 200 — After-service invoice snapshot */}
+          {r.invoice && (
+            <div className="bg-white border border-[#E5E2D9] rounded-md p-5" data-testid="sr-invoice-panel">
+              <div className="flex items-center justify-between mb-3">
+                <div className="font-heading text-lg">After-service invoice</div>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider ${
+                  r.invoice.status === "issued" || r.invoice.status === "paid"
+                    ? "bg-[#C8E6C9] text-[#1B5E20]"
+                    : "bg-[#F9E4B7] text-[#7A5A11]"
+                }`} data-testid="sr-invoice-status">
+                  {r.invoice.status || "draft"}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
+                <Row k="Invoice #" v={
+                  <span className="font-mono" data-testid="sr-invoice-no">{r.invoice.invoice_no || "—"}</span>
+                }/>
+                <Row k="Payment" v={
+                  r.invoice.payment_status === "paid" ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20]"
+                           data-testid="sr-invoice-paid">
+                      <CheckCircle size={10} weight="fill"/>Paid
+                    </span>
+                  ) : (
+                    <span className="inline-flex px-2 py-0.5 rounded text-[10px] uppercase tracking-wider bg-[#F9E4B7] text-[#7A5A11]"
+                           data-testid="sr-invoice-unpaid">
+                      Unpaid
+                    </span>
+                  )
+                }/>
+                {r.invoice.subtotal != null && (
+                  <Row k="Subtotal" v={<span className="font-mono">₹{Number(r.invoice.subtotal).toFixed(2)}</span>}/>
+                )}
+                {r.invoice.excess_total != null && r.invoice.excess_total > 0 && (
+                  <Row k="Excess-quantity" v={
+                    <span className="font-mono text-[#7A2E18]" data-testid="sr-invoice-excess">
+                      +₹{Number(r.invoice.excess_total).toFixed(2)}
+                      {r.invoice.excess_kg != null && (
+                        <span className="ml-1 text-[10px] text-[#8A8780]">
+                          ({Number(r.invoice.excess_kg).toFixed(2)} kg over allowance)
+                        </span>
+                      )}
+                    </span>
+                  }/>
+                )}
+                <Row k="Grand total" v={
+                  <span className="font-mono font-semibold" data-testid="sr-invoice-total">
+                    ₹{Number(r.invoice.total || 0).toFixed(2)}
+                  </span>
+                }/>
+                {(r.invoice.issued_at || r.invoice.issued_date || r.invoice.issued_on) && (
+                  <Row k="Issued" v={new Date(r.invoice.issued_at || r.invoice.issued_date || r.invoice.issued_on).toLocaleString()}/>
+                )}
+                {r.invoice.paid_at && (
+                  <Row k="Paid at" v={new Date(r.invoice.paid_at).toLocaleString()}/>
+                )}
+                {r.invoice.prepaid && (
+                  <Row k="Source" v={<span className="text-[10px] uppercase tracking-wider text-[#1B5E20]">Prepaid at booking</span>}/>
+                )}
+              </div>
+              {r.invoice.excess_lines && r.invoice.excess_lines.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-[#E5E2D9]">
+                  <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-1">Excess-quantity breakdown</div>
+                  <div className="space-y-1 text-xs" data-testid="sr-invoice-excess-lines">
+                    {r.invoice.excess_lines.map((el, i) => (
+                      <div key={i} className="flex items-center justify-between">
+                        <span>{el.category || el.name} · {el.excess_kg ?? el.kg} kg × ₹{el.rate}</span>
+                        <span className="font-mono text-[#7A2E18]">+₹{Number(el.amount || 0).toFixed(2)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="mt-3 flex gap-2">
+                <Link to={`/finance/invoices?invoice=${r.invoice.id}`}
+                       data-testid="sr-invoice-open"
+                       className="h-9 px-3 border border-[#2D5A27] text-[#2D5A27] hover:bg-[#2D5A27] hover:text-white rounded text-xs inline-flex items-center gap-1.5">
+                  Open in Finance
+                </Link>
+                {r.invoice.pdf_url && (
+                  <a href={r.invoice.pdf_url} target="_blank" rel="noreferrer"
+                      data-testid="sr-invoice-pdf"
+                      className="h-9 px-3 border border-[#E5E2D9] rounded text-xs inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+                    Download PDF
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="bg-white border border-[#E5E2D9] rounded-md">
             <div className="px-5 py-3 border-b border-[#E5E2D9] text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] flex items-center gap-1">

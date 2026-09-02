@@ -144,10 +144,13 @@ async def me_create(body: CustomerRequestIn,
         "priority": priority,
         "requires_admin_confirmation": requires_admin_confirmation,
         "extra_charge_ids": extra_charge_ids,
-        # Iter 199 · Customer prepayment intent. When True, the invoice
-        # generated from this SR will be marked payment_status=paid.
-        "paid_upfront": bool(body.paid_upfront),
-        "payment_status": "paid" if body.paid_upfront else "unpaid",
+        # Iter 200 · Client can only signal INTENT to pay upfront. The
+        # actual `paid_upfront` flag is flipped by
+        # /me/service-requests/{id}/razorpay-verify after the server
+        # verifies the Razorpay signature. Never trust the client here.
+        "paid_upfront": False,
+        "payment_status": "unpaid",
+        "pay_and_book_intent": bool(body.paid_upfront),
         "description": body.description,
         "photos": body.photos,
         "estimated_weight_kg": body.estimated_weight_kg,
@@ -616,6 +619,203 @@ async def me_preview_bill(body: MeBillPreviewIn,
         "charges_total": round(charges_total, 2),
         "total": round(package_price + charges_total, 2),
     }
+
+
+# ══════════════════════════════════════════════════════════════════════
+# Iter 200 · Pay & Book Now — real Razorpay Orders flow
+# ══════════════════════════════════════════════════════════════════════
+# 1. Customer submits the SR normally (paid_upfront intent only).
+# 2. Client calls POST /me/service-requests/{id}/razorpay-order → we
+#    RE-COMPUTE the total server-side from package + confirmed extra
+#    charges, create a Razorpay Order, persist it on the SR, and hand
+#    back {order_id, key_id, amount, currency, prefill} for React
+#    Standard Checkout.
+# 3. Razorpay Checkout returns razorpay_payment_id + signature.
+# 4. Client calls POST /me/service-requests/{id}/razorpay-verify with
+#    the three signed fields; we verify the HMAC-SHA256 signature
+#    server-side and ONLY THEN flip `paid_upfront=true` and
+#    `payment_status=paid` on the SR.
+# 5. Reusing the endpoint is idempotent — an already-paid SR returns
+#    204 No-Change without charging again.
+# ---------------------------------------------------------------------
+
+async def _sr_computed_total(sr: dict) -> dict:
+    """Recompute the SR bill server-side. Never trust client-side totals."""
+    tid = sr["tenant_id"]
+    pkg = await db.packages.find_one(
+        {"tenant_id": tid, "id": sr.get("package_id")},
+        {"_id": 0, "price": 1, "name": 1},
+    ) or {}
+    pkg_price = float(pkg.get("price") or 0)
+    charges = []
+    ids = sr.get("extra_charge_ids") or []
+    if ids:
+        async for ec in db.extra_charges.find(
+            {"tenant_id": tid, "id": {"$in": ids}}, {"_id": 0},
+        ):
+            charges.append({
+                "id": ec["id"],
+                "label": ec.get("description") or ec.get("type") or "Extra",
+                "amount": float(ec.get("amount") or 0),
+                "priority": ec.get("priority"),
+            })
+    charges_total = round(sum(c["amount"] for c in charges), 2)
+    return {
+        "package_price": pkg_price,
+        "package_name": pkg.get("name") or sr.get("package_name"),
+        "charges": charges,
+        "charges_total": charges_total,
+        "grand_total": round(pkg_price + charges_total, 2),
+    }
+
+
+@router.post("/me/service-requests/{rid}/razorpay-order")
+async def me_sr_razorpay_order(rid: str,
+                                c: dict = Depends(get_current_customer)):
+    """Create a Razorpay Order for this SR. Idempotent — if an order was
+    already created for this SR and it's not paid yet, return the same
+    order so the customer can retry Checkout without a duplicate charge."""
+    from payment_providers import get_provider  # local import — avoids cycle
+    tid = c["tenant_id"]
+    sr = await db.service_requests.find_one(
+        {"id": rid, "tenant_id": tid, "customer_id": c["id"]}, {"_id": 0},
+    )
+    if not sr:
+        raise HTTPException(404, "Request not found")
+    if sr.get("paid_upfront"):
+        return {"already_paid": True, "order_id": sr.get("razorpay_order_id")}
+    if sr.get("status") in ("CANCELLED", "REJECTED"):
+        raise HTTPException(400, f"Cannot pay for a {sr['status']} request")
+
+    totals = await _sr_computed_total(sr)
+    amount_inr = totals["grand_total"]
+    if amount_inr <= 0:
+        raise HTTPException(400, "Total payable is zero — nothing to charge")
+    amount_paise = int(round(amount_inr * 100))
+
+    provider = get_provider("razorpay")
+    if not provider:
+        raise HTTPException(503, "Razorpay is not configured")
+
+    # Idempotency: if a still-open order matches the current amount, reuse it.
+    existing = sr.get("razorpay_order_id")
+    existing_amount = sr.get("razorpay_order_amount_paise")
+    if existing and existing_amount == amount_paise:
+        return {
+            "order_id": existing,
+            "amount": amount_paise,
+            "currency": "INR",
+            "key_id": provider.key_id,
+            "demo": provider.demo,
+            "prefill": {
+                "name": c.get("name"), "email": c.get("email"),
+                "contact": c.get("phone"),
+            },
+            "reused": True,
+            "totals": totals,
+        }
+
+    order = await provider.create_order(
+        amount=amount_paise, currency="INR",
+        meta={
+            "customer_id": c["id"], "sr_id": sr["id"],
+            "request_no": sr.get("request_no"), "purpose": "pay_and_book",
+        },
+    )
+    if not order or not order.get("order_id"):
+        raise HTTPException(503, "Failed to create Razorpay order")
+    await db.service_requests.update_one(
+        {"id": rid, "tenant_id": tid},
+        {"$set": {
+            "razorpay_order_id": order["order_id"],
+            "razorpay_order_amount_paise": amount_paise,
+            "razorpay_order_created_at": _utcnow().isoformat(),
+            "razorpay_order_totals": totals,
+        }},
+    )
+    return {
+        "order_id": order["order_id"],
+        "amount": amount_paise,
+        "currency": "INR",
+        "key_id": order.get("key_id"),
+        "demo": order.get("demo", False),
+        "checkout_url": order.get("checkout_url"),
+        "prefill": {
+            "name": c.get("name"), "email": c.get("email"),
+            "contact": c.get("phone"),
+        },
+        "totals": totals,
+    }
+
+
+class SrRazorpayVerifyIn(BaseModel):
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+
+
+@router.post("/me/service-requests/{rid}/razorpay-verify")
+async def me_sr_razorpay_verify(rid: str, body: SrRazorpayVerifyIn,
+                                  c: dict = Depends(get_current_customer)):
+    """Verify Razorpay signature and mark SR as paid_upfront. Only after
+    a successful HMAC-SHA256 match do we flip the flag."""
+    from payment_providers import get_provider
+    tid = c["tenant_id"]
+    sr = await db.service_requests.find_one(
+        {"id": rid, "tenant_id": tid, "customer_id": c["id"]}, {"_id": 0},
+    )
+    if not sr:
+        raise HTTPException(404, "Request not found")
+    if sr.get("paid_upfront"):
+        return {"already_paid": True, "request_no": sr.get("request_no")}
+    if sr.get("razorpay_order_id") != body.razorpay_order_id:
+        raise HTTPException(400, "Razorpay order id mismatch")
+
+    provider = get_provider("razorpay")
+    if not provider or not provider.verify_payment_signature(body.model_dump()):
+        raise HTTPException(400, "Payment signature verification failed")
+
+    # Iter 200 · Cross-check with Razorpay's server before flipping paid.
+    # Signature alone doesn't prove capture. Reject if the payment isn't
+    # captured, is on the wrong order, or the amount doesn't match.
+    payment = provider.fetch_payment(body.razorpay_payment_id)
+    if not payment:
+        raise HTTPException(400, "Payment fetch failed — unable to verify capture")
+    if not payment.get("demo"):
+        if payment.get("status") != "captured":
+            raise HTTPException(
+                400,
+                f"Payment not captured (status={payment.get('status')}). "
+                f"Please retry from the request.",
+            )
+        if payment.get("order_id") != body.razorpay_order_id:
+            raise HTTPException(400, "Payment order_id mismatch")
+        expected_paise = sr.get("razorpay_order_amount_paise")
+        if expected_paise and int(payment.get("amount") or 0) != int(expected_paise):
+            raise HTTPException(
+                400,
+                f"Payment amount mismatch — expected {expected_paise} paise, "
+                f"received {payment.get('amount')} paise",
+            )
+
+    now = _utcnow().isoformat()
+    await db.service_requests.update_one(
+        {"id": rid, "tenant_id": tid},
+        {"$set": {
+            "paid_upfront": True,
+            "payment_status": "paid",
+            "paid_at": now,
+            "payment_source": "pay_and_book_razorpay",
+            "razorpay_payment_id": body.razorpay_payment_id,
+            "razorpay_signature_ok_at": now,
+        }},
+    )
+    await _push_event(rid, "customer_paid_upfront",
+                       actor={"id": c["id"], "name": c.get("name")},
+                       extra={"razorpay_payment_id": body.razorpay_payment_id,
+                                "amount_paise": sr.get("razorpay_order_amount_paise")})
+    return {"success": True, "request_no": sr.get("request_no"),
+             "payment_status": "paid"}
 
 
 

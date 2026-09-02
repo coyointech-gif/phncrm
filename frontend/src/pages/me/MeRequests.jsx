@@ -388,19 +388,81 @@ function CreateRequestWizard({ onClose, onCreated }) {
       .then(r => setPayAndBookEnabled(!!r.data?.pay_and_book))
       .catch(() => {});
   }, []);
+  // Iter 200 · load Razorpay Standard Checkout script once.
+  const loadRazorpayScript = () => new Promise((resolve) => {
+    if (window.Razorpay) return resolve(true);
+    const s = document.createElement("script");
+    s.src = "https://checkout.razorpay.com/v1/checkout.js";
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.body.appendChild(s);
+  });
+
   const submitAndPay = async () => {
     if (!f.package_id) { toast.error("Pick a package"); return; }
     if (!isHighOrEmergency && !f.preferred_date) { toast.error("Pick a service date"); return; }
     setBusy(true);
+    let created = null;
     try {
+      // 1. Create the SR first (paid_upfront intent). Server will keep
+      //    paid_upfront=false until the Razorpay signature is verified.
       const payload = { ...buildSrPayload(), paid_upfront: true };
       const r = await custApi.post("/me/service-requests", payload);
-      toast.success(`Request created · ${r.data.request_no}`);
-      toast.info("Opening payment page…", { duration: 3000 });
-      // TODO: swap for a real /me/service-requests/{id}/razorpay-order.
-      setTimeout(() => { window.location.href = "/me/wallet"; }, 800);
-    } catch (e) { toast.error(formatErr(e)); }
-    setBusy(false);
+      created = r.data;
+      toast.success(`Request created · ${created.request_no}`);
+      // 2. Create the Razorpay Order server-side.
+      const ord = await custApi.post(
+        `/me/service-requests/${created.id}/razorpay-order`,
+      );
+      const orderData = ord.data;
+      // 3. Load Standard Checkout script + open the modal.
+      const ok = await loadRazorpayScript();
+      if (!ok || !window.Razorpay) {
+        toast.error("Payment SDK failed to load. You can pay later from the request.");
+        onCreated?.(created); onClose?.();
+        setBusy(false); return;
+      }
+      const rzp = new window.Razorpay({
+        key: orderData.key_id,
+        amount: orderData.amount, currency: orderData.currency,
+        name: "Rescigo", description: `Pay & Book · ${created.request_no}`,
+        order_id: orderData.order_id,
+        prefill: orderData.prefill,
+        theme: { color: "#0B2B66" },
+        handler: async (resp) => {
+          try {
+            await custApi.post(
+              `/me/service-requests/${created.id}/razorpay-verify`,
+              {
+                razorpay_order_id: resp.razorpay_order_id,
+                razorpay_payment_id: resp.razorpay_payment_id,
+                razorpay_signature: resp.razorpay_signature,
+              },
+            );
+            toast.success("Payment received · slot confirmed");
+          } catch (err) {
+            toast.error(`Payment verify failed: ${formatErr(err)}`);
+          } finally {
+            onCreated?.(created); onClose?.();
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            toast.info("Payment cancelled — your request is unpaid. Pay later from My Requests.");
+            onCreated?.(created); onClose?.();
+          },
+        },
+      });
+      rzp.on("payment.failed", (evt) => {
+        toast.error(`Payment failed: ${evt?.error?.description || "unknown error"}`);
+      });
+      rzp.open();
+    } catch (e) {
+      toast.error(formatErr(e));
+      if (created) { onCreated?.(created); onClose?.(); }
+    } finally {
+      setBusy(false);
+    }
   };
   const [me, setMe] = useState(null);
   const [charges, setCharges] = useState({});

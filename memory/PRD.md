@@ -9785,3 +9785,32 @@ in-transit / with the staff until the challan is closed.
 - `paid_upfront` is currently trusted from the client; must be replaced by a real Razorpay order+webhook check before go-live (see backlog: Razorpay order endpoint).
 - Server-side validation of `extra_charge_ids` (tenant scoping) — silently dropped by `_enrich` today.
 - `MeRequests.jsx` still ~1030 lines; splitting the three step components remains worthwhile.
+
+### Iter 200 (2026-02) — Real Razorpay Pay & Book + Ops SR-detail panels
+
+**Fixes / features**:
+1. **Real Razorpay Orders integration** — `POST /me/service-requests/{id}/razorpay-order` (server-side re-computed total, idempotent — reuses existing order when amount unchanged; stamps `razorpay_order_id` + `razorpay_order_amount_paise` on the SR) and `POST /me/service-requests/{id}/razorpay-verify` (HMAC-SHA256 signature check + Razorpay `payment.fetch` cross-check confirming `status=='captured'`, matching `order_id` and matching `amount` in paise before flipping `paid_upfront=true`).
+2. **Client can no longer forge payment** — `POST /me/service-requests` records `pay_and_book_intent=true` but `paid_upfront` stays `False` / `payment_status='unpaid'` until razorpay-verify succeeds. `payment_source='pay_and_book_razorpay'` recorded on success.
+3. **`RazorpayProvider.fetch_payment(payment_id)`** — new SDK wrapper used by razorpay-verify for the cross-check; falls back to `{demo:True}` in demo mode.
+4. **Frontend Pay & Book wired end-to-end** — `submitAndPay` creates the SR, calls `/razorpay-order`, dynamically loads Razorpay `checkout.js`, opens Standard Checkout with `key_id + order_id + amount + prefill`, and posts back `razorpay_signature` for verification. Dismiss/failure cases show clear toasts and never leave a paid state.
+5. **Ops SR detail — 3 new panels** (`ServiceRequestDetail.jsx`):
+   - **Total payable** (`sr-payable`) — package rate, per-charge lines, grand total, payment status pill (Paid · Razorpay / Awaiting payment · Razorpay order created / Payment pending), Paid-at + Razorpay ref rows. Hidden when SR has no package AND payable_total==0 (avoids ₹0.00 confusion on route/admin SRs).
+   - **Assignment & job execution** (`sr-job-execution`) — assigned staff, vehicle, scheduled slot, route sequence, task status pill, Job started (timestamp + started_by_staff_name), Arrived at site, Job completed.
+   - **After-service invoice** (`sr-invoice-panel`) — invoice_no, status badge, subtotal, excess-quantity charge (with kg over allowance), grand total, issued-at, paid-at, source (Prepaid at booking), excess-lines breakdown, `Open in Finance` link + `Download PDF` when `pdf_url` set.
+6. **Sidebar payment pill** on the SR detail now shows a third state — `Awaiting payment` (yellow) when `razorpay_order_id` exists but `paid_upfront=false`, so ops can distinguish an abandoned Pay & Book attempt from a never-attempted one.
+7. **`_enrich` gains** `payable_total` (package_price + extra_charges_total), `task` snapshot (id, status, started_at, started_by_staff_name, completed_at, arrival_time, date, sequence) and `invoice` snapshot (invoice_no, status, payment_status, subtotal, excess_total, excess_lines, total, prepaid, pdf_url, ...) on every SR response.
+8. **Customer-confirmed booking strip** slimmed to a single-row chip strip (priority + payment pill + service-type + package name) — the full breakdown lives in the Total payable panel now, no duplication.
+
+**Verified**
+- Backend pytest: `test_iter200_razorpay_sr.py` — 12/12. Regression `test_iter199_fixes.py` — 9/1 pass/skip.
+- Live curl: `razorpay-order` creates real `order_TXD*` on the live key `rzp_live_SjI3sZdDarP019` (₹500 → 50000 paise). Idempotent (`reused:true` on 2nd call). Forged signature → 400. SR stays `paid_upfront=false`.
+- Frontend @ 1400×900: Route SR `SR-RT-000559` renders Assignment (sam, Job started 19-08-2026 21:21 by sam, Job completed) + After-service invoice (RSG-INV-2026-000120, ₹1780) with the payable panel correctly hidden.
+- Frontend @ 390×844 (from iter200 testing agent): mr-pay-book opens the live Razorpay modal with correct amount + order_id.
+
+**Open (deferred to backlog)**
+- Webhook / polling reconciliation for the rare "customer paid, closed tab before verify" edge case — bag requests have `refresh-payment`; SRs need the same or an `order.paid` webhook keyed on `notes.sr_id`.
+- `_enrich` N+1 — extra_charges/packages/tasks/invoices lookups run per-doc on list endpoints (up to ~2000 sequential queries on a 500-item list). Batch with `$in` per collection.
+- Server-side validation of `extra_charge_ids` tenant scoping (still silently prices unknown IDs at 0).
+- Orphaned Razorpay orders when tenant edits an extra-charge amount between two clicks — should call Razorpay's order-cancel before creating the new one.
+- `MeRequests.jsx` (1103 lines) + `ServiceRequestDetail.jsx` (630 lines) refactor into wizard-step / panel components.
+

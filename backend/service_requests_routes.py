@@ -118,6 +118,52 @@ async def _enrich(sr: dict) -> dict:
             if not sr.get("package_name"):
                 sr["package_name"] = pkg.get("name")
             sr["package_billing_cycle"] = pkg.get("billing_cycle")
+    # Iter 200 — pre-service payable summary + task-start snapshot +
+    # after-service invoice snapshot. Powers the Operations SR detail
+    # panels: total payable before schedule, live "job started" details
+    # from the field-staff app, and the resulting invoice once billed.
+    sr["payable_total"] = round(
+        float(sr.get("package_price") or 0) + float(sr.get("extra_charges_total") or 0),
+        2,
+    )
+    if sr.get("task_id"):
+        task = await db.tasks.find_one(
+            {"tenant_id": sr.get("tenant_id"), "id": sr["task_id"]},
+            {"_id": 0, "id": 1, "status": 1, "start_time": 1,
+             "started_at": 1, "started_by_staff_name": 1,
+             "started_by_staff_id": 1, "assigned_staff_name": 1,
+             "assigned_vehicle_id": 1, "route_id": 1, "date": 1,
+             "sequence": 1, "end_time": 1, "completed_at": 1,
+             "arrival_time": 1},
+        )
+        if task:
+            sr["task"] = {
+                "id": task.get("id"),
+                "status": task.get("status"),
+                "started_at": task.get("started_at") or task.get("start_time"),
+                "started_by_staff_name": task.get("started_by_staff_name")
+                                              or task.get("assigned_staff_name"),
+                "arrival_time": task.get("arrival_time"),
+                "completed_at": task.get("completed_at") or task.get("end_time"),
+                "date": task.get("date"),
+                "sequence": task.get("sequence"),
+            }
+    # Invoice snapshot — prefer finalised invoice_id, fall back to draft.
+    inv_id = sr.get("invoice_id") or sr.get("draft_invoice_id")
+    if inv_id:
+        inv = await db.invoices.find_one(
+            {"tenant_id": sr.get("tenant_id"), "id": inv_id},
+            {"_id": 0, "id": 1, "invoice_no": 1, "status": 1,
+             "payment_status": 1, "total": 1, "subtotal": 1,
+             "tax_total": 1, "issued_at": 1, "issued_date": 1,
+             "issued_on": 1, "paid_at": 1, "excess_kg": 1,
+             "excess_total": 1, "excess_lines": 1,
+             "prepaid": 1, "payment_source": 1,
+             "pdf_url": 1, "public_pay_url": 1,
+             "auto_from_request": 1},
+        )
+        if inv:
+            sr["invoice"] = inv
     return sr
 
 
