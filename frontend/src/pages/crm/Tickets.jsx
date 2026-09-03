@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { substituteTokens } from "../../lib/templateTokens";
 import { TemplatePicker } from "../../components/TemplatePicker";
+import { MagicRewrite } from "../../components/MagicRewrite";
 import { ISSUE_TAGS } from "../../lib/grievanceTags";
 import {
   Plus, X, Ticket, CheckCircle, Phone, WhatsappLogo, EnvelopeSimple,
@@ -1539,11 +1540,17 @@ function ReplyPane({ replies, draft, setDraft, onSend, sending, onTemplate, inpu
           onChange={e => setDraft(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onSend(); } }}
           placeholder="Write a reply to the customer… (Ctrl/Cmd+Enter to send)"
-          rows={2}
+          rows={5}
           data-testid="edit-tkt-reply-input"
-          className="flex-1 min-h-[42px] max-h-[120px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-none focus:border-[#2D5A27] outline-none"
+          className="flex-1 min-h-[140px] max-h-[280px] px-3 py-2 border border-[#E5E2D9] rounded-lg text-sm resize-y focus:border-[#2D5A27] outline-none"
         />
-        <TemplatePicker onPick={onTemplate}/>
+        <div className="flex flex-col gap-2 shrink-0">
+          <TemplatePicker onPick={onTemplate}/>
+          <MagicRewrite draft={draft}
+                        onAccept={(t) => setDraft(t)}
+                        testidPrefix="ticket"
+                        size="sm"/>
+        </div>
         <button type="button" onClick={onSend} disabled={sending || !draft.trim()}
                 data-testid="edit-tkt-reply-send"
                 className="h-10 px-4 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium flex items-center gap-2 shrink-0">

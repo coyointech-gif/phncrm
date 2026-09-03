@@ -114,9 +114,17 @@ def _render_ack_body(body: str, ticket: dict) -> str:
 async def post_auto_ack(ticket: dict) -> Optional[dict]:
     """Post the auto-ack as a staff reply. Returns the created reply doc
     or None if nothing was posted (e.g., a previous auto-ack exists).
+
+    Iter 207 · Only send an auto-ack for `bag_delivery_pending` tickets —
+    the generic bag-delivery template was being sent for every issue
+    (billing, complaints, etc.) which made the AI look dumb. Other
+    issue types now rely on the tag-specific AI_REPLY only.
     """
     tid = ticket["tenant_id"]
     ticket_id = ticket["id"]
+    tags = ticket.get("tags") or []
+    if "bag_delivery_pending" not in tags:
+        return None
     # Idempotency — don't stack duplicate acks if the endpoint is retried.
     already = await db.ticket_replies.find_one(
         {"ticket_id": ticket_id, "tenant_id": tid, "is_auto_ack": True},
@@ -406,6 +414,75 @@ async def _translate_reply(english_text: str, language: str) -> Optional[str]:
         log.warning("CRM AI translation LLM call failed: %s", e)
         return None
     return (out or "").strip()
+
+
+async def _rewrite_reply(draft_text: str, tone: str = "professional") -> Optional[str]:
+    """Iter 208 — Magic Rewrite: takes a rough staff draft and rewrites it
+    into a polished customer-care reply. Reuses the same Emergent LLM
+    Key stack as the triage service so we don't add a new integration.
+
+    Tones supported (best-effort — the LLM adapts):
+      - professional      (default): warm, brand-neutral, clear
+      - empathetic        : acknowledges feelings, apologetic
+      - formal_apologetic : formal register, strong apology (complaints)
+      - concise           : short, factual, no fluff
+      - friendly          : casual, warm, positive
+    """
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+    except ImportError:
+        log.warning("emergentintegrations not installed — skipping rewrite")
+        return None
+    api_key = os.environ.get("EMERGENT_LLM_KEY")
+    if not api_key:
+        log.warning("EMERGENT_LLM_KEY not set — skipping rewrite")
+        return None
+    text = (draft_text or "").strip()
+    if not text:
+        return None
+    provider, model = DEFAULT_MODEL.split(":", 1) if ":" in DEFAULT_MODEL \
+        else ("gemini", "gemini-3-flash-preview")
+
+    tone_map = {
+        "professional": "warm, professional and brand-neutral customer-care tone. Clear and concise.",
+        "empathetic":   "empathetic tone that acknowledges the customer's feelings before addressing the issue.",
+        "formal_apologetic": "formal register with a sincere apology upfront (for genuine complaints).",
+        "concise":      "very short, factual tone — no fluff, straight to the point.",
+        "friendly":     "friendly, casual but respectful tone.",
+    }
+    tone_key = (tone or "professional").strip().lower().replace("-", "_")
+    tone_desc = tone_map.get(tone_key, tone_map["professional"])
+
+    system_msg = (
+        "You are Rigo AI, a professional customer-care writing assistant "
+        "for Rescigo — a waste-management + public-health SaaS in Kerala, "
+        "India. You rewrite rough support-agent drafts into polished replies "
+        "the customer will read. STRICT RULES:\n"
+        "- Preserve the FACTS from the draft. Do NOT invent new facts, "
+        "amounts, dates, ticket numbers, names or promises.\n"
+        "- Fix grammar, spelling and tone. Remove slang, jargon, and "
+        "internal notes.\n"
+        "- Keep it short (2-5 sentences) unless the draft is clearly long.\n"
+        "- If the draft already contains a ticket reference (e.g. TKT-…), "
+        "keep it verbatim.\n"
+        "- Output ONLY the rewritten reply text. No headers, no markdown, "
+        "no commentary, no quotes around the output."
+    )
+    user_msg = UserMessage(text=(
+        f"Rewrite the following support-agent draft into a {tone_desc}\n\n"
+        f"DRAFT:\n{text}"
+    ))
+    chat = LlmChat(
+        api_key=api_key,
+        session_id=f"crm-rewrite-{tone_key}",
+        system_message=system_msg,
+    ).with_model(provider, model)
+    try:
+        out = await chat.send_message(user_msg)
+    except Exception as e:  # noqa: BLE001
+        log.warning("CRM AI rewrite LLM call failed: %s", e)
+        return None
+    return (out or "").strip().strip('"').strip("'")
 
 
 async def _post_ai_suggested_reply(ticket: dict, body: str) -> None:

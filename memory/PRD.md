@@ -9992,3 +9992,39 @@ in-transit / with the staff until the challan is closed.
 **Open**
 - Extra Charges banner shows the MAX excess rate per package — when a package has multiple categories with different rates this is a simplification. Future: show "starting +₹X / kg" or the rate per row.
 
+
+### Iter 207 (2026-02) — CRM auto-ack scoping fix
+
+**Fixes**:
+- `crm_ai_service.post_auto_ack` now short-circuits and returns `None` unless the ticket carries the `bag_delivery_pending` tag. Prior behaviour fired the generic bag-delivery template for every issue type (billing, complaints, etc.) which made Rigo look dumb. Other issue types now rely on the tag-specific AI reply only.
+
+---
+
+### Iter 208 (2026-02) — CRM Magic Rewrite (Rigo LLM) + Enlarged reply areas
+
+**New**:
+1. **`POST /api/ai/rewrite-reply`** (`crm_routes.py`) — accepts `{text, tone}` and returns `{rewritten}`. Tones: `professional` (default), `empathetic`, `formal_apologetic`, `concise`, `friendly`. Reuses the same Emergent LLM Key stack as the existing Rigo triage service — no new integration added.
+2. **`crm_ai_service._rewrite_reply(draft_text, tone)`** — small LLM helper that maps the tone key to a system prompt guardrail: "Preserve the FACTS from the draft. Do NOT invent new facts, amounts, dates, ticket numbers, names or promises." Output is stripped of markdown fences / quotes so it drops straight into the composer.
+3. **`components/MagicRewrite.jsx`** — shared React component (used by both Tickets and Chats). Renders a lightning-icon button in the composer bar. On click it POSTs the current draft to the endpoint and opens a preview modal showing the original draft, the Rigo suggestion, a tone dropdown, and Accept / Reject / Regenerate actions. Accept replaces the textarea state via `onAccept`.
+4. **Enlarged reply areas**:
+   - Ticket modal `ReplyPane` textarea: `min-h-[42px] max-h-[120px]` (rows=2) → `min-h-[140px] max-h-[280px]` (rows=5, resize-y).
+   - CRM Chat composer textarea: `min-h-[64px] max-h-[220px]` (rows=2) → `min-h-[140px] max-h-[280px]` (rows=5, resize-y).
+
+**Files touched**
+- `backend/crm_ai_service.py` — added `_rewrite_reply`.
+- `backend/crm_routes.py` — added `AIRewriteIn` model + `POST /ai/rewrite-reply` route.
+- `frontend/src/components/MagicRewrite.jsx` — new shared component.
+- `frontend/src/pages/crm/Tickets.jsx` — enlarged reply textarea + `<MagicRewrite/>` next to TemplatePicker.
+- `frontend/src/pages/crm/Chats.jsx` — enlarged composer textarea + `<MagicRewrite/>` next to `chat-ai-suggest`.
+- `backend/tests/test_iter208_magic_rewrite.py` — 7 tests (auth guard, empty guard, 5 tone happy paths). All pass live against the pod's Emergent LLM key.
+
+**Verified**
+- pytest `tests/test_iter208_magic_rewrite.py` → **7 passed** (auth guard, empty guard, 5 tones happy path).
+- Direct helper call output (professional): _"We apologize for the delay in your service. Our team will arrive tomorrow morning at 10:00 AM for your scheduled pickup. Thank you for your patience and understanding."_
+- Frontend: `webpack compiled with 24 warnings` (all pre-existing exhaustive-deps warnings), no errors.
+
+**Open / Backlog**
+- No draft history is persisted (each rewrite is fire-and-forget). Future: log rewrite events to `audit_logs` beyond the current single `crm.ai.rewrite_reply` audit row so admins can see how often each tone is used.
+- The rewrite modal is a full-screen overlay — could be turned into an inline popover above the composer on desktop to feel more Slack-like.
+
+

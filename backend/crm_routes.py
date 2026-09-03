@@ -1816,6 +1816,31 @@ async def translate_ai_reply(tid: str, body: AITranslateIn,
     return {"language": lang, "text": translated, "cached": False}
 
 
+class AIRewriteIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    tone: Optional[str] = "professional"  # professional|empathetic|formal_apologetic|concise|friendly
+
+
+@router.post("/ai/rewrite-reply")
+async def rewrite_reply(body: AIRewriteIn,
+                          user: dict = Depends(require_roles(*_CRM_EDIT_ROLES))):
+    """Iter 208 — Magic Rewrite. Takes a rough staff draft and returns a
+    polished customer-care reply using the same Rigo LLM stack. Used by
+    both the CRM Chat composer and the Ticket reply pane."""
+    from crm_ai_service import _rewrite_reply
+    draft = (body.text or "").strip()
+    if not draft:
+        raise HTTPException(400, "text is required")
+    tone = (body.tone or "professional").strip().lower()
+    rewritten = await _rewrite_reply(draft, tone)
+    if not rewritten:
+        raise HTTPException(502, "Rewrite failed — please try again")
+    await audit(user["tenant_id"], user["id"], "crm.ai.rewrite_reply",
+                meta={"tone": tone, "chars_in": len(draft),
+                       "chars_out": len(rewritten)})
+    return {"tone": tone, "rewritten": rewritten}
+
+
 class AIToggleIn(BaseModel):
     enabled: bool
 

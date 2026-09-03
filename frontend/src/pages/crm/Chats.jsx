@@ -23,6 +23,7 @@ import { TicketFormModal, emptyForm } from "./Tickets";
 import { linkify } from "../../lib/linkify";
 import { substituteTokens } from "../../lib/templateTokens";
 import { TemplatePicker } from "../../components/TemplatePicker";
+import { MagicRewrite } from "../../components/MagicRewrite";
 
 const POLL_MS = 2500;   // Iter 138 — faster live-refresh (was 5000)
 const STATUS_TABS = [
@@ -938,10 +939,10 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
             value={draft} onChange={e => { setDraft(e.target.value); if (e.target.value) notifyTyping(); }}
             onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
             placeholder="Reply to customer… (Enter to send · Shift+Enter for newline)"
-            rows={2}
+            rows={5}
             autoFocus
             data-testid="chat-input"
-            className="flex-1 min-h-[64px] max-h-[220px] px-3 py-2.5 border border-[#E5E2D9] rounded-lg text-sm resize-none focus:border-[#2D5A27] outline-none"
+            className="flex-1 min-h-[140px] max-h-[280px] px-3 py-2.5 border border-[#E5E2D9] rounded-lg text-sm resize-y focus:border-[#2D5A27] outline-none"
           />
           <TemplatePicker onPick={(t) => {
             // Iter 114 — substitute personalisation tokens using the
@@ -970,6 +971,10 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
                        className={aiBusy ? "animate-pulse" : ""}/>
             </button>
           )}
+          <MagicRewrite draft={draft}
+                        onAccept={(t) => setDraft(t)}
+                        testidPrefix="chat"
+                        size="md"/>
           <button onClick={send} disabled={sending || !draft.trim()}
                   data-testid="chat-send"
                   className="h-10 w-10 rounded-full bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white flex items-center justify-center shrink-0">
