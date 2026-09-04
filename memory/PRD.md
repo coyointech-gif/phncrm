@@ -10060,3 +10060,52 @@ The user reported that irreversible bulk-wipe buttons were too risky in day-to-d
 - `BulkDeleteModal` on Customers/Invoices still has a `mode="all"` branch — unreachable but retained to keep the diff minimal.
 
 
+
+### Iter 210 (2026-02) — EagleEye Null Island guard (prod bug)
+
+**Bug**
+Field staff `sam` (and any actor whose GPS pinged before the browser
+had a real fix) was rendering **off the coast of Africa** on
+`/admin/eagleeye` in production. The Actor sidebar showed
+`LATITUDE 0.00000 / LONGITUDE 0.00000` and the recent breadcrumb list
+had three rows of `0.0000, 0.0000`. Cause: the null-island sentinel
+`(0, 0)` is technically inside the `-90..90 / -180..180` valid range,
+so `_has_gps()` accepted it and the `record_ping` / `staff-app/ping`
+writers happily persisted it.
+
+**Fix**
+Added a Null Island guard (|lat| < 0.0005 **and** |lng| < 0.0005, ≈55 m)
+to every hop of the location pipeline:
+
+| Path | File | Behaviour |
+| --- | --- | --- |
+| EagleEye `_has_gps` (read) | `backend/eagleeye_routes.py` | Returns `False` for (0,0). |
+| Rolling ping recorder (write) | `backend/gps_pings_service.py::record_ping` | Silently drops (0,0). |
+| Breadcrumb polyline (read) | `backend/gps_pings_service.py::actor_track` | Excludes (0,0) rows via `$nor` query. |
+| Superadmin dev ping | `backend/live_routes.py::/live/ping` | Returns 400 "GPS fix not ready (null island)". |
+| Staff-app ping | `backend/staff_app_routes.py::/staff-app/ping` | Returns 200 with `skipped:no_gps_fix_yet` so the retry loop is quiet. |
+| Staff-app start-duty | `backend/staff_app_routes.py::/staff-app/start-duty` | Returns 400 (staff cannot start duty without a real fix). |
+| Customer-app ping | `backend/customer_app_routes.py::/me/location/ping` | Returns 422 "GPS fix not ready". |
+
+The write-side guards prevent new (0,0) rows from ever landing; the
+read-side guards mask any legacy rows already in Mongo so the fix
+takes effect the moment the backend redeploys — no data migration
+needed.
+
+**Files touched**
+- `backend/eagleeye_routes.py` (`_has_gps` — 3 → 15 lines, adds `_NULL_ISLAND_EPS`).
+- `backend/gps_pings_service.py` (`record_ping` write guard, `actor_track` `$nor` filter).
+- `backend/live_routes.py` (`/live/ping` 400 guard).
+- `backend/staff_app_routes.py` (`/staff-app/ping` silent skip, `/staff-app/start-duty` 400 guard).
+- `backend/customer_app_routes.py` (`/me/location/ping` 422 guard).
+- `backend/tests/test_iter210_null_island_guard.py` — 4 tests (map excludes bad staff; breadcrumb strips Null Island rows; /live/ping rejects (0,0); real Kerala fix accepted).
+
+**Verified**
+- `pytest tests/test_iter210_null_island_guard.py` → **4 passed**.
+- Full regression on 208 + 209 + 210 → **15 passed / 0 failed**.
+- Manual: `_has_gps(0,0)=False`, `_has_gps(0.0001,0.0001)=False`, `_has_gps(8.5,76.9)=True`.
+
+**Open**
+- Staff members whose current `staff_tracking` row is Null Island will now vanish from the map entirely (instead of rendering wrong). This is safer but hides them. Future enhancement: fall back to the most recent NON-null-island `gps_pings` row so the marker still appears in their last-known-good spot with a "stale" badge.
+
+

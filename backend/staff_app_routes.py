@@ -362,6 +362,11 @@ async def nearby_overlays(
 async def start_duty(body: StartDutyIn, staff: dict = Depends(get_current_staff)):
     if not (-90 <= body.latitude <= 90) or not (-180 <= body.longitude <= 180):
         raise HTTPException(400, "Invalid GPS")
+    # Iter 210 — reject Null Island (0,0). Staff can't start duty without
+    # a real GPS fix; letting it through pins them off the coast of Africa
+    # on the EagleEye map for the rest of the day.
+    if abs(body.latitude) < 0.0005 and abs(body.longitude) < 0.0005:
+        raise HTTPException(400, "GPS fix not ready — please enable location and retry")
     tid = staff["tenant_id"]
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     existing = await db.attendance.find_one(
@@ -420,6 +425,12 @@ async def start_duty(body: StartDutyIn, staff: dict = Depends(get_current_staff)
 async def ping(body: PingIn, staff: dict = Depends(get_current_staff)):
     if not (-90 <= body.latitude <= 90) or not (-180 <= body.longitude <= 180):
         raise HTTPException(400, "Invalid GPS")
+    # Iter 210 — silently ignore Null Island (0,0). The staff app fires
+    # its first ping before the browser's GPS has a real fix; letting
+    # that write through parks the marker off the coast of Africa in
+    # EagleEye. Returning 200 with no-op keeps the retry loop happy.
+    if abs(body.latitude) < 0.0005 and abs(body.longitude) < 0.0005:
+        return {"success": True, "skipped": "no_gps_fix_yet"}
     await db.staff_tracking.update_one(
         {"tenant_id": staff["tenant_id"], "staff_id": staff["id"]},
         {"$set": {"tenant_id": staff["tenant_id"], "staff_id": staff["id"],

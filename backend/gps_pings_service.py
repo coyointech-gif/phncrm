@@ -38,8 +38,16 @@ async def record_ping(*, tenant_id: str, actor_id: str, group: str,
                         lat: float, lng: float,
                         heading: Optional[float] = None,
                         source: Optional[str] = None) -> None:
-    """Persist one GPS ping. Called from any actor-facing endpoint."""
+    """Persist one GPS ping. Called from any actor-facing endpoint.
+
+    Iter 210 — silently drop Null Island (lat=0, lng=0). Mobile browsers
+    return that sentinel when GPS permission is denied or the fix isn't
+    ready yet; letting it through parked staff off the coast of Africa
+    on the EagleEye map.
+    """
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return
+    if abs(lat) < 0.0005 and abs(lng) < 0.0005:
         return
     now = datetime.now(timezone.utc)
     await db.gps_pings.insert_one({
@@ -63,11 +71,18 @@ async def actor_track(actor_id: str, tenant_id: str,
                         limit: int = 500) -> list[dict]:
     """Return the actor's GPS trail, newest last, ready to feed straight
     into a Leaflet polyline. Points are already filtered to the caller's
-    tenant so cross-tenant leakage is impossible."""
+    tenant so cross-tenant leakage is impossible.
+
+    Iter 210 — strip Null Island rows from historical pings so the
+    EagleEye breadcrumb sidebar stops showing rows of "0.0000, 0.0000"
+    that were written before the null-island guard was added.
+    """
     cutoff = (datetime.now(timezone.utc)
                 - timedelta(hours=max(1, min(since_hours, 24 * PING_TTL_DAYS)))).isoformat()
     rows = await db.gps_pings.find(
-        {"tenant_id": tenant_id, "actor_id": actor_id, "ts": {"$gte": cutoff}},
+        {"tenant_id": tenant_id, "actor_id": actor_id, "ts": {"$gte": cutoff},
+          "$nor": [{"lat": {"$gte": -0.0005, "$lte": 0.0005},
+                     "lng": {"$gte": -0.0005, "$lte": 0.0005}}]},
         {"_id": 0, "lat": 1, "lng": 1, "ts": 1, "heading": 1, "source": 1},
     ).sort("ts", 1).to_list(length=max(1, min(limit, 2000)))
     return rows

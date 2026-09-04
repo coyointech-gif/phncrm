@@ -1224,6 +1224,10 @@ async def customer_location_ping(body: CustomerLocationPingIn,
     """
     if body.accuracy_m is not None and body.accuracy_m > 50:
         raise HTTPException(422, f"GPS accuracy {body.accuracy_m}m exceeds 50m cap")
+    # Iter 210 — reject Null Island (uninitialised GPS reading) so we
+    # never park a customer marker off the coast of Africa on EagleEye.
+    if abs(body.lat) < 0.0005 and abs(body.lng) < 0.0005:
+        raise HTTPException(422, "GPS fix not ready")
     now = now_iso()
     await db.customers.update_one(
         {"id": cust["id"], "tenant_id": cust["tenant_id"]},

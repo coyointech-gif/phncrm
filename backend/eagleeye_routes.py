@@ -29,13 +29,28 @@ router = APIRouter(tags=["eagleeye"])
 
 
 # ── helpers ─────────────────────────────────────────────────────────
+# Iter 210 — reject Null Island (lat=0, lng=0) as invalid. This is the
+# classic sentinel a mobile browser sends when the GPS permission is
+# denied or the very first `getCurrentPosition` call fires before the
+# device has a fix. The old check accepted it because 0 is technically
+# in the valid range, which parked every affected staff member off the
+# coast of Africa on the EagleEye map.
+_NULL_ISLAND_EPS = 0.0005  # ~55 m — comfortably outside float noise
+
+
 def _has_gps(lat, lng) -> bool:
     try:
-        return (lat is not None and lng is not None
-                and -90 <= float(lat) <= 90
-                and -180 <= float(lng) <= 180)
+        f_lat = float(lat)
+        f_lng = float(lng)
     except (TypeError, ValueError):
         return False
+    if lat is None or lng is None:
+        return False
+    if not (-90 <= f_lat <= 90 and -180 <= f_lng <= 180):
+        return False
+    if abs(f_lat) < _NULL_ISLAND_EPS and abs(f_lng) < _NULL_ISLAND_EPS:
+        return False
+    return True
 
 
 def _iso_or_none(v):

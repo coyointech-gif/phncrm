@@ -139,6 +139,10 @@ async def ping(body: StaffPingIn,
     """Dev helper — in real system the mobile app pings this periodically."""
     if not (-90 <= body.latitude <= 90) or not (-180 <= body.longitude <= 180):
         raise HTTPException(400, "Invalid GPS")
+    # Iter 210 — reject Null Island (uninitialised GPS reading). A real
+    # (0,0) fix is in the Atlantic and we don't operate there.
+    if abs(body.latitude) < 0.0005 and abs(body.longitude) < 0.0005:
+        raise HTTPException(400, "GPS fix not ready (null island)")
     await db.staff_tracking.update_one(
         {"tenant_id": user["tenant_id"], "staff_id": body.staff_id},
         {"$set": {
