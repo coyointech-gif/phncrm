@@ -6,18 +6,21 @@ import { Gear, Shield, Key, Plus, Trash, Database, Toggle, Warning, Image as Ima
 import { useAuth } from "../../lib/auth";
 import DangerZoneModal from "../../components/DangerZoneModal";
 
-const TABS = ["tenant", "branding", "invoice-pdf", "features", "security", "api-keys", "roles", "backup", "data-reset"];
+// Iter 209 — `data-reset` tab removed from Settings per superadmin
+// request. The bulk-wipe surface was retired to protect tenant data;
+// individual "Delete Selected" flows remain in Customers / Invoices.
+const TABS = ["tenant", "branding", "invoice-pdf", "features", "security", "api-keys", "roles", "backup"];
 
 export default function SystemSettings() {
   const [tab, setTab] = useState("tenant");
   const { user } = useAuth();
-  const visibleTabs = TABS.filter(t => t !== "data-reset" || user?.role === "superadmin");
+  const visibleTabs = TABS;
   return (
     <AppShell title="System Settings" subtitle="Module 15">
       <div className="flex gap-1 mb-6 border-b border-[#E5E2D9] overflow-x-auto">
         {visibleTabs.map(t => (
           <button key={t} onClick={() => setTab(t)} data-testid={`sys-tab-${t}`}
-                  className={`px-5 py-2.5 text-sm capitalize whitespace-nowrap border-b-2 transition-colors ${tab === t ? "border-[#2D5A27] text-[#1A1A1A] font-medium" : "border-transparent text-[#5C5A55]"} ${t === "data-reset" ? "text-[#B91C1C]" : ""}`}>
+                  className={`px-5 py-2.5 text-sm capitalize whitespace-nowrap border-b-2 transition-colors ${tab === t ? "border-[#2D5A27] text-[#1A1A1A] font-medium" : "border-transparent text-[#5C5A55]"}`}>
             {t.replace("-", " ")}
           </button>
         ))}
@@ -30,7 +33,6 @@ export default function SystemSettings() {
       {tab === "api-keys" && <ApiKeysTab/>}
       {tab === "roles" && <RolesTab/>}
       {tab === "backup" && <BackupTab/>}
-      {tab === "data-reset" && <DataResetTab/>}
     </AppShell>
   );
 }

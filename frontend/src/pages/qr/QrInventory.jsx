@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
+import { useAuth } from "../../lib/auth";
 import {
   QrCode, Package as PackageIcon, Printer, UserPlus, ChatCircleDots,
   FileText, Scan, Plus, ArrowsClockwise, Download, WhatsappLogo, Trash,
@@ -205,47 +206,191 @@ function GenerateTab({ onDone }) {
 
 /* ---------- 2. Batches ---------- */
 function BatchesTab() {
+  const { user } = useAuth();
+  const isSuper = user?.role === "superadmin";
   const [rows, setRows] = useState([]);
-  const load = () => api.get("/qr-batches").then(r => setRows(r.data || []));
+  const [selected, setSelected] = useState(new Set());
+  const [busy, setBusy] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const load = () =>
+    api.get("/qr-batches").then(r => {
+      setRows(r.data || []);
+      setSelected(new Set());
+    });
   useEffect(() => { load(); }, []);
+
+  // A batch is "non-active" iff every bag in it is still `generated`
+  // (no assign / deliver / collect / missing has ever happened). We
+  // derive this from the aggregated `status_counts` the list endpoint
+  // already returns — no extra call.
+  const isDeletable = (b) => {
+    const sc = b.status_counts || {};
+    // Only `generated` may be present (or the batch may have no bags
+    // at all, in which case status_counts is empty).
+    const keys = Object.keys(sc);
+    if (keys.length === 0) return true;
+    return keys.every(k => k === "generated");
+  };
+
+  const deletableRows  = rows.filter(isDeletable);
+  const allSelected = deletableRows.length > 0 && deletableRows.every(b => selected.has(b.id));
+
+  const toggle = (id) => setSelected(prev => {
+    const nx = new Set(prev);
+    nx.has(id) ? nx.delete(id) : nx.add(id);
+    return nx;
+  });
+  const toggleAll = () => {
+    if (allSelected) setSelected(new Set());
+    else setSelected(new Set(deletableRows.map(b => b.id)));
+  };
+
+  const del = async () => {
+    if (selected.size === 0) return;
+    setBusy(true);
+    try {
+      const r = await api.post("/qr-batches/bulk-delete", {
+        batch_ids: Array.from(selected),
+      });
+      const d = r.data?.deleted_count ?? 0;
+      const s = r.data?.skipped_count ?? 0;
+      if (d > 0) toast.success(`Deleted ${d} batch${d > 1 ? "es" : ""}`);
+      if (s > 0) {
+        const active = (r.data?.skipped || []).filter(x => x.reason === "active_bags");
+        toast.error(
+          active.length > 0
+            ? `${s} batch${s > 1 ? "es" : ""} protected (active bags in use)`
+            : `${s} batch${s > 1 ? "es" : ""} skipped`,
+        );
+      }
+      setConfirmOpen(false);
+      load();
+    } catch (e) {
+      toast.error(formatApiError(e) || "Failed to delete batches");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
-      <table className="min-w-full text-sm" data-testid="qr-batches-table">
-        <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
-          <tr>
-            <th className="px-4 py-2.5 text-left">Label</th>
-            <th className="px-4 py-2.5 text-left">Category</th>
-            <th className="px-4 py-2.5 text-left">Range</th>
-            <th className="px-4 py-2.5 text-right">Count</th>
-            <th className="px-4 py-2.5 text-right">₹/bag</th>
-            <th className="px-4 py-2.5 text-left">Status</th>
-            <th className="px-4 py-2.5"></th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[#F7F6F2]">
-          {rows.length === 0 && <tr><td colSpan={7} className="px-4 py-6 text-center text-[#8A8780]">No batches yet</td></tr>}
-          {rows.map(b => (
-            <tr key={b.id} data-testid={`qr-batch-${b.id}`}>
-              <td className="px-4 py-3 font-medium">{b.label}</td>
-              <td className="px-4 py-3"><span className="text-[10px] px-2 py-0.5 bg-[#D4E0D1] text-[#2D5A27] rounded">{b.waste_category}</span></td>
-              <td className="px-4 py-3 font-mono text-xs">{b.first_code} → {b.last_code}</td>
-              <td className="px-4 py-3 text-right font-mono">{b.count}</td>
-              <td className="px-4 py-3 text-right font-mono">₹{b.price_per_bag}</td>
-              <td className="px-4 py-3 text-xs">
-                {Object.entries(b.status_counts || {}).map(([k,v]) => (
-                  <span key={k} className="mr-2 text-[#5C5A55]">{k}:<b className="text-[#1A1A1A]">{v}</b></span>
-                ))}
-              </td>
-              <td className="px-4 py-3 text-right">
-                <a href={`${API_BASE}/qr-batches/${b.id}/print.pdf?paper=A4`} target="_blank" rel="noreferrer"
-                   data-testid={`qr-print-${b.id}`} className="text-[#2D5A27] text-xs inline-flex items-center gap-1">
-                  <Download size={12}/>Print
-                </a>
-              </td>
+    <div className="space-y-3">
+      {isSuper && (
+        <div className="flex items-center gap-2" data-testid="qr-batches-toolbar">
+          <div className="text-[11px] text-[#5C5A55]">
+            {selected.size > 0
+              ? <span data-testid="qr-batches-selected-count"><b>{selected.size}</b> selected</span>
+              : <span className="text-[#8A8780]">Select non-active batches to delete. Batches with assigned or delivered bags are protected.</span>}
+          </div>
+          <div className="flex-1"/>
+          <button data-testid="qr-batches-delete-selected" type="button"
+                  disabled={selected.size === 0 || busy}
+                  onClick={() => setConfirmOpen(true)}
+                  className="inline-flex items-center gap-2 h-9 px-3 border border-[#C25D38] text-[#C25D38] rounded-md text-xs hover:bg-[#F9EDE7] disabled:opacity-40 disabled:cursor-not-allowed">
+            <Trash size={12} weight="bold"/>Delete Selected ({selected.size})
+          </button>
+        </div>
+      )}
+
+      <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
+        <table className="min-w-full text-sm" data-testid="qr-batches-table">
+          <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+            <tr>
+              {isSuper && (
+                <th className="px-3 py-2.5 text-left w-8">
+                  <input type="checkbox" checked={allSelected}
+                         onChange={toggleAll}
+                         disabled={deletableRows.length === 0}
+                         data-testid="qr-batches-select-all"
+                         title={deletableRows.length === 0
+                           ? "No deletable batches"
+                           : "Select all non-active batches"}/>
+                </th>
+              )}
+              <th className="px-4 py-2.5 text-left">Label</th>
+              <th className="px-4 py-2.5 text-left">Category</th>
+              <th className="px-4 py-2.5 text-left">Range</th>
+              <th className="px-4 py-2.5 text-right">Count</th>
+              <th className="px-4 py-2.5 text-right">₹/bag</th>
+              <th className="px-4 py-2.5 text-left">Status</th>
+              <th className="px-4 py-2.5"></th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-[#F7F6F2]">
+            {rows.length === 0 && <tr><td colSpan={isSuper ? 8 : 7} className="px-4 py-6 text-center text-[#8A8780]">No batches yet</td></tr>}
+            {rows.map(b => {
+              const deletable = isDeletable(b);
+              return (
+                <tr key={b.id} data-testid={`qr-batch-${b.id}`}>
+                  {isSuper && (
+                    <td className="px-3 py-3">
+                      <input type="checkbox" checked={selected.has(b.id)}
+                             onChange={() => toggle(b.id)}
+                             disabled={!deletable}
+                             data-testid={`qr-batch-select-${b.id}`}
+                             title={deletable ? "Select for deletion" : "Protected — bags are in use"}/>
+                    </td>
+                  )}
+                  <td className="px-4 py-3 font-medium">
+                    {b.label}
+                    {!deletable && isSuper && (
+                      <span className="ml-2 text-[9px] px-1.5 py-0.5 bg-[#F9E4B7] text-[#7A5A11] rounded uppercase tracking-wider"
+                            title="Some bags are already assigned / delivered / collected.">
+                        active
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3"><span className="text-[10px] px-2 py-0.5 bg-[#D4E0D1] text-[#2D5A27] rounded">{b.waste_category}</span></td>
+                  <td className="px-4 py-3 font-mono text-xs">{b.first_code} → {b.last_code}</td>
+                  <td className="px-4 py-3 text-right font-mono">{b.count}</td>
+                  <td className="px-4 py-3 text-right font-mono">₹{b.price_per_bag}</td>
+                  <td className="px-4 py-3 text-xs">
+                    {Object.entries(b.status_counts || {}).map(([k,v]) => (
+                      <span key={k} className="mr-2 text-[#5C5A55]">{k}:<b className="text-[#1A1A1A]">{v}</b></span>
+                    ))}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <a href={`${API_BASE}/qr-batches/${b.id}/print.pdf?paper=A4`} target="_blank" rel="noreferrer"
+                       data-testid={`qr-print-${b.id}`} className="text-[#2D5A27] text-xs inline-flex items-center gap-1">
+                      <Download size={12}/>Print
+                    </a>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {confirmOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+             data-testid="qr-batches-delete-modal"
+             onClick={() => !busy && setConfirmOpen(false)}>
+          <div className="bg-white rounded-md max-w-md w-full p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-2 mb-3">
+              <Trash size={18} className="text-[#C25D38]"/>
+              <div className="text-base font-semibold">Delete {selected.size} batch{selected.size > 1 ? "es" : ""}?</div>
+            </div>
+            <p className="text-sm text-[#5C5A55]">
+              Only batches whose bags have never been assigned will be
+              removed. Any batch with active bags will be skipped
+              automatically. This cannot be undone.
+            </p>
+            <div className="flex gap-2 mt-5">
+              <button type="button" onClick={() => setConfirmOpen(false)} disabled={busy}
+                      data-testid="qr-batches-delete-cancel"
+                      className="flex-1 h-10 px-4 border border-[#E5E2D9] rounded-md text-sm hover:bg-[#F7F6F2]">
+                Cancel
+              </button>
+              <button type="button" onClick={del} disabled={busy}
+                      data-testid="qr-batches-delete-confirm"
+                      className="flex-1 h-10 px-4 bg-[#C25D38] hover:bg-[#A74A29] text-white rounded-md text-sm disabled:opacity-60 inline-flex items-center justify-center gap-1">
+                {busy ? "Deleting…" : (<><Trash size={12} weight="bold"/> Delete</>)}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -317,6 +317,73 @@ async def batch_detail(batch_id: str, user: dict = Depends(get_current_user)):
     return {"batch": b, "bags": bags}
 
 
+# ---------- 1b. BULK DELETE (Iter 209) ----------
+# Superadmin-only. Only batches whose bags are ALL still in `generated`
+# state are eligible — anything already assigned / delivered / collected
+# is protected because deleting it would strand the customer's balance
+# and the field-staff scan history.
+class BatchBulkDeleteIn(BaseModel):
+    batch_ids: List[str] = Field(min_length=1, max_length=200)
+
+
+@router.post("/qr-batches/bulk-delete")
+async def bulk_delete_batches(
+    body: BatchBulkDeleteIn,
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN)),
+):
+    """Delete one or more non-active QR batches (superadmin only).
+
+    A batch is "non-active" iff every bag in it is still in the
+    `generated` lifecycle state — i.e. no bag has ever been assigned,
+    delivered, collected or gone missing. This guarantees no customer
+    balance, no challan and no scan history reference the batch when we
+    drop it.
+
+    Returns per-batch outcome so the UI can show which ones were
+    protected (`skipped`) vs actually dropped (`deleted`).
+    """
+    tid = user["tenant_id"]
+    ids = list({(bid or "").strip() for bid in body.batch_ids if bid})
+    if not ids:
+        raise HTTPException(400, "batch_ids is required")
+
+    batches = await db.qr_batches.find(
+        {"tenant_id": tid, "id": {"$in": ids}}, {"_id": 0},
+    ).to_list(len(ids) + 1)
+    by_id = {b["id"]: b for b in batches}
+
+    deleted: list[dict] = []
+    skipped: list[dict] = []
+    for bid in ids:
+        b = by_id.get(bid)
+        if not b:
+            skipped.append({"batch_id": bid, "reason": "not_found"})
+            continue
+        # Count non-`generated` bags. Any hit → batch is "active".
+        active = await db.qr_bags.count_documents({
+            "tenant_id": tid, "batch_id": bid,
+            "status": {"$ne": "generated"},
+        })
+        if active > 0:
+            skipped.append({"batch_id": bid, "label": b.get("label"),
+                             "reason": "active_bags",
+                             "active_count": active})
+            continue
+        # Safe to delete — drop the bags first, then the batch header.
+        await db.qr_bags.delete_many({"tenant_id": tid, "batch_id": bid})
+        await db.qr_batches.delete_one({"tenant_id": tid, "id": bid})
+        deleted.append({"batch_id": bid, "label": b.get("label"),
+                         "count": b.get("count")})
+
+    await audit(tid, user["id"], "qr.batches.bulk_delete", None, meta={
+        "requested": len(ids),
+        "deleted": len(deleted),
+        "skipped": len(skipped),
+    })
+    return {"deleted": deleted, "skipped": skipped,
+            "deleted_count": len(deleted), "skipped_count": len(skipped)}
+
+
 # ---------- 2. CUSTOMER ASSIGN (RANGE) ----------
 @router.post("/qr-bags/assign-range")
 async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(

@@ -167,11 +167,6 @@ export default function CustomerList({ filterStatus }) {
                         className="inline-flex items-center gap-2 h-10 px-3 border border-[#C25D38] text-[#C25D38] rounded-md text-xs hover:bg-[#F9EDE7] disabled:opacity-40 disabled:cursor-not-allowed">
                   <Trash size={12} weight="bold"/>Delete Selected ({selected.size})
                 </button>
-                <button data-testid="btn-delete-all"
-                        onClick={() => setDeleteOpen({ mode: "all" })}
-                        className="inline-flex items-center gap-2 h-10 px-3 border border-[#C25D38] bg-[#C25D38] text-white rounded-md text-xs hover:bg-[#A74A29]">
-                  <Trash size={12} weight="bold"/>Delete All
-                </button>
               </>
             )}
             <button data-testid="btn-import-customers" onClick={() => setCsvOpen(true)}

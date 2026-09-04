@@ -10028,3 +10028,35 @@ in-transit / with the staff until the challan is closed.
 - The rewrite modal is a full-screen overlay — could be turned into an inline popover above the composer on desktop to feel more Slack-like.
 
 
+
+### Iter 209 (2026-02) — QR batch bulk-delete + retiring bulk-wipe surfaces
+
+**New — QR Bag & Inventory · Batches tab**
+1. **`POST /api/qr-batches/bulk-delete`** (`qr_routes.py`, superadmin-only) — accepts `{batch_ids: string[]}`. A batch is only dropped when every bag in it is still in the `generated` state; anything already `assigned` / `delivered` / `collected` / `missing` is protected and reported as `skipped:active_bags`. Unknown ids are reported as `skipped:not_found`. Returns `{deleted, skipped, deleted_count, skipped_count}` so the UI can render clear feedback.
+2. **`QrInventory.jsx > BatchesTab`** — added a checkbox column, "select-all non-active" header checkbox, and a "Delete Selected (n)" toolbar action (superadmin only). Rows with active bags are visually flagged with an amber `active` badge, their checkbox is disabled, and the tooltip explains why. A dedicated `qr-batches-delete-modal` confirmation panel prevents accidental double-click deletes.
+
+**Removed — bulk-wipe surfaces (superadmin)**
+3. **Settings → `data-reset` tab** hidden in `SystemSettings.jsx`. The `DataResetTab` component + `POST /admin/data-reset` endpoints remain in code for now (safe cleanup deferred), just no longer reachable from the UI.
+4. **Customers → "Delete All" button** removed from `pages/customers/CustomerList.jsx`. "Delete Selected" retained.
+5. **Invoices → "Delete All" button** removed from `pages/finance/Invoices.jsx`. "Delete Selected" retained.
+
+**Rationale**
+The user reported that irreversible bulk-wipe buttons were too risky in day-to-day operations. Individual/selection-based deletion still allows correcting bad data without opening a footgun that can wipe a whole tenant in one click.
+
+**Files touched**
+- `backend/qr_routes.py` — added `BatchBulkDeleteIn` + `POST /qr-batches/bulk-delete`.
+- `frontend/src/pages/qr/QrInventory.jsx` — new checkbox + toolbar + confirm-modal in `BatchesTab`.
+- `frontend/src/pages/settings/SystemSettings.jsx` — dropped `data-reset` from tabs array.
+- `frontend/src/pages/customers/CustomerList.jsx` — removed `btn-delete-all` button.
+- `frontend/src/pages/finance/Invoices.jsx` — removed `btn-delete-all-invoices` button.
+- `backend/tests/test_iter209_qr_batch_delete.py` — 4 pytest cases (auth guard, admin forbidden, deletable + active + unknown mix, empty body 422).
+
+**Verified**
+- pytest `tests/test_iter209_qr_batch_delete.py` → **4 passed** (superadmin required, non-active batches deleted, active batches skipped with reason `active_bags`, unknown ids skipped as `not_found`).
+- Frontend: `webpack compiled with 24 warnings` — same pre-existing exhaustive-deps advisories, no new errors.
+
+**Open / Backlog**
+- `DataResetTab` component + `POST /admin/data-reset` endpoint are now dead UI paths; a follow-up housekeeping pass should either delete them or convert to a scripts-only tool.
+- `BulkDeleteModal` on Customers/Invoices still has a `mode="all"` branch — unreachable but retained to keep the diff minimal.
+
+
