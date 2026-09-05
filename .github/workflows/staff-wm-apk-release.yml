@@ -59,8 +59,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
-          cache: yarn
-          cache-dependency-path: staff-android/yarn.lock
+          cache: ${{ hashFiles('staff-android/yarn.lock') != '' && 'yarn' || '' }}
+          cache-dependency-path: ${{ hashFiles('staff-android/yarn.lock') != '' && 'staff-android/yarn.lock' || '' }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -68,7 +68,13 @@ jobs:
       - uses: android-actions/setup-android@v3
 
       - name: Install JS deps
-        run: yarn install --frozen-lockfile
+        run: |
+          if [ -f yarn.lock ]; then
+            yarn install --frozen-lockfile
+          else
+            echo "yarn.lock missing — installing without frozen lockfile"
+            yarn install
+          fi
 
       - name: Build web assets
         run: yarn build
@@ -90,7 +96,7 @@ jobs:
           echo "  · keystore written to android/app/rescigo.jks ($(wc -c < android/app/rescigo.jks) bytes)"
 
       - name: Apply Rescigo native patches (icons + manifest + strings)
-        run: ./scripts/apply-native.sh
+        run: bash scripts/apply-native.sh
 
       # Inline patch: set versionCode/versionName + signing config in
       # the generated android/app/build.gradle. We keep this in the

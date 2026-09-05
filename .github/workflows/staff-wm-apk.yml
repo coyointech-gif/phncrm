@@ -22,11 +22,27 @@ jobs:
         working-directory: staff-android
     steps:
       - uses: actions/checkout@v5
+
+      # DEBUG — list what actually landed in the checkout so a missing
+      # push (empty folder / missing yarn.lock) is visible in the log
+      # instead of failing 3 steps later with a cryptic cache error.
+      - name: Show staff-android/ contents
+        run: |
+          echo "=== workspace root ==="
+          ls -la
+          echo "=== staff-android/ ==="
+          ls -la staff-android || echo "!! staff-android folder missing"
+          echo "=== yarn.lock presence ==="
+          test -f staff-android/yarn.lock && echo "yarn.lock present ($(wc -c < staff-android/yarn.lock) bytes)" || echo "!! yarn.lock missing"
+
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
-          cache: yarn
-          cache-dependency-path: staff-android/yarn.lock
+          # Cache is opportunistic — if yarn.lock hasn't been pushed
+          # yet (very first CI run) don't error out; setup-node just
+          # skips the cache and yarn install works from scratch.
+          cache: ${{ hashFiles('staff-android/yarn.lock') != '' && 'yarn' || '' }}
+          cache-dependency-path: ${{ hashFiles('staff-android/yarn.lock') != '' && 'staff-android/yarn.lock' || '' }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -34,7 +50,16 @@ jobs:
       - uses: android-actions/setup-android@v3
 
       - name: Install JS deps
-        run: yarn install --frozen-lockfile
+        # `--frozen-lockfile` errors if yarn.lock is missing or out of
+        # sync. On the very first CI run for this app the lockfile may
+        # not have made it to the repo yet — fall back gracefully.
+        run: |
+          if [ -f yarn.lock ]; then
+            yarn install --frozen-lockfile
+          else
+            echo "yarn.lock missing — installing without frozen lockfile"
+            yarn install
+          fi
 
       - name: Build web assets
         run: yarn build
@@ -48,7 +73,7 @@ jobs:
       # repo settings.
       - name: Apply Rescigo native patches
         if: ${{ vars.SKIP_NATIVE != '1' }}
-        run: ./scripts/apply-native.sh
+        run: bash scripts/apply-native.sh
 
       - name: Capacitor sync
         run: npx cap sync android
