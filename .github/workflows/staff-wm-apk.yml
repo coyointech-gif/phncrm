@@ -1,0 +1,74 @@
+name: Build Rescigo WM Partner APK
+
+# Debug builder for the field-staff Capacitor shell. Runs on every push
+# that touches the staff-android folder and produces a debug APK you
+# can download from the run's Artifacts section and side-load onto a
+# test phone. Signed release APKs are produced by
+# `staff-wm-apk-release.yml` when you push a `staff-wm-v*` tag.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "staff-android/**"
+      - ".github/workflows/staff-wm-apk.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: staff-android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: yarn
+          cache-dependency-path: staff-android/yarn.lock
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+
+      - name: Install JS deps
+        run: yarn install --frozen-lockfile
+
+      - name: Build web assets
+        run: yarn build
+
+      - name: Add Android platform (idempotent)
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+
+      # Rescigo icons + manifest permissions + app_name patch. Skip only
+      # for a JS-shell smoke test by setting `vars.SKIP_NATIVE=1` in
+      # repo settings.
+      - name: Apply Rescigo native patches
+        if: ${{ vars.SKIP_NATIVE != '1' }}
+        run: ./scripts/apply-native.sh
+
+      - name: Capacitor sync
+        run: npx cap sync android
+
+      - name: Assemble debug APK
+        run: cd android && ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle.log; exit ${PIPESTATUS[0]}
+
+      - name: Upload Gradle log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-log
+          path: staff-android/android/gradle.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rescigo-wm-partner-debug-apk
+          path: staff-android/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
