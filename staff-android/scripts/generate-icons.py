@@ -9,12 +9,17 @@ a cross-project symlink.
 import os
 from PIL import Image, ImageDraw
 
-SRC = os.environ.get(
+# Iter 213b — resolve paths relative to THIS file so the script runs
+# on any checkout (Emergent pod, GitHub Actions runner, a dev laptop)
+# without any hardcoded `/app/…` prefix.
+_HERE   = os.path.dirname(os.path.abspath(__file__))
+_REPO   = os.path.dirname(_HERE)
+SRC     = os.environ.get(
     "RESCIGO_LOGO",
-    "/app/staff-android/native/res/rescigo_logo_master.jpg",
+    os.path.join(_REPO, "native", "res", "rescigo_logo_master.jpg"),
 )
 BRAND  = (218, 22, 22)
-NATIVE = "/app/staff-android/native/res"
+NATIVE = os.path.join(_REPO, "native", "res")
 
 LEGACY   = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96,
              "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}

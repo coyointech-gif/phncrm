@@ -18,10 +18,14 @@ from PIL import Image
 
 SRC     = os.environ.get(
     "RESCIGO_LOGO",
-    "/app/companion-android/native/res/rescigo_logo_master.jpg",
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                  "native", "res", "rescigo_logo_master.jpg"),
 )
 BRAND   = (218, 22, 22)   # sampled from the source red
-NATIVE  = "/app/companion-android/native/res"
+NATIVE  = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "native", "res",
+)
 
 # Legacy icon sizes (edge length in px per density).
 LEGACY = {
