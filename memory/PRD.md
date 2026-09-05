@@ -10109,3 +10109,89 @@ needed.
 - Staff members whose current `staff_tracking` row is Null Island will now vanish from the map entirely (instead of rendering wrong). This is safer but hides them. Future enhancement: fall back to the most recent NON-null-island `gps_pings` row so the marker still appears in their last-known-good spot with a "stale" badge.
 
 
+
+### Iter 211 (2026-02) — Phone CRM companion Home redesign + SIM info
+
+**Symptom** (prod)
+User reported: *"phone crm in phone app not working, sync not working — i think no call history showing may be that's why."*
+
+**Root cause**
+The Home tab only showed a "Sync now" button + stats. When `syncNow()`
+found no new calls (i.e. `last_synced_ms` was recent), the UI printed
+"No new calls to sync" and there was zero visibility into what calls
+had actually been detected on the device. Operators concluded the
+app was broken because they literally saw nothing.
+
+**Fix (companion Android app, `/app/companion-android/`)**
+
+1. **New "This device" card** — shows detected SIM(s) with slot label,
+   phone number (when carrier provisions it) and carrier name. Chips
+   render side-by-side on dual-SIM devices.
+2. **New "Recent calls · last 24 h" card** — scrollable list of the
+   last 30 calls with:
+   - Direction icon (incoming ↙ / outgoing ↗ / missed ✕ / rejected ⤫)
+   - Contact name (falls back to number) + type + number + duration
+   - Local time
+   - `synced` / `pending` pill so the operator sees exactly which rows
+     have hit the CRM and which are still queued.
+3. **Refresh button** on the sync card so the operator can force-refresh
+   the visible list without waiting for the 2-min timer.
+4. **Auto-refresh after sync** — every `doSync()` reloads the visible
+   list so a `pending` badge flips to `synced` the moment the batch is
+   accepted.
+5. **Sync cursor split from display window** — `syncNow()` still uses
+   the incremental `last_synced_ms` cursor for idempotent upserts;
+   `loadRecentCalls()` always fetches the full last-24 h window so
+   nothing hides from the operator regardless of when they last synced.
+
+**Native additions (`RescigoPhonePlugin.kt`)**
+
+- `list()` now includes `phone_account_id` + `subscription_id` in each
+  row via `CallLog.Calls.PHONE_ACCOUNT_ID` (API 21+).
+- New `listSims()` method returns `[{slot, subscription_id,
+  display_name, carrier_name, phone_number?}]` via
+  `SubscriptionManager.activeSubscriptionInfoList`. Requires
+  `READ_PHONE_STATE` (already declared); `phone_number` is only
+  populated when `READ_PHONE_NUMBERS` (added to manifest) is granted
+  AND the carrier has provisioned it.
+- Both methods degrade to `[]` on unsupported Android versions so the
+  JS shell never crashes.
+
+**Files touched**
+- `companion-android/src/main.jsx` — added `listNativeSims`,
+  `loadRecentCalls`, `loadHomeData`; enriched `listNativeCalls` with
+  SIM fields; redesigned `HomeTab` + added `CallRow` +
+  `CALL_TYPE_META` + `formatDuration`.
+- `companion-android/index.html` — new CSS for `.sim-chip`,
+  `.call-row`, `.call-badge` (ok/pending), `.card-title-row`.
+- `companion-android/native/RescigoPhonePlugin.kt` — extended `list()`
+  projection, added `listSims()` + `listSimsAfterPerm()` + `emitSims()`,
+  imported `SubscriptionInfo`/`SubscriptionManager`.
+- `companion-android/native/AndroidManifest.additions.xml` — added
+  `READ_PHONE_NUMBERS` permission.
+- `backend/tests/test_iter211_phone_sync.py` — 2 pytest cases covering
+  (a) sync-and-list roundtrip with idempotent re-post + customer match
+  and (b) empty payload no-op.
+
+**Verified**
+- Vite build → ✓ `170.70 kB / gzip 55.44 kB` bundle, 0 errors.
+- Bundle grep → `listSims`, `sim-chip`, `call-row` all present in
+  minified output.
+- Kotlin brace balance check → 53/53.
+- `pytest tests/test_iter211_phone_sync.py` → **2 passed**.
+- Full regression 208+209+210+211 → **17 passed / 0 failed**.
+
+**Deploy**
+The Home redesign requires a new APK release. The in-app updater
+(`fetchLatestRelease`) polls the GitHub Releases API every 30 min for
+`phone-crm-v*` tags; publish the next tag and every device will
+surface an Install banner. The native SIM changes will only appear
+after the OTA update lands on the phone.
+
+**Open / Backlog**
+- Tap-to-dial from the Recent calls list (currently read-only).
+- Filter chips (Incoming / Outgoing / Missed) above the call list.
+- Long-press a row to open the matched customer in the CRM web view.
+- FCM push when a matched customer calls in — right now the operator only sees the row after the next sync tick.
+
+

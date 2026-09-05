@@ -9,6 +9,9 @@
   <!-- Runtime-guarded permissions -->
   <uses-permission android:name="android.permission.READ_CALL_LOG"/>
   <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
+  <!-- Iter 211 — surface SIM phone number (Android 8+). Falls back
+       to slot/carrier only when the carrier hasn't provisioned it. -->
+  <uses-permission android:name="android.permission.READ_PHONE_NUMBERS"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <!-- Overlay + foreground service -->
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>

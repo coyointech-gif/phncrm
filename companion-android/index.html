@@ -391,6 +391,88 @@
         border-radius: 999px; padding: 2px 8px;
       }
       .prof-id { margin-top: 4px; word-break: break-all; }
+
+      /* Iter 211 — SIM chips + call history + card title row */
+      .card-title-row {
+        display: flex; align-items: center; justify-content: space-between;
+        margin-bottom: 8px; gap: 8px;
+      }
+      .card-title-row .card-title { margin-bottom: 0; }
+      .sim-list {
+        display: flex; flex-wrap: wrap; gap: 8px;
+      }
+      .sim-chip {
+        display: flex; align-items: center; gap: 10px;
+        padding: 10px 12px;
+        background: rgba(111,191,102,0.06);
+        border: 1px solid rgba(111,191,102,0.28);
+        border-radius: 12px;
+        min-width: 44%;
+        flex: 1;
+      }
+      .sim-slot {
+        font-size: 10px; text-transform: uppercase; letter-spacing: 0.14em;
+        font-weight: 700; color: var(--accent);
+        background: rgba(111,191,102,0.14);
+        border-radius: 999px; padding: 3px 8px;
+      }
+      .sim-body { min-width: 0; }
+      .sim-num { font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+      .sim-carrier { margin-top: 2px; }
+
+      .call-list {
+        display: flex; flex-direction: column; gap: 2px;
+        max-height: 60vh; overflow-y: auto;
+        margin: 4px -6px 0;
+      }
+      .call-row {
+        display: grid;
+        grid-template-columns: 30px 1fr auto;
+        gap: 10px;
+        padding: 10px 6px;
+        border-radius: 10px;
+        align-items: center;
+        transition: background 0.12s;
+      }
+      .call-row:hover { background: rgba(255,255,255,0.04); }
+      .call-dot {
+        width: 28px; height: 28px; border-radius: 999px;
+        display: grid; place-items: center;
+        font-size: 14px; font-weight: 700;
+        background: rgba(255,255,255,0.06);
+        border: 1px solid var(--card-line);
+        color: var(--muted);
+      }
+      .call-dot.ok     { color: var(--ok); border-color: rgba(134,214,125,0.35); }
+      .call-dot.accent { color: var(--accent); border-color: rgba(111,191,102,0.35); }
+      .call-dot.warn   { color: #F6A66B; border-color: rgba(246,166,107,0.35); }
+      .call-body { min-width: 0; }
+      .call-name {
+        font-size: 14px; font-weight: 600;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .call-sub {
+        margin-top: 2px;
+        font-size: 11.5px; color: var(--muted);
+        display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+      }
+      .call-sub .dot { opacity: 0.5; }
+      .call-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+      .call-time { font-size: 11px; white-space: nowrap; }
+      .call-badge {
+        font-size: 9px; text-transform: uppercase; letter-spacing: 0.12em;
+        padding: 2px 7px; border-radius: 999px;
+        border: 1px solid var(--card-line);
+        color: var(--muted); background: rgba(255,255,255,0.04);
+      }
+      .call-badge.ok {
+        color: var(--ok); border-color: rgba(134,214,125,0.35);
+        background: rgba(134,214,125,0.10);
+      }
+      .call-badge.pending {
+        color: #F6A66B; border-color: rgba(246,166,107,0.35);
+        background: rgba(246,166,107,0.10);
+      }
     </style>
   </head>
   <body>

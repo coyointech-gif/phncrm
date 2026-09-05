@@ -110,7 +110,21 @@ async function listNativeCalls(sinceMs) {
     started_at: new Date(row.date).toISOString(),
     duration_sec: row.duration || 0,
     display_name: row.name || null,
+    // Iter 211 — expose SIM info from the native layer when available so
+    // the Home tab can badge each row with SIM 1 / SIM 2. Older Android
+    // versions return null; the UI degrades gracefully.
+    subscription_id: row.subscription_id ?? null,
+    phone_account_id: row.phone_account_id ?? null,
+    date_ms: Number(row.date) || 0,
   }));
+}
+
+// Iter 211 — SIM list from the native SubscriptionManager. Falls back
+// to `[]` when the plugin method or the READ_PHONE_STATE permission is
+// unavailable so we never crash the JS shell.
+async function listNativeSims() {
+  const r = await nativeCall("listSims");
+  return r?.sims || [];
 }
 
 // ── Backend API ───────────────────────────────────────────────────
@@ -162,6 +176,17 @@ async function syncNow({ token, deviceId }) {
   return data;
 }
 
+// Iter 211 — always fetches the last 24 h of call history for the Home
+// tab list. Independent of the sync cursor so the user can see recent
+// activity even between sync runs. Marks each row `synced` if its
+// `date_ms` predates the last successful sync.
+async function loadRecentCalls() {
+  const since = Date.now() - 24 * 60 * 60 * 1000;
+  const rows  = await listNativeCalls(since);
+  const lastSyncedMs = Number(await P.get("last_synced_ms", "0")) || 0;
+  return rows.map(r => ({ ...r, synced: r.date_ms <= lastSyncedMs }));
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // UI
 // ═══════════════════════════════════════════════════════════════════
@@ -175,6 +200,10 @@ function App() {
   const [overlayGranted, setOverlayGranted] = useState(null);
   const [update, setUpdate] = useState(null);       // {version_name, apk_url, notes}
   const [updateBusy, setUpdateBusy] = useState(false);
+  // Iter 211 — Home tab visibility state
+  const [sims, setSims]                 = useState([]);
+  const [recentCalls, setRecentCalls]   = useState([]);
+  const [recentLoading, setRecentLoading] = useState(false);
   const bootRef = useRef(false);
 
   // Auto-updater — checks GitHub Releases on boot + every 30 min.
@@ -270,14 +299,36 @@ function App() {
       }
       setStatus({ running: false, ok: false, error: String(e.message || e) });
     }
+    // Iter 211 — refresh the visible call history right after any sync
+    // attempt so the user immediately sees the "synced" badges flip
+    // regardless of whether new rows were pushed.
+    try { setRecentCalls(await loadRecentCalls()); } catch { /* noop */ }
   }, [ctx]);
+
+  // Iter 211 — Load SIMs + recent calls on entering the Home tab.
+  // Both degrade to empty arrays when the plugin methods aren't
+  // present (dev preview / older APK), so the UI never white-screens.
+  const loadHomeData = useCallback(async () => {
+    setRecentLoading(true);
+    try {
+      const [sList, calls] = await Promise.all([
+        listNativeSims(),
+        loadRecentCalls(),
+      ]);
+      setSims(sList);
+      setRecentCalls(calls);
+    } catch (e) {
+      console.warn("[home] load failed", e);
+    } finally { setRecentLoading(false); }
+  }, []);
 
   useEffect(() => {
     if (screen !== "app" || tab !== "home") return;
+    loadHomeData();
     doSync();
     const iv = setInterval(doSync, SYNC_MS);
     return () => clearInterval(iv);
-  }, [screen, tab, doSync]);
+  }, [screen, tab, doSync, loadHomeData]);
 
   const enableOverlay = async () => {
     const r = await nativeCall("requestOverlay");
@@ -347,6 +398,10 @@ function App() {
           overlayGranted={overlayGranted}
           onEnableOverlay={enableOverlay}
           onStartOverlay={startOverlay}
+          sims={sims}
+          recentCalls={recentCalls}
+          recentLoading={recentLoading}
+          onReload={loadHomeData}
           err={err}
         />
       )}
@@ -359,13 +414,58 @@ function App() {
 }
 
 // ── Home tab ─────────────────────────────────────────────────────
-function HomeTab({ status, onSync, overlayGranted: ov, onEnableOverlay, onStartOverlay, err }) {
+// Iter 211 — surfaces device SIMs, last-24h call history, and the
+// sync control together so the operator can see exactly what will be
+// pushed to Rescigo before hitting "Sync now".
+function HomeTab({ status, onSync, overlayGranted: ov,
+                    onEnableOverlay, onStartOverlay,
+                    sims = [], recentCalls = [],
+                    recentLoading, onReload, err }) {
   return (
     <>
-      <div className="card">
-        <div className="card-title">Call log sync</div>
+      {/* Device / SIM card */}
+      <div className="card" data-testid="home-sims-card">
+        <div className="card-title">This device</div>
+        {sims.length === 0 && (
+          <div className="muted small">
+            SIM information not available on this build. Calls are still
+            synced using the phone&apos;s call log.
+          </div>
+        )}
+        {sims.length > 0 && (
+          <div className="sim-list" data-testid="home-sim-list">
+            {sims.map(s => (
+              <div key={s.subscription_id || s.slot}
+                    className="sim-chip"
+                    data-testid={`sim-${s.slot ?? s.subscription_id}`}>
+                <div className="sim-slot">SIM {(s.slot ?? 0) + 1}</div>
+                <div className="sim-body">
+                  <div className="sim-num">
+                    {s.phone_number || s.display_name || s.carrier_name || "Unknown"}
+                  </div>
+                  <div className="sim-carrier small muted">
+                    {s.carrier_name || "—"}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Sync card */}
+      <div className="card" data-testid="home-sync-card">
+        <div className="card-title-row">
+          <div className="card-title">Call log sync</div>
+          <button className="link small" onClick={onReload}
+                   data-testid="home-reload"
+                   disabled={recentLoading || status?.running}>
+            {recentLoading ? "…" : "Refresh"}
+          </button>
+        </div>
         <div className="muted small mb-3">
-          Incoming, outgoing and missed calls sync to your Rescigo CRM every 2 minutes.
+          Incoming, outgoing and missed calls sync to your Rescigo CRM
+          every 2 minutes. Tap Sync now to push immediately.
         </div>
         <button className="primary" onClick={onSync} disabled={status?.running}
                  data-testid="sync-now">
@@ -383,40 +483,115 @@ function HomeTab({ status, onSync, overlayGranted: ov, onEnableOverlay, onStartO
         {err && <div className="err">{err}</div>}
       </div>
 
+      {/* Recent calls */}
+      <div className="card" data-testid="home-recent-card">
+        <div className="card-title-row">
+          <div className="card-title">Recent calls · last 24 h</div>
+          <div className="muted small">
+            {recentLoading ? "Loading…" : `${recentCalls.length} rows`}
+          </div>
+        </div>
+        {!recentLoading && recentCalls.length === 0 && (
+          <div className="muted small">
+            No calls in the last 24 hours. Once your phone rings, calls
+            will appear here.
+          </div>
+        )}
+        <div className="call-list" data-testid="home-call-list">
+          {recentCalls.slice(0, 30).map(c => (
+            <CallRow key={c.external_id} c={c}/>
+          ))}
+        </div>
+      </div>
+
+      {/* Caller-ID overlay */}
       <div className="card">
         <div className="card-title">Caller ID overlay</div>
         <div className="muted small mb-3">
           Shows the caller&apos;s Rescigo profile floating on top of the dialer
           when the phone rings.
         </div>
-      {ov === true && (
-            <button className="primary secondary" onClick={onStartOverlay}
-                     data-testid="start-overlay">
-              Start caller-ID service
-            </button>
-          )}
-          {ov === false && (
-            <>
-              <div className="warn small">
-                Permission needed — tap below and enable
-                &ldquo;Draw over other apps&rdquo; for Rescigo Phone.
-              </div>
-              <button className="primary" onClick={onEnableOverlay}
-                       data-testid="enable-overlay">
-                Enable overlay permission
-              </button>
-            </>
-          )}
-          {ov === null && (
-            <div className="muted small">
-              Caller-ID overlay is available on the full-native build.
-              You&apos;re on the lightweight build for now — everything
-              else works.
+        {ov === true && (
+          <button className="primary secondary" onClick={onStartOverlay}
+                   data-testid="start-overlay">
+            Start caller-ID service
+          </button>
+        )}
+        {ov === false && (
+          <>
+            <div className="warn small">
+              Permission needed — tap below and enable
+              &ldquo;Draw over other apps&rdquo; for Rescigo Phone.
             </div>
-          )}
+            <button className="primary" onClick={onEnableOverlay}
+                     data-testid="enable-overlay">
+              Enable overlay permission
+            </button>
+          </>
+        )}
+        {ov === null && (
+          <div className="muted small">
+            Caller-ID overlay is available on the full-native build.
+            You&apos;re on the lightweight build for now — everything
+            else works.
+          </div>
+        )}
       </div>
     </>
   );
+}
+
+// ── Call row atom ────────────────────────────────────────────────
+function CallRow({ c }) {
+  const meta = CALL_TYPE_META[c.type] || CALL_TYPE_META.default;
+  const t = new Date(c.date_ms || c.started_at);
+  const timeLabel = t.toLocaleString(undefined, {
+    hour: "2-digit", minute: "2-digit",
+    day: "2-digit", month: "short",
+  });
+  return (
+    <div className="call-row" data-testid={`call-row-${c.external_id}`}>
+      <div className={`call-dot ${meta.tone}`} title={meta.label}>{meta.icon}</div>
+      <div className="call-body">
+        <div className="call-name">{c.display_name || c.number || "Unknown"}</div>
+        <div className="call-sub">
+          <span>{meta.label}</span>
+          {c.number && <span className="dot">·</span>}
+          <span>{c.number}</span>
+          {c.duration_sec > 0 && <>
+            <span className="dot">·</span>
+            <span>{formatDuration(c.duration_sec)}</span>
+          </>}
+        </div>
+      </div>
+      <div className="call-right">
+        <div className="call-time muted small">{timeLabel}</div>
+        <div className={`call-badge ${c.synced ? "ok" : "pending"}`}
+              data-testid={`call-badge-${c.external_id}`}>
+          {c.synced ? "synced" : "pending"}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const CALL_TYPE_META = {
+  "1":       { label: "Incoming", icon: "↙", tone: "ok"     },
+  "incoming":{ label: "Incoming", icon: "↙", tone: "ok"     },
+  "2":       { label: "Outgoing", icon: "↗", tone: "accent" },
+  "outgoing":{ label: "Outgoing", icon: "↗", tone: "accent" },
+  "3":       { label: "Missed",   icon: "✕", tone: "warn"   },
+  "missed":  { label: "Missed",   icon: "✕", tone: "warn"   },
+  "5":       { label: "Rejected", icon: "⤫", tone: "warn"   },
+  "rejected":{ label: "Rejected", icon: "⤫", tone: "warn"   },
+  "default": { label: "Call",     icon: "•", tone: ""       },
+};
+
+function formatDuration(sec) {
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s ? `${m}m ${s}s` : `${m}m`;
 }
 
 // ── Dial tab (customer search + tap-to-dial) ─────────────────────
