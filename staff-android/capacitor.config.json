@@ -1,0 +1,27 @@
+{
+  "appId": "in.rescigo.wmpartner",
+  "appName": "Rescigo WM Partner",
+  "webDir": "dist",
+  "backgroundColor": "#DA1616",
+  "server": {
+    "url": "https://rescigo.in/staff-app/",
+    "cleartext": false,
+    "androidScheme": "https",
+    "iosScheme": "https",
+    "allowNavigation": [
+      "rescigo.in",
+      "*.rescigo.in",
+      "*.emergentagent.com",
+      "*.emergentagent.net"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "contentInset": "always",
+    "backgroundColor": "#DA1616"
+  }
+}

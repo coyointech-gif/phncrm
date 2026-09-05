@@ -1,0 +1,124 @@
+<!doctype html>
+<!--
+  Rescigo WM Partner — Capacitor shell
+  ------------------------------------
+  This file is only shown for one flash before Capacitor loads the
+  hosted web app (`server.url` in `capacitor.config.json`). If the
+  network is down we fall back to a "You're offline" prompt with a
+  retry button so the operator isn't stuck on a white screen.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+    <meta name="theme-color" content="#DA1616"/>
+    <title>Rescigo WM Partner</title>
+    <style>
+      :root {
+        --brand:      #DA1616;
+        --brand-dark: #A80B0B;
+        --ink:        #1A1A1A;
+        --muted:      rgba(0,0,0,0.55);
+        --card:       #FFFFFF;
+        --line:       rgba(0,0,0,0.08);
+      }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body {
+        margin: 0; padding: 0;
+        height: 100%;
+        background: var(--brand);
+        color: #fff;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                     Roboto, "Helvetica Neue", Arial, sans-serif;
+        overflow: hidden;
+      }
+      .splash {
+        position: fixed; inset: 0;
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: center;
+        gap: 24px; padding: 24px;
+        text-align: center;
+      }
+      .logo {
+        width: 88px; height: 88px; border-radius: 22px;
+        background: #fff; color: var(--brand);
+        display: grid; place-items: center;
+        font-weight: 900; font-size: 44px; letter-spacing: -0.04em;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+      }
+      .title { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+      .sub   { font-size: 13px; opacity: 0.75; max-width: 320px; line-height: 1.5; }
+      .spinner {
+        width: 32px; height: 32px; margin-top: 8px;
+        border: 3px solid rgba(255,255,255,0.28);
+        border-top-color: #fff;
+        border-radius: 999px;
+        animation: spin 0.9s linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+
+      .offline {
+        display: none;
+        background: var(--card);
+        color: var(--ink);
+        padding: 28px 22px 22px;
+        border-radius: 18px;
+        width: 100%; max-width: 340px;
+        box-shadow: 0 18px 40px rgba(0,0,0,0.30);
+      }
+      .offline .h { font-size: 17px; font-weight: 700; }
+      .offline .p { font-size: 13.5px; color: var(--muted); margin-top: 8px; line-height: 1.55; }
+      .offline .btn {
+        margin-top: 18px;
+        width: 100%;
+        background: var(--brand); color: #fff;
+        border: 0; border-radius: 12px;
+        padding: 12px 16px;
+        font-size: 14px; font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      .offline .btn:active { background: var(--brand-dark); }
+      body.state-offline .splash .spinner,
+      body.state-offline .splash .title,
+      body.state-offline .splash .sub { display: none; }
+      body.state-offline .offline { display: block; }
+    </style>
+  </head>
+  <body>
+    <div class="splash" id="splash">
+      <div class="logo">R</div>
+      <div class="title">Rescigo WM Partner</div>
+      <div class="sub">Signing you in and loading today&rsquo;s route&hellip;</div>
+      <div class="spinner"></div>
+
+      <div class="offline" id="offline">
+        <div class="h">You&rsquo;re offline</div>
+        <div class="p">
+          Rescigo WM Partner needs an internet connection to sync your
+          route and log pickups. Please check mobile data or Wi-Fi,
+          then tap Retry.
+        </div>
+        <button class="btn" onclick="location.reload()">Retry</button>
+      </div>
+    </div>
+
+    <script>
+      // If the WebView actually loads the hosted app, Capacitor
+      // overrides this whole document — so the splash is only visible
+      // during the first-network round trip. When there's NO network
+      // we render the offline card here as a graceful fallback.
+      (function () {
+        // Detect offline after ~5 s (Capacitor should have swapped us
+        // out by then if the server URL was reachable).
+        setTimeout(function () {
+          if (navigator.onLine === false) {
+            document.body.classList.add("state-offline");
+          }
+        }, 5000);
+        window.addEventListener("offline", function () {
+          document.body.classList.add("state-offline");
+        });
+      })();
+    </script>
+  </body>
+</html>

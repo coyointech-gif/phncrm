@@ -1,0 +1,27 @@
+{
+  "name": "rescigo-wm-partner",
+  "version": "1.0.0",
+  "description": "Rescigo WM Partner — Android/iOS thin shell around https://rescigo.in/staff-app/",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "cap:add-android": "npx cap add android && bash scripts/apply-native.sh",
+    "cap:add-ios":     "npx cap add ios && bash scripts/apply-ios.sh",
+    "cap:sync":        "npx cap sync",
+    "icons":           "python3 scripts/generate-icons.py"
+  },
+  "dependencies": {
+    "@capacitor/android":     "^6.1.2",
+    "@capacitor/app":         "^6.0.2",
+    "@capacitor/core":        "^6.1.2",
+    "@capacitor/geolocation": "^6.0.1",
+    "@capacitor/haptics":     "^6.0.1",
+    "@capacitor/preferences": "^6.0.2",
+    "@capacitor/status-bar":  "^6.0.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "vite":           "^5.4.10"
+  }
+}

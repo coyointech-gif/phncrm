@@ -10325,3 +10325,77 @@ number is tapped anywhere (WhatsApp, contacts, browser, email).
 - Dial-out from Recent-calls list (currently read-only).
 
 
+
+### Iter 213 (2026-02) — Rescigo WM Partner mobile app (Android + iOS scaffold)
+
+**Ask**
+> "build field staff mobile app give guide for android what to do for
+> apple what to do, app name rescigo wm partner use rescigo logo as icon"
+
+**What was built**
+A brand-new Capacitor thin-shell project at **`/app/staff-android/`**
+that packages the existing field-staff web UI (already at
+`/app/frontend/src/pages/staff-app/*` → Duty · Tasks · TaskDetail ·
+Deliveries · POS · Printer · Scale) as a native Android + iOS
+installable app.
+
+Same OTA-friendly pattern as `/app/companion-android/`:
+- WebView loads `https://rescigo.in/staff-app/` on boot →
+  every web-frontend fix ships instantly without an app-store
+  rebuild.
+- Native shell only exists to give operators an icon on their home
+  screen, expose native permissions (GPS, camera, notifications,
+  foreground service, background location), and enable a proper
+  splash + offline fallback screen.
+
+**Package**: `in.rescigo.wmpartner`  
+**Display name**: **Rescigo WM Partner**  
+**Icon**: Rescigo Health red-R glyph — generated from a single master
+JPG at build time so future rebrands are one-file swaps.
+
+**Files created** (`/app/staff-android/`)
+| Path | Purpose |
+| --- | --- |
+| `package.json` | Capacitor 6.1 + Vite 5.4 + `@capacitor/geolocation`, `@capacitor/preferences`, `@capacitor/haptics`, `@capacitor/status-bar` |
+| `capacitor.config.json` | `server.url = https://rescigo.in/staff-app/`, brand-red background, allow-nav list for rescigo.in + emergentagent.* |
+| `vite.config.js` | Standard Vite build → `dist/` |
+| `index.html` | Red splash w/ R logo + spinner + graceful "You're offline · Retry" fallback if the WebView can't reach the server |
+| `src/main.js` | Empty placeholder (real UI is remote) |
+| `native/MainActivity.kt` | Capacitor `BridgeActivity` subclass |
+| `native/AndroidManifest.additions.xml` | 12 permissions injected: fine/coarse/background location, camera, notifications, FGS + FGS_LOCATION, wake-lock, internet, network/wifi state |
+| `native/res/rescigo_logo_master.jpg` | Master logo (14 KB, checked in) |
+| `scripts/generate-icons.py` | Builds legacy + adaptive Android icons AND full 9-image iOS `AppIcon.appiconset` (20/29/40/60 @ 2x & 3x + 1024 marketing) with `Contents.json` |
+| `scripts/apply-native.sh` | After `npx cap add android`: regenerates icons, drops MainActivity.kt, copies all launcher assets, merges manifest, rewrites `strings.xml → app_name` and `styles.xml → windowBackground` |
+| `scripts/apply-ios.sh` | After `npx cap add ios`: regenerates icons, copies `AppIcon.appiconset` into `App/Assets.xcassets`, patches `Info.plist` (`CFBundleDisplayName`, GPS + camera usage strings, background modes: location + fetch) |
+| `scripts/merge-manifest.py` | Reused from `companion-android` — handles both manifest-level perms and `tools:node="merge"` activity intent-filters |
+| `README.md` | 9-section build + distribution guide (see below) |
+
+**README covers**
+1. Folder layout
+2. Android build (first time) — full prereq matrix (JDK 17, Node 20, Yarn, Android SDK API 34+, Python 3, Pillow) + step-by-step commands (`npx cap add android` → `bash scripts/apply-native.sh` → `npx cap sync` → `./gradlew assembleDebug` → `adb install`)
+3. Android build (subsequent releases) — keystore generation, `assembleRelease`, `bundleRelease`, CI hint (reuse `companion-apk.yml`, tag as `staff-wm-v*`)
+4. Android distribution — 3 tracks: **Play Store** (public), **Managed Google Play / Samsung Knox** (fleet devices, recommended), **Direct APK** (fastest, no review)
+5. iOS build (first time) — macOS-only prereqs (Xcode 15+, CocoaPods 1.15+, Apple Dev Program US$99/y), `npx cap add ios` → `bash scripts/apply-ios.sh` → `npx cap sync ios` → `npx cap open ios` → Xcode signing steps (Team, Bundle ID, Background Modes tick, iOS 14 min target)
+6. iOS distribution — 3 tracks: **TestFlight** (recommended for staff), **App Store** (public), **Ad-hoc / Enterprise** (US$299/y)
+7. Updating the icon / name — one-file swap workflow
+8. Web-only updates — no rebuild needed; explains what actually requires a store submission
+9. Troubleshooting table — 7 common issues with resolutions (white screen, stale icon, iOS provisioning, GPS-off-when-screen-off Android 12+ battery restriction, cookie/scheme issues, keystore-not-found)
+
+**Verified**
+- `yarn install` → clean (`Done in 3.51s`).
+- `yarn build` → **4.54 kB / gzip 1.82 kB** (splash only), 0 errors.
+- `python3 scripts/generate-icons.py` → Android mipmap-{m,h,xh,xxh,xxxh}dpi × 3 files + adaptive-icon descriptors + iOS AppIcon set × 9 sizes + `Contents.json` all generated.
+- Icon preview PNG rendered — R glyph centred on brand red, no wordmark bleed.
+- `scripts/merge-manifest.py` dry-run against a synthetic Capacitor manifest → all 12 permissions injected at manifest level, `<application>` block untouched, `<activity>` intact.
+
+**Deploy pathway**
+- User can build a debug APK today from this scaffold — no additional code needed.
+- For CI: copy `/app/.github/workflows/companion-apk.yml` to `staff-apk.yml`, change the working directory to `staff-android`, and tag releases as `staff-wm-vX.Y.Z`.
+- For iOS: build must be done on macOS (Apple restriction). All the scripts + assets are macOS-ready.
+
+**Open / Backlog**
+- Optional: FCM push receiver in the native shell so route reminders arrive even when the WebView is background-killed (right now it depends on the phone browser's SW).
+- Optional: `@capacitor/geolocation` background-location config example in the README for tenants who need continuous GPS on Android 12+ battery-restricted devices.
+- Optional: publish a `staff-apk.yml` GitHub Action so tagged releases automatically produce a signed APK.
+
+

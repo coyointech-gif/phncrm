@@ -1,0 +1,36 @@
+<!--
+  AndroidManifest additions merged by scripts/apply-native.sh into
+  the Capacitor-generated android/app/src/main/AndroidManifest.xml.
+
+  Everything at manifest level (permissions, queries) is injected
+  right after <manifest …>; everything under <application> is
+  injected before </application>.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Foreground GPS tracking (staff duty flow) -->
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+  <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+
+  <!-- Camera for proof-of-collection photos + QR-code scan -->
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-feature android:name="android.hardware.camera" android:required="false"/>
+
+  <!-- Notifications (FCM route reminders + duty toggle nag) -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
+  <!-- Foreground service so GPS keeps flowing while the screen is off -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+
+  <!-- Keeps the OS from killing our tracker while the operator is
+       on-shift with the screen off (Android 12+ battery restrictions) -->
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+
+  <!-- Networking -->
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+
+  <application/>
+</manifest>
