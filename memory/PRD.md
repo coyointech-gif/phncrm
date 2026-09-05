@@ -10195,3 +10195,133 @@ after the OTA update lands on the phone.
 - FCM push when a matched customer calls in — right now the operator only sees the row after the next sync tick.
 
 
+
+### Iter 212 (2026-02) — Phone CRM: brand launcher icon + call-screening role + tel-handler
+
+**1 · Launcher icon**
+The Rescigo Health red **R** glyph replaces Capacitor's default
+icon everywhere the OS shows the app (home screen, recents,
+notifications, app info). Full density set generated from a single
+master asset:
+
+- `native/res/rescigo_logo_master.jpg` — 627×627 red-square lockup checked into the repo.
+- `scripts/generate-icons.py` — Pillow script that crops the R glyph
+  (empirical box `(55, 195, 210, 411)`), pads to a brand-red square,
+  and renders `ic_launcher.png` + `ic_launcher_round.png` at all 5
+  densities (48/72/96/144/192) + `ic_launcher_foreground.png` at all
+  5 adaptive densities (108/162/216/324/432) with a 55 % safe-zone
+  inset so the R survives every launcher shape (circle, squircle,
+  teardrop, rounded-square).
+- `native/res/mipmap-anydpi-v26/ic_launcher{,_round}.xml` — adaptive
+  descriptors pointing at the foreground + a solid-red background
+  drawable (`drawable/ic_launcher_background.xml`, `#DA1616`).
+- `scripts/apply-native.sh` — auto-regenerates icons from the master
+  JPG (installs Pillow if missing) then copies the whole set into
+  `android/app/src/main/res/{mipmap-*, drawable, mipmap-anydpi-v26}/`.
+
+Bumping the icon in future is a one-file operation: drop a new master
+JPG at the same path, push, done.
+
+**2 · Call-screening role (Option A)**
+On Android 10+ Rescigo Phone can be granted
+`RoleManager.ROLE_CALL_SCREENING` ("Caller ID & spam app"). The OS
+then hands every incoming call to us **before** it rings so we get
+rock-solid caller-ID + call-log capture without racing the
+BroadcastReceiver. **We never block, silence, or reject** — pure
+caller-ID assistant.
+
+- `native/RescigoCallScreeningService.kt` — new service extending
+  `CallScreeningService`. On `onScreenCall`, it broadcasts
+  `in.rescigo.phonecrm.ACTION_INCOMING_CALL_SCREENED` with the number
+  + timestamp, then calls `respondToCall(...)` with `allow = true` +
+  `skipCallLog=false` + `skipNotification=false` so the user's stock
+  dialer is 100 % unchanged.
+- `AndroidManifest.additions.xml` — registers the service with
+  `android.permission.BIND_SCREENING_SERVICE` and the
+  `android.telecom.CallScreeningService` intent-filter.
+- `RescigoPhonePlugin.kt` — new methods:
+    - `hasCallScreeningRole()` → `{ supported, granted }`
+    - `requestCallScreeningRole()` → opens the system role prompt.
+
+**3 · Tel-link handler (Option B)**
+Rescigo Phone now appears in Android's chooser whenever a `tel:`
+number is tapped anywhere (WhatsApp, contacts, browser, email).
+
+- `AndroidManifest.additions.xml` — three intent-filters on
+  MainActivity via `tools:node="merge"`: `ACTION_DIAL` (with & without
+  `tel:` data) and `ACTION_VIEW` with `tel:`.
+- `scripts/merge-manifest.py` — updated to honour
+  `tools:node="merge"` so activity intent-filters are inserted INSIDE
+  the existing MainActivity block instead of appending a duplicate
+  `<activity>` (would have broken the build).
+- `native/MainActivity.kt` — extracts the number from `intent.data`
+  in `onCreate` + `onNewIntent`, pushes it into the WebView as
+  `window.__RESCIGO_TEL_INTENT__` + fires a
+  `rescigo:tel-intent` custom event.
+- `RescigoPhonePlugin.kt::requestTelHandlerDefault()` — opens
+  Android's default-apps settings so the user can pick Rescigo as
+  the default for phone numbers (falls back to app-details on older
+  devices).
+
+**4 · Home tab UX (`src/main.jsx`)**
+- New **"Dial X"** green banner at the top of Home when a tel: intent
+  fires (visible right after the user picks Rescigo from the chooser).
+  Buttons: **Dial** (hands off to system dialer via `openDialer`) +
+  **Dismiss**.
+- New **"Set as Caller-ID app"** card — shows one of:
+    - "Not supported on this Android version" (API < 29)
+    - "✓ Rescigo Phone is your Caller-ID & spam app" (role held)
+    - "Set Rescigo as Caller-ID app" primary button (role missing)
+- New **"Handle phone-number links"** card — button opens the OS
+  default-apps screen.
+- `loadHomeData` now also probes `hasCallScreeningRole` in parallel.
+
+**Files touched**
+- `companion-android/native/RescigoCallScreeningService.kt` (new).
+- `companion-android/native/MainActivity.kt` (tel-intent forwarder).
+- `companion-android/native/RescigoPhonePlugin.kt` (+3 methods,
+  +`RoleManager` import).
+- `companion-android/native/AndroidManifest.additions.xml`
+  (screening service registration, tel intent-filters merged into
+  MainActivity).
+- `companion-android/scripts/apply-native.sh` (icon regen +
+  screening-service copy + adaptive-icon resources).
+- `companion-android/scripts/merge-manifest.py` (activity merge).
+- `companion-android/scripts/generate-icons.py` (new).
+- `companion-android/native/res/rescigo_logo_master.jpg` (checked in).
+- `companion-android/native/res/{mipmap-*/*.png, mipmap-anydpi-v26/*.xml, drawable/ic_launcher_background.xml, ic_launcher_preview.png}` (generated set).
+- `companion-android/src/main.jsx` (tel-banner, role state, +2 role cards).
+- `companion-android/index.html` (`.tel-banner` + `.ok.small` CSS).
+
+**Verified**
+- `yarn build` → **173.91 kB / gzip 56.29 kB**, 0 errors.
+- Kotlin brace balance: `RescigoPhonePlugin.kt` 69/69,
+  `RescigoCallScreeningService.kt` 6/6, `MainActivity.kt` 7/7.
+- Manifest-merge dry run against a synthetic Capacitor manifest →
+  three intent-filters correctly inserted **inside** the existing
+  `<activity android:name="…MainActivity">` element,
+  `xmlns:tools` auto-declared, no duplicate activity block, screening
+  service correctly registered with `BIND_SCREENING_SERVICE`.
+- Icon preview PNG: R glyph centred cleanly on brand red, no
+  wordmark bleed.
+
+**Deploy**
+- JS-only slice (tel-banner, role cards, icon regen tooling) ships
+  via `companion-web` action → **backend redeploy**, no APK.
+- Kotlin + manifest + icons need a new APK — cut a
+  `phone-crm-vX.Y.Z` GitHub Release; the in-app updater will surface
+  the Install banner within 30 minutes.
+- The two Role cards (screening + tel handler) will only be visible
+  after the new APK is installed; on the current APK they simply
+  render "Not supported" until the OTA lands.
+
+**Open / Backlog**
+- Wire the `ACTION_INCOMING_CALL_SCREENED` broadcast to
+  `IncomingCallOverlayService` so the overlay is triggered by
+  screening (no more permission race with the old
+  `PHONE_STATE_CHANGED` receiver).
+- Auto-open the matched customer's CRM page when a call ends
+  (reuses `/api/crm/phone/lookup`).
+- Dial-out from Recent-calls list (currently read-only).
+
+

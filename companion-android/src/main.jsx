@@ -204,6 +204,9 @@ function App() {
   const [sims, setSims]                 = useState([]);
   const [recentCalls, setRecentCalls]   = useState([]);
   const [recentLoading, setRecentLoading] = useState(false);
+  // Iter 212 — role state + inbound tel-intent handling
+  const [screeningRole, setScreeningRole] = useState({ supported: false, granted: false });
+  const [telIntent, setTelIntent]         = useState(null);
   const bootRef = useRef(false);
 
   // Auto-updater — checks GitHub Releases on boot + every 30 min.
@@ -311,15 +314,53 @@ function App() {
   const loadHomeData = useCallback(async () => {
     setRecentLoading(true);
     try {
-      const [sList, calls] = await Promise.all([
+      const [sList, calls, role] = await Promise.all([
         listNativeSims(),
         loadRecentCalls(),
+        nativeCall("hasCallScreeningRole").catch(() => ({ supported: false, granted: false })),
       ]);
       setSims(sList);
       setRecentCalls(calls);
+      setScreeningRole(role || { supported: false, granted: false });
     } catch (e) {
       console.warn("[home] load failed", e);
     } finally { setRecentLoading(false); }
+  }, []);
+
+  // Iter 212 — request the ROLE_CALL_SCREENING system prompt.
+  const requestScreeningRole = useCallback(async () => {
+    try {
+      const r = await nativeCall("requestCallScreeningRole");
+      // After the user picks Yes/No the OS returns us here; re-probe
+      // in ~1.5 s so the button label updates.
+      setTimeout(async () => {
+        const now = await nativeCall("hasCallScreeningRole").catch(() => null);
+        if (now) setScreeningRole(now);
+      }, 1500);
+      return r;
+    } catch (e) {
+      setErr(String(e.message || e));
+    }
+  }, []);
+
+  // Iter 212 — open Android's default-apps screen so the operator can
+  // pick Rescigo Phone as the default handler for tel: links.
+  const openTelHandlerSettings = useCallback(async () => {
+    try { await nativeCall("requestTelHandlerDefault"); }
+    catch (e) { setErr(String(e.message || e)); }
+  }, []);
+
+  // Iter 212 — listen for tel: intents pushed by MainActivity when the
+  // user picks Rescigo Phone from Android's "Open with" chooser.
+  useEffect(() => {
+    const initial = typeof window !== "undefined" && window.__RESCIGO_TEL_INTENT__;
+    if (initial) setTelIntent({ number: initial, ts: Date.now() });
+    const onTel = (ev) => {
+      const num = ev?.detail?.number || window.__RESCIGO_TEL_INTENT__ || "";
+      if (num) setTelIntent({ number: num, ts: Date.now() });
+    };
+    window.addEventListener("rescigo:tel-intent", onTel);
+    return () => window.removeEventListener("rescigo:tel-intent", onTel);
   }, []);
 
   useEffect(() => {
@@ -402,6 +443,12 @@ function App() {
           recentCalls={recentCalls}
           recentLoading={recentLoading}
           onReload={loadHomeData}
+          screeningRole={screeningRole}
+          onRequestScreening={requestScreeningRole}
+          onOpenTelSettings={openTelHandlerSettings}
+          telIntent={telIntent}
+          onDismissTelIntent={() => setTelIntent(null)}
+          onDial={(num) => nativeCall("openDialer", { number: num })}
           err={err}
         />
       )}
@@ -420,9 +467,37 @@ function App() {
 function HomeTab({ status, onSync, overlayGranted: ov,
                     onEnableOverlay, onStartOverlay,
                     sims = [], recentCalls = [],
-                    recentLoading, onReload, err }) {
+                    recentLoading, onReload,
+                    screeningRole = { supported: false, granted: false },
+                    onRequestScreening,
+                    onOpenTelSettings,
+                    telIntent, onDismissTelIntent, onDial,
+                    err }) {
   return (
     <>
+      {/* Iter 212 — tel: intent banner (fires when the user tapped a
+          phone number anywhere in Android and chose Rescigo Phone). */}
+      {telIntent && (
+        <div className="card tel-banner" data-testid="home-tel-banner">
+          <div className="tel-icon">📞</div>
+          <div className="tel-body">
+            <div className="tel-title">Dial {telIntent.number}?</div>
+            <div className="muted small">
+              Tap the button to hand the number to Android&apos;s dialer.
+              Your CRM will log the call on the next sync.
+            </div>
+          </div>
+          <div className="tel-actions">
+            <button className="primary" data-testid="tel-dial"
+                    onClick={() => { onDial?.(telIntent.number); onDismissTelIntent?.(); }}>
+              Dial
+            </button>
+            <button className="link small" data-testid="tel-dismiss"
+                    onClick={onDismissTelIntent}>Dismiss</button>
+          </div>
+        </div>
+      )}
+
       {/* Device / SIM card */}
       <div className="card" data-testid="home-sims-card">
         <div className="card-title">This device</div>
@@ -502,6 +577,47 @@ function HomeTab({ status, onSync, overlayGranted: ov,
             <CallRow key={c.external_id} c={c}/>
           ))}
         </div>
+      </div>
+
+      {/* Iter 212 — Call-screening role (Android 10+) */}
+      <div className="card" data-testid="home-screening-card">
+        <div className="card-title">Set as Caller-ID app</div>
+        <div className="muted small mb-3">
+          Rescigo Phone sees every incoming call the moment it arrives — before
+          your dialer even rings — so the CRM overlay and call log stay
+          rock-solid. Your stock Phone app stays intact; we never block
+          or silence calls.
+        </div>
+        {!screeningRole.supported && (
+          <div className="muted small">
+            Not supported on this Android version. Available on Android 10 and later.
+          </div>
+        )}
+        {screeningRole.supported && screeningRole.granted && (
+          <div className="ok small" data-testid="screening-granted">
+            ✓ Rescigo Phone is your Caller-ID &amp; spam app.
+          </div>
+        )}
+        {screeningRole.supported && !screeningRole.granted && (
+          <button className="primary" onClick={onRequestScreening}
+                   data-testid="request-screening-role">
+            Set Rescigo as Caller-ID app
+          </button>
+        )}
+      </div>
+
+      {/* Iter 212 — Default handler for tel: links */}
+      <div className="card" data-testid="home-tel-handler-card">
+        <div className="card-title">Handle phone-number links</div>
+        <div className="muted small mb-3">
+          Pick Rescigo Phone whenever you tap a phone number in Android
+          — WhatsApp, email, browser, contacts — so calls launch straight
+          from CRM instead of the generic dialer chooser.
+        </div>
+        <button className="primary secondary" onClick={onOpenTelSettings}
+                 data-testid="request-tel-handler">
+          Open default-apps settings
+        </button>
       </div>
 
       {/* Caller-ID overlay */}

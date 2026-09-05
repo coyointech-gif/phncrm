@@ -1,6 +1,7 @@
 package `in`.rescigo.phonecrm
 
 import android.Manifest
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -238,6 +239,79 @@ class RescigoPhonePlugin : Plugin() {
                     Settings.canDrawOverlays(context) else true,
             ),
         )
+    }
+
+    // ── Iter 212 · Call-screening role (Android 10+) ──────────────
+    // Returns whether we currently hold ROLE_CALL_SCREENING (a.k.a.
+    // "Caller ID & spam app" in Android Settings).
+    @PluginMethod
+    fun hasCallScreeningRole(call: PluginCall) {
+        val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val rm = context.getSystemService(RoleManager::class.java)
+            rm?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true &&
+                rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
+        } else false
+        call.resolve(
+            JSObject()
+                .put("supported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                .put("granted", ok),
+        )
+    }
+
+    // Kicks off the system dialog: "Set Rescigo Phone as your caller
+    // ID & spam app?". Only supported on Android 10+; older devices
+    // resolve with `supported=false` and JS hides the button.
+    @PluginMethod
+    fun requestCallScreeningRole(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            call.resolve(JSObject().put("supported", false)); return
+        }
+        val rm = context.getSystemService(RoleManager::class.java)
+        if (rm == null || !rm.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+            call.resolve(JSObject().put("supported", false)
+                .put("reason", "role_unavailable"))
+            return
+        }
+        if (rm.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+            call.resolve(JSObject().put("supported", true).put("granted", true))
+            return
+        }
+        try {
+            val intent = rm.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            call.resolve(JSObject().put("supported", true).put("prompted", true))
+        } catch (t: Throwable) {
+            call.reject("Cannot request role: ${t.message}")
+        }
+    }
+
+    // ── Iter 212 · Default handler for tel: links ────────────────
+    // Opens Android Settings → Default apps → Opening links, focused
+    // on our package. From there the user picks Rescigo Phone as the
+    // handler for phone numbers. Works on API 24+ (older versions
+    // fall back to the generic App Info screen).
+    @PluginMethod
+    fun requestTelHandlerDefault(call: PluginCall) {
+        val intents = mutableListOf<Intent>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            intents.add(
+                Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS)
+                    .setData(Uri.parse("package:${context.packageName}")),
+            )
+        }
+        // Generic app-details screen fallback — every Android version
+        // has this and the user can tap "Open by default" from there.
+        intents.add(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.parse("package:${context.packageName}")),
+        )
+        for (i in intents) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try { context.startActivity(i); call.resolve(JSObject().put("ok", true)); return }
+            catch (_: Throwable) { /* try next fallback */ }
+        }
+        call.reject("Cannot open default-apps settings on this device")
     }
 
     // ── checkVersion() — return installed versionCode / versionName

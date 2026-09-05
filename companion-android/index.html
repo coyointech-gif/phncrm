@@ -473,6 +473,27 @@
         color: #F6A66B; border-color: rgba(246,166,107,0.35);
         background: rgba(246,166,107,0.10);
       }
+
+      /* Iter 212 — tel: intent banner + inline ok/warn text */
+      .tel-banner {
+        display: grid; grid-template-columns: 44px 1fr auto; gap: 12px;
+        align-items: center;
+        border-color: rgba(111,191,102,0.45);
+        background: linear-gradient(0deg, rgba(111,191,102,0.10),
+                                          rgba(111,191,102,0.16));
+      }
+      .tel-icon {
+        width: 44px; height: 44px; border-radius: 999px;
+        display: grid; place-items: center;
+        background: rgba(111,191,102,0.20);
+        font-size: 20px;
+      }
+      .tel-title { font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
+      .tel-actions { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+      .ok.small {
+        color: var(--ok);
+        font-weight: 600;
+      }
     </style>
   </head>
   <body>

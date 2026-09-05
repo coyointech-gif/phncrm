@@ -47,17 +47,70 @@ def main(target_path: str, additions_path: str) -> None:
     )
 
     # 2) <application> children (services, receivers) — insert before
-    # </application>.
+    # </application>. Activities with tools:node="merge" are merged
+    # into the existing activity block by android:name instead of
+    # duplicated.
     app_extra = additions_root.find("application")
     if app_extra is not None:
-        service_snippets = "\n        ".join(
-            _serialize(c).strip() for c in app_extra
-        )
-        target_src = re.sub(
-            r"</application>",
-            "        " + service_snippets + "\n    </application>",
-            target_src, count=1,
-        )
+        tools_ns = "http://schemas.android.com/tools"
+        merge_activities: list[ET.Element] = []
+        regular_children: list[ET.Element] = []
+        for c in app_extra:
+            node_op = c.get(f"{{{tools_ns}}}node")
+            if c.tag == "activity" and node_op == "merge":
+                merge_activities.append(c)
+            else:
+                regular_children.append(c)
+
+        # 2a) merge activity intent-filters into the existing block.
+        for act in merge_activities:
+            name = act.get(f"{{{ANDROID_NS}}}name")
+            if not name:
+                continue
+            # Ensure `tools` namespace is declared on the target manifest
+            # so xmlns:tools="…" doesn't need to be re-added inline.
+            if 'xmlns:tools' not in target_src:
+                target_src = target_src.replace(
+                    'xmlns:android="http://schemas.android.com/apk/res/android"',
+                    'xmlns:android="http://schemas.android.com/apk/res/android"'
+                    ' xmlns:tools="http://schemas.android.com/tools"',
+                    1,
+                )
+            filters_xml = "\n            ".join(
+                _serialize(child).strip() for child in act
+            )
+            # Look for the target <activity … android:name="…MainActivity">
+            # closing tag and inject before it.
+            # Match the activity block: opening tag with our name, up
+            # to its </activity>. Inject filters right before </activity>.
+            simple_name = name.rsplit(".", 1)[-1]
+            pattern = re.compile(
+                r'(<activity\b[^>]*android:name="(?:[^"]*\.)?'
+                + re.escape(simple_name)
+                + r'"[^>]*>)(.*?)</activity>',
+                re.DOTALL,
+            )
+            m2 = pattern.search(target_src)
+            if not m2:
+                # Fall back to appending as-is if we can't locate it.
+                regular_children.append(act)
+                continue
+            existing_body = m2.group(2)
+            new_body = existing_body.rstrip() + \
+                "\n            " + filters_xml + "\n        "
+            target_src = target_src[:m2.start()] + \
+                m2.group(1) + new_body + "</activity>" + \
+                target_src[m2.end():]
+
+        if regular_children:
+            service_snippets = "\n        ".join(
+                _serialize(c).strip() for c in regular_children
+            )
+            target_src = re.sub(
+                r"</application>",
+                "        " + service_snippets + "\n    </application>",
+                target_src, count=1,
+            )
 
     open(target_path, "w", encoding="utf-8").write(target_src)
     print(f"✔ merged {additions_path} → {target_path}")

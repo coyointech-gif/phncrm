@@ -24,13 +24,23 @@ command -v python3 >/dev/null || die "python3 required"
 
 echo "→ Rescigo native patch (target: $APP_PKG)"
 
+# 0. Regenerate launcher icons from the master logo so any commit
+#    that updates `native/res/rescigo_logo_master.jpg` picks up
+#    automatically (no committed PNGs to keep in sync manually).
+if [ -f "$NATIVE/res/rescigo_logo_master.jpg" ]; then
+  log "Regenerating launcher icons from master logo"
+  python3 -c "import PIL" 2>/dev/null || pip install --quiet Pillow >/dev/null
+  python3 "$SCRIPTS/generate-icons.py"
+fi
+
 # 1. Kotlin sources ------------------------------------------------
 JAVA_DIR="$ANDROID/app/src/main/java/${APP_PKG//./\/}"
 mkdir -p "$JAVA_DIR"
 log "Copying Kotlin sources into $JAVA_DIR"
-cp -f "$NATIVE/RescigoPhonePlugin.kt"          "$JAVA_DIR/"
-cp -f "$NATIVE/IncomingCallOverlayService.kt"  "$JAVA_DIR/"
-cp -f "$NATIVE/MainActivity.kt"                "$JAVA_DIR/MainActivity.kt"
+cp -f "$NATIVE/RescigoPhonePlugin.kt"           "$JAVA_DIR/"
+cp -f "$NATIVE/IncomingCallOverlayService.kt"   "$JAVA_DIR/"
+cp -f "$NATIVE/RescigoCallScreeningService.kt"  "$JAVA_DIR/"
+cp -f "$NATIVE/MainActivity.kt"                 "$JAVA_DIR/MainActivity.kt"
 
 # Delete Capacitor's default template MainActivity(.java|.kt) if it
 # sits in a different sub-package (we're replacing it with ours).
@@ -50,6 +60,25 @@ cp -f "$NATIVE/res/drawable/overlay_bg.xml" \
       "$ANDROID/app/src/main/res/drawable/"
 cp -f "$NATIVE/res/xml/rescigo_file_paths.xml" \
       "$ANDROID/app/src/main/res/xml/"
+
+# 2b. Launcher icons (Iter 212) -----------------------------------
+# Overwrite Capacitor's default ic_launcher.* with the Rescigo Health
+# red-R glyph icon set + adaptive-icon layers. `generate-icons.py`
+# builds these from the master JPG at build time.
+log "Copying launcher icons (ic_launcher, adaptive)"
+cp -f "$NATIVE/res/drawable/ic_launcher_background.xml" \
+      "$ANDROID/app/src/main/res/drawable/"
+for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+  mkdir -p "$ANDROID/app/src/main/res/mipmap-$d"
+  cp -f "$NATIVE/res/mipmap-$d/ic_launcher.png"            "$ANDROID/app/src/main/res/mipmap-$d/"
+  cp -f "$NATIVE/res/mipmap-$d/ic_launcher_round.png"      "$ANDROID/app/src/main/res/mipmap-$d/"
+  cp -f "$NATIVE/res/mipmap-$d/ic_launcher_foreground.png" "$ANDROID/app/src/main/res/mipmap-$d/"
+done
+mkdir -p "$ANDROID/app/src/main/res/mipmap-anydpi-v26"
+cp -f "$NATIVE/res/mipmap-anydpi-v26/ic_launcher.xml" \
+      "$ANDROID/app/src/main/res/mipmap-anydpi-v26/"
+cp -f "$NATIVE/res/mipmap-anydpi-v26/ic_launcher_round.xml" \
+      "$ANDROID/app/src/main/res/mipmap-anydpi-v26/"
 
 # 3. AndroidManifest patches --------------------------------------
 MANIFEST="$ANDROID/app/src/main/AndroidManifest.xml"
