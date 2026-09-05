@@ -79,7 +79,20 @@ jobs:
         run: npx cap sync android
 
       - name: Assemble debug APK
-        run: cd android && ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle.log; exit ${PIPESTATUS[0]}
+        run: |
+          cd android
+          set -o pipefail
+          # `--info` gives us the "What went wrong" section inline;
+          # tee'ing lets us upload the full log on failure too.
+          ./gradlew assembleDebug --no-daemon --stacktrace --info 2>&1 | tee gradle.log
+
+      - name: Surface Gradle failure
+        if: failure()
+        working-directory: staff-android/android
+        run: |
+          echo "============ FAILURE section from gradle.log ============"
+          grep -n -B2 -A80 "What went wrong\|FAILURE:\|Task .* FAILED" gradle.log | head -300 || true
+          echo "============ end failure section ============"
 
       - name: Upload Gradle log on failure
         if: failure()
