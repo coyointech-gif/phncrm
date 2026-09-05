@@ -35,16 +35,14 @@ if [ -f "$NATIVE/res/rescigo_logo_master.jpg" ]; then
 fi
 
 # 1. Kotlin source ------------------------------------------------
+# Capacitor's default MainActivity.java is already an empty subclass
+# of BridgeActivity — exactly what our thin shell needs — so we ship
+# it as-is. Adding a MainActivity.kt without the Kotlin gradle plugin
+# breaks compilation with "duplicate class" errors, so we skip it.
+# (The `native/MainActivity.kt` file is kept in the repo only as a
+# reference for future customisation.)
 JAVA_DIR="$ANDROID/app/src/main/java/${APP_PKG//./\/}"
-mkdir -p "$JAVA_DIR"
-log "Copying MainActivity.kt into $JAVA_DIR"
-cp -f "$NATIVE/MainActivity.kt" "$JAVA_DIR/"
-# Delete Capacitor's default template MainActivity(.java|.kt) if it
-# sits in a different sub-package.
-find "$ANDROID/app/src/main/java" -name "MainActivity.java" \
-     -not -path "$JAVA_DIR/*" -delete 2>/dev/null || true
-find "$ANDROID/app/src/main/java" -name "MainActivity.kt" \
-     -not -path "$JAVA_DIR/*" -delete 2>/dev/null || true
+log "Using Capacitor's default MainActivity.java in $JAVA_DIR"
 
 # 2. Launcher icons ------------------------------------------------
 log "Copying launcher icons (legacy + adaptive)"
