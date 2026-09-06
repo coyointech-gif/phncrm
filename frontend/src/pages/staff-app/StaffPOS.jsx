@@ -194,8 +194,14 @@ export default function StaffPOS() {
 
   const totalKg = bags.reduce((a, b) => a + Number(b.weight_kg || 0), 0);
 
-  // Iter 214 — client-side total preview. Simple rule: sum every weight
-  // × customer_rate (or rate_per_kg fallback), + sum of selected extras.
+  // Iter 218 — client-side total preview. Rules:
+  //   · Σ(kg × customer_rate) for every scanned/assigned/non-QR line
+  //   · Σ(extras) — HONOURING QUANTITIES because selectedExtras is now
+  //     an ARRAY OF IDS with duplicates allowed (backend iterates the
+  //     list so 2× the same id → 2× the charge).
+  //   · Package base price (`pkg.price`) added ONCE when any billable
+  //     line exists, mirroring how `_apply_package_pricing` behaves
+  //     server-side.
   // The backend re-computes authoritatively; this is only for UX.
   const totalPreview = useMemo(() => {
     const rateOf = (wtId) => {
@@ -203,22 +209,35 @@ export default function StaffPOS() {
       return wt ? Number(wt.customer_rate || wt.rate_per_kg || 0) : 0;
     };
     let subtotal = 0;
-    // Scanned bags (bag_type stored on the bag if any)
-    bags.forEach(b => { subtotal += Number(b.weight_kg || 0) * rateOf(b.waste_type_id); });
+    let hasBillable = false;
+    // Scanned bags
+    bags.forEach(b => {
+      const w = Number(b.weight_kg || 0);
+      if (w > 0) hasBillable = true;
+      subtotal += w * rateOf(b.waste_type_id);
+    });
     // Assigned bag weight entries
     Object.entries(assignedBagWeights).forEach(([qr, w]) => {
+      const wv = Number(w || 0);
+      if (wv > 0) hasBillable = true;
       const ab = (ctx?.assigned_bags || []).find(x => x.qr_code === qr);
-      subtotal += Number(w || 0) * rateOf(ab?.waste_type_id);
+      subtotal += wv * rateOf(ab?.waste_type_id);
     });
     // Non-QR lines
     Object.entries(nonQrWeights).forEach(([wtId, w]) => {
-      subtotal += Number(w || 0) * rateOf(wtId);
+      const wv = Number(w || 0);
+      if (wv > 0) hasBillable = true;
+      subtotal += wv * rateOf(wtId);
     });
-    // Extras
+    // Extras — iterate array so duplicates count.
     selectedExtras.forEach(eid => {
       const x = (ctx?.extra_charges || []).find(e => e.id === eid);
-      if (x) subtotal += Number(x.amount || 0);
+      if (x) { subtotal += Number(x.amount || 0); hasBillable = true; }
     });
+    // Package base price — added once if anything is billable, matches
+    // finance_routes._apply_package_pricing() server-side behaviour.
+    const pkgPrice = Number(ctx?.package?.price || 0);
+    if (hasBillable && pkgPrice > 0) subtotal += pkgPrice;
     return subtotal;
   }, [ctx, bags, assignedBagWeights, nonQrWeights, selectedExtras]);
 
@@ -685,9 +704,6 @@ function PhonePosForm({ ctx, ctxLoading, jobStartedAt,
 
   const setBagW = (qr, v) => setAssignedBagWeights(prev => ({ ...prev, [qr]: v }));
   const setNqW  = (wtId, v) => setNonQrWeights(prev => ({ ...prev, [wtId]: v }));
-  const toggleExtra = (eid) => setSelectedExtras(prev =>
-    prev.includes(eid) ? prev.filter(e => e !== eid) : [...prev, eid],
-  );
 
   return (
     <div className="space-y-3" data-testid="pos-phone-form">
@@ -782,27 +798,57 @@ function PhonePosForm({ ctx, ctxLoading, jobStartedAt,
         </div>
       )}
 
-      {/* Extra items */}
+      {/* Extra items — Iter 218: multi-add with quantity chips */}
       {extras.length > 0 && (
         <div className="bg-white border border-[#E5E2D9] rounded-lg p-3" data-testid="pos-extras">
           <div className="text-[11px] uppercase tracking-[0.16em] text-[#5C5A55] flex items-center gap-1.5 mb-2">
             <Plus size={12}/>Extra items
+            <span className="text-[10px] normal-case tracking-normal text-[#8A8780] font-normal">
+              — tap to add · tap again to add another
+            </span>
           </div>
           <div className="flex flex-wrap gap-2">
             {extras.map(x => {
-              const on = selectedExtras.includes(x.id);
+              const label = x.type || x.name || "Extra";
+              const count = selectedExtras.filter(e => e === x.id).length;
+              const on = count > 0;
               return (
-                <button key={x.id} type="button" onClick={() => toggleExtra(x.id)}
-                         data-testid={`pos-extra-${x.id}`}
-                         className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs border ${
-                           on
-                             ? "bg-[#2D5A27] text-white border-[#2D5A27]"
-                             : "bg-[#F5F3EC] text-[#2D3033] border-[#E5E2D9] hover:border-[#2D5A27]"
-                         }`}>
-                  {on ? <CheckCircle size={12} weight="fill"/> : <Plus size={12} weight="bold"/>}
-                  <span>{x.name}</span>
-                  <span className="opacity-70">· ₹{Number(x.amount).toFixed(0)}</span>
-                </button>
+                <div key={x.id} data-testid={`pos-extra-${x.id}`}
+                      className={`inline-flex items-stretch rounded-full text-xs border overflow-hidden ${
+                        on
+                          ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                          : "bg-[#F5F3EC] text-[#2D3033] border-[#E5E2D9]"
+                      }`}>
+                  {on && (
+                    <button type="button" onClick={() => setSelectedExtras(prev => {
+                              const i = prev.lastIndexOf(x.id);
+                              if (i === -1) return prev;
+                              return [...prev.slice(0, i), ...prev.slice(i + 1)];
+                            })}
+                             data-testid={`pos-extra-minus-${x.id}`}
+                             title="Remove one"
+                             className="px-2 hover:bg-[#3A7033]">−</button>
+                  )}
+                  <button type="button" onClick={() => setSelectedExtras(prev => [...prev, x.id])}
+                           data-testid={`pos-extra-add-${x.id}`}
+                           className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 ${
+                             on ? "hover:bg-[#3A7033]" : "hover:border-[#2D5A27]"
+                           }`}>
+                    {on
+                      ? <CheckCircle size={12} weight="fill"/>
+                      : <Plus size={12} weight="bold"/>}
+                    <span data-testid={`pos-extra-name-${x.id}`} className="whitespace-nowrap">
+                      {label}
+                    </span>
+                    <span className="opacity-70 whitespace-nowrap">· ₹{Number(x.amount).toFixed(0)}</span>
+                    {count > 1 && (
+                      <span className="ml-1 bg-white/25 rounded px-1 text-[10px] font-semibold"
+                             data-testid={`pos-extra-count-${x.id}`}>
+                        ×{count}
+                      </span>
+                    )}
+                  </button>
+                </div>
               );
             })}
           </div>

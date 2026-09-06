@@ -10648,3 +10648,53 @@ Two wins from the ceremony:
   for full audit parity with the task flow.
 
 
+
+### Iter 218 (2026-02) — POS phone-first: 3 UX bugs
+
+**Reported** (screenshot showed customer *"Baby Diapers"* pickup at 3 kg, total ₹150 but expected ₹250 = 150 + ₹100 package + extras):
+
+1. Package base price (`₹100`) was NOT added to the total preview.
+2. Extra chips rendered *"+ · ₹0"* / *"+ · ₹18"* — the label was blank because the DB row uses `type` (not `name`).
+3. Extras were toggle-only — operator wanted to add the same extra multiple times (e.g. 3× door-step surcharge).
+
+**Fixes** (all frontend, `staff-app/StaffPOS.jsx`)
+
+- **Package price in preview** — `totalPreview` now checks
+  `ctx.package.price` and adds it once when any billable line exists,
+  matching `finance_routes._apply_package_pricing()` server-side.
+  A `hasBillable` flag prevents the base fee from appearing when the
+  form is still empty.
+- **Extra label fallback** — `x.type || x.name || "Extra"` so the DB
+  field name is no longer a mystery. New `data-testid`:
+  `pos-extra-name-{id}`.
+- **Multi-add extras** — the chip is now a segmented control:
+    - Tap the chip → adds one to `selectedExtras` array
+      (duplicates permitted).
+    - When count ≥ 1, a **−** button appears on the left; tap to
+      remove one.
+    - A small **×N** badge appears on the chip when count > 1.
+  Backend already iterates the list, so 3× the same id means 3×
+  the charge — no backend change needed.
+- Removed the now-unused `toggleExtra` helper.
+
+**Files touched**
+- `frontend/src/pages/staff-app/StaffPOS.jsx` — `totalPreview` +
+  extra-chip JSX rewritten. Old test-id `pos-extra-{id}` remains as
+  the chip wrapper; new sub-ids: `pos-extra-add-{id}`,
+  `pos-extra-minus-{id}`, `pos-extra-name-{id}`,
+  `pos-extra-count-{id}`.
+
+**Verified**
+- Frontend webpack build → **clean**, no new warnings.
+- Regression: `tests/test_iter214_pos_phone_first.py` +
+  `tests/test_iter215_chat_mark_unread.py` → **10 passed**.
+
+**Open / Backlog**
+- If the tenant's `extra_charges.type` field ever gets renamed to
+  `name`, drop the fallback.
+- Consider a per-extra numeric input (`× 3`) as an alternative to
+  tap-tap-tap for high-count adds (e.g. 5× parking fee).
+- Extras of type "one-time delivery fee" should probably be
+  auto-added when the customer's first bag is scanned (out of scope).
+
+
