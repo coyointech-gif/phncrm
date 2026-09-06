@@ -122,6 +122,7 @@ import AISuggestRoutes from "./pages/operations/AISuggestRoutes";
 import RouteJobDetail from "./pages/operations/RouteJobDetail";
 import RouteDailyView from "./pages/operations/RouteDailyView";
 import PublicEbill from "./pages/public/PublicEbill";
+import QuickPay    from "./pages/public/QuickPay";
 import ReferralAffiliate from "./pages/customers/ReferralAffiliate";
 import PartnersList from "./pages/customers/PartnersList";
 import PartnerProfile from "./pages/customers/PartnerProfile";
@@ -292,6 +293,7 @@ function App() {
 
               {/* Public e-bill (no auth) */}
               <Route path="/ebill/:invoiceNo" element={<PublicEbill />} />
+              <Route path="/quickpay" element={<QuickPay />} />
 
               {/* Public partner profile (no auth) */}
               <Route path="/p/:partnerId" element={<PublicPartner />} />

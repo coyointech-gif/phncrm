@@ -834,3 +834,185 @@ async def get_payment(pid: str, user: dict = Depends(get_current_user)):
     if not p:
         raise HTTPException(404, "Payment not found")
     return p
+
+
+
+# =====================================================================
+# QuickPay (public, no-auth) — Iter 219
+# ---------------------------------------------------------------------
+# Anyone with the URL can look up their outstanding invoices by phone or
+# customer code and pay them via Razorpay. There is no login and no
+# wallet option. Reuses the existing bundle-payment pipeline so the
+# webhook + verify already know how to flip every invoice to `paid`.
+# =====================================================================
+import re as _re
+
+_PHONE10 = _re.compile(r"^[6-9]\d{9}$")
+
+
+def _normalise_phone10(s: str) -> Optional[str]:
+    if not s: return None
+    digits = "".join(ch for ch in s if ch.isdigit())
+    if len(digits) >= 10 and _PHONE10.match(digits[-10:]):
+        return digits[-10:]
+    return None
+
+
+@router.get("/public/quickpay/lookup")
+async def quickpay_lookup(q: str):
+    """Search customers globally by phone number OR customer_code and
+    return every match with their outstanding balance. Cross-tenant on
+    purpose — QuickPay is a walk-up flow, we don't know which tenant
+    the caller belongs to."""
+    q = (q or "").strip()
+    if len(q) < 4:
+        raise HTTPException(400, "Enter at least 4 characters")
+
+    phone10 = _normalise_phone10(q)
+    conds: list = []
+    if phone10:
+        conds.append({"phone_normalized": phone10})
+        conds.append({"phone": {"$regex": phone10 + "$"}})
+    conds.append({"customer_code": q.upper()})
+    conds.append({"customer_code": {"$regex": _re.escape(q), "$options": "i"}})
+
+    matches = await db.customers.find(
+        {"$or": conds, "status": {"$ne": "archived"}},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "phone_normalized": 1,
+          "customer_code": 1, "tenant_id": 1, "address": 1},
+    ).limit(10).to_list(10)
+
+    out = []
+    for c in matches:
+        invs = await db.invoices.find(
+            {"tenant_id": c["tenant_id"], "customer_id": c["id"],
+              "payment_status": "unpaid"},
+            {"_id": 0, "id": 1, "invoice_no": 1, "total": 1,
+              "invoice_date": 1, "due_date": 1},
+        ).sort("invoice_date", 1).to_list(200)
+        due = round(sum(float(i.get("total") or 0) for i in invs), 2)
+        # Fetch tenant display name (from settings, best-effort).
+        tenant = await db.tenants.find_one(
+            {"id": c["tenant_id"]}, {"_id": 0, "name": 1},
+        ) if hasattr(db, "tenants") else None
+        out.append({
+            "customer_id":   c["id"],
+            "name":          c.get("name"),
+            "phone":         c.get("phone"),
+            "customer_code": c.get("customer_code"),
+            "tenant_id":     c["tenant_id"],
+            "tenant_name":   (tenant or {}).get("name"),
+            "unpaid_count":  len(invs),
+            "due":           due,
+            "invoices":      invs[:20],  # cap for payload size
+        })
+    # Sort matches by due desc so the most useful row is first.
+    out.sort(key=lambda x: -x["due"])
+    return {"query": q, "matches": out}
+
+
+class QuickpayOrderIn(BaseModel):
+    customer_id: str = Field(..., min_length=6, max_length=64)
+    provider:    Optional[str] = Field("razorpay", description="Payment gateway to route through")
+
+
+@router.post("/public/quickpay/order")
+async def quickpay_order(body: QuickpayOrderIn):
+    """Create a Razorpay order that settles ALL unpaid invoices for the
+    given customer_id. On webhook / verify, every invoice flips to
+    `paid`. Right now only `razorpay` is supported; the `provider`
+    param is there so the frontend can offer a chooser once we plug in
+    PhonePe / Cashfree without another API change."""
+    provider = (body.provider or "razorpay").strip().lower()
+    if provider != "razorpay":
+        raise HTTPException(400, f"Provider '{provider}' not enabled yet")
+
+    cust = await db.customers.find_one({"id": body.customer_id}, {"_id": 0})
+    if not cust:
+        raise HTTPException(404, "Customer not found")
+    tid = cust["tenant_id"]
+
+    invs = await db.invoices.find(
+        {"tenant_id": tid, "customer_id": body.customer_id,
+          "payment_status": "unpaid"},
+        {"_id": 0},
+    ).to_list(500)
+    if not invs:
+        raise HTTPException(400, "No unpaid invoices")
+    total = round(sum(float(i.get("total") or 0) for i in invs), 2)
+    amount_paise = int(round(total * 100))
+    if amount_paise <= 0:
+        raise HTTPException(400, "No payable amount")
+
+    receipt = f"QP-{body.customer_id[:8]}-{int(datetime.now(timezone.utc).timestamp())}"[:40]
+    notes = {
+        "tenant_id":     tid,
+        "customer_id":   body.customer_id,
+        "customer_name": (cust.get("name") or "")[:80],
+        "source":        "quickpay",
+        "invoice_count": str(len(invs)),
+    }
+    try:
+        order = _client().order.create({
+            "amount": amount_paise, "currency": "INR",
+            "receipt": receipt, "payment_capture": 1, "notes": notes,
+        })
+    except razorpay.errors.BadRequestError as e:
+        raise HTTPException(400, f"Razorpay rejected the order: {e}")
+    except Exception as e:
+        raise HTTPException(502, f"Razorpay unavailable: {e}")
+
+    invoice_ids = [i["id"] for i in invs]
+    await db.payments.insert_one({
+        "id": new_id(), "tenant_id": tid,
+        "invoice_id":  invoice_ids[0],
+        "invoice_ids": invoice_ids,
+        "invoice_no":  "QUICKPAY",
+        "customer_id": body.customer_id,
+        "customer_name":  cust.get("name"),
+        "customer_phone": cust.get("phone"),
+        "razorpay_order_id":   order["id"],
+        "razorpay_payment_id": None,
+        "razorpay_signature":  None,
+        "amount": total, "amount_paise": amount_paise, "currency": "INR",
+        "status": "created", "kind": "quickpay",
+        "provider": provider,
+        "mode": os.environ.get("RAZORPAY_MODE", "test"),
+        "events": [{"event": "quickpay.order.created", "at": now_iso(),
+                     "count": len(invs)}],
+        "created_at": now_iso(), "updated_at": now_iso(),
+    })
+    await audit(tid, body.customer_id, "razorpay.quickpay.create", "",
+                 meta={"order_id": order["id"], "invoice_count": len(invs),
+                        "amount": total})
+    return {
+        "order_id":     order["id"],
+        "amount":       amount_paise,
+        "currency":     "INR",
+        "key_id":       os.environ.get("RAZORPAY_KEY_ID", ""),
+        "invoice_no":   f"{len(invs)} invoices",
+        "invoice_ids":  invoice_ids,
+        "prefill": {
+            "name":    cust.get("name", ""),
+            "email":   cust.get("email", ""),
+            "contact": cust.get("phone", ""),
+        },
+        "notes": notes,
+    }
+
+
+@router.get("/public/quickpay/gateways")
+async def quickpay_gateways():
+    """Report which payment gateways are configured. The frontend uses
+    this to render the provider chooser (or skip it if only one is on)."""
+    razor = bool(os.environ.get("RAZORPAY_KEY_ID"))
+    return {
+        "providers": [
+            {"key": "razorpay",  "name": "Razorpay",  "enabled": razor,
+              "logo": "https://razorpay.com/favicon.png"},
+            {"key": "phonepe",   "name": "PhonePe",   "enabled": False,
+              "note": "Coming soon"},
+            {"key": "cashfree",  "name": "Cashfree",  "enabled": False,
+              "note": "Coming soon"},
+        ],
+    }

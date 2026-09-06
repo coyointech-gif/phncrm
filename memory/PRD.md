@@ -10698,3 +10698,88 @@ Two wins from the ceremony:
   auto-added when the customer's first bag is scanned (out of scope).
 
 
+
+### Iter 219 (2026-02) — QuickPay (public no-auth bill payment)
+
+**Ask**: *"create a /quickpay page and search by phone number /
+customer id show total due and give active payment gateway option
+(razorpay/phonepe etc) (no pay from wallet option) and update
+successful payment status (pg api confirmations)"*
+
+**Public route** `GET /quickpay` — a mobile-first, no-login page anyone
+with the URL can use to settle their outstanding Rescigo invoices.
+
+**Backend** (`payment_routes.py` — routes live under
+`/api/payments/razorpay/public/quickpay/*`)
+
+- **`GET /public/quickpay/lookup?q=<phone|code>`** — cross-tenant
+  search (QuickPay users don't know which tenant they belong to).
+  Normalises phone to the last 10 digits, matches
+  `phone_normalized`, `phone` regex-suffix, and `customer_code`
+  (case-insensitive). For each match, fetches every unpaid invoice
+  and totals the amount. Returns up to 10 matches sorted by
+  outstanding due desc.
+- **`POST /public/quickpay/order`** with `{customer_id, provider}` —
+  aggregates all unpaid invoices for the customer, mints a Razorpay
+  order for the combined `amount_paise`, writes a `payments` row
+  with `kind="quickpay"` and the full `invoice_ids` list, returns
+  `{order_id, amount, key_id, invoice_ids, prefill, notes}`. The
+  existing `/public-verify` + `POST /webhook` (`order.paid`) already
+  know how to flip every `invoice_ids` row to `paid` — no new
+  webhook code needed.
+- **`GET /public/quickpay/gateways`** — reports which PG is
+  enabled. Razorpay is on when `RAZORPAY_KEY_ID` is set; PhonePe +
+  Cashfree return `enabled: false` with a "Coming soon" note so the
+  UI renders the chooser but greys them out.
+
+**No wallet path** by design — QuickPay is for anyone (not just
+logged-in customers) so the wallet balance flow is skipped entirely.
+
+**Frontend** — `pages/public/QuickPay.jsx`, route `/quickpay`:
+1. **Search card** with phone / code input + Search button. Enter
+   key submits. 4-char minimum.
+2. **Match list** — one card per customer showing name, phone,
+   code, unpaid count, colour-coded due (red if > 0, green if 0),
+   tenant name in muted grey.
+3. **Picked-customer card** — big ₹due amount, expandable "View
+   invoices" details, then a stacked gateway chooser (only
+   Razorpay clickable today; PhonePe/Cashfree shown greyed out
+   with a Coming Soon label).
+4. **Razorpay checkout** — dynamically loads
+   `checkout.razorpay.com/v1/checkout.js`, opens the standard
+   modal, and on `handler` POSTs to `/public-verify` for
+   server-side signature check.
+5. **Result state** — green tick with ref-id on success ("Payment
+   received · ₹X for N invoices · Ref: pay_…") or red cross with
+   retry on failure.
+
+**Files touched**
+- `backend/payment_routes.py` — +3 endpoints, +~180 lines.
+- `frontend/src/pages/public/QuickPay.jsx` — new (~290 lines).
+- `frontend/src/App.js` — imported `QuickPay`, registered
+  `<Route path="/quickpay" ...>` alongside `/ebill/:invoiceNo`.
+
+**Verified**
+- Backend up, live curl against the 3 endpoints returned expected
+  shapes.
+- Smoke screenshots (mobile viewport 420×800):
+    - **empty state** — big R logo, title, search card, "Powered
+      by Razorpay" footer.
+    - **results state** — search "9447739059" → returns *sam
+      · 9447739059 · XX26G0889 · 0 unpaid · ₹0.00* (green because
+      zero-due), tenant "Rescigo Health".
+- Frontend webpack build clean (23 pre-existing warnings only).
+
+**Open / Backlog**
+- **PhonePe** — plug in when the merchant account is provisioned;
+  `POST /public/quickpay/order` accepts `provider="phonepe"` today,
+  it just rejects with 400 until wired.
+- **Cashfree** — same story.
+- Auto-close the picked-customer card and show the receipt state
+  the instant Razorpay's webhook lands (currently we rely on the
+  handler callback; add a fallback poll on `/payments/{id}` if the
+  handler is blocked by an ad-blocker).
+- Rate-limit the lookup endpoint (public + cross-tenant scan) so
+  we're not a customer-lookup oracle.
+
+
