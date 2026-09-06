@@ -10532,3 +10532,57 @@ funnelling into `POST /staff-app/pos/create-invoice`:
   mark a staff reply as unread when they want to circle back later.
 
 
+
+### Iter 216 (2026-02) — CRM Chat: quick filters + sort
+
+**Ask**: *"in crm in chats give these filters also, new, unread, active,
+and sort latest, unread"*
+
+**Frontend-only** (no backend change — the conversation list is already
+loaded in one call, and client-side is plenty for the sizes we see).
+
+- **New "quick filter" row** below the existing STATUS_TABS
+  (`All / Pending / Handling / Bot / Closed`). Three pill-style
+  chips, orthogonal to the status tabs so operators can mix them
+  (e.g. "Pending + Unread"):
+    - **New**    — `created_at` within the last 24 h
+    - **Unread** — `unread_count_staff > 0`
+    - **Active** — `status ∈ { pending, human, open }`
+      (i.e. anything not `closed` or `bot`).
+  Click a chip to activate; click it again to clear. Only one quick
+  filter can be active at a time (matches how Slack / WhatsApp Web
+  handle the same problem — otherwise the mental model gets fuzzy).
+
+- **Sort dropdown** on the same row: **Latest** (default,
+  `updated_at` desc) or **Unread first** (`unread_count_staff` desc,
+  tiebreak on `updated_at`). Persists in local state until refresh —
+  we intentionally don't store it in the URL so a browser refresh
+  returns the operator to the safe default.
+
+- Both filters and sort now flow through a single `useMemo` so the
+  list is stable across the 2.5 s polling refresh (no more scroll
+  jumps when new rows arrive).
+
+**Files touched**
+- `frontend/src/pages/crm/Chats.jsx`:
+    - new `QUICK_FILTERS` constant next to `STATUS_TABS`;
+    - new state `quickFilter`, `sortMode`;
+    - `filtered` promoted from `.filter()` to `useMemo` merging
+      search + quick-filter + sort;
+    - new chip row + sort `<select>` in the sticky list header.
+
+**Verified**
+- Webpack build clean (`webpack compiled with 23 warnings` — no new
+  warnings from these edits).
+- data-testids added: `chat-quick-filter-row`, `chat-qf-new`,
+  `chat-qf-unread`, `chat-qf-active`, `chat-sort-select`.
+
+**Open / Backlog**
+- Persist last-picked filter + sort in `localStorage` if operators
+  ask for it (Slack does that; WhatsApp doesn't).
+- "Assigned to me" as a fourth quick filter — trivial to add
+  (`c.assigned_staff_id === authUser.id`).
+- Show the count next to each chip (e.g. "Unread (7)") so operators
+  can see the size of the queue without clicking.
+
+

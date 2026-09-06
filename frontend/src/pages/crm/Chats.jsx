@@ -34,9 +34,22 @@ const STATUS_TABS = [
   { key: "closed",  label: "Closed" },
 ];
 
+// Iter 216 — Quick filters (orthogonal to STATUS_TABS above)
+const QUICK_FILTERS = [
+  { key: "new",    label: "New" },       // last 24 h
+  { key: "unread", label: "Unread" },    // unread_count_staff > 0
+  { key: "active", label: "Active" },    // status != closed / bot
+];
+
 export default function Chats() {
   const [conversations, setConversations] = useState([]);
   const [status, setStatus] = useState("");
+  // Iter 216 — client-side quick filters + sort. Orthogonal to the
+  // status tabs (a "new" chat is always also "pending"; "unread" +
+  // "human" + "pending" all overlap). Kept in local state so a
+  // browser refresh returns to the default "all + latest".
+  const [quickFilter, setQuickFilter] = useState("");   // "" | "new" | "unread" | "active"
+  const [sortMode, setSortMode]       = useState("latest"); // "latest" | "unread"
   const [q, setQ] = useState("");
   const [activeId, setActiveId] = useState(null);
   const [stats, setStats] = useState(null);
@@ -91,11 +104,43 @@ export default function Chats() {
     finally { setAiToggleBusy(false); }
   };
 
-  const filtered = conversations.filter(c => {
-    if (!q.trim()) return true;
-    const k = q.trim().toLowerCase();
-    return `${c.customer_name} ${c.customer_phone} ${c.last_message_preview}`.toLowerCase().includes(k);
-  });
+  // Iter 216 — apply search + quick-filter + sort in one memo so the
+  // list is stable across polling refreshes. Quick-filter buckets:
+  //   · new    — created in the last 24 h
+  //   · unread — unread_count_staff > 0
+  //   · active — status ∈ {pending, human, open} (i.e. not closed/bot)
+  const filtered = useMemo(() => {
+    const now = Date.now();
+    const H24 = 24 * 60 * 60 * 1000;
+    const kw = q.trim().toLowerCase();
+    let rows = conversations.filter(c => {
+      if (kw && !`${c.customer_name} ${c.customer_phone} ${c.last_message_preview}`
+          .toLowerCase().includes(kw)) return false;
+      if (quickFilter === "new") {
+        const t = new Date(c.created_at || 0).getTime();
+        if (isNaN(t) || (now - t) > H24) return false;
+      } else if (quickFilter === "unread") {
+        if (!(Number(c.unread_count_staff) > 0)) return false;
+      } else if (quickFilter === "active") {
+        const s = String(c.status || "").toLowerCase();
+        if (!(s === "pending" || s === "human" || s === "open")) return false;
+      }
+      return true;
+    });
+    if (sortMode === "unread") {
+      rows = [...rows].sort((a, b) => {
+        const ua = Number(a.unread_count_staff || 0);
+        const ub = Number(b.unread_count_staff || 0);
+        if (ub !== ua) return ub - ua;
+        // Tiebreak on latest.
+        return new Date(b.updated_at || 0) - new Date(a.updated_at || 0);
+      });
+    } else {
+      rows = [...rows].sort((a, b) =>
+        new Date(b.updated_at || 0) - new Date(a.updated_at || 0));
+    }
+    return rows;
+  }, [conversations, q, quickFilter, sortMode]);
 
   return (
     <AppShell title="Chats" subtitle="Module 4 · CRM · Customer conversations">
@@ -180,6 +225,35 @@ export default function Chats() {
                             : "bg-[#F7F6F2] text-[#5C5A55] hover:bg-[#EEEBE2]"
                         }`}>{t.label}</button>
               ))}
+            </div>
+            {/* Iter 216 — Quick filters + sort */}
+            <div className="flex items-center gap-1 overflow-x-auto"
+                  data-testid="chat-quick-filter-row">
+              {QUICK_FILTERS.map(f => {
+                const on = quickFilter === f.key;
+                return (
+                  <button key={f.key || "any"} type="button"
+                           onClick={() => setQuickFilter(on ? "" : f.key)}
+                           data-testid={`chat-qf-${f.key || "all"}`}
+                           className={`inline-flex items-center gap-1 px-2 h-7 rounded-full text-[11px] font-medium whitespace-nowrap border ${
+                             on
+                               ? "bg-[#DFEEDA] text-[#1F3A19] border-[#B7D3AF]"
+                               : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"
+                           }`}>
+                    {f.label}
+                  </button>
+                );
+              })}
+              <div className="flex-1"/>
+              <label className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780] shrink-0">
+                Sort
+              </label>
+              <select value={sortMode} onChange={e => setSortMode(e.target.value)}
+                       data-testid="chat-sort-select"
+                       className="h-7 px-1.5 border border-[#E5E2D9] rounded text-[11px] bg-white shrink-0">
+                <option value="latest">Latest</option>
+                <option value="unread">Unread first</option>
+              </select>
             </div>
             <a href="/settings/chat-bot" className="text-[11px] text-[#2D5A27] underline block">
               Configure Rigo (bot triggers, hours, retention)
