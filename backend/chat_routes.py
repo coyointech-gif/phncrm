@@ -773,6 +773,33 @@ async def staff_list_messages(cid: str, since: Optional[str] = None,
     return msgs
 
 
+@router.post("/chat/conversations/{cid}/mark-unread")
+async def staff_mark_unread(cid: str,
+                              user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    """Iter 215 — flip the staff-side unread flag back on so a
+    conversation the operator opened by mistake (or wants to come back
+    to later) reappears in the "Unread" filter and re-arms the bell.
+    We bump the counter by max(1, prev+1) so a "recently read" convo
+    can be re-nagged without needing an actual new inbound message."""
+    conv = await db.chat_conversations.find_one(
+        {"id": cid, "tenant_id": user["tenant_id"]},
+        {"_id": 0, "id": 1, "unread_count_staff": 1},
+    )
+    if not conv:
+        raise HTTPException(404, "Not found")
+    curr = int(conv.get("unread_count_staff") or 0)
+    new  = max(1, curr + 1)
+    await db.chat_conversations.update_one(
+        {"id": cid, "tenant_id": user["tenant_id"]},
+        {"$set": {"unread_count_staff": new,
+                    "staff_marked_unread_at": now_iso(),
+                    "staff_marked_unread_by": user["id"]}},
+    )
+    await audit(user["tenant_id"], user["id"], "chat.mark_unread", cid,
+                 meta={"from": curr, "to": new})
+    return {"success": True, "unread_count_staff": new}
+
+
 @router.post("/chat/conversations/{cid}/messages")
 async def staff_send_message(cid: str, body: StaffChatSend,
                               user: dict = Depends(require_roles(*_STAFF_ROLES))):

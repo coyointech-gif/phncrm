@@ -10488,3 +10488,47 @@ funnelling into `POST /staff-app/pos/create-invoice`:
   the currently-focused bag/non-QR weight input.
 
 
+
+### Iter 215 (2026-02) — CRM Chat: Mark as unread
+
+**Ask**: *"in crm, in chat give mark unread option"*
+
+**Backend**
+- **NEW `POST /api/chat/conversations/{cid}/mark-unread`** in
+  `chat_routes.py`. Any staff role can call it. Behaviour:
+    - Loads the conversation (404 if missing / cross-tenant).
+    - Sets `unread_count_staff = max(1, prev+1)` — so
+      *(a) zero → 1* (re-arm bell after accidental read) and
+      *(b) N → N+1* (re-nag while inbound counter already positive).
+    - Stamps `staff_marked_unread_at` + `staff_marked_unread_by`
+      for audit trail.
+    - `audit(tid, uid, "chat.mark_unread", cid, meta={from,to})`.
+
+**Frontend** (`pages/crm/Chats.jsx`)
+- New envelope-icon button in the conversation header — sits right
+  before the existing red "close" button. Green tint to keep the two
+  actions visually distinct.
+- Handler `markUnread()` calls the endpoint, toasts success, then
+  `onClose()`'s back to the conversation list so the operator
+  immediately sees the row bump back to the top with its unread
+  badge on.
+- data-testid: `chat-mark-unread-btn`.
+
+**Files touched**
+- `backend/chat_routes.py` — added the `mark-unread` route.
+- `frontend/src/pages/crm/Chats.jsx` — imported `EnvelopeSimple`,
+  added `markUnread` handler + header button.
+- `backend/tests/test_iter215_chat_mark_unread.py` — 4 pytest cases
+  (auth guard, 404 unknown conversation, zero→1 flip, N→N+1 bump).
+
+**Verified**
+- `pytest tests/test_iter215_chat_mark_unread.py` → **4 passed**.
+- Frontend webpack build → 0 new warnings.
+
+**Open / Backlog**
+- Add a per-row "…" menu on the conversation list so operators can
+  mark-unread without opening the thread (WhatsApp-Web-style).
+- On the customer app side, mirror the same idea so customers can
+  mark a staff reply as unread when they want to circle back later.
+
+

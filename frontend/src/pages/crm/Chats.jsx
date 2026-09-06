@@ -684,6 +684,17 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
+  // Iter 215 — mark this conversation unread again so it re-appears in
+  // the Unread filter + re-arms the bell. Handy when the operator
+  // clicked into a thread by mistake, or wants to come back later.
+  const markUnread = async () => {
+    try {
+      await api.post(`/chat/conversations/${cid}/mark-unread`);
+      toast.success("Marked as unread");
+      onClose();       // pop back to the conversation list
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
   if (!conv) return <div className="flex-1 p-6 text-sm text-[#8A8780]">Loading…</div>;
 
   return (
@@ -799,6 +810,12 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
             ✓ Converted
           </span>
         )}
+        <button onClick={markUnread}
+                data-testid="chat-mark-unread-btn"
+                title="Mark this conversation as unread"
+                className="p-2 rounded hover:bg-[#EDF7EA] text-[#2D5A27]">
+          <EnvelopeSimple size={16}/>
+        </button>
         <button onClick={closeConv}
                 data-testid="chat-close-btn"
                 title="Close conversation"
