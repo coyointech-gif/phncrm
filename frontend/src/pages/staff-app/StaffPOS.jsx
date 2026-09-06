@@ -47,6 +47,14 @@ export default function StaffPOS() {
   const [assignedBagWeights, setAssignedBagWeights] = useState({}); // qr_code → kg string
   const [nonQrWeights, setNonQrWeights] = useState({});   // waste_type_id → kg string
   const [selectedExtras, setSelectedExtras] = useState([]);         // extra_charge_id[]
+  // Iter 217 — after picking a customer via phone, gate the invoice
+  // form behind an explicit "Start Job" click. Two reasons:
+  //  1. Ceremony — operator confirms it's the right customer before
+  //     touching any weight input (fat-finger safety).
+  //  2. Job start timestamp — captured client-side so we can report
+  //     the operator's per-job cycle time from Duty analytics later.
+  const [jobStarted, setJobStarted] = useState(false);
+  const [jobStartedAt, setJobStartedAt] = useState(null);
 
   // Iter 214 — whenever a customer is picked (via search) AND no bag
   // has been scanned yet, fetch the full context so we can show the
@@ -61,10 +69,12 @@ export default function StaffPOS() {
         if (!alive) return;
         setCtx(r.data);
         if (!pkg && r.data?.package) setPkg(r.data.package);
-        // Reset any stale weights when the customer changes.
+        // Reset any stale weights + job flag when the customer changes.
         setAssignedBagWeights({});
         setNonQrWeights({});
         setSelectedExtras([]);
+        setJobStarted(false);
+        setJobStartedAt(null);
       })
       .catch(() => { if (alive) setCtx(null); })
       .finally(() => { if (alive) setCtxLoading(false); });
@@ -300,13 +310,27 @@ export default function StaffPOS() {
         </div>
       )}
 
-      {/* Iter 214 — phone-first invoice form (rendered when a customer
-          was picked via the search flow AND no bag has been scanned).
-          Once the operator scans a bag, we fall through to the classic
-          bag list below. */}
-      {customer && bags.length === 0 && (
+      {/* Iter 214/217 — phone-first flow.
+          Step A (customer picked, job not started yet):
+              show a "Start Job" gate card with customer summary +
+              package preview so the operator confirms it's the right
+              person before we surface any weight inputs.
+          Step B (job started, no bag scanned yet):
+              render the full invoice form (assigned bags, non-QR
+              weights, extras, live total).
+          Once the operator scans a bag, we fall through to the
+          classic bag list below. */}
+      {customer && bags.length === 0 && !jobStarted && (
+        <StartJobGate
+          customer={customer} ctx={ctx} ctxLoading={ctxLoading}
+          onStart={() => { setJobStarted(true); setJobStartedAt(Date.now()); }}
+          onChangeCustomer={() => setPickerOpen(true)}
+        />
+      )}
+      {customer && bags.length === 0 && jobStarted && (
         <PhonePosForm
           ctx={ctx} ctxLoading={ctxLoading}
+          jobStartedAt={jobStartedAt}
           assignedBagWeights={assignedBagWeights}
           setAssignedBagWeights={setAssignedBagWeights}
           nonQrWeights={nonQrWeights}
@@ -543,13 +567,104 @@ function ScanModal({
 }
 
 // ═════════════════════════════════════════════════════════════════════
+// Start-Job gate — customer confirmation card that gates the invoice
+// form until the operator explicitly starts the walk-up job. (Iter 217)
+// ═════════════════════════════════════════════════════════════════════
+function StartJobGate({ customer, ctx, ctxLoading, onStart, onChangeCustomer }) {
+  const pkg    = ctx?.package;
+  const bagsN  = (ctx?.assigned_bags || []).length;
+  const extras = (ctx?.extra_charges || []).length;
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-lg overflow-hidden"
+          data-testid="pos-start-job-gate">
+      <div className="p-4 space-y-3">
+        <div className="flex items-start gap-3">
+          <div className="h-11 w-11 rounded-full bg-[#EDF7EA] text-[#2D5A27]
+                          flex items-center justify-center shrink-0">
+            <User size={22} weight="fill"/>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="font-heading text-lg text-[#1A1A1A] truncate">
+              {customer.name || customer.customer_code || customer.phone}
+            </div>
+            <div className="text-[12px] text-[#5C5A55] truncate flex flex-wrap gap-x-2">
+              {customer.phone && <span data-testid="pos-gate-phone">{customer.phone}</span>}
+              {customer.customer_code && <span>· {customer.customer_code}</span>}
+              {customer.address && <span className="truncate">· {customer.address}</span>}
+            </div>
+          </div>
+          <button onClick={onChangeCustomer} data-testid="pos-gate-change"
+                   className="text-[11px] text-[#2D5A27] hover:underline shrink-0">
+            Change
+          </button>
+        </div>
+
+        {/* Package + bag summary — the operator can eyeball what's about
+            to be billed before pulling the trigger. */}
+        {ctxLoading && (
+          <div className="text-[11px] text-[#8A8780]" data-testid="pos-gate-loading">
+            Loading customer package…
+          </div>
+        )}
+        {!ctxLoading && (
+          <div className="grid grid-cols-3 gap-2 text-center pt-1">
+            <GateStat label="Package"
+                       value={pkg ? pkg.name : "Ad-hoc"}
+                       testid="pos-gate-pkg"/>
+            <GateStat label="Assigned bags"
+                       value={String(bagsN)}
+                       testid="pos-gate-bags"/>
+            <GateStat label="Extras avail."
+                       value={String(extras)}
+                       testid="pos-gate-extras"/>
+          </div>
+        )}
+      </div>
+
+      <button onClick={onStart} data-testid="pos-start-job-btn"
+              disabled={ctxLoading}
+              className="w-full h-12 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white text-sm font-medium inline-flex items-center justify-center gap-2">
+        <CheckCircle size={16} weight="fill"/>
+        Start Job
+        <ArrowRight size={12} weight="bold"/>
+      </button>
+    </div>
+  );
+}
+
+function GateStat({ label, value, testid }) {
+  return (
+    <div className="bg-[#F5F3EC] rounded-md py-2 px-1" data-testid={testid}>
+      <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780]">{label}</div>
+      <div className="text-sm font-semibold text-[#1A1A1A] truncate mt-0.5">{value}</div>
+    </div>
+  );
+}
+
+
+// ═════════════════════════════════════════════════════════════════════
 // Phone-first POS form — assigned QR bags, non-QR loose weights, extras
 // (Iter 214)
 // ═════════════════════════════════════════════════════════════════════
-function PhonePosForm({ ctx, ctxLoading,
+function PhonePosForm({ ctx, ctxLoading, jobStartedAt,
                           assignedBagWeights, setAssignedBagWeights,
                           nonQrWeights, setNonQrWeights,
                           selectedExtras, setSelectedExtras }) {
+  // Iter 217 — small "Job started HH:MM" indicator at the top of the
+  // form so the operator sees the ceremony took effect.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!jobStartedAt) return;
+    const iv = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(iv);
+  }, [jobStartedAt]);
+  const elapsedLabel = useMemo(() => {
+    if (!jobStartedAt) return null;
+    const s = Math.max(0, Math.floor((now - jobStartedAt) / 1000));
+    const m = Math.floor(s / 60);
+    return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+  }, [jobStartedAt, now]);
+
   if (ctxLoading) {
     return (
       <div className="bg-white border border-[#E5E2D9] rounded-lg p-6 text-center text-sm text-[#8A8780]"
@@ -576,6 +691,18 @@ function PhonePosForm({ ctx, ctxLoading,
 
   return (
     <div className="space-y-3" data-testid="pos-phone-form">
+      {jobStartedAt && (
+        <div className="flex items-center justify-between bg-[#EDF7EA] border border-[#B7D3AF] rounded-md px-3 py-2"
+              data-testid="pos-job-elapsed">
+          <div className="text-[11px] uppercase tracking-[0.14em] text-[#1F3A19]
+                          inline-flex items-center gap-1.5">
+            <CheckCircle size={12} weight="fill"/>Job in progress
+          </div>
+          <div className="text-[11px] text-[#1F3A19] font-mono">
+            {elapsedLabel}
+          </div>
+        </div>
+      )}
       {/* Package summary */}
       {ctx.package && (
         <div className="bg-[#F5F3EC] border border-[#E5E2D9] rounded-lg p-3"

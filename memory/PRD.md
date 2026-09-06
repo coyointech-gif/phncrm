@@ -10586,3 +10586,65 @@ loaded in one call, and client-side is plenty for the sizes we see).
   can see the size of the queue without clicking.
 
 
+
+### Iter 217 (2026-02) — POS phone-first: "Start Job" gate
+
+**Ask**: *"in field staff app, in pos, in start by phone number, after
+selecting customer give start job then show invoice draft generation
+form same as task page."*
+
+**Behaviour change**
+The Iter 214 phone-first flow used to jump straight from
+"customer picked" → "weight inputs visible". Iter 217 inserts an
+explicit **Start Job** gate in between:
+
+1. Operator picks customer via phone → **Start-Job card** appears:
+    - Round green avatar + customer name / phone / code / address
+    - 3-stat mini-grid: **Package name** · **Assigned bags count**
+      · **Extras available count**
+    - "Change" link (top-right) to re-open the picker for
+      fat-finger recovery
+    - Big green **Start Job** primary button (disabled while
+      customer-context is loading)
+2. Click **Start Job** → the invoice draft form appears (same three
+   panels + live total as before) with a new green banner at the top:
+   *"Job in progress · 2m 15s"* — elapsed time ticks every 15 s.
+3. Picking a different customer (via "Change") clears the job flag
+   so the operator has to Start-Job again — accidental billing
+   guard.
+
+**Rationale**
+Two wins from the ceremony:
+- **Fat-finger safety** — the operator confirms it's the right
+  person BEFORE any weight input is on-screen.
+- **Cycle-time telemetry** — captured client-side as `jobStartedAt`
+  (`Date.now()`); once we add a backend field on submit, we'll get
+  per-job cycle time reports on the Duty analytics dashboard.
+
+**Files touched**
+- `frontend/src/pages/staff-app/StaffPOS.jsx`:
+    - new state: `jobStarted`, `jobStartedAt`;
+    - customer-changed effect resets both back to false / null;
+    - new JSX branches: gate card when `!jobStarted`,
+      form + elapsed banner when `jobStarted`;
+    - new `StartJobGate` + `GateStat` components;
+    - `PhonePosForm` extended to accept `jobStartedAt` and render
+      the elapsed-time banner (updates every 15 s).
+
+**data-testids**
+`pos-start-job-gate`, `pos-gate-phone`, `pos-gate-change`,
+`pos-gate-pkg`, `pos-gate-bags`, `pos-gate-extras`,
+`pos-gate-loading`, `pos-start-job-btn`, `pos-job-elapsed`.
+
+**Verified**
+- Frontend webpack build → **clean**, 23 pre-existing warnings only.
+
+**Open / Backlog**
+- Persist `jobStartedAt` to the invoice on submit (`meta.pos_cycle_ms`)
+  so Duty analytics can plot per-operator cycle-time histograms.
+- "Recent customers" chip strip on the Start-Job card so back-to-back
+  walk-ups (same building) skip the picker entirely.
+- Emit a Duty-log event `"pos_job_started"` alongside the timestamp
+  for full audit parity with the task flow.
+
+
