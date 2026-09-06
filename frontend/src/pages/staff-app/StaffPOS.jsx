@@ -1,10 +1,10 @@
-import React, { useState, useCallback, useEffect, useRef } from "react";
+import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
   QrCode, Scales, Trash, Plus, CheckCircle, User,
   Keyboard, Receipt, Warning, X, ArrowRight, Camera,
-  MagnifyingGlass,
+  MagnifyingGlass, Phone, Package as PackageIcon,
 } from "@phosphor-icons/react";
 import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
 import { Html5Qrcode } from "html5-qrcode";
@@ -13,12 +13,18 @@ import { buildPosReceipt } from "../../lib/receiptBuilder";
 import LiveScaleModal from "../../components/pos/LiveScaleModal";
 
 /**
- * POS · Multi-bag walk-up session.
- * Flow:
- *   1. Staff scans / types a QR code → POST /staff-app/pos/scan-bag
- *   2. If bag returns no customer → open customer picker to attach.
- *   3. Repeat until all bags queued. First bag locks the customer.
- *   4. Confirm → POST /staff-app/pos/create-invoice.
+ * POS · walk-up billing.
+ *
+ * Two entry modes, both land on the same "create-invoice" endpoint:
+ *
+ *   A. **Bag-first**  — staff scans/types a QR code first. First bag
+ *      locks the customer. Add more bags. Submit.
+ *
+ *   B. **Phone-first (Iter 214)** — staff types the customer's phone
+ *      number in the picker, selects the match, and the full invoice
+ *      form appears: assigned QR bags with weight inputs, non-QR
+ *      loose-weight lines, extra-item chips, live total. Mirrors the
+ *      Task-Detail collection screen so operators only learn one flow.
  */
 export default function StaffPOS() {
   const nav = useNavigate();
@@ -35,6 +41,35 @@ export default function StaffPOS() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Iter 214 — phone-first POS state
+  const [ctx, setCtx]                 = useState(null);   // customer-context payload
+  const [ctxLoading, setCtxLoading]   = useState(false);
+  const [assignedBagWeights, setAssignedBagWeights] = useState({}); // qr_code → kg string
+  const [nonQrWeights, setNonQrWeights] = useState({});   // waste_type_id → kg string
+  const [selectedExtras, setSelectedExtras] = useState([]);         // extra_charge_id[]
+
+  // Iter 214 — whenever a customer is picked (via search) AND no bag
+  // has been scanned yet, fetch the full context so we can show the
+  // phone-first invoice form. If the operator later scans a bag, we
+  // keep the same context (it doesn't change).
+  useEffect(() => {
+    if (!customer || bags.length > 0) { return; }
+    let alive = true;
+    setCtxLoading(true);
+    staffApi.get(`/staff-app/pos/customer-context/${customer.id}`)
+      .then((r) => {
+        if (!alive) return;
+        setCtx(r.data);
+        if (!pkg && r.data?.package) setPkg(r.data.package);
+        // Reset any stale weights when the customer changes.
+        setAssignedBagWeights({});
+        setNonQrWeights({});
+        setSelectedExtras([]);
+      })
+      .catch(() => { if (alive) setCtx(null); })
+      .finally(() => { if (alive) setCtxLoading(false); });
+    return () => { alive = false; };
+  }, [customer, bags.length, pkg]);
 
   const resetScan = () => {
     setScanCode(""); setScanWeight(""); setScanManual(false);
@@ -91,21 +126,52 @@ export default function StaffPOS() {
   };
 
   const submit = useCallback(async () => {
-    if (bags.length === 0) { toast.error("Scan at least one bag"); return; }
     if (!customer) { toast.error("Pick a customer first"); setPickerOpen(true); return; }
+
+    // Iter 214 — collect QR bag lines from BOTH sources:
+    //  · `bags[]` — bags added via the classic scan flow
+    //  · assigned bags with a weight typed in the phone-first form
+    const assignedLines = Object.entries(assignedBagWeights)
+      .map(([qr, wStr]) => ({ qr, w: Number(wStr) }))
+      .filter(({ w }) => w > 0)
+      .map(({ qr, w }) => {
+        const b = (ctx?.assigned_bags || []).find(x => x.qr_code === qr);
+        return {
+          qr_code: qr,
+          weight_kg: w,
+          waste_type_id: b?.waste_type_id,
+          manual: false,
+        };
+      });
+    const scanLines = bags.map(b => ({
+      qr_code: b.qr_code,
+      weight_kg: Number(b.weight_kg),
+      waste_type_id: b.waste_type_id,
+      manual: b.manual,
+    }));
+    // Dedupe: scan flow takes precedence over an assigned-bag entry
+    // with the same QR (very unlikely, but safe).
+    const seen = new Set(scanLines.map(l => l.qr_code));
+    const combinedBagLines = [...scanLines, ...assignedLines.filter(l => !seen.has(l.qr_code))];
+
+    const nonQrLines = Object.entries(nonQrWeights)
+      .map(([wtId, wStr]) => ({ waste_type_id: wtId, quantity_kg: Number(wStr) }))
+      .filter(l => l.quantity_kg > 0);
+
+    if (combinedBagLines.length === 0 && nonQrLines.length === 0 && selectedExtras.length === 0) {
+      toast.error("Enter at least one weight or extra charge");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const gps = await getGps().catch(() => ({ latitude: 0, longitude: 0, accuracy: null, address: null }));
       const r = await staffApi.post("/staff-app/pos/create-invoice", {
-        customer_id: customer?.id || null,
+        customer_id: customer.id,
         package_id: pkg?.id || null,
-        bags: bags.map(b => ({
-          qr_code: b.qr_code,
-          weight_kg: Number(b.weight_kg),
-          waste_type_id: b.waste_type_id,
-          manual: b.manual,
-        })),
-        extra_charge_ids: [],
+        bags: combinedBagLines,
+        non_qr_lines: nonQrLines,
+        extra_charge_ids: selectedExtras,
         notes,
         latitude: gps.latitude, longitude: gps.longitude,
         gps_accuracy: gps.accuracy || null, gps_address: gps.address || null,
@@ -114,9 +180,37 @@ export default function StaffPOS() {
       toast.success(`Invoice ${r.data.invoice_no} created`);
     } catch (e) { toast.error(formatStaffErr(e)); }
     setSubmitting(false);
-  }, [bags, customer, pkg, notes]);
+  }, [bags, customer, pkg, notes, assignedBagWeights, nonQrWeights, selectedExtras, ctx]);
 
   const totalKg = bags.reduce((a, b) => a + Number(b.weight_kg || 0), 0);
+
+  // Iter 214 — client-side total preview. Simple rule: sum every weight
+  // × customer_rate (or rate_per_kg fallback), + sum of selected extras.
+  // The backend re-computes authoritatively; this is only for UX.
+  const totalPreview = useMemo(() => {
+    const rateOf = (wtId) => {
+      const wt = (ctx?.included_types || []).find(t => t.waste_type_id === wtId);
+      return wt ? Number(wt.customer_rate || wt.rate_per_kg || 0) : 0;
+    };
+    let subtotal = 0;
+    // Scanned bags (bag_type stored on the bag if any)
+    bags.forEach(b => { subtotal += Number(b.weight_kg || 0) * rateOf(b.waste_type_id); });
+    // Assigned bag weight entries
+    Object.entries(assignedBagWeights).forEach(([qr, w]) => {
+      const ab = (ctx?.assigned_bags || []).find(x => x.qr_code === qr);
+      subtotal += Number(w || 0) * rateOf(ab?.waste_type_id);
+    });
+    // Non-QR lines
+    Object.entries(nonQrWeights).forEach(([wtId, w]) => {
+      subtotal += Number(w || 0) * rateOf(wtId);
+    });
+    // Extras
+    selectedExtras.forEach(eid => {
+      const x = (ctx?.extra_charges || []).find(e => e.id === eid);
+      if (x) subtotal += Number(x.amount || 0);
+    });
+    return subtotal;
+  }, [ctx, bags, assignedBagWeights, nonQrWeights, selectedExtras]);
 
   // Success screen
   if (result) {
@@ -193,11 +287,33 @@ export default function StaffPOS() {
           </div>
         </div>
       ) : (
-        <button onClick={() => setPickerOpen(true)} data-testid="pos-pick-customer"
-                className="w-full bg-[#F9E4B7]/40 border border-dashed border-[#F9E4B7] rounded-lg p-4 text-sm text-[#7A5A11] flex items-center gap-2 hover:bg-[#F9E4B7]/60">
-          <MagnifyingGlass size={16} />
-          <span>Pick a customer, or scan the first bag to auto-detect.</span>
-        </button>
+        <div className="space-y-2">
+          <button onClick={() => setPickerOpen(true)} data-testid="pos-start-by-phone"
+                   className="w-full bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-lg p-4 text-sm font-medium inline-flex items-center justify-center gap-2">
+            <Phone size={16} weight="fill"/>Start by phone number
+          </button>
+          <div className="text-center text-[10px] uppercase tracking-[0.24em] text-[#8A8780] py-1">or</div>
+          <button onClick={() => setScanOpen(true)} data-testid="pos-start-by-scan"
+                   className="w-full bg-[#F9E4B7]/40 border border-dashed border-[#F9E4B7] rounded-lg p-4 text-sm text-[#7A5A11] inline-flex items-center justify-center gap-2 hover:bg-[#F9E4B7]/60">
+            <QrCode size={16}/>Scan first bag to auto-detect customer
+          </button>
+        </div>
+      )}
+
+      {/* Iter 214 — phone-first invoice form (rendered when a customer
+          was picked via the search flow AND no bag has been scanned).
+          Once the operator scans a bag, we fall through to the classic
+          bag list below. */}
+      {customer && bags.length === 0 && (
+        <PhonePosForm
+          ctx={ctx} ctxLoading={ctxLoading}
+          assignedBagWeights={assignedBagWeights}
+          setAssignedBagWeights={setAssignedBagWeights}
+          nonQrWeights={nonQrWeights}
+          setNonQrWeights={setNonQrWeights}
+          selectedExtras={selectedExtras}
+          setSelectedExtras={setSelectedExtras}
+        />
       )}
 
       {/* Bag list */}
@@ -245,13 +361,19 @@ export default function StaffPOS() {
       )}
 
       {/* Totals + submit */}
-      {bags.length > 0 && (
+      {(bags.length > 0 || (customer && (Object.values(assignedBagWeights).some(v => Number(v) > 0) || Object.values(nonQrWeights).some(v => Number(v) > 0) || selectedExtras.length > 0))) && (
         <div className="bg-[#0F1F0C] text-white rounded-lg p-4 space-y-3" data-testid="pos-summary">
           <div className="flex justify-between items-baseline">
             <div className="text-[10px] uppercase tracking-[0.18em] opacity-70">Bags · total weight</div>
-            <div className="font-heading text-xl"><Scales size={14} className="inline -mt-0.5"/> {bags.length} · {totalKg.toFixed(2)} kg</div>
+            <div className="font-heading text-xl"><Scales size={14} className="inline -mt-0.5"/> {bags.length + Object.values(assignedBagWeights).filter(v => Number(v) > 0).length + Object.values(nonQrWeights).filter(v => Number(v) > 0).length} · {(totalKg + Object.values(assignedBagWeights).reduce((a,v) => a + Number(v||0), 0) + Object.values(nonQrWeights).reduce((a,v) => a + Number(v||0), 0)).toFixed(2)} kg</div>
           </div>
-          <button onClick={submit} disabled={submitting || bags.length === 0 || !customer}
+          <div className="flex justify-between items-baseline">
+            <div className="text-[10px] uppercase tracking-[0.18em] opacity-70">Total payable (preview)</div>
+            <div className="font-heading text-2xl" data-testid="pos-total-preview">
+              ₹{totalPreview.toFixed(2)}
+            </div>
+          </div>
+          <button onClick={submit} disabled={submitting || !customer}
                   data-testid="pos-submit"
                   className="w-full h-12 bg-[#C89E3E] hover:bg-[#B38A2F] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
             <Receipt size={16} weight="fill" />
@@ -419,6 +541,163 @@ function ScanModal({
     </div>
   );
 }
+
+// ═════════════════════════════════════════════════════════════════════
+// Phone-first POS form — assigned QR bags, non-QR loose weights, extras
+// (Iter 214)
+// ═════════════════════════════════════════════════════════════════════
+function PhonePosForm({ ctx, ctxLoading,
+                          assignedBagWeights, setAssignedBagWeights,
+                          nonQrWeights, setNonQrWeights,
+                          selectedExtras, setSelectedExtras }) {
+  if (ctxLoading) {
+    return (
+      <div className="bg-white border border-[#E5E2D9] rounded-lg p-6 text-center text-sm text-[#8A8780]"
+            data-testid="pos-ctx-loading">
+        Fetching customer package & bags…
+      </div>
+    );
+  }
+  if (!ctx) return null;
+  const assignedBags   = ctx.assigned_bags   || [];
+  const includedTypes  = ctx.included_types  || [];
+  const extras         = ctx.extra_charges   || [];
+  const nonQrAllowed   = !!ctx.non_qr_allowed;
+  const nonQrCats      = new Set(ctx.non_qr_categories || []);
+  const nonQrTypes     = nonQrAllowed
+    ? includedTypes.filter(t => nonQrCats.has(t.category))
+    : [];
+
+  const setBagW = (qr, v) => setAssignedBagWeights(prev => ({ ...prev, [qr]: v }));
+  const setNqW  = (wtId, v) => setNonQrWeights(prev => ({ ...prev, [wtId]: v }));
+  const toggleExtra = (eid) => setSelectedExtras(prev =>
+    prev.includes(eid) ? prev.filter(e => e !== eid) : [...prev, eid],
+  );
+
+  return (
+    <div className="space-y-3" data-testid="pos-phone-form">
+      {/* Package summary */}
+      {ctx.package && (
+        <div className="bg-[#F5F3EC] border border-[#E5E2D9] rounded-lg p-3"
+              data-testid="pos-pkg-summary">
+          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.16em] text-[#5C5A55]">
+            <PackageIcon size={12}/>Assigned package
+          </div>
+          <div className="font-heading text-base mt-1">{ctx.package.name}</div>
+          {(ctx.category_allowances || []).length > 0 && (
+            <div className="text-[11px] text-[#5C5A55] mt-1">
+              {(ctx.category_allowances || []).map(c => (
+                <span key={c.category} className="inline-block mr-2">
+                  <b>{c.category}</b>: {c.allowed_quantity_kg || 0} kg free
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* QR-coded bag collection */}
+      {assignedBags.length > 0 && (
+        <div className="bg-white border border-[#E5E2D9] rounded-lg" data-testid="pos-assigned-bags">
+          <div className="px-3 py-2 border-b border-[#EFECE3] text-[11px] uppercase tracking-[0.16em] text-[#5C5A55] flex items-center gap-1.5">
+            <QrCode size={12}/>QR-coded bags · {assignedBags.length} delivered
+          </div>
+          <div className="divide-y divide-[#F7F6F2]">
+            {assignedBags.map(b => {
+              const wt = includedTypes.find(t => t.waste_type_id === b.waste_type_id);
+              return (
+                <div key={b.qr_code} className="flex items-center gap-2 px-3 py-2.5"
+                      data-testid={`pos-abag-${b.qr_code}`}>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-mono text-sm truncate">{b.qr_code}</div>
+                    <div className="text-[10.5px] text-[#5C5A55] truncate">
+                      {wt ? `${wt.category} · ${wt.waste_name}` : (b.bag_type || "—")}
+                    </div>
+                  </div>
+                  <input type="number" step="0.01" min="0"
+                          value={assignedBagWeights[b.qr_code] || ""}
+                          onChange={e => setBagW(b.qr_code, e.target.value)}
+                          placeholder="kg"
+                          data-testid={`pos-abag-w-${b.qr_code}`}
+                          className="w-20 h-9 px-2 border border-[#E5E2D9] rounded text-sm text-right font-mono"/>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Non-QR bag collection */}
+      {nonQrTypes.length > 0 && (
+        <div className="bg-white border border-[#E5E2D9] rounded-lg" data-testid="pos-non-qr">
+          <div className="px-3 py-2 border-b border-[#EFECE3] text-[11px] uppercase tracking-[0.16em] text-[#5C5A55] flex items-center gap-1.5">
+            <Scales size={12}/>Non-QR bags · loose weight
+          </div>
+          <div className="divide-y divide-[#F7F6F2]">
+            {nonQrTypes.map(t => (
+              <div key={t.waste_type_id} className="flex items-center gap-2 px-3 py-2.5"
+                    data-testid={`pos-nq-${t.waste_type_id}`}>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm truncate">{t.waste_name}</div>
+                  <div className="text-[10.5px] text-[#5C5A55] truncate">
+                    {t.category} · ₹{t.customer_rate || t.rate_per_kg || 0}/kg
+                  </div>
+                </div>
+                <input type="number" step="0.01" min="0"
+                        value={nonQrWeights[t.waste_type_id] || ""}
+                        onChange={e => setNqW(t.waste_type_id, e.target.value)}
+                        placeholder="kg"
+                        data-testid={`pos-nq-w-${t.waste_type_id}`}
+                        className="w-20 h-9 px-2 border border-[#E5E2D9] rounded text-sm text-right font-mono"/>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Extra items */}
+      {extras.length > 0 && (
+        <div className="bg-white border border-[#E5E2D9] rounded-lg p-3" data-testid="pos-extras">
+          <div className="text-[11px] uppercase tracking-[0.16em] text-[#5C5A55] flex items-center gap-1.5 mb-2">
+            <Plus size={12}/>Extra items
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {extras.map(x => {
+              const on = selectedExtras.includes(x.id);
+              return (
+                <button key={x.id} type="button" onClick={() => toggleExtra(x.id)}
+                         data-testid={`pos-extra-${x.id}`}
+                         className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs border ${
+                           on
+                             ? "bg-[#2D5A27] text-white border-[#2D5A27]"
+                             : "bg-[#F5F3EC] text-[#2D3033] border-[#E5E2D9] hover:border-[#2D5A27]"
+                         }`}>
+                  {on ? <CheckCircle size={12} weight="fill"/> : <Plus size={12} weight="bold"/>}
+                  <span>{x.name}</span>
+                  <span className="opacity-70">· ₹{Number(x.amount).toFixed(0)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Hint when no QR bags AND no non-QR types are configured — the
+          operator can still add a bag via the "Scan a bag" button below
+          or just fire an extras-only invoice. */}
+      {assignedBags.length === 0 && nonQrTypes.length === 0 && (
+        <div className="bg-[#FDF3D0] border border-[#EFDCA1] rounded-md p-3 text-xs text-[#7A5A11]"
+              data-testid="pos-form-empty-hint">
+          <Warning size={12} weight="fill" className="inline -mt-0.5 mr-1"/>
+          No delivered bags on file for this customer, and no non-QR
+          categories are enabled in this package. Scan a bag below or
+          add an extra item to bill.
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 // ═════════════════════════════════════════════════════════════════════
 // Customer picker (search)

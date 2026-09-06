@@ -2850,10 +2850,19 @@ class PosBagLine(BaseModel):
     manual: bool = False
 
 
+class PosNonQrLine(BaseModel):
+    """Iter 214 — loose (non-QR) waste line for phone-first POS flow.
+    Field staff enters bulk weight against a waste_type when the bag
+    itself doesn't carry a QR code (biomedical, sanitary, etc.)."""
+    waste_type_id: str
+    quantity_kg: float = Field(ge=0)
+
+
 class PosCreateInvoiceIn(BaseModel):
     customer_id: Optional[str] = None  # auto-detected from first bag if omitted
     package_id: Optional[str] = None   # falls back to customer's package
-    bags: List[PosBagLine] = Field(default_factory=list, min_length=1)
+    bags: List[PosBagLine] = Field(default_factory=list)                # min_length=1 → 0 (Iter 214)
+    non_qr_lines: List[PosNonQrLine] = Field(default_factory=list)      # Iter 214
     extra_charge_ids: List[str] = Field(default_factory=list)
     notes: Optional[str] = None
     latitude: Optional[float] = None
@@ -2861,6 +2870,97 @@ class PosCreateInvoiceIn(BaseModel):
     gps_accuracy: Optional[float] = None
     gps_address: Optional[str] = None
     distance_km: float = 0
+
+
+@router.get("/staff-app/pos/customer-context/{cid}")
+async def pos_customer_context(cid: str, staff: dict = Depends(get_current_staff)):
+    """Iter 214 — phone-first POS. Returns everything the walk-up
+    invoice form needs for a customer picked by phone number, mirroring
+    `/staff-app/tasks/{tid}/collection-context` but without a task
+    (no service-request, no `pending_bag_delivery`, no
+    `collected_bags` — those only exist against a task)."""
+    tid = staff["tenant_id"]
+    customer = await db.customers.find_one(
+        {"id": cid, "tenant_id": tid}, {"_id": 0},
+    )
+    if not customer:
+        raise HTTPException(404, "Customer not found")
+
+    package_id = customer.get("package_id")
+    package = None
+    if package_id:
+        package = await db.packages.find_one(
+            {"id": package_id, "tenant_id": tid}, {"_id": 0},
+        )
+
+    included_types: list[dict] = []
+    category_allowances: list[dict] = []
+    if package and package.get("items"):
+        cat_meta: dict[str, dict] = {}
+        for it in package["items"]:
+            if it.get("kind") != "waste":
+                continue
+            cat = it.get("category")
+            if cat and cat not in cat_meta:
+                meta = {
+                    "category": cat,
+                    "package_name_label": it.get("name"),
+                    "allowed_quantity_kg": float(it.get("allowed_quantity") or 0),
+                    "excess_rate_per_kg": float(it.get("excess_rate") or 0),
+                }
+                cat_meta[cat] = meta
+                category_allowances.append(meta)
+        if cat_meta:
+            async for w in db.waste_types.find(
+                {"tenant_id": tid, "category": {"$in": list(cat_meta.keys())}},
+                {"_id": 0, "id": 1, "category": 1, "subcategory": 1,
+                  "waste_name": 1, "customer_rate": 1, "rate_per_kg": 1,
+                  "transaction_type": 1},
+            ):
+                included_types.append({
+                    "waste_type_id": w["id"],
+                    "waste_name": w.get("waste_name"),
+                    "category": w.get("category"),
+                    "subcategory": w.get("subcategory"),
+                    "customer_rate": float(w.get("customer_rate") or 0),
+                    "rate_per_kg": float(w.get("rate_per_kg") or 0),
+                    "transaction_type": w.get("transaction_type") or "CHARGE",
+                })
+
+    # Delivered-and-not-yet-collected QR bags for this customer.
+    assigned_bags = await db.qr_bags.find(
+        {"tenant_id": tid, "customer_id": cid, "status": "delivered"},
+        {"_id": 0, "id": 1, "qr_code": 1, "status": 1, "color": 1,
+          "bag_type": 1, "waste_type_id": 1, "customer_id": 1, "prefix": 1},
+    ).sort("qr_code", 1).to_list(200)
+
+    extras = await db.extra_charges.find(
+        {"tenant_id": tid, "status": {"$ne": "inactive"}}, {"_id": 0},
+    ).sort("amount", 1).to_list(200)
+
+    fs = await db.finance_settings.find_one(
+        {"tenant_id": tid},
+        {"_id": 0, "invoice_verification_required": 1, "allow_non_qr_categories": 1},
+    )
+    allow_non_qr_cats = list((fs or {}).get("allow_non_qr_categories") or [])
+    pkg_cats = [c["category"] for c in category_allowances]
+    non_qr_categories = [c for c in pkg_cats if c in allow_non_qr_cats]
+    non_qr_allowed = bool(non_qr_categories)
+
+    return {
+        "customer": customer,
+        "package": package,
+        "included_types": included_types,
+        "category_allowances": category_allowances,
+        "assigned_bags": assigned_bags,
+        "extra_charges": extras,
+        "use_qr_bags": bool(assigned_bags),
+        "non_qr_allowed": non_qr_allowed,
+        "non_qr_categories": non_qr_categories,
+        "invoice_verification_required": bool(
+            (fs or {}).get("invoice_verification_required", True)
+        ),
+    }
 
 
 @router.post("/staff-app/pos/create-invoice")
@@ -2889,8 +2989,8 @@ async def pos_create_invoice(
     if ws.get("status") == "ON_BREAK":
         raise HTTPException(403, "You are on break. Tap Resume to continue.")
 
-    if not body.bags:
-        raise HTTPException(400, "At least one bag is required")
+    if not body.bags and not body.non_qr_lines:
+        raise HTTPException(400, "At least one bag or non-QR line is required")
 
     # Pass 1 — validate every bag and normalise
     normalised: list[dict] = []
@@ -2922,8 +3022,9 @@ async def pos_create_invoice(
                             "qty": qty, "manual": bool(line.manual)})
 
     if not detected_customer_id:
-        raise HTTPException(400, "Customer could not be determined from bags. "
-                                    "Assign these bags to a customer first.")
+        # Iter 214 — phone-first POS: `customer_id` was omitted AND no
+        # bag was scanned. This is an operator error — surface it.
+        raise HTTPException(400, "Pick a customer first (search by phone).")
     customer = await db.customers.find_one(
         {"id": detected_customer_id, "tenant_id": tid}, {"_id": 0},
     )
@@ -2985,11 +3086,21 @@ async def pos_create_invoice(
                 "status": "open", "created_at": started_at,
             })
 
-    # Build the calc input
+    # Build the calc input — combine QR bag lines + non-QR loose lines
     waste_lines: list[WasteItem] = [
         WasteItem(waste_type_id=n["waste_type_id"], quantity_kg=n["qty"])
         for n in normalised
     ]
+    # Iter 214 — non-QR (loose) waste lines from the phone-first POS flow
+    for nq in body.non_qr_lines:
+        q = float(nq.quantity_kg or 0)
+        if q <= 0:
+            continue
+        waste_lines.append(WasteItem(
+            waste_type_id=nq.waste_type_id, quantity_kg=q,
+        ))
+    if not waste_lines and not body.extra_charge_ids:
+        raise HTTPException(400, "Enter at least one weight or extra charge")
     calc_body = ManualInvoiceIn(
         customer_id=detected_customer_id,
         package_id=package_id,
@@ -3037,7 +3148,10 @@ async def pos_create_invoice(
                         "captured_at": started_at}
                        if body.latitude is not None else None),
         "field_bag_codes": bag_codes_used,
-        "field_bag_type": "qr",
+        "field_bag_type": (
+            "mixed" if bag_codes_used and body.non_qr_lines
+            else ("non_qr" if body.non_qr_lines else "qr")
+        ),
         "field_notes": body.notes,
         "extra_charge_ids": body.extra_charge_ids,
         "created_at": now_iso(),

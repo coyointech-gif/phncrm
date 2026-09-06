@@ -10399,3 +10399,92 @@ JPG at build time so future rebrands are one-file swaps.
 - Optional: publish a `staff-apk.yml` GitHub Action so tagged releases automatically produce a signed APK.
 
 
+
+### Iter 214 (2026-02) — Phone-first POS (walk-up invoice by phone number)
+
+**Ask**
+> "in field staff app, in pos page, also give start pos by phone
+> number, enter phone number, suggest and confirm customer, select
+> customer, show invoice generation form like task page, show
+> customer details, auto select assigned package details, qr coded
+> bag collection, non qr coded bag collection, extra items (with +
+> icon), total payable amount"
+
+**Behaviour**
+The POS page now has **two entry modes** on the empty state, both
+funnelling into `POST /staff-app/pos/create-invoice`:
+
+1. **Phone-first (new)** — big green *"Start by phone number"* button.
+   Opens the existing customer picker (searches by phone / name /
+   customer_code). Once a customer is selected, the app fetches a new
+   context endpoint and renders the full task-style invoice form:
+   - **Assigned package** summary card (name + per-category free-kg allowance)
+   - **QR-coded bags** panel — every delivered-but-uncollected bag for this customer, each with a `kg` input
+   - **Non-QR bags** panel — per waste-type loose-weight input, but only for categories the tenant has enabled in `finance_settings.allow_non_qr_categories` for this package
+   - **Extra items** panel — clickable "+" chips (Doorstep surcharge etc.); click adds it, click again removes
+   - **Sticky total-payable preview** — live client-side sum of `Σ(kg × customer_rate) + Σ(extras)`; backend re-computes authoritatively on submit
+2. **Bag-first (existing)** — the small dashed "Scan first bag to auto-detect customer" button is preserved unchanged.
+
+**Backend** (`/app/backend/staff_app_routes.py`)
+- **NEW `GET /staff-app/pos/customer-context/{cid}`** — mirrors
+  `tasks/{tid}/collection-context` but without a task. Returns
+  `customer`, `package`, `included_types`, `category_allowances`,
+  `assigned_bags` (delivered only), `extra_charges`, `use_qr_bags`,
+  `non_qr_allowed`, `non_qr_categories`, `invoice_verification_required`.
+  Reuses the same finance_settings.allow_non_qr_categories gate as
+  the task flow.
+- **Enhanced `PosCreateInvoiceIn` + `POST /staff-app/pos/create-invoice`**:
+    - `bags` is now optional (was `min_length=1`).
+    - New field `non_qr_lines: List[{waste_type_id, quantity_kg}]`.
+    - When both QR bags and non-QR lines are present, the invoice is
+      stamped `field_bag_type = "mixed"`; else `"non_qr"` or `"qr"`.
+    - Empty submission (`bags=[]`, `non_qr_lines=[]`, `extras=[]`) →
+      `400 "Enter at least one weight or extra charge"`.
+    - Missing customer with no bag → `400 "Pick a customer first
+      (search by phone)."` (was a vague "cannot determine from bags").
+
+**Frontend** (`/app/frontend/src/pages/staff-app/StaffPOS.jsx`)
+- `useEffect` fetches `/pos/customer-context/{id}` the moment a
+  customer is picked AND no bag has been scanned. If the operator
+  later scans a bag, the classic bag list takes over.
+- New shared **`PhonePosForm`** component renders the three panels
+  (assigned bags · non-QR weights · extra chips) + package summary.
+- **`submit()`** rewritten to merge sources: scanned bags (existing
+  flow) + assigned bag rows with a typed weight + non-QR loose lines
+  + selected extras. Dedupes if the same QR code appears in both.
+- **Live total preview** via `useMemo` — sums bag kg × customer_rate,
+  non-QR kg × rate, and selected extras. Displayed as the primary
+  "Total payable" number on the sticky dark bar above the submit
+  button. Backend still authoritative.
+- New data-testids: `pos-start-by-phone`, `pos-start-by-scan`,
+  `pos-phone-form`, `pos-pkg-summary`, `pos-assigned-bags`,
+  `pos-abag-{qr}`, `pos-abag-w-{qr}`, `pos-non-qr`,
+  `pos-nq-{waste_type_id}`, `pos-nq-w-{waste_type_id}`,
+  `pos-extras`, `pos-extra-{extra_id}`, `pos-total-preview`.
+
+**Files touched**
+- `backend/staff_app_routes.py` (+~95 lines: new context endpoint,
+  extended POS model, non-QR merge into calc, better error copy).
+- `frontend/src/pages/staff-app/StaffPOS.jsx` — added state,
+  `useEffect` for context fetch, `submit()` rewrite, `useMemo` total
+  preview, new empty-state buttons, new `PhonePosForm` component.
+- `backend/tests/test_iter214_pos_phone_first.py` — 6 pytest cases
+  (context happy path, 404 unknown, non-QR-only invoice, mixed
+  QR+non-QR invoice, empty submission 400, missing customer 400).
+
+**Verified**
+- `pytest tests/test_iter214_pos_phone_first.py` → **6 passed**.
+- Full regression 208 + 209 + 210 + 211 + 214 → **23 passed / 0 failed**.
+- Frontend webpack build → clean (24 pre-existing warnings only).
+- Staff-app login screen smoke screenshot → renders correctly.
+
+**Open / Backlog**
+- Extras-only invoice preview line (breakdown: 0 kg + ₹extras).
+- "Package pending" banner when the picked customer has no
+  package_id (currently the form just shows empty).
+- Auto-focus the QR bag's kg input after picking the customer so the
+  operator can type-tab through weights without touching the screen.
+- Live-scale integration: reuse the existing scale modal to auto-fill
+  the currently-focused bag/non-QR weight input.
+
+
