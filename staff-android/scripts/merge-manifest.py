@@ -15,11 +15,21 @@ import sys
 import xml.etree.ElementTree as ET
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
+TOOLS_NS   = "http://schemas.android.com/tools"
 ET.register_namespace("android", ANDROID_NS)
+ET.register_namespace("tools",   TOOLS_NS)
 
 
 def _serialize(el: ET.Element) -> str:
-    return ET.tostring(el, encoding="unicode")
+    """Emit a single element as XML. Iter 213c — strip the redundant
+    `xmlns:android="…"` / `xmlns:tools="…"` that ElementTree tacks on
+    to every serialised child (the manifest root already declares
+    them). AGP's stricter manifest merger has been known to reject
+    the duplicate on some elements."""
+    xml = ET.tostring(el, encoding="unicode")
+    xml = xml.replace(f' xmlns:android="{ANDROID_NS}"', "")
+    xml = xml.replace(f' xmlns:tools="{TOOLS_NS}"',     "")
+    return xml
 
 
 def main(target_path: str, additions_path: str) -> None:

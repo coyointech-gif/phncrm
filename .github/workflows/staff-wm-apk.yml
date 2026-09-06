@@ -90,9 +90,17 @@ jobs:
         if: failure()
         working-directory: staff-android/android
         run: |
-          echo "============ FAILURE section from gradle.log ============"
+          echo "============ Manifest merger errors ============"
+          grep -n -E "AndroidManifest\.xml:[0-9]+.*(error|Error|ERROR)|Attribute .* is also present|Manifest merger failed|Suggestion:" gradle.log | head -80 || true
+          echo ""
+          echo "============ FAILURE section ============"
           grep -n -B2 -A80 "What went wrong\|FAILURE:\|Task .* FAILED" gradle.log | head -300 || true
           echo "============ end failure section ============"
+
+          # Also print the raw generated manifest so we can eyeball it.
+          echo ""
+          echo "============ Final AndroidManifest.xml ============"
+          cat app/src/main/AndroidManifest.xml || true
 
       - name: Upload Gradle log on failure
         if: failure()

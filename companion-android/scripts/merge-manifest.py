@@ -15,11 +15,19 @@ import sys
 import xml.etree.ElementTree as ET
 
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
+TOOLS_NS   = "http://schemas.android.com/tools"
 ET.register_namespace("android", ANDROID_NS)
+ET.register_namespace("tools",   TOOLS_NS)
 
 
 def _serialize(el: ET.Element) -> str:
-    return ET.tostring(el, encoding="unicode")
+    """Iter 213c — strip redundant xmlns declarations that ElementTree
+    stamps onto every serialised child; the manifest root already has
+    them, and AGP's stricter manifest merger dislikes duplicates."""
+    xml = ET.tostring(el, encoding="unicode")
+    xml = xml.replace(f' xmlns:android="{ANDROID_NS}"', "")
+    xml = xml.replace(f' xmlns:tools="{TOOLS_NS}"',     "")
+    return xml
 
 
 def main(target_path: str, additions_path: str) -> None:
