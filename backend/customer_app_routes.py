@@ -71,7 +71,7 @@ async def public_catalog(request: Request):
     return {"waste_types": waste_types}
 
 
-_LOGIN_OK_STATUSES = ("approved", "active")
+_LOGIN_OK_STATUSES = ("approved", "active", "pending", "pending_verification", "rejected")
 
 
 def _normalize_phone(p: str) -> str:
@@ -142,6 +142,10 @@ async def login_verify(body: OTPVerifyIn, request: Request):
             "latitude": customer.get("latitude"), "longitude": customer.get("longitude"),
             "customer_type": customer.get("customer_type", "residential"),
             "service_frequency": customer.get("service_frequency", "weekly"),
+            # Iter 220 — surface verification status so the customer app
+            # can gate the Hygiene module for pending / rejected users.
+            "status": customer.get("status") or "pending_verification",
+            "customer_code": customer.get("customer_code"),
         },
     }
 
@@ -184,6 +188,9 @@ async def login_pin(body: PinLoginIn, request: Request):
             "latitude": customer.get("latitude"), "longitude": customer.get("longitude"),
             "customer_type": customer.get("customer_type", "residential"),
             "service_frequency": customer.get("service_frequency", "weekly"),
+            # Iter 220 — status for Hygiene-gate on customer app.
+            "status": customer.get("status") or "pending_verification",
+            "customer_code": customer.get("customer_code"),
         },
     }
 

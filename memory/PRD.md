@@ -10783,3 +10783,53 @@ logged-in customers) so the wallet balance flow is skipped entirely.
   we're not a customer-lookup oracle.
 
 
+
+### Iter 220 (2026-02-06) — Hygiene gate for unverified customers
+
+**Goal**
+Let pending / rejected customers log into the customer app so they can
+still use Health, Home, Daily Care, Profile, Wallet and Dues — but block
+the entire Hygiene module behind a "Verification pending" lock screen.
+
+**Backend**
+- `backend/customer_app_routes.py`
+  - `_LOGIN_OK_STATUSES` widened from `("approved","active")` to also
+    accept `pending`, `pending_verification`, `rejected`. The old 403
+    ("Account is pending_verification — please contact support") is
+    gone.
+  - Both `POST /public/customer/login/verify` and `POST /public/customer/login/pin`
+    now include `status` and `customer_code` inside their `customer` payload
+    so the frontend can gate features without another round-trip.
+  - `GET /me` already returned `status`; used by the "I've been verified
+    — refresh" button to pick up new approvals in-app.
+
+**Frontend**
+- `frontend/src/pages/me/MeVerificationGate.jsx` — new full-page lock
+  card with amber/red variants (pending vs rejected), a `Refresh status`
+  button that re-fetches `/me` and reloads if now `active`, a bright
+  `Chat with our team` CTA to `/me/chat`, and a secondary "Contact
+  customer care" CTA to `/me/customer-care`. Includes an "Available
+  right now" list to reassure the customer that Health / Daily Care /
+  Profile still work.
+- `frontend/src/App.js` — new `<VerifiedCustomerOnly moduleLabel="Hygiene">`
+  wrapper around the `/me/hygiene` route. Health / Home / Daily Care /
+  Profile / Wallet routes stay open.
+- `frontend/src/pages/me/MeLayout.jsx` — small amber `Lock` badge on the
+  Hygiene bottom-nav tab whenever `customer.status !== "active"`, so the
+  restriction is visible before the customer taps.
+
+**Verified**
+- Backend: `pytest tests/test_iter220_hygiene_gate.py` — pending customer
+  login flow returns 200 + `customer.status == "pending_verification"` +
+  `/api/me` echoes the same status.
+- Frontend smoke (viewport 460×900): logged in as `9446580240` (Roseena
+  Thomas — pending_verification), `/me/hygiene` renders the new gate with
+  Refresh / Chat / Customer-care CTAs, bottom-nav shows the lock badge on
+  Hygiene, and `/me/health` + `/me` load normally with no gate.
+
+**Files touched**
+- `backend/customer_app_routes.py`
+- `backend/tests/test_iter220_hygiene_gate.py` (new)
+- `frontend/src/pages/me/MeVerificationGate.jsx` (new)
+- `frontend/src/App.js`
+- `frontend/src/pages/me/MeLayout.jsx`

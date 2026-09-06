@@ -184,6 +184,7 @@ import { HomeInventory, CareCircle } from "./pages/me/MeInventory";
 import { ElderCare, KidsCare } from "./pages/me/MeElderKids";
 import MeWallet from "./pages/me/MeWallet";
 import MeHygieneHub from "./pages/me/MeHygieneHub";
+import MeVerificationGate from "./pages/me/MeVerificationGate";
 import MeHealthLanding from "./pages/me/MeHealthLanding";
 import MeDailyCareHub from "./pages/me/MeDailyCareHub";
 import MeSettings from "./pages/me/MeSettings";
@@ -198,7 +199,7 @@ import AuditTicketPurges from "./pages/admin/AuditTicketPurges";
 import PublicChatWidget from "./components/PublicChatWidget";
 import GlobalSrChime from "./components/GlobalSrChime";
 import PublicPartner from "./pages/public/PublicPartner";
-import { CustomerAuthProvider } from "./lib/customerAuth";
+import { CustomerAuthProvider, useCustAuth } from "./lib/customerAuth";
 import { StaffAuthProvider } from "./lib/staffAuth";
 import StaffLogin from "./pages/staff-app/StaffLogin";
 import StaffLayout from "./pages/staff-app/StaffLayout";
@@ -233,6 +234,17 @@ const RootGate = () => {
     return <Navigate to={homePath} replace/>;
   }
   return homeEnabled ? <HomePage/> : <ComingSoon pageLabel="Home"/>;
+};
+
+// Iter 220 — Gate for modules that need a verified customer account.
+// Hygiene is behind this; Health / Daily Care / Profile remain open.
+const VerifiedCustomerOnly = ({ moduleLabel, children }) => {
+  const { customer } = useCustAuth();
+  const status = (customer?.status || "").toLowerCase();
+  if (status && status !== "active") {
+    return <MeVerificationGate moduleLabel={moduleLabel} />;
+  }
+  return children;
 };
 
 function App() {
@@ -315,7 +327,7 @@ function App() {
                 <Route path="services" element={<MeServicesHub />} />
                 <Route path="services/partner/:id" element={<MePartnerDetail />} />
                 <Route path="services/:subcategory" element={<MeServicePartners />} />
-                <Route path="hygiene" element={<MeHygieneHub />} />
+                <Route path="hygiene" element={<VerifiedCustomerOnly moduleLabel="Hygiene"><MeHygieneHub /></VerifiedCustomerOnly>} />
                 <Route path="care" element={<MeDailyCareHub />} />
                 <Route path="settings" element={<MeSettings />} />
                 <Route path="health" element={<MeHealthLanding />} />

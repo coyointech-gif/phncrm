@@ -4,7 +4,7 @@ import { custApi } from "../../lib/customerApi";
 import {
   House, Recycle, Heartbeat, HandHeart, User,
   Bell, ChatCircleDots, SignOut, CaretRight,
-  Receipt, Coins, Ticket, Gear, Wallet,
+  Receipt, Coins, Ticket, Gear, Wallet, Lock,
 } from "@phosphor-icons/react";
 import { useCustAuth } from "../../lib/customerAuth";
 import { useCustomerCms } from "../../lib/useCustomerCms";
@@ -69,6 +69,11 @@ export default function MeLayout() {
     BOTTOM_TABS.filter(t => cms.isPageVisible(t.key)),
     (t) => t.key,
   );
+  // Iter 220 — mark tabs that require a verified account so we can
+  // render a lock badge on the bottom-nav for pending / rejected users.
+  const custStatus = (customer?.status || "").toLowerCase();
+  const isUnverified = custStatus && custStatus !== "active";
+  const LOCKED_KEYS = new Set(["hygiene"]);
   const visibleMenu = cms.orderFeatures(
     "profile",
     PROFILE_MENU.filter(m => cms.isFeatureVisible("profile", m.key)),
@@ -209,7 +214,9 @@ export default function MeLayout() {
                      backdrop-blur-xl bg-white/95 border-t border-gray-100 shadow-[0_-4px_20px_rgba(0,0,0,0.04)]"
           data-testid="me-nav">
           <div className={`grid`} style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleTabs.length)}, minmax(0, 1fr))` }}>
-            {visibleTabs.map((t) => (
+            {visibleTabs.map((t) => {
+              const locked = isUnverified && LOCKED_KEYS.has(t.key);
+              return (
               <NavLink
                 key={t.to}
                 to={t.to}
@@ -217,14 +224,25 @@ export default function MeLayout() {
                 data-testid={`me-tab-${t.label.toLowerCase().replace(/\s+/g,"-")}`}
                 className={({ isActive }) =>
                   `flex flex-col items-center gap-1 pt-3 pb-2 transition-colors relative ${
-                    isActive ? "text-[#DC2626]" : "text-gray-400"
+                    isActive ? "text-[#DC2626]" : locked ? "text-gray-300" : "text-gray-400"
                   }`
                 }>
                 {({ isActive }) => (
                   <>
-                    <t.icon size={22} weight={isActive ? "fill" : "regular"}/>
+                    <span className="relative">
+                      <t.icon size={22} weight={isActive ? "fill" : "regular"}/>
+                      {locked && (
+                        <span
+                          data-testid={`me-tab-lock-${t.key}`}
+                          className="absolute -top-1 -right-2 w-4 h-4 rounded-full bg-[#F59E0B] text-white flex items-center justify-center ring-2 ring-white"
+                          title="Verification required"
+                        >
+                          <Lock size={9} weight="fill"/>
+                        </span>
+                      )}
+                    </span>
                     <span className={`text-[10px] font-semibold tracking-wide ${
-                      isActive ? "text-[#DC2626]" : "text-gray-500"
+                      isActive ? "text-[#DC2626]" : locked ? "text-gray-400" : "text-gray-500"
                     }`}>{t.label}</span>
                     {isActive && (
                       <span className="absolute bottom-1 w-6 h-0.5 rounded-full bg-[#DC2626]"/>
@@ -232,7 +250,8 @@ export default function MeLayout() {
                   </>
                 )}
               </NavLink>
-            ))}
+              );
+            })}
           </div>
           <div className="h-[env(safe-area-inset-bottom)]"/>
         </nav>
