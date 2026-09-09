@@ -144,6 +144,7 @@ const MODULES = [
       { to: "/health-services/pharmacy-ops", label: "Pharmacy Ops · Rx Quotes", icon: Pill, perm: "operations.planning" },
       { to: "/health-services/wave3", label: "Wave 3 · ABDM · Payouts · AE · Reviews", icon: ShieldCheck, perm: "operations.planning" },
       { to: "/health-services/wave4", label: "Wave 4 · AirQ · Schemes · Happiness", icon: ShieldCheck, perm: "operations.planning" },
+      { to: "/health-services/airq/superadmin", label: "AirQ · Founder View", icon: ShieldCheck, roles: ["superadmin","admin"] },
       { to: "/analytics/daily-care", label: "Daily Care Analytics", icon: ChartLine, perm: "operations.planning" },
     ],
   },

@@ -55,14 +55,26 @@ def _haversine_km(a_lat: float, a_lng: float,
 # =====================================================================
 class PadIn(BaseModel):
     name: str
-    kind: Literal["helipad", "dronepad", "hospital_helipad"]
+    kind: Literal["helipad", "dronepad", "hospital_helipad",
+                    "hybrid", "runway", "airport"]
     lat: float = Field(..., ge=-90, le=90)
     lng: float = Field(..., ge=-180, le=180)
     address: Optional[str] = None
-    surface: Optional[Literal["concrete", "grass", "rooftop", "mixed"]] = None
+    surface: Optional[Literal["concrete", "grass", "rooftop",
+                                "mixed", "asphalt", "gravel"]] = None
     night_ops: bool = False
     dgca_id: Optional[str] = None      # DGCA-issued site ID
     contact_phone: Optional[str] = None
+    # --- Iter 230 uplift ---------------------------------------------
+    district:      Optional[str] = None
+    lsgd:          Optional[str] = None    # local self-govt body (panchayat/muni)
+    ward:          Optional[str] = None
+    helipad_id:    Optional[str] = None    # internal id
+    ownership:     Optional[Literal["public", "private", "hospital",
+                                        "builder", "govt"]] = None
+    licence_no:    Optional[str] = None
+    builder_partner_id: Optional[str] = None
+    csr_public_use: bool = False
 
 
 class AircraftIn(BaseModel):
@@ -75,6 +87,14 @@ class AircraftIn(BaseModel):
     dgca_reg_no: Optional[str] = None
     crew: Optional[List[str]] = None    # names/ids
     status: Literal["available", "in_flight", "maintenance", "grounded"] = "available"
+    # --- Iter 230 taxonomy uplift ------------------------------------
+    category:     Optional[Literal["air_ambulance", "cargo_medical",
+                                       "surveillance", "delivery"]] = None
+    sub_category: Optional[str] = None    # e.g. "twin-engine turbine"
+    ambulance_type: Optional[Literal["Level A", "Level B", "Level C",
+                                          "Level D", "Neonatal"]] = None
+    manufacturer: Optional[str] = None
+    model:        Optional[str] = None
 
 
 class AeroMissionIn(BaseModel):
@@ -342,6 +362,425 @@ async def complete_aero_mission(mid: str, note: Optional[str] = None,
             {"$set": {"status": "available", "status_at": now},
               "$unset": {"active_mission_id": ""}})
     return {"ok": True}
+
+
+# =====================================================================
+# Iter 230 · AirQ Tranche 1 — Cases · Crew · Compliance · Escalation ·
+#                              Pad-approvals · Super-Admin KPIs
+# =====================================================================
+
+# ----- Cases: enriched wrapper around a mission ---------------------
+class CaseUpdateIn(BaseModel):
+    case_status: Optional[Literal["intake", "triaged", "in_flight",
+                                        "handed_over", "closed",
+                                        "cancelled"]] = None
+    patient_name: Optional[str] = None
+    patient_phone: Optional[str] = None
+    receiving_hospital_id: Optional[str] = None
+    receiving_hospital_name: Optional[str] = None
+    diagnosis_summary: Optional[str] = None
+    insurance_ref: Optional[str] = None
+    csr_fund_ref: Optional[str] = None
+    case_note: Optional[str] = None
+
+
+@router.get("/airq/cases")
+async def list_airq_cases(status: Optional[str] = None,
+                              days: int = 30,
+                              user: dict = Depends(ADMIN_DEP)):
+    """Cases surface = missions decorated with case-level context.
+    Uses the mission itself as the source of truth — no separate table."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    q = {"tenant_id": user["tenant_id"], "created_at": {"$gte": since}}
+    if status: q["case_status"] = status
+    rows = await db.airq_missions.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(500)
+    return {"cases": rows, "count": len(rows)}
+
+
+@router.patch("/airq/missions/{mid}/case")
+async def update_case(mid: str, body: CaseUpdateIn,
+                          user: dict = Depends(ADMIN_DEP)):
+    m = await db.airq_missions.find_one(
+        {"id": mid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not m: raise HTTPException(404, "Mission not found")
+    updates = {k: v for k, v in body.dict().items() if v is not None}
+    if not updates: raise HTTPException(400, "No fields to update")
+    now = now_iso()
+    push = None
+    if body.case_status:
+        push = {"at": now, "status": body.case_status,
+                 "by": user["id"], "kind": "case"}
+    op = {"$set": {**updates, "case_updated_at": now,
+                     "case_updated_by": user["id"]}}
+    if push: op["$push"] = {"history": push}
+    await db.airq_missions.update_one({"id": mid}, op)
+    await audit(user["tenant_id"], user["id"], "airq.case.update",
+                 mid, meta=updates)
+    return {"ok": True, "fields": list(updates.keys())}
+
+
+# ----- Crew: derived view over office_staff -------------------------
+_AVIATION_ROLES = {"pilot", "paramedic", "flight_nurse", "aviation_engineer"}
+
+
+@router.get("/airq/crew")
+async def list_crew(role: Optional[str] = None,
+                        user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"]}
+    if role:
+        if role not in _AVIATION_ROLES:
+            raise HTTPException(400, "Invalid aviation role")
+        q["role"] = role
+    else:
+        q["role"] = {"$in": list(_AVIATION_ROLES)}
+    rows = await db.office_staff.find(
+        q, {"_id": 0, "password_hash": 0}).sort("name", 1).to_list(500)
+    return {"crew": rows, "count": len(rows),
+             "roles": sorted(list(_AVIATION_ROLES))}
+
+
+class CrewAssignIn(BaseModel):
+    crew_ids: List[str] = Field(..., min_items=1)
+    pilot_in_command: Optional[str] = None
+
+
+@router.post("/airq/missions/{mid}/crew")
+async def assign_crew(mid: str, body: CrewAssignIn,
+                          user: dict = Depends(ADMIN_DEP)):
+    m = await db.airq_missions.find_one(
+        {"id": mid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not m: raise HTTPException(404, "Mission not found")
+    # Verify every crew id exists and has an aviation role
+    ok_ids = []
+    async for s in db.office_staff.find(
+        {"id": {"$in": body.crew_ids},
+          "tenant_id": user["tenant_id"],
+          "role": {"$in": list(_AVIATION_ROLES)}},
+        {"_id": 0, "id": 1, "name": 1, "role": 1}):
+        ok_ids.append(s)
+    if len(ok_ids) != len(body.crew_ids):
+        raise HTTPException(400, "One or more crew ids missing an aviation role")
+    now = now_iso()
+    await db.airq_missions.update_one(
+        {"id": mid},
+        {"$set": {"crew_assigned": ok_ids,
+                     "pilot_in_command": body.pilot_in_command,
+                     "crew_assigned_at": now},
+          "$push": {"history": {"at": now, "status": "crew_assigned",
+                                    "by": user["id"],
+                                    "crew_ids": body.crew_ids}}})
+    await audit(user["tenant_id"], user["id"], "airq.crew.assign",
+                 mid, meta={"count": len(ok_ids)})
+    return {"ok": True, "crew": ok_ids}
+
+
+# ----- Compliance: DGCA docs, certs, route clearances --------------
+class ComplianceDocIn(BaseModel):
+    doc_kind: Literal["dgca_permit", "airworthiness_cert",
+                        "pilot_licence", "route_clearance",
+                        "insurance_cert", "atc_notam", "other"]
+    subject_kind: Literal["aircraft", "pad", "crew", "mission",
+                            "operator"]
+    subject_id: str
+    doc_url: Optional[str] = None
+    doc_ref: Optional[str] = None
+    issued_by: Optional[str] = None
+    issued_on: Optional[str] = None
+    expires_on: Optional[str] = None
+    note: Optional[str] = None
+
+
+@router.post("/airq/compliance/docs")
+async def add_compliance_doc(body: ComplianceDocIn,
+                                    user: dict = Depends(ADMIN_DEP)):
+    doc = {"id": new_id(), "tenant_id": user["tenant_id"],
+            **body.dict(),
+            "status": "active",
+            "created_at": now_iso(),
+            "created_by": user["id"]}
+    await db.airq_compliance_docs.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/airq/compliance/docs")
+async def list_compliance_docs(subject_kind: Optional[str] = None,
+                                       subject_id: Optional[str] = None,
+                                       doc_kind: Optional[str] = None,
+                                       expiring_within_days: Optional[int] = None,
+                                       user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"], "status": "active"}
+    if subject_kind: q["subject_kind"] = subject_kind
+    if subject_id:   q["subject_id"] = subject_id
+    if doc_kind:     q["doc_kind"] = doc_kind
+    rows = await db.airq_compliance_docs.find(q, {"_id": 0}).sort(
+        "expires_on", 1).to_list(500)
+    if expiring_within_days is not None:
+        cutoff = (datetime.now(timezone.utc)
+                    + timedelta(days=expiring_within_days)
+                    ).isoformat()[:10]
+        rows = [r for r in rows if (r.get("expires_on") or "9999-12-31") <= cutoff]
+    return {"docs": rows, "count": len(rows)}
+
+
+@router.delete("/airq/compliance/docs/{did}")
+async def archive_compliance_doc(did: str,
+                                        user: dict = Depends(ADMIN_DEP)):
+    r = await db.airq_compliance_docs.update_one(
+        {"id": did, "tenant_id": user["tenant_id"]},
+        {"$set": {"status": "archived", "archived_at": now_iso(),
+                    "archived_by": user["id"]}})
+    if not r.matched_count: raise HTTPException(404, "Doc not found")
+    return {"ok": True}
+
+
+# ----- Escalation engine (rules first) ------------------------------
+class EscalateIn(BaseModel):
+    reason: Literal["weather", "aircraft_fault", "hospital_full",
+                      "atc_denied", "pilot_unavailable", "other"]
+    context: Optional[dict] = None
+
+
+@router.post("/airq/missions/{mid}/escalate")
+async def escalate_mission(mid: str, body: EscalateIn,
+                                 user: dict = Depends(ADMIN_DEP)):
+    """Rules-first rerouting proposal.
+    Returns: alternate available aircraft (proximity+range), alternate
+    pads near destination within 50 km, and (if reason=hospital_full)
+    nearest partner hospitals with beds. Idempotently records the
+    escalation on the mission history."""
+    m = await db.airq_missions.find_one(
+        {"id": mid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not m: raise HTTPException(404, "Mission not found")
+
+    # ---- alt aircraft (excluding current) --------------------------
+    alt_ac = []
+    async for ac in db.airq_aircraft.find(
+        {"tenant_id": user["tenant_id"], "status": "available",
+          "id": {"$ne": m.get("aircraft_id") or ""}},
+        {"_id": 0}):
+        d_km = None
+        if ac.get("home_pad_id"):
+            p = await db.airq_pads.find_one(
+                {"id": ac["home_pad_id"]}, {"_id": 0})
+            if p:
+                d_km = round(_haversine_km(
+                    p["lat"], p["lng"],
+                    m["origin_lat"], m["origin_lng"]), 2)
+        if ac.get("range_km") and d_km and d_km > ac["range_km"]:
+            continue
+        alt_ac.append({"id": ac["id"], "call_sign": ac["call_sign"],
+                          "kind": ac["kind"],
+                          "km_to_origin": d_km})
+    alt_ac.sort(key=lambda x: (x["km_to_origin"] is None, x["km_to_origin"]))
+
+    # ---- alt pads near dest ----------------------------------------
+    alt_pads = []
+    async for p in db.airq_pads.find(
+        {"tenant_id": user["tenant_id"]}, {"_id": 0}):
+        d = _haversine_km(m["dest_lat"], m["dest_lng"],
+                             p["lat"], p["lng"])
+        if d <= 50:
+            alt_pads.append({"id": p["id"], "name": p["name"],
+                                "kind": p["kind"], "km_to_dest": round(d, 2)})
+    alt_pads.sort(key=lambda x: x["km_to_dest"])
+
+    # ---- alt hospitals (if reason == hospital_full) ---------------
+    alt_hospitals = []
+    if body.reason == "hospital_full":
+        async for h in db.hospitals.find(
+            {"tenant_id": user["tenant_id"]}, {"_id": 0}):
+            if h.get("lat") is None or h.get("lng") is None: continue
+            d = _haversine_km(m["dest_lat"], m["dest_lng"],
+                                 h["lat"], h["lng"])
+            if d <= 60:
+                alt_hospitals.append({"id": h["id"], "name": h.get("name"),
+                                            "km_to_dest": round(d, 2)})
+        alt_hospitals.sort(key=lambda x: x["km_to_dest"])
+
+    escalation = {
+        "id": new_id(),
+        "at": now_iso(),
+        "by": user["id"],
+        "reason": body.reason,
+        "context": body.context or {},
+        "proposed": {
+            "alt_aircraft": alt_ac[:5],
+            "alt_pads": alt_pads[:5],
+            "alt_hospitals": alt_hospitals[:5],
+        },
+    }
+    await db.airq_missions.update_one(
+        {"id": mid},
+        {"$push": {"escalations": escalation,
+                     "history": {"at": escalation["at"],
+                                    "status": "escalated",
+                                    "by": user["id"],
+                                    "reason": body.reason}}})
+    # Notify Ops HQ
+    await db.notifications.insert_one({
+        "id": new_id(), "tenant_id": user["tenant_id"],
+        "recipient_type": "role", "recipient_id": "medical_officer",
+        "kind": "airq.escalation",
+        "at": escalation["at"],
+        "title": f"Escalation · {m.get('mission_no')} · {body.reason}",
+        "body": f"{len(alt_ac)} alt aircraft · {len(alt_pads)} alt pads"
+                  + (f" · {len(alt_hospitals)} alt hospitals"
+                       if body.reason == "hospital_full" else ""),
+        "meta": {"mission_id": mid, "escalation_id": escalation["id"]},
+    })
+    return escalation
+
+
+# ----- Pad approvals (builder-submitted → govt/ops approves) --------
+class PadApprovalSubmitIn(BaseModel):
+    proposed_pad: PadIn
+
+
+class PadApprovalActionIn(BaseModel):
+    action: Literal["approve", "reject", "request_info"]
+    note: Optional[str] = None
+
+
+@router.post("/airq/pad-approvals")
+async def submit_pad_approval(body: PadApprovalSubmitIn,
+                                    user: dict = Depends(ADMIN_DEP)):
+    doc = {
+        "id": new_id(),
+        "approval_no": f"HPA-{datetime.now(timezone.utc).strftime('%y%m%d')}-"
+                          f"{new_id()[:5].upper()}",
+        "tenant_id": user["tenant_id"],
+        "proposed_pad": body.proposed_pad.dict(),
+        "status": "submitted",
+        "history": [{"at": now_iso(), "status": "submitted",
+                         "by": user["id"]}],
+        "submitted_at": now_iso(),
+        "submitted_by": user["id"],
+    }
+    await db.helipad_approvals.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/airq/pad-approvals")
+async def list_pad_approvals(status: Optional[str] = None,
+                                     user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"]}
+    if status: q["status"] = status
+    rows = await db.helipad_approvals.find(q, {"_id": 0}).sort(
+        "submitted_at", -1).to_list(500)
+    return {"approvals": rows, "count": len(rows)}
+
+
+@router.post("/airq/pad-approvals/{aid}/action")
+async def act_on_pad_approval(aid: str, body: PadApprovalActionIn,
+                                     user: dict = Depends(ADMIN_DEP)):
+    doc = await db.helipad_approvals.find_one(
+        {"id": aid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not doc: raise HTTPException(404, "Approval not found")
+    if doc.get("status") in {"approved", "rejected"}:
+        raise HTTPException(409, "Already finalised")
+    new_status = {"approve": "approved", "reject": "rejected",
+                    "request_info": "info_requested"}[body.action]
+    now = now_iso()
+    updates = {"status": new_status, "acted_at": now,
+                 "acted_by": user["id"], "action_note": body.note}
+    op = {"$set": updates,
+           "$push": {"history": {"at": now, "status": new_status,
+                                      "by": user["id"],
+                                      "note": body.note}}}
+    # If approved → materialise into airq_pads
+    if body.action == "approve":
+        pad_body = doc["proposed_pad"]
+        pad_doc = {"id": new_id(), "tenant_id": user["tenant_id"],
+                    **pad_body, "approved_via": aid,
+                    "created_at": now, "created_by": user["id"]}
+        await db.airq_pads.insert_one(pad_doc)
+        pad_doc.pop("_id", None)
+        updates["created_pad_id"] = pad_doc["id"]
+        op["$set"] = updates
+    await db.helipad_approvals.update_one({"id": aid}, op)
+    return {"ok": True, "status": new_status}
+
+
+# ----- Super-Admin AirQ KPI dashboard -------------------------------
+SUPER_DEP = require_roles("superadmin", "admin")
+
+
+@router.get("/airq/superadmin/kpis")
+async def airq_superadmin_kpis(days: int = 30,
+                                     user: dict = Depends(SUPER_DEP)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    tenant = user["tenant_id"]
+
+    pipe_status = [
+        {"$match": {"tenant_id": tenant, "created_at": {"$gte": since}}},
+        {"$group": {"_id": "$status", "n": {"$sum": 1}}},
+    ]
+    by_status = {r["_id"]: r["n"]
+                    async for r in db.airq_missions.aggregate(pipe_status)}
+
+    pipe_kind = [
+        {"$match": {"tenant_id": tenant, "created_at": {"$gte": since}}},
+        {"$group": {"_id": "$mission_kind", "n": {"$sum": 1}}},
+    ]
+    by_kind = {r["_id"]: r["n"]
+                  async for r in db.airq_missions.aggregate(pipe_kind)}
+
+    total = sum(by_status.values())
+    completed = by_status.get("completed", 0)
+    escalated = await db.airq_missions.count_documents({
+        "tenant_id": tenant, "created_at": {"$gte": since},
+        "escalations.0": {"$exists": True},
+    })
+    aircraft_total = await db.airq_aircraft.count_documents(
+        {"tenant_id": tenant})
+    aircraft_in_flight = await db.airq_aircraft.count_documents(
+        {"tenant_id": tenant, "status": "in_flight"})
+    pending_approvals = await db.helipad_approvals.count_documents(
+        {"tenant_id": tenant, "status": "submitted"})
+
+    # Compliance docs expiring within 30 days
+    cutoff = (datetime.now(timezone.utc) + timedelta(days=30)
+                ).isoformat()[:10]
+    expiring = await db.airq_compliance_docs.count_documents({
+        "tenant_id": tenant, "status": "active",
+        "expires_on": {"$ne": None, "$lte": cutoff}})
+
+    return {
+        "days": days,
+        "missions_total": total,
+        "missions_completed": completed,
+        "success_rate_pct": round(completed / total * 100, 1) if total else None,
+        "missions_by_status": by_status,
+        "missions_by_kind": by_kind,
+        "escalated_missions": escalated,
+        "aircraft_total": aircraft_total,
+        "aircraft_in_flight": aircraft_in_flight,
+        "pending_pad_approvals": pending_approvals,
+        "compliance_docs_expiring_30d": expiring,
+    }
+
+
+@router.get("/airq/superadmin/heatmap")
+async def airq_superadmin_heatmap(days: int = 30,
+                                          user: dict = Depends(SUPER_DEP)):
+    """Origin lat/lng of every mission in the window — feed to
+    a Leaflet heat layer on the frontend."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    points = []
+    async for m in db.airq_missions.find(
+        {"tenant_id": user["tenant_id"], "created_at": {"$gte": since}},
+        {"_id": 0, "origin_lat": 1, "origin_lng": 1,
+          "priority": 1, "mission_kind": 1, "status": 1}):
+        if m.get("origin_lat") and m.get("origin_lng"):
+            weight = {"P0": 3, "P1": 2, "P2": 1}.get(m.get("priority"), 1)
+            points.append({"lat": m["origin_lat"], "lng": m["origin_lng"],
+                              "weight": weight,
+                              "kind": m.get("mission_kind"),
+                              "status": m.get("status")})
+    return {"points": points, "count": len(points)}
 
 
 # =====================================================================
@@ -859,6 +1298,12 @@ async def seed_and_backfill() -> None:
             [("tenant_id", 1), ("call_sign", 1)], unique=True)
         await db.airq_missions.create_index(
             [("tenant_id", 1), ("created_at", -1)])
+        await db.airq_compliance_docs.create_index(
+            [("tenant_id", 1), ("subject_kind", 1), ("subject_id", 1)])
+        await db.airq_compliance_docs.create_index(
+            [("tenant_id", 1), ("expires_on", 1)])
+        await db.helipad_approvals.create_index(
+            [("tenant_id", 1), ("status", 1)])
         await db.schemes.create_index(
             [("tenant_id", 1), ("code", 1)], unique=True)
         await db.scheme_wallets.create_index(

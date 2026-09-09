@@ -49,9 +49,41 @@ export default function Wave4Console() {
 
 
 // =====================================================
-// 1. AirQ
+// 1. AirQ  (Iter 230 — Overview · Cases · Crew · Compliance · Approvals)
 // =====================================================
+const AIRQ_SUBTABS = [
+  { key: "overview",   label: "Overview" },
+  { key: "cases",      label: "Cases" },
+  { key: "crew",       label: "Crew" },
+  { key: "compliance", label: "Compliance" },
+  { key: "approvals",  label: "Pad approvals" },
+];
+
 function AirqTab() {
+  const [sub, setSub] = useState("overview");
+  return (
+    <div className="space-y-3" data-testid="airq-tab">
+      <div className="flex items-center gap-1 border-b border-[#E5E2D9] overflow-x-auto -mb-px">
+        {AIRQ_SUBTABS.map(t => (
+          <button key={t.key} onClick={() => setSub(t.key)}
+                    data-testid={`airq-subtab-${t.key}`}
+                    className={`px-3 py-1.5 text-xs font-medium border-b-2 whitespace-nowrap ${
+                      sub===t.key ? "border-[#0F766E] text-[#0F766E]"
+                                       : "border-transparent text-[#5C5A55]"}`}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {sub === "overview"   && <AirqOverview/>}
+      {sub === "cases"      && <AirqCases/>}
+      {sub === "crew"       && <AirqCrew/>}
+      {sub === "compliance" && <AirqCompliance/>}
+      {sub === "approvals"  && <AirqApprovals/>}
+    </div>
+  );
+}
+
+function AirqOverview() {
   const [pads, setPads] = useState([]);
   const [aircraft, setAircraft] = useState([]);
   const [missions, setMissions] = useState([]);
@@ -59,6 +91,7 @@ function AirqTab() {
   const [showAc,  setShowAc]  = useState(false);
   const [showMx,  setShowMx]  = useState(false);
   const [logMid,  setLogMid]  = useState(null);
+  const [escMid,  setEscMid]  = useState(null);
 
   const load = async () => {
     try {
@@ -154,6 +187,9 @@ function AirqTab() {
                 <button onClick={() => setLogMid(m.id)}
                   data-testid={`airq-log-${m.id.slice(0,6)}`}
                   className="p-1 rounded bg-[#4338CA] text-white text-[11px] px-2">Log</button>
+                <button onClick={() => setEscMid(m.id)}
+                  data-testid={`airq-esc-${m.id.slice(0,6)}`}
+                  className="p-1 rounded bg-[#B91C1C] text-white text-[11px] px-2">Escalate</button>
               </div>
             </div>
           ))}
@@ -163,6 +199,7 @@ function AirqTab() {
       {showAc  && <AircraftModal pads={pads} onClose={() => setShowAc(false)} onSaved={() => { setShowAc(false); load(); }}/>}
       {showMx  && <MissionModal aircraft={aircraft} onClose={() => setShowMx(false)} onSaved={() => { setShowMx(false); load(); }}/>}
       {logMid  && <FlightLogModal mid={logMid} onClose={() => setLogMid(null)} onSaved={() => { setLogMid(null); load(); }}/>}
+      {escMid  && <EscalationModal mid={escMid} onClose={() => setEscMid(null)}/>}
     </div>
   );
 }
@@ -325,6 +362,375 @@ function FlightLogModal({ mid, onClose, onSaved }) {
         <button onClick={complete} data-testid="log-complete"
                 className="py-2 rounded bg-[#059669] text-white text-sm">Complete mission</button>
       </div>
+    </Modal>
+  );
+}
+
+// ---- Iter 230 · AirQ Tranche 1 sub-tabs ---------------------------
+
+function EscalationModal({ mid, onClose }) {
+  const [reason, setReason] = useState("weather");
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const run = async () => {
+    setLoading(true);
+    try {
+      const r = await api.post(`/wave4/airq/missions/${mid}/escalate`, { reason });
+      setResult(r.data);
+      toast.success("Escalation ranked");
+    } catch (e) { toast.error(formatApiError(e)); }
+    setLoading(false);
+  };
+  return (
+    <Modal onClose={onClose} title="Escalate mission">
+      <Select value={reason} onChange={setReason} testid="esc-reason"
+              options={[["weather","Weather block"],["aircraft_fault","Aircraft fault"],
+                          ["hospital_full","Hospital full"],["atc_denied","ATC denied"],
+                          ["pilot_unavailable","Pilot unavailable"],["other","Other"]]}/>
+      <button onClick={run} disabled={loading} data-testid="esc-run"
+              className="w-full py-2 rounded bg-[#B91C1C] text-white disabled:opacity-50">
+        {loading ? "Ranking…" : "Run rules engine"}
+      </button>
+      {result && (
+        <div className="mt-3 space-y-2 text-sm">
+          <PropSection title="Alt aircraft" items={result.proposed.alt_aircraft}
+                        render={a => `${a.call_sign} · ${a.km_to_origin ?? "?"} km`}/>
+          <PropSection title="Alt pads" items={result.proposed.alt_pads}
+                        render={p => `${p.name} · ${p.km_to_dest} km`}/>
+          {reason === "hospital_full" && (
+            <PropSection title="Alt hospitals" items={result.proposed.alt_hospitals}
+                          render={h => `${h.name || h.id.slice(0,8)} · ${h.km_to_dest} km`}/>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+function PropSection({ title, items, render }) {
+  if (!items || !items.length) return <div className="text-xs text-[#8A8780]">{title}: none</div>;
+  return (
+    <div>
+      <div className="text-[11px] uppercase tracking-wider text-[#8A8780] mb-1">{title}</div>
+      {items.map((it, i) => (
+        <div key={i} className="text-xs py-0.5 border-b last:border-0">{render(it)}</div>
+      ))}
+    </div>
+  );
+}
+
+// ----- Cases sub-tab -----------------------------------------------
+function AirqCases() {
+  const [cases, setCases] = useState([]);
+  const [filter, setFilter] = useState("");
+  const [editMid, setEditMid] = useState(null);
+  const load = async () => {
+    try {
+      const q = filter ? `?status=${filter}` : "";
+      const r = await api.get(`/wave4/airq/cases${q}`);
+      setCases(r.data.cases || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, [filter]);   // eslint-disable-line
+  const editCase = cases.find(c => c.id === editMid);
+  return (
+    <div className="space-y-3" data-testid="airq-cases">
+      <div className="flex items-center justify-between">
+        <div className="text-sm text-[#5C5A55]">{cases.length} cases</div>
+        <Select value={filter} onChange={setFilter} testid="cases-filter"
+                options={[["","All statuses"],["intake","Intake"],["triaged","Triaged"],
+                            ["in_flight","In flight"],["handed_over","Handed over"],
+                            ["closed","Closed"],["cancelled","Cancelled"]]}/>
+      </div>
+      <div className="bg-white rounded-lg border p-4">
+        {cases.length === 0 ? <div className="text-sm text-[#8A8780]">No cases</div>
+          : cases.slice(0,50).map(c => (
+            <div key={c.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm"
+                 data-testid={`case-row-${c.id.slice(0,6)}`}>
+              <div>
+                <div className="font-medium">{c.mission_no}</div>
+                <div className="text-[11px] text-[#8A8780]">
+                  {c.patient_name || "unnamed"} · {c.mission_kind}
+                  {c.receiving_hospital_name && ` → ${c.receiving_hospital_name}`}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusPill status={c.case_status || c.status}/>
+                <button onClick={() => setEditMid(c.id)}
+                          data-testid={`case-edit-${c.id.slice(0,6)}`}
+                          className="text-[11px] px-2 py-1 rounded bg-[#4338CA] text-white">
+                  Edit
+                </button>
+              </div>
+            </div>
+          ))}
+      </div>
+      {editCase && <CaseEditModal mission={editCase} onClose={() => setEditMid(null)}
+                                          onSaved={() => { setEditMid(null); load(); }}/>}
+    </div>
+  );
+}
+function CaseEditModal({ mission, onClose, onSaved }) {
+  const [f, setF] = useState({
+    case_status: mission.case_status || "intake",
+    patient_name: mission.patient_name || "",
+    patient_phone: mission.patient_phone || "",
+    receiving_hospital_name: mission.receiving_hospital_name || "",
+    diagnosis_summary: mission.diagnosis_summary || "",
+    insurance_ref: mission.insurance_ref || "",
+    case_note: "",
+  });
+  const submit = async () => {
+    try {
+      await api.patch(`/wave4/airq/missions/${mission.id}/case`, f);
+      toast.success("Case updated"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <Modal onClose={onClose} title={`Case ${mission.mission_no}`}>
+      <Select value={f.case_status} onChange={v => setF({...f, case_status:v})} testid="case-status"
+              options={[["intake","Intake"],["triaged","Triaged"],["in_flight","In flight"],
+                          ["handed_over","Handed over"],["closed","Closed"],["cancelled","Cancelled"]]}/>
+      <Input placeholder="Patient name" value={f.patient_name} onChange={v => setF({...f, patient_name:v})} testid="case-pname"/>
+      <Input placeholder="Patient phone" value={f.patient_phone} onChange={v => setF({...f, patient_phone:v})} testid="case-pphone"/>
+      <Input placeholder="Receiving hospital" value={f.receiving_hospital_name} onChange={v => setF({...f, receiving_hospital_name:v})} testid="case-hosp"/>
+      <Input placeholder="Diagnosis summary" value={f.diagnosis_summary} onChange={v => setF({...f, diagnosis_summary:v})} testid="case-diag"/>
+      <Input placeholder="Insurance ref" value={f.insurance_ref} onChange={v => setF({...f, insurance_ref:v})} testid="case-ins"/>
+      <Input placeholder="Case note" value={f.case_note} onChange={v => setF({...f, case_note:v})} testid="case-note"/>
+      <button onClick={submit} data-testid="case-save"
+              className="w-full py-2 rounded bg-[#4338CA] text-white">Save case</button>
+    </Modal>
+  );
+}
+
+// ----- Crew sub-tab ------------------------------------------------
+function AirqCrew() {
+  const [crew, setCrew] = useState([]);
+  const [role, setRole] = useState("");
+  const [roles, setRoles] = useState([]);
+  const load = async () => {
+    try {
+      const q = role ? `?role=${role}` : "";
+      const r = await api.get(`/wave4/airq/crew${q}`);
+      setCrew(r.data.crew || []);
+      setRoles(r.data.roles || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, [role]);   // eslint-disable-line
+  return (
+    <div className="space-y-3" data-testid="airq-crew">
+      <div className="flex items-center justify-between">
+        <div className="text-sm text-[#5C5A55]">
+          {crew.length} aviation staff · derived from office_staff (roles: {roles.join(", ")})
+        </div>
+        <Select value={role} onChange={setRole} testid="crew-role"
+                options={[["","All aviation roles"], ...roles.map(r => [r, r.replace("_"," ")])]}/>
+      </div>
+      <div className="bg-white rounded-lg border p-4">
+        {crew.length === 0 ? (
+          <div className="text-sm text-[#8A8780]">
+            No aviation crew yet. Flag office_staff records with role=pilot / paramedic / flight_nurse / aviation_engineer.
+          </div>
+        ) : crew.map(c => (
+          <div key={c.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm">
+            <div>
+              <div className="font-medium">{c.name}</div>
+              <div className="text-[11px] text-[#8A8780]">{c.phone} · {c.role}</div>
+            </div>
+            <span className="text-[11px] uppercase tracking-wider text-[#0F766E]">{c.role}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ----- Compliance sub-tab ------------------------------------------
+function AirqCompliance() {
+  const [docs, setDocs] = useState([]);
+  const [expWithin, setExpWithin] = useState("");
+  const [showAdd, setShowAdd] = useState(false);
+  const load = async () => {
+    try {
+      const q = expWithin ? `?expiring_within_days=${expWithin}` : "";
+      const r = await api.get(`/wave4/airq/compliance/docs${q}`);
+      setDocs(r.data.docs || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, [expWithin]);   // eslint-disable-line
+  const archive = async (id) => {
+    try {
+      await api.delete(`/wave4/airq/compliance/docs/${id}`);
+      toast.success("Archived"); load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <div className="space-y-3" data-testid="airq-compliance">
+      <div className="flex items-center justify-between">
+        <div className="text-sm text-[#5C5A55]">{docs.length} active docs</div>
+        <div className="flex items-center gap-2">
+          <Select value={expWithin} onChange={setExpWithin} testid="comp-filter"
+                  options={[["","All active"],["30","Expiring in 30d"],
+                              ["7","Expiring in 7d"],["0","Already expired"]]}/>
+          <button onClick={() => setShowAdd(true)} data-testid="comp-add"
+                    className="flex items-center gap-1 text-xs px-3 py-1.5 bg-[#B45309] text-white rounded">
+            <Plus size={12}/>Doc
+          </button>
+        </div>
+      </div>
+      <div className="bg-white rounded-lg border p-4">
+        {docs.length === 0 ? <div className="text-sm text-[#8A8780]">No compliance docs</div>
+          : docs.slice(0,50).map(d => (
+            <div key={d.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm"
+                 data-testid={`comp-row-${d.id.slice(0,6)}`}>
+              <div>
+                <div className="font-medium">{d.doc_kind.replace("_"," ")} · {d.doc_ref || "no ref"}</div>
+                <div className="text-[11px] text-[#8A8780]">
+                  {d.subject_kind} {d.subject_id.slice(0,8)} · expires {d.expires_on || "—"}
+                </div>
+              </div>
+              <button onClick={() => archive(d.id)}
+                        data-testid={`comp-archive-${d.id.slice(0,6)}`}
+                        className="text-[11px] px-2 py-1 rounded bg-[#7F1D1D] text-white">
+                Archive
+              </button>
+            </div>
+          ))}
+      </div>
+      {showAdd && <ComplianceModal onClose={() => setShowAdd(false)}
+                                             onSaved={() => { setShowAdd(false); load(); }}/>}
+    </div>
+  );
+}
+function ComplianceModal({ onClose, onSaved }) {
+  const [f, setF] = useState({ doc_kind: "dgca_permit", subject_kind: "aircraft",
+                                     subject_id: "", doc_ref: "", doc_url: "",
+                                     issued_on: "", expires_on: "" });
+  const submit = async () => {
+    try {
+      await api.post("/wave4/airq/compliance/docs", f);
+      toast.success("Doc added"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <Modal onClose={onClose} title="Add compliance doc">
+      <Select value={f.doc_kind} onChange={v => setF({...f, doc_kind:v})} testid="comp-kind"
+              options={[["dgca_permit","DGCA permit"],["airworthiness_cert","Airworthiness cert"],
+                          ["pilot_licence","Pilot licence"],["route_clearance","Route clearance"],
+                          ["insurance_cert","Insurance cert"],["atc_notam","ATC NOTAM"],
+                          ["other","Other"]]}/>
+      <Select value={f.subject_kind} onChange={v => setF({...f, subject_kind:v})} testid="comp-subj-kind"
+              options={[["aircraft","Aircraft"],["pad","Pad"],["crew","Crew"],
+                          ["mission","Mission"],["operator","Operator"]]}/>
+      <Input placeholder="Subject ID" value={f.subject_id} onChange={v => setF({...f, subject_id:v})} testid="comp-subj-id"/>
+      <Input placeholder="Doc reference no." value={f.doc_ref} onChange={v => setF({...f, doc_ref:v})} testid="comp-ref"/>
+      <Input placeholder="Doc URL (optional)" value={f.doc_url} onChange={v => setF({...f, doc_url:v})} testid="comp-url"/>
+      <div className="grid grid-cols-2 gap-2">
+        <Input placeholder="Issued (YYYY-MM-DD)" value={f.issued_on} onChange={v => setF({...f, issued_on:v})} testid="comp-issued"/>
+        <Input placeholder="Expires (YYYY-MM-DD)" value={f.expires_on} onChange={v => setF({...f, expires_on:v})} testid="comp-exp"/>
+      </div>
+      <button onClick={submit} data-testid="comp-save"
+              className="w-full py-2 rounded bg-[#B45309] text-white">Add doc</button>
+    </Modal>
+  );
+}
+
+// ----- Approvals sub-tab -------------------------------------------
+function AirqApprovals() {
+  const [rows, setRows] = useState([]);
+  const [status, setStatus] = useState("submitted");
+  const [showAdd, setShowAdd] = useState(false);
+  const load = async () => {
+    try {
+      const q = status ? `?status=${status}` : "";
+      const r = await api.get(`/wave4/airq/pad-approvals${q}`);
+      setRows(r.data.approvals || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, [status]);   // eslint-disable-line
+  const act = async (aid, action) => {
+    try {
+      await api.post(`/wave4/airq/pad-approvals/${aid}/action`, { action });
+      toast.success(`Approval ${action}`); load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <div className="space-y-3" data-testid="airq-approvals">
+      <div className="flex items-center justify-between">
+        <div className="text-sm text-[#5C5A55]">{rows.length} approvals</div>
+        <div className="flex items-center gap-2">
+          <Select value={status} onChange={setStatus} testid="appr-filter"
+                  options={[["","All"],["submitted","Submitted"],["approved","Approved"],
+                              ["rejected","Rejected"],["info_requested","Info requested"]]}/>
+          <button onClick={() => setShowAdd(true)} data-testid="appr-add"
+                    className="flex items-center gap-1 text-xs px-3 py-1.5 bg-[#0369A1] text-white rounded">
+            <Plus size={12}/>Submit approval
+          </button>
+        </div>
+      </div>
+      <div className="bg-white rounded-lg border p-4">
+        {rows.length === 0 ? <div className="text-sm text-[#8A8780]">No approvals</div>
+          : rows.slice(0,50).map(a => (
+            <div key={a.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm"
+                 data-testid={`appr-row-${a.id.slice(0,6)}`}>
+              <div>
+                <div className="font-medium">{a.approval_no} · {a.proposed_pad?.name}</div>
+                <div className="text-[11px] text-[#8A8780]">
+                  {a.proposed_pad?.kind} · {a.proposed_pad?.ownership || "?"}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusPill status={a.status}/>
+                {a.status === "submitted" && (
+                  <>
+                    <button onClick={() => act(a.id, "approve")}
+                              data-testid={`appr-approve-${a.id.slice(0,6)}`}
+                              className="text-[11px] px-2 py-1 rounded bg-[#166534] text-white">
+                      Approve
+                    </button>
+                    <button onClick={() => act(a.id, "reject")}
+                              data-testid={`appr-reject-${a.id.slice(0,6)}`}
+                              className="text-[11px] px-2 py-1 rounded bg-[#7F1D1D] text-white">
+                      Reject
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
+      </div>
+      {showAdd && <PadApprovalModal onClose={() => setShowAdd(false)}
+                                              onSaved={() => { setShowAdd(false); load(); }}/>}
+    </div>
+  );
+}
+function PadApprovalModal({ onClose, onSaved }) {
+  const [pad, setPad] = useState({ name: "", kind: "hospital_helipad",
+                                          lat: "", lng: "",
+                                          ownership: "builder", district: "" });
+  const submit = async () => {
+    try {
+      await api.post("/wave4/airq/pad-approvals", {
+        proposed_pad: { ...pad, lat: parseFloat(pad.lat), lng: parseFloat(pad.lng) }});
+      toast.success("Submitted"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <Modal onClose={onClose} title="Submit pad for approval">
+      <Input placeholder="Pad name" value={pad.name} onChange={v => setPad({...pad, name:v})} testid="appr-name"/>
+      <Select value={pad.kind} onChange={v => setPad({...pad, kind:v})} testid="appr-kind"
+              options={[["helipad","Helipad"],["dronepad","Dronepad"],
+                          ["hospital_helipad","Hospital helipad"],["hybrid","Hybrid"],
+                          ["runway","Runway"],["airport","Airport"]]}/>
+      <Select value={pad.ownership} onChange={v => setPad({...pad, ownership:v})} testid="appr-own"
+              options={[["builder","Builder"],["hospital","Hospital"],
+                          ["public","Public"],["private","Private"],["govt","Govt"]]}/>
+      <div className="grid grid-cols-2 gap-2">
+        <Input placeholder="Latitude" value={pad.lat} onChange={v => setPad({...pad, lat:v})} testid="appr-lat"/>
+        <Input placeholder="Longitude" value={pad.lng} onChange={v => setPad({...pad, lng:v})} testid="appr-lng"/>
+      </div>
+      <Input placeholder="District" value={pad.district} onChange={v => setPad({...pad, district:v})} testid="appr-dist"/>
+      <button onClick={submit} data-testid="appr-save"
+              className="w-full py-2 rounded bg-[#0369A1] text-white">Submit</button>
     </Modal>
   );
 }

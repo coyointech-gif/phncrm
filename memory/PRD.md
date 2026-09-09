@@ -6,6 +6,89 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 230 (2026-02) — AirQ Tranche 1 · Cases · Crew · Compliance · Escalation · Approvals · Super-Admin
+
+**Ask** — Expand Wave 4 AirQ into a full stakeholder ecosystem. Tranche 1
+focuses on Ops-side surfaces inside the existing admin console (Tranches 2 & 3
+— regulator/partner/staff/patient surfaces — parked for the next iteration).
+
+**Backend — added to `wave4_routes.py` (~450 LOC)**
+
+- **Data-model uplift**:
+  - `airq_pads` gains `district`, `lsgd`, `ward`, `helipad_id`, `ownership`,
+    `licence_no`, `builder_partner_id`, `csr_public_use`, and new `kind`
+    values `hybrid`, `runway`, `airport`; surface expanded with `asphalt`,
+    `gravel`.
+  - `airq_aircraft` gains `category`, `sub_category`, `ambulance_type`
+    (Level A/B/C/D/Neonatal), `manufacturer`, `model`.
+- **Cases**: `GET /wave4/airq/cases`, `PATCH /wave4/airq/missions/{mid}/case`
+  — case metadata (patient, receiving hospital, diagnosis, insurance_ref,
+  csr_fund_ref, case_status) stored on the mission itself, no separate table.
+- **Crew**: `GET /wave4/airq/crew` — derived view over `office_staff` filtered
+  to aviation roles (`pilot`, `paramedic`, `flight_nurse`, `aviation_engineer`).
+  `POST /wave4/airq/missions/{mid}/crew` assigns validated crew with PIC flag.
+- **Compliance**: `airq_compliance_docs` collection · `POST/GET/DELETE
+  /wave4/airq/compliance/docs` covers DGCA permit, airworthiness, licences,
+  route clearance, insurance, NOTAMs. Filter `expiring_within_days` for renewal
+  triage.
+- **Escalation engine (rules-first)**: `POST /wave4/airq/missions/{mid}/escalate`
+  ranks alternate aircraft (proximity+range), alt pads within 50km of dest,
+  and (when `reason=hospital_full`) alt hospitals within 60km. Push to
+  medical officer + append-only escalation history on the mission.
+- **Pad approvals**: `helipad_approvals` collection · builder-submitted pads
+  flow through `submitted → info_requested → approved/rejected`. On approve,
+  the pad is materialised into `airq_pads`.
+- **Super-Admin KPIs**: `GET /wave4/airq/superadmin/kpis` +
+  `/wave4/airq/superadmin/heatmap` (superadmin/admin only) — success rate,
+  by-status/by-kind breakdown, aircraft-in-flight, pending approvals,
+  compliance-expiring-30d, and origin lat/lng points with priority weights
+  for the Leaflet heatmap.
+- Indexes on `airq_compliance_docs(subject_kind, subject_id)` and
+  `helipad_approvals(status)`.
+
+**Frontend**
+
+- `Wave4Console.jsx` AirQ tab restructured into 5 sub-tabs:
+  **Overview · Cases · Crew · Compliance · Pad approvals**.
+- Overview: existing pad/aircraft/mission cards + new **Escalate** action
+  per mission with modal showing ranked alt aircraft/pads/hospitals.
+- Cases: filter by case status, per-row edit modal for patient/hospital/
+  diagnosis/insurance metadata.
+- Crew: aviation-role filter, empty-state hint pointing at `office_staff` roles.
+- Compliance: doc list with expiry filter (30d/7d/0d), add-doc modal,
+  archive action.
+- Pad approvals: submit-flow modal (builder-shaped pad), approve/reject
+  buttons on pending rows.
+- New page `AirqSuperAdmin.jsx` at `/health-services/airq/superadmin`:
+  KPI tiles + Leaflet mission heatmap (7d/30d/90d ranges) + by-status /
+  by-kind breakdown bars. Superadmin/admin only.
+- Sidebar entry "AirQ · Founder View" added; existing Wave 4 link retained.
+- Full `data-testid` coverage across all new components.
+
+**Verified**
+- Backend smoke: all endpoints return 200 with valid payloads.
+- Pytest `tests/test_iter230_airq_tranche1.py`: **11/11 green**
+  (pad uplift · aircraft taxonomy · case update+list · crew list+assign+
+  role-guard · compliance lifecycle · escalation rules with alt-hospital
+  branch · pad-approval approve + reject + duplicate-guard · super-admin
+  KPI + heatmap · non-superadmin blocked).
+- Regression sweep (iter 221 → 230): **71/71 pass** — zero regressions.
+- Frontend compiled clean, react-leaflet map present, all routes/sidebar
+  entries wired.
+
+**Deferred to next iterations (Tranches 2 & 3)**
+- `/gov/airq/*` — DGCA clearances, registry, incidents, pad compliance views
+- `/gov/csr/*` — CSR funds ledger, impact reports, beneficiary logs, PDF exports
+- `/service-partner/hospital/*` — admissions queue, bed board, helipad status
+- `/service-partner/builder/*` — pads, MoU, revenue, maintenance
+- `/service-partner/insurance/*` — policies, claim queue, fraud flags
+- `/staff-app` aviation-crew tabs — AirQ tasks, pre-flight, ePCR, duty
+- `/me/health/airq-sos` + `/me/health/airq/:missionId` patient live tracking
+- Live Object Storage for AE photos (Emergent Object Storage playbook)
+- Partner App Login Screen frontend UI
+
+---
+
 ### Iter 229 (2026-02) — Wave 4 · AirQ · Schemes · ABDM M1/M2 · Happiness Arm
 
 **Ask** — Build "Wave 4" spanning four themes end-to-end (backend + frontend + pytest):
