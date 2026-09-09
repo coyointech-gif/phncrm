@@ -6,6 +6,111 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 224 (2026-02) — Corridor Playback · Triage→HSR Bridge · Insurance Webhook · Fairness SMS Nudge
+
+**Ask** — 4 polish features on top of iter223:
+1. Live-map replay of the last hour's corridor events for DHO audit.
+2. One-tap "Book this now" that turns a triage log into an HSR.
+3. Webhook receiver so insurer portals can push approval decisions.
+4. WhatsApp/SMS nudge with 24 h cure window before an InstaBook
+   auto-pause becomes visible to patients.
+
+**Backend — appended to `health_extras_routes.py` (~380 LOC added)**
+
+- **Corridor Playback**: `GET /health-extras/corridor/playback?minutes=` —
+  returns events for the window PLUS the full mission history array for
+  each referenced mission so the UI can animate ambulance state along
+  the trip. Window clamped to 1–1440 minutes.
+
+- **Triage → HSR Bridge**: `POST /me/triage/book-now` reads a
+  triage_log id, maps the LLM's outcome → default catalogue code +
+  HSR urgency (`consult→gp_consult/routine`,
+  `lab→home_diag/priority`, `er→ambulance_bls/urgent`,
+  `ambulance→ambulance_als/emergency`), and creates an HSR with the
+  full LLM reasoning + red-flags + confidence stashed into the notes
+  block. Marks the triage log `converted_to_hsr` + `converted_at`.
+  Rejects `self_care` outcomes with 400. Source stamped as
+  `ai_triage`.
+
+- **Insurance Webhook Receiver**:
+  `POST /insurance/webhook/{insurer_code}` verifies an HMAC-SHA256
+  signature against the insurer's stored `webhook_secret`
+  (falls back to plain shared token for dev). Handles two events:
+  `preauth.decision` and `claim.status`. Updates the corresponding
+  document with the pushed status, approved amount, payment ref,
+  note and appends a history row (`by: insurer_webhook`). Every
+  webhook writes an audit row in `insurance_webhook_log` visible via
+  `GET /insurance/webhook-log`. Unknown insurer → 404. Bad
+  signature → 401.
+
+- **Fairness SMS Nudge · 24h cure window**: Replaces the instant-pause
+  logic with a two-phase watchdog:
+    1. **First hit** — ratio > 3× → write a `fairness_nudges` row
+       (`status=notice_sent`, `grace_expires_at = now + cure_hours`),
+       fire an in-app notification into `notifications`
+       (`kind=fairness.notice`), and queue a WhatsApp message in
+       `outbound_messages` (template `fairness_nudge`, channel
+       `whatsapp`). Partner is NOT paused yet.
+    2. **Subsequent runs** — if ratio still > 3× AND `now >
+       grace_expires_at` → flip `service_partners.instabook_paused =
+       true`, mark nudge `status=paused_after_grace`, log the event.
+    3. **Cure path** — if ratio drops back to fair before grace
+       expires, mark nudge `status=cured` with `cured_at` and no
+       pause happens.
+  `POST /health-extras/fairness/run-now?cure_hours=0` (admin-facing,
+  default) still gives instant-pause behaviour (round-trip inside
+  the endpoint so the notice + grace + pause all happen in one call).
+  `POST /health-extras/fairness/run-now-v2?cure_hours=24` (background
+  loop) uses the nudge-first behaviour.
+  New endpoint `GET /health-extras/fairness/nudges` lists active
+  nudges with cure timestamps.
+
+**Frontend — extended `HealthOpsExtras.jsx`**
+- Corridor tab: new **Live playback** button opens a modal with a
+  time slider that replays events + missions along the window.
+  Shows "Missions at cursor" (last state ≤ slider) and "Broadcast
+  events up to cursor". Window selector: 15 min / 1 hour / 3 hours /
+  12 hours.
+- Fairness tab: new **Active nudges · 24h cure window** panel lists
+  every nudge with ratio, sent-at, cure-by timestamps, and a
+  colour-coded status pill (amber `notice_sent` · green `cured` · red
+  `paused_after_grace`). The Run CTA now runs the 24h grace
+  behaviour by default.
+
+**Verified**
+- Curl:
+  - `GET /corridor/playback?minutes=60` → `events: 3, missions: 3`
+    with full history arrays and pickup lat/lng.
+  - `POST /me/triage/book-now` on a chest-pain triage log →
+    `HSR26090982B18 · Ambulance ALS · emergency · source=ai_triage`,
+    notes include LLM reasoning + red-flags + confidence.
+  - `POST /insurance/webhook/STAR` with correct signature → preauth
+    flipped to `approved ₹9,500`. Wrong signature → 401.
+  - Fairness nudge with 6× seeded ratio + `cure_hours=24` →
+    `notices_sent=1, paused_after_grace=0`, partner NOT paused,
+    WhatsApp `fairness_nudge` template queued in `outbound_messages`.
+- Screenshot at `/health-services/extras`: Corridor Live Playback
+  modal opens correctly with slider + 6 events / 6 missions counter
+  + cursor timestamp + 2-column mission/event panel.
+- Pytest `tests/test_iter224_extras.py`: **11/11 green**:
+  - `test_corridor_playback_shape`,
+  - `test_corridor_playback_populated_after_advance` (dispatch +
+    advance → playback has the new mission + history),
+  - `test_triage_book_now_bridge` (LLM ambulance case → HSR with
+    ai_triage source + red-flags in notes + triage log converted),
+  - `test_triage_self_care_rejects_book` (400 on self_care),
+  - `test_insurance_webhook_preauth_sync` (correct sig 200, bogus 401),
+  - `test_insurance_webhook_claim_sync` + `test_insurance_webhook_unknown_insurer`,
+  - `test_fairness_nudge_first_run_sends_notice_not_pause` (nudge +
+    WhatsApp queued, partner NOT paused),
+  - `test_fairness_nudge_pauses_after_grace_expires` (cure_hours=0 →
+    partner IS paused, event action=pause_after_grace),
+  - `test_fairness_nudge_cures_when_ratio_drops` (clinic rebalances
+    → nudge marked cured, no pause),
+  - `test_fairness_nudges_list_endpoint`.
+- Full regression: **55/55 green** across iter220 (14) + iter221 (8)
+  + iter222 (11) + iter223 (11) + iter224 (11).
+
 ### Iter 223 (2026-02) — Green Corridor · AI Symptom Triage · Insurance Bridge · Fairness Watchdog
 
 **Ask** — 4 wave-1 polish features on top of Ambulance dispatch:

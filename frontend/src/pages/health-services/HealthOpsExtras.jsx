@@ -52,6 +52,7 @@ function CorridorTab() {
   const [subs, setSubs] = useState([]);
   const [events, setEvents] = useState([]);
   const [showAdd, setShowAdd] = useState(false);
+  const [showPlayback, setShowPlayback] = useState(false);
   const load = async () => {
     try {
       const [s, e] = await Promise.all([
@@ -76,10 +77,16 @@ function CorridorTab() {
       </div>
       <div className="flex items-center justify-between">
         <div className="text-sm text-[#5C5A55]">{subs.length} subscribers · {events.length} events (last 3d)</div>
-        <button onClick={() => setShowAdd(true)} data-testid="corridor-add"
-          className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-[#4338CA] text-white">
-          <Plus size={14}/> Add subscriber
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setShowPlayback(true)} data-testid="corridor-playback"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-white border border-[#4338CA] text-[#4338CA]">
+            <PlayCircle size={14}/> Live playback
+          </button>
+          <button onClick={() => setShowAdd(true)} data-testid="corridor-add"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-[#4338CA] text-white">
+            <Plus size={14}/> Add subscriber
+          </button>
+        </div>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="bg-white rounded-lg border border-[#E5E2D9] p-4">
@@ -110,6 +117,101 @@ function CorridorTab() {
         </div>
       </div>
       {showAdd && <CorridorAddModal onClose={() => setShowAdd(false)} onSaved={() => { setShowAdd(false); load(); }}/>}
+      {showPlayback && <CorridorPlaybackModal onClose={() => setShowPlayback(false)}/>}
+    </div>
+  );
+}
+
+function CorridorPlaybackModal({ onClose }) {
+  const [minutes, setMinutes] = useState(60);
+  const [data, setData] = useState(null);
+  const [t, setT] = useState(0);  // 0-100 slider position
+  const load = async () => {
+    try {
+      const r = await api.get(`/health-extras/corridor/playback?minutes=${minutes}`);
+      setData(r.data);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [minutes]);
+
+  // Compute the "at time t" set of missions the UI should show
+  const winFrom = data?.window?.from ? new Date(data.window.from).getTime() : 0;
+  const winTo   = data?.window?.to   ? new Date(data.window.to).getTime()   : 0;
+  const cursorMs = winFrom + (winTo - winFrom) * (t / 100);
+  const eventsBefore = (data?.events || []).filter(e => new Date(e.ts).getTime() <= cursorMs);
+  const missionsAtCursor = (data?.missions || []).map(m => {
+    // Last history row <= cursor
+    const hist = (m.history || []).filter(h => new Date(h.at).getTime() <= cursorMs);
+    const last = hist[hist.length - 1];
+    return { ...m, cursor_status: last?.status, cursor_ts: last?.at };
+  }).filter(m => m.cursor_status);
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={onClose}
+          data-testid="corridor-playback-modal">
+      <div className="bg-white rounded-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="font-heading text-lg">Corridor Live Playback</h2>
+          <button onClick={onClose}><X size={16}/></button>
+        </div>
+        <div className="flex items-center gap-3 mb-4">
+          <label className="text-sm text-[#5C5A55]">Window:</label>
+          <select value={minutes} onChange={e => setMinutes(Number(e.target.value))} className="border rounded px-2 py-1 text-sm">
+            <option value={15}>Last 15 min</option>
+            <option value={60}>Last 1 hour</option>
+            <option value={180}>Last 3 hours</option>
+            <option value={720}>Last 12 hours</option>
+          </select>
+          <div className="text-sm text-[#8A8780]">
+            {data?.events?.length ?? 0} events · {data?.missions?.length ?? 0} missions
+          </div>
+        </div>
+        <div className="mb-3">
+          <input
+            type="range" min={0} max={100} value={t}
+            onChange={e => setT(Number(e.target.value))}
+            data-testid="playback-slider"
+            className="w-full"
+          />
+          <div className="flex justify-between text-[10px] text-[#8A8780] mt-1">
+            <span>{data?.window ? new Date(data.window.from).toLocaleTimeString() : "—"}</span>
+            <span className="font-medium text-[#4338CA]">Cursor: {new Date(cursorMs).toLocaleTimeString()}</span>
+            <span>{data?.window ? new Date(data.window.to).toLocaleTimeString() : "—"}</span>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-3 border border-[#E5E2D9] rounded-lg">
+            <div className="text-xs uppercase tracking-wider text-[#8A8780] mb-2">Missions at cursor</div>
+            {missionsAtCursor.length === 0 ? (
+              <div className="text-sm text-[#8A8780]">No missions in window</div>
+            ) : missionsAtCursor.map(m => (
+              <div key={m.id} className="py-2 border-b last:border-0" data-testid={`playback-mission-${m.mission_no}`}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="font-mono text-[11px]">{m.mission_no}</div>
+                    <div className="text-[11px] text-[#8A8780]">{m.ambulance_reg_no} · {m.amb_type?.toUpperCase()}</div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] bg-[#FEE2E2] text-[#B91C1C]">{m.cursor_status?.replace(/_/g," ")}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="p-3 border border-[#E5E2D9] rounded-lg">
+            <div className="text-xs uppercase tracking-wider text-[#8A8780] mb-2">Broadcast events up to cursor</div>
+            {eventsBefore.length === 0 ? (
+              <div className="text-sm text-[#8A8780]">No events yet</div>
+            ) : eventsBefore.slice(-10).map(e => (
+              <div key={e.id} className="py-1 text-sm border-b last:border-0">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[11px]">{e.mission_no}</span>
+                  <span className="text-[10px] text-[#8A8780]">{new Date(e.ts).toLocaleTimeString()}</span>
+                </div>
+                <div className="text-[11px] text-[#5C5A55]">{e.status?.replace(/_/g," ")} · {e.ambulance_reg_no}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -213,14 +315,29 @@ function MiniTable({ title, rows, col1, col2, statusKey, ...rest }) {
 // ---- Fairness -----------------------------------------------------
 function FairnessTab() {
   const [dash, setDash] = useState(null);
+  const [nudges, setNudges] = useState([]);
   const [busy, setBusy] = useState(false);
-  const load = async () => { try { const r = await api.get("/health-extras/fairness/dashboard"); setDash(r.data); } catch (e) { toast.error(formatApiError(e)); } };
+  const load = async () => {
+    try {
+      const [d, n] = await Promise.all([
+        api.get("/health-extras/fairness/dashboard"),
+        api.get("/health-extras/fairness/nudges"),
+      ]);
+      setDash(d.data);
+      setNudges(n.data.nudges || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
   useEffect(() => { load(); }, []);
-  const runNow = async () => {
+  const runNow = async (cure) => {
     setBusy(true);
     try {
-      const r = await api.post("/health-extras/fairness/run-now");
-      toast.success(`Watchdog ran · paused ${r.data.paused_now} provider(s)`);
+      const url = cure === 24
+        ? "/health-extras/fairness/run-now-v2?cure_hours=24"
+        : "/health-extras/fairness/run-now?cure_hours=0";
+      const r = await api.post(url);
+      toast.success(cure === 24
+        ? `Watchdog · notices ${r.data.notices_sent} · cured ${r.data.cured}`
+        : `Watchdog · paused ${r.data.paused_now || 0} provider(s)`);
       load();
     } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
   };
@@ -236,11 +353,33 @@ function FairnessTab() {
           3× the priority wait, InstaBook is auto-paused for that provider and a fairness
           event is logged. Superadmin can unpause manually.
         </div>
-        <button data-testid="fairness-run" onClick={runNow} disabled={busy}
+        <button data-testid="fairness-run" onClick={() => runNow(24)} disabled={busy}
           className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-[#B45309] text-white disabled:opacity-50">
-          <PlayCircle size={14}/> {busy ? "Running…" : "Run now"}
+          <PlayCircle size={14}/> {busy ? "Running…" : "Run (24h grace)"}
         </button>
       </div>
+      {nudges.length > 0 && (
+        <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="fairness-nudges">
+          <div className="text-xs uppercase tracking-wider text-[#8A8780] mb-3">Active nudges · 24h cure window</div>
+          {nudges.slice(0, 10).map(n => {
+            const STYLE = { notice_sent: "bg-[#FEF3C7] text-[#B45309]",
+                             cured: "bg-[#D4E0D1] text-[#1A3317]",
+                             paused_after_grace: "bg-[#FEE2E2] text-[#B91C1C]" };
+            return (
+              <div key={n.id} className="flex items-center justify-between py-2 border-b last:border-0">
+                <div>
+                  <div className="font-mono text-[11px]">{n.provider_id}</div>
+                  <div className="text-[11px] text-[#8A8780]">
+                    ratio {n.ratio}× · sent {new Date(n.at).toLocaleString()}
+                    {n.status === "notice_sent" && n.grace_expires_at && ` · cure by ${new Date(n.grace_expires_at).toLocaleString()}`}
+                  </div>
+                </div>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] ${STYLE[n.status] || ""}`}>{n.status?.replace(/_/g, " ")}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <StatTile label="Paused providers" value={dash?.paused_providers ?? "—"} c="#B91C1C" bg="#FEE2E2"/>
         <StatTile label="Tracked providers" value={dash?.snapshot?.length ?? "—"} c="#4338CA" bg="#E0E7FF"/>
