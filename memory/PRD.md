@@ -10916,3 +10916,103 @@ populated.
 **Files touched**
 - `backend/workforce_routes.py`
 - `backend/tests/test_iter220c_performance_buckets.py` (new)
+
+### Iter 220d (2026-02-06) — Finance Transactions v2 + Wallet Transactions module + Razorpay wallet reconciliation
+
+**Bug reported (P0)**
+Customer 8714145951 paid ₹1000 into their wallet on Sep 6 (Razorpay
+`pay_TYjeVLCooPgHyw`, status CAPTURED at 5:00pm). The wallet was
+never credited — the customer profile still shows the recharge as
+"pending" and their balance is ₹312. A second attempt (₹600, 5:03pm)
+timed out at Razorpay and correctly stayed pending.
+
+**Root cause**
+`customer_wallet_routes.py::create_recharge_order` inserts a `pending`
+row keyed by `razorpay_order_id`, and the wallet is credited **only**
+when the client (Rescigo app) POSTs `/me/wallet/recharge/verify` after
+the Razorpay success callback. If the customer closes the app,
+switches networks, or completes payment via a UPI intent (external app
+returning to a stale WebView), that callback never fires and the
+wallet ledger stays "pending" while the money is already captured.
+The Razorpay webhook handler `payment_routes.py::razorpay_webhook`
+already handles invoice payments and pay-and-book SRs, but had **no
+branch for wallet recharges** — so the signed webhook payload arrived
+and was written as an "orphan" row.
+
+**Fix**
+1. `backend/payment_routes.py` — new helper
+   `_handle_wallet_recharge_webhook` invoked from `razorpay_webhook`.
+   On `payment.captured` / `order.paid`, if a pending
+   `customer_wallet_txns` row matches the order id AND the captured
+   paise match the expected amount, we call `_credit` (atomic
+   `$inc wallet_balance` + ledger row) and delete the placeholder.
+   Idempotent — a second webhook finds no pending row and returns
+   False. Emits `wallet.recharge.webhook_credited` audit.
+2. `backend/customer_wallet_routes.py` — new admin endpoint
+   `POST /admin/wallet/reconcile`. Iterates every `pending
+   recharge_gateway` row, calls Razorpay `fetch_order_payments`, and
+   credits any wallet whose order is now captured. Rows older than
+   24 h that are still not captured get marked `expired` so the
+   pending queue can't grow forever. Emits
+   `wallet.recharge.reconciled` audit per credit. Safe for cron.
+3. `backend/customer_wallet_routes.py` — new admin listing
+   `GET /admin/wallet/txns` with joined customer name/phone/code and
+   `q`, `kind`, `status`, `date_from`, `date_to`, `sort` filters.
+
+**Frontend**
+- `frontend/src/pages/finance/Transactions.jsx` — rebuilt UI. New
+  columns: **Customer** (name + phone), **Type**. Date column now
+  renders `DD-MM-YYYY` + local time. Toolbar adds search
+  (customer/phone/invoice/txn), Type dropdown, date-range filter,
+  clear-filters chip, and click-to-sort headers for Amount and Date.
+- `frontend/src/pages/finance/WalletTransactions.jsx` — new module
+  under Finance sidebar (`/finance/wallet-txns`, above the existing
+  Razorpay Payments). Shows every wallet ledger row with joined
+  customer, colour-coded credits/debits, running balance, reference
+  (invoice/order/txn), and a **Reconcile Razorpay** button that calls
+  `/admin/wallet/reconcile` and toasts back the credited / expired
+  totals. If any `pending recharge_gateway` rows exist, an amber
+  banner surfaces the reconcile action at the top of the page.
+- `frontend/src/components/layout/Sidebar.jsx` — added the new
+  "Wallet Transactions" nav item.
+- `frontend/src/App.js` — registered the new route.
+
+**Backend touched**
+- `backend/finance_routes.py::list_transactions` — expanded from
+  `status` only to full filter set; injects `customer_name`,
+  `customer_phone`, `customer_code`.
+- `backend/payment_routes.py` — new wallet-recharge webhook branch.
+- `backend/customer_wallet_routes.py` — new admin list + reconcile
+  endpoints.
+
+**Verified**
+- `pytest tests/test_iter220d_finance_wallet_transactions.py` (2/2):
+  - `/finance/transactions` returns joined customer fields, honours
+    type/date/search filters.
+  - `/admin/wallet/txns` returns joined data and respects kind
+    filter; `/admin/wallet/reconcile` returns
+    `{checked, credited, expired, still_pending, errors}` and does not
+    500 on empty / stale queues.
+- Smoke screenshots at `/finance/transactions` and
+  `/finance/wallet-txns` confirm the new columns, filters, sort
+  affordances, reconcile CTA, and DD-MM-YYYY dates.
+- Preview reconcile run: `{checked: 2, credited: 0, expired: 2}` —
+  the 2 stale August pending rows in the preview DB were correctly
+  aged out.
+
+**Files touched**
+- `backend/finance_routes.py`
+- `backend/payment_routes.py`
+- `backend/customer_wallet_routes.py`
+- `backend/tests/test_iter220d_finance_wallet_transactions.py` (new)
+- `frontend/src/pages/finance/Transactions.jsx` (rebuilt)
+- `frontend/src/pages/finance/WalletTransactions.jsx` (new)
+- `frontend/src/components/layout/Sidebar.jsx`
+- `frontend/src/App.js`
+
+**Production action required**
+Once this ships, hit **Finance → Wallet Transactions → Reconcile
+Razorpay** once. That single call will pull the captured
+`pay_TYjeVLCooPgHyw` (₹1000, 8714145951) and credit the customer's
+wallet retroactively. Going forward the webhook handles this
+automatically without operator intervention.

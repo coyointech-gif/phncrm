@@ -679,3 +679,151 @@ async def reopen_customer_wallet(cid: str,
     if r.matched_count == 0:
         raise HTTPException(404, "No closed wallet found for this customer")
     return {"reopened": True}
+
+
+
+# ══════════════════════════════════════════════════════════════════
+# Iter 220d — Admin: Wallet Transactions module + Recharge Reconciler
+# ══════════════════════════════════════════════════════════════════
+
+@router.get("/admin/wallet/txns")
+async def admin_wallet_txns(
+    q: Optional[str] = None,          # free-text (customer name / phone / order id)
+    kind: Optional[str] = None,       # e.g. "recharge_gateway"
+    status: Optional[str] = None,     # e.g. "pending" / "completed"
+    date_from: Optional[str] = None,  # ISO date (inclusive)
+    date_to: Optional[str] = None,    # ISO date (inclusive)
+    sort: str = "-created_at",        # `created_at` / `-created_at`
+    limit: int = 200,
+    user: dict = Depends(get_current_user),
+):
+    """List every wallet transaction across customers — the source of
+    truth behind the new "Wallet Transactions" module. Includes joined
+    customer name / phone so the UI doesn't have to lookup each row."""
+    match: dict = {"tenant_id": user["tenant_id"]}
+    if kind:
+        match["kind"] = kind
+    if status:
+        match["status"] = status
+    if date_from:
+        match.setdefault("created_at", {})["$gte"] = date_from
+    if date_to:
+        match.setdefault("created_at", {})["$lte"] = date_to + "T23:59:59"
+
+    direction = -1 if sort.startswith("-") else 1
+    key = sort.lstrip("-") or "created_at"
+
+    rows = await db.customer_wallet_txns.find(match, {"_id": 0}) \
+        .sort(key, direction).to_list(length=max(1, min(limit, 2000)))
+
+    cust_ids = list({r.get("customer_id") for r in rows if r.get("customer_id")})
+    lookup = {}
+    if cust_ids:
+        async for c in db.customers.find(
+            {"tenant_id": user["tenant_id"], "id": {"$in": cust_ids}},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1},
+        ):
+            lookup[c["id"]] = c
+    ql = (q or "").strip().lower()
+    for r in rows:
+        c = lookup.get(r.get("customer_id")) or {}
+        r["customer_name"] = c.get("name")
+        r["customer_phone"] = c.get("phone")
+        r["customer_code"] = c.get("customer_code")
+    if ql:
+        rows = [r for r in rows if
+                ql in (r.get("customer_name") or "").lower()
+                or ql in (r.get("customer_phone") or "").lower()
+                or ql in (r.get("razorpay_order_id") or "").lower()
+                or ql in (r.get("razorpay_payment_id") or "").lower()
+                or ql in (r.get("kind") or "").lower()]
+    return {"txns": rows, "count": len(rows)}
+
+
+@router.post("/admin/wallet/reconcile")
+async def reconcile_pending_recharges(user: dict = Depends(get_current_user)):
+    """Re-check every `pending` gateway recharge against Razorpay and:
+      • Credit the wallet if the order is now captured/paid.
+      • Delete stale rows older than 24 h that are still not captured.
+
+    Solves the case where a customer's payment was captured at Razorpay
+    but the client never posted `/verify` (network drop, closed app, UPI
+    intent flow). Safe to run on a cron. Returns a summary."""
+    p = get_provider("razorpay")
+    if not p:
+        raise HTTPException(503, "Razorpay is not configured")
+
+    pending = await db.customer_wallet_txns.find(
+        {"tenant_id": user["tenant_id"], "kind": "recharge_gateway",
+         "status": "pending"},
+        {"_id": 0},
+    ).to_list(length=1000)
+
+    credited = 0
+    still_pending = 0
+    expired = 0
+    errors: List[dict] = []
+
+    now = datetime.now(timezone.utc)
+    for row in pending:
+        oid = row.get("razorpay_order_id")
+        if not oid:
+            continue
+        try:
+            payments = p.fetch_order_payments(oid) or []
+        except Exception as e:  # noqa: BLE001
+            errors.append({"order_id": oid, "error": str(e)})
+            continue
+        captured = next(
+            (pay for pay in payments if pay.get("status") == "captured"),
+            None,
+        )
+        if captured:
+            scope = {"tenant_id": row["tenant_id"], "customer_id": row["customer_id"]}
+            try:
+                await _credit(scope, int(row["amount"]), "recharge_gateway", {
+                    "razorpay_order_id": oid,
+                    "razorpay_payment_id": captured.get("id"),
+                    "source": "razorpay_reconciler",
+                    "reconciled_by": user["id"],
+                    "reconciled_at": now_iso(),
+                })
+                await db.customer_wallet_txns.delete_one(
+                    {"tenant_id": row["tenant_id"], "id": row["id"]},
+                )
+                await db.audit_logs.insert_one({
+                    "id": new_id(), "tenant_id": row["tenant_id"],
+                    "action": "wallet.recharge.reconciled",
+                    "actor_id": user["id"], "customer_id": row["customer_id"],
+                    "meta": {"razorpay_order_id": oid,
+                             "razorpay_payment_id": captured.get("id"),
+                             "amount": int(row["amount"])},
+                    "timestamp": now_iso(),
+                })
+                credited += 1
+            except HTTPException as he:
+                errors.append({"order_id": oid, "error": he.detail})
+            continue
+
+        # Not captured — expire if older than 24 h so the "pending"
+        # count in the customer profile doesn't grow forever.
+        try:
+            created = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00"))
+        except Exception:
+            created = now
+        if (now - created).total_seconds() > 24 * 3600:
+            await db.customer_wallet_txns.update_one(
+                {"tenant_id": row["tenant_id"], "id": row["id"]},
+                {"$set": {"status": "expired", "expired_at": now_iso()}},
+            )
+            expired += 1
+        else:
+            still_pending += 1
+
+    return {
+        "checked": len(pending),
+        "credited": credited,
+        "expired": expired,
+        "still_pending": still_pending,
+        "errors": errors,
+    }

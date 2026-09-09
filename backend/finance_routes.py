@@ -1895,12 +1895,60 @@ async def confirm_demo_payment(txn_id: str,
 
 
 @router.get("/finance/transactions")
-async def list_transactions(status: Optional[str] = None, limit: int = 200,
-                             user: dict = Depends(get_current_user)):
-    q = {"tenant_id": user["tenant_id"]}
+async def list_transactions(
+    status: Optional[str] = None,
+    q: Optional[str] = None,              # free-text: customer name / phone / txn / invoice
+    type: Optional[str] = None,           # transaction "type" (payment / refund / ...)
+    date_from: Optional[str] = None,      # ISO date, inclusive
+    date_to: Optional[str] = None,        # ISO date, inclusive
+    sort: str = "-created_at",            # `created_at` / `-created_at`
+    limit: int = 200,
+    user: dict = Depends(get_current_user),
+):
+    """List transactions with joined customer name/phone plus
+    optional status / type / date filters. Powers the new Transactions
+    module UI."""
+    match: dict = {"tenant_id": user["tenant_id"]}
     if status:
-        q["status"] = status
-    return await db.transactions.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
+        match["status"] = status
+    if type:
+        match["type"] = type
+    if date_from:
+        match.setdefault("created_at", {})["$gte"] = date_from
+    if date_to:
+        match.setdefault("created_at", {})["$lte"] = date_to + "T23:59:59"
+
+    direction = -1 if sort.startswith("-") else 1
+    key = sort.lstrip("-") or "created_at"
+
+    rows = await db.transactions.find(match, {"_id": 0}) \
+        .sort(key, direction).to_list(max(1, min(limit, 2000)))
+
+    # Join customer name / phone once per unique customer_id
+    cust_ids = list({r.get("customer_id") for r in rows if r.get("customer_id")})
+    lookup: dict = {}
+    if cust_ids:
+        async for c in db.customers.find(
+            {"tenant_id": user["tenant_id"], "id": {"$in": cust_ids}},
+            {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1},
+        ):
+            lookup[c["id"]] = c
+    for r in rows:
+        c = lookup.get(r.get("customer_id")) or {}
+        r["customer_name"] = c.get("name")
+        r["customer_phone"] = c.get("phone")
+        r["customer_code"] = c.get("customer_code")
+
+    ql = (q or "").strip().lower()
+    if ql:
+        rows = [r for r in rows if
+                ql in (r.get("customer_name") or "").lower()
+                or ql in (r.get("customer_phone") or "").lower()
+                or ql in (r.get("customer_code") or "").lower()
+                or ql in (r.get("invoice_no") or "").lower()
+                or ql in (r.get("txn_no") or "").lower()
+                or ql in (r.get("type") or "").lower()]
+    return rows
 
 
 # ---------------- Dues ----------------

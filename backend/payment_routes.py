@@ -660,6 +660,61 @@ async def _handle_sr_payment_webhook(order_id: str, payment_id: str,
     return flipped
 
 
+async def _handle_wallet_recharge_webhook(order_id: str, payment_id: str,
+                                            event: str, pe: dict) -> bool:
+    """Iter 220d · Finalise a pending customer wallet recharge from the
+    signed Razorpay webhook so wallets can never be captured-but-not-credited.
+
+    Looks up `customer_wallet_txns` by `razorpay_order_id`. If a pending
+    row exists and the event is a capture, credit the wallet atomically
+    (`_credit`) and delete the placeholder — same outcome as the
+    client-side `/me/wallet/recharge/verify` path. Idempotent: a second
+    webhook call finds no pending row and returns False without
+    double-crediting.
+    """
+    if event not in ("payment.captured", "order.paid"):
+        return False
+    pending = await db.customer_wallet_txns.find_one(
+        {"razorpay_order_id": order_id, "status": "pending"}, {"_id": 0},
+    )
+    if not pending:
+        return False
+    # Amount safety-net — refuse to credit if captured paise don't match
+    # the expected recharge amount. If paid amount is missing (rare on
+    # order.paid payloads) trust the pending row.
+    captured_paise = int(pe.get("amount") or 0)
+    if captured_paise and captured_paise != int(pending["amount"]) * 100:
+        return False
+    from customer_wallet_routes import _credit  # noqa: WPS433
+    scope = {"tenant_id": pending["tenant_id"], "customer_id": pending["customer_id"]}
+    try:
+        await _credit(scope, int(pending["amount"]), "recharge_gateway", {
+            "razorpay_order_id": order_id,
+            "razorpay_payment_id": payment_id,
+            "source": "razorpay_webhook",
+        })
+    except HTTPException:
+        # Wallet closed — leave the pending row for staff to reconcile.
+        return False
+    await db.customer_wallet_txns.delete_one(
+        {"tenant_id": pending["tenant_id"], "id": pending["id"]},
+    )
+    await db.audit_logs.insert_one({
+        "id": new_id(), "tenant_id": pending["tenant_id"],
+        "action": "wallet.recharge.webhook_credited",
+        "actor": "razorpay_webhook",
+        "customer_id": pending["customer_id"],
+        "meta": {
+            "razorpay_order_id": order_id,
+            "razorpay_payment_id": payment_id,
+            "amount": int(pending["amount"]),
+        },
+        "timestamp": now_iso(),
+    })
+    return True
+
+
+
 @router.post("/webhook")
 async def razorpay_webhook(request: Request):
     """Razorpay POSTs here on payment.captured / payment.failed / order.paid.
@@ -728,11 +783,25 @@ async def razorpay_webhook(request: Request):
     # can reconcile either flow.
     sr_hits = await _handle_sr_payment_webhook(order_id, payment_id, event, pe)
 
+    # Iter 220d · Wallet recharge reconciliation.
+    # `customer_wallet_txns` stores a `pending` placeholder when the
+    # customer creates a recharge order. Previously we relied entirely
+    # on the client posting `/me/wallet/recharge/verify` after Razorpay's
+    # success callback — but users who close the app mid-checkout, use
+    # UPI intents, or lose network never fire that. This block finalises
+    # the wallet credit directly from the signed Razorpay webhook so the
+    # money can't be captured without ever landing in the wallet.
+    wallet_hit = await _handle_wallet_recharge_webhook(
+        order_id, payment_id, event, pe,
+    )
+
     pay = await db.payments.find_one({"razorpay_order_id": order_id}, {"_id": 0})
     if not pay:
-        if sr_hits:
-            return {"received": True, "sr_hits": sr_hits, "event": event}
-        # Orphan — no invoice payment row AND no SR match. Save for forensics.
+        if sr_hits or wallet_hit:
+            return {"received": True, "sr_hits": sr_hits,
+                    "wallet_credited": wallet_hit, "event": event}
+        # Orphan — no invoice payment row AND no SR / wallet match. Save
+        # for forensics.
         await db.payments.insert_one({
             "id": new_id(), "tenant_id": (pe.get("notes") or {}).get("tenant_id", "*"),
             "razorpay_order_id": order_id,

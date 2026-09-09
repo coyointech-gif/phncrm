@@ -166,6 +166,7 @@ const MODULES = [
       { to: "/finance/invoices-pending", label: "Invoice Pending", icon: CurrencyInr, perm: "finance.invoices_pending" },
       { to: "/finance/transactions", label: "Transactions", icon: CurrencyInr, perm: "finance.transactions" },
       { to: "/finance/payments", label: "Razorpay Payments", icon: CurrencyInr, perm: "finance.razorpay" },
+      { to: "/finance/wallet-txns", label: "Wallet Transactions", icon: Wallet, perm: "finance.razorpay" },
       { to: "/admin/manual-payments", label: "Manual UPI Verifications", icon: ShieldCheck, perm: "finance.manual_upi",
         roles: ["superadmin", "admin", "manager"] },
       { to: "/finance/emails", label: "Email Log", icon: Envelope, perm: "finance.emails" },

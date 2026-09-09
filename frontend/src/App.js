@@ -142,6 +142,7 @@ import Revenue from "./pages/finance/Revenue";
 import FinanceRollup from "./pages/finance/FinanceRollup";
 import FinanceSettings from "./pages/finance/FinanceSettings";
 import RazorpayPayments from "./pages/finance/RazorpayPayments";
+import WalletTransactions from "./pages/finance/WalletTransactions";
 import EmailLog from "./pages/finance/EmailLog";
 import Expenses from "./pages/finance/Expenses";
 import DailyBriefing from "./pages/operations/DailyBriefing";
@@ -528,6 +529,7 @@ function App() {
             <Route path="/finance/invoices-pending" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><InvoicesPending /></P>} />
             <Route path="/finance/transactions" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><Transactions /></P>} />
             <Route path="/finance/payments" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><RazorpayPayments /></P>} />
+            <Route path="/finance/wallet-txns" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><WalletTransactions /></P>} />
             <Route path="/finance/emails" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><EmailLog /></P>} />
             <Route path="/finance/expenses" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><Expenses /></P>} />
             <Route path="/operations/daily-briefing" element={<P roles={["superadmin","admin","manager"]}><DailyBriefing /></P>} />
