@@ -6,6 +6,7 @@ import ChatBell from "./ChatBell";
 import TicketBell from "./TicketBell";
 import CustomerTicketAlarm from "./CustomerTicketAlarm";
 import NotificationBell from "./NotificationBell";
+import ArmSwitcher from "./ArmSwitcher";
 
 export default function Topbar({ title, subtitle, actions }) {
   const { user, logout } = useAuth();
@@ -23,6 +24,7 @@ export default function Topbar({ title, subtitle, actions }) {
         </h1>
       </div>
       <div className="flex items-center gap-3">
+        {user && <ArmSwitcher />}
         {actions}
         <DutyWidget user={user}/>
         {user && <ChatBell />}

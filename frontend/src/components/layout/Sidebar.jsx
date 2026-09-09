@@ -6,7 +6,7 @@ import {
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
   Wallet,
   GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer, Scales,
-  Sparkle, Phone, Bell, Clock,
+  Sparkle, Phone, Bell, Clock, Heartbeat,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { api } from "../../lib/api";
@@ -131,6 +131,14 @@ const MODULES = [
       { to: "/operations/daily-briefing", label: "Daily Briefing", icon: Sparkle, perm: "operations.daily_briefing",
         roles: ["superadmin", "admin", "manager"] },
       { to: "/live", label: "Live Ops Dashboard", icon: MapTrifold, perm: "operations.live_ops" },
+    ],
+  },
+  {
+    group: "5b. Health Services",
+    roles: ["superadmin", "admin", "manager"],
+    perm: "operations",
+    items: [
+      { to: "/health-services", label: "Command Centre", icon: Heartbeat, perm: "operations.planning" },
     ],
   },
   {

@@ -120,6 +120,10 @@ from health_booking_routes import (  # noqa: E402
     partner_router as health_booking_partner_router,
     customer_router as health_booking_customer_router,
 )
+from health_services_routes import (  # noqa: E402
+    router as health_services_router,
+    seed_and_backfill as health_services_seed_backfill,
+)
 from billing_rollup_routes import router as billing_rollup_router  # noqa: E402
 from about_routes import (  # noqa: E402
     public_router as about_public_router,
@@ -254,6 +258,7 @@ api_router.include_router(staff_portal_partner_router)
 api_router.include_router(staff_portal_staff_router)
 api_router.include_router(health_booking_partner_router)
 api_router.include_router(health_booking_customer_router)
+api_router.include_router(health_services_router)
 api_router.include_router(billing_rollup_router)
 api_router.include_router(about_public_router)
 api_router.include_router(about_admin_router)
@@ -387,6 +392,12 @@ async def startup_event():
     # recharges so captured-but-unverified payments self-heal without
     # operator action.
     start_wallet_reconcile()
+    # Iter 221 — Health Services foundation: seed catalogue + backfill
+    # `arm` on partners + indexes. Idempotent, no-op after first boot.
+    try:
+        await health_services_seed_backfill()
+    except Exception as _e:   # noqa: BLE001
+        logger.warning(f"health-services seed skipped: {_e}")
     logger.info("Startup complete. Fraud detection loop running.")
 
 

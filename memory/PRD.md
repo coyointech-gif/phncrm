@@ -6,6 +6,133 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 221 (2026-02) — Health Services Command Centre · Wave-1 Foundation
+
+**Ask** — Build the Health Services super-module: Catalogue, Providers,
+HSR pipeline, Ambulance dispatch, InstaBook, Billing, Daily Care
+Analytics, and future Happiness / AirQ arms. User approved a hybrid
+ambulance model, Wave-1 public portal, generic InstaBook primitive,
+arm-tagging (Hygiene / Health / Happiness), and use of the existing
+`daily_care_events` collection for analytics.
+
+**Wave-1 scope shipped in this iteration** — Foundation only. Later
+waves plug in without rework because the arm-tagging + business-line
+switcher + shared vault are done up front.
+
+**Backend — `health_services_routes.py` (new, ~500 LOC)**
+- `services_catalogue` collection — arm-tagged (`hygiene | health |
+  happiness`) master catalogue. Boot-time seed inserts 26 Wave-1
+  health services (GP consult, specialist consult, home nursing,
+  physio, diagnostics, radiology, pharmacy delivery, equipment
+  rentals — wheelchair / oxygen / bed / BiPAP / nebuliser, ambulance
+  BLS / ALS / neonatal / hearse, home vaccination, elder care,
+  postnatal, lactation, mental counselling, dietician, preventive
+  checkup basic/advanced, second opinion, OP appointment). Idempotent.
+- `service_partners` extended with `arm` (enum), `health_profile`
+  (medical council, PAN, NABH/NABL, drug licence, ambulance permit,
+  empanelled TPAs, gov scheme empanelment), and `catalogue_bindings`
+  (which catalogue codes the partner fulfils, at what price, in what
+  radius). One-shot backfill on startup — 4 legacy partners flipped
+  to `arm=hygiene`, 3 health-category partners flipped to `arm=health`.
+- `health_service_requests` (HSR) collection with the pipeline
+  `new → triaged → provider_assigned → confirmed → in_progress →
+  completed | cancelled`. Every state change is history-logged.
+- `instabook_bookings` + `INSTABOOK_TIERS` (Swift ₹99 / ≤30 min ·
+  Priority ₹149 / ≤20 min · Urgent ₹249 / ≤10 min). Generic
+  primitive — works for hospital OP today and future arms tomorrow.
+- `trust_verifications` — shared vault for Health licences today,
+  Happiness sitter police checks tomorrow, Hygiene worker IDs later.
+  Every doc tagged with `subject_type` (partner / staff / sitter /
+  worker), `doc_type`, `doc_no`, `issued_on`, `expires_on`.
+- Endpoints (superadmin/admin/manager gated):
+  - `GET/POST/PATCH/DELETE /health-services/catalogue`
+  - `GET /health-services/partners` (health-slice filter)
+  - `PATCH /health-services/partners/{pid}` (arm + health_profile
+    + catalogue_bindings)
+  - `GET/POST/PATCH /health-services/hsr`
+  - `GET /health-services/instabook/tiers` + `/fairness`
+  - `GET/POST/DELETE /health-services/trust`
+  - `GET /health-services/summary` (5-tile aggregation)
+- Compound indexes: `(arm, code)` unique on catalogue, `(tenant_id,
+  created_at)` + `(tenant_id, status)` on HSR, `(subject_type,
+  subject_id)` + `(expires_on)` on trust vault.
+
+**Frontend**
+- `components/layout/ArmSwitcher.jsx` (new) — pill-style
+  business-line switcher rendered in every admin Topbar. 5 arms with
+  distinct colour system:
+    - Hygiene = teal (#0F766E on #CCFBF1)
+    - **Health = red** (#B91C1C on #FEE2E2)
+    - Happiness = yellow (disabled · "coming soon")
+    - Wallet = indigo
+    - CRM = violet
+  Auto-detects active arm from `location.pathname`. Testids
+  `arm-switcher`, `arm-chip-{key}`.
+- `pages/health-services/HealthServicesCommand.jsx` (new, ~800 LOC) —
+  single-page command centre at `/health-services` with 6 tabs:
+    1. **Overview** — vision statement + 4-wave delivery roadmap
+       (Now · Next · Later · AirQ) rendered as chip clusters.
+    2. **Service Catalogue** — 26 seeded services, search box, +Add
+       modal with all fields (code, name, category, mode, base
+       price, commission, licensed-pro flag), inline Active/Hidden
+       toggle.
+    3. **Providers** — health-slice partner cards with subcategory,
+       mode, email/phone, catalogue-binding chips, deep-link to the
+       existing `/admin/service-partners` for full CRUD.
+    4. **Service Requests (HSR)** — status filter chips with live
+       bucket counts, search, + New HSR modal (customer name/phone,
+       service picker driven by the seeded catalogue, urgency,
+       InstaBook toggle + tier picker, address, notes). Table shows
+       HSR#, customer, service (⚡ InstaBook badge when applicable),
+       colour-coded urgency + status pills, relative created time.
+    5. **InstaBook** — tier cards (Swift / Priority / Urgent), fairness
+       dashboard placeholder (free-tier vs InstaBook wait ratio,
+       daily cap watchdog, refund count — lights up once bookings
+       flow).
+    6. **Trust & Verification** — vault UI with + Add modal
+       (subject type, subject id/name, doc type, doc no, issued/
+       expires dates, file URL, notes).
+  Top-of-page 5-tile summary strip: Active services · Health
+  providers · Open HSRs · Total HSRs · Trust docs expiring.
+- Sidebar: new group **5B. Health Services · Command Centre** placed
+  right after Ops. Superadmin / admin / manager only.
+- Route: `/health-services` wired in `App.js` with
+  `ProtectedRoute roles={["superadmin","admin","manager"]}`.
+
+**Verified**
+- Boot log: `Seeded 26 health services in catalogue.`
+- Mongo counts: `services_catalogue=26` · `service_partners with
+  arm=7` (4 hygiene + 3 health).
+- Curl end-to-end:
+  - `GET /health-services/summary` →
+    `{"services_active":26,"partners_health":3,"hsr_total":1,
+    "hsr_open":1,"trust_expiring":0}`
+  - `POST /health-services/hsr` with `service_code=gp_consult` →
+    HSR2609094D84B · status=new · service_name="GP Consultation"
+  - `GET /health-services/catalogue?arm=health&active=true` → 26 rows
+  - `GET /health-services/partners` → 3 health-slice rows
+- Screenshot at `/health-services` shows: Business-Line switcher
+  (Health active red), 5 summary tiles with real counts, Overview
+  tab with vision + 4-wave roadmap, sidebar highlights **5B. Health
+  Services · Command Centre**. Catalogue tab shows 26 seeded rows
+  incl. Ambulance ALS ₹3499, GP Consultation ₹299, Home Nursing
+  ₹499. HSR tab shows the test HSR with routine/new pills and 6m
+  ago relative time.
+- **`pytest tests/test_iter221_health_services.py` — 8/8 green**
+  (summary, seed, CRUD, HSR pipeline, InstaBook, Trust vault,
+  partner slice, unauthorised → 401).
+- Regression: iter220 suite untouched — **14/14 still green**.
+
+**What's still open in the Wave-1 plan (Phase 2 next iteration)**
+- Ambulance dispatch admin console (hybrid own+partner fleet)
+- Ambulance public portal + 5 hierarchy tiers (public → registered
+  → hospital → DHO → state)
+- Customer-app OP booking flow with InstaBook priority selector
+- Customer-app symptom-triage AI router
+- Prescription → pharmacy auto-quote
+- Daily Care analytics dashboard (tap into `daily_care_events`)
+- Health-arm billing series (`INV-HL-…`) + provider payouts UI
+
 ### Iter 166 (2026-02) — Sidebar link · Map view · Traffic-aware optimizer
 
 **Fixes / features**:
