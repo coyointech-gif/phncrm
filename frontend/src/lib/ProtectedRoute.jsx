@@ -122,6 +122,7 @@ function _scopeFromPath(pathname) {
   if (pathname === "/admin/careers")                    return "settings.careers";
   if (pathname === "/admin/agencies")                   return "settings.agencies";
   if (pathname === "/admin/registration-certs")         return "settings.registration_certs";
+  if (pathname === "/customers/registration-certs")     return "settings.registration_certs";
   if (pathname === "/admin/media")                      return "settings.media";
   if (pathname === "/admin/site-pages")                 return "settings.site_pages";
   if (pathname.startsWith("/settings/"))                return "settings";

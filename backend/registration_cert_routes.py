@@ -381,6 +381,54 @@ async def list_certs(user: dict = Depends(ADMIN_DEP)):
     ).sort("issued_at", -1).to_list(500)
 
 
+@router.get("/reg-certs/requests")
+async def list_cert_requests(
+    include_issued: bool = False,
+    user: dict = Depends(ADMIN_DEP),
+):
+    """Iter 220g — customers who ticked "I need a Rescigo registration
+    certificate for my licence" on the public registration form. By
+    default (`include_issued=false`) only returns customers who do NOT
+    yet have a certificate; setting `include_issued=true` returns the
+    full opt-in list so admins can re-issue if needed."""
+    tid = user["tenant_id"]
+    match: dict = {
+        "tenant_id": tid,
+        "registration_cert_required": True,
+    }
+    customers = await db.customers.find(
+        match,
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "email": 1,
+         "customer_code": 1, "customer_type": 1, "status": 1,
+         "state_id": 1, "district_id": 1, "lsgd_id": 1, "ward_id": 1,
+         "latitude": 1, "longitude": 1, "haritha_mithram_id": 1,
+         "primary_waste_types": 1, "waste_types": 1,
+         "registration_source": 1, "created_at": 1, "address": 1},
+    ).sort("created_at", -1).to_list(2000)
+
+    # Join the already-issued certs by customer_id so the UI can hide
+    # or dim rows that have been fulfilled.
+    cust_ids = [c["id"] for c in customers]
+    issued = {}
+    if cust_ids:
+        async for cert in db.registration_certificates.find(
+            {"tenant_id": tid, "customer_id": {"$in": cust_ids}},
+            {"_id": 0, "id": 1, "cert_no": 1, "customer_id": 1,
+             "issued_at": 1, "valid_until": 1, "template_id": 1},
+        ):
+            issued.setdefault(cert["customer_id"], []).append(cert)
+
+    rows = []
+    for c in customers:
+        certs = issued.get(c["id"], [])
+        if certs and not include_issued:
+            continue
+        rows.append({**c, "certs": certs, "has_cert": bool(certs)})
+    return rows
+
+
+
+
 @router.get("/reg-certs/{cid}")
 async def get_cert(cid: str, user: dict = Depends(ADMIN_DEP)):
     doc = await db.registration_certificates.find_one(

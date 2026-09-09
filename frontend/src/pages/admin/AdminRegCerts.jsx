@@ -229,7 +229,8 @@ export default function AdminRegCerts() {
 
 
 // ─────────────────────────────────────────────────────────────
-function Wizard({ onClose, customers, master, collectionAgencies, disposalAgencies, onCreated }) {
+function Wizard({ onClose, customers, master, collectionAgencies, disposalAgencies, onCreated,
+                    inline = false, prefillCustomer = null }) {
   const [q, setQ] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [wasteTypes, setWasteTypes] = useState([]);
@@ -241,7 +242,24 @@ function Wizard({ onClose, customers, master, collectionAgencies, disposalAgenci
   const [validUntil, setValidUntil] = useState(plusOneYear(todayIso()));
   const [validEdited, setValidEdited] = useState(false);
   const [notes, setNotes] = useState("");
+  // Iter 220g — surface a "course completed" toggle in the wizard so
+  // certificates issued to customers who finished the on-boarding
+  // course carry that badge.
+  const [courseCompleted, setCourseCompleted] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  // Iter 220g — when opened from the Requests tab we jump straight to
+  // the selected customer and prefill any waste types they declared
+  // on the public registration form.
+  useEffect(() => {
+    if (prefillCustomer?.id) {
+      setCustomerId(prefillCustomer.id);
+      if (prefillCustomer.name) setQ(prefillCustomer.name);
+      const declared = prefillCustomer.primary_waste_types || prefillCustomer.waste_types || [];
+      if (declared.length) setWasteTypes(declared);
+    }
+    // eslint-disable-next-line
+  }, [prefillCustomer?.id]);
 
   const customer = useMemo(
     () => customers.find(c => c.id === customerId),
@@ -298,6 +316,9 @@ function Wizard({ onClose, customers, master, collectionAgencies, disposalAgenci
         registration_date: regDate,
         issue_date: issueDate,
         valid_until: validUntil,
+        // Iter 220g — carry the course-completed flag through so it can
+        // be rendered on the PDF / verification page.
+        course_completed: courseCompleted,
         notes: notes,
       });
       onCreated(r.data);
@@ -305,7 +326,25 @@ function Wizard({ onClose, customers, master, collectionAgencies, disposalAgenci
     setBusy(false);
   };
 
-  return (
+  // Iter 220g — reused as both a modal (AdminRegCerts) and inline
+  // panel (Customer Management → Registration Certification → Generate).
+  const shell = (children) => inline ? (
+    <div data-testid="reg-cert-wizard-inline"
+         className="bg-white rounded-md border border-[#E5E2D9]">
+      <div className="p-5 border-b border-[#E5E2D9]">
+        <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Certificate wizard</div>
+        <div className="font-heading text-lg mt-1">New Waste Disposal Registration Certificate</div>
+        {prefillCustomer && (
+          <div className="mt-2 text-[11px] text-[#5C5A55]">
+            Pre-filled from certificate request for
+            <strong className="text-[#DC2626] ml-1">{prefillCustomer.name}</strong>
+            {prefillCustomer.phone ? ` · ${prefillCustomer.phone}` : ""}
+          </div>
+        )}
+      </div>
+      <div className="p-5 space-y-7">{children}</div>
+    </div>
+  ) : (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center p-4 overflow-y-auto"
          onClick={onClose}>
       <div onClick={e => e.stopPropagation()}
@@ -318,8 +357,12 @@ function Wizard({ onClose, customers, master, collectionAgencies, disposalAgenci
           </div>
           <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
         </div>
+        <div className="p-6 space-y-7">{children}</div>
+      </div>
+    </div>
+  );
 
-        <div className="p-6 space-y-7">
+  return shell(<>
           {/* Step 1 — customer */}
           <Section step={1} title="Select customer" desc="Search by name, phone, ID or registration number.">
             <div className="relative">
@@ -431,6 +474,17 @@ function Wizard({ onClose, customers, master, collectionAgencies, disposalAgenci
                          data-testid="wiz-notes"
                          className="w-full px-3 py-2 border border-[#E5E2D9] rounded-md bg-white text-sm outline-none focus:border-[#2D5A27]"/>
             </label>
+            {/* Iter 220g — course completed toggle */}
+            <label className="mt-4 flex items-center gap-2 text-sm text-[#1A1A1A] cursor-pointer">
+              <input type="checkbox" checked={courseCompleted}
+                     onChange={(e) => setCourseCompleted(e.target.checked)}
+                     data-testid="wiz-course-completed"
+                     className="w-4 h-4 rounded border-[#E5E2D9] text-[#2D5A27] focus:ring-[#2D5A27]"/>
+              <span>
+                Customer has <strong>completed the Rescigo waste-handler course</strong>
+                <span className="text-[11px] text-[#8A8780] ml-2">(shown on the certificate)</span>
+              </span>
+            </label>
           </Section>
 
           <div className="rounded-md bg-[#EFF3EE] border border-[#D4E0D1] p-4 text-xs text-[#1A3317] flex items-start gap-2">
@@ -441,11 +495,10 @@ function Wizard({ onClose, customers, master, collectionAgencies, disposalAgenci
               You'll get a WhatsApp / Email / Download button on the next screen.
             </div>
           </div>
-        </div>
 
         <div className="p-6 border-t border-[#E5E2D9] flex justify-end gap-2 sticky bottom-0 bg-white">
           <button type="button" onClick={onClose}
-                  className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+                  className={`h-10 px-4 border border-[#E5E2D9] rounded-md text-sm ${inline ? "hidden" : ""}`}>Cancel</button>
           <button type="button" onClick={submit} disabled={busy}
                   data-testid="wiz-submit"
                   className="inline-flex items-center gap-2 h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium disabled:opacity-50">
@@ -453,9 +506,7 @@ function Wizard({ onClose, customers, master, collectionAgencies, disposalAgenci
             <ArrowRight size={13} weight="bold"/>
           </button>
         </div>
-      </div>
-    </div>
-  );
+      </>);
 }
 
 
@@ -525,7 +576,7 @@ const PLACEHOLDERS = [
   "municipality", "ward", "district", "state", "phone",
 ];
 
-function TemplateBrandingModal({ templates, onClose }) {
+function TemplateBrandingModal({ templates, onClose, inline = false }) {
   const [templateId, setTemplateId] = useState(templates?.[0]?.id || "standard");
   const [cfg, setCfg] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -565,7 +616,18 @@ function TemplateBrandingModal({ templates, onClose }) {
     setBusy(false);
   };
 
-  return (
+  // Iter 220g — reused inline in Customer Management → Registration
+  // Certification → Settings tab.
+  const shell = (children) => inline ? (
+    <div data-testid="template-branding-inline"
+         className="bg-white rounded-md border border-[#E5E2D9]">
+      <div className="p-5 border-b border-[#E5E2D9]">
+        <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Template branding</div>
+        <div className="font-heading text-lg mt-1">Customise certificate template</div>
+      </div>
+      <div className="p-5 space-y-6">{children}</div>
+    </div>
+  ) : (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center p-4 overflow-y-auto"
          onClick={onClose}>
       <div onClick={e => e.stopPropagation()}
@@ -578,8 +640,12 @@ function TemplateBrandingModal({ templates, onClose }) {
           </div>
           <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded"><X size={16}/></button>
         </div>
+        <div className="p-6 space-y-6">{children}</div>
+      </div>
+    </div>
+  );
 
-        <div className="p-6 space-y-6">
+  return shell(<>
           <div className="flex flex-wrap gap-2" data-testid="branding-template-tabs">
             {templates.map(t => (
               <button key={t.id} onClick={() => setTemplateId(t.id)}
@@ -731,7 +797,6 @@ function TemplateBrandingModal({ templates, onClose }) {
               </BSection>
             </div>
           )}
-        </div>
 
         <div className="p-6 border-t border-[#E5E2D9] flex justify-between items-center sticky bottom-0 bg-white">
           <div className="text-[11px] text-[#8A8780]">
@@ -739,7 +804,7 @@ function TemplateBrandingModal({ templates, onClose }) {
           </div>
           <div className="flex gap-2">
             <button type="button" onClick={onClose}
-                    className="h-10 px-4 border border-[#E5E2D9] rounded-md text-sm">Cancel</button>
+                    className={`h-10 px-4 border border-[#E5E2D9] rounded-md text-sm ${inline ? "hidden" : ""}`}>Cancel</button>
             <button type="button" onClick={save} disabled={busy || !cfg}
                     data-testid="branding-save"
                     className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded-md text-sm font-medium">
@@ -747,9 +812,7 @@ function TemplateBrandingModal({ templates, onClose }) {
             </button>
           </div>
         </div>
-      </div>
-    </div>
-  );
+      </>);
 }
 
 function BSection({ title, desc, children }) {
@@ -936,3 +999,8 @@ function SendEmailModal({ cert, onClose, onSent }) {
     </div>
   );
 }
+
+// Iter 220g — re-export internals so the new customer-management
+// "Registration Certification" sub-module can reuse them without
+// duplicating the 900 lines of wizard / branding / email logic.
+export { Wizard, TemplateBrandingModal, SendEmailModal, TEMPLATE_ACCENTS };

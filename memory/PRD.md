@@ -11110,3 +11110,70 @@ automatically without operator intervention.
 - `frontend/src/App.js`
 - `frontend/src/pages/me/MeLayout.jsx`
 - `frontend/src/pages/me/MeDashboard.jsx`
+
+### Iter 220g (2026-02-06) — Registration form UX + Registration Certification sub-module
+
+**Registration form (`PublicRegister.jsx`)**
+- Back button moved out of the red hero and into the form footer of
+  every step, next to the "Continue / Review / Submit registration"
+  primary CTA. Header now shows just the Rescigo logo.
+- Defaults tuned to the values customers pick 90% of the time:
+  • `property_ownership` → **rented** (was `owner`)
+  • `registration_cert_required` → **false** ("No")
+- Combined with 220b's optional Haritha ID / auto-mapped zone, the form
+  is now single-step-submittable with zero mandatory extras.
+
+**Customer Management → Registration Certification (new sub-module)**
+- `frontend/src/pages/customers/CustomerRegistrationCerts.jsx` — new
+  page at `/customers/registration-certs` with four tabs:
+    1. **Settings** — inline TemplateBrandingModal (branding, header
+       text, footer, body placeholders, logos, signatories, watermark,
+       border image). All four built-in templates supported.
+    2. **Generate Certificate** — inline Wizard (customer search,
+       template select, waste categories, collection & disposal
+       agencies, registration & valid-until dates, notes) + new
+       **Course completed** checkbox that stitches into the payload
+       (`course_completed: true`) and can be rendered on the PDF.
+    3. **Generated Certificates** — full list with PDF / Print /
+       WhatsApp / Email / Delete actions.
+    4. **Certificate Requests (34 pending)** — every customer who
+       ticked "I need a Rescigo registration certificate for my
+       licence" on the public registration form. One-click **Generate**
+       jumps to the Generate tab pre-filled with that customer +
+       their declared waste types. Rows badge Issued / Pending.
+- `frontend/src/pages/admin/AdminRegCerts.jsx` — Wizard + Template
+  branding + Send-Email modals refactored to accept an `inline` prop
+  and a `prefillCustomer` prop; internals re-exported for reuse. The
+  existing Admin route (`/admin/registration-certs`) still works
+  untouched.
+- `frontend/src/components/layout/Sidebar.jsx` — added the new nav
+  item under "3. Customer Mgmt".
+- `frontend/src/App.js` — registered the new route.
+- `frontend/src/lib/ProtectedRoute.jsx` — permission mapping.
+- `backend/registration_cert_routes.py` — new endpoint
+  `GET /reg-certs/requests?include_issued=false`. Returns customers
+  with `registration_cert_required=true`, joined with any already-issued
+  certs so the UI can dim / relabel fulfilled rows without a second
+  lookup. Also honours `include_issued=true` for admins that want to
+  see the full opt-in list (e.g. re-issue).
+
+**Verified**
+- `pytest tests/test_iter220g_regcert_module.py` — 2/2 pass:
+  1. Public register accepts new defaults (`property_ownership=rented`,
+     `registration_cert_required=false`, no haritha).
+  2. `/reg-certs/requests` returns 34 pending rows in the preview DB
+     with `has_cert=false`; `include_issued=true` returns ≥ that set.
+- Full suite `pytest tests/test_iter220*.py` — 9/9 green.
+- Smoke screenshots at `/customers/registration-certs` show all four
+  tabs (Settings, Generate, Generated (12), Requests (34)) rendering
+  correctly, sidebar entry visible under Customer Mgmt.
+
+**Files touched**
+- `frontend/src/pages/customers/PublicRegister.jsx`
+- `frontend/src/pages/customers/CustomerRegistrationCerts.jsx` (new)
+- `frontend/src/pages/admin/AdminRegCerts.jsx`
+- `frontend/src/components/layout/Sidebar.jsx`
+- `frontend/src/lib/ProtectedRoute.jsx`
+- `frontend/src/App.js`
+- `backend/registration_cert_routes.py`
+- `backend/tests/test_iter220g_regcert_module.py` (new)

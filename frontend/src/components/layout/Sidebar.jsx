@@ -92,6 +92,7 @@ const MODULES = [
       { to: "/customers/referrals/partners", label: "Referral · Partners", icon: Handshake, perm: "customers.referrals_partners" },
       { to: "/customers/referrals/performance", label: "Referral · Performance", icon: ChartLine, perm: "customers.referrals_performance" },
       { to: "/customers/wallet", label: "Wallet Management", icon: Wallet, perm: "customers.list" },
+      { to: "/customers/registration-certs", label: "Registration Certification", icon: Certificate, perm: "settings.registration_certs" },
     ],
   },
   {

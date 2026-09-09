@@ -65,6 +65,7 @@ import AdminCareers from "./pages/admin/AdminCareers";
 import AdminManualPayments from "./pages/admin/AdminManualPayments";
 import AdminAgencies from "./pages/admin/AdminAgencies";
 import AdminRegCerts from "./pages/admin/AdminRegCerts";
+import CustomerRegistrationCerts from "./pages/customers/CustomerRegistrationCerts";
 import MediaLibrary from "./pages/admin/MediaLibrary";
 import ForGovernment from "./pages/marketing/ForGovernment";
 import ForCompanies from "./pages/marketing/ForCompanies";
@@ -484,6 +485,7 @@ function App() {
             <Route path="/admin/manual-payments" element={<P roles={["superadmin","admin","manager"]}><AdminManualPayments/></P>}/>
             <Route path="/admin/agencies" element={<P roles={["superadmin","admin"]}><AdminAgencies/></P>}/>
             <Route path="/admin/registration-certs" element={<P roles={["superadmin","admin"]}><AdminRegCerts/></P>}/>
+            <Route path="/customers/registration-certs" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><CustomerRegistrationCerts/></P>}/>
             <Route path="/admin/service-partners" element={<P roles={["superadmin","admin"]}><ServicePartnersAdmin/></P>}/>
 
             {/* Service Partner portal (Retail / Health / Delivery) — separate auth */}

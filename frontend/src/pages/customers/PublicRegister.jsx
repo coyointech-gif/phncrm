@@ -43,8 +43,8 @@ export default function PublicRegister() {
     address: "", landmark: "", house_no: "", house_name: "",
     state_id: "", district_id: "", lsgd_id: "", ward_id: "",
     haritha_mithram_id: "",
-    property_ownership: "owner",
-    registration_cert_required: null,
+    property_ownership: "rented",       // Iter 220g — default RENTED
+    registration_cert_required: false,  // Iter 220g — default NO
     vehicle_access: true, vehicle_type: "",
     customer_type: "residential", service_frequency: "weekly",
     primary_waste_types: [],  // Iter 73 — declared primary waste (D-BMW)
@@ -346,12 +346,8 @@ export default function PublicRegister() {
                 rescigo <span className="text-[#FECACA]">health</span>
               </div>
             </Link>
-            {step > 0 && !done && (
-              <button onClick={() => setStep(step - 1)} data-testid="reg-back-btn"
-                      className="text-[11px] font-bold bg-white/15 backdrop-blur border border-white/25 rounded-full px-3 py-1.5 inline-flex items-center gap-1 hover:bg-white/25 transition-colors">
-                <ArrowLeft size={11} weight="bold"/>Back
-              </button>
-            )}
+            {/* Iter 220g — Back button moved inside the form footer for
+                each step so it doesn't crowd the header. */}
           </div>
 
           <div className="relative flex items-start gap-2">
@@ -588,7 +584,12 @@ export default function PublicRegister() {
                           className="h-9 px-4 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-2 disabled:opacity-60 hover:bg-[#F7F6F2]">
                     <Target size={12} /> Re-fetch my current location
                   </button>
-                  <div className="flex justify-end">
+                  <div className="flex justify-between items-center">
+                    <button type="button" onClick={() => setStep(0)}
+                            data-testid="reg-back-btn-1"
+                            className="h-11 px-4 border border-[#E5E2D9] rounded-md text-xs font-bold text-[#5C5A55] inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+                      <ArrowLeft size={12} weight="bold"/>Back
+                    </button>
                     <button onClick={() => setStep(2)}
                             data-testid="reg-loc-continue"
                             className="h-11 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2">
@@ -756,7 +757,12 @@ export default function PublicRegister() {
                 )}
               </div>
 
-              <div className="col-span-2 flex justify-end">
+              <div className="col-span-2 flex justify-between items-center">
+                <button type="button" onClick={() => setStep(1)}
+                        data-testid="reg-back-btn-2"
+                        className="h-11 px-4 border border-[#E5E2D9] rounded-md text-xs font-bold text-[#5C5A55] inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+                  <ArrowLeft size={12} weight="bold"/>Back
+                </button>
                 <button onClick={() => setStep(3)} disabled={!details.name}
                         className="h-11 px-5 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded-md text-sm font-medium inline-flex items-center gap-2 disabled:opacity-50">
                   Review <ArrowRight size={14} weight="bold"/>
@@ -778,10 +784,17 @@ export default function PublicRegister() {
                 <Row k="Type" v={details.customer_type} />
                 <Row k="Frequency" v={details.service_frequency} />
               </div>
-              <button data-testid="reg-submit" onClick={submit}
-                      className="w-full h-11 bg-[#C25D38] hover:bg-[#A74E2F] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
-                Submit registration <ArrowRight size={14} weight="bold"/>
-              </button>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setStep(2)}
+                        data-testid="reg-back-btn-3"
+                        className="h-11 px-4 border border-[#E5E2D9] rounded-md text-xs font-bold text-[#5C5A55] inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
+                  <ArrowLeft size={12} weight="bold"/>Back
+                </button>
+                <button data-testid="reg-submit" onClick={submit}
+                        className="flex-1 h-11 bg-[#C25D38] hover:bg-[#A74E2F] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
+                  Submit registration <ArrowRight size={14} weight="bold"/>
+                </button>
+              </div>
             </div>
           )}
         </div>
