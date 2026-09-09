@@ -142,6 +142,11 @@ from wave2_routes import (  # noqa: E402
     me_router as wave2_me_router,
     seed_and_backfill as wave2_seed_backfill,
 )
+from wave3_routes import (  # noqa: E402
+    router as wave3_router,
+    me_router as wave3_me_router,
+    seed_and_backfill as wave3_seed_backfill,
+)
 from billing_rollup_routes import router as billing_rollup_router  # noqa: E402
 from about_routes import (  # noqa: E402
     public_router as about_public_router,
@@ -286,6 +291,8 @@ api_router.include_router(triage_me_router)
 api_router.include_router(insurance_router)
 api_router.include_router(wave2_router)
 api_router.include_router(wave2_me_router)
+api_router.include_router(wave3_router)
+api_router.include_router(wave3_me_router)
 api_router.include_router(billing_rollup_router)
 api_router.include_router(about_public_router)
 api_router.include_router(about_admin_router)
@@ -438,6 +445,10 @@ async def startup_event():
         await wave2_seed_backfill()
     except Exception as _e:   # noqa: BLE001
         logger.warning(f"wave2 seed skipped: {_e}")
+    try:
+        await wave3_seed_backfill()
+    except Exception as _e:   # noqa: BLE001
+        logger.warning(f"wave3 seed skipped: {_e}")
     logger.info("Startup complete. Fraud detection loop running.")
 
 

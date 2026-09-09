@@ -6,6 +6,84 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 226 (2026-02) — Wave 3 Kickoff + OP Widget + Pharmacy Ops + Nurse Mobile
+
+**Ask** — 4 items on top of Wave 2:
+  1. OP Booking Widget (customer-app): partner → slot → InstaBook → pay
+  2. Pharmacy Ops Console (admin): review Rx quotes, fix `unmatched[]`, dispatch
+  3. Nurse Mobile View (field): today's visits, tap-to-start, GPS check-in, vitals capture
+  4. Wave 3 backend: ABDM/ABHA linkage · provider payouts (Razorpay Route stub) · adverse-event register · reviews & NPS
+
+**Backend — `wave3_routes.py` (new, ~470 LOC)**
+
+- **ABDM / ABHA linkage**: `POST /health-services/abdm/link` (light
+  regex validation, upsert one link per customer), `GET /abdm/links`,
+  `POST /abdm/push` (consent-checked against `consent_hi_types`,
+  writes a queued `abha_pushes` row for the health-locker adapter).
+- **Provider Payouts**:
+  - `POST /health-services/payouts/preview` aggregates completed HSRs
+    into per-provider gross · commission (12%) · TDS (2% s.194J) ·
+    GST (18%) · net-payable.
+  - `POST /payouts/run` materialises the preview into
+    `provider_payouts` rows with `status=queued` under a shared
+    `run_id`.
+  - `GET /payouts/runs` (rolls up by run_id) and
+    `GET /payouts/runs/{id}` (per-provider detail).
+  - `POST /payouts/mark` sets `status=processed` with a
+    `razorpay_transfer_id` — the hook that a Razorpay Route worker
+    calls once the actual transfer clears.
+- **Adverse-event register**: `POST/GET/PATCH
+  /health-services/adverse-events` with severity ladder
+  (`near_miss → sentinel`) and status FSM
+  (`reported → under_review → rca_done → action_taken → closed`).
+  Every state change is history-logged, buckets returned on list.
+- **Reviews & NPS**: `POST /me/reviews` accepts rating (1-5) + optional
+  NPS (0-10) + comment + tags. Ratings ≤ 2 auto-open a
+  `review_tickets` row (`reason=low_rating`).
+  `GET /reviews` returns distribution + avg rating + NPS score
+  (promoters − detractors) / n.
+  `GET /reviews/leaderboard?days=` — top providers by avg rating.
+  `GET /reviews/tickets?status=` + `PATCH /reviews/tickets/{tid}`
+  to close.
+
+**Frontend — 3 new pages**
+
+- `pages/health-services/OpBookingWidget.jsx` (~200 LOC) at
+  `/me/op-book` — 3-step customer flow (partners → doctor + slot →
+  confirm). InstaBook toggle reveals tier grid (Swift ₹99 · Priority
+  ₹149 · Urgent ₹249). Confirmation card shows booking_no + slot +
+  priority-fee. Standalone (no admin auth needed).
+- `pages/health-services/PharmacyOpsConsole.jsx` (~200 LOC) at
+  `/health-services/pharmacy-ops` — status filter (quoted / confirmed
+  / cancelled / all), quote list with matched-vs-unmatched counts,
+  detail modal shows matched-drug table + red-highlighted
+  `unmatched[]` block with per-line "Match" button that opens a
+  drug-master search and promotes to matched. "Confirm & dispatch"
+  posts to `/me/pharmacy/quotes/{id}/accept` and creates the HSR.
+- `pages/health-services/NurseMobileView.jsx` (~200 LOC) at
+  `/nurse-app` — enter nurse id once (stored in localStorage), see
+  today's visits grouped by status. "Start visit" captures GPS
+  coords, flips to `in_progress`. "Complete visit" opens a modal
+  for BP / sugar / SpO₂ / temp + procedures + notes; GPS tag stashed
+  into `photo_urls`. Auto-refresh every 15 s.
+- Sidebar `5B. Health Services` gets **Pharmacy Ops · Rx Quotes**
+  entry between Corridor and Daily Care Analytics.
+
+**Verified**
+- Curl smoke: ABHA link with 14-digit ID → normalised, PHR push
+  queued; payouts preview + run with rows in `provider_payouts`;
+  adverse-event full FSM lifecycle; low-rating review auto-opens
+  ticket; NPS score computed correctly (5/9/4/8/3/6/1/2 sample →
+  count=5, distribution populated).
+- Screenshot `/me/op-book` shows step 1/3 with seeded "Lifeline
+  Ambulance" partner card.
+- Pytest `tests/test_iter226_wave3.py`: **10/10 green**
+  (ABHA link + bad format 400 + push + consent block 403 + no-link 400,
+   payouts preview + run + list, payout mark, AE full lifecycle,
+   review low-rating auto-ticket, high-rating no-ticket, reviews list
+   with NPS distribution, leaderboard, ticket close).
+- Full regression: **74/74 green** across iter220-226.
+
 ### Iter 225 (2026-02) — Wave-2 remaining: OP Appointments · Rx→Pharmacy · Home Nursing
 
 **Ask** — "Build Wave 2." Since AI Symptom Triage (iter223) and

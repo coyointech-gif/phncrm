@@ -149,6 +149,9 @@ import AmbulanceDispatch from "./pages/ambulance/AmbulanceDispatch";
 import AmbulancePublicPortal from "./pages/ambulance/AmbulancePublicPortal";
 import DailyCareAnalytics from "./pages/analytics/DailyCareAnalytics";
 import HealthOpsExtras from "./pages/health-services/HealthOpsExtras";
+import OpBookingWidget from "./pages/health-services/OpBookingWidget";
+import PharmacyOpsConsole from "./pages/health-services/PharmacyOpsConsole";
+import NurseMobileView from "./pages/health-services/NurseMobileView";
 import EmailLog from "./pages/finance/EmailLog";
 import Expenses from "./pages/finance/Expenses";
 import DailyBriefing from "./pages/operations/DailyBriefing";
@@ -547,6 +550,9 @@ function App() {
             <Route path="/ambulance/dispatch" element={<P roles={["superadmin","admin","manager","service_coordinator"]}><AmbulanceDispatch /></P>} />
             <Route path="/analytics/daily-care" element={<P roles={["superadmin","admin","manager"]}><DailyCareAnalytics /></P>} />
             <Route path="/health-services/extras" element={<P roles={["superadmin","admin","manager"]}><HealthOpsExtras /></P>} />
+            <Route path="/health-services/pharmacy-ops" element={<P roles={["superadmin","admin","manager","service_coordinator"]}><PharmacyOpsConsole /></P>} />
+            <Route path="/me/op-book" element={<OpBookingWidget />} />
+            <Route path="/nurse-app" element={<NurseMobileView />} />
             <Route path="/amb-public" element={<AmbulancePublicPortal />} />
             <Route path="/finance/emails" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><EmailLog /></P>} />
             <Route path="/finance/expenses" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><Expenses /></P>} />

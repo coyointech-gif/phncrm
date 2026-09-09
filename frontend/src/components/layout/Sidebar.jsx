@@ -6,7 +6,7 @@ import {
   Handshake, CaretLeft, CaretRight, Leaf, Calendar, CaretDown, Envelope,
   Wallet,
   GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer, Scales,
-  Sparkle, Phone, Bell, Clock, Heartbeat,
+  Sparkle, Phone, Bell, Clock, Heartbeat, Pill,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { api } from "../../lib/api";
@@ -141,6 +141,7 @@ const MODULES = [
       { to: "/health-services", label: "Command Centre", icon: Heartbeat, perm: "operations.planning" },
       { to: "/ambulance/dispatch", label: "Ambulance Dispatch", icon: Truck, perm: "operations.planning" },
       { to: "/health-services/extras", label: "Corridor · Insurance · Fairness", icon: ShieldCheck, perm: "operations.planning" },
+      { to: "/health-services/pharmacy-ops", label: "Pharmacy Ops · Rx Quotes", icon: Pill, perm: "operations.planning" },
       { to: "/analytics/daily-care", label: "Daily Care Analytics", icon: ChartLine, perm: "operations.planning" },
     ],
   },

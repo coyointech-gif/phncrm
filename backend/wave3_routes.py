@@ -1,0 +1,503 @@
+"""Iter 226 · Wave 3 kickoff.
+
+4 sub-modules in one router file:
+  1. ABDM / ABHA linkage — attach a patient's ABHA (Health ID) to
+     their profile, push consult notes / lab reports / prescriptions
+     to their PHR with consent.
+  2. Provider payouts (Razorpay Route stub) — daily / weekly runs,
+     commission + TDS + GST, downloadable statement.
+  3. Adverse-event register — provider-side reporting of any near-miss
+     / harm event, root-cause, corrective action, closure.
+  4. Reviews, ratings & NPS — post-service rating capture,
+     low-rating auto-tickets, provider leaderboard.
+
+Deliberately compact — this is the plumbing layer, deeper flows land
+in a later iteration.
+"""
+import hashlib
+import logging
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Optional, List, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from core import db, new_id, now_iso, audit, require_roles
+
+logger = logging.getLogger("wave3")
+
+router     = APIRouter(prefix="/health-services",  tags=["health-wave3"])
+me_router  = APIRouter(prefix="/me",                tags=["health-wave3-customer"])
+
+ADMIN_DEP = require_roles("superadmin", "admin", "manager",
+                             "service_coordinator", "finance")
+
+
+# ==================================================================
+# 1. ABDM / ABHA linkage
+# ==================================================================
+_ABHA_REGEX = re.compile(r"^\d{2}-\d{4}-\d{4}-\d{4}$|^\d{14}$")
+
+
+class AbhaLinkIn(BaseModel):
+    customer_id: str
+    abha_id: str             # 14-digit or "xx-xxxx-xxxx-xxxx"
+    abha_address: Optional[str] = None   # e.g. "priya@abdm"
+    consent_purpose: Literal["care_mgmt", "self_read", "billing"] = "care_mgmt"
+    consent_hi_types: Optional[List[str]] = None   # OPConsultation / Prescription / DiagnosticReport
+    consent_expires_on: Optional[str] = None       # ISO date
+
+
+class AbhaPushIn(BaseModel):
+    customer_id: str
+    doc_type: Literal["OPConsultation", "Prescription", "DiagnosticReport",
+                       "DischargeSummary", "HealthDocumentRecord"]
+    fhir_bundle_ref: Optional[str] = None    # opaque payload ref
+    hsr_id: Optional[str] = None
+    display: Optional[str] = None
+    encounter_date: Optional[str] = None
+
+
+def _validate_abha(abha: str) -> str:
+    """Normalise + light-validate an ABHA ID."""
+    if not _ABHA_REGEX.match(abha or ""):
+        raise HTTPException(400, "Invalid ABHA format · expected 14 digits or xx-xxxx-xxxx-xxxx")
+    return abha.replace("-", "")
+
+
+@router.post("/abdm/link")
+async def abha_link(body: AbhaLinkIn, user: dict = Depends(ADMIN_DEP)):
+    norm = _validate_abha(body.abha_id)
+    doc = {
+        "id": new_id(),
+        "tenant_id": user["tenant_id"],
+        "customer_id": body.customer_id,
+        "abha_id": body.abha_id,
+        "abha_id_norm": norm,
+        "abha_address": body.abha_address,
+        "consent_purpose": body.consent_purpose,
+        "consent_hi_types": body.consent_hi_types or [
+            "OPConsultation","Prescription","DiagnosticReport"],
+        "consent_expires_on": body.consent_expires_on,
+        "linked_at": now_iso(),
+        "linked_by": user["id"],
+        "status": "active",
+    }
+    # Upsert on customer_id — one ABHA per customer
+    await db.abha_links.update_one(
+        {"tenant_id": user["tenant_id"], "customer_id": body.customer_id},
+        {"$set": doc}, upsert=True)
+    await audit(user["tenant_id"], user["id"], "abdm.link",
+                body.customer_id, meta={"abha": body.abha_id})
+    return doc
+
+
+@router.get("/abdm/links")
+async def list_abha_links(user: dict = Depends(ADMIN_DEP)):
+    rows = await db.abha_links.find(
+        {"tenant_id": user["tenant_id"]}, {"_id": 0}).sort(
+        "linked_at", -1).to_list(500)
+    return {"links": rows, "count": len(rows)}
+
+
+@router.post("/abdm/push")
+async def abha_push(body: AbhaPushIn, user: dict = Depends(ADMIN_DEP)):
+    """Queue a PHR push. In production this hits the ABDM Gateway;
+    in this env we write a queued row that the health-locker adapter
+    consumes async."""
+    link = await db.abha_links.find_one(
+        {"tenant_id": user["tenant_id"], "customer_id": body.customer_id,
+          "status": "active"}, {"_id": 0})
+    if not link:
+        raise HTTPException(400, "Customer has no active ABHA link")
+    if body.doc_type not in (link.get("consent_hi_types") or []):
+        raise HTTPException(403, "Consent does not cover this doc_type")
+    doc = {
+        "id": new_id(),
+        "tenant_id": user["tenant_id"],
+        "customer_id": body.customer_id,
+        "abha_id_norm": link["abha_id_norm"],
+        "doc_type": body.doc_type,
+        "hsr_id": body.hsr_id,
+        "fhir_bundle_ref": body.fhir_bundle_ref,
+        "display": body.display,
+        "encounter_date": body.encounter_date or now_iso(),
+        "status": "queued",
+        "created_at": now_iso(),
+    }
+    await db.abha_pushes.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/abdm/pushes")
+async def list_pushes(days: int = 30, user: dict = Depends(ADMIN_DEP)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    rows = await db.abha_pushes.find(
+        {"tenant_id": user["tenant_id"], "created_at": {"$gte": since}},
+        {"_id": 0}).sort("created_at", -1).to_list(500)
+    return {"pushes": rows, "count": len(rows)}
+
+
+# ==================================================================
+# 2. Provider Payouts (Razorpay Route stub)
+# ==================================================================
+class PayoutRunIn(BaseModel):
+    from_date: str    # YYYY-MM-DD
+    to_date: str
+    commission_pct: float = 12.0
+    tds_pct: float = 2.0     # section 194J
+    gst_pct: float = 18.0    # reverse-charge if applicable
+    partner_ids: Optional[List[str]] = None
+
+
+class PayoutMarkIn(BaseModel):
+    payout_id: str
+    razorpay_transfer_id: Optional[str] = None
+    status: Literal["queued", "processed", "failed"] = "processed"
+    note: Optional[str] = None
+
+
+@router.post("/payouts/preview")
+async def preview_payouts(body: PayoutRunIn, user: dict = Depends(ADMIN_DEP)):
+    """Aggregate completed HSRs into a per-partner payout run.
+    Uses the seeded catalogue's `base_price` as the gross for now —
+    later this reads from a real revenue ledger."""
+    q = {"tenant_id": user["tenant_id"], "status": "completed",
+          "completed_at": {"$gte": f"{body.from_date}",
+                              "$lte": f"{body.to_date}T23:59:59"}}
+    if body.partner_ids:
+        q["provider_id"] = {"$in": body.partner_ids}
+    # Sum by provider via aggregation
+    pipeline = [
+        {"$match": q},
+        {"$lookup": {"from": "services_catalogue",
+                       "localField": "service_code",
+                       "foreignField": "code", "as": "svc"}},
+        {"$unwind": {"path": "$svc", "preserveNullAndEmptyArrays": True}},
+        {"$group": {
+            "_id": "$provider_id",
+            "provider_name": {"$first": "$provider_name"},
+            "hsr_count": {"$sum": 1},
+            "gross": {"$sum": {"$ifNull": ["$svc.base_price", 0]}},
+        }},
+        {"$sort": {"gross": -1}},
+    ]
+    rows = [r async for r in db.health_service_requests.aggregate(pipeline)]
+    out = []
+    for r in rows:
+        if not r.get("_id"): continue
+        gross = float(r.get("gross") or 0)
+        commission = round(gross * body.commission_pct / 100, 2)
+        tds = round(commission * body.tds_pct / 100, 2)
+        gst = round(commission * body.gst_pct / 100, 2)
+        net = round(gross - commission - tds, 2)
+        out.append({
+            "provider_id": r["_id"],
+            "provider_name": r.get("provider_name"),
+            "hsr_count": r.get("hsr_count", 0),
+            "gross": gross,
+            "commission": commission,
+            "tds": tds,
+            "gst": gst,
+            "net_payable": net,
+        })
+    return {"rows": out, "total_gross": sum(r["gross"] for r in out),
+             "total_net": sum(r["net_payable"] for r in out),
+             "from_date": body.from_date, "to_date": body.to_date}
+
+
+@router.post("/payouts/run")
+async def run_payouts(body: PayoutRunIn, user: dict = Depends(ADMIN_DEP)):
+    """Materialise a payout run — creates one `provider_payouts` row per
+    provider with `status=queued`. Finance ops marks each processed after
+    Razorpay Route transfer succeeds."""
+    preview = await preview_payouts(body, user)
+    run_id = new_id()
+    docs = []
+    for r in preview["rows"]:
+        docs.append({
+            "id": new_id(),
+            "run_id": run_id,
+            "tenant_id": user["tenant_id"],
+            **r,
+            "from_date": body.from_date,
+            "to_date": body.to_date,
+            "status": "queued",
+            "created_at": now_iso(),
+            "created_by": user["id"],
+        })
+    if docs:
+        await db.provider_payouts.insert_many(docs)
+    await audit(user["tenant_id"], user["id"], "payouts.run",
+                run_id, meta={"rows": len(docs),
+                                 "gross": preview["total_gross"]})
+    return {"run_id": run_id, "rows": len(docs),
+             "total_gross": preview["total_gross"],
+             "total_net": preview["total_net"]}
+
+
+@router.get("/payouts/runs")
+async def list_payout_runs(days: int = 90, user: dict = Depends(ADMIN_DEP)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    pipeline = [
+        {"$match": {"tenant_id": user["tenant_id"],
+                      "created_at": {"$gte": since}}},
+        {"$group": {
+            "_id": "$run_id",
+            "from_date": {"$first": "$from_date"},
+            "to_date":   {"$first": "$to_date"},
+            "rows":      {"$sum": 1},
+            "total_gross": {"$sum": "$gross"},
+            "total_net":   {"$sum": "$net_payable"},
+            "queued":     {"$sum": {"$cond":[{"$eq":["$status","queued"]},1,0]}},
+            "processed":  {"$sum": {"$cond":[{"$eq":["$status","processed"]},1,0]}},
+            "failed":     {"$sum": {"$cond":[{"$eq":["$status","failed"]},1,0]}},
+            "created_at": {"$first": "$created_at"},
+        }},
+        {"$sort": {"created_at": -1}},
+    ]
+    rows = [r async for r in db.provider_payouts.aggregate(pipeline)]
+    return {"runs": rows, "count": len(rows)}
+
+
+@router.get("/payouts/runs/{run_id}")
+async def get_payout_run(run_id: str, user: dict = Depends(ADMIN_DEP)):
+    rows = await db.provider_payouts.find(
+        {"run_id": run_id, "tenant_id": user["tenant_id"]},
+        {"_id": 0}).to_list(500)
+    if not rows: raise HTTPException(404, "Run not found")
+    return {"run_id": run_id, "rows": rows,
+             "total_gross": sum(r["gross"] for r in rows),
+             "total_net":   sum(r["net_payable"] for r in rows)}
+
+
+@router.post("/payouts/mark")
+async def mark_payout(body: PayoutMarkIn, user: dict = Depends(ADMIN_DEP)):
+    upd = {"status": body.status, "updated_at": now_iso(),
+             "updated_by": user["id"]}
+    if body.razorpay_transfer_id:
+        upd["razorpay_transfer_id"] = body.razorpay_transfer_id
+    if body.note: upd["note"] = body.note
+    r = await db.provider_payouts.update_one(
+        {"id": body.payout_id, "tenant_id": user["tenant_id"]},
+        {"$set": upd})
+    if not r.matched_count:
+        raise HTTPException(404, "Payout row not found")
+    return await db.provider_payouts.find_one(
+        {"id": body.payout_id}, {"_id": 0})
+
+
+# ==================================================================
+# 3. Adverse-event register
+# ==================================================================
+_AE_SEVERITY = ["near_miss", "no_harm", "minor", "moderate", "severe", "sentinel"]
+_AE_STATUS   = ["reported", "under_review", "rca_done", "action_taken", "closed"]
+
+
+class AdverseEventIn(BaseModel):
+    provider_id: Optional[str] = None
+    hsr_id: Optional[str] = None
+    reported_by: Optional[str] = None
+    reported_by_role: Optional[str] = None
+    event_at: str
+    severity: Literal["near_miss","no_harm","minor","moderate","severe","sentinel"] = "near_miss"
+    category: Optional[str] = None
+    description: str = Field(..., min_length=5)
+    patient_name: Optional[str] = None
+    patient_phone: Optional[str] = None
+
+
+class AdverseEventUpdate(BaseModel):
+    status: Optional[Literal["reported","under_review","rca_done","action_taken","closed"]] = None
+    root_cause: Optional[str] = None
+    corrective_action: Optional[str] = None
+    medical_officer_note: Optional[str] = None
+
+
+@router.post("/adverse-events")
+async def report_ae(body: AdverseEventIn, user: dict = Depends(ADMIN_DEP)):
+    doc = body.model_dump()
+    doc.update({
+        "id": new_id(),
+        "ae_no": "AE" + datetime.now(timezone.utc).strftime("%y%m%d")
+                    + new_id().replace("-", "")[:5].upper(),
+        "tenant_id": user["tenant_id"],
+        "status": "reported",
+        "created_at": now_iso(),
+        "created_by": user["id"],
+        "history": [{"at": now_iso(), "status": "reported",
+                      "by": user["id"]}],
+    })
+    await db.adverse_events.insert_one(doc)
+    doc.pop("_id", None)
+    await audit(user["tenant_id"], user["id"], "adverse_event.report",
+                doc["id"], meta={"severity": body.severity})
+    return doc
+
+
+@router.get("/adverse-events")
+async def list_ae(status: Optional[str] = None,
+                    severity: Optional[str] = None,
+                    days: int = 90,
+                    user: dict = Depends(ADMIN_DEP)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    q = {"tenant_id": user["tenant_id"], "created_at": {"$gte": since}}
+    if status: q["status"] = status
+    if severity: q["severity"] = severity
+    rows = await db.adverse_events.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(500)
+    buckets = {"by_status": {}, "by_severity": {}}
+    for r in rows:
+        buckets["by_status"][r["status"]] = buckets["by_status"].get(r["status"], 0) + 1
+        buckets["by_severity"][r["severity"]] = buckets["by_severity"].get(r["severity"], 0) + 1
+    return {"events": rows, "count": len(rows), **buckets,
+             "flow": _AE_STATUS, "severities": _AE_SEVERITY}
+
+
+@router.patch("/adverse-events/{aid}")
+async def update_ae(aid: str, body: AdverseEventUpdate,
+                       user: dict = Depends(ADMIN_DEP)):
+    p = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    if not p: raise HTTPException(400, "No fields")
+    p["updated_at"] = now_iso()
+    push = {"at": now_iso(), "by": user["id"], "fields": list(p.keys())}
+    if body.status: push["status"] = body.status
+    await db.adverse_events.update_one(
+        {"id": aid, "tenant_id": user["tenant_id"]},
+        {"$set": p, "$push": {"history": push}})
+    return await db.adverse_events.find_one({"id": aid}, {"_id": 0})
+
+
+# ==================================================================
+# 4. Reviews, Ratings & NPS
+# ==================================================================
+class ReviewIn(BaseModel):
+    hsr_id: Optional[str] = None
+    booking_id: Optional[str] = None
+    provider_id: Optional[str] = None
+    customer_id: Optional[str] = None
+    customer_name: Optional[str] = None
+    rating: int = Field(..., ge=1, le=5)
+    nps: Optional[int] = Field(default=None, ge=0, le=10)
+    comment: Optional[str] = None
+    tags: Optional[List[str]] = None
+
+
+@me_router.post("/reviews")
+async def submit_review(body: ReviewIn, request: Request):
+    """Customer posts a review after service. Ratings ≤ 2 auto-open a
+    grievance ticket for CRM to follow up."""
+    tid = "tenant_rescigo_default"
+    doc = body.model_dump()
+    doc.update({
+        "id": new_id(),
+        "review_no": "RV" + datetime.now(timezone.utc).strftime("%y%m%d")
+                        + new_id().replace("-", "")[:5].upper(),
+        "tenant_id": tid,
+        "created_at": now_iso(),
+    })
+    await db.reviews.insert_one(doc)
+    # Auto-ticket on low rating
+    ticket_id = None
+    if body.rating <= 2:
+        ticket_id = new_id()
+        await db.review_tickets.insert_one({
+            "id": ticket_id,
+            "tenant_id": tid,
+            "review_id": doc["id"],
+            "provider_id": body.provider_id,
+            "hsr_id": body.hsr_id,
+            "reason": "low_rating",
+            "status": "open",
+            "created_at": now_iso(),
+        })
+    doc.pop("_id", None)
+    doc["auto_ticket_id"] = ticket_id
+    return doc
+
+
+@router.get("/reviews")
+async def list_reviews(days: int = 30, min_rating: Optional[int] = None,
+                          provider_id: Optional[str] = None,
+                          user: dict = Depends(ADMIN_DEP)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    q = {"tenant_id": user["tenant_id"], "created_at": {"$gte": since}}
+    if min_rating is not None: q["rating"] = {"$gte": min_rating}
+    if provider_id: q["provider_id"] = provider_id
+    rows = await db.reviews.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(500)
+    # Distribution + NPS
+    dist = {i: 0 for i in range(1, 6)}
+    nps_scores = []
+    for r in rows:
+        dist[r["rating"]] = dist.get(r["rating"], 0) + 1
+        if r.get("nps") is not None: nps_scores.append(r["nps"])
+    nps = None
+    if nps_scores:
+        promoters = sum(1 for n in nps_scores if n >= 9)
+        detractors = sum(1 for n in nps_scores if n <= 6)
+        nps = round((promoters - detractors) / len(nps_scores) * 100, 1)
+    return {"reviews": rows, "count": len(rows),
+             "distribution": dist,
+             "avg_rating": round(sum(r["rating"] for r in rows)/len(rows), 2) if rows else 0,
+             "nps": nps, "nps_responses": len(nps_scores)}
+
+
+@router.get("/reviews/leaderboard")
+async def provider_leaderboard(days: int = 30,
+                                  user: dict = Depends(ADMIN_DEP)):
+    """Per-provider avg rating + review count over N days."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    pipeline = [
+        {"$match": {"tenant_id": user["tenant_id"],
+                      "created_at": {"$gte": since},
+                      "provider_id": {"$ne": None}}},
+        {"$group": {"_id": "$provider_id",
+                      "n": {"$sum": 1},
+                      "avg": {"$avg": "$rating"},
+                      "low_ratings": {"$sum": {"$cond":[{"$lte":["$rating",2]},1,0]}}}},
+        {"$sort": {"avg": -1, "n": -1}},
+        {"$limit": 50},
+    ]
+    rows = [{"provider_id": r["_id"], "reviews": r["n"],
+              "avg_rating": round(r["avg"], 2),
+              "low_ratings": r["low_ratings"]}
+             async for r in db.reviews.aggregate(pipeline)]
+    return {"leaderboard": rows, "count": len(rows)}
+
+
+@router.get("/reviews/tickets")
+async def list_review_tickets(status: str = "open",
+                                 user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"]}
+    if status and status != "all": q["status"] = status
+    rows = await db.review_tickets.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(200)
+    return {"tickets": rows, "count": len(rows)}
+
+
+@router.patch("/reviews/tickets/{tid}")
+async def close_review_ticket(tid: str, note: Optional[str] = None,
+                                 user: dict = Depends(ADMIN_DEP)):
+    r = await db.review_tickets.update_one(
+        {"id": tid, "tenant_id": user["tenant_id"]},
+        {"$set": {"status":"closed", "closed_at": now_iso(),
+                    "closed_by": user["id"], "resolution_note": note}})
+    if not r.matched_count: raise HTTPException(404, "Ticket not found")
+    return {"closed": True}
+
+
+async def seed_and_backfill() -> None:
+    try:
+        await db.abha_links.create_index(
+            [("tenant_id",1),("customer_id",1)], unique=True)
+        await db.abha_pushes.create_index([("tenant_id",1),("created_at",-1)])
+        await db.provider_payouts.create_index([("run_id",1)])
+        await db.provider_payouts.create_index([("tenant_id",1),("created_at",-1)])
+        await db.adverse_events.create_index([("tenant_id",1),("created_at",-1)])
+        await db.reviews.create_index([("tenant_id",1),("provider_id",1)])
+        await db.reviews.create_index([("tenant_id",1),("created_at",-1)])
+    except Exception as e:
+        logger.warning(f"wave3 index setup skipped: {e}")
