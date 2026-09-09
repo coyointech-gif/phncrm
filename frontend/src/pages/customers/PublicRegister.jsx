@@ -272,14 +272,11 @@ export default function PublicRegister() {
   const submit = async () => {
     if (!details.lsgd_id) return toast.error("LSGD is required");
     if (!details.ward_id) return toast.error("Ward is required");
-    if (!(details.haritha_mithram_id || "").trim()) {
-      return toast.error("Haritha Mithram ID is mandatory");
-    }
+    // Iter 220 — Haritha Mithram ID + Health Zone mapping are no longer
+    // hard blockers. Admin fills / maps them during verification. The
+    // Hygiene module stays locked until the account is verified.
     if (details.registration_cert_required === null) {
       return toast.error("Please indicate whether you need a registration certificate for licence");
-    }
-    if (zoneInfo.status === "missing") {
-      return toast.error("Selected ward is not mapped to any Health Zone — please contact support");
     }
     try {
       await api.post("/public/register", {
@@ -295,7 +292,7 @@ export default function PublicRegister() {
         district_id: details.district_id || null,
         lsgd_id: details.lsgd_id || null,
         ward_id: details.ward_id || null,
-        haritha_mithram_id: details.haritha_mithram_id.trim(),
+        haritha_mithram_id: (details.haritha_mithram_id || "").trim() || null,
         property_ownership: details.property_ownership || "owner",
         registration_cert_required: details.registration_cert_required,
         vehicle_access: !!details.vehicle_access,
@@ -678,20 +675,21 @@ export default function PublicRegister() {
                 <label className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] block mb-1.5">Health Zone (auto)</label>
                 <div className={`h-10 px-3 inline-flex items-center gap-2 rounded-md border w-full text-sm ${
                   zoneInfo.status === "ok" ? "bg-[#EFF3EE] border-[#2D5A27] text-[#2D5A27]" :
-                  zoneInfo.status === "missing" ? "bg-[#F4C7B9] border-[#C25D38] text-[#7A2E18]" :
+                  zoneInfo.status === "missing" ? "bg-[#FFF8E6] border-[#B58412] text-[#7A5A11]" :
                   "bg-[#F7F6F2] border-[#E5E2D9] text-[#8A8780]"
                 }`} data-testid="reg-zone-display">
                   {!details.ward_id && <span>Select a ward first</span>}
                   {details.ward_id && zoneInfo.status === "loading" && <span>Resolving…</span>}
                   {zoneInfo.status === "ok" && <span><strong>{zoneInfo.name}</strong> — auto-assigned</span>}
-                  {zoneInfo.status === "missing" && <span>⚠ {zoneInfo.error}</span>}
+                  {zoneInfo.status === "missing" && (
+                    <span>Not mapped yet — admin will assign this during verification.</span>
+                  )}
                 </div>
               </div>
 
-              <TxtField label="Haritha Mithram ID *" testid="reg-haritha"
+              <TxtField label="Haritha Mithram ID (optional)" testid="reg-haritha"
                         value={details.haritha_mithram_id}
-                        onChange={(v) => setDetails(d => ({ ...d, haritha_mithram_id: v }))}
-                        required />
+                        onChange={(v) => setDetails(d => ({ ...d, haritha_mithram_id: v }))} />
 
               <div className="col-span-2 pt-2 border-t border-[#E5E2D9]">
                 <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55] mb-2">Property ownership *</div>

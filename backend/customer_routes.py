@@ -134,6 +134,10 @@ class PublicRegisterIn(CustomerIn):
     # OTP is used ONLY for registration + password reset; every
     # subsequent /me/login uses this PIN.
     pin: Optional[str] = None
+    # Iter 220 — Haritha Mithram ID is OPTIONAL for public self-signup.
+    # Admin fills it during verification if the customer hasn't obtained
+    # it yet. The main `CustomerIn` schema (admin form) still requires it.
+    haritha_mithram_id: Optional[str] = None
 
 
 async def _ensure_unique_phone(tenant_id: str, phone_normalized: Optional[str],
@@ -1801,7 +1805,11 @@ async def public_register(body: PublicRegisterIn, request: Request):
     norm, hard, soft = await _build_normalized_and_detect(tenant_id, body)
     lsgd_name = await _resolve_lsgd_name(tenant_id, body.lsgd_id)
     customer_code = await generate_customer_code(tenant_id, lsgd_name)
-    zone_id = await _require_ward_zone(tenant_id, body.ward_id, body.lsgd_id)
+    # Iter 220 — for public self-signup, do NOT hard-fail if the selected
+    # ward has no Health Zone mapping yet. The customer lands in
+    # `pending_verification` and admin assigns the zone during verification.
+    # Hygiene remains locked until verification anyway (see frontend gate).
+    zone_id = await _auto_map_zone(tenant_id, body.ward_id) if body.ward_id else None
     payload = body.model_dump(exclude={"otp", "pin"})
     # Pop the referral inputs — `attach_referral_meta` resolves them into
     # `referred_by_customer_id` / `partner_*` / `registration_source`.

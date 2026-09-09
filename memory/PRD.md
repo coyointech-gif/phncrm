@@ -10833,3 +10833,42 @@ the entire Hygiene module behind a "Verification pending" lock screen.
 - `frontend/src/pages/me/MeVerificationGate.jsx` (new)
 - `frontend/src/App.js`
 - `frontend/src/pages/me/MeLayout.jsx`
+
+### Iter 220b (2026-02-06) — Optional Haritha ID & unmapped Health Zone at self-signup
+
+**Goal**
+Let customers finish self-registration even when they don't have a
+Haritha Mithram ID handy or when their ward hasn't been mapped to a
+Health Zone yet. Admin fills both during verification. Hygiene stays
+locked until verified (Iter 220 gate).
+
+**Backend**
+- `backend/customer_routes.py`
+  - `PublicRegisterIn.haritha_mithram_id` overridden to `Optional[str]`
+    (the admin `CustomerIn` schema is untouched — office-side entry is
+    still strict).
+  - `POST /public/register` now uses `_auto_map_zone(...)` instead of
+    `_require_ward_zone(...)`. An unmapped ward stores `zone_id=None`
+    and lets the office assign the zone during verification.
+
+**Frontend**
+- `frontend/src/pages/customers/PublicRegister.jsx`
+  - Dropped the two hard-blocking `toast.error` guards
+    ("Haritha Mithram ID is mandatory" / "Selected ward is not mapped
+    to any Health Zone…").
+  - Haritha field re-labelled `Haritha Mithram ID (optional)` and no
+    longer marked `required`. Submitted as `null` when blank.
+  - Zone-missing UI recoloured amber (info) with copy:
+    "Not mapped yet — admin will assign this during verification."
+
+**Verified**
+- `pytest tests/test_iter220_public_register_optional.py` — end-to-end
+  self-signup with **no haritha_mithram_id** and a **fake ward_id** (no
+  zone mapping) returns 200 and the customer lands in
+  `pending_verification` with `zone_id=None`.
+- Existing `pytest tests/test_iter220_hygiene_gate.py` still passes.
+
+**Files touched**
+- `backend/customer_routes.py`
+- `backend/tests/test_iter220_public_register_optional.py` (new)
+- `frontend/src/pages/customers/PublicRegister.jsx`
