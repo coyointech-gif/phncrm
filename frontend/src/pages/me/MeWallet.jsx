@@ -5,13 +5,13 @@
  *   • Recharge via Razorpay (min ₹500)
  *   • Transaction history
  */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { custApi, formatErr } from "../../lib/customerApi";
 import {
   ArrowLeft, Wallet, Plus, ArrowUpRight, ArrowDownLeft,
-  CheckCircle, Warning, Gift, CurrencyInr, Clock,
+  CheckCircle, Warning, Gift, CurrencyInr, Clock, ArrowClockwise,
 } from "@phosphor-icons/react";
 
 function loadScript(src) {
@@ -37,14 +37,71 @@ export default function MeWallet() {
   const [data, setData] = useState(null);
   const [amount, setAmount] = useState("1000");
   const [busy, setBusy] = useState(false);
+  // Iter 220e — auto-refresh polling. Whenever a pending recharge is
+  // visible we lightly poll `/me/wallet` so the credit lands in the UI
+  // the moment the Razorpay webhook (or the 15-min reconcile cron)
+  // finalises it — no manual refresh needed. `pollingReason` is only
+  // rendered when the user just clicked Pay, so we get a nice "Waiting
+  // for confirmation…" banner without spooking existing customers who
+  // opened the page cold.
+  const [pollingReason, setPollingReason] = useState(null);   // "checkout" | null
+  const pollTimer = useRef(null);
+  const pollDeadline = useRef(0);
 
   const load = async () => {
     try {
       const r = await custApi.get("/me/wallet");
       setData(r.data);
+      return r.data;
     } catch (e) { toast.error(formatErr(e)); }
+    return null;
   };
   useEffect(() => { load(); }, []);
+
+  // Iter 220e — as long as any pending recharge_gateway is visible, poll
+  // every 6 s so the user sees the credit land automatically. We keep
+  // polling for up to 3 minutes after checkout was opened, or as long as
+  // pending rows are visible (with a 6-min ceiling from mount) so a cold
+  // page doesn't hammer the API forever.
+  useEffect(() => {
+    const hasPending = (data?.recent_txns || []).some(
+      (t) => t.kind === "recharge_gateway" && t.status === "pending",
+    );
+    // Clear any active timer if there's nothing to wait for.
+    if (!hasPending && pollingReason !== "checkout") {
+      if (pollTimer.current) { clearInterval(pollTimer.current); pollTimer.current = null; }
+      return;
+    }
+    if (pollTimer.current) return;   // already running
+    // Set / extend the deadline
+    if (!pollDeadline.current) {
+      pollDeadline.current = Date.now() + (pollingReason === "checkout" ? 180_000 : 360_000);
+    }
+    pollTimer.current = setInterval(async () => {
+      if (Date.now() > pollDeadline.current) {
+        clearInterval(pollTimer.current); pollTimer.current = null; pollDeadline.current = 0;
+        return;
+      }
+      const before = data?.balance ?? 0;
+      const fresh = await load();
+      if (!fresh) return;
+      const stillPending = (fresh.recent_txns || []).some(
+        (t) => t.kind === "recharge_gateway" && t.status === "pending",
+      );
+      if (fresh.balance > before) {
+        toast.success(`₹${fresh.balance - before} credited to your wallet`);
+      }
+      if (!stillPending) {
+        // Nothing pending anymore — stop polling.
+        clearInterval(pollTimer.current); pollTimer.current = null; pollDeadline.current = 0;
+        setPollingReason(null);
+      }
+    }, 6000);
+    return () => {
+      if (pollTimer.current) { clearInterval(pollTimer.current); pollTimer.current = null; }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.recent_txns, pollingReason]);
 
   const recharge = async () => {
     const amt = Number(amount);
@@ -67,11 +124,28 @@ export default function MeWallet() {
           try {
             const v = await custApi.post("/me/wallet/recharge/verify", resp);
             toast.success(`₹${v.data.credited} credited to your wallet`);
+            setPollingReason(null);
             load();
-          } catch (e) { toast.error(formatErr(e)); }
+          } catch (e) {
+            // Iter 220e — verify can fail on dodgy networks / UPI intents.
+            // Fall through to the webhook + reconcile flow: keep polling
+            // and reassure the user the credit is on its way.
+            toast.message("Payment received — confirming with the bank…", {
+              description: "Your wallet will update automatically.",
+              duration: 5000,
+            });
+          }
         },
-        modal: { ondismiss: () => setBusy(false) },
+        modal: {
+          ondismiss: () => setBusy(false),
+        },
       });
+      // Arm the auto-refresh WINDOW before opening the modal so a
+      // successful UPI-intent capture (where the modal never returns)
+      // still finalises via polling.
+      setPollingReason("checkout");
+      pollDeadline.current = Date.now() + 180_000;
+      load();
       rzp.open();
     } catch (e) { toast.error(formatErr(e)); }
     setBusy(false);
@@ -145,9 +219,29 @@ export default function MeWallet() {
 
       {/* Recent txns */}
       <div>
-        <div className="text-[10px] uppercase tracking-widest text-gray-400 font-bold mb-2">
-          Transactions
+        <div className="flex items-center justify-between mb-2">
+          <div className="text-[10px] uppercase tracking-widest text-gray-400 font-bold">
+            Transactions
+          </div>
+          <button onClick={() => load()} data-testid="wallet-refresh"
+                  className="text-[10px] uppercase tracking-widest text-[#DC2626] font-bold inline-flex items-center gap-1">
+            <ArrowClockwise size={11} weight="bold" className={pollTimer.current ? "animate-spin" : ""}/>
+            Refresh
+          </button>
         </div>
+        {/* Iter 220e — pending recharge banner: reassures the customer
+            that their wallet will update automatically, no need to
+            re-pay. Only shown while a pending gateway row is visible. */}
+        {(data?.recent_txns || []).some((t) => t.kind === "recharge_gateway" && t.status === "pending") && (
+          <div className="mb-2 rounded-md border border-[#F9E4B7] bg-[#FEF7E6] px-3 py-2 flex items-center gap-2"
+               data-testid="wallet-pending-banner">
+            <ArrowClockwise size={13} weight="bold" className="text-[#B58412] animate-spin shrink-0"/>
+            <div className="flex-1 min-w-0">
+              <div className="text-[12px] font-bold text-[#7A5A11]">Confirming your payment…</div>
+              <div className="text-[10px] text-[#7A5A11]">Your wallet will update as soon as the bank confirms — usually under a minute.</div>
+            </div>
+          </div>
+        )}
         {!data ? (
           <div className="text-xs text-gray-500 text-center py-4">Loading…</div>
         ) : data.recent_txns.length === 0 ? (

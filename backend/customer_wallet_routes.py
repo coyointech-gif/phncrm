@@ -13,12 +13,16 @@ Storage:
 """
 from datetime import datetime, timezone
 from typing import Optional, List
+import asyncio
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from core import db, new_id, now_iso, get_current_customer, get_current_user
 from payment_providers import get_provider
+
+logger = logging.getLogger("rescigo")
 
 router = APIRouter(tags=["customer-wallet"])
 
@@ -740,24 +744,25 @@ async def admin_wallet_txns(
     return {"txns": rows, "count": len(rows)}
 
 
-@router.post("/admin/wallet/reconcile")
-async def reconcile_pending_recharges(user: dict = Depends(get_current_user)):
-    """Re-check every `pending` gateway recharge against Razorpay and:
-      • Credit the wallet if the order is now captured/paid.
-      • Delete stale rows older than 24 h that are still not captured.
+async def _reconcile_pending_recharges(tenant_id: Optional[str] = None,
+                                        actor: str = "cron") -> dict:
+    """Re-check pending Razorpay wallet recharges and:
+      • credit wallets whose orders are now captured;
+      • expire rows older than 24 h that are still not captured.
 
-    Solves the case where a customer's payment was captured at Razorpay
-    but the client never posted `/verify` (network drop, closed app, UPI
-    intent flow). Safe to run on a cron. Returns a summary."""
+    Scope is optionally limited to one tenant (used by the sync
+    endpoint); a `None` tenant sweeps every tenant (used by the cron).
+    Safe to run repeatedly — the underlying `_credit` is atomic and the
+    pending placeholder is deleted after a successful credit."""
     p = get_provider("razorpay")
     if not p:
-        raise HTTPException(503, "Razorpay is not configured")
+        return {"checked": 0, "credited": 0, "expired": 0,
+                "still_pending": 0, "errors": [{"error": "razorpay not configured"}]}
 
-    pending = await db.customer_wallet_txns.find(
-        {"tenant_id": user["tenant_id"], "kind": "recharge_gateway",
-         "status": "pending"},
-        {"_id": 0},
-    ).to_list(length=1000)
+    query: dict = {"kind": "recharge_gateway", "status": "pending"}
+    if tenant_id:
+        query["tenant_id"] = tenant_id
+    pending = await db.customer_wallet_txns.find(query, {"_id": 0}).to_list(length=2000)
 
     credited = 0
     still_pending = 0
@@ -785,7 +790,7 @@ async def reconcile_pending_recharges(user: dict = Depends(get_current_user)):
                     "razorpay_order_id": oid,
                     "razorpay_payment_id": captured.get("id"),
                     "source": "razorpay_reconciler",
-                    "reconciled_by": user["id"],
+                    "reconciled_by": actor,
                     "reconciled_at": now_iso(),
                 })
                 await db.customer_wallet_txns.delete_one(
@@ -794,7 +799,7 @@ async def reconcile_pending_recharges(user: dict = Depends(get_current_user)):
                 await db.audit_logs.insert_one({
                     "id": new_id(), "tenant_id": row["tenant_id"],
                     "action": "wallet.recharge.reconciled",
-                    "actor_id": user["id"], "customer_id": row["customer_id"],
+                    "actor_id": actor, "customer_id": row["customer_id"],
                     "meta": {"razorpay_order_id": oid,
                              "razorpay_payment_id": captured.get("id"),
                              "amount": int(row["amount"])},
@@ -805,8 +810,7 @@ async def reconcile_pending_recharges(user: dict = Depends(get_current_user)):
                 errors.append({"order_id": oid, "error": he.detail})
             continue
 
-        # Not captured — expire if older than 24 h so the "pending"
-        # count in the customer profile doesn't grow forever.
+        # Not captured yet — expire after 24 h so the queue can't grow forever.
         try:
             created = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00"))
         except Exception:
@@ -820,10 +824,56 @@ async def reconcile_pending_recharges(user: dict = Depends(get_current_user)):
         else:
             still_pending += 1
 
-    return {
-        "checked": len(pending),
-        "credited": credited,
-        "expired": expired,
-        "still_pending": still_pending,
-        "errors": errors,
-    }
+    return {"checked": len(pending), "credited": credited,
+            "expired": expired, "still_pending": still_pending,
+            "errors": errors}
+
+
+@router.post("/admin/wallet/reconcile")
+async def reconcile_pending_recharges(user: dict = Depends(get_current_user)):
+    """Admin trigger — reconciles pending recharges scoped to the caller's
+    tenant. Also runs on a 15-minute background cron (`_reconcile_loop`)
+    so most captures self-heal without operator intervention."""
+    return await _reconcile_pending_recharges(
+        tenant_id=user["tenant_id"], actor=user["id"],
+    )
+
+
+# ══════════════════════════════════════════════════════════════════
+# Iter 220e — Background cron: reconcile every 15 minutes
+# ══════════════════════════════════════════════════════════════════
+_reconcile_task = None
+RECONCILE_INTERVAL_SECONDS = 15 * 60   # 15 minutes
+
+
+async def _reconcile_loop():
+    """Sweep every tenant every 15 min so a captured-but-unverified
+    Razorpay recharge lands in the wallet without an operator having to
+    click the admin button. First run waits 60 s so the API is warm."""
+    await asyncio.sleep(60)
+    while True:
+        try:
+            result = await _reconcile_pending_recharges(actor="cron")
+            if result.get("credited") or result.get("expired") or result.get("errors"):
+                logger.info(
+                    "[wallet-reconcile] checked=%s credited=%s expired=%s "
+                    "still_pending=%s errors=%s",
+                    result.get("checked"), result.get("credited"),
+                    result.get("expired"), result.get("still_pending"),
+                    len(result.get("errors") or []),
+                )
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"[wallet-reconcile] loop error: {e}")
+        await asyncio.sleep(RECONCILE_INTERVAL_SECONDS)
+
+
+def start_reconcile_loop():
+    global _reconcile_task
+    if _reconcile_task is None or _reconcile_task.done():
+        _reconcile_task = asyncio.create_task(_reconcile_loop())
+
+
+def stop_reconcile_loop():
+    global _reconcile_task
+    if _reconcile_task and not _reconcile_task.done():
+        _reconcile_task.cancel()

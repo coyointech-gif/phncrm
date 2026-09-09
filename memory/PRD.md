@@ -11016,3 +11016,57 @@ Razorpay** once. That single call will pull the captured
 `pay_TYjeVLCooPgHyw` (₹1000, 8714145951) and credit the customer's
 wallet retroactively. Going forward the webhook handles this
 automatically without operator intervention.
+
+### Iter 220e (2026-02-06) — Wallet Auto-Refresh (customer) + 15-min Reconcile Cron
+
+**Task 1 — Reconcile cron**
+- Refactored `customer_wallet_routes.reconcile_pending_recharges` so the
+  same sweeper serves both the admin endpoint (tenant-scoped) and a
+  background loop (`tenant_id=None` sweeps every tenant).
+- Added `_reconcile_loop` + `start_reconcile_loop / stop_reconcile_loop`.
+  Loop cadence: **15 min** (`RECONCILE_INTERVAL_SECONDS = 900`); first
+  run waits 60 s so the API is warm; each cycle logs a summary line
+  only when it actually did something (credited / expired / errors)
+  to keep logs quiet.
+- Wired into `backend/server.py` startup & shutdown hooks alongside
+  the existing fraud/sync loops.
+- Result: a captured-but-unverified Razorpay wallet recharge now
+  self-heals within 15 minutes even if the operator never opens the
+  Wallet Transactions page.
+
+**Task 2 — Customer auto-refresh**
+- `frontend/src/pages/me/MeWallet.jsx`:
+  - Tracks pending `recharge_gateway` rows and starts a light 6 s
+    poll on `/me/wallet`. Auto-stops when no pending rows remain, or
+    after 3 min post-checkout / 6 min from mount to protect the API.
+  - Fires a `toast.success("₹<X> credited")` the instant the balance
+    increments while the page is open.
+  - New amber **"Confirming your payment…"** banner with animated
+    spinner reassures the customer that their wallet will update on
+    its own — no need to re-pay when the checkout callback fails
+    (network drop / UPI-intent flow).
+  - Even when `/me/wallet/recharge/verify` errors out post-checkout,
+    we now toast a soft message and rely on the webhook / poll path
+    instead of showing a red error.
+  - Added a manual **Refresh** button beside the Transactions header
+    for impatient users.
+
+**Verified**
+- `pytest tests/test_iter220e_reconcile_cron.py` — 2/2 pass:
+  1. `start_reconcile_loop` / `stop_reconcile_loop` are safe.
+  2. `_reconcile_pending_recharges(tenant_id=None)` expires a stale
+     synthetic pending row across tenants.
+- Full suite `pytest tests/test_iter220*.py` — 8/8 green.
+- Smoke screenshot at `/me/wallet` for customer 9019069059 with a
+  freshly injected `pending recharge_gateway` row shows the
+  "Confirming your payment…" banner + PENDING pill on the txn row +
+  Refresh CTA. Removing the row and reloading returns the page to its
+  normal state without polling.
+
+**Files touched**
+- `backend/customer_wallet_routes.py` (split reconcile → shared helper
+  + endpoint + loop)
+- `backend/server.py` (start/stop reconcile loop)
+- `backend/tests/test_iter220e_reconcile_cron.py` (new)
+- `frontend/src/pages/me/MeWallet.jsx` (polling, banner, refresh CTA,
+  soft verify failure handling)

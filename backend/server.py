@@ -46,7 +46,11 @@ from customer_health_profile_routes import router as customer_health_profile_rou
 from customer_pregnancy_baby_routes import router as customer_pregnancy_baby_router  # noqa: E402
 from customer_pet_inventory_routes import router as customer_pet_inventory_router  # noqa: E402
 from customer_elder_kids_routes import router as customer_elder_kids_router  # noqa: E402
-from customer_wallet_routes import router as customer_wallet_router  # noqa: E402
+from customer_wallet_routes import (
+    router as customer_wallet_router,
+    start_reconcile_loop as start_wallet_reconcile,
+    stop_reconcile_loop as stop_wallet_reconcile,
+)  # noqa: E402
 from customer_app_cms_routes import router as customer_app_cms_router  # noqa: E402
 from ad_banner_routes import router as ad_banner_router  # noqa: E402
 from alarm_sound_routes import router as alarm_sound_router  # noqa: E402
@@ -377,9 +381,14 @@ async def startup_event():
     fraud_start()
     site_pages_start_health_loop()
     sync_start()
+    # Iter 220e — 15-min cron: reconcile pending Razorpay wallet
+    # recharges so captured-but-unverified payments self-heal without
+    # operator action.
+    start_wallet_reconcile()
     logger.info("Startup complete. Fraud detection loop running.")
 
 
 @app.on_event("shutdown")
 async def shutdown():
     sync_stop()
+    stop_wallet_reconcile()
