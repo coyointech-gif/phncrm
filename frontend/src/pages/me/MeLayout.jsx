@@ -106,6 +106,16 @@ export default function MeLayout() {
 
   useEffect(() => { setDrawerOpen(false); }, [location.pathname]);
 
+  // Iter 220f — always land at the top of the page when navigating
+  // between customer routes. Avoids the "middle of a long page"
+  // surprise after tapping a nav item or the browser back button.
+  useEffect(() => {
+    // `instant` sidesteps the smooth-scroll spring so the top is
+    // ready by the time the new page paints.
+    try { window.scrollTo({ top: 0, left: 0, behavior: "instant" }); }
+    catch { window.scrollTo(0, 0); }
+  }, [location.pathname]);
+
   // Pull unread alert count (chat/notifications). Non-critical; hush errors.
   useEffect(() => {
     if (!customer) return;

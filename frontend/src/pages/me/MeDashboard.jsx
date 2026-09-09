@@ -8,10 +8,11 @@ import {
   FirstAidKit, Wheelchair, ClipboardText, HandHeart,
   Bell, MagnifyingGlass, QrCode, User, Wallet, Gift, UsersThree,
   Pill, HouseSimple, DotsNine, Virus, HandSoap, Ambulance, ShareNetwork, Clock,
-  CheckCircle,
+  CheckCircle, Lock,
 } from "@phosphor-icons/react";
 import { ISSUE_TAGS } from "../../lib/grievanceTags";
 import { custApi } from "../../lib/customerApi";
+import { useCustAuth } from "../../lib/customerAuth";
 import { toast } from "sonner";
 import { RIGO_AVATAR_URL } from "../../components/rigo";
 import { MeStagger } from "./MeUI";
@@ -45,6 +46,17 @@ export default function MeDashboard() {
   const [deliveryAlert, setDeliveryAlert] = useState(null);
   const [reqOpen, setReqOpen] = useState(false);
   const cms = useCustomerCms();
+  const { customer } = useCustAuth();
+  // Iter 220f — mirror the routing gate on the home page so pending /
+  // rejected customers can't sneak into hygiene flows via the tiles
+  // (Biomedical Waste, Buy Bags, Gloves, Request-a-pickup, Upcoming
+  // pickup card, "Buy Bags" CTA at the bottom, etc). Tiles marked
+  // `hygiene: true` are routed to `/me/hygiene` instead so the
+  // customer sees the friendly verification lock screen with the
+  // Chat / Contact-us CTAs.
+  const custStatus = (customer?.status || "").toLowerCase();
+  const isUnverified = custStatus && custStatus !== "active";
+  const hygieneGate = "/me/hygiene";
 
   const loadBags = () => {
     custApi.get("/me/bags/summary").then(r => setBagSummary(r.data)).catch(() => {});
@@ -108,12 +120,12 @@ export default function MeDashboard() {
                      : "Good evening";
 
   const primaryServices = [
-    { key: "biomedical-waste", label: "Biomedical\nWaste", icon: Virus,        tone: "red",    to: "/me/requests?new=1" },
+    { key: "biomedical-waste", label: "Biomedical\nWaste", icon: Virus,        tone: "red",    to: "/me/requests?new=1",      hygiene: true },
     { key: "medicine-order",   label: "Medicine\nOrder",   icon: Pill,         tone: "green",  to: "/me/services/pharmacy" },
     { key: "health-services",  label: "Health\nServices",  icon: Stethoscope,  tone: "blue",   to: "/me/health" },
     { key: "rent-equipments",  label: "Rent\nEquipments",  icon: Wheelchair,   tone: "purple", to: "/me/services/rentals" },
-    { key: "buy-bags",         label: "Buy Biohazard\nBags", icon: ShoppingBag, tone: "orange", to: "/me/services?s=bags" },
-    { key: "gloves-supply",    label: "Gloves\nSupply",    icon: HandSoap,     tone: "mint",   to: "/me/services?s=gloves" },
+    { key: "buy-bags",         label: "Buy Biohazard\nBags", icon: ShoppingBag, tone: "orange", to: "/me/services?s=bags",     hygiene: true },
+    { key: "gloves-supply",    label: "Gloves\nSupply",    icon: HandSoap,     tone: "mint",   to: "/me/services?s=gloves",   hygiene: true },
     { key: "order-supplies",   label: "Order\nSupplies",   icon: Package,      tone: "amber",  to: "/me/orders" },
     { key: "more",             label: "More\nServices",    icon: DotsNine,     tone: "slate",  to: "/me/services" },
   ];
@@ -166,8 +178,12 @@ export default function MeDashboard() {
               We care for health. You focus on life.
             </p>
 
-            {/* Live status ring — next pickup / active bookings */}
-            {nextPickup ? (
+            {/* Live status ring — next pickup / active bookings.
+                Iter 220f — for unverified customers we route both the
+                "Next pickup" chip and the "Request a pickup" CTA to
+                the Hygiene gate so they cannot enter waste-management
+                flows before verification. */}
+            {nextPickup && !isUnverified ? (
               <button
                 type="button"
                 onClick={() => window.location.href = "/me/tracking"}
@@ -190,16 +206,20 @@ export default function MeDashboard() {
               </button>
             ) : (
               <Link
-                to="/me/requests?action=new"
-                data-testid="me-hero-request"
+                to={isUnverified ? hygieneGate : "/me/requests?action=new"}
+                data-testid={isUnverified ? "me-hero-request-locked" : "me-hero-request"}
                 className="mt-3 inline-flex items-center gap-3 bg-white/15 hover:bg-white/25 backdrop-blur-md text-white rounded-2xl border border-white/25 pl-3 pr-4 py-2 active:scale-[0.98] transition-transform"
               >
-                <div className="w-9 h-9 rounded-full bg-white text-[#DC2626] flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.25)]">
-                  <Plus size={18} weight="bold"/>
+                <div className="relative w-9 h-9 rounded-full bg-white text-[#DC2626] flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.25)]">
+                  {isUnverified ? <Lock size={16} weight="fill"/> : <Plus size={18} weight="bold"/>}
                 </div>
                 <div>
-                  <div className="text-[9px] uppercase tracking-[0.18em] text-white/70 font-bold">Book now</div>
-                  <div className="text-[12px] font-bold leading-tight">Request a pickup</div>
+                  <div className="text-[9px] uppercase tracking-[0.18em] text-white/70 font-bold">
+                    {isUnverified ? "Verification pending" : "Book now"}
+                  </div>
+                  <div className="text-[12px] font-bold leading-tight">
+                    {isUnverified ? "Unlock hygiene pickups" : "Request a pickup"}
+                  </div>
                 </div>
               </Link>
             )}
@@ -273,18 +293,28 @@ export default function MeDashboard() {
           </div>
           <MeStagger stagger={30}>
             <div className="grid grid-cols-4 gap-3">
-              {primaryServices.map(s => (
-                <Link key={s.key} to={s.to}
+              {primaryServices.map(s => {
+                const locked = isUnverified && s.hygiene;
+                const to = locked ? hygieneGate : s.to;
+                return (
+                <Link key={s.key} to={to}
                       data-testid={`primary-${s.key}`}
                       className="flex flex-col items-center gap-1.5 active:scale-[0.95] transition-transform">
-                  <div className={`w-16 h-16 rounded-2xl flex items-center justify-center ${svcTones[s.tone]}`}>
+                  <div className={`relative w-16 h-16 rounded-2xl flex items-center justify-center ${svcTones[s.tone]} ${locked ? "opacity-70" : ""}`}>
                     <s.icon size={26} weight="duotone"/>
+                    {locked && (
+                      <span data-testid={`primary-${s.key}-lock`}
+                            className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-[#F59E0B] text-white flex items-center justify-center ring-2 ring-white shadow-sm">
+                        <Lock size={11} weight="fill"/>
+                      </span>
+                    )}
                   </div>
-                  <span className="text-[11px] font-semibold text-[#374151] leading-tight text-center whitespace-pre-line">
+                  <span className={`text-[11px] font-semibold leading-tight text-center whitespace-pre-line ${locked ? "text-gray-400" : "text-[#374151]"}`}>
                     {s.label}
                   </span>
                 </Link>
-              ))}
+                );
+              })}
             </div>
           </MeStagger>
         </div>

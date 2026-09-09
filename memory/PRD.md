@@ -11070,3 +11070,43 @@ automatically without operator intervention.
 - `backend/tests/test_iter220e_reconcile_cron.py` (new)
 - `frontend/src/pages/me/MeWallet.jsx` (polling, banner, refresh CTA,
   soft verify failure handling)
+
+### Iter 220f (2026-02-06) — Complete Hygiene block + scroll-to-top on every route change
+
+**What changed**
+1. Wrapped **all** hygiene-adjacent customer routes in `VerifiedCustomerOnly`,
+   not just `/me/hygiene`. Newly-gated: `/me/requests`, `/me/bookings`,
+   `/me/tracking`, `/me/tracking/:id`, `/me/dues`, `/me/certificates`.
+   Health, Wallet, Profile, Chat, marketplace (`/me/services/...`) and
+   Care remain open for pending customers.
+2. `MeDashboard.jsx` — marked the three hygiene tiles on the home grid
+   (`Biomedical Waste`, `Buy Biohazard Bags`, `Gloves Supply`) with a
+   `hygiene: true` flag. For unverified customers those tiles now:
+   • re-route to `/me/hygiene` (which shows the friendly gate),
+   • render at 70% opacity with an amber lock badge on the tile icon,
+   • use a muted label colour.
+3. Hero CTA on home now swaps to **"🔒 Verification pending — Unlock
+   hygiene pickups"** for unverified customers instead of showing the
+   "Request a pickup" button. Verified customers see the original CTA.
+4. Any deep-link (Upcoming Pickup card, Book quick-action, Buy-Bags
+   footer CTA, `/me/tracking`, `/me/dues`, etc.) that used to slip past
+   the gate now lands on the same verification lock screen because the
+   routes themselves are gated.
+5. **Scroll-to-top on route change** — added a `useEffect` in
+   `MeLayout.jsx` that fires on every `location.pathname` change and
+   scrolls `window` to `{top:0, left:0}` (falls back to `scrollTo(0,0)`
+   for older browsers). Every navigation now lands at the top of the
+   new page.
+
+**Verified (smoke on customer 9446580240 — pending_verification)**
+- Home renders with lock badge on Biomedical Waste / Buy Bags / Gloves
+  and NO lock on Medicine / Health / Rent Equipments.
+- Hero CTA shows "🔒 VERIFICATION PENDING — Unlock hygiene pickups".
+- Tapping Biomedical Waste tile lands on the verification gate.
+- Scrolling to `y=1255` then navigating to another route returns
+  `window.scrollY = 0`.
+
+**Files touched**
+- `frontend/src/App.js`
+- `frontend/src/pages/me/MeLayout.jsx`
+- `frontend/src/pages/me/MeDashboard.jsx`

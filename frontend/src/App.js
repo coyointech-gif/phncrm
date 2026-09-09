@@ -315,16 +315,22 @@ function App() {
               <Route path="/me/login" element={<MeLogin />} />
               <Route path="/me" element={<MeLayout />}>
                 <Route index element={<MeDashboard />} />
-                <Route path="bookings" element={<MeBookings />} />
-                <Route path="requests" element={<MeRequests />} />
-                <Route path="tracking" element={<MeTrackingList />} />
-                <Route path="tracking/:id" element={<MeTracking />} />
-                <Route path="dues" element={<MeDues />} />
+                {/* Iter 220f — Hygiene service pages are ALL gated behind
+                    account verification (not just the /me/hygiene hub).
+                    Requests, bookings, tracking, dues and certificates
+                    all deal with waste-management workflows that need
+                    a verified account. Health / Wallet / Profile /
+                    Chat / marketplace remain open. */}
+                <Route path="bookings" element={<VerifiedCustomerOnly moduleLabel="Hygiene Bookings"><MeBookings /></VerifiedCustomerOnly>} />
+                <Route path="requests" element={<VerifiedCustomerOnly moduleLabel="Pickup Requests"><MeRequests /></VerifiedCustomerOnly>} />
+                <Route path="tracking" element={<VerifiedCustomerOnly moduleLabel="Pickup Tracking"><MeTrackingList /></VerifiedCustomerOnly>} />
+                <Route path="tracking/:id" element={<VerifiedCustomerOnly moduleLabel="Pickup Tracking"><MeTracking /></VerifiedCustomerOnly>} />
+                <Route path="dues" element={<VerifiedCustomerOnly moduleLabel="Hygiene Dues"><MeDues /></VerifiedCustomerOnly>} />
+                <Route path="certificates" element={<VerifiedCustomerOnly moduleLabel="Certificates"><MeCertificates /></VerifiedCustomerOnly>} />
                 <Route path="affiliate" element={<MeAffiliate />} />
                 <Route path="profile" element={<MeProfile />} />
                 <Route path="chat" element={<MeChat />} />
                 <Route path="customer-care" element={<MeCustomerCare />} />
-                <Route path="certificates" element={<MeCertificates />} />
                 <Route path="services" element={<MeServicesHub />} />
                 <Route path="services/partner/:id" element={<MePartnerDetail />} />
                 <Route path="services/:subcategory" element={<MeServicePartners />} />
