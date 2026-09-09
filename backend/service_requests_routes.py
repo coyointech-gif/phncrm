@@ -1213,6 +1213,8 @@ async def schedule_request(rid: str, body: ScheduleIn,
     }
     # Iter 220h — persist the supervising office staff (per-SR). Name
     # is joined for the UI to render without a second lookup.
+    supervisor_notify_id = None
+    supervisor_notify_name = None
     if body.supervising_office_staff_id:
         os_user = await db.users.find_one(
             {"id": body.supervising_office_staff_id, "tenant_id": tid},
@@ -1222,6 +1224,8 @@ async def schedule_request(rid: str, body: ScheduleIn,
             raise HTTPException(404, "Supervising office staff not found")
         upd["supervising_office_staff_id"] = body.supervising_office_staff_id
         upd["supervising_office_staff_name"] = os_user.get("name") or os_user.get("email")
+        supervisor_notify_id = body.supervising_office_staff_id
+        supervisor_notify_name = upd["supervising_office_staff_name"]
     task_id = None
     if body.auto_create_task:
         task_id = await _create_task_for_request(tid, sr, body, user)
@@ -1241,7 +1245,34 @@ async def schedule_request(rid: str, body: ScheduleIn,
         merged = {**sr, **upd, "id": rid}
         wa_result = await _send_whatsapp(tid, merged, actor=user,
                                            trigger="auto_schedule")
-    return {"success": True, "task_id": task_id, "whatsapp": wa_result}
+    # Iter 220i — in-app push to the supervising office staff so they
+    # don't have to poll the dashboard. Uses the shared `notifications`
+    # collection with `recipient_type="user"` (new bell in the admin
+    # topbar reads this). Non-blocking; log-and-swallow.
+    if supervisor_notify_id:
+        try:
+            slot_txt = f" · {body.scheduled_slot}" if body.scheduled_slot else ""
+            await db.notifications.insert_one({
+                "id": new_id(), "tenant_id": tid,
+                "recipient_type": "user",
+                "recipient_id": supervisor_notify_id,
+                "kind": "sr_supervisor_assigned",
+                "subject": f"You’re supervising {sr.get('customer_name') or 'a pickup'}",
+                "body": (
+                    f"{sr.get('request_no') or ''} — "
+                    f"{sr.get('service_category') or 'Service request'} scheduled for "
+                    f"{body.scheduled_date}{slot_txt}."
+                ),
+                "service_request_id": rid,
+                "customer_id": sr.get("customer_id"),
+                "created_at": _utcnow().isoformat(),
+                "read_at": None, "dismissed_at": None,
+            })
+        except Exception as e:  # noqa: BLE001
+            import logging as _l
+            _l.getLogger("rescigo").warning(f"[sr_supervisor_notify] failed: {e}")
+    return {"success": True, "task_id": task_id, "whatsapp": wa_result,
+            "supervisor_notified": bool(supervisor_notify_id)}
 
 
 @router.post("/service-requests/{rid}/reschedule")

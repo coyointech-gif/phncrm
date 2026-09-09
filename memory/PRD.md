@@ -11244,3 +11244,64 @@ automatically without operator intervention.
 - `backend/tests/test_iter220h_sr_supervisor.py` (new)
 - `frontend/src/pages/operations/ServiceRequestList.jsx`
 - `frontend/src/pages/operations/Assignments.jsx`
+
+### Iter 220i (2026-02-06) — SR Supervisor in-app push + attention blinks
+
+**In-app push to the supervising office staff**
+- `POST /service-requests/{rid}/schedule` now writes a
+  `sr_supervisor_assigned` row into `db.notifications` whenever a
+  `supervising_office_staff_id` is present, with `recipient_type="user"`
+  and the supervisor's id — subject line + body carry the SR
+  request-no, service category, scheduled date & slot. Response
+  envelope adds `supervisor_notified: bool`.
+- New module `backend/user_notifications_routes.py` exposes:
+  • `GET /notifications/me?limit=&unread_only=`
+  • `GET /notifications/me/unread-count`
+  • `PATCH /notifications/{id}/read`
+  • `POST /notifications/mark-all-read`
+- Registered in `server.py`.
+- Frontend `NotificationBell.jsx` — new bell in the admin Topbar
+  showing an unread badge, opens a 96×420 dropdown listing recent
+  notifications (unread → amber background, dot). Clicking an item
+  marks it read AND deep-links to `/operations/service-requests/{id}`.
+  Polls unread-count every 60 s.
+
+**My Responsible Customers · attention blinks**
+- `/operations/assignments/my-responsible-customers` now computes:
+  • `sr_overdue_red` — true when a SCHEDULED/APPROVED/IN_PROGRESS SR
+    exists whose `scheduled_date` is in the past OR is today and the
+    clock has passed 2 PM IST without completion.
+  • `no_recent_sr_green` — true when this customer has not created a
+    new SR in the last 13 days.
+  • `days_since_last_sr` for the green "Idle Xd" pill.
+- Frontend `Assignments.jsx::MyResponsibleCustomers`:
+  • Red-pulse row (`mrc-blink-red` + inset shadow + `Overdue` badge)
+    when `sr_overdue_red === true`.
+  • Green-pulse row (`mrc-blink-green` + `Idle Xd` badge) when
+    `no_recent_sr_green === true` and not overdue.
+  • Two new `@keyframes` (`mrc-blink-red-kf`, `mrc-blink-green-kf`)
+    added to `frontend/src/index.css`.
+
+**Verified**
+- `pytest tests/test_iter220i_supervisor_push.py` — 2/2 pass:
+  1. Scheduling with a supervisor writes exactly one
+     `sr_supervisor_assigned` notification; the supervisor's bell
+     `/notifications/me/unread-count` sees +1 and marking read works.
+  2. `sr_overdue_red` + `no_recent_sr_green` are booleans on every
+     row + `days_since_last_sr` is computed.
+- Full suite `pytest tests/test_iter220*.py` — 14/14 green.
+- Smoke on `/operations/assignments` → My Responsible Customers:
+  the seeded PRIME MOTORSHOW row (last SR 21 days ago) rendered with
+  the green pulse, "Idle 21d" pill, and left inset shadow. Bell
+  icon visible in topbar with panel opening on click.
+
+**Files touched**
+- `backend/service_requests_routes.py`
+- `backend/assignments_routes.py`
+- `backend/user_notifications_routes.py` (new)
+- `backend/server.py`
+- `backend/tests/test_iter220i_supervisor_push.py` (new)
+- `frontend/src/pages/operations/Assignments.jsx`
+- `frontend/src/components/layout/NotificationBell.jsx` (new)
+- `frontend/src/components/layout/Topbar.jsx`
+- `frontend/src/index.css`

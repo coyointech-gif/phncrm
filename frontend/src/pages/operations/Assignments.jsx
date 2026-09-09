@@ -1820,12 +1820,36 @@ function MyResponsibleCustomers({ officeUsers = [], locations = {} }) {
                 </td>
               </tr>
             )}
-            {filteredRows.map((r, i) => (
+            {filteredRows.map((r, i) => {
+              // Iter 220i — attention colouring
+              // • red pulse when a scheduled SR is past 2 PM without completion
+              // • green pulse when this customer has not created an SR in 13d
+              const rowTone = r.sr_overdue_red
+                ? "mrc-blink-red bg-[#FEE2E2]"
+                : r.no_recent_sr_green
+                ? "mrc-blink-green bg-[#F0FDF4]"
+                : (i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]");
+              return (
               <tr key={r.customer_id}
-                  className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}
-                  data-testid={`mrc-row-${r.customer_id}`}>
+                  className={rowTone}
+                  data-testid={`mrc-row-${r.customer_id}`}
+                  data-blink={r.sr_overdue_red ? "red" : r.no_recent_sr_green ? "green" : ""}>
                 <td className="px-4 py-2.5">
-                  <div className="font-semibold text-[#1A1A1A] truncate max-w-[220px]">{r.name || "—"}</div>
+                  <div className="flex items-center gap-1.5">
+                    <div className="font-semibold text-[#1A1A1A] truncate max-w-[220px]">{r.name || "—"}</div>
+                    {r.sr_overdue_red && (
+                      <span data-testid={`mrc-overdue-${r.customer_id}`}
+                            className="px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] rounded-full bg-[#DC2626] text-white font-bold animate-pulse">
+                        Overdue
+                      </span>
+                    )}
+                    {r.no_recent_sr_green && !r.sr_overdue_red && (
+                      <span data-testid={`mrc-idle-${r.customer_id}`}
+                            className="px-1.5 py-0.5 text-[9px] uppercase tracking-[0.14em] rounded-full bg-[#15803D] text-white font-bold animate-pulse">
+                        Idle {r.days_since_last_sr != null ? `${r.days_since_last_sr}d` : ">13d"}
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[10px] text-[#8A8780] font-mono">{r.phone} · {r.customer_code || "—"}</div>
                 </td>
                 <td className="px-4 py-2.5 text-[11px]">
@@ -1907,7 +1931,8 @@ function MyResponsibleCustomers({ officeUsers = [], locations = {} }) {
                   </Link>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

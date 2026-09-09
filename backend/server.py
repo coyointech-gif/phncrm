@@ -34,6 +34,7 @@ from sr_inbox_routes import router as sr_inbox_router
 from sr_alert_routes import router as sr_alert_router
 from operations_timing_routes import router as operations_timing_router
 from assignments_routes import router as assignments_router, start_expiry_loop as start_assign_expiry
+from user_notifications_routes import router as user_notifications_router  # noqa: E402
 from reply_templates_routes import router as reply_templates_router  # noqa: E402
 from voice_grievance_routes import router as voice_grievance_router, ensure_voice_indexes  # noqa: E402
 from chat_routes import router as chat_router, ensure_chat_indexes  # noqa: E402
@@ -196,6 +197,7 @@ api_router.include_router(sr_inbox_router)
 api_router.include_router(operations_timing_router)
 api_router.include_router(sr_alert_router)
 api_router.include_router(assignments_router)
+api_router.include_router(user_notifications_router)
 api_router.include_router(reply_templates_router)
 api_router.include_router(voice_grievance_router)
 api_router.include_router(chat_router)

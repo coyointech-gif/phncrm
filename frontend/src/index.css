@@ -146,6 +146,27 @@ code {
   box-shadow: inset 3px 0 0 #7A2E18;
 }
 
+/* Iter 220i — Operations · My Responsible Customers row blinks.
+   Red = a scheduled SR passed 2 PM without completion.
+   Green = customer has not created a new SR in 13+ days. */
+@keyframes mrc-blink-red-kf {
+  0%, 100% { background-color: #FEE2E2; }
+  50%      { background-color: #F9C5C5; }
+}
+.mrc-blink-red {
+  animation: mrc-blink-red-kf 1.6s ease-in-out infinite;
+  box-shadow: inset 3px 0 0 #DC2626;
+}
+@keyframes mrc-blink-green-kf {
+  0%, 100% { background-color: #F0FDF4; }
+  50%      { background-color: #BBF7D0; }
+}
+.mrc-blink-green {
+  animation: mrc-blink-green-kf 2.2s ease-in-out infinite;
+  box-shadow: inset 3px 0 0 #15803D;
+}
+
+
 /* Iter 134 — Daily Briefing print styles */
 @media print {
   body.printing-briefing .no-print,

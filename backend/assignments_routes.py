@@ -1311,6 +1311,22 @@ async def my_responsible_customers(
                 "scheduled_date": "$scheduled_date",
                 "created_via": "$created_via",
             }},
+            # Iter 220i — Red-blink source: any SCHEDULED/APPROVED/
+            # IN_PROGRESS SR whose scheduled_date is in the past.
+            # The 2 PM cutoff on the current day is applied below in
+            # Python because Mongo can't compare a YYYY-MM-DD string
+            # against `datetime.now()` cheaply.
+            "pending_scheduled": {"$push": {
+                "$cond": [
+                    {"$and": [
+                        {"$in": ["$status", ["SCHEDULED", "APPROVED", "IN_PROGRESS"]]},
+                        {"$ne": ["$scheduled_date", None]},
+                    ]},
+                    {"id": "$id", "status": "$status",
+                     "scheduled_date": "$scheduled_date"},
+                    "$$REMOVE",
+                ],
+            }},
         }},
     ]
     sr_stats = {}
@@ -1331,6 +1347,11 @@ async def my_responsible_customers(
         dues[row["_id"]] = row
 
     today = datetime.now(timezone.utc).date()
+    now_local = datetime.now(timezone.utc)
+    # 2 PM IST ≈ 08:30 UTC; use a simple UTC cutoff so the rule "not
+    # completed before the scheduled date's 2 PM" is deterministic.
+    TWO_PM_UTC_HOUR = 8   # 8:30 UTC = 14:00 IST
+    THIRTEEN_DAYS_AGO = (now_local - timedelta(days=13)).isoformat()
     rows = []
     for c in customers:
         cid = c["id"]
@@ -1347,6 +1368,32 @@ async def my_responsible_customers(
                     due_days = 0
             except Exception:
                 due_days = None
+
+        # Iter 220i — red-blink: any pending SR whose scheduled_date is
+        # in the past, OR is today AND the clock already passed 2 PM IST.
+        overdue_hit = None
+        for p in stats.get("pending_scheduled") or []:
+            sd_str = str(p.get("scheduled_date") or "")[:10]
+            try:
+                sd = datetime.strptime(sd_str, "%Y-%m-%d").date()
+            except Exception:
+                continue
+            past_day = sd < today
+            same_day_after_cutoff = (sd == today and (
+                now_local.hour > TWO_PM_UTC_HOUR
+                or (now_local.hour == TWO_PM_UTC_HOUR and now_local.minute >= 30)
+            ))
+            if past_day or same_day_after_cutoff:
+                overdue_hit = {"id": p["id"], "status": p["status"],
+                                "scheduled_date": sd_str}
+                break
+
+        # Iter 220i — green-blink: no SR created in the last 13 days.
+        last_created = last.get("created_at") if last else None
+        no_recent_sr = bool(cid) and (
+            not last_created or str(last_created) < THIRTEEN_DAYS_AGO
+        )
+
         rows.append({
             "customer_id": cid,
             "name": c.get("name"),
@@ -1377,6 +1424,17 @@ async def my_responsible_customers(
             "due_count": int(due.get("due_count") or 0),
             "due_days": due_days,
             "bill_pending": bool(due.get("due_count")),
+
+            # Iter 220i — attention flags for the UI blinkers
+            "sr_overdue_red": bool(overdue_hit),
+            "sr_overdue_info": overdue_hit,
+            "no_recent_sr_green": no_recent_sr,
+            "days_since_last_sr": (
+                (today - datetime.fromisoformat(
+                    last_created.replace("Z", "+00:00")
+                ).date()).days
+                if last_created else None
+            ),
         })
 
     key = sort.lstrip("-")

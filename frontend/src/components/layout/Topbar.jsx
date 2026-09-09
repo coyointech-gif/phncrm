@@ -5,6 +5,7 @@ import DutyWidget from "./DutyWidget";
 import ChatBell from "./ChatBell";
 import TicketBell from "./TicketBell";
 import CustomerTicketAlarm from "./CustomerTicketAlarm";
+import NotificationBell from "./NotificationBell";
 
 export default function Topbar({ title, subtitle, actions }) {
   const { user, logout } = useAuth();
@@ -27,6 +28,7 @@ export default function Topbar({ title, subtitle, actions }) {
         {user && <ChatBell />}
         {user && <TicketBell />}
         {user && <CustomerTicketAlarm />}
+        {user && <NotificationBell />}
         {user && (
           <div className="flex items-center gap-3 pl-4 border-l border-[#E5E2D9]">
             <div className="text-right">
