@@ -146,6 +146,7 @@ from wave3_routes import (  # noqa: E402
     router as wave3_router,
     me_router as wave3_me_router,
     seed_and_backfill as wave3_seed_backfill,
+    start_review_prompt_loop, stop_review_prompt_loop,
 )
 from billing_rollup_routes import router as billing_rollup_router  # noqa: E402
 from about_routes import (  # noqa: E402
@@ -449,6 +450,10 @@ async def startup_event():
         await wave3_seed_backfill()
     except Exception as _e:   # noqa: BLE001
         logger.warning(f"wave3 seed skipped: {_e}")
+    try:
+        start_review_prompt_loop()
+    except Exception as _e:   # noqa: BLE001
+        logger.warning(f"review prompt loop not started: {_e}")
     logger.info("Startup complete. Fraud detection loop running.")
 
 
@@ -457,3 +462,4 @@ async def shutdown():
     sync_stop()
     stop_wallet_reconcile()
     stop_fairness_loop()
+    stop_review_prompt_loop()

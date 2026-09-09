@@ -501,3 +501,171 @@ async def seed_and_backfill() -> None:
         await db.reviews.create_index([("tenant_id",1),("created_at",-1)])
     except Exception as e:
         logger.warning(f"wave3 index setup skipped: {e}")
+
+
+# ==================================================================
+# Iter 227 · Payout PDF Statement
+# ==================================================================
+from fastapi.responses import Response  # noqa: E402
+import io  # noqa: E402
+
+
+@router.get("/payouts/runs/{run_id}/partner/{provider_id}/pdf")
+async def payout_pdf_statement(run_id: str, provider_id: str,
+                                  user: dict = Depends(ADMIN_DEP)):
+    """Per-partner PDF statement — gross · commission · TDS · GST · net."""
+    row = await db.provider_payouts.find_one(
+        {"run_id": run_id, "provider_id": provider_id,
+          "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not row: raise HTTPException(404, "Payout not found")
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+    from reportlab.lib import colors
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    W, H = A4
+    c.setFillColor(colors.HexColor("#B91C1C"))
+    c.rect(0, H-60, W, 60, fill=1, stroke=0)
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 18)
+    c.drawString(40, H-38, "Rescigo · Payout statement")
+    c.setFont("Helvetica", 10)
+    c.drawRightString(W-40, H-38, f"Run · {run_id[:8]}")
+    y = H-100
+    c.setFillColor(colors.black)
+    c.setFont("Helvetica-Bold", 12)
+    c.drawString(40, y, row.get("provider_name") or row["provider_id"])
+    c.setFont("Helvetica", 9)
+    c.setFillColor(colors.HexColor("#5C5A55"))
+    c.drawString(40, y-14, f"Period {row.get('from_date','?')} to {row.get('to_date','?')}   ·   "
+                             f"{row.get('hsr_count',0)} completed HSRs")
+    y -= 50
+    c.setFillColor(colors.black)
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(40,  y, "Line item")
+    c.drawRightString(W-40, y, "Amount (INR)")
+    c.setStrokeColor(colors.HexColor("#E5E2D9"))
+    c.line(40, y-4, W-40, y-4)
+    c.setFont("Helvetica", 11)
+    lines = [
+        ("Gross revenue",        row["gross"]),
+        ("Platform commission",  -row["commission"]),
+        ("TDS · Sec 194J",       -row["tds"]),
+        ("GST (info only)",       row["gst"]),
+        ("Net payable",           row["net_payable"]),
+    ]
+    y -= 20
+    for label, amt in lines:
+        is_total = label == "Net payable"
+        if is_total:
+            c.setFillColor(colors.HexColor("#F5F3EE"))
+            c.rect(35, y-6, W-70, 22, fill=1, stroke=0)
+            c.setFillColor(colors.black)
+            c.setFont("Helvetica-Bold", 12)
+        c.drawString(40, y, label)
+        c.drawRightString(W-40, y, f"INR {amt:,.2f}")
+        if is_total: c.setFont("Helvetica", 11)
+        y -= 22
+    y -= 20
+    c.setFillColor(colors.HexColor("#5C5A55"))
+    c.setFont("Helvetica-Oblique", 9)
+    status_line = f"Status: {row.get('status','queued').upper()}"
+    if row.get("razorpay_transfer_id"):
+        status_line += f"  ·  Razorpay transfer {row['razorpay_transfer_id']}"
+    c.drawString(40, y, status_line)
+    y -= 14
+    c.drawString(40, y, f"Generated: {datetime.now(timezone.utc).strftime('%d %b %Y %H:%M UTC')}")
+    c.drawString(40, y-14, "Rescigo Ecosystem reconciliation copy. Any discrepancy must be raised within 7 days.")
+    c.showPage(); c.save()
+    pdf = buf.getvalue()
+    return Response(content=pdf, media_type="application/pdf",
+                     headers={"Content-Disposition":
+                               f"attachment; filename=payout_{provider_id[:6]}_{run_id[:6]}.pdf"})
+
+
+# ==================================================================
+# Iter 227 · Review-request WhatsApp nudge cron
+# ==================================================================
+import asyncio as _asyncio  # noqa: E402
+
+_REVIEW_TASK: Optional["_asyncio.Task"] = None
+_REVIEW_LINK_TMPL = "/me/reviews?hsr={hsr_id}"
+
+
+async def queue_review_prompts() -> int:
+    """Queue WhatsApp review prompts for HSRs completed 2-4h ago."""
+    now = datetime.now(timezone.utc)
+    lo = (now - timedelta(hours=4)).isoformat()
+    hi = (now - timedelta(hours=2)).isoformat()
+    q = {"status": "completed",
+          "completed_at": {"$gte": lo, "$lte": hi},
+          "review_prompt_sent_at": {"$exists": False},
+          "customer_phone": {"$nin": [None, ""]}}
+    rows = [r async for r in db.health_service_requests.find(
+        q, {"_id":0, "id":1, "customer_phone":1, "customer_name":1,
+             "service_name":1, "tenant_id":1, "provider_id":1}).limit(100)]
+    sent = 0
+    for r in rows:
+        link = _REVIEW_LINK_TMPL.format(hsr_id=r["id"])
+        body = (f"Hi {r.get('customer_name') or ''}! How was your "
+                 f"{r.get('service_name','service')} with Rescigo today? "
+                 f"Tap to rate in 2 seconds: {link}")
+        await db.outbound_messages.insert_one({
+            "id": new_id(),
+            "to_phone": r["customer_phone"],
+            "channel": "whatsapp",
+            "template": "review_prompt",
+            "body": body,
+            "meta": {"hsr_id": r["id"],
+                       "provider_id": r.get("provider_id"),
+                       "one_tap_url": link},
+            "status": "queued",
+            "at": now.isoformat(),
+        })
+        await db.health_service_requests.update_one(
+            {"id": r["id"]},
+            {"$set": {"review_prompt_sent_at": now.isoformat()}})
+        sent += 1
+    return sent
+
+
+async def _review_prompt_loop():
+    while True:
+        try:
+            n = await queue_review_prompts()
+            if n:
+                logger.info(f"Review prompt cron queued {n} WhatsApp msg(s)")
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"Review prompt cron error: {e}")
+        await _asyncio.sleep(900)
+
+
+def start_review_prompt_loop() -> None:
+    global _REVIEW_TASK
+    if _REVIEW_TASK and not _REVIEW_TASK.done(): return
+    try:
+        _REVIEW_TASK = _asyncio.get_event_loop().create_task(_review_prompt_loop())
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Review prompt loop not started: {e}")
+
+
+def stop_review_prompt_loop() -> None:
+    global _REVIEW_TASK
+    if _REVIEW_TASK: _REVIEW_TASK.cancel()
+    _REVIEW_TASK = None
+
+
+@router.post("/reviews/prompts/run-now")
+async def review_prompts_run_now(user: dict = Depends(ADMIN_DEP)):
+    """Admin-triggered pass — useful for tests + demos."""
+    n = await queue_review_prompts()
+    return {"queued": n}
+
+
+@router.get("/reviews/prompts/log")
+async def review_prompts_log(days: int = 3, user: dict = Depends(ADMIN_DEP)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    rows = await db.outbound_messages.find(
+        {"template":"review_prompt","at": {"$gte": since}},
+        {"_id": 0}).sort("at", -1).to_list(200)
+    return {"log": rows, "count": len(rows)}

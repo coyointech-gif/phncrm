@@ -6,6 +6,65 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 227 (2026-02) — Payout PDF · Review WhatsApp cron · Wave 3 admin console
+
+**Ask** — 3 add-ons on top of Wave 3:
+  1. Payout PDF statement per partner (gross / commission / TDS / GST split)
+  2. Auto WhatsApp review prompt 2 h after HSR completion, with one-tap link
+  3. Frontend admin console tying ABDM · Payouts · AE · Reviews into one page
+
+**Backend — appended to `wave3_routes.py` (~140 LOC)**
+
+- **Payout PDF**: `GET /health-services/payouts/runs/{run_id}/partner/
+  {provider_id}/pdf` renders a reportlab canvas: red header band,
+  partner block, itemised table (Gross · Commission · TDS · GST ·
+  Net payable with highlighted total row), footer with
+  `status/razorpay_transfer_id/generated timestamp` and a reconciliation
+  disclaimer. Attachment filename `payout_<pid>_<run>.pdf`.
+
+- **Review WhatsApp cron**: `queue_review_prompts()` finds HSRs
+  completed 2-4 h ago that don't have `review_prompt_sent_at`, queues
+  `outbound_messages` rows with `channel=whatsapp`,
+  `template=review_prompt`, body containing the one-tap URL
+  `/me/reviews?hsr=<id>`, and flags the HSR to prevent duplicates.
+  Background asyncio loop `_review_prompt_loop()` runs every 15 min.
+  Admin endpoints:
+    - `POST /reviews/prompts/run-now` — on-demand trigger
+    - `GET /reviews/prompts/log?days=` — outbound message audit
+  Loop started/stopped in server startup/shutdown hooks alongside
+  the fairness watchdog.
+
+**Frontend — `Wave3Console.jsx` at `/health-services/wave3`**
+Single admin page with 4 tabs:
+  - **ABDM · ABHA** — link ABHA modal, 2-column mini lists (linked
+    citizens · recent PHR pushes).
+  - **Payouts** — "Run last 7d" button, 90-day runs list + per-run
+    provider breakdown with per-row PDF download button (fetches with
+    Bearer auth, blob-URL download).
+  - **Adverse Events** — 5-status bucket tiles + full event table
+    with colour-coded severity pills (`near_miss → sentinel`).
+  - **Reviews & NPS** — 4-tile summary (Avg rating · NPS · Open
+    tickets · WhatsApp prompts 3d), review distribution bar chart,
+    provider leaderboard, open tickets list, and a green banner
+    with "Run now" button that triggers the review-prompt cron.
+- Sidebar `5B. Health Services` now shows **Wave 3 · ABDM · Payouts
+  · AE · Reviews** entry.
+
+**Verified**
+- Curl:
+  - `GET .../pdf` → 2355-byte `application/pdf` with `%PDF` magic +
+    `Content-Disposition: attachment`.
+  - Seeded HSR completed 3h ago → `run-now` returns
+    `{"queued":1}` → `outbound_messages` row with body containing
+    `/me/reviews?hsr=iter227-hsr-1` → HSR flagged →
+    second run doesn't duplicate.
+  - Fresh HSR (30 min old) NOT prompted.
+- Pytest `tests/test_iter227_pdf_reviews.py`: **5/5 green**
+  (PDF success + 404 · WhatsApp cron queues + de-duplicates ·
+   prompts log endpoint · fresh HSR skipped).
+- Regression: iter220-227 = **79/79 green** (pre-existing test_iter22
+  errors are auth 2FA-related, unaffected).
+
 ### Iter 226 (2026-02) — Wave 3 Kickoff + OP Widget + Pharmacy Ops + Nurse Mobile
 
 **Ask** — 4 items on top of Wave 2:
