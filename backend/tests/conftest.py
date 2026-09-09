@@ -54,3 +54,23 @@ TEST_SUPERADMIN_PASSWORD = _env("TEST_SUPERADMIN_PASSWORD", "CHANGE_ME_SUPER_PW"
 TEST_TENANT_ID = _env("TEST_TENANT_ID", "tenant_rescigo_default")
 TEST_JWT_SECRET = _env("TEST_JWT_SECRET", "CHANGE_ME_JWT_SECRET")
 TEST_OFFICE_STAFF_PASSWORD = _env("TEST_OFFICE_STAFF_PASSWORD", "CHANGE_ME_OFFICE_PW")
+
+
+# ---- Auto-reset ambulance fleet between iter222/iter223 tests ---------
+# Some tests dispatch ambulances and don't clean up; the `nearest`
+# endpoint only returns idle/returning vehicles. Reset before each test
+# so the dispatch pool is always full.
+import pytest as _pytest   # noqa: E402
+
+
+@_pytest.fixture(autouse=True)
+def _reset_ambulance_fleet():
+    try:
+        from pymongo import MongoClient
+        c = MongoClient(os.environ.get("MONGO_URL") or "mongodb://localhost:27017")
+        db = c[os.environ.get("DB_NAME") or "test_database"]
+        db.ambulances.update_many({}, {"$set": {"status": "idle",
+                                                   "active_mission_id": None}})
+    except Exception:
+        pass
+    yield

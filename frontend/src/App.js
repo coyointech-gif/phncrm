@@ -148,6 +148,7 @@ import HealthServicesCommand from "./pages/health-services/HealthServicesCommand
 import AmbulanceDispatch from "./pages/ambulance/AmbulanceDispatch";
 import AmbulancePublicPortal from "./pages/ambulance/AmbulancePublicPortal";
 import DailyCareAnalytics from "./pages/analytics/DailyCareAnalytics";
+import HealthOpsExtras from "./pages/health-services/HealthOpsExtras";
 import EmailLog from "./pages/finance/EmailLog";
 import Expenses from "./pages/finance/Expenses";
 import DailyBriefing from "./pages/operations/DailyBriefing";
@@ -545,6 +546,7 @@ function App() {
             <Route path="/health-services" element={<P roles={["superadmin","admin","manager"]}><HealthServicesCommand /></P>} />
             <Route path="/ambulance/dispatch" element={<P roles={["superadmin","admin","manager","service_coordinator"]}><AmbulanceDispatch /></P>} />
             <Route path="/analytics/daily-care" element={<P roles={["superadmin","admin","manager"]}><DailyCareAnalytics /></P>} />
+            <Route path="/health-services/extras" element={<P roles={["superadmin","admin","manager"]}><HealthOpsExtras /></P>} />
             <Route path="/amb-public" element={<AmbulancePublicPortal />} />
             <Route path="/finance/emails" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><EmailLog /></P>} />
             <Route path="/finance/expenses" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><Expenses /></P>} />

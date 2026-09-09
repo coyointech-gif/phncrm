@@ -608,6 +608,15 @@ async def advance_mission(mid: str, body: MissionAdvanceIn,
             upd["active_mission_id"] = None
         await db.ambulances.update_one(
             {"id": m["ambulance_id"]}, {"$set": upd})
+    # Iter 223 · Green corridor auto-broadcast on route-entering states
+    if body.status in {"en_route_pickup", "en_route_hospital"}:
+        try:
+            from health_extras_routes import _broadcast_corridor as _bc
+            fresh = await db.ambulance_missions.find_one(
+                {"id": mid}, {"_id": 0})
+            await _bc(fresh, user["tenant_id"])
+        except Exception as _e:   # noqa: BLE001
+            logger.warning(f"corridor broadcast skipped: {_e}")
     return await db.ambulance_missions.find_one({"id": mid}, {"_id": 0})
 
 

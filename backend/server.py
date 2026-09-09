@@ -131,6 +131,12 @@ from ambulance_routes import (  # noqa: E402
     seed_and_backfill as ambulance_seed_backfill,
 )
 from daily_care_analytics_routes import router as daily_care_analytics_router  # noqa: E402
+from health_extras_routes import (  # noqa: E402
+    router as health_extras_router,
+    me_router as triage_me_router,
+    insurer_router as insurance_router,
+    start_fairness_loop, stop_fairness_loop,
+)
 from billing_rollup_routes import router as billing_rollup_router  # noqa: E402
 from about_routes import (  # noqa: E402
     public_router as about_public_router,
@@ -270,6 +276,9 @@ api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)
 api_router.include_router(ambulance_tier_router)
 api_router.include_router(daily_care_analytics_router)
+api_router.include_router(health_extras_router)
+api_router.include_router(triage_me_router)
+api_router.include_router(insurance_router)
 api_router.include_router(billing_rollup_router)
 api_router.include_router(about_public_router)
 api_router.include_router(about_admin_router)
@@ -413,6 +422,11 @@ async def startup_event():
         await ambulance_seed_backfill()
     except Exception as _e:   # noqa: BLE001
         logger.warning(f"ambulance seed skipped: {_e}")
+    # Iter 223 — fairness watchdog (hourly)
+    try:
+        start_fairness_loop()
+    except Exception as _e:   # noqa: BLE001
+        logger.warning(f"fairness loop not started: {_e}")
     logger.info("Startup complete. Fraud detection loop running.")
 
 
@@ -420,3 +434,4 @@ async def startup_event():
 async def shutdown():
     sync_stop()
     stop_wallet_reconcile()
+    stop_fairness_loop()

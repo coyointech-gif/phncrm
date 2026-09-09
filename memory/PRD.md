@@ -6,6 +6,117 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 223 (2026-02) — Green Corridor · AI Symptom Triage · Insurance Bridge · Fairness Watchdog
+
+**Ask** — 4 wave-1 polish features on top of Ambulance dispatch:
+1. **Green Corridor** — wire mission live GPS into ATC + traffic-
+   police webhooks so ambulances get real-time route clearance.
+2. **AI Symptom Triage** — customer-app chat router that classifies
+   symptoms into `self_care / consult / lab / er / ambulance` using
+   an approved clinical rubric.
+3. **Insurance Bridge** — cashless pre-auth + auto-claim submission
+   so hospital tier can settle mission bills without email threads.
+4. **Fairness Watchdog** — auto-pause InstaBook for a clinic when
+   free-tier waits exceed 3× priority waits for 7 days; publish the
+   fairness score dashboard.
+
+**Backend — `health_extras_routes.py` (new, ~500 LOC)** with 3 routers:
+`/health-extras/*`, `/me/triage/*`, `/insurance/*`.
+
+- **Green Corridor**:
+  - `corridor_subscribers` (traffic_police / atc / hospital, endpoint
+    URL, webhook secret, districts).
+  - `corridor_events` (immutable log).
+  - Hooked into `ambulance_routes.advance_mission`: whenever a mission
+    transitions into `en_route_pickup` or `en_route_hospital`,
+    `_broadcast_corridor(mission)` writes an event AND fires webhooks
+    to every active subscriber (best-effort, non-blocking).
+  - Endpoints: `GET/POST/DELETE /corridor/subscribers`,
+    `POST /corridor/broadcast/{mid}`, `GET /corridor/events?days=`.
+
+- **AI Symptom Triage**:
+  - `POST /me/triage/chat` — customer-app endpoint. Accepts symptoms,
+    optional age / sex / duration / context. Calls Emergent LLM
+    (Gemini 3 Flash) with a strict clinical rubric that enforces
+    upward escalation, 5 fixed outcomes, JSON-only reply, red-flag
+    detection. Falls back to `consult` if the LLM response can't be
+    parsed. Every call is logged to `triage_logs`.
+  - `GET /health-extras/triage/logs?days=&outcome=` — admin audit
+    view with per-outcome buckets.
+  - Verified: "Sudden severe chest pain radiating to left arm with
+    cold sweat" → `outcome=ambulance, confidence=1.0, red_flags=[…]`
+    on the first attempt. Mild runny nose → `self_care`.
+
+- **Insurance Bridge**:
+  - `insurers` collection (per-tenant list with `code`, name).
+  - `insurance_preauth` with flow `submitted → queried → approved |
+    partial | declined`. 6-hour SLA target.
+  - `insurance_claims` with flow `submitted → queried → approved |
+    rejected → paid`. 21-day SLA target.
+  - Endpoints: `GET/POST /insurance/insurers`, `GET/POST
+    /insurance/preauth`, `POST /insurance/preauth/{pid}/decision`,
+    `GET/POST /insurance/claims`, `POST /insurance/claims/{cid}/status`,
+    `GET /insurance/scorecard` (per-insurer approved/rejected/paid).
+
+- **Fairness Watchdog**:
+  - Background asyncio loop (hourly) `_fairness_loop()` runs
+    `enforce_fairness_pauses()` which computes 7-day free/priority
+    wait ratio per provider from `instabook_bookings`, and, when the
+    ratio > 3.0, flips `service_partners.instabook_paused = true`
+    with an audit row in `fairness_events`.
+  - Endpoints: `GET /health-extras/fairness/dashboard` (snapshot +
+    events + paused count), `POST /health-extras/fairness/run-now`
+    (admin on-demand trigger), `POST /health-extras/fairness/unpause/{pid}`.
+  - Started in `server.py` startup; stopped on shutdown.
+
+**Frontend — new page `HealthOpsExtras.jsx` at `/health-services/extras`**
+4-tab console:
+  - **Green Corridor** — subscribers CRUD + last-3-day event feed
+    with mission_no, ambulance reg, status pill.
+  - **Insurance Bridge** — 3-column mini table (Preauth · Claims ·
+    Scorecard) with status-coloured pills (submitted blue · approved
+    green · declined red · paid dark).
+  - **Fairness Watchdog** — "Run now" CTA + 4-tile snapshot
+    (Paused providers · Tracked · Recent events · Last computed) +
+    per-provider table showing free/priority wait ratio with unfair
+    rows highlighted in red + one-click Unpause.
+  - **AI Triage Logs** — 5 outcome-bucket tiles + last-50 log rows
+    with symptom preview + colour-coded outcome pill.
+- Sidebar `5B. Health Services` now shows 4 items: Command Centre ·
+  Ambulance Dispatch · **Corridor · Insurance · Fairness** · Daily
+  Care Analytics.
+
+**Verified**
+- Boot: fairness loop started, no errors.
+- Curl end-to-end all 4 features:
+  - Corridor subscriber `KL Traffic HQ` created → visible in list.
+  - Triage "chest pain radiating to left arm + cold sweat" →
+    `outcome=ambulance, confidence=1.0, red_flags=['Sudden severe
+    chest pain', 'Radiating to left arm', 'Cold sweat']`.
+  - Preauth `PA260909A80421` submitted → decided approved ₹20,000.
+  - Fairness dashboard + run-now working (0 paused with empty
+    InstaBook data).
+- Screenshots at `/health-services/extras`:
+  - Corridor tab shows KL Traffic HQ subscriber + real corridor
+    event `AMB260909BDA894 KL-01-XY-2002 · en route hospital` fired
+    automatically when I advanced a test mission earlier.
+  - Triage tab shows 2 ambulance logs + 1 self_care with symptom
+    previews and outcome pills — end-to-end LLM classification is live.
+- Pytest `tests/test_iter223_extras.py`: **11/11 green**:
+  - `test_corridor_subscriber_crud`,
+    `test_corridor_broadcast_on_advance` (end-to-end SOS→dispatch→
+    advance→broadcast → event written),
+  - `test_triage_ambulance_escalation` (LLM must escalate chest pain),
+    `test_triage_selfcare_mild`, `test_triage_log_written`,
+  - `test_insurance_preauth_flow`, `test_insurance_claim_flow`,
+    `test_insurer_scorecard`,
+  - `test_fairness_dashboard`, `test_fairness_run_now`,
+    `test_fairness_auto_pause_and_unpause` (seeds 10 free/5 priority
+    with 6× ratio → run-now → partner auto-paused → unpause round-trip).
+- Regression: **44/44 green** across iter220 (14) + iter221 (8) +
+  iter222 (11) + iter223 (11). Auto-reset ambulance fleet fixture
+  added to `conftest.py` so dispatch tests always find idle vehicles.
+
 ### Iter 222 (2026-02) — Ambulance Dispatch · Public Portal · Hierarchy Tiers · Daily Care Analytics
 
 **Ask** — Wave-1 remaining plumbing: hybrid own+partner ambulance
