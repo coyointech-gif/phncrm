@@ -6,6 +6,112 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 225 (2026-02) — Wave-2 remaining: OP Appointments · Rx→Pharmacy · Home Nursing
+
+**Ask** — "Build Wave 2." Since AI Symptom Triage (iter223) and
+Ambulance Dispatch + Public Portal + Hierarchy Tiers (iter222) were
+already shipped, remaining Wave-2 primitives were:
+  1. Customer-app OP appointment booking (with InstaBook priority)
+  2. Prescription → pharmacy auto-quote (OCR + drug-master match)
+  3. Home nursing / physio scheduling (roster · shift · visit · note)
+
+**Backend — `wave2_routes.py` (new, ~500 LOC)**
+
+- **OP Appointments**:
+  - `op_schedules` — per-partner + per-doctor weekly schedule
+    (`day_of_week`, `start_time`, `end_time`, `slot_minutes`,
+    `max_concurrent`, `buffer_minutes`).
+  - `op_slots` — concrete slots materialised for the next N days
+    (`partner_id`, `doctor_id`, `date`, `time`, `capacity`,
+    `booked_count`, `instabook_used`, `instabook_cap` = 30% of capacity).
+    Unique compound index on `(partner_id, doctor_id, date, time)`
+    → idempotent materialisation.
+  - `op_bookings` — booking with `booking_no OP{YYMMDD}{6-hex}`,
+    optional `is_instabook + tier + fee` (₹99 swift / ₹149 priority /
+    ₹249 urgent), status FSM `booked → checked_in → in_consult →
+    completed | cancelled`.
+  - Optimistic-locked booking: `update_one({slot_id, booked_count})`
+    with `$inc: booked_count` — double-booking returns 409.
+  - **Fairness integration**: booking rejected 403 if the partner is
+    `instabook_paused` by the iter223 watchdog.
+  - **Live queue** `GET /me/op/{booking_id}/queue-position` returns
+    `{position, eta_minutes, is_instabook, status}` — computes how
+    many InstaBook + earlier-checked-in patients are ahead of the
+    caller at the same partner/date. 10 min avg consult ETA.
+  - Every booking writes a matching `instabook_bookings` row so the
+    fairness watchdog can compute wait ratios naturally.
+  - Endpoints (admin): `POST/GET /health-services/op-schedules`,
+    `POST /health-services/op-schedules/{sid}/materialise`,
+    `GET /health-services/op-bookings`.
+  - Endpoints (customer): `GET /me/op/partners`,
+    `GET /me/op/partners/{pid}/slots?days_ahead=`,
+    `POST /me/op/book`, `POST /me/op/{bid}/checkin`,
+    `GET /me/op/{bid}/queue-position`.
+
+- **Prescription → Pharmacy Auto-quote**:
+  - `drug_master` — 16 seeded drugs (Paracetamol, Amoxicillin,
+    Metformin, Amlodipine, Telmisartan, Atorvastatin, Pantoprazole,
+    Ondansetron, Cetirizine, Diclofenac, Montelukast, Salbutamol,
+    Insulin, …) with brand + generic + strength + form + price.
+  - `POST /me/pharmacy/rx-upload` — accepts base64 image, calls
+    **Gemini 2.5 Flash Vision** via `LlmChat(...).with_model("gemini",
+    "gemini-2.5-flash")` + `ImageContent(image_base64=…)`, extracts
+    drugs (name/strength/quantity/instructions), matches each line
+    against `drug_master` using generic/brand + strength fuzzy match,
+    and returns a `pharmacy_quotes` row with `matched[]`, `unmatched[]`,
+    `subtotal`, `delivery_fee` (₹40 waived over ₹500), `total`.
+  - `POST /me/pharmacy/quotes/{qid}/accept` → creates a
+    `pharmacy_delivery` HSR pre-filled with the quote summary, source
+    stamped `rx_autoquote`, and marks the quote `confirmed` with
+    `hsr_id` linkage.
+  - Admin: `GET /health-services/pharmacy/quotes?days=&status=`,
+    `GET /health-services/pharmacy/drug-master`.
+
+- **Home Nursing / Physio Scheduling**:
+  - `nurse_shifts` — one row per (nurse_id, date). Fields: `kind`
+    (`nurse | physio`), `start_time`, `end_time`, `max_visits`,
+    `zone`, `visits_planned` counter. Unique compound index on
+    `(tenant_id, nurse_id, date)` — duplicate shift returns 409.
+  - `nurse_visits` — visits linked to a shift with optional `hsr_id`
+    back-reference. Status FSM `planned → in_progress → completed`.
+    Shift cap enforced: assigning past `max_visits` returns 409.
+  - Endpoints: `POST/GET /health-services/nurses/shifts`,
+    `POST/GET /health-services/nurses/visits`,
+    `POST /health-services/nurses/visits/{vid}/start`,
+    `POST /health-services/nurses/visits/{vid}/complete` (accepts
+    vitals dict + procedures + supplies + next_visit + photos).
+  - **Auto-close linked HSR**: if the visit carries an `hsr_id`,
+    completing the visit auto-flips that HSR to `completed` with
+    a history row `note="Nurse visit closed"`.
+
+**Verified**
+- Boot: `Seeded 16 drugs in drug_master.` No errors.
+- Curl end-to-end:
+  - OP: schedule → 24 slots materialised → book with InstaBook
+    `priority` tier (fee ₹149) → checkin → queue position 1.
+  - Nurse: shift → visit assigned → complete with `vitals
+    {bp:120/80, sugar:110}` → status `completed`.
+  - Pharmacy drug master: 16 drugs listed with brand/generic pairs.
+- Pytest `tests/test_iter225_wave2.py`: **9/9 green**:
+  - `test_op_schedule_materialise_book_flow` (schedule→24 slots→
+    idempotent 2nd materialise=0→book InstaBook priority ₹149→
+    409 on double-book→checkin→queue position 1),
+  - `test_op_instabook_cap_and_paused` (fairness-paused clinic →
+    403 on InstaBook attempt),
+  - `test_drug_master_seeded` (16+ drugs, key generics present),
+  - `test_pharmacy_quote_accept_creates_hsr` (accept → new
+    pharmacy_delivery HSR with rx_autoquote source),
+  - `test_pharmacy_quote_accept_idempotent` (400 on repeat),
+  - `test_pharmacy_rx_upload_rejects_bad_base64`,
+  - `test_nurse_shift_visit_complete` (409 duplicate → visit →
+    start → complete with vitals → shift counter incremented),
+  - `test_nurse_visit_cap` (max_visits=1 rejects second visit),
+  - `test_nurse_visit_completes_linked_hsr` (visit complete →
+    HSR auto-completed with "Nurse visit closed" history note).
+- Regression: **64/64 green** across iter220-225. Auto-cleanup
+  fixture wipes `DR-T*` and `N-T*` prefixed test data before each
+  run to avoid unique-constraint conflicts.
+
 ### Iter 224 (2026-02) — Corridor Playback · Triage→HSR Bridge · Insurance Webhook · Fairness SMS Nudge
 
 **Ask** — 4 polish features on top of iter223:
