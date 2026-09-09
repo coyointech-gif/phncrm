@@ -148,6 +148,11 @@ from wave3_routes import (  # noqa: E402
     seed_and_backfill as wave3_seed_backfill,
     start_review_prompt_loop, stop_review_prompt_loop,
 )
+from wave4_routes import (  # noqa: E402
+    router as wave4_router,
+    me_router as wave4_me_router,
+    seed_and_backfill as wave4_seed_backfill,
+)
 from billing_rollup_routes import router as billing_rollup_router  # noqa: E402
 from about_routes import (  # noqa: E402
     public_router as about_public_router,
@@ -294,6 +299,8 @@ api_router.include_router(wave2_router)
 api_router.include_router(wave2_me_router)
 api_router.include_router(wave3_router)
 api_router.include_router(wave3_me_router)
+api_router.include_router(wave4_router)
+api_router.include_router(wave4_me_router)
 api_router.include_router(billing_rollup_router)
 api_router.include_router(about_public_router)
 api_router.include_router(about_admin_router)
@@ -450,6 +457,10 @@ async def startup_event():
         await wave3_seed_backfill()
     except Exception as _e:   # noqa: BLE001
         logger.warning(f"wave3 seed skipped: {_e}")
+    try:
+        await wave4_seed_backfill()
+    except Exception as _e:   # noqa: BLE001
+        logger.warning(f"wave4 seed skipped: {_e}")
     try:
         start_review_prompt_loop()
     except Exception as _e:   # noqa: BLE001

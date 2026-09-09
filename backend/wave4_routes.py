@@ -1,0 +1,904 @@
+"""Iter 229 · Wave 4 — AirQ · Schemes · ABDM uplift · Happiness Arm.
+
+4 sub-modules mounted under one router file:
+
+  1. **AirQ (Air Ambulance + Drones)** — pad registry (helipad/dronepad),
+     aircraft/drone registry, aeromedical missions on top of the ground
+     ambulance layer, DGCA flight-log stub.
+  2. **Schemes (Karunya / KASP + Corporate)** — scheme registry (govt
+     & corporate), corporate wallet accounts, per-customer eligibility
+     check, claim log with reconciliation status.
+  3. **ABDM M1/M2 uplift** — care-context registration, consent
+     artefact life-cycle (grant → revoke), health-info transaction log
+     that extends the ABHA link created in wave 3.
+  4. **Happiness Arm activation** — filters the shared catalogue /
+     partners / HSR pipeline down to `arm=happiness`, plus a lightweight
+     mood-diary log so the arm has its own analytics signal.
+
+Deliberately compact plumbing layer, deeper flows land in later
+iterations (DGCA API, real ABDM Gateway signatures, Karunya claim
+XMLs).
+"""
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Optional, List, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from core import db, new_id, now_iso, audit, require_roles
+
+logger = logging.getLogger("wave4")
+
+router     = APIRouter(prefix="/wave4",     tags=["health-wave4"])
+me_router  = APIRouter(prefix="/me/wave4",  tags=["health-wave4-customer"])
+
+ADMIN_DEP  = require_roles("superadmin", "admin", "manager",
+                            "service_coordinator", "finance")
+FINANCE_DEP = require_roles("superadmin", "admin", "finance")
+
+
+def _haversine_km(a_lat: float, a_lng: float,
+                    b_lat: float, b_lng: float) -> float:
+    import math
+    R = 6371.0
+    dlat = math.radians(b_lat - a_lat)
+    dlng = math.radians(b_lng - a_lng)
+    x = (math.sin(dlat / 2) ** 2 +
+         math.cos(math.radians(a_lat)) * math.cos(math.radians(b_lat)) *
+         math.sin(dlng / 2) ** 2)
+    return 2 * R * math.asin(math.sqrt(x))
+
+
+# =====================================================================
+# 1. AirQ — Air Ambulance / Drones
+# =====================================================================
+class PadIn(BaseModel):
+    name: str
+    kind: Literal["helipad", "dronepad", "hospital_helipad"]
+    lat: float = Field(..., ge=-90, le=90)
+    lng: float = Field(..., ge=-180, le=180)
+    address: Optional[str] = None
+    surface: Optional[Literal["concrete", "grass", "rooftop", "mixed"]] = None
+    night_ops: bool = False
+    dgca_id: Optional[str] = None      # DGCA-issued site ID
+    contact_phone: Optional[str] = None
+
+
+class AircraftIn(BaseModel):
+    call_sign: str                      # e.g. VT-RSG1 for chopper, RSG-D01 for drone
+    kind: Literal["helicopter", "fixed_wing", "drone"]
+    make_model: Optional[str] = None
+    range_km: Optional[float] = 300.0
+    max_payload_kg: Optional[float] = None
+    home_pad_id: Optional[str] = None
+    dgca_reg_no: Optional[str] = None
+    crew: Optional[List[str]] = None    # names/ids
+    status: Literal["available", "in_flight", "maintenance", "grounded"] = "available"
+
+
+class AeroMissionIn(BaseModel):
+    mission_kind: Literal["patient_evac", "organ_transfer", "blood_delivery",
+                           "medicine_drop", "specialist_shuttle"]
+    origin_lat: float
+    origin_lng: float
+    dest_lat: float
+    dest_lng: float
+    origin_pad_id: Optional[str] = None
+    dest_pad_id: Optional[str] = None
+    patient_id: Optional[str] = None
+    priority: Literal["P0", "P1", "P2"] = "P1"
+    notes: Optional[str] = None
+    ground_mission_id: Optional[str] = None   # linked ambulance_missions.id
+
+
+class AeroDispatchIn(BaseModel):
+    aircraft_id: str
+    pilot_in_command: Optional[str] = None
+    override_reason: Optional[str] = None
+
+
+class FlightLogIn(BaseModel):
+    at: Optional[str] = None            # ISO datetime, defaults now()
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    altitude_m: Optional[float] = None
+    event: Literal["takeoff", "waypoint", "landing", "abort",
+                     "mayday", "note"] = "waypoint"
+    note: Optional[str] = None
+
+
+# ---- Pad registry --------------------------------------------------
+@router.post("/airq/pads")
+async def create_pad(body: PadIn, user: dict = Depends(ADMIN_DEP)):
+    doc = {"id": new_id(), "tenant_id": user["tenant_id"],
+            **body.dict(), "created_at": now_iso(),
+            "created_by": user["id"]}
+    await db.airq_pads.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/airq/pads")
+async def list_pads(kind: Optional[str] = None,
+                       user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"]}
+    if kind: q["kind"] = kind
+    rows = await db.airq_pads.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(500)
+    return {"pads": rows, "count": len(rows)}
+
+
+@router.get("/airq/pads/near")
+async def pads_near(lat: float, lng: float, radius_km: float = 100,
+                       kind: Optional[str] = None,
+                       user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"]}
+    if kind: q["kind"] = kind
+    scored = []
+    async for p in db.airq_pads.find(q, {"_id": 0}):
+        d = _haversine_km(lat, lng, p["lat"], p["lng"])
+        if d <= radius_km:
+            scored.append({**p, "km": round(d, 2)})
+    scored.sort(key=lambda x: x["km"])
+    return {"pads": scored[:20], "count": len(scored)}
+
+
+# ---- Aircraft registry ---------------------------------------------
+@router.post("/airq/aircraft")
+async def create_aircraft(body: AircraftIn, user: dict = Depends(ADMIN_DEP)):
+    doc = {"id": new_id(), "tenant_id": user["tenant_id"],
+            **body.dict(), "created_at": now_iso()}
+    await db.airq_aircraft.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/airq/aircraft")
+async def list_aircraft(kind: Optional[str] = None,
+                          status: Optional[str] = None,
+                          user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"]}
+    if kind: q["kind"] = kind
+    if status: q["status"] = status
+    rows = await db.airq_aircraft.find(q, {"_id": 0}).sort(
+        "call_sign", 1).to_list(500)
+    return {"aircraft": rows, "count": len(rows)}
+
+
+@router.patch("/airq/aircraft/{aid}/status")
+async def set_aircraft_status(aid: str, status: str,
+                                  user: dict = Depends(ADMIN_DEP)):
+    if status not in {"available", "in_flight", "maintenance", "grounded"}:
+        raise HTTPException(400, "Invalid status")
+    r = await db.airq_aircraft.update_one(
+        {"id": aid, "tenant_id": user["tenant_id"]},
+        {"$set": {"status": status, "status_at": now_iso()}})
+    if not r.matched_count: raise HTTPException(404, "Aircraft not found")
+    return {"ok": True, "status": status}
+
+
+# ---- Aeromedical missions ------------------------------------------
+@router.post("/airq/missions")
+async def create_aero_mission(body: AeroMissionIn,
+                                  user: dict = Depends(ADMIN_DEP)):
+    dist_km = round(_haversine_km(body.origin_lat, body.origin_lng,
+                                       body.dest_lat, body.dest_lng), 2)
+    doc = {
+        "id": new_id(),
+        "tenant_id": user["tenant_id"],
+        "mission_no": f"AQ-{datetime.now(timezone.utc).strftime('%y%m%d')}-"
+                       f"{new_id()[:5].upper()}",
+        **body.dict(),
+        "distance_km": dist_km,
+        "status": "requested",
+        "aircraft_id": None,
+        "flight_log": [],
+        "history": [{"at": now_iso(), "status": "requested",
+                       "by": user["id"]}],
+        "created_at": now_iso(),
+        "created_by": user["id"],
+    }
+    await db.airq_missions.insert_one(doc)
+    await audit(user["tenant_id"], user["id"], "airq.mission.create",
+                 doc["id"], meta={"mission_no": doc["mission_no"],
+                                    "kind": body.mission_kind,
+                                    "priority": body.priority})
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/airq/missions")
+async def list_aero_missions(status: Optional[str] = None,
+                                  days: int = 30,
+                                  user: dict = Depends(ADMIN_DEP)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    q = {"tenant_id": user["tenant_id"], "created_at": {"$gte": since}}
+    if status: q["status"] = status
+    rows = await db.airq_missions.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(200)
+    return {"missions": rows, "count": len(rows)}
+
+
+@router.post("/airq/missions/{mid}/candidates")
+async def aero_candidates(mid: str, limit: int = 5,
+                              user: dict = Depends(ADMIN_DEP)):
+    """Rank available aircraft by distance to origin pad/coords."""
+    m = await db.airq_missions.find_one(
+        {"id": mid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not m: raise HTTPException(404, "Mission not found")
+    scored = []
+    async for ac in db.airq_aircraft.find(
+        {"tenant_id": user["tenant_id"], "status": "available"},
+        {"_id": 0}):
+        pad = None
+        if ac.get("home_pad_id"):
+            pad = await db.airq_pads.find_one(
+                {"id": ac["home_pad_id"]}, {"_id": 0})
+        d = None
+        if pad:
+            d = _haversine_km(pad["lat"], pad["lng"],
+                                m["origin_lat"], m["origin_lng"])
+        # filter by aircraft range if known
+        if ac.get("range_km") and d and d > ac["range_km"]:
+            continue
+        scored.append({**ac, "km_to_origin": round(d, 2) if d else None,
+                          "eta_min": round(d / 200 * 60, 1) if d and ac["kind"]=="helicopter" else
+                                     round(d / 80 * 60, 1) if d else None})
+    scored.sort(key=lambda x: (x["km_to_origin"] is None, x["km_to_origin"]))
+    return {"candidates": scored[:limit]}
+
+
+@router.post("/airq/missions/{mid}/dispatch")
+async def dispatch_aero_mission(mid: str, body: AeroDispatchIn,
+                                     user: dict = Depends(ADMIN_DEP)):
+    m = await db.airq_missions.find_one(
+        {"id": mid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not m: raise HTTPException(404, "Mission not found")
+    if m.get("aircraft_id"):
+        raise HTTPException(409, "Mission already dispatched")
+    ac = await db.airq_aircraft.find_one(
+        {"id": body.aircraft_id, "tenant_id": user["tenant_id"]},
+        {"_id": 0})
+    if not ac: raise HTTPException(404, "Aircraft not found")
+    if ac.get("status") != "available":
+        raise HTTPException(409, f"Aircraft is {ac.get('status')}")
+    now = now_iso()
+    await db.airq_missions.update_one(
+        {"id": mid},
+        {"$set": {"aircraft_id": body.aircraft_id,
+                     "aircraft_call_sign": ac.get("call_sign"),
+                     "aircraft_kind": ac.get("kind"),
+                     "pilot_in_command": body.pilot_in_command,
+                     "status": "dispatched",
+                     "dispatched_at": now,
+                     "override_reason": body.override_reason},
+          "$push": {"history": {"at": now, "status": "dispatched",
+                                    "by": user["id"],
+                                    "aircraft_id": body.aircraft_id}}})
+    await db.airq_aircraft.update_one(
+        {"id": body.aircraft_id},
+        {"$set": {"status": "in_flight",
+                    "active_mission_id": mid,
+                    "status_at": now}})
+    await audit(user["tenant_id"], user["id"], "airq.dispatch",
+                 mid, meta={"aircraft_id": body.aircraft_id})
+    return await db.airq_missions.find_one({"id": mid}, {"_id": 0})
+
+
+@router.post("/airq/missions/{mid}/log")
+async def append_flight_log(mid: str, body: FlightLogIn,
+                                 user: dict = Depends(ADMIN_DEP)):
+    """DGCA-style flight-log entry. Kept as an append-only array on the
+    mission — regulators need the full timeline preserved."""
+    m = await db.airq_missions.find_one(
+        {"id": mid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not m: raise HTTPException(404, "Mission not found")
+    entry = {
+        "at": body.at or now_iso(),
+        "lat": body.lat, "lng": body.lng,
+        "altitude_m": body.altitude_m,
+        "event": body.event,
+        "note": body.note,
+        "by": user["id"],
+    }
+    await db.airq_missions.update_one(
+        {"id": mid}, {"$push": {"flight_log": entry}})
+    # Mayday auto-escalates
+    if body.event == "mayday":
+        await db.notifications.insert_one({
+            "id": new_id(),
+            "tenant_id": user["tenant_id"],
+            "recipient_type": "role",
+            "recipient_id": "medical_officer",
+            "kind": "airq.mayday",
+            "at": now_iso(),
+            "title": f"MAYDAY · Mission {m.get('mission_no')}",
+            "body": f"Aircraft {m.get('aircraft_call_sign')} declared mayday. "
+                     f"{body.note or 'No details.'}",
+            "meta": {"mission_id": mid},
+        })
+    return {"ok": True, "log_entries": len(m.get("flight_log", [])) + 1}
+
+
+@router.post("/airq/missions/{mid}/complete")
+async def complete_aero_mission(mid: str, note: Optional[str] = None,
+                                     user: dict = Depends(ADMIN_DEP)):
+    m = await db.airq_missions.find_one(
+        {"id": mid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not m: raise HTTPException(404, "Mission not found")
+    if m.get("status") == "completed":
+        raise HTTPException(409, "Already completed")
+    now = now_iso()
+    await db.airq_missions.update_one(
+        {"id": mid},
+        {"$set": {"status": "completed", "completed_at": now,
+                     "completion_note": note},
+          "$push": {"history": {"at": now, "status": "completed",
+                                    "by": user["id"]}}})
+    if m.get("aircraft_id"):
+        await db.airq_aircraft.update_one(
+            {"id": m["aircraft_id"]},
+            {"$set": {"status": "available", "status_at": now},
+              "$unset": {"active_mission_id": ""}})
+    return {"ok": True}
+
+
+# =====================================================================
+# 2. Schemes (Karunya / KASP + Corporate)
+# =====================================================================
+class SchemeIn(BaseModel):
+    code: str                            # e.g. "KARUNYA", "KASP", "CORP_INFOSYS"
+    name: str
+    kind: Literal["govt", "corporate", "insurance"]
+    sponsor: Optional[str] = None        # dept name / corporate legal name
+    coverage_ceiling: float = 0.0
+    per_service_cap: Optional[float] = None
+    eligibility_rules: Optional[dict] = None    # {min_age, bpl_only, aadhaar_req, ...}
+    covered_service_codes: Optional[List[str]] = None
+    active: bool = True
+
+
+class CorpWalletIn(BaseModel):
+    scheme_code: str
+    corp_id: Optional[str] = None       # links to `service_partners` if corp is a customer
+    balance: float = 0.0
+    top_up_note: Optional[str] = None
+
+
+class EligibilityCheckIn(BaseModel):
+    customer_id: str
+    scheme_code: str
+    service_code: Optional[str] = None
+
+
+class ClaimIn(BaseModel):
+    hsr_id: str
+    scheme_code: str
+    customer_id: str
+    amount_claimed: float
+    claim_ref: Optional[str] = None     # external claim number if pre-assigned
+    note: Optional[str] = None
+
+
+class ClaimReconIn(BaseModel):
+    amount_settled: float
+    settled_ref: Optional[str] = None
+    status: Literal["approved", "partial", "rejected"] = "approved"
+    note: Optional[str] = None
+
+
+@router.post("/schemes")
+async def create_scheme(body: SchemeIn, user: dict = Depends(ADMIN_DEP)):
+    if await db.schemes.find_one({"tenant_id": user["tenant_id"],
+                                        "code": body.code.upper()}):
+        raise HTTPException(409, "Scheme code already exists")
+    doc = {"id": new_id(), "tenant_id": user["tenant_id"],
+            **body.dict(), "code": body.code.upper(),
+            "created_at": now_iso(), "created_by": user["id"]}
+    await db.schemes.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/schemes")
+async def list_schemes(kind: Optional[str] = None,
+                          active: Optional[bool] = None,
+                          user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"]}
+    if kind: q["kind"] = kind
+    if active is not None: q["active"] = active
+    rows = await db.schemes.find(q, {"_id": 0}).sort("code", 1).to_list(500)
+    return {"schemes": rows, "count": len(rows)}
+
+
+@router.post("/schemes/{code}/wallet/top-up")
+async def top_up_wallet(code: str, body: CorpWalletIn,
+                             user: dict = Depends(FINANCE_DEP)):
+    scheme = await db.schemes.find_one(
+        {"tenant_id": user["tenant_id"], "code": code.upper()}, {"_id": 0})
+    if not scheme: raise HTTPException(404, "Scheme not found")
+    txn = {"id": new_id(), "tenant_id": user["tenant_id"],
+            "scheme_code": code.upper(),
+            "kind": "top_up", "amount": body.balance,
+            "note": body.top_up_note, "corp_id": body.corp_id,
+            "at": now_iso(), "by": user["id"]}
+    await db.scheme_wallet_txns.insert_one(txn)
+    # Materialise a running balance in `scheme_wallets` (one per scheme+corp)
+    await db.scheme_wallets.update_one(
+        {"tenant_id": user["tenant_id"], "scheme_code": code.upper(),
+          "corp_id": body.corp_id or "__default__"},
+        {"$inc": {"balance": body.balance},
+          "$setOnInsert": {"id": new_id(), "created_at": now_iso()}},
+        upsert=True)
+    return {"ok": True, "txn_id": txn["id"]}
+
+
+@router.get("/schemes/{code}/wallet")
+async def get_wallet(code: str, corp_id: Optional[str] = None,
+                        user: dict = Depends(ADMIN_DEP)):
+    w = await db.scheme_wallets.find_one(
+        {"tenant_id": user["tenant_id"], "scheme_code": code.upper(),
+          "corp_id": corp_id or "__default__"}, {"_id": 0})
+    return w or {"balance": 0.0, "scheme_code": code.upper(),
+                    "corp_id": corp_id or "__default__"}
+
+
+@router.post("/schemes/eligibility")
+async def check_eligibility(body: EligibilityCheckIn,
+                                  user: dict = Depends(ADMIN_DEP)):
+    """Runs eligibility_rules against the customer's profile. Returns
+    `eligible`, `reasons[]`, and remaining coverage (from wallet)."""
+    scheme = await db.schemes.find_one(
+        {"tenant_id": user["tenant_id"], "code": body.scheme_code.upper(),
+          "active": True}, {"_id": 0})
+    if not scheme: raise HTTPException(404, "Scheme not found or inactive")
+    cust = await db.customers.find_one(
+        {"id": body.customer_id}, {"_id": 0, "dob": 1, "flags": 1,
+                                        "govt_ids": 1, "profile": 1,
+                                        "phone": 1})
+    if not cust: raise HTTPException(404, "Customer not found")
+
+    reasons = []
+    ok = True
+    rules = scheme.get("eligibility_rules") or {}
+    # age check
+    if rules.get("min_age") and cust.get("dob"):
+        try:
+            dob = datetime.fromisoformat(cust["dob"].split("T")[0])
+            age = (datetime.now(timezone.utc).replace(tzinfo=None) - dob).days // 365
+            if age < rules["min_age"]:
+                ok = False; reasons.append(f"age {age} < min {rules['min_age']}")
+        except Exception:
+            pass
+    if rules.get("max_age") and cust.get("dob"):
+        try:
+            dob = datetime.fromisoformat(cust["dob"].split("T")[0])
+            age = (datetime.now(timezone.utc).replace(tzinfo=None) - dob).days // 365
+            if age > rules["max_age"]:
+                ok = False; reasons.append(f"age {age} > max {rules['max_age']}")
+        except Exception:
+            pass
+    if rules.get("bpl_only"):
+        if not (cust.get("flags") or {}).get("bpl"):
+            ok = False; reasons.append("BPL flag missing")
+    if rules.get("aadhaar_req"):
+        if not (cust.get("govt_ids") or {}).get("aadhaar"):
+            ok = False; reasons.append("Aadhaar not on file")
+    # service coverage
+    if body.service_code and scheme.get("covered_service_codes"):
+        if body.service_code not in scheme["covered_service_codes"]:
+            ok = False
+            reasons.append(f"service {body.service_code} not covered")
+
+    # remaining wallet
+    w = await db.scheme_wallets.find_one(
+        {"tenant_id": user["tenant_id"],
+          "scheme_code": body.scheme_code.upper(),
+          "corp_id": "__default__"}, {"_id": 0}) or {}
+    remaining = w.get("balance", 0.0)
+    return {"eligible": ok, "reasons": reasons,
+             "scheme": body.scheme_code.upper(),
+             "coverage_ceiling": scheme.get("coverage_ceiling"),
+             "per_service_cap": scheme.get("per_service_cap"),
+             "wallet_balance": remaining}
+
+
+@router.post("/schemes/claims")
+async def create_claim(body: ClaimIn, user: dict = Depends(ADMIN_DEP)):
+    scheme = await db.schemes.find_one(
+        {"tenant_id": user["tenant_id"], "code": body.scheme_code.upper()},
+        {"_id": 0})
+    if not scheme: raise HTTPException(404, "Scheme not found")
+    hsr = await db.health_service_requests.find_one(
+        {"id": body.hsr_id, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not hsr: raise HTTPException(404, "HSR not found")
+
+    # Debit the wallet if scheme is corporate
+    if scheme["kind"] == "corporate":
+        w = await db.scheme_wallets.find_one(
+            {"tenant_id": user["tenant_id"],
+              "scheme_code": body.scheme_code.upper(),
+              "corp_id": "__default__"}, {"_id": 0})
+        if not w or w.get("balance", 0) < body.amount_claimed:
+            raise HTTPException(402, "Insufficient wallet balance")
+        await db.scheme_wallets.update_one(
+            {"id": w["id"]},
+            {"$inc": {"balance": -body.amount_claimed}})
+        await db.scheme_wallet_txns.insert_one({
+            "id": new_id(), "tenant_id": user["tenant_id"],
+            "scheme_code": body.scheme_code.upper(),
+            "kind": "claim_debit", "amount": -body.amount_claimed,
+            "hsr_id": body.hsr_id,
+            "at": now_iso(), "by": user["id"]})
+
+    claim = {
+        "id": new_id(), "tenant_id": user["tenant_id"],
+        "claim_no": f"CL-{datetime.now(timezone.utc).strftime('%y%m%d')}-"
+                       f"{new_id()[:5].upper()}",
+        "hsr_id": body.hsr_id,
+        "scheme_code": body.scheme_code.upper(),
+        "scheme_kind": scheme["kind"],
+        "customer_id": body.customer_id,
+        "amount_claimed": body.amount_claimed,
+        "amount_settled": None,
+        "claim_ref": body.claim_ref,
+        "status": "submitted",
+        "note": body.note,
+        "created_at": now_iso(),
+        "created_by": user["id"],
+    }
+    await db.scheme_claims.insert_one(claim)
+    await audit(user["tenant_id"], user["id"], "scheme.claim",
+                 claim["id"], meta={"scheme": body.scheme_code,
+                                       "hsr": body.hsr_id,
+                                       "amount": body.amount_claimed})
+    claim.pop("_id", None)
+    return claim
+
+
+@router.get("/schemes/claims")
+async def list_claims(status: Optional[str] = None,
+                          scheme_code: Optional[str] = None,
+                          days: int = 90,
+                          user: dict = Depends(ADMIN_DEP)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    q = {"tenant_id": user["tenant_id"], "created_at": {"$gte": since}}
+    if status: q["status"] = status
+    if scheme_code: q["scheme_code"] = scheme_code.upper()
+    rows = await db.scheme_claims.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(500)
+    return {"claims": rows, "count": len(rows)}
+
+
+@router.post("/schemes/claims/{cid}/reconcile")
+async def reconcile_claim(cid: str, body: ClaimReconIn,
+                                user: dict = Depends(FINANCE_DEP)):
+    c = await db.scheme_claims.find_one(
+        {"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not c: raise HTTPException(404, "Claim not found")
+    if c.get("status") in {"approved", "rejected"} and c.get("amount_settled") is not None:
+        raise HTTPException(409, "Already reconciled")
+    r = await db.scheme_claims.update_one(
+        {"id": cid},
+        {"$set": {"status": body.status,
+                     "amount_settled": body.amount_settled,
+                     "settled_ref": body.settled_ref,
+                     "reconcile_note": body.note,
+                     "reconciled_at": now_iso(),
+                     "reconciled_by": user["id"]}})
+    return {"ok": True, "matched": r.matched_count}
+
+
+# =====================================================================
+# 3. ABDM M1 / M2 uplift — Care-context + Consent artefacts + HI flow
+# =====================================================================
+class CareContextIn(BaseModel):
+    customer_id: str
+    reference: str                     # opaque care-context ref (e.g. hsr id)
+    display: str                       # human-readable label
+    hi_type: Literal["OPConsultation", "Prescription", "DiagnosticReport",
+                       "DischargeSummary", "HealthDocumentRecord"]
+    encounter_date: Optional[str] = None
+    care_context_ref: Optional[str] = None    # ABDM Gateway ref after registration
+
+
+class ConsentArtefactIn(BaseModel):
+    customer_id: str
+    requester_hip: str                 # HIP/HIU ID requesting data
+    purpose: Literal["care_mgmt", "self_read", "billing", "research"]
+    hi_types: List[str]
+    from_date: str                     # ISO
+    to_date: str                       # ISO
+    expires_on: str                    # ISO
+    note: Optional[str] = None
+
+
+class ConsentActionIn(BaseModel):
+    action: Literal["grant", "deny", "revoke"]
+    reason: Optional[str] = None
+
+
+class HiTransactionIn(BaseModel):
+    consent_id: str
+    care_context_id: str
+    status: Literal["queued", "transmitted", "acknowledged", "failed"] = "queued"
+    fhir_bundle_ref: Optional[str] = None
+    error_code: Optional[str] = None
+
+
+@router.post("/abdm/care-contexts")
+async def register_care_context(body: CareContextIn,
+                                     user: dict = Depends(ADMIN_DEP)):
+    link = await db.abha_links.find_one(
+        {"tenant_id": user["tenant_id"],
+          "customer_id": body.customer_id, "status": "active"},
+        {"_id": 0})
+    if not link: raise HTTPException(400, "Customer has no active ABHA link")
+    doc = {"id": new_id(), "tenant_id": user["tenant_id"],
+            "customer_id": body.customer_id,
+            "abha_id_norm": link["abha_id_norm"],
+            **body.dict(), "created_at": now_iso(),
+            "created_by": user["id"], "status": "registered"}
+    await db.abdm_care_contexts.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/abdm/care-contexts")
+async def list_care_contexts(customer_id: Optional[str] = None,
+                                  user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"]}
+    if customer_id: q["customer_id"] = customer_id
+    rows = await db.abdm_care_contexts.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(500)
+    return {"contexts": rows, "count": len(rows)}
+
+
+@router.post("/abdm/consents")
+async def create_consent_artefact(body: ConsentArtefactIn,
+                                       user: dict = Depends(ADMIN_DEP)):
+    link = await db.abha_links.find_one(
+        {"tenant_id": user["tenant_id"],
+          "customer_id": body.customer_id, "status": "active"},
+        {"_id": 0})
+    if not link: raise HTTPException(400, "Customer has no active ABHA link")
+    doc = {
+        "id": new_id(), "tenant_id": user["tenant_id"],
+        "consent_no": f"CN-{datetime.now(timezone.utc).strftime('%y%m%d')}-"
+                          f"{new_id()[:5].upper()}",
+        "customer_id": body.customer_id,
+        "abha_id_norm": link["abha_id_norm"],
+        **body.dict(),
+        "status": "requested",
+        "history": [{"at": now_iso(), "status": "requested",
+                        "by": user["id"]}],
+        "created_at": now_iso(),
+        "created_by": user["id"],
+    }
+    await db.abdm_consents.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.post("/abdm/consents/{cid}/action")
+async def act_on_consent(cid: str, body: ConsentActionIn,
+                              user: dict = Depends(ADMIN_DEP)):
+    c = await db.abdm_consents.find_one(
+        {"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not c: raise HTTPException(404, "Consent not found")
+    new_status = {"grant": "granted", "deny": "denied",
+                   "revoke": "revoked"}[body.action]
+    if c.get("status") == "revoked":
+        raise HTTPException(409, "Already revoked")
+    if body.action == "revoke" and c.get("status") != "granted":
+        raise HTTPException(409, "Only granted consents can be revoked")
+    await db.abdm_consents.update_one(
+        {"id": cid},
+        {"$set": {"status": new_status, "acted_at": now_iso(),
+                    "acted_by": user["id"], "action_reason": body.reason},
+          "$push": {"history": {"at": now_iso(), "status": new_status,
+                                    "by": user["id"],
+                                    "reason": body.reason}}})
+    return {"ok": True, "status": new_status}
+
+
+@router.get("/abdm/consents")
+async def list_consents(customer_id: Optional[str] = None,
+                             status: Optional[str] = None,
+                             user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"]}
+    if customer_id: q["customer_id"] = customer_id
+    if status: q["status"] = status
+    rows = await db.abdm_consents.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(500)
+    return {"consents": rows, "count": len(rows)}
+
+
+@router.post("/abdm/hi-transactions")
+async def log_hi_transaction(body: HiTransactionIn,
+                                   user: dict = Depends(ADMIN_DEP)):
+    """Health-info transaction — the actual data exchange under a
+    consent artefact. Kept as an append-only log for audit."""
+    c = await db.abdm_consents.find_one(
+        {"id": body.consent_id, "tenant_id": user["tenant_id"]},
+        {"_id": 0})
+    if not c: raise HTTPException(404, "Consent not found")
+    if c.get("status") != "granted":
+        raise HTTPException(403, "Consent is not in granted state")
+    doc = {"id": new_id(), "tenant_id": user["tenant_id"],
+            **body.dict(),
+            "customer_id": c["customer_id"],
+            "abha_id_norm": c.get("abha_id_norm"),
+            "at": now_iso(),
+            "by": user["id"]}
+    await db.abdm_hi_transactions.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@router.get("/abdm/hi-transactions")
+async def list_hi_transactions(consent_id: Optional[str] = None,
+                                     days: int = 30,
+                                     user: dict = Depends(ADMIN_DEP)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    q = {"tenant_id": user["tenant_id"], "at": {"$gte": since}}
+    if consent_id: q["consent_id"] = consent_id
+    rows = await db.abdm_hi_transactions.find(q, {"_id": 0}).sort(
+        "at", -1).to_list(500)
+    return {"transactions": rows, "count": len(rows)}
+
+
+# =====================================================================
+# 4. Happiness Arm activation
+# =====================================================================
+class MoodEntryIn(BaseModel):
+    mood: Literal["awful", "low", "okay", "good", "great"]
+    energy: Optional[int] = Field(None, ge=1, le=10)
+    sleep_hours: Optional[float] = None
+    activities: Optional[List[str]] = None
+    note: Optional[str] = None
+
+
+MOOD_SCORE = {"awful": 1, "low": 2, "okay": 3, "good": 4, "great": 5}
+
+
+@router.get("/happiness/services")
+async def happiness_services(user: dict = Depends(ADMIN_DEP)):
+    rows = await db.services_catalogue.find(
+        {"tenant_id": user["tenant_id"], "arm": "happiness"},
+        {"_id": 0}).sort("name", 1).to_list(500)
+    return {"services": rows, "count": len(rows)}
+
+
+@router.get("/happiness/partners")
+async def happiness_partners(user: dict = Depends(ADMIN_DEP)):
+    rows = await db.service_partners.find(
+        {"tenant_id": user["tenant_id"], "arm": "happiness"},
+        {"_id": 0, "password_hash": 0}).sort("name", 1).to_list(500)
+    return {"partners": rows, "count": len(rows)}
+
+
+@router.get("/happiness/hsr")
+async def happiness_hsr(status: Optional[str] = None,
+                             days: int = 30,
+                             user: dict = Depends(ADMIN_DEP)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    q = {"tenant_id": user["tenant_id"], "arm": "happiness",
+          "created_at": {"$gte": since}}
+    if status: q["status"] = status
+    rows = await db.health_service_requests.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(500)
+    return {"hsr": rows, "count": len(rows)}
+
+
+@router.get("/happiness/analytics")
+async def happiness_analytics(days: int = 30,
+                                   user: dict = Depends(ADMIN_DEP)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    # Mood-diary aggregate
+    pipeline = [
+        {"$match": {"tenant_id": user["tenant_id"],
+                       "at": {"$gte": since}}},
+        {"$group": {"_id": "$mood", "n": {"$sum": 1}}},
+    ]
+    dist = {"awful": 0, "low": 0, "okay": 0, "good": 0, "great": 0}
+    total = 0; weighted = 0
+    async for r in db.mood_entries.aggregate(pipeline):
+        dist[r["_id"]] = r["n"]
+        total += r["n"]
+        weighted += r["n"] * MOOD_SCORE.get(r["_id"], 3)
+    happiness_index = round(weighted / total, 2) if total else None
+    # HSR count
+    hsr_n = await db.health_service_requests.count_documents(
+        {"tenant_id": user["tenant_id"], "arm": "happiness",
+          "created_at": {"$gte": since}})
+    return {
+        "days": days,
+        "mood_entries": total,
+        "distribution": dist,
+        "happiness_index": happiness_index,   # 1..5
+        "happiness_hsr_count": hsr_n,
+    }
+
+
+@me_router.post("/happiness/mood")
+async def log_mood(body: MoodEntryIn,
+                        customer: dict = Depends(__import__(
+                            "core", fromlist=["get_current_customer"]
+                        ).get_current_customer)):
+    doc = {"id": new_id(),
+            "tenant_id": customer.get("tenant_id"),
+            "customer_id": customer["id"],
+            **body.dict(),
+            "at": now_iso()}
+    await db.mood_entries.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@me_router.get("/happiness/mood")
+async def list_my_mood(days: int = 30,
+                            customer: dict = Depends(__import__(
+                                "core", fromlist=["get_current_customer"]
+                            ).get_current_customer)):
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    rows = await db.mood_entries.find(
+        {"customer_id": customer["id"], "at": {"$gte": since}},
+        {"_id": 0}).sort("at", -1).to_list(500)
+    return {"entries": rows, "count": len(rows)}
+
+
+# =====================================================================
+# Seed + backfill
+# =====================================================================
+async def seed_and_backfill() -> None:
+    try:
+        await db.airq_pads.create_index([("tenant_id", 1), ("kind", 1)])
+        await db.airq_aircraft.create_index(
+            [("tenant_id", 1), ("call_sign", 1)], unique=True)
+        await db.airq_missions.create_index(
+            [("tenant_id", 1), ("created_at", -1)])
+        await db.schemes.create_index(
+            [("tenant_id", 1), ("code", 1)], unique=True)
+        await db.scheme_wallets.create_index(
+            [("tenant_id", 1), ("scheme_code", 1), ("corp_id", 1)],
+            unique=True)
+        await db.scheme_claims.create_index(
+            [("tenant_id", 1), ("created_at", -1)])
+        await db.abdm_care_contexts.create_index(
+            [("tenant_id", 1), ("customer_id", 1)])
+        await db.abdm_consents.create_index(
+            [("tenant_id", 1), ("customer_id", 1)])
+        await db.abdm_hi_transactions.create_index(
+            [("tenant_id", 1), ("at", -1)])
+        await db.mood_entries.create_index(
+            [("customer_id", 1), ("at", -1)])
+    except Exception as e:
+        logger.warning(f"wave4 index setup skipped: {e}")
+
+    # Seed default schemes if missing
+    try:
+        existing = await db.schemes.count_documents(
+            {"tenant_id": "tenant_rescigo_default"})
+        if existing == 0:
+            defaults = [
+                {"code": "KARUNYA", "name": "Karunya Benevolent Fund",
+                  "kind": "govt", "sponsor": "Govt of Kerala",
+                  "coverage_ceiling": 300000, "per_service_cap": 50000,
+                  "eligibility_rules": {"bpl_only": True,
+                                             "aadhaar_req": True},
+                  "active": True},
+                {"code": "KASP", "name": "Karunya Arogya Suraksha Padhathi",
+                  "kind": "govt", "sponsor": "Govt of Kerala",
+                  "coverage_ceiling": 500000,
+                  "eligibility_rules": {"aadhaar_req": True},
+                  "active": True},
+            ]
+            for s in defaults:
+                await db.schemes.insert_one({
+                    "id": new_id(), "tenant_id": "tenant_rescigo_default",
+                    **s, "created_at": now_iso(),
+                    "created_by": "system"})
+    except Exception as e:
+        logger.warning(f"wave4 scheme seed skipped: {e}")

@@ -1,0 +1,802 @@
+/**
+ * Iter 229 · Wave 4 admin console — AirQ · Schemes · ABDM uplift · Happiness
+ *
+ * Four sub-modules gated behind tabs, each hitting the /api/wave4/* router.
+ */
+import React, { useEffect, useMemo, useState } from "react";
+import AppShell from "../../components/layout/AppShell";
+import { api, formatApiError } from "../../lib/api";
+import { toast } from "sonner";
+import {
+  AirplaneTilt, Bank, ShieldCheck, Smiley, Plus, PlayCircle,
+  Airplane, MapPin, Coins, Clock,
+} from "@phosphor-icons/react";
+
+const TABS = [
+  { key: "airq",      label: "AirQ · Air/Drone",  icon: AirplaneTilt },
+  { key: "schemes",   label: "Schemes · Karunya", icon: Bank },
+  { key: "abdm",      label: "ABDM M1/M2",        icon: ShieldCheck },
+  { key: "happiness", label: "Happiness Arm",     icon: Smiley },
+];
+
+export default function Wave4Console() {
+  const [tab, setTab] = useState("airq");
+  return (
+    <AppShell title="Wave 4" subtitle="AirQ · Schemes · ABDM uplift · Happiness Arm">
+      <div className="space-y-4" data-testid="wave4-root">
+        <div className="flex items-center gap-2 border-b border-[#E5E2D9] overflow-x-auto">
+          {TABS.map(t => {
+            const Icon = t.icon; const active = tab === t.key;
+            return (
+              <button key={t.key} onClick={() => setTab(t.key)}
+                data-testid={`wave4-tab-${t.key}`}
+                className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap ${
+                  active ? "border-[#0F766E] text-[#0F766E]" : "border-transparent text-[#5C5A55]"
+                }`}>
+                <Icon size={14} weight={active?"fill":"regular"}/>{t.label}
+              </button>
+            );
+          })}
+        </div>
+        {tab === "airq"      && <AirqTab/>}
+        {tab === "schemes"   && <SchemesTab/>}
+        {tab === "abdm"      && <AbdmUpliftTab/>}
+        {tab === "happiness" && <HappinessTab/>}
+      </div>
+    </AppShell>
+  );
+}
+
+
+// =====================================================
+// 1. AirQ
+// =====================================================
+function AirqTab() {
+  const [pads, setPads] = useState([]);
+  const [aircraft, setAircraft] = useState([]);
+  const [missions, setMissions] = useState([]);
+  const [showPad, setShowPad] = useState(false);
+  const [showAc,  setShowAc]  = useState(false);
+  const [showMx,  setShowMx]  = useState(false);
+  const [logMid,  setLogMid]  = useState(null);
+
+  const load = async () => {
+    try {
+      const [p, a, m] = await Promise.all([
+        api.get("/wave4/airq/pads"),
+        api.get("/wave4/airq/aircraft"),
+        api.get("/wave4/airq/missions?days=30"),
+      ]);
+      setPads(p.data.pads || []);
+      setAircraft(a.data.aircraft || []);
+      setMissions(m.data.missions || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, []);
+
+  return (
+    <div className="space-y-4" data-testid="airq-tab">
+      <div className="p-4 rounded-lg bg-[#E0F2FE] border border-[#7DD3FC] text-sm text-[#0C4A6E]">
+        <b>AirQ · Air Ambulance + Drones</b> · Pad + aircraft registry, aeromedical
+        missions layered on top of ground ambulance, DGCA-style append-only flight log
+        with mayday auto-escalation.
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <StatTile label="Pads"      v={pads.length}     c="#0369A1"/>
+        <StatTile label="Aircraft"  v={aircraft.length} c="#0F766E"/>
+        <StatTile label="In flight" v={aircraft.filter(a => a.status==="in_flight").length} c="#B91C1C"/>
+        <StatTile label="Missions"  v={missions.length} c="#7C3AED"/>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="bg-white rounded-lg border p-4">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-xs uppercase tracking-wider text-[#8A8780]">Pads</div>
+            <button onClick={() => setShowPad(true)} data-testid="airq-pad-add"
+              className="flex items-center gap-1 text-xs px-2 py-1 bg-[#0369A1] text-white rounded">
+              <Plus size={12}/>Pad
+            </button>
+          </div>
+          {pads.length === 0 ? <div className="text-sm text-[#8A8780]">No pads</div>
+            : pads.slice(0,12).map(p => (
+              <div key={p.id} className="flex items-center justify-between py-1.5 border-b last:border-0 text-sm">
+                <div className="flex items-center gap-2">
+                  <MapPin size={14} className="text-[#0369A1]"/>
+                  <span>{p.name}</span>
+                </div>
+                <span className="text-[11px] text-[#8A8780]">{p.kind} · {p.lat.toFixed(2)},{p.lng.toFixed(2)}</span>
+              </div>
+            ))}
+        </div>
+        <div className="bg-white rounded-lg border p-4">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-xs uppercase tracking-wider text-[#8A8780]">Aircraft</div>
+            <button onClick={() => setShowAc(true)} data-testid="airq-aircraft-add"
+              className="flex items-center gap-1 text-xs px-2 py-1 bg-[#0F766E] text-white rounded">
+              <Plus size={12}/>Aircraft
+            </button>
+          </div>
+          {aircraft.length === 0 ? <div className="text-sm text-[#8A8780]">No aircraft</div>
+            : aircraft.slice(0,12).map(a => (
+              <div key={a.id} className="flex items-center justify-between py-1.5 border-b last:border-0 text-sm">
+                <div className="flex items-center gap-2">
+                  <Airplane size={14} className="text-[#0F766E]"/>
+                  <span className="font-mono">{a.call_sign}</span>
+                  <span className="text-[11px] text-[#8A8780]">{a.kind}</span>
+                </div>
+                <StatusPill status={a.status}/>
+              </div>
+            ))}
+        </div>
+      </div>
+
+      <div className="bg-white rounded-lg border p-4">
+        <div className="flex items-center justify-between mb-2">
+          <div className="text-xs uppercase tracking-wider text-[#8A8780]">Aeromedical missions (30d)</div>
+          <button onClick={() => setShowMx(true)} data-testid="airq-mission-add"
+            className="flex items-center gap-1 text-xs px-2 py-1 bg-[#7C3AED] text-white rounded">
+            <PlayCircle size={12}/>New Mission
+          </button>
+        </div>
+        {missions.length === 0 ? <div className="text-sm text-[#8A8780]">No missions yet</div>
+          : missions.slice(0,12).map(m => (
+            <div key={m.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm"
+                 data-testid={`airq-mission-${m.id.slice(0,6)}`}>
+              <div>
+                <div className="font-medium">{m.mission_no} · {m.mission_kind}</div>
+                <div className="text-[11px] text-[#8A8780]">
+                  {m.distance_km} km · {m.aircraft_call_sign || "unassigned"} · P{m.priority?.replace("P","")}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusPill status={m.status}/>
+                <button onClick={() => setLogMid(m.id)}
+                  data-testid={`airq-log-${m.id.slice(0,6)}`}
+                  className="p-1 rounded bg-[#4338CA] text-white text-[11px] px-2">Log</button>
+              </div>
+            </div>
+          ))}
+      </div>
+
+      {showPad && <PadModal onClose={() => setShowPad(false)} onSaved={() => { setShowPad(false); load(); }}/>}
+      {showAc  && <AircraftModal pads={pads} onClose={() => setShowAc(false)} onSaved={() => { setShowAc(false); load(); }}/>}
+      {showMx  && <MissionModal aircraft={aircraft} onClose={() => setShowMx(false)} onSaved={() => { setShowMx(false); load(); }}/>}
+      {logMid  && <FlightLogModal mid={logMid} onClose={() => setLogMid(null)} onSaved={() => { setLogMid(null); load(); }}/>}
+    </div>
+  );
+}
+
+function PadModal({ onClose, onSaved }) {
+  const [f, setF] = useState({ name: "", kind: "helipad", lat: "", lng: "", night_ops: false });
+  const submit = async () => {
+    try {
+      await api.post("/wave4/airq/pads", { ...f, lat: parseFloat(f.lat), lng: parseFloat(f.lng) });
+      toast.success("Pad created"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <Modal onClose={onClose} title="Add pad">
+      <Input placeholder="Pad name" value={f.name} onChange={v => setF({...f, name:v})} testid="pad-name"/>
+      <Select value={f.kind} onChange={v => setF({...f, kind:v})} testid="pad-kind"
+              options={[["helipad","Helipad"],["dronepad","Dronepad"],["hospital_helipad","Hospital helipad"]]}/>
+      <div className="grid grid-cols-2 gap-2">
+        <Input placeholder="Latitude" value={f.lat} onChange={v => setF({...f, lat:v})} testid="pad-lat"/>
+        <Input placeholder="Longitude" value={f.lng} onChange={v => setF({...f, lng:v})} testid="pad-lng"/>
+      </div>
+      <label className="flex items-center gap-2 text-sm mb-3">
+        <input type="checkbox" checked={f.night_ops} onChange={e => setF({...f, night_ops:e.target.checked})}/>
+        Night operations
+      </label>
+      <button onClick={submit} data-testid="pad-save"
+              className="w-full py-2 rounded bg-[#0369A1] text-white">Create pad</button>
+    </Modal>
+  );
+}
+
+function AircraftModal({ pads, onClose, onSaved }) {
+  const [f, setF] = useState({ call_sign: "", kind: "helicopter", make_model: "",
+                                     range_km: 300, home_pad_id: "" });
+  const submit = async () => {
+    try {
+      await api.post("/wave4/airq/aircraft", { ...f, range_km: parseFloat(f.range_km) });
+      toast.success("Aircraft added"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <Modal onClose={onClose} title="Add aircraft">
+      <Input placeholder="Call sign (VT-XXX)" value={f.call_sign} onChange={v => setF({...f, call_sign:v.toUpperCase()})} testid="ac-callsign"/>
+      <Select value={f.kind} onChange={v => setF({...f, kind:v})} testid="ac-kind"
+              options={[["helicopter","Helicopter"],["fixed_wing","Fixed wing"],["drone","Drone"]]}/>
+      <Input placeholder="Make / model" value={f.make_model} onChange={v => setF({...f, make_model:v})} testid="ac-model"/>
+      <Input placeholder="Range (km)" value={f.range_km} onChange={v => setF({...f, range_km:v})} testid="ac-range"/>
+      <Select value={f.home_pad_id} onChange={v => setF({...f, home_pad_id:v})} testid="ac-pad"
+              options={[["","— pick home pad —"], ...pads.map(p => [p.id, p.name])]}/>
+      <button onClick={submit} data-testid="ac-save"
+              className="w-full py-2 rounded bg-[#0F766E] text-white">Add aircraft</button>
+    </Modal>
+  );
+}
+
+function MissionModal({ aircraft, onClose, onSaved }) {
+  const [f, setF] = useState({
+    mission_kind: "patient_evac",
+    origin_lat: "", origin_lng: "",
+    dest_lat: "",   dest_lng: "",
+    priority: "P1", notes: "",
+  });
+  const [candidates, setCandidates] = useState([]);
+  const [mid, setMid] = useState(null);
+
+  const create = async () => {
+    try {
+      const r = await api.post("/wave4/airq/missions", {
+        ...f,
+        origin_lat: parseFloat(f.origin_lat), origin_lng: parseFloat(f.origin_lng),
+        dest_lat:   parseFloat(f.dest_lat),   dest_lng:   parseFloat(f.dest_lng),
+      });
+      setMid(r.data.id);
+      const c = await api.post(`/wave4/airq/missions/${r.data.id}/candidates`);
+      setCandidates(c.data.candidates || []);
+      toast.success(`Mission ${r.data.mission_no} created`);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const dispatch = async (ac_id) => {
+    try {
+      await api.post(`/wave4/airq/missions/${mid}/dispatch`, { aircraft_id: ac_id });
+      toast.success("Dispatched"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  return (
+    <Modal onClose={onClose} title={mid ? "Dispatch aircraft" : "New aeromedical mission"}>
+      {!mid ? (
+        <>
+          <Select value={f.mission_kind} onChange={v => setF({...f, mission_kind:v})} testid="mx-kind"
+                  options={[["patient_evac","Patient evac"],["organ_transfer","Organ transfer"],
+                              ["blood_delivery","Blood delivery"],["medicine_drop","Medicine drop"],
+                              ["specialist_shuttle","Specialist shuttle"]]}/>
+          <div className="grid grid-cols-2 gap-2">
+            <Input placeholder="Origin lat" value={f.origin_lat} onChange={v => setF({...f, origin_lat:v})} testid="mx-olat"/>
+            <Input placeholder="Origin lng" value={f.origin_lng} onChange={v => setF({...f, origin_lng:v})} testid="mx-olng"/>
+            <Input placeholder="Dest lat"   value={f.dest_lat}   onChange={v => setF({...f, dest_lat:v})} testid="mx-dlat"/>
+            <Input placeholder="Dest lng"   value={f.dest_lng}   onChange={v => setF({...f, dest_lng:v})} testid="mx-dlng"/>
+          </div>
+          <Select value={f.priority} onChange={v => setF({...f, priority:v})} testid="mx-pri"
+                  options={[["P0","P0 · Life-threat"],["P1","P1 · Urgent"],["P2","P2 · Scheduled"]]}/>
+          <button onClick={create} data-testid="mx-save"
+                   className="w-full py-2 rounded bg-[#7C3AED] text-white">Create + rank aircraft</button>
+        </>
+      ) : (
+        <>
+          <div className="text-xs text-[#5C5A55] mb-2">Ranked by proximity + range</div>
+          {candidates.length === 0
+            ? <div className="text-sm text-[#8A8780] py-4">No aircraft available in range.</div>
+            : candidates.map(c => (
+              <div key={c.id} className="flex items-center justify-between py-2 border-b last:border-0">
+                <div>
+                  <div className="text-sm font-medium font-mono">{c.call_sign}</div>
+                  <div className="text-[11px] text-[#8A8780]">
+                    {c.kind} · {c.km_to_origin != null ? `${c.km_to_origin} km` : "range unknown"}
+                    {c.eta_min && ` · ETA ${c.eta_min}m`}
+                  </div>
+                </div>
+                <button onClick={() => dispatch(c.id)}
+                          data-testid={`mx-dispatch-${c.call_sign}`}
+                          className="px-3 py-1 bg-[#B91C1C] text-white rounded text-sm">
+                  Dispatch
+                </button>
+              </div>
+            ))}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function FlightLogModal({ mid, onClose, onSaved }) {
+  const [event, setEvent] = useState("waypoint");
+  const [note, setNote] = useState("");
+  const [alt, setAlt] = useState("");
+  const submit = async () => {
+    try {
+      await api.post(`/wave4/airq/missions/${mid}/log`, {
+        event, note, altitude_m: alt ? parseFloat(alt) : null,
+      });
+      toast.success("Log entry saved"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const complete = async () => {
+    try {
+      await api.post(`/wave4/airq/missions/${mid}/complete?note=${encodeURIComponent(note)}`);
+      toast.success("Mission completed"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <Modal onClose={onClose} title="Flight log entry">
+      <Select value={event} onChange={setEvent} testid="log-event"
+              options={[["takeoff","Takeoff"],["waypoint","Waypoint"],["landing","Landing"],
+                          ["abort","Abort"],["mayday","MAYDAY"],["note","Note"]]}/>
+      <Input placeholder="Altitude (m)" value={alt} onChange={setAlt} testid="log-alt"/>
+      <Input placeholder="Note" value={note} onChange={setNote} testid="log-note"/>
+      <div className="grid grid-cols-2 gap-2">
+        <button onClick={submit} data-testid="log-save"
+                className="py-2 rounded bg-[#4338CA] text-white text-sm">Append entry</button>
+        <button onClick={complete} data-testid="log-complete"
+                className="py-2 rounded bg-[#059669] text-white text-sm">Complete mission</button>
+      </div>
+    </Modal>
+  );
+}
+
+
+// =====================================================
+// 2. Schemes
+// =====================================================
+function SchemesTab() {
+  const [schemes, setSchemes] = useState([]);
+  const [claims, setClaims] = useState([]);
+  const [showS, setShowS] = useState(false);
+  const [walletFor, setWalletFor] = useState(null);
+  const [reconFor,  setReconFor]  = useState(null);
+  const load = async () => {
+    try {
+      const [s, c] = await Promise.all([
+        api.get("/wave4/schemes"),
+        api.get("/wave4/schemes/claims?days=90"),
+      ]);
+      setSchemes(s.data.schemes || []);
+      setClaims(c.data.claims || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, []);
+
+  return (
+    <div className="space-y-4" data-testid="schemes-tab">
+      <div className="p-4 rounded-lg bg-[#FEF3C7] border border-[#FCD34D] text-sm text-[#7A5A11]">
+        <b>Schemes · Karunya / KASP / Corporate</b> · Registry of govt + corporate
+        schemes, wallet top-ups, per-customer eligibility gate, claim log with
+        reconciliation status.
+      </div>
+
+      <div className="flex justify-between">
+        <div className="text-sm text-[#5C5A55]">{schemes.length} schemes · {claims.length} claims (90d)</div>
+        <button onClick={() => setShowS(true)} data-testid="scheme-add"
+                className="flex items-center gap-1 px-3 py-1.5 text-sm bg-[#B45309] text-white rounded">
+          <Plus size={14}/> Scheme
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="bg-white rounded-lg border p-4">
+          <div className="text-xs uppercase tracking-wider text-[#8A8780] mb-2">Schemes</div>
+          {schemes.length === 0 ? <div className="text-sm text-[#8A8780]">No schemes</div>
+            : schemes.map(s => (
+              <div key={s.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm"
+                   data-testid={`scheme-row-${s.code}`}>
+                <div>
+                  <div className="font-medium">{s.code} · {s.name}</div>
+                  <div className="text-[11px] text-[#8A8780]">
+                    {s.kind} · ceiling ₹{Number(s.coverage_ceiling||0).toLocaleString("en-IN")}
+                  </div>
+                </div>
+                <button onClick={() => setWalletFor(s)} data-testid={`scheme-wallet-${s.code}`}
+                        className="p-1.5 rounded bg-[#B45309] text-white">
+                  <Coins size={12}/>
+                </button>
+              </div>
+            ))}
+        </div>
+        <div className="bg-white rounded-lg border p-4">
+          <div className="text-xs uppercase tracking-wider text-[#8A8780] mb-2">Recent claims</div>
+          {claims.length === 0 ? <div className="text-sm text-[#8A8780]">No claims yet</div>
+            : claims.slice(0,12).map(c => (
+              <div key={c.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm">
+                <div>
+                  <div className="font-medium">{c.claim_no}</div>
+                  <div className="text-[11px] text-[#8A8780]">
+                    {c.scheme_code} · ₹{Number(c.amount_claimed).toLocaleString("en-IN")}
+                    {c.amount_settled != null && ` → ₹${c.amount_settled}`}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <StatusPill status={c.status}/>
+                  {c.status === "submitted" && (
+                    <button onClick={() => setReconFor(c)}
+                            data-testid={`claim-recon-${c.claim_no}`}
+                            className="text-[11px] px-2 py-1 rounded bg-[#059669] text-white">
+                      Reconcile
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+        </div>
+      </div>
+
+      {showS && <SchemeModal onClose={() => setShowS(false)} onSaved={() => { setShowS(false); load(); }}/>}
+      {walletFor && <WalletModal scheme={walletFor} onClose={() => setWalletFor(null)} onSaved={() => setWalletFor(null)}/>}
+      {reconFor && <ReconcileModal claim={reconFor} onClose={() => setReconFor(null)} onSaved={() => { setReconFor(null); load(); }}/>}
+    </div>
+  );
+}
+
+function SchemeModal({ onClose, onSaved }) {
+  const [f, setF] = useState({ code: "", name: "", kind: "corporate",
+                                     coverage_ceiling: 100000, active: true });
+  const submit = async () => {
+    try {
+      await api.post("/wave4/schemes", { ...f, coverage_ceiling: parseFloat(f.coverage_ceiling) });
+      toast.success("Scheme created"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <Modal onClose={onClose} title="New scheme">
+      <Input placeholder="Code (uppercase)" value={f.code} onChange={v => setF({...f, code:v.toUpperCase()})} testid="scheme-code"/>
+      <Input placeholder="Display name" value={f.name} onChange={v => setF({...f, name:v})} testid="scheme-name"/>
+      <Select value={f.kind} onChange={v => setF({...f, kind:v})} testid="scheme-kind"
+              options={[["govt","Govt"],["corporate","Corporate"],["insurance","Insurance"]]}/>
+      <Input placeholder="Coverage ceiling (₹)" value={f.coverage_ceiling}
+              onChange={v => setF({...f, coverage_ceiling:v})} testid="scheme-ceiling"/>
+      <button onClick={submit} data-testid="scheme-save"
+              className="w-full py-2 rounded bg-[#B45309] text-white">Create scheme</button>
+    </Modal>
+  );
+}
+
+function WalletModal({ scheme, onClose, onSaved }) {
+  const [amount, setAmount] = useState("");
+  const [balance, setBalance] = useState(null);
+  useEffect(() => {
+    api.get(`/wave4/schemes/${scheme.code}/wallet`).then(r => setBalance(r.data.balance));
+  }, [scheme.code]);
+  const topUp = async () => {
+    try {
+      await api.post(`/wave4/schemes/${scheme.code}/wallet/top-up`,
+        { scheme_code: scheme.code, balance: parseFloat(amount), top_up_note: "manual" });
+      toast.success("Top-up recorded"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <Modal onClose={onClose} title={`${scheme.code} wallet`}>
+      <div className="text-2xl font-heading font-semibold mb-3 text-[#B45309]">
+        ₹{Number(balance || 0).toLocaleString("en-IN")}
+      </div>
+      <Input placeholder="Top-up amount (₹)" value={amount} onChange={setAmount} testid="wallet-amt"/>
+      <button onClick={topUp} data-testid="wallet-topup"
+              className="w-full py-2 rounded bg-[#B45309] text-white">Top up wallet</button>
+    </Modal>
+  );
+}
+
+function ReconcileModal({ claim, onClose, onSaved }) {
+  const [f, setF] = useState({ amount_settled: claim.amount_claimed, settled_ref: "",
+                                     status: "approved", note: "" });
+  const submit = async () => {
+    try {
+      await api.post(`/wave4/schemes/claims/${claim.id}/reconcile`,
+        { ...f, amount_settled: parseFloat(f.amount_settled) });
+      toast.success("Reconciled"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <Modal onClose={onClose} title={`Reconcile ${claim.claim_no}`}>
+      <div className="text-sm text-[#5C5A55] mb-2">Claimed: ₹{Number(claim.amount_claimed).toLocaleString("en-IN")}</div>
+      <Input placeholder="Settled amount" value={f.amount_settled} onChange={v => setF({...f, amount_settled:v})} testid="recon-amt"/>
+      <Input placeholder="UTR / settled ref" value={f.settled_ref} onChange={v => setF({...f, settled_ref:v})} testid="recon-ref"/>
+      <Select value={f.status} onChange={v => setF({...f, status:v})} testid="recon-status"
+              options={[["approved","Approved"],["partial","Partial"],["rejected","Rejected"]]}/>
+      <Input placeholder="Note" value={f.note} onChange={v => setF({...f, note:v})} testid="recon-note"/>
+      <button onClick={submit} data-testid="recon-save"
+              className="w-full py-2 rounded bg-[#059669] text-white">Reconcile</button>
+    </Modal>
+  );
+}
+
+
+// =====================================================
+// 3. ABDM M1/M2 uplift
+// =====================================================
+function AbdmUpliftTab() {
+  const [contexts, setContexts] = useState([]);
+  const [consents, setConsents] = useState([]);
+  const [txns,     setTxns]     = useState([]);
+  const [showCC,   setShowCC]   = useState(false);
+  const [showCon,  setShowCon]  = useState(false);
+
+  const load = async () => {
+    try {
+      const [c, k, t] = await Promise.all([
+        api.get("/wave4/abdm/care-contexts"),
+        api.get("/wave4/abdm/consents"),
+        api.get("/wave4/abdm/hi-transactions?days=30"),
+      ]);
+      setContexts(c.data.contexts || []);
+      setConsents(k.data.consents || []);
+      setTxns(t.data.transactions || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, []);
+
+  const act = async (cid, action) => {
+    try {
+      await api.post(`/wave4/abdm/consents/${cid}/action`, { action });
+      toast.success(`Consent ${action}`); load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  return (
+    <div className="space-y-4" data-testid="abdm-uplift-tab">
+      <div className="p-4 rounded-lg bg-[#DBEAFE] border border-[#93C5FD] text-sm text-[#1E3A8A]">
+        <b>ABDM M1/M2 uplift</b> · Care-context registration, consent artefact
+        life-cycle (grant → revoke), and health-info transaction log for audit.
+        Extends the ABHA links from Wave 3.
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <StatTile label="Contexts" v={contexts.length} c="#1E3A8A"/>
+        <StatTile label="Consents" v={consents.length} c="#7C2D12"/>
+        <StatTile label="Granted"  v={consents.filter(c => c.status==="granted").length} c="#166534"/>
+        <StatTile label="HI txns"  v={txns.length} c="#4338CA"/>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="bg-white rounded-lg border p-4">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-xs uppercase tracking-wider text-[#8A8780]">Care contexts</div>
+            <button onClick={() => setShowCC(true)} data-testid="abdm-cc-add"
+              className="flex items-center gap-1 text-xs px-2 py-1 bg-[#1E3A8A] text-white rounded">
+              <Plus size={12}/>Register
+            </button>
+          </div>
+          {contexts.length === 0 ? <div className="text-sm text-[#8A8780]">No care contexts</div>
+            : contexts.slice(0,10).map(c => (
+              <div key={c.id} className="py-1.5 border-b last:border-0 text-sm">
+                <div className="font-medium">{c.display}</div>
+                <div className="text-[11px] text-[#8A8780]">{c.hi_type} · {c.reference}</div>
+              </div>
+            ))}
+        </div>
+        <div className="bg-white rounded-lg border p-4">
+          <div className="flex items-center justify-between mb-2">
+            <div className="text-xs uppercase tracking-wider text-[#8A8780]">Consents</div>
+            <button onClick={() => setShowCon(true)} data-testid="abdm-consent-add"
+              className="flex items-center gap-1 text-xs px-2 py-1 bg-[#7C2D12] text-white rounded">
+              <Plus size={12}/>Consent
+            </button>
+          </div>
+          {consents.length === 0 ? <div className="text-sm text-[#8A8780]">No consents</div>
+            : consents.slice(0,10).map(c => (
+              <div key={c.id} className="py-2 border-b last:border-0 text-sm"
+                   data-testid={`consent-row-${c.consent_no}`}>
+                <div className="flex items-center justify-between">
+                  <div className="font-medium">{c.consent_no}</div>
+                  <StatusPill status={c.status}/>
+                </div>
+                <div className="text-[11px] text-[#8A8780]">{c.purpose} · {c.hi_types?.join(", ")}</div>
+                {c.status === "requested" && (
+                  <div className="flex gap-1 mt-1">
+                    <button onClick={() => act(c.id, "grant")}
+                            data-testid={`consent-grant-${c.consent_no}`}
+                            className="text-[11px] px-2 py-0.5 bg-[#166534] text-white rounded">Grant</button>
+                    <button onClick={() => act(c.id, "deny")}
+                            className="text-[11px] px-2 py-0.5 bg-[#7C2D12] text-white rounded">Deny</button>
+                  </div>
+                )}
+                {c.status === "granted" && (
+                  <button onClick={() => act(c.id, "revoke")}
+                          data-testid={`consent-revoke-${c.consent_no}`}
+                          className="text-[11px] px-2 py-0.5 mt-1 bg-[#B91C1C] text-white rounded">
+                    Revoke
+                  </button>
+                )}
+              </div>
+            ))}
+        </div>
+      </div>
+
+      {showCC  && <CareContextModal onClose={() => setShowCC(false)}  onSaved={() => { setShowCC(false); load(); }}/>}
+      {showCon && <ConsentModal     onClose={() => setShowCon(false)} onSaved={() => { setShowCon(false); load(); }}/>}
+    </div>
+  );
+}
+
+function CareContextModal({ onClose, onSaved }) {
+  const [f, setF] = useState({ customer_id: "", reference: "", display: "",
+                                     hi_type: "OPConsultation" });
+  const submit = async () => {
+    try {
+      await api.post("/wave4/abdm/care-contexts", f);
+      toast.success("Care context registered"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <Modal onClose={onClose} title="Register care context">
+      <Input placeholder="Customer ID" value={f.customer_id} onChange={v => setF({...f, customer_id:v})} testid="cc-cust"/>
+      <Input placeholder="Reference (HSR / encounter id)" value={f.reference} onChange={v => setF({...f, reference:v})} testid="cc-ref"/>
+      <Input placeholder="Display label" value={f.display} onChange={v => setF({...f, display:v})} testid="cc-disp"/>
+      <Select value={f.hi_type} onChange={v => setF({...f, hi_type:v})} testid="cc-hi"
+              options={[["OPConsultation","OP Consultation"],["Prescription","Prescription"],
+                          ["DiagnosticReport","Diagnostic report"],["DischargeSummary","Discharge summary"],
+                          ["HealthDocumentRecord","Health document"]]}/>
+      <button onClick={submit} data-testid="cc-save"
+              className="w-full py-2 rounded bg-[#1E3A8A] text-white">Register</button>
+    </Modal>
+  );
+}
+
+function ConsentModal({ onClose, onSaved }) {
+  const [f, setF] = useState({ customer_id: "", requester_hip: "",
+                                     purpose: "care_mgmt", hi_types: ["OPConsultation"],
+                                     from_date: "", to_date: "", expires_on: "" });
+  const submit = async () => {
+    try {
+      await api.post("/wave4/abdm/consents", f);
+      toast.success("Consent artefact created"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <Modal onClose={onClose} title="Create consent artefact">
+      <Input placeholder="Customer ID" value={f.customer_id} onChange={v => setF({...f, customer_id:v})} testid="con-cust"/>
+      <Input placeholder="Requester HIP" value={f.requester_hip} onChange={v => setF({...f, requester_hip:v})} testid="con-hip"/>
+      <Select value={f.purpose} onChange={v => setF({...f, purpose:v})} testid="con-purpose"
+              options={[["care_mgmt","Care management"],["self_read","Self read"],
+                          ["billing","Billing"],["research","Research"]]}/>
+      <div className="grid grid-cols-2 gap-2">
+        <Input placeholder="From (YYYY-MM-DD)" value={f.from_date} onChange={v => setF({...f, from_date:v})} testid="con-from"/>
+        <Input placeholder="To (YYYY-MM-DD)"   value={f.to_date}   onChange={v => setF({...f, to_date:v})}   testid="con-to"/>
+      </div>
+      <Input placeholder="Expires on (YYYY-MM-DD)" value={f.expires_on} onChange={v => setF({...f, expires_on:v})} testid="con-exp"/>
+      <button onClick={submit} data-testid="con-save"
+              className="w-full py-2 rounded bg-[#7C2D12] text-white">Request consent</button>
+    </Modal>
+  );
+}
+
+
+// =====================================================
+// 4. Happiness Arm
+// =====================================================
+function HappinessTab() {
+  const [analytics, setAnalytics] = useState(null);
+  const [services,  setServices]  = useState([]);
+  const [partners,  setPartners]  = useState([]);
+  const [hsr,       setHsr]       = useState([]);
+  const load = async () => {
+    try {
+      const [a, s, p, h] = await Promise.all([
+        api.get("/wave4/happiness/analytics?days=30"),
+        api.get("/wave4/happiness/services"),
+        api.get("/wave4/happiness/partners"),
+        api.get("/wave4/happiness/hsr?days=30"),
+      ]);
+      setAnalytics(a.data);
+      setServices(s.data.services || []);
+      setPartners(p.data.partners || []);
+      setHsr(h.data.hsr || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, []);
+
+  const moodBars = useMemo(() => {
+    if (!analytics) return [];
+    const dist = analytics.distribution || {};
+    const total = analytics.mood_entries || 1;
+    return [["great","#16A34A"],["good","#84CC16"],["okay","#F59E0B"],["low","#F97316"],["awful","#B91C1C"]]
+      .map(([k, c]) => ({ k, c, n: dist[k]||0, pct: Math.round(((dist[k]||0)/total)*100) }));
+  }, [analytics]);
+
+  return (
+    <div className="space-y-4" data-testid="happiness-tab">
+      <div className="p-4 rounded-lg bg-[#FCE7F3] border border-[#F9A8D4] text-sm text-[#831843]">
+        <b>Happiness Arm</b> · Services + partners + HSR filtered to arm=happiness,
+        plus a customer-facing mood diary that feeds a happiness-index score (1..5).
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <StatTile label="Services" v={services.length} c="#BE185D"/>
+        <StatTile label="Partners" v={partners.length} c="#7C3AED"/>
+        <StatTile label="HSR (30d)" v={hsr.length} c="#0F766E"/>
+        <StatTile label="Happiness index"
+                  v={analytics?.happiness_index != null ? analytics.happiness_index : "—"}
+                  c="#B91C1C"/>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="bg-white rounded-lg border p-4">
+          <div className="text-xs uppercase tracking-wider text-[#8A8780] mb-3">Mood distribution (30d)</div>
+          {(analytics?.mood_entries || 0) === 0
+            ? <div className="text-sm text-[#8A8780]">No mood entries yet</div>
+            : moodBars.map(b => (
+              <div key={b.k} className="mb-2" data-testid={`mood-bar-${b.k}`}>
+                <div className="flex justify-between text-xs mb-0.5 capitalize">
+                  <span>{b.k}</span><span className="text-[#8A8780]">{b.n} · {b.pct}%</span>
+                </div>
+                <div className="h-2 bg-[#F5F3EE] rounded overflow-hidden">
+                  <div style={{width: `${b.pct}%`, backgroundColor: b.c}} className="h-full transition-all"/>
+                </div>
+              </div>
+            ))}
+        </div>
+        <div className="bg-white rounded-lg border p-4">
+          <div className="text-xs uppercase tracking-wider text-[#8A8780] mb-2">Recent Happiness HSR</div>
+          {hsr.length === 0 ? <div className="text-sm text-[#8A8780]">No HSR yet</div>
+            : hsr.slice(0,10).map(r => (
+              <div key={r.id} className="flex items-center justify-between py-1.5 border-b last:border-0 text-sm">
+                <div>
+                  <div className="font-medium">{r.service_name || r.service_code}</div>
+                  <div className="text-[11px] text-[#8A8780]">
+                    {r.customer_id?.slice(0,8)} · <StatusPill status={r.status} inline/>
+                  </div>
+                </div>
+                <Clock size={12} className="text-[#8A8780]"/>
+              </div>
+            ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+// =====================================================
+// Shared UI helpers
+// =====================================================
+function Input({ placeholder, value, onChange, testid }) {
+  return (
+    <input placeholder={placeholder} value={value || ""}
+           onChange={e => onChange(e.target.value)}
+           data-testid={testid}
+           className="w-full border rounded px-3 py-2 mb-2 text-sm"/>
+  );
+}
+function Select({ value, onChange, options, testid }) {
+  return (
+    <select value={value || ""} onChange={e => onChange(e.target.value)}
+            data-testid={testid}
+            className="w-full border rounded px-3 py-2 mb-2 text-sm bg-white">
+      {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+    </select>
+  );
+}
+function StatTile({ label, v, c }) {
+  return (
+    <div className="p-4 bg-white rounded-lg border">
+      <div className="text-[24px] font-heading font-semibold" style={{color:c}}>{v}</div>
+      <div className="text-[11px] uppercase tracking-[0.15em] text-[#8A8780] mt-1">{label}</div>
+    </div>
+  );
+}
+function StatusPill({ status, inline }) {
+  const palette = {
+    // aircraft
+    available: "#166534", in_flight: "#B45309", maintenance: "#7C2D12", grounded: "#7F1D1D",
+    // missions
+    requested: "#4338CA", dispatched: "#B45309", completed: "#166534",
+    // consents
+    granted: "#166534", denied: "#7F1D1D", revoked: "#7F1D1D",
+    // claims
+    submitted: "#4338CA", approved: "#166534", partial: "#B45309", rejected: "#7F1D1D",
+  };
+  return (
+    <span className={`${inline?"":"px-2 py-0.5"} rounded text-[10px] uppercase tracking-wider font-medium`}
+          style={{color: palette[status] || "#5C5A55",
+                    backgroundColor: inline ? "transparent" : (palette[status] || "#8A8780")+"22"}}>
+      {status}
+    </span>
+  );
+}
+function Modal({ title, onClose, children }) {
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50" onClick={onClose}>
+      <div className="bg-white rounded-lg max-w-md w-full p-5 max-h-[90vh] overflow-y-auto"
+           onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-heading text-lg">{title}</h2>
+          <button onClick={onClose} className="text-2xl leading-none">×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

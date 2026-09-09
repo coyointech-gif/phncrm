@@ -6,6 +6,68 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 229 (2026-02) — Wave 4 · AirQ · Schemes · ABDM M1/M2 · Happiness Arm
+
+**Ask** — Build "Wave 4" spanning four themes end-to-end (backend + frontend + pytest):
+  1. AirQ (Air Ambulance + Drones) — pad/dronepad registry, aircraft registry,
+     aeromedical missions on top of ground ambulance, DGCA-style flight log
+  2. Schemes (Karunya/KASP + Corporate) — scheme registry, corporate wallets,
+     eligibility checks, claim reconciliation
+  3. ABDM M1/M2 uplift — care-context registration, consent artefact life-cycle,
+     health-info transaction log
+  4. Happiness Arm activation — filtered catalogue/partners/HSR + mood diary
+
+**Backend — `wave4_routes.py` (~700 LOC)**
+
+- Router `/api/wave4/*` + customer router `/api/me/wave4/*`.
+- **AirQ**: `POST/GET /airq/pads`, `/airq/pads/near`, `POST/GET /airq/aircraft`,
+  `PATCH /airq/aircraft/{id}/status`, `POST/GET /airq/missions`, mission
+  `candidates` (proximity + range aware), `dispatch`, append-only `log`
+  (mayday auto-notifies medical officer), `complete`.
+- **Schemes**: `POST/GET /schemes`, `POST /schemes/{code}/wallet/top-up`,
+  `GET /schemes/{code}/wallet`, `POST /schemes/eligibility`
+  (rules: min/max age · BPL flag · Aadhaar · service coverage · wallet balance),
+  `POST /schemes/claims`, `GET /schemes/claims`,
+  `POST /schemes/claims/{cid}/reconcile` (idempotent).
+- **ABDM uplift**: `POST/GET /abdm/care-contexts`, `POST/GET /abdm/consents`,
+  `POST /abdm/consents/{cid}/action` (grant/deny/revoke), `POST/GET
+  /abdm/hi-transactions` (403s if consent not granted).
+- **Happiness**: `GET /happiness/services|partners|hsr|analytics`
+  (happiness-index score computed from mood diary), customer routes
+  `POST /me/wave4/happiness/mood`, `GET /me/wave4/happiness/mood`.
+- Seed defaults: KARUNYA + KASP schemes seeded on startup. Unique indexes
+  on `airq_aircraft.call_sign`, `schemes.code`, `scheme_wallets(scheme,corp)`.
+
+**Frontend — `pages/health-services/Wave4Console.jsx`**
+
+- 4-tab console under `/health-services/wave4`: AirQ · Schemes · ABDM · Happiness.
+- **AirQ tab**: pad + aircraft + mission lists, StatTiles, add-pad / add-aircraft
+  / new-mission modals, candidate ranking for dispatch, flight-log modal
+  (waypoint/mayday/complete).
+- **Schemes tab**: scheme list, wallet top-up modal, claim list with reconcile modal.
+- **ABDM tab**: care-context + consent lists, register/create modals, one-click
+  grant/deny/revoke on each consent artefact.
+- **Happiness tab**: happiness-index card, mood-distribution horizontal bars,
+  recent Happiness HSR list.
+- Sidebar entry "Wave 4 · AirQ · Schemes · Happiness" added.
+- Full `data-testid` coverage.
+
+**Verified**
+- Backend smoke-test: schemes seed present, pad/aircraft/mission flows OK.
+- Pytest `tests/test_iter229_wave4.py`: **10/10 green**
+  (pads CRUD, aircraft registry + unique call-sign, full mission flow with
+  dispatch/log/complete, scheme seed present, wallet top-up + claim + recon
+  idempotent, eligibility rules, care-context + consent grant/revoke +
+  HI-txn gating, happiness filters + analytics).
+- Frontend compiled clean, no import errors, route + sidebar link registered.
+
+**Deferred to Iter 230**
+- Live Object Storage for AE photos (Emergent Object Storage playbook)
+- Partner App Login Screen frontend UI (`/partner-app`)
+- Iter 229 backend tests for injected Zip Email Helper + Cluster Alerts
+
+---
+
 ### Iter 228 (2026-02) — Bulk PDF Zip · AE Photos · Partner Review Dashboard
 
 **Ask** — 3 add-ons:

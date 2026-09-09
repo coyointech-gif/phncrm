@@ -902,3 +902,152 @@ async def partner_reply_ticket(tid: str, body: PartnerTicketReplyIn,
                     "status": "partner_replied" if t["status"] == "open" else t["status"]}})
     return {"ok": True, "reply": reply}
 
+
+# ==================================================================
+# Iter 229 · AE Cluster alerts · Zip email helper
+# ==================================================================
+async def check_ae_clusters() -> int:
+    """When >=3 sentinel/severe AEs from the same provider hit the log
+    in 30 days, auto-open a P0 ticket to the medical officer.
+    Idempotent — de-dupes by (provider_id, month) via `cluster_key`."""
+    since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    pipeline = [
+        {"$match": {"created_at": {"$gte": since},
+                       "severity": {"$in": ["severe","sentinel"]},
+                       "provider_id": {"$ne": None}}},
+        {"$group": {"_id": {"tenant": "$tenant_id",
+                                "provider": "$provider_id"},
+                      "n": {"$sum": 1},
+                      "ae_ids": {"$push": "$id"},
+                      "ae_nos": {"$push": "$ae_no"}}},
+        {"$match": {"n": {"$gte": 3}}},
+    ]
+    opened = 0
+    async for row in db.adverse_events.aggregate(pipeline):
+        tenant_id = row["_id"]["tenant"]
+        pid = row["_id"]["provider"]
+        month_key = datetime.now(timezone.utc).strftime("%Y%m")
+        cluster_key = f"{pid}·{month_key}"
+        if await db.ae_cluster_alerts.find_one({"cluster_key": cluster_key}):
+            continue   # already alerted this month
+        alert = {
+            "id": new_id(),
+            "cluster_key": cluster_key,
+            "tenant_id": tenant_id,
+            "provider_id": pid,
+            "severity_count": row["n"],
+            "ae_ids": row["ae_ids"],
+            "ae_nos": row["ae_nos"],
+            "priority": "P0",
+            "status": "open",
+            "at": now_iso(),
+        }
+        await db.ae_cluster_alerts.insert_one(alert)
+        # In-app notification to Medical Officer
+        await db.notifications.insert_one({
+            "id": new_id(),
+            "tenant_id": tenant_id,
+            "recipient_type": "role",
+            "recipient_id": "medical_officer",
+            "kind": "ae.cluster.p0",
+            "at": now_iso(),
+            "title": f"P0 · AE cluster · {row['n']} severe events at provider {pid[:8]}",
+            "body": f"Provider {pid} has {row['n']} severe/sentinel adverse events "
+                     f"in the last 30 days: {', '.join(row['ae_nos'][:5])}. "
+                     f"Please review immediately.",
+            "meta": {"cluster_key": cluster_key, "provider_id": pid,
+                       "ae_ids": row["ae_ids"]},
+        })
+        opened += 1
+    return opened
+
+
+@router.get("/adverse-events/cluster-alerts")
+async def list_cluster_alerts(status: str = "open",
+                                 user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"]}
+    if status != "all": q["status"] = status
+    rows = await db.ae_cluster_alerts.find(q, {"_id": 0}).sort(
+        "at", -1).to_list(200)
+    return {"alerts": rows, "count": len(rows)}
+
+
+@router.post("/adverse-events/cluster-alerts/run-now")
+async def run_cluster_check(user: dict = Depends(ADMIN_DEP)):
+    n = await check_ae_clusters()
+    return {"opened": n}
+
+
+@router.post("/adverse-events/cluster-alerts/{cid}/close")
+async def close_cluster_alert(cid: str, user: dict = Depends(ADMIN_DEP)):
+    r = await db.ae_cluster_alerts.update_one(
+        {"id": cid, "tenant_id": user["tenant_id"]},
+        {"$set": {"status":"closed", "closed_at": now_iso(),
+                    "closed_by": user["id"]}})
+    if not r.matched_count: raise HTTPException(404, "Alert not found")
+    return {"closed": True}
+
+
+# ---- Zip Email Helper ---------------------------------------------
+class ZipEmailIn(BaseModel):
+    subject: Optional[str] = None
+    body_template: Optional[str] = None
+
+
+@router.post("/payouts/runs/{run_id}/email-statements")
+async def email_statements(run_id: str, body: ZipEmailIn,
+                              user: dict = Depends(ADMIN_DEP)):
+    """Queue an outbound email per partner with their PDF as attachment.
+    Writes `outbound_messages` rows with `channel=email`,
+    `template=payout_statement`, and `pdf_b64` attached in `meta`.
+    The Resend adapter reads these and sends. Idempotent per run:
+    once emailed for a partner, subsequent calls skip that partner."""
+    import base64 as _b64
+    rows = await db.provider_payouts.find(
+        {"run_id": run_id, "tenant_id": user["tenant_id"]},
+        {"_id": 0}).to_list(1000)
+    if not rows: raise HTTPException(404, "Run not found or empty")
+    subject = body.subject or f"Rescigo payout statement · run {run_id[:8]}"
+    template = body.body_template or (
+        "Hi {name},\n\nPlease find your Rescigo payout statement attached.\n"
+        "Net payable: INR {net} · Period {frm} to {to}.\n\n"
+        "Reconcile within 7 days and reach out at ops@rescigo for any query.\n\n"
+        "— Rescigo Finance")
+    queued = 0; skipped = 0
+    for r in rows:
+        pid = r["provider_id"]
+        p = await db.service_partners.find_one(
+            {"id": pid}, {"_id": 0, "name": 1, "email": 1})
+        if not p or not p.get("email"):
+            skipped += 1; continue
+        # Idempotency check
+        if await db.outbound_messages.find_one({
+            "template": "payout_statement",
+            "meta.run_id": run_id,
+            "meta.provider_id": pid,
+        }):
+            skipped += 1; continue
+        pdf_bytes = _render_payout_pdf(r, run_id)
+        pdf_b64 = _b64.b64encode(pdf_bytes).decode()
+        body_text = template.format(
+            name=p.get("name") or pid[:8],
+            net=f"{r['net_payable']:,.2f}",
+            frm=r.get("from_date","?"), to=r.get("to_date","?"))
+        await db.outbound_messages.insert_one({
+            "id": new_id(),
+            "to_email": p["email"],
+            "channel": "email",
+            "template": "payout_statement",
+            "subject": subject,
+            "body": body_text,
+            "attachments": [{"filename": f"payout_{pid[:6]}.pdf",
+                              "content_type": "application/pdf",
+                              "pdf_b64_len": len(pdf_b64)}],   # size hint only
+            "meta": {"run_id": run_id, "provider_id": pid,
+                       "pdf_b64": pdf_b64},
+            "status": "queued",
+            "at": now_iso(),
+        })
+        queued += 1
+    return {"queued": queued, "skipped": skipped, "total_partners": len(rows)}
+
