@@ -153,6 +153,12 @@ from wave4_routes import (  # noqa: E402
     me_router as wave4_me_router,
     seed_and_backfill as wave4_seed_backfill,
 )
+from wave4_tranche2_routes import (  # noqa: E402
+    gov_airq_router, gov_csr_router,
+    partner_router as wave4_partner_router,
+    staff_router as wave4_staff_router,
+    seed_and_backfill as wave4_t2_seed_backfill,
+)
 from billing_rollup_routes import router as billing_rollup_router  # noqa: E402
 from about_routes import (  # noqa: E402
     public_router as about_public_router,
@@ -301,6 +307,10 @@ api_router.include_router(wave3_router)
 api_router.include_router(wave3_me_router)
 api_router.include_router(wave4_router)
 api_router.include_router(wave4_me_router)
+api_router.include_router(gov_airq_router)
+api_router.include_router(gov_csr_router)
+api_router.include_router(wave4_partner_router)
+api_router.include_router(wave4_staff_router)
 api_router.include_router(billing_rollup_router)
 api_router.include_router(about_public_router)
 api_router.include_router(about_admin_router)
@@ -461,6 +471,10 @@ async def startup_event():
         await wave4_seed_backfill()
     except Exception as _e:   # noqa: BLE001
         logger.warning(f"wave4 seed skipped: {_e}")
+    try:
+        await wave4_t2_seed_backfill()
+    except Exception as _e:   # noqa: BLE001
+        logger.warning(f"wave4 tranche2 seed skipped: {_e}")
     try:
         start_review_prompt_loop()
     except Exception as _e:   # noqa: BLE001

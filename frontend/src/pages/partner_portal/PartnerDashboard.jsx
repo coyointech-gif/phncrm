@@ -144,6 +144,12 @@ export default function PartnerDashboard() {
                   <FirstAid size={11}/> Health module
                 </Link>
               )}
+              {["hospital","builder","insurance"].includes(p.kind) && (
+                <Link to="/service-partner/wave4" data-testid="link-wave4"
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded text-xs font-medium border border-[#E5E2D9] text-[#5C5A55] hover:border-[#2D5A27]">
+                  <FirstAid size={11}/> AirQ ({p.kind})
+                </Link>
+              )}
             </div>
           </div>
           <div className="bg-white rounded-xl border border-[#E5E2D9] p-5">

@@ -44,6 +44,8 @@ import GovCustomers from "./pages/gov/GovCustomers";
 import GovWasteReport from "./pages/gov/GovWasteReport";
 import GovComplianceMap from "./pages/gov/GovComplianceMap";
 import GovComplaints from "./pages/gov/GovComplaints";
+import GovAirq from "./pages/gov/GovAirq";
+import GovCsr from "./pages/gov/GovCsr";
 import {
   GovRegulatoryDashboard, GovBMWReports, GovCompliance, GovAuditTrail,
   GovCertificateVerification, GovSustainability, GovProfile,
@@ -92,6 +94,7 @@ import PartnerListings from "./pages/partner_portal/PartnerListings";
 import PartnerOrders from "./pages/partner_portal/PartnerOrders";
 import PartnerDeliveries from "./pages/partner_portal/PartnerDeliveries";
 import PartnerHealth from "./pages/partner_portal/PartnerHealth";
+import PartnerWave4 from "./pages/partner_portal/PartnerWave4";
 import MeOrders from "./pages/me/MeOrders";
 import { CourierAuthExchange, CourierLogin, CourierHome, CourierTaskDetail } from "./pages/courier/CourierApp";
 import { SitePagesProvider, useIsPageEnabled, useHomePath } from "./lib/sitePages";
@@ -221,6 +224,7 @@ import StaffTasks from "./pages/staff-app/StaffTasks";
 import StaffTaskDetail from "./pages/staff-app/StaffTaskDetail";
 import StaffPOS from "./pages/staff-app/StaffPOS";
 import StaffDeliveries from "./pages/staff-app/StaffDeliveries";
+import StaffAirq from "./pages/staff-app/StaffAirq";
 import TrainingAcademy from "./pages/training/TrainingAcademy";
 import {
   TrainingLogin, RequiredHome, RequiredCourse, RequiredExam, TrainingVerify,
@@ -383,6 +387,7 @@ function App() {
                 <Route path="tasks/:id" element={<StaffTaskDetail />} />
                 <Route path="deliveries" element={<StaffDeliveries />} />
                 <Route path="pos" element={<StaffPOS />} />
+                <Route path="airq" element={<StaffAirq />} />
                 <Route path="printer" element={<PrinterSettings />} />
                 <Route path="scale" element={<ScaleSettings />} />
               </Route>
@@ -471,6 +476,8 @@ function App() {
               <Route path="sustainability" element={<GovSustainability/>}/>
               <Route path="profile" element={<GovProfile/>}/>
               <Route path="complaints" element={<GovComplaints/>}/>
+              <Route path="airq" element={<GovAirq/>}/>
+              <Route path="csr" element={<GovCsr/>}/>
               <Route path="legacy-dashboard" element={<GovDashboard/>}/>
             </Route>
 
@@ -506,6 +513,7 @@ function App() {
             <Route path="/service-partner/orders" element={<PartnerOrders/>}/>
             <Route path="/service-partner/deliveries" element={<PartnerDeliveries/>}/>
             <Route path="/service-partner/health" element={<PartnerHealth/>}/>
+            <Route path="/service-partner/wave4" element={<PartnerWave4/>}/>
 
             {/* Courier mobile portal — separate auth (magic-link → JWT) */}
             <Route path="/delivery-app/auth" element={<CourierAuthExchange/>}/>

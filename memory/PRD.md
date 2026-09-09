@@ -6,6 +6,89 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 231 (2026-02) — Wave 4 · AirQ Tranche 2 · Regulator + Partner + Staff surfaces
+
+**Ask** — Extend Tranche 1's plumbing into `/gov/airq/*` (DGCA), `/gov/csr/*`,
+`/service-partner/{hospital|builder|insurance}/*`, and `/staff-app` aviation-
+crew tabs. Full backend + frontend + pytest.
+
+**Backend — new `wave4_tranche2_routes.py` (~700 LOC), four sub-routers**
+
+- **/gov/airq/*** (govt-user auth via `ROLE_GOVT`):
+  - Clearances list + approve/reject/info-request (writes `clearance_status`
+    on missions with history push).
+  - Registry (`registry/aircraft`, `registry/crew` derived from
+    `office_staff` aviation roles).
+  - Pad compliance summary (pads + pending approvals + expiring docs ≤ 30d).
+  - Incidents create/list/close via `airq_incidents` collection.
+- **/gov/csr/*** (govt-user auth):
+  - `csr_funds` collection + `csr_ledger` append-only ledger.
+  - Fund CRUD, top-up, allocate-to-mission (debits balance, tags mission
+    with `csr_fund_ref` + `csr_amount`).
+  - Impact aggregate (missions, completed, total allocated, cost/life,
+    by-kind breakdown).
+  - Beneficiaries list, story drafts (`csr_stories`), and stub compliance
+    report for FCRA / 80G / CSR-2 templates.
+- **/partner/wave4/{hospital|builder|insurance}/*** (service-partner JWT).
+  Each surface gated by `partner.kind`.
+  - **Hospital**: incoming admissions (missions with `receiving_hospital_id=self`),
+    accept/reject, bed board (`hospital_bed_board` upsert), helipad status
+    with live-occupancy from dispatched missions.
+  - **Builder**: pads listing + approvals, MoU upload (`builder_mou`),
+    revenue summary (₹500/landing rate), maintenance log with all-clear
+    flag; failed check pushes a notification to medical officer.
+  - **Insurance**: policies CRUD, claim queue (`scheme_claims` filtered
+    by schemes this insurer sponsors), fraud-flags rule engine
+    (amount vs distance, missing patient name, same-customer-same-day).
+- **/staff-app/airq/*** (staff JWT, gated to aviation roles):
+  - `me`, `tasks` (missions where `crew_assigned.id` = self).
+  - Pre-flight checklist (`airq_preflight_checks`) with all-pass flag
+    persisted onto the mission.
+  - ePCR append-only log per mission with `staff/mission ownership` check.
+  - Duty view — 30d completed count + rolling 7d flight hours +
+    fatigue-flag when ≥ 40h.
+- Indexes on `airq_incidents`, `csr_funds` (unique code), `csr_ledger`,
+  `hospital_bed_board` (unique partner_id), `builder_mou`,
+  `builder_maintenance`, `insurance_policies` (unique per partner),
+  `airq_preflight_checks`.
+
+**Frontend**
+
+- `/gov/airq` — `GovAirq.jsx`: 4 sub-tabs (Clearances, Registry, Pad
+  compliance, Incidents) with report-incident modal.
+- `/gov/csr` — `GovCsr.jsx`: Funds (create + top-up), Impact (KPI + by-kind),
+  Beneficiaries list, Stories draft editor.
+- `/service-partner/wave4` — `PartnerWave4.jsx`: keys UI off partner.kind.
+  Hospital panel (Admissions accept/reject · Bed board editor · Helipad
+  status), Builder panel (Pads + submit-for-approval, MoU, Revenue,
+  Maintenance), Insurance panel (Policies, Claim queue, Fraud flags).
+- `/staff-app/airq` — `StaffAirq.jsx`: My tasks, Pre-flight checklist
+  (7-item toggle + submit), ePCR list + entry modal (vitals + interventions),
+  Duty tile with fatigue flag.
+- Nav wiring: Gov sidebar gains `AirQ · DGCA` + `CSR Portal`; Staff
+  bottom-nav gains `AirQ` (grid-cols-5); Partner dashboard shows an
+  AirQ link when `partner.kind ∈ {hospital, builder, insurance}`.
+- Full `data-testid` coverage across all four surfaces.
+
+**Verified**
+- Pytest `tests/test_iter231_wave4_tranche2.py`: **9/9 green**
+  (gov clearance approve, registry, incident lifecycle, CSR fund
+  create+topup+allocate+impact+beneficiaries+duplicate-guard, stories +
+  compliance stub, hospital admissions+beds+helipad+cross-kind reject,
+  builder pads+MoU+revenue+maintenance+404-guard, insurance policies
+  +claim-queue+fraud-flags, staff-app full flow + preflight all-pass
+  +ePCR view + non-aviation blocked + not-assigned 404).
+- Regression sweep (iter 221 → 231): **80/80 pass · zero regressions**.
+- Frontend compiled clean; all routes 200 OK; sidebar links wired.
+
+**Deferred to Tranche 3**
+- `/me/health/airq-sos` request flow
+- `/me/health/airq/:missionId` live-tracking page
+- Marketing home CTA for "Air ambulance SOS"
+- Live Object Storage for AE / compliance photos (parked)
+
+---
+
 ### Iter 230 (2026-02) — AirQ Tranche 1 · Cases · Crew · Compliance · Escalation · Approvals · Super-Admin
 
 **Ask** — Expand Wave 4 AirQ into a full stakeholder ecosystem. Tranche 1

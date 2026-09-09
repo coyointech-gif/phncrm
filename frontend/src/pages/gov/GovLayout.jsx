@@ -4,6 +4,7 @@ import { useAuth } from "../../lib/auth";
 import {
   Gauge, Users, MapTrifold, ChartLine, ChatsCircle, SignOut, Buildings,
   ShieldCheck, Certificate, Leaf, FileText, User,
+  AirplaneTilt, Coins,
 } from "@phosphor-icons/react";
 
 const NAV = [
@@ -11,6 +12,8 @@ const NAV = [
   { to: "/gov/customers", label: "Jurisdiction Analytics", icon: Users },
   { to: "/gov/bmw", label: "BMW Waste Reports", icon: ChartLine },
   { to: "/gov/compliance", label: "Compliance Monitoring", icon: ShieldCheck },
+  { to: "/gov/airq", label: "AirQ · DGCA", icon: AirplaneTilt },
+  { to: "/gov/csr", label: "CSR Portal", icon: Coins },
   { to: "/gov/audit", label: "Audit Trails", icon: FileText },
   { to: "/gov/certificates", label: "Certificate Verification", icon: Certificate },
   { to: "/gov/sustainability", label: "Sustainability Metrics", icon: Leaf },
