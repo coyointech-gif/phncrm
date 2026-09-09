@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
+import { Link } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Users, UserPlus, ArrowsClockwise, Path, CheckCircle,
+  MagnifyingGlass, FunnelSimple, Wallet, Warning, Receipt, Clock,
+  ArrowRight, X, CaretUp, CaretDown, Calendar as CalIcon,
 } from "@phosphor-icons/react";
 
 const DAYS = [
@@ -134,8 +137,8 @@ export default function Assignments() {
         )}
 
         {/* Tabs */}
-        <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden mb-4">
-          {["matrix", "calendar", "map", "route", "roster", "duty"].map(t => (
+        <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden mb-4 flex-wrap">
+          {["matrix", "calendar", "map", "route", "roster", "duty", "my-customers"].map(t => (
             <button key={t} onClick={() => setTab(t)}
                     data-testid={`assign-tab-${t}`}
                     className={`px-3 h-9 text-xs font-medium capitalize ${
@@ -146,7 +149,8 @@ export default function Assignments() {
                 : t === "map" ? "Map view"
                 : t === "route" ? "Daily route"
                 : t === "roster" ? "Customer roster"
-                : "Duty roster"}
+                : t === "duty" ? "Duty roster"
+                : "My Responsible Customers"}
             </button>
           ))}
         </div>
@@ -174,6 +178,9 @@ export default function Assignments() {
                        filters={filters} setFilters={setFilters} onRefresh={loadAll}/>
         )}
         {tab === "duty" && <DutyRosterView/>}
+        {tab === "my-customers" && (
+          <MyResponsibleCustomers officeUsers={officeUsers} locations={locations}/>
+        )}
 
         {showAssignModal && (
           <AssignModal selectedIds={[...selected]}
@@ -1625,3 +1632,285 @@ function DutyRosterView() {
   );
 }
 
+
+
+
+/* ══════════════════════════════════════════════════════════════════
+ * Iter 220h — My Responsible Customers
+ * Office staff → list of customers they are the Fixed Responsibility
+ * office contact for, with last-SR status, dues, wallet-low flags,
+ * plus LSGD / day / search / created-by-sort filters.
+ * ══════════════════════════════════════════════════════════════════ */
+function MyResponsibleCustomers({ officeUsers = [], locations = {} }) {
+  const currentUser = (() => {
+    try { return JSON.parse(localStorage.getItem("rescigo_user") || "null"); }
+    catch { return null; }
+  })();
+  const canPickAnyone = !!currentUser && [
+    "superadmin", "admin", "manager", "coordinator",
+  ].includes(currentUser.role);
+  const [officeStaffId, setOfficeStaffId] = useState(currentUser?.id || "");
+  const [q, setQ] = useState("");
+  const [lsgdId, setLsgdId] = useState("");
+  const [day, setDay] = useState("");
+  const [sort, setSort] = useState("-last_sr_at");
+  const [createdVia, setCreatedVia] = useState(""); // "" | "customer" | "office"
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const p = new URLSearchParams();
+      if (officeStaffId && canPickAnyone) p.set("office_staff_id", officeStaffId);
+      if (q.trim()) p.set("q", q.trim());
+      if (lsgdId) p.set("lsgd_id", lsgdId);
+      if (day) p.set("day", day);
+      if (sort) p.set("sort", sort);
+      const r = await api.get(`/operations/assignments/my-responsible-customers?${p}`);
+      setRows(r.data.rows || []);
+    } catch (e) {
+      toast.error(formatApiError(e));
+    }
+    setLoading(false);
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [officeStaffId, lsgdId, day, sort]);
+  useEffect(() => {
+    const t = setTimeout(load, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line
+  }, [q]);
+
+  const filteredRows = useMemo(() => {
+    if (!createdVia) return rows;
+    return rows.filter((r) =>
+      createdVia === "customer" ? r.sr_by_customer > 0 : r.sr_by_office > 0,
+    );
+  }, [createdVia, rows]);
+
+  const clearFilters = () => {
+    setQ(""); setLsgdId(""); setDay(""); setSort("-last_sr_at"); setCreatedVia("");
+  };
+
+  const totals = useMemo(() => ({
+    total: filteredRows.length,
+    walletLow: filteredRows.filter((r) => r.wallet_low).length,
+    pendingBills: filteredRows.filter((r) => r.bill_pending).length,
+    overdueDues: filteredRows.filter((r) => (r.due_days ?? 0) > 15).length,
+  }), [filteredRows]);
+
+  const lsgds = locations.lsgds || [];
+  const toggleSort = (key) => setSort(sort === `-${key}` ? key : `-${key}`);
+  const sortIcon = (key) => sort === key
+    ? <CaretUp size={11} weight="bold" className="inline ml-0.5"/>
+    : sort === `-${key}` ? <CaretDown size={11} weight="bold" className="inline ml-0.5"/> : null;
+
+  return (
+    <div className="bg-white rounded-md border border-[#E5E2D9]" data-testid="my-responsible-customers-panel">
+      {/* Toolbar */}
+      <div className="p-4 border-b border-[#E5E2D9] space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {canPickAnyone && (
+            <select value={officeStaffId} onChange={(e) => setOfficeStaffId(e.target.value)}
+                    data-testid="mrc-office-staff"
+                    className="h-9 px-3 border border-[#E5E2D9] rounded-md text-xs bg-white min-w-[220px]">
+              <option value="">Select office staff…</option>
+              {officeUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name || u.email} {u.role ? `· ${u.role.replace(/_/g," ")}` : ""}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="relative flex-1 min-w-[240px]">
+            <MagnifyingGlass size={13} weight="bold" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8A8780]"/>
+            <input type="text" value={q} onChange={(e) => setQ(e.target.value)}
+                   placeholder="Search customer / phone / code"
+                   data-testid="mrc-search"
+                   className="w-full h-9 pl-8 pr-3 border border-[#E5E2D9] rounded-md text-xs bg-white"/>
+          </div>
+          <select value={lsgdId} onChange={(e) => setLsgdId(e.target.value)}
+                  data-testid="mrc-lsgd"
+                  className="h-9 px-3 border border-[#E5E2D9] rounded-md text-xs bg-white">
+            <option value="">All LSGDs</option>
+            {lsgds.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+          <select value={day} onChange={(e) => setDay(e.target.value)}
+                  data-testid="mrc-day"
+                  className="h-9 px-3 border border-[#E5E2D9] rounded-md text-xs bg-white">
+            <option value="">All assigned days</option>
+            {DAYS.map((d) => <option key={d.code} value={d.code}>{d.label}</option>)}
+          </select>
+          <select value={createdVia} onChange={(e) => setCreatedVia(e.target.value)}
+                  data-testid="mrc-created-via"
+                  className="h-9 px-3 border border-[#E5E2D9] rounded-md text-xs bg-white">
+            <option value="">SRs by anyone</option>
+            <option value="customer">Any customer-made SR</option>
+            <option value="office">Any office-made SR</option>
+          </select>
+          {(q || lsgdId || day || createdVia || sort !== "-last_sr_at") && (
+            <button onClick={clearFilters} data-testid="mrc-clear"
+                    className="h-9 px-3 border border-[#E5E2D9] rounded-md text-xs bg-white text-[#5C5A55] inline-flex items-center gap-1">
+              <X size={11} weight="bold"/>Clear
+            </button>
+          )}
+          <div className="flex-1"/>
+          <button onClick={load} data-testid="mrc-refresh"
+                  className="h-9 px-3 border border-[#E5E2D9] rounded-md text-xs bg-white text-[#5C5A55] inline-flex items-center gap-1 hover:bg-[#F7F6F2]">
+            <ArrowsClockwise size={12} weight="bold" className={loading ? "animate-spin" : ""}/>Refresh
+          </button>
+        </div>
+        {/* Stat pills */}
+        <div className="flex flex-wrap gap-2 text-[11px]">
+          <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#F7F6F2] text-[#1A1A1A]">
+            <Users size={12}/> {totals.total} customers
+          </span>
+          {totals.walletLow > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#FEF7E6] text-[#7A5A11] font-bold" data-testid="mrc-stat-wallet-low">
+              <Wallet size={12}/> {totals.walletLow} wallet &lt; ₹1000
+            </span>
+          )}
+          {totals.pendingBills > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#FEF7F6] text-[#7A2E18] font-bold" data-testid="mrc-stat-bill-pending">
+              <Receipt size={12}/> {totals.pendingBills} pending bill{totals.pendingBills > 1 ? "s" : ""}
+            </span>
+          )}
+          {totals.overdueDues > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-[#FEE2E2] text-[#7F1D1D] font-bold">
+              <Warning size={12}/> {totals.overdueDues} due &gt; 15 days
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="bg-[#F7F6F2] text-left text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+              <th className="px-4 py-2.5 cursor-pointer select-none" onClick={() => toggleSort("name")}>
+                Customer{sortIcon("name")}
+              </th>
+              <th className="px-4 py-2.5">LSGD · Days</th>
+              <th className="px-4 py-2.5 cursor-pointer select-none" onClick={() => toggleSort("last_sr_at")}
+                  data-testid="mrc-sort-last-sr">
+                Last SR{sortIcon("last_sr_at")}
+              </th>
+              <th className="px-4 py-2.5">SRs (cust / office)</th>
+              <th className="px-4 py-2.5 cursor-pointer select-none text-right" onClick={() => toggleSort("wallet_balance")}
+                  data-testid="mrc-sort-wallet">
+                Wallet{sortIcon("wallet_balance")}
+              </th>
+              <th className="px-4 py-2.5 text-right">Dues</th>
+              <th className="px-4 py-2.5 cursor-pointer select-none" onClick={() => toggleSort("customer_created_at")}
+                  data-testid="mrc-sort-assigned">
+                Assigned{sortIcon("customer_created_at")}
+              </th>
+              <th className="px-4 py-2.5 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredRows.length === 0 && (
+              <tr>
+                <td colSpan={8} className="px-4 py-12 text-center text-[#8A8780]">
+                  <Users size={28} weight="duotone" className="mx-auto mb-2 text-[#8A8780]"/>
+                  {loading ? "Loading…" :
+                   !officeStaffId ? "Select an office staff to see their responsible customers." :
+                   "No customers match these filters."}
+                </td>
+              </tr>
+            )}
+            {filteredRows.map((r, i) => (
+              <tr key={r.customer_id}
+                  className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}
+                  data-testid={`mrc-row-${r.customer_id}`}>
+                <td className="px-4 py-2.5">
+                  <div className="font-semibold text-[#1A1A1A] truncate max-w-[220px]">{r.name || "—"}</div>
+                  <div className="text-[10px] text-[#8A8780] font-mono">{r.phone} · {r.customer_code || "—"}</div>
+                </td>
+                <td className="px-4 py-2.5 text-[11px]">
+                  <div className="text-[#1A1A1A] truncate max-w-[180px]">
+                    {(lsgds.find((l) => l.id === r.lsgd_id) || {}).name || "—"}
+                  </div>
+                  <div className="text-[10px] text-[#8A8780] uppercase tracking-[0.14em]">
+                    {(r.service_days || []).join(", ") || "—"}
+                  </div>
+                </td>
+                <td className="px-4 py-2.5 text-[11px]">
+                  {r.last_sr_at ? (
+                    <>
+                      <div className="text-[#1A1A1A] font-mono">
+                        {new Date(r.last_sr_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}
+                      </div>
+                      <div className="text-[10px] text-[#8A8780]">
+                        {r.last_sr_no || ""} ·{" "}
+                        <span className={`font-bold ${
+                          r.last_sr_status === "COMPLETED" ? "text-[#15803D]"
+                          : ["CANCELLED","REJECTED","DELETED"].includes(r.last_sr_status) ? "text-[#5C5A55]"
+                          : "text-[#B58412]"
+                        }`}>{r.last_sr_status}</span>
+                      </div>
+                    </>
+                  ) : (<span className="text-[#8A8780] italic">No SR yet</span>)}
+                </td>
+                <td className="px-4 py-2.5 text-[11px]">
+                  <div>
+                    <span className="font-bold text-[#1A1A1A]">{r.sr_total}</span>
+                    <span className="text-[10px] text-[#8A8780] ml-1">total</span>
+                  </div>
+                  <div className="text-[10px] text-[#5C5A55]">
+                    <span className="text-[#DC2626]">{r.sr_by_customer}</span> customer ·{" "}
+                    <span className="text-[#0B2B66]">{r.sr_by_office}</span> office
+                  </div>
+                </td>
+                <td className="px-4 py-2.5 text-right">
+                  <div className={`font-mono text-[13px] font-bold ${r.wallet_low ? "text-[#B58412]" : "text-[#15803D]"}`}>
+                    ₹{Number(r.wallet_balance).toLocaleString("en-IN")}
+                  </div>
+                  {r.wallet_low && (
+                    <div className="text-[9px] uppercase tracking-[0.18em] text-[#B58412] font-bold"
+                         data-testid={`mrc-wallet-low-${r.customer_id}`}>Low</div>
+                  )}
+                </td>
+                <td className="px-4 py-2.5 text-right">
+                  {r.bill_pending ? (
+                    <>
+                      <div className="font-mono text-[13px] font-bold text-[#DC2626]"
+                           data-testid={`mrc-due-${r.customer_id}`}>
+                        ₹{Number(r.due_total).toLocaleString("en-IN")}
+                      </div>
+                      <div className="text-[9px] uppercase tracking-[0.18em] text-[#DC2626] font-bold">
+                        {r.due_days != null ? `${r.due_days}d overdue` : "pending"}
+                      </div>
+                    </>
+                  ) : (<span className="text-[10px] text-[#8A8780] italic">None</span>)}
+                </td>
+                <td className="px-4 py-2.5 text-[11px]">
+                  {r.customer_created_at ? (
+                    <div className="text-[#1A1A1A] font-mono">
+                      {new Date(r.customer_created_at).toLocaleDateString("en-IN", {
+                        day: "2-digit", month: "short", year: "2-digit",
+                      })}
+                    </div>
+                  ) : "—"}
+                  {r.responsible_field_staff_name && (
+                    <div className="text-[10px] text-[#5C5A55]">
+                      Field: <strong className="text-[#1A3317]">{r.responsible_field_staff_name}</strong>
+                    </div>
+                  )}
+                </td>
+                <td className="px-4 py-2.5 text-right">
+                  <Link to={`/customers/${r.customer_id}`}
+                        data-testid={`mrc-open-${r.customer_id}`}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#2D5A27] hover:underline">
+                    Open <ArrowRight size={11} weight="bold"/>
+                  </Link>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

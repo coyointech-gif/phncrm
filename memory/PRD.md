@@ -11177,3 +11177,70 @@ automatically without operator intervention.
 - `frontend/src/App.js`
 - `backend/registration_cert_routes.py`
 - `backend/tests/test_iter220g_regcert_module.py` (new)
+
+### Iter 220h (2026-02-06) — SR fixed-responsibility surfacing + per-SR supervisor + My Responsible Customers tab
+
+**Backend**
+- `backend/service_requests_routes.py::list_requests` — the SR list now
+  joins each customer's Fixed Responsibility (`responsible_field_staff_*`,
+  `responsible_office_staff_*`) so any UI can render "Field: X · Office: Y"
+  without a second lookup. Values default to the customer doc; a
+  scheduled SR can override via the new supervising field.
+- `backend/service_requests_routes.py::ScheduleIn` +
+  `POST /service-requests/{rid}/schedule` — new **supervising_office_staff_id**
+  optional field. Validates the office user exists, stores it on the SR
+  along with the joined `supervising_office_staff_name`.
+- `backend/assignments_routes.py` — new endpoint
+  `GET /operations/assignments/my-responsible-customers` that returns
+  every customer whose `responsible_office_staff_id` matches the target
+  (defaults to the caller). Rolls up in one pass:
+    • last SR (id, no, status, date, created_via)
+    • total SRs + counts by customer vs office
+    • pending invoice dues (`due_total`, `due_days`, `due_count`)
+    • wallet balance + `wallet_low` flag (< ₹1000)
+    • filters: `q` (name/phone/code), `lsgd_id`, `day`, `sort`
+  Office-role callers can only see their own list; ops/manager roles
+  can filter to any office user via `office_staff_id`.
+
+**Frontend**
+- `frontend/src/pages/operations/ServiceRequestList.jsx`
+  - `SrAssignModal` now shows a **Supervising office staff** dropdown
+    that pre-fills with the customer's Fixed Responsibility office
+    staff. Value is posted to `/schedule` as
+    `supervising_office_staff_id`.
+  - SR inbox row now renders `Supervisor: <name>` next to Field /
+    Office when it differs from Fixed Responsibility.
+- `frontend/src/pages/operations/Assignments.jsx`
+  - New tab **"My Responsible Customers"** with:
+    - Office staff picker (admins/managers can select any staff;
+      office roles are pinned to themselves).
+    - Search box (name / phone / code), LSGD filter, day filter,
+      "SRs by anyone / by customer / by office" filter, clear-all.
+    - Sortable columns: Customer, Last SR, Wallet, Assigned.
+    - Stat pills: total customers, wallet < ₹1000 count, pending
+      bill count, dues > 15 days count.
+    - Row shows: customer name/phone/code · LSGD & service days ·
+      last SR (date + no + status) · SR counts (cust / office) ·
+      wallet balance with "Low" badge · Dues (₹ + days overdue) ·
+      Assigned date · Field staff · Open → customer detail.
+
+**Verified**
+- `pytest tests/test_iter220h_sr_supervisor.py` — 3/3 pass:
+  1. SR list carries the responsible_* keys on every row.
+  2. `/operations/assignments/my-responsible-customers` returns the
+     full roll-up shape, honours `q=` search, and correctly sorts by
+     `-wallet_balance` (non-increasing).
+  3. `POST /service-requests/{id}/schedule` persists
+     `supervising_office_staff_id` + joined name.
+- Full suite `pytest tests/test_iter220*.py` — 12/12 green.
+- Smoke on `/operations/assignments` → My Responsible Customers tab
+  shows: 1 customer for `Lekshmi · manager`, wallet-low badge, last
+  SR badge (SR2600196 · NEW), "0 customer · 2 office" SR breakdown,
+  Field: sam callout, Open→ link.
+
+**Files touched**
+- `backend/service_requests_routes.py`
+- `backend/assignments_routes.py`
+- `backend/tests/test_iter220h_sr_supervisor.py` (new)
+- `frontend/src/pages/operations/ServiceRequestList.jsx`
+- `frontend/src/pages/operations/Assignments.jsx`

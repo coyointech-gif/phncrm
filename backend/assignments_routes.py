@@ -1228,3 +1228,164 @@ async def _expire_temp_assignments_loop():
 
 def start_expiry_loop():
     asyncio.create_task(_expire_temp_assignments_loop())
+
+
+
+# ══════════════════════════════════════════════════════════════════
+# Iter 220h — Office staff · My Responsible Customers
+# ══════════════════════════════════════════════════════════════════
+DAY_TO_WEEKDAY = {"mon": 0, "tue": 1, "wed": 2, "thu": 3,
+                   "fri": 4, "sat": 5, "sun": 6}
+
+
+@router.get("/operations/assignments/my-responsible-customers")
+async def my_responsible_customers(
+    office_staff_id: Optional[str] = None,      # admin can pick any office staff
+    q: Optional[str] = None,                    # search by name / phone / code
+    lsgd_id: Optional[str] = None,
+    day: Optional[str] = None,                  # 'mon' | 'tue' | ...
+    sort: str = "-last_sr_at",                  # '-last_sr_at', 'name', '-wallet_balance', '-created_at', '-customer_created_at'
+    user: dict = Depends(require_roles(*OPS_ROLES, ROLE_OFFICE, ROLE_OFFICE_NEW)),
+):
+    """Iter 220h — every customer whose Fixed Responsibility office
+    staff is the caller (or the given `office_staff_id`). Rolls up:
+      • last SR status + date (with created-by breakdown)
+      • counts of SRs opened by the customer vs by an office user
+      • pending dues (`invoices` where status != PAID/CANCELLED)
+      • current wallet balance + low-balance flag (< ₹1000)
+      • filterable by LSGD + assigned service day + free-text search
+    Powers the new "My Responsible Customers" tab under Operations →
+    Assign Field & Office Staff."""
+    tid = user["tenant_id"]
+    # Office staff can only see their own list; ops roles can filter to
+    # any office user.
+    target_id = office_staff_id or user["id"]
+    if user["role"] in (ROLE_OFFICE, ROLE_OFFICE_NEW) and office_staff_id and office_staff_id != user["id"]:
+        raise HTTPException(403, "Office staff can only view their own customers")
+
+    match: dict = {
+        "tenant_id": tid,
+        "responsible_office_staff_id": target_id,
+    }
+    if lsgd_id:
+        match["lsgd_id"] = lsgd_id
+    if day:
+        # service_days is a list — Mongo naturally $eq scans lists.
+        match["service_days"] = day.lower()
+    if q:
+        ql = q.strip()
+        rex = {"$regex": ql, "$options": "i"}
+        match["$or"] = [{"name": rex}, {"phone": rex},
+                        {"customer_code": rex}, {"alternate_phone": rex}]
+
+    customers = await db.customers.find(
+        match,
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "alternate_phone": 1,
+         "customer_code": 1, "customer_type": 1, "status": 1,
+         "state_id": 1, "district_id": 1, "lsgd_id": 1, "ward_id": 1,
+         "zone_id": 1, "service_days": 1, "created_at": 1,
+         "wallet_balance": 1, "responsible_field_staff_id": 1,
+         "responsible_field_staff_name": 1},
+    ).sort("name", 1).to_list(5000)
+
+    cust_ids = [c["id"] for c in customers]
+    if not cust_ids:
+        return {"office_staff_id": target_id, "count": 0, "rows": []}
+
+    # SR roll-up per customer — one aggregate pass is enough.
+    sr_pipeline = [
+        {"$match": {"tenant_id": tid, "customer_id": {"$in": cust_ids}}},
+        {"$group": {
+            "_id": "$customer_id",
+            "total": {"$sum": 1},
+            "by_customer": {"$sum": {"$cond": [
+                {"$eq": ["$created_via", "customer"]}, 1, 0,
+            ]}},
+            "by_office": {"$sum": {"$cond": [
+                {"$eq": ["$created_via", "customer"]}, 0, 1,
+            ]}},
+            "last": {"$last": {
+                "id": "$id", "status": "$status",
+                "request_no": "$request_no",
+                "created_at": "$created_at",
+                "scheduled_date": "$scheduled_date",
+                "created_via": "$created_via",
+            }},
+        }},
+    ]
+    sr_stats = {}
+    async for row in db.service_requests.aggregate(sr_pipeline):
+        sr_stats[row["_id"]] = row
+
+    # Dues: unpaid invoice totals per customer.
+    inv_pipeline = [
+        {"$match": {"tenant_id": tid, "customer_id": {"$in": cust_ids},
+                     "status": {"$nin": ["PAID", "CANCELLED", "REFUNDED"]}}},
+        {"$group": {"_id": "$customer_id",
+                     "due_total": {"$sum": {"$ifNull": ["$balance_due", "$total_amount"]}},
+                     "due_count": {"$sum": 1},
+                     "oldest_due": {"$min": {"$ifNull": ["$due_date", "$created_at"]}}}},
+    ]
+    dues = {}
+    async for row in db.invoices.aggregate(inv_pipeline):
+        dues[row["_id"]] = row
+
+    today = datetime.now(timezone.utc).date()
+    rows = []
+    for c in customers:
+        cid = c["id"]
+        stats = sr_stats.get(cid) or {}
+        last = stats.get("last") or {}
+        due = dues.get(cid) or {}
+        wallet = float(c.get("wallet_balance") or 0)
+        due_days = None
+        if due.get("oldest_due"):
+            try:
+                d = str(due["oldest_due"])[:10]
+                due_days = (today - datetime.strptime(d, "%Y-%m-%d").date()).days
+                if due_days < 0:
+                    due_days = 0
+            except Exception:
+                due_days = None
+        rows.append({
+            "customer_id": cid,
+            "name": c.get("name"),
+            "phone": c.get("phone"),
+            "customer_code": c.get("customer_code"),
+            "customer_type": c.get("customer_type"),
+            "status": c.get("status"),
+            "lsgd_id": c.get("lsgd_id"),
+            "ward_id": c.get("ward_id"),
+            "zone_id": c.get("zone_id"),
+            "service_days": c.get("service_days") or [],
+            "customer_created_at": c.get("created_at"),
+            "responsible_field_staff_name": c.get("responsible_field_staff_name"),
+
+            "wallet_balance": wallet,
+            "wallet_low": wallet < 1000,
+
+            "sr_total": stats.get("total") or 0,
+            "sr_by_customer": stats.get("by_customer") or 0,
+            "sr_by_office": stats.get("by_office") or 0,
+            "last_sr_id": last.get("id"),
+            "last_sr_no": last.get("request_no"),
+            "last_sr_status": last.get("status"),
+            "last_sr_at": last.get("created_at"),
+            "last_sr_created_via": last.get("created_via"),
+
+            "due_total": float(due.get("due_total") or 0),
+            "due_count": int(due.get("due_count") or 0),
+            "due_days": due_days,
+            "bill_pending": bool(due.get("due_count")),
+        })
+
+    key = sort.lstrip("-")
+    reverse = sort.startswith("-")
+    def sort_key(r):
+        v = r.get(key)
+        if v is None:
+            return "" if isinstance(key, str) else 0
+        return v
+    rows.sort(key=sort_key, reverse=reverse)
+
+    return {"office_staff_id": target_id, "count": len(rows), "rows": rows}

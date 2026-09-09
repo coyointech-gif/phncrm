@@ -213,6 +213,10 @@ class ScheduleIn(BaseModel):
     assigned_vehicle_id: Optional[str] = None
     zone_id: Optional[str] = None
     auto_create_task: bool = False
+    # Iter 220h — an office staff can be assigned to SUPERVISE this SR.
+    # Different from Fixed Responsibility (which lives on the customer);
+    # this is per-SR and shown in the SR list + detail views.
+    supervising_office_staff_id: Optional[str] = None
 
 
 class ReassignIn(BaseModel):
@@ -660,11 +664,23 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
         async for c in db.customers.find(
             {"tenant_id": tid, "id": {"$in": cust_ids}},
             {"_id": 0, "id": 1, "primary_waste_types": 1,
-              "auto_schedule_frequency": 1},
+              "auto_schedule_frequency": 1,
+              # Iter 220h — join Fixed Responsibility (Assign Field &
+              # Office Staff) so the SR list can show the customer's
+              # assigned staff even when the SR itself hasn't been
+              # scheduled yet.
+              "responsible_field_staff_id": 1,
+              "responsible_field_staff_name": 1,
+              "responsible_office_staff_id": 1,
+              "responsible_office_staff_name": 1},
         ):
             cust_pw[c["id"]] = {
                 "pw": c.get("primary_waste_types") or [],
                 "freq": c.get("auto_schedule_frequency") or "on_demand",
+                "rf_id": c.get("responsible_field_staff_id"),
+                "rf_name": c.get("responsible_field_staff_name"),
+                "ro_id": c.get("responsible_office_staff_id"),
+                "ro_name": c.get("responsible_office_staff_name"),
             }
         all_pw_ids = {pw for v in cust_pw.values() for pw in v["pw"]}
         pw_names = {}
@@ -681,6 +697,11 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
                 pw_names[pw] for pw in cinfo["pw"] if pw in pw_names
             ]
             r["customer_auto_schedule_frequency"] = cinfo["freq"]
+            # Iter 220h — surface Fixed Responsibility on every SR row.
+            r.setdefault("responsible_field_staff_id", cinfo.get("rf_id"))
+            r.setdefault("responsible_field_staff_name", cinfo.get("rf_name"))
+            r.setdefault("responsible_office_staff_id", cinfo.get("ro_id"))
+            r.setdefault("responsible_office_staff_name", cinfo.get("ro_name"))
     if overdue:
         rows = [r for r in rows if r["is_overdue_response"] or r["is_overdue_completion"]]
     # Spec: HIGH/URGENT pinned to top until completed
@@ -1190,6 +1211,17 @@ async def schedule_request(rid: str, body: ScheduleIn,
         "zone_id": body.zone_id or sr.get("zone_id"),
         "responded_at": sr.get("responded_at") or _utcnow().isoformat(),
     }
+    # Iter 220h — persist the supervising office staff (per-SR). Name
+    # is joined for the UI to render without a second lookup.
+    if body.supervising_office_staff_id:
+        os_user = await db.users.find_one(
+            {"id": body.supervising_office_staff_id, "tenant_id": tid},
+            {"_id": 0, "name": 1, "email": 1},
+        )
+        if not os_user:
+            raise HTTPException(404, "Supervising office staff not found")
+        upd["supervising_office_staff_id"] = body.supervising_office_staff_id
+        upd["supervising_office_staff_name"] = os_user.get("name") or os_user.get("email")
     task_id = None
     if body.auto_create_task:
         task_id = await _create_task_for_request(tid, sr, body, user)

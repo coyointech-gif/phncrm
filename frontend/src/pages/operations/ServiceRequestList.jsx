@@ -1223,8 +1223,9 @@ function SrInboxRow({ r, onAssign, onReschedule, onQuickAssign, showDate }) {
           Status: <strong className="text-[#1A1A1A]">{r.status}</strong>
           {r.assigned_staff_name && <> · Assigned: <strong>{r.assigned_staff_name}</strong></>}
         </div>
-        {/* Iter 183 — Customer's fixed assignment (Ops · Assign Staff). */}
-        {(r.responsible_field_staff_name || r.responsible_office_staff_name) && (
+        {/* Iter 183/220h — Customer's fixed assignment (Ops · Assign Staff)
+            + per-SR supervising office staff. */}
+        {(r.responsible_field_staff_name || r.responsible_office_staff_name || r.supervising_office_staff_name) && (
           <div className="text-[10px] text-[#5C5A55] mt-1 flex flex-wrap gap-x-2 gap-y-0.5"
                 data-testid={`sr-inbox-assignment-${r.id}`}>
             {r.responsible_field_staff_name && (
@@ -1237,6 +1238,13 @@ function SrInboxRow({ r, onAssign, onReschedule, onQuickAssign, showDate }) {
               <span className="inline-flex items-center gap-1">
                 <span className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780]">Office</span>
                 <strong className="text-[#0B2B66]">{r.responsible_office_staff_name}</strong>
+              </span>
+            )}
+            {r.supervising_office_staff_name && r.supervising_office_staff_id !== r.responsible_office_staff_id && (
+              <span className="inline-flex items-center gap-1"
+                    data-testid={`sr-supervisor-${r.id}`}>
+                <span className="text-[9px] uppercase tracking-[0.14em] text-[#8A8780]">Supervisor</span>
+                <strong className="text-[#7A2E18]">{r.supervising_office_staff_name}</strong>
               </span>
             )}
           </div>
@@ -1392,14 +1400,23 @@ function SrAssignModal({ sr, onClose, onDone }) {
   const [allStaff, setAllStaff] = useState([]);
   const [vehicles, setVehicles] = useState([]);
   const [staffQ, setStaffQ] = useState("");
+  // Iter 220h — office staff supervisor for this SR (pre-fills with the
+  // customer's Fixed Responsibility office staff so the common case is
+  // one click).
+  const [officeUsers, setOfficeUsers] = useState([]);
+  const [supervisorId, setSupervisorId] = useState(
+    sr.supervising_office_staff_id || sr.responsible_office_staff_id || ""
+  );
 
   useEffect(() => {
     Promise.all([
       api.get("/staff").catch(() => ({ data: [] })),
       api.get("/vehicles").catch(() => ({ data: [] })),
-    ]).then(([s, v]) => {
+      api.get("/office-staff").catch(() => ({ data: [] })),
+    ]).then(([s, v, o]) => {
       setAllStaff(Array.isArray(s.data) ? s.data : (s.data?.items || []));
       setVehicles(Array.isArray(v.data) ? v.data : (v.data?.items || []));
+      setOfficeUsers(Array.isArray(o.data) ? o.data : (o.data?.items || []));
     });
   }, []);
 
@@ -1429,6 +1446,7 @@ function SrAssignModal({ sr, onClose, onDone }) {
         scheduled_date: date,
         scheduled_slot: slot || null,
         assigned_vehicle_id: vehicleId || null,
+        supervising_office_staff_id: supervisorId || null,
         auto_create_task: autoTask,
       });
       toast.success(autoTask ? "Scheduled and task queued" : "Scheduled");
@@ -1576,6 +1594,29 @@ function SrAssignModal({ sr, onClose, onDone }) {
                 );
               })}
             </select>
+          </div>
+
+          {/* Iter 220h — Supervising office staff */}
+          <div>
+            <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">
+              Supervising office staff · optional
+            </label>
+            <select value={supervisorId} onChange={e => setSupervisorId(e.target.value)}
+                    data-testid="sr-assign-supervisor"
+                    className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
+              <option value="">— None —</option>
+              {officeUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name || u.email}
+                  {u.role ? ` · ${u.role.replace(/_/g, " ")}` : ""}
+                </option>
+              ))}
+            </select>
+            {sr.responsible_office_staff_id && sr.responsible_office_staff_id === supervisorId && (
+              <div className="mt-1 text-[10px] text-[#5C5A55]">
+                Pre-filled from customer's Fixed Responsibility.
+              </div>
+            )}
           </div>
 
           {/* Auto-create task */}
