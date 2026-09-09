@@ -6,6 +6,148 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 222 (2026-02) — Ambulance Dispatch · Public Portal · Hierarchy Tiers · Daily Care Analytics
+
+**Ask** — Wave-1 remaining plumbing: hybrid own+partner ambulance
+dispatch admin console with SLA clocks and one-tap dispatch, public
+citizen sign-up with SOS + privacy-aware live map (300 m grid), the
+5-tier hierarchy visibility (public → registered → hospital → DHO →
+state) with audit log per view, and the Daily Care usage analytics
+dashboard with a conversion-signal panel.
+
+**Backend — `ambulance_routes.py` (new, ~650 LOC)**
+- `ambulances` collection with `kind ∈ {own, partner}`, `amb_type ∈
+  {bls, als, neonatal, hearse}`, live GPS (`current_lat/lng`,
+  `last_ping_at`), status FSM (`idle → dispatched → en_route_pickup →
+  at_pickup → en_route_hospital → at_hospital → returning → offline |
+  grounded`). Seeds 5 sample vehicles for the default tenant (3 own +
+  2 partner) so the map has data on first boot.
+- `ambulance_missions` (immutable append-only trip log) with pipeline
+  `sos → dispatched → en_route_pickup → at_pickup →
+  en_route_hospital → at_hospital → returning → completed | cancelled`.
+  `_sla_status()` computes on-the-fly SLA breaches against 3 clocks
+  (wheels-up ≤ 5 min, arrival ≤ 15 min, handover ≤ 20 min).
+- `ambulance_public_users` — citizen sign-up with phone-OTP. Stores
+  emergency profile (blood group, allergies, chronic conditions, ICE
+  contacts, home address / GPS). Login mints a 30-day JWT of type
+  `ambulance_public`. `POST /public/sos` raises an SOS on behalf of
+  the authenticated citizen with their profile auto-attached.
+- `ambulance_tier_users` + `ambulance_audit_log` — 5-tier visibility.
+  Superadmin provisions hospital / DHO / state tier logins with a
+  password. Every `/tier/live-map` and `/tier/audit` call writes an
+  immutable audit row. Hospital tier is scope-filtered (only sees
+  ambulances currently dispatched to their `scope_id`). DHO / state
+  see the full district / state roll-up.
+- Privacy: `_round_grid()` snaps coordinates to a `PRECISION_METERS`
+  grid (public = 500 m heat-blob · registered = 300 m · hospital = 50 m
+  · DHO = 20 m · state = 1 m).
+- Endpoints (all `/api/ambulance/*`):
+  - Admin (superadmin/admin/manager/coordinator):
+    `GET/POST/PATCH /admin/ambulances`, `POST /admin/ambulances/{aid}/ping`,
+    `GET/POST /admin/missions/sos`, `GET /admin/missions/{mid}/nearest`
+    (haversine-sorted top-5 candidates with km + ETA),
+    `POST /admin/missions/{mid}/dispatch`, `POST /admin/missions/{mid}/advance`,
+    `GET /admin/live-map`.
+  - Public: `POST /public/register/otp` + `POST /public/register`,
+    `POST /public/login/otp` + `POST /public/login/verify`,
+    `GET /public/me`, `POST /public/sos`,
+    `GET /public/nearby?lat=&lng=` (returns rounded coords + count +
+    tier + precision_m), `GET /public/my-missions`.
+  - Tier: `POST /tier/provision`, `POST /tier/login`, `GET /tier/me`,
+    `GET /tier/live-map`, `GET /tier/audit`.
+
+**Backend — `daily_care_analytics_routes.py` (new, ~200 LOC)**
+Reads the existing tracker collections (`customer_pill_dose_logs`,
+`customer_baby_events`, `customer_pet_events`, `customer_pill_reminders`).
+- `GET /analytics/daily-care/matrix` — per-feature usage matrix (9
+  features): unique users D1 / D7 / D30 / D90, events in 30d, avg
+  events per user. Sorted by 30d unique users desc.
+- `GET /analytics/daily-care/time-heatmap` — weekday × hour buckets
+  over last 30 days (drives push-notification timing).
+- `GET /analytics/daily-care/conversion-signals` — 5 opinionated
+  signals:
+    1. **Pregnancy kick counter** → antenatal home midwife package
+    2. **Elder on 3+ meds** → weekly home nurse
+    3. **Overdue baby vaccine** (60+ days since last) → home vaccine visit
+    4. **Overdue pet vaccine** → home vet visit
+    5. **Frequent mother-mood log** → mental-health counsellor consult
+  Each signal returns up to 50 leads with signal strength for the ops
+  campaign builder.
+- `GET /analytics/daily-care/cohort-explorer` — heuristic segment
+  breakdown (mother / pet-parent / senior / woman) inferred from
+  tracker usage.
+
+**Frontend — 3 new pages**
+- `pages/ambulance/AmbulanceDispatch.jsx` (~500 LOC) — command centre
+  at `/ambulance/dispatch`. 5-tile summary strip (Fleet · Idle · En
+  route · SOS queue · Active missions). Three tabs:
+    - **Live Map** — full-screen Leaflet map with ambulance markers
+      colour-coded by status (green idle · amber dispatched · red
+      at-pickup · blue returning · purple at-hospital · grey offline)
+      + circle markers for pickup locations of active missions. SOS
+      queue side-panel pulses red with a one-click **Dispatch** CTA.
+    - **Fleet** — table with reg no, type pill (BLS/ALS/Neonatal/Hearse
+      colour-coded), kind, driver, live status, last ping time.
+    - **Missions** — 7-day mission log with SLA-breach chips (green
+      "on track" / red "wheels_up, arrival, handover"), inline
+      Dispatch + →Advance menu (auto-picks next FSM state).
+  - `<NewSosModal>` — 8-field SOS form (caller name / phone / pickup
+    lat-lng / address / type pref / urgency / complaint).
+  - `<DispatchModal>` — loads top-5 nearest ambulances via
+    `/admin/missions/{id}/nearest`, radio-selects, confirms.
+- `pages/ambulance/AmbulancePublicPortal.jsx` (~350 LOC) —
+  citizen-facing standalone page at `/amb-public` (unauthenticated
+  route). Phone-OTP sign-up flow (dev OTP surfaced in the response
+  for easier testing). Signed-in view has:
+    - **Emergency SOS block** — gradient red card with one-tap giant
+      SOS button that fires `/public/sos` with the citizen's live
+      GPS + auto-attached profile.
+    - **Live map** — 300 m rounded ambulance positions within 10 km,
+      polling every 30 s.
+    - **My ambulance history** — reverse-chron list of all missions
+      raised by the citizen.
+- `pages/analytics/DailyCareAnalytics.jsx` (~200 LOC) — at
+  `/analytics/daily-care`. 4-tile summary (DAU / MAU / features /
+  conversion leads). Four tabs:
+    - **Feature Matrix** — 9-row table (Pill reminders, Pregnancy
+      kicks, Mother mood, Baby feed / vaccine / milestone, Pet
+      vaccine / weight / grooming) with D1/D7/D30/D90 unique users +
+      events.
+    - **Time Heatmap** — 7 × 24 CSS grid, indigo-tinted intensity.
+    - **Conversion Signals** — 5 signal cards with count + suggested
+      action + "Enrol into WhatsApp campaign →" CTA.
+    - **Cohort Explorer** — segment breakdown.
+- Sidebar group `5B. Health Services` now shows three items:
+  Command Centre · Ambulance Dispatch · Daily Care Analytics.
+- ArmSwitcher route recognition extended to `/ambulance/*` (still
+  under the Health arm).
+
+**Verified**
+- Boot log: `Seeded 5 ambulances.`
+- Curl end-to-end SOS flow: `POST /admin/missions/sos` returns
+  `AMB2609093A52CD status=sos` → `GET /nearest` returns 2 candidates
+  top KL-01-AB-1001 at 0.0 km → `POST /dispatch` returns
+  `status=dispatched amb=KL-01-AB-1001` → ambulance status flips to
+  `en_route_pickup`. Second dispatch on the same mission → 409.
+- Screenshot `/ambulance/dispatch`: Live map with Trivandrum-area
+  markers (4 green idle + 1 orange dispatched), SOS queue side
+  panel, tiles Fleet=5 · Idle=4 · En route=1 · Active missions=1,
+  status legend visible. Fleet + Missions tabs render correctly.
+- Screenshot `/analytics/daily-care`: Feature Matrix tab lists 9
+  tracker rows with Pill reminders showing 1 MAU + 1 event / 1 avg,
+  top tiles reflect DAU=0 / MAU=1 / Features=9 / Leads=0.
+- Screenshot `/amb-public`: red-gradient sign-up card with "Rescigo
+  AmbulanceQ · Public citizen portal" + Get OTP CTA + privacy note.
+- Pytest `tests/test_iter222_ambulance_daily_care.py`: **11/11
+  green** (fleet seed, SOS→Dispatch→Advance→Complete round-trip,
+  double-dispatch 409, admin live-map, public register→SOS→nearby
+  (precision_m=300)→my-missions, tier provision→login→live-map with
+  audit log, tier login wrong-pw 401, daily-care matrix, conversion
+  signals contain the 5 expected codes, time heatmap 7×24 shape,
+  cohort explorer).
+- Iter220+221 regression: **22 green** (14 iter220 + 8 iter221),
+  zero regression.
+
 ### Iter 221 (2026-02) — Health Services Command Centre · Wave-1 Foundation
 
 **Ask** — Build the Health Services super-module: Catalogue, Providers,

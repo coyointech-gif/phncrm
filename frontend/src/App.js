@@ -145,6 +145,9 @@ import FinanceSettings from "./pages/finance/FinanceSettings";
 import RazorpayPayments from "./pages/finance/RazorpayPayments";
 import WalletTransactions from "./pages/finance/WalletTransactions";
 import HealthServicesCommand from "./pages/health-services/HealthServicesCommand";
+import AmbulanceDispatch from "./pages/ambulance/AmbulanceDispatch";
+import AmbulancePublicPortal from "./pages/ambulance/AmbulancePublicPortal";
+import DailyCareAnalytics from "./pages/analytics/DailyCareAnalytics";
 import EmailLog from "./pages/finance/EmailLog";
 import Expenses from "./pages/finance/Expenses";
 import DailyBriefing from "./pages/operations/DailyBriefing";
@@ -540,6 +543,9 @@ function App() {
             <Route path="/finance/payments" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><RazorpayPayments /></P>} />
             <Route path="/finance/wallet-txns" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><WalletTransactions /></P>} />
             <Route path="/health-services" element={<P roles={["superadmin","admin","manager"]}><HealthServicesCommand /></P>} />
+            <Route path="/ambulance/dispatch" element={<P roles={["superadmin","admin","manager","service_coordinator"]}><AmbulanceDispatch /></P>} />
+            <Route path="/analytics/daily-care" element={<P roles={["superadmin","admin","manager"]}><DailyCareAnalytics /></P>} />
+            <Route path="/amb-public" element={<AmbulancePublicPortal />} />
             <Route path="/finance/emails" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><EmailLog /></P>} />
             <Route path="/finance/expenses" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><Expenses /></P>} />
             <Route path="/operations/daily-briefing" element={<P roles={["superadmin","admin","manager"]}><DailyBriefing /></P>} />

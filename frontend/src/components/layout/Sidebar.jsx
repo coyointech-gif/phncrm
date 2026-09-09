@@ -135,10 +135,12 @@ const MODULES = [
   },
   {
     group: "5b. Health Services",
-    roles: ["superadmin", "admin", "manager"],
+    roles: ["superadmin", "admin", "manager", "service_coordinator"],
     perm: "operations",
     items: [
       { to: "/health-services", label: "Command Centre", icon: Heartbeat, perm: "operations.planning" },
+      { to: "/ambulance/dispatch", label: "Ambulance Dispatch", icon: Truck, perm: "operations.planning" },
+      { to: "/analytics/daily-care", label: "Daily Care Analytics", icon: ChartLine, perm: "operations.planning" },
     ],
   },
   {

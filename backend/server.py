@@ -124,6 +124,13 @@ from health_services_routes import (  # noqa: E402
     router as health_services_router,
     seed_and_backfill as health_services_seed_backfill,
 )
+from ambulance_routes import (  # noqa: E402
+    admin_router as ambulance_admin_router,
+    public_router as ambulance_public_router,
+    tier_router as ambulance_tier_router,
+    seed_and_backfill as ambulance_seed_backfill,
+)
+from daily_care_analytics_routes import router as daily_care_analytics_router  # noqa: E402
 from billing_rollup_routes import router as billing_rollup_router  # noqa: E402
 from about_routes import (  # noqa: E402
     public_router as about_public_router,
@@ -259,6 +266,10 @@ api_router.include_router(staff_portal_staff_router)
 api_router.include_router(health_booking_partner_router)
 api_router.include_router(health_booking_customer_router)
 api_router.include_router(health_services_router)
+api_router.include_router(ambulance_admin_router)
+api_router.include_router(ambulance_public_router)
+api_router.include_router(ambulance_tier_router)
+api_router.include_router(daily_care_analytics_router)
 api_router.include_router(billing_rollup_router)
 api_router.include_router(about_public_router)
 api_router.include_router(about_admin_router)
@@ -398,6 +409,10 @@ async def startup_event():
         await health_services_seed_backfill()
     except Exception as _e:   # noqa: BLE001
         logger.warning(f"health-services seed skipped: {_e}")
+    try:
+        await ambulance_seed_backfill()
+    except Exception as _e:   # noqa: BLE001
+        logger.warning(f"ambulance seed skipped: {_e}")
     logger.info("Startup complete. Fraud detection loop running.")
 
 
