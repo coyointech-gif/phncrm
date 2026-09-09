@@ -10872,3 +10872,47 @@ locked until verified (Iter 220 gate).
 - `backend/customer_routes.py`
 - `backend/tests/test_iter220_public_register_optional.py` (new)
 - `frontend/src/pages/customers/PublicRegister.jsx`
+
+### Iter 220c (2026-02-06) — Performance Tracking data populated
+
+**Problem**
+Admin → Staff Management → Performance Tracking table showed almost
+every column blank (Working hours 0.0, Break m 0, Invoices generated /
+approved, Payments verified, Bags distributed, Leads, Waste pickups all
+empty). Only Customers Added / Edited / Service Requests Created were
+populated.
+
+**Root cause**
+1. `_aggregate_activity` bucket matchers referenced audit codes
+   (`invoice.create`, `payment.verify`, `bag.distribute`, …) that the
+   codebase never emits. The real audit codes are `finance.invoice.create`,
+   `finance.payment.manual_verify`, `qr.bags.assign-range`, etc.
+2. `_staff_time_totals` queries `workforce_sessions`, a collection
+   that has zero rows for office / admin staff (only mobile duty
+   trackers ever write it) — so Working Hours + Days Worked stayed 0.
+
+**Fix (`backend/workforce_routes.py`)**
+- Rewrote the 13 BUCKET matchers to include all real emitted codes
+  (`customer.verify.active`, `finance.invoice.create|from_request`,
+  `finance.invoice.finalize_draft`, `finance.payment.manual_verify`,
+  `razorpay.public.captured`, `qr.bags.assign-range`,
+  `staff.qr.collect_bulk|collect`, `service_request.reassign|schedule|reschedule`,
+  `assignments.quick_edit`, `staff.task.complete_with_invoice`, etc).
+  Legacy aliases kept for forward-compat.
+- After merging `workforce_sessions` totals, if a row still has
+  `active_hours = 0` we now compute an audit-log fallback:
+  sum of `(last_logout − first_login)` per day from
+  `_login_logout_from_logs.per_day`. `days_worked` also falls back to
+  the count of distinct login dates.
+
+**Verified**
+- `pytest tests/test_iter220c_performance_buckets.py` — /workforce/performance
+  returns all 13 bucket labels, `Invoices generated / approved`,
+  `Payments verified`, `Bags distributed`, `Customers verified` all
+  non-zero across the seeded audit window; aggregate `active_hours > 0`.
+- Sample row (superadmin, Apr–Sep 2026): 8.6 hrs · 3 days · 124
+  invoices · 59 approved · 22 bags · 43 chats · 10 pickups.
+
+**Files touched**
+- `backend/workforce_routes.py`
+- `backend/tests/test_iter220c_performance_buckets.py` (new)

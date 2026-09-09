@@ -806,20 +806,58 @@ async def _aggregate_activity(tid: str, start: datetime, end: datetime,
 
     # Bucket the raw actions into human-friendly headings so the UI
     # doesn't need to know every single audit code.
+    # Iter 220c — matchers now line up with the audit codes actually
+    # emitted by the codebase (see `db.audit_logs` in prod). Previously
+    # several buckets were empty because the matcher used a bare
+    # `invoice.create` / `payment.verify` etc. that nothing writes.
     BUCKETS = [
         ("Customers added",        lambda a: a == "customer.create"),
         ("Customers edited",       lambda a: a == "customer.update"),
-        ("Customers verified",     lambda a: a in {"customer.verify", "customer.approve"}),
-        ("Service requests created", lambda a: a in {"sr.create", "service_request.create"}),
-        ("Service requests assigned",lambda a: a in {"sr.assign", "service_request.assign"}),
-        ("Invoices generated",     lambda a: a in {"invoice.create", "invoice.generate"}),
-        ("Invoices approved",      lambda a: a in {"invoice.approve"}),
-        ("Payments verified",      lambda a: a in {"payment.verify", "payment.confirm"}),
-        ("Bags distributed",       lambda a: a in {"bag.distribute", "bag.assign", "qr.assign"}),
-        ("Tickets created",        lambda a: a in {"crm.ticket.create", "ticket.create"}),
-        ("Leads created",          lambda a: a in {"chat.lead.create", "lead.create"}),
-        ("Chats handled",          lambda a: a in {"chat.assign", "chat.reply", "chat.close"}),
-        ("Waste pickups",          lambda a: a in {"pickup.complete", "sr.complete"}),
+        ("Customers verified",     lambda a: a in {
+            "customer.verify", "customer.approve",
+            "customer.verify.active", "customer.verify.approved",
+        }),
+        ("Service requests created", lambda a: a in {
+            "sr.create", "service_request.create", "service_request.auto_generate",
+            "service_request.auto_schedule",
+        }),
+        ("Service requests assigned", lambda a: a in {
+            "sr.assign", "service_request.assign", "service_request.reassign",
+            "service_request.schedule", "service_request.reschedule",
+            "assignments.quick_edit",
+        }),
+        ("Invoices generated",     lambda a: a in {
+            "invoice.create", "invoice.generate",
+            "finance.invoice.create", "finance.invoice.from_request",
+            "staff.pos.invoice_create",
+        }),
+        ("Invoices approved",      lambda a: a in {
+            "invoice.approve",
+            "finance.invoice.finalize_draft", "finance.invoice.approve",
+        }),
+        ("Payments verified",      lambda a: a in {
+            "payment.verify", "payment.confirm",
+            "finance.payment.manual_verify", "finance.payment.demo_confirm",
+            "razorpay.public.captured",
+        }),
+        ("Bags distributed",       lambda a: a in {
+            "bag.distribute", "bag.assign", "qr.assign",
+            "qr.bags.assign-range", "staff.qr.collect_bulk", "staff.qr.collect",
+        }),
+        ("Tickets created",        lambda a: a in {
+            "crm.ticket.create", "ticket.create",
+        }),
+        ("Leads created",          lambda a: a in {
+            "chat.lead.create", "lead.create", "lead.convert",
+        }),
+        ("Chats handled",          lambda a: a in {
+            "chat.assign", "chat.reply", "chat.close",
+        }),
+        ("Waste pickups",          lambda a: a in {
+            "pickup.complete", "sr.complete",
+            "service_request.complete", "staff.task.complete",
+            "staff.task.complete_with_invoice",
+        }),
     ]
 
     per_user: dict = {}
@@ -1177,6 +1215,40 @@ async def workforce_performance(
         r["first_login"] = att.get("first_login")
         r["last_logout"] = att.get("last_logout")
         r["attendance_dates"] = att.get("dates") or []
+        # Iter 220c — fall back to audit-log derived hours when the
+        # `workforce_sessions` collection has no rows for this user
+        # (office / admin staff typically don't run the mobile duty
+        # tracker). We approximate active_hours per day as
+        # `last_logout - first_login` for that same date and sum
+        # across the window. Break minutes / idle stay 0 in this
+        # mode — they need the mobile heartbeat.
+        if not r["active_hours"]:
+            per_day = (att.get("per_day") or {})
+            total_secs = 0
+            worked_days = 0
+            for _d, times in per_day.items():
+                fi = times.get("first_login")
+                lo = times.get("last_logout")
+                if not (fi and lo):
+                    continue
+                try:
+                    ft = datetime.fromisoformat(fi.replace("Z", "+00:00"))
+                    lt = datetime.fromisoformat(lo.replace("Z", "+00:00"))
+                    delta = (lt - ft).total_seconds()
+                    if delta > 0:
+                        total_secs += delta
+                        worked_days += 1
+                except Exception:
+                    continue
+            if total_secs > 0:
+                r["active_hours"] = round(total_secs / 3600, 1)
+            if not r["days_worked"] and worked_days:
+                r["days_worked"] = worked_days
+        # If we still have zero days but do have logins, at least
+        # surface the count of distinct login dates so the "Days"
+        # column isn't misleading.
+        if not r["days_worked"] and r["attendance_dates"]:
+            r["days_worked"] = len(r["attendance_dates"])
 
     activity["rows"].sort(key=lambda r: r["total"] + r["active_hours"] * 5,
                            reverse=True)
