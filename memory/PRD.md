@@ -6,6 +6,63 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 228 (2026-02) — Bulk PDF Zip · AE Photos · Partner Review Dashboard
+
+**Ask** — 3 add-ons:
+  1. "Download all statements" → per-run zip of every partner's PDF
+  2. Adverse-event photo attachment (staff-side evidence upload)
+  3. Partner-facing review dashboard + reply to low-rating tickets
+
+**Backend — appended to `wave3_routes.py` (~200 LOC)**
+
+- **Bulk PDF zip**: `GET /health-services/payouts/runs/{run_id}/statements.zip`
+  loads every partner row for the run, renders each PDF via the shared
+  `_render_payout_pdf()` helper (extracted from the per-partner endpoint
+  so both use identical rendering), packs them into an in-memory
+  zipfile.ZIP_DEFLATED, and returns as `application/zip` with
+  `Content-Disposition: attachment; filename="payouts_<runid>.zip"`
+  and `X-Rescigo-Statements-Count` header.
+
+- **AE photo attachment**:
+  - `POST /adverse-events/{aid}/photos` accepts a list of URLs (http/
+    https / data / s3 / gs schemes) with an optional caption, pushes
+    each URL into the AE's `photos[]` array with `added_at + added_by`,
+    and writes a history row. Rejects malformed URLs with 400.
+  - `DELETE /adverse-events/{aid}/photos?url=...` pulls a specific
+    photo by URL.
+  - API is intentionally URL-based so the frontend can upload to
+    Emergent Object Storage first, then post the returned URL here —
+    keeps this endpoint thin and swappable.
+
+- **Partner review dashboard**:
+  - `POST /health-services/partner/login` — partner authenticates with
+    their existing `service_partners.email + password_hash` (already
+    provisioned by the Service Partners CRUD). Mints a 7-day JWT of
+    type `partner_app`.
+  - `_get_partner()` guard rejects non-partner JWTs with 401.
+  - `GET /partner/me/reviews` — full review list scoped to the partner,
+    plus avg rating, distribution, NPS, response count.
+  - `GET /partner/me/tickets?status=` — the partner's low-rating
+    tickets with the underlying `review` embedded for context.
+  - `POST /partner/me/tickets/{tid}/reply` — pushes a reply row into
+    the ticket, flips status to `partner_replied` so ops sees the
+    partner has responded before closing.
+  - Ticket ownership enforced: replying to another partner's ticket
+    returns 404.
+
+**Verified**
+- Curl smoke: bulk zip returns `application/zip` with the correct
+  count header; each entry starts with `%PDF`. AE photo endpoint
+  attaches 2 URLs, rejects `bad-url-here` with 400, delete pulls one
+  cleanly. Partner login mints token, `/partner/me/reviews` returns
+  scoped data, reply persists + status → `partner_replied`.
+- Pytest `tests/test_iter228_extras.py`: **7/7 green**
+  (bulk zip 3-PDF round-trip + 404 · AE photo attach + bad URL 400 +
+   delete + 404 · partner login good/bad + own reviews + ticket
+   reply + cross-partner 404 + admin-JWT rejection 401).
+- Regression: iter220-228 = **85/86 green** (1 flake is the LLM
+  Gemini triage test that passes on retry).
+
 ### Iter 227 (2026-02) — Payout PDF · Review WhatsApp cron · Wave 3 admin console
 
 **Ask** — 3 add-ons on top of Wave 3:

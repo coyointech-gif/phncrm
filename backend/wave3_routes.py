@@ -669,3 +669,236 @@ async def review_prompts_log(days: int = 3, user: dict = Depends(ADMIN_DEP)):
         {"template":"review_prompt","at": {"$gte": since}},
         {"_id": 0}).sort("at", -1).to_list(200)
     return {"log": rows, "count": len(rows)}
+
+# ==================================================================
+# Iter 228 · Bulk PDF zip · AE photos · Partner review dashboard
+# ==================================================================
+import zipfile   # noqa: E402
+
+
+def _render_payout_pdf(row: dict, run_id: str) -> bytes:
+    """Isolated helper so bulk-zip can reuse the same rendering."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+    from reportlab.lib import colors
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    W, H = A4
+    c.setFillColor(colors.HexColor("#B91C1C"))
+    c.rect(0, H-60, W, 60, fill=1, stroke=0)
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 18)
+    c.drawString(40, H-38, "Rescigo · Payout statement")
+    c.setFont("Helvetica", 10)
+    c.drawRightString(W-40, H-38, f"Run · {run_id[:8]}")
+    y = H-100
+    c.setFillColor(colors.black); c.setFont("Helvetica-Bold", 12)
+    c.drawString(40, y, row.get("provider_name") or row["provider_id"])
+    c.setFont("Helvetica", 9); c.setFillColor(colors.HexColor("#5C5A55"))
+    c.drawString(40, y-14, f"Period {row.get('from_date','?')} to {row.get('to_date','?')} · {row.get('hsr_count',0)} HSRs")
+    y -= 50
+    c.setFillColor(colors.black); c.setFont("Helvetica-Bold", 10)
+    c.drawString(40, y, "Line item"); c.drawRightString(W-40, y, "Amount (INR)")
+    c.setStrokeColor(colors.HexColor("#E5E2D9")); c.line(40, y-4, W-40, y-4)
+    c.setFont("Helvetica", 11)
+    lines = [("Gross revenue", row["gross"]),
+              ("Platform commission", -row["commission"]),
+              ("TDS · Sec 194J", -row["tds"]),
+              ("GST (info only)", row["gst"]),
+              ("Net payable", row["net_payable"])]
+    y -= 20
+    for label, amt in lines:
+        is_total = label == "Net payable"
+        if is_total:
+            c.setFillColor(colors.HexColor("#F5F3EE"))
+            c.rect(35, y-6, W-70, 22, fill=1, stroke=0)
+            c.setFillColor(colors.black); c.setFont("Helvetica-Bold", 12)
+        c.drawString(40, y, label); c.drawRightString(W-40, y, f"INR {amt:,.2f}")
+        if is_total: c.setFont("Helvetica", 11)
+        y -= 22
+    c.showPage(); c.save()
+    return buf.getvalue()
+
+
+@router.get("/payouts/runs/{run_id}/statements.zip")
+async def bulk_pdf_zip(run_id: str, user: dict = Depends(ADMIN_DEP)):
+    """Return a zip of every partner's payout PDF for the run.
+    Finance can email each partner their statement in one shot."""
+    rows = await db.provider_payouts.find(
+        {"run_id": run_id, "tenant_id": user["tenant_id"]},
+        {"_id": 0}).to_list(1000)
+    if not rows: raise HTTPException(404, "Run not found or empty")
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for r in rows:
+            pdf_bytes = _render_payout_pdf(r, run_id)
+            fname = f"payout_{(r.get('provider_name') or r['provider_id'])[:30].replace('/', '_')}.pdf"
+            zf.writestr(fname, pdf_bytes)
+    zip_buf.seek(0)
+    return Response(
+        content=zip_buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition":
+                   f'attachment; filename="payouts_{run_id[:8]}.zip"',
+                   "X-Rescigo-Statements-Count": str(len(rows))})
+
+
+# ---- AE photo attachment -----------------------------------------
+class AePhotoIn(BaseModel):
+    photo_urls: List[str]    # accepts either raw URLs or data: URIs
+    caption: Optional[str] = None
+
+
+@router.post("/adverse-events/{aid}/photos")
+async def attach_ae_photo(aid: str, body: AePhotoIn,
+                             user: dict = Depends(ADMIN_DEP)):
+    """Attach evidence photos to an AE. Accepts URLs the caller has
+    already uploaded to Emergent Object Storage. In production the
+    frontend will upload the file first, then call this endpoint
+    with the returned URL; we keep it URL-based so this API stays
+    thin and platform-agnostic."""
+    ae = await db.adverse_events.find_one(
+        {"id": aid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not ae: raise HTTPException(404, "Adverse event not found")
+    # Basic sanity check on URLs
+    for u in body.photo_urls:
+        if not (u.startswith("http") or u.startswith("data:") or u.startswith("s3://") or u.startswith("gs://")):
+            raise HTTPException(400, f"Invalid photo URL: {u[:40]}")
+    entry = {"at": now_iso(), "by": user["id"],
+              "photo_urls": body.photo_urls,
+              "caption": body.caption}
+    await db.adverse_events.update_one(
+        {"id": aid},
+        {"$push": {"photos": {"$each": [{"url": u, "caption": body.caption,
+                                              "added_at": now_iso(),
+                                              "added_by": user["id"]}
+                                             for u in body.photo_urls]},
+                     "history": entry},
+          "$set": {"updated_at": now_iso()}})
+    fresh = await db.adverse_events.find_one({"id": aid}, {"_id": 0})
+    return {"ae_no": fresh.get("ae_no"),
+             "photo_count": len(fresh.get("photos", [])),
+             "photos": fresh.get("photos", [])}
+
+
+@router.delete("/adverse-events/{aid}/photos")
+async def remove_ae_photo(aid: str, url: str,
+                             user: dict = Depends(ADMIN_DEP)):
+    r = await db.adverse_events.update_one(
+        {"id": aid, "tenant_id": user["tenant_id"]},
+        {"$pull": {"photos": {"url": url}}})
+    if not r.matched_count: raise HTTPException(404, "AE not found")
+    return {"removed": True}
+
+
+# ---- Partner review dashboard ------------------------------------
+# Provider-side auth: partner logs in with their existing
+# `service_partners.email` + password (already provisioned in the
+# Service Partners CRUD). We mint a scoped JWT `type=partner_app`.
+import jwt as _jwt  # noqa: E402
+from core import _secret as _jwt_secret, JWT_ALGORITHM  # noqa: E402
+
+
+class PartnerLoginIn(BaseModel):
+    email: str
+    password: str
+
+
+class PartnerTicketReplyIn(BaseModel):
+    reply: str = Field(..., min_length=3, max_length=2000)
+
+
+async def _get_partner(authorization: str) -> dict:
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Not authenticated")
+    try:
+        p = _jwt.decode(authorization[7:], _jwt_secret(),
+                          algorithms=[JWT_ALGORITHM])
+    except Exception:
+        raise HTTPException(401, "Invalid token")
+    if p.get("type") != "partner_app":
+        raise HTTPException(401, "Invalid token type")
+    partner = await db.service_partners.find_one(
+        {"id": p["sub"]}, {"_id": 0})
+    if not partner: raise HTTPException(401, "Partner not found")
+    return partner
+
+
+@router.post("/partner/login")
+async def partner_login(body: PartnerLoginIn, request: Request):
+    """Partner logs in with their service_partners email + password."""
+    from core import verify_password
+    p = await db.service_partners.find_one(
+        {"email": body.email.lower()}, {"_id": 0})
+    if not p or not verify_password(body.password, p.get("password_hash", "")):
+        raise HTTPException(401, "Invalid credentials")
+    payload = {"sub": p["id"], "email": p["email"],
+                 "tenant_id": p.get("tenant_id"),
+                 "type": "partner_app",
+                 "exp": datetime.now(timezone.utc) + timedelta(days=7)}
+    tok = _jwt.encode(payload, _jwt_secret(), algorithm=JWT_ALGORITHM)
+    return {"token": tok,
+             "partner": {"id": p["id"], "name": p.get("name"),
+                          "email": p["email"],
+                          "arm": p.get("arm"),
+                          "instabook_paused": p.get("instabook_paused", False)}}
+
+
+@router.get("/partner/me/reviews")
+async def partner_my_reviews(request: Request):
+    partner = await _get_partner(request.headers.get("authorization",""))
+    rows = await db.reviews.find(
+        {"provider_id": partner["id"]},
+        {"_id": 0}).sort("created_at", -1).to_list(500)
+    dist = {i: 0 for i in range(1, 6)}
+    nps_scores = []
+    for r in rows:
+        dist[r.get("rating", 0)] = dist.get(r.get("rating", 0), 0) + 1
+        if r.get("nps") is not None: nps_scores.append(r["nps"])
+    avg = round(sum(r["rating"] for r in rows)/len(rows), 2) if rows else 0
+    nps = None
+    if nps_scores:
+        promoters = sum(1 for n in nps_scores if n >= 9)
+        detractors = sum(1 for n in nps_scores if n <= 6)
+        nps = round((promoters - detractors)/len(nps_scores)*100, 1)
+    return {"reviews": rows, "count": len(rows),
+             "avg_rating": avg, "distribution": dist,
+             "nps": nps, "nps_responses": len(nps_scores)}
+
+
+@router.get("/partner/me/tickets")
+async def partner_my_tickets(request: Request, status: str = "open"):
+    partner = await _get_partner(request.headers.get("authorization",""))
+    q = {"provider_id": partner["id"]}
+    if status and status != "all": q["status"] = status
+    rows = await db.review_tickets.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(200)
+    # Attach the review body for each ticket
+    for t in rows:
+        if t.get("review_id"):
+            rv = await db.reviews.find_one(
+                {"id": t["review_id"]},
+                {"_id":0,"rating":1,"comment":1,"tags":1,"customer_name":1,"created_at":1})
+            t["review"] = rv
+    return {"tickets": rows, "count": len(rows)}
+
+
+@router.post("/partner/me/tickets/{tid}/reply")
+async def partner_reply_ticket(tid: str, body: PartnerTicketReplyIn,
+                                  request: Request):
+    """Partner posts a reply to a low-rating ticket. Ops can review
+    before closing the ticket."""
+    partner = await _get_partner(request.headers.get("authorization",""))
+    t = await db.review_tickets.find_one(
+        {"id": tid, "provider_id": partner["id"]}, {"_id": 0})
+    if not t: raise HTTPException(404, "Ticket not found or not yours")
+    reply = {"at": now_iso(), "by_partner_id": partner["id"],
+              "partner_name": partner.get("name"),
+              "text": body.reply}
+    await db.review_tickets.update_one(
+        {"id": tid},
+        {"$push": {"replies": reply},
+          "$set": {"partner_replied_at": now_iso(),
+                    "status": "partner_replied" if t["status"] == "open" else t["status"]}})
+    return {"ok": True, "reply": reply}
+
