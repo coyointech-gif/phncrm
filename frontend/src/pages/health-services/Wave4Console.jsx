@@ -1027,13 +1027,26 @@ function AirqAccounts() {
 function AirqAccountModal({ pads, aircraft, onClose, onSaved }) {
   const [f, setF] = useState({ email: "", password: "", name: "",
                                      subtype: "pad_operator", phone: "",
-                                     pad_id: "", aircraft_ids: [] });
+                                     pad_id: "", aircraft_ids: [],
+                                     state_ids: [], all_states: false });
+  const [states, setStates] = useState([]);
+  useEffect(() => {
+    api.get("/wave4/airq/locations?type=state")
+      .then(r => setStates(r.data.locations || []))
+      .catch(() => {});
+  }, []);
+  const isRegulator = f.subtype === "dgca" || f.subtype === "state_aviation";
   const submit = async () => {
     if (f.password.length < 6) return toast.error("Password must be ≥ 6 chars");
     if (f.subtype === "pad_operator" && !f.pad_id) return toast.error("Pick a pad");
+    if (isRegulator && !f.all_states && f.state_ids.length === 0)
+      return toast.error("Assign at least one state or check All states");
     try {
       await api.post("/wave4/airq/accounts", f);
-      toast.success("Account created"); onSaved();
+      toast.success(isRegulator
+        ? "Regulator account created · email OTP enabled"
+        : "Account created");
+      onSaved();
     } catch (e) { toast.error(formatApiError(e)); }
   };
   const toggleAircraft = (id) => {
@@ -1041,11 +1054,18 @@ function AirqAccountModal({ pads, aircraft, onClose, onSaved }) {
     s.has(id) ? s.delete(id) : s.add(id);
     setF({ ...f, aircraft_ids: Array.from(s) });
   };
+  const toggleState = (id) => {
+    const s = new Set(f.state_ids);
+    s.has(id) ? s.delete(id) : s.add(id);
+    setF({ ...f, state_ids: Array.from(s) });
+  };
   return (
     <Modal onClose={onClose} title="New AirQ account">
       <Select value={f.subtype} onChange={v => setF({...f, subtype:v})} testid="acc-subtype"
               options={[["pad_operator","Pad operator (one helipad)"],
-                          ["aeromed_admin","Aeromed admin (fleet-wide)"]]}/>
+                          ["aeromed_admin","Aeromed admin (fleet-wide)"],
+                          ["dgca","DGCA · Aviation regulator"],
+                          ["state_aviation","State Aviation authority"]]}/>
       <Input placeholder="Full name" value={f.name} onChange={v => setF({...f, name:v})} testid="acc-name"/>
       <Input placeholder="Email" value={f.email} onChange={v => setF({...f, email:v})} testid="acc-email"/>
       <Input placeholder="Phone (optional)" value={f.phone} onChange={v => setF({...f, phone:v})} testid="acc-phone"/>
@@ -1071,6 +1091,39 @@ function AirqAccountModal({ pads, aircraft, onClose, onSaved }) {
                 </label>
               ))}
           </div>
+        </>
+      )}
+      {isRegulator && (
+        <>
+          <div className="p-2 rounded bg-[#0F172A] text-[#E2E8F0] text-[11px] mb-2">
+            <b>Email OTP</b> is enabled automatically for regulator accounts.
+          </div>
+          <label className="flex items-center gap-2 text-sm mb-2">
+            <input type="checkbox" checked={f.all_states}
+                     onChange={e => setF({...f, all_states: e.target.checked})}
+                     data-testid="acc-all-states"/>
+            All states (national scope)
+          </label>
+          {!f.all_states && (
+            <>
+              <div className="text-[11px] uppercase tracking-wider text-[#8A8780]">
+                Assigned states ({f.state_ids.length})
+              </div>
+              <div className="max-h-32 overflow-y-auto border rounded p-2 mb-2">
+                {states.length === 0 ? <div className="text-xs text-[#8A8780]">
+                    No states seeded — populate the shared `locations` tree first.
+                  </div>
+                  : states.map(s => (
+                    <label key={s.id} className="flex items-center gap-2 text-xs py-1">
+                      <input type="checkbox" checked={f.state_ids.includes(s.id)}
+                               onChange={() => toggleState(s.id)}
+                               data-testid={`acc-state-${s.id.slice(0,6)}`}/>
+                      {s.name}
+                    </label>
+                  ))}
+              </div>
+            </>
+          )}
         </>
       )}
       <button onClick={submit} data-testid="acc-save"

@@ -159,6 +159,8 @@ import Wave3Console from "./pages/health-services/Wave3Console";
 import Wave4Console from "./pages/health-services/Wave4Console";
 import AirqSuperAdmin from "./pages/health-services/AirqSuperAdmin";
 import { AirqAccountLogin, AirqAccountDashboard } from "./pages/airq-account/AirqAccountPortal";
+import AirqLanding from "./pages/airq-account/AirqLanding";
+import AirqGovLogin from "./pages/airq-account/AirqGovLogin";
 import EmailLog from "./pages/finance/EmailLog";
 import Expenses from "./pages/finance/Expenses";
 import DailyBriefing from "./pages/operations/DailyBriefing";
@@ -568,7 +570,9 @@ function App() {
             <Route path="/health-services/airq/superadmin" element={<P roles={["superadmin","admin"]}><AirqSuperAdmin /></P>} />
 
             {/* AirQ account portal (pad_operator + aeromed_admin — separate auth) */}
+            <Route path="/airq" element={<AirqLanding />} />
             <Route path="/airq/login" element={<AirqAccountLogin />} />
+            <Route path="/airq/gov-login" element={<AirqGovLogin />} />
             <Route path="/airq/dashboard" element={<AirqAccountDashboard />} />
             <Route path="/me/op-book" element={<OpBookingWidget />} />
             <Route path="/nurse-app" element={<NurseMobileView />} />

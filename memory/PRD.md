@@ -6,6 +6,73 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 234 (2026-02) — AirQ Regulator Accounts + Landing Page + Gov Login
+
+**Ask** — In AirQ Accounts, add DGCA / State Aviation account creation with
+state scope (all or selected) + email-OTP 2FA. Build a state-of-the-art
+`/airq` landing page and a dedicated government login flow.
+
+**Backend — extended `wave4_routes.py` (~230 LOC)**
+
+- **AIRQ_SUBTYPES** widened to `{pad_operator, aeromed_admin, dgca,
+  state_aviation}`. `AirqAccountIn` / `AirqAccountUpdateIn` gain
+  `state_ids[]`, `all_states`, `require_otp`. `require_otp` auto-enables
+  for `dgca` / `state_aviation`. Rejects regulator create without state
+  scope (400).
+- **Email-OTP 2FA flow** (`airq_login_otps` collection, unique on id):
+  - `POST /airq-auth/login` returns `{requires_otp, challenge_id,
+    ttl_seconds:600, email_masked, subtype}` for OTP-required accounts,
+    else the usual access_token.
+  - `POST /airq-auth/login/verify-otp` verifies (bcrypt-hashed OTP,
+    5-attempt cap → 429, consumed flag), returns access_token.
+  - `POST /airq-auth/login/resend-otp` mints a new challenge, capped
+    at 3 resends per challenge chain (→ 429).
+  - HTML email template with a dark aviation card + monospaced 6-digit
+    code sent via `send_email` (Resend); best-effort, never blocks.
+- **/summary** now handles regulator subtypes — scopes clearances +
+  incidents + pending pad approvals to the user's `state_ids`, or all
+  when `all_states=true`. Returns `state_names[]` for UI headers.
+- Index on `airq_login_otps(id)` unique + `(account_id, created_at)`.
+
+**Frontend**
+
+- **`/airq`** — new landing page (`AirqLanding.jsx`), dark radial gradient,
+  cyan/teal accent palette, sticky nav, hero + 8-tile feature grid,
+  two gradient role cards (Operator vs Government), stats strip, footer.
+- **`/airq/gov-login`** — new dedicated regulator sign-in
+  (`AirqGovLogin.jsx`), matching dark theme, 2-step form (email+password
+  → 6-digit OTP with tracking dots), resend + change-email actions,
+  redirects to `/airq/dashboard` on success (rejects non-regulator
+  accounts entering here).
+- **`/airq/login`** — operator login upgraded to also handle the OTP
+  step (in case a regulator lands here). Same OTP UI, lighter theme.
+- **`/airq/dashboard`** — new `RegulatorPanel` renders for dgca /
+  state_aviation subtypes with scope banner, 4 KPI tiles, recent
+  clearance queue, open incidents card.
+- **AirQ Accounts modal** (`Wave4Console.jsx > AirqAccountModal`) —
+  subtype dropdown gains "DGCA · Aviation regulator" and "State Aviation
+  authority" options; on regulator selection, shows an OTP notice, an
+  "All states" checkbox, and a state multi-select list wired to the
+  cascading locations endpoint.
+- Full `data-testid` coverage (`airq-cta-operator`, `airq-cta-gov`,
+  `gov-email`, `gov-password`, `gov-submit`, `gov-otp`, `gov-verify`,
+  `gov-resend`, `acc-all-states`, `acc-state-*`, `airq-login-otp`,
+  `airq-login-verify`, `airq-login-resend`).
+
+**Verified**
+- Pytest `tests/test_iter234_airq_regulators.py`: **7/7 green**
+  (dgca create needs state scope · all_states path + auto-OTP flag ·
+  full OTP round-trip with bcrypt-hashed OTP + 5-attempt brute-force
+  guard + resend + consumed-guard + `/me` post-OTP · state-scoped
+  summary pads filter · all_states summary · invalid challenge 400 ·
+  resend-over-limit 429).
+- AirQ iteration suite (229 → 234): **53/53 pass**.
+- Screenshots: `/airq` renders the dark aesthetic + feature grid + role
+  cards; `/airq/gov-login` renders the two-step regulator form with
+  cyan accents.
+
+---
+
 ### Iter 233 (2026-02) — AirQ Accounts uplift · Bcrypt · Welcome email · Impersonation · Bulk CSV import
 
 **Ask** — Four follow-ups on Iter 232's AirQ Accounts:

@@ -1446,7 +1446,10 @@ from core import (
     hash_password, verify_password,
 )
 
-AIRQ_SUBTYPES = {"pad_operator", "aeromed_admin"}
+AIRQ_SUBTYPES = {"pad_operator", "aeromed_admin", "dgca", "state_aviation"}
+AVIATION_REG_SUBTYPES = {"dgca", "state_aviation"}
+OTP_TTL_MINUTES = 10
+OTP_LENGTH = 6
 
 
 def _hash_pw(pw: str) -> str:
@@ -1521,10 +1524,15 @@ class AirqAccountIn(BaseModel):
     email:        str
     password:     str = Field(..., min_length=6)
     name:         str
-    subtype:      Literal["pad_operator", "aeromed_admin"]
+    subtype:      Literal["pad_operator", "aeromed_admin",
+                            "dgca", "state_aviation"]
     phone:        Optional[str] = None
     pad_id:       Optional[str] = None    # for pad_operator
     aircraft_ids: Optional[List[str]] = None  # for aeromed_admin
+    # Aviation regulator scope (dgca / state_aviation)
+    state_ids:    Optional[List[str]] = None
+    all_states:   bool = False
+    require_otp:  Optional[bool] = None    # auto-True for regulator subtypes
 
 
 class AirqAccountUpdateIn(BaseModel):
@@ -1534,6 +1542,9 @@ class AirqAccountUpdateIn(BaseModel):
     is_active:    Optional[bool] = None
     pad_id:       Optional[str] = None
     aircraft_ids: Optional[List[str]] = None
+    state_ids:    Optional[List[str]] = None
+    all_states:   Optional[bool] = None
+    require_otp:  Optional[bool] = None
 
 
 @router.post("/airq/accounts")
@@ -1545,12 +1556,20 @@ async def create_airq_account(body: AirqAccountIn,
         raise HTTPException(409, "Account with this email exists")
     if body.subtype == "pad_operator" and not body.pad_id:
         raise HTTPException(400, "pad_operator needs pad_id")
+    if body.subtype in AVIATION_REG_SUBTYPES:
+        if not body.all_states and not body.state_ids:
+            raise HTTPException(400,
+                                  "dgca/state_aviation needs state_ids or all_states=true")
     pad = None
     if body.pad_id:
         pad = await db.airq_pads.find_one(
             {"id": body.pad_id, "tenant_id": user["tenant_id"]},
             {"_id": 0})
         if not pad: raise HTTPException(404, "pad_id not found")
+    # OTP is mandatory for aviation regulators unless override is False
+    require_otp = (body.require_otp
+                    if body.require_otp is not None
+                    else body.subtype in AVIATION_REG_SUBTYPES)
     doc = {
         "id": new_id(),
         "tenant_id": user["tenant_id"],
@@ -1560,6 +1579,9 @@ async def create_airq_account(body: AirqAccountIn,
         "subtype": body.subtype,
         "pad_id": body.pad_id,
         "aircraft_ids": body.aircraft_ids or [],
+        "state_ids":  body.state_ids or [],
+        "all_states": bool(body.all_states),
+        "require_otp": bool(require_otp),
         "password_hash": _hash_pw(body.password),
         "is_active": True,
         "created_at": now_iso(),
@@ -1771,6 +1793,18 @@ async def airq_account_login(body: AirqLoginIn):
                             "password_migrated_at": now_iso()}})
         except Exception as e:   # noqa: BLE001
             logger.warning(f"airq legacy hash migration skipped: {e}")
+
+    # 2-step (email OTP) — auto-required for regulator subtypes.
+    if acc.get("require_otp"):
+        challenge_id = await _issue_airq_otp(acc)
+        return {
+            "requires_otp": True,
+            "challenge_id": challenge_id,
+            "ttl_seconds": OTP_TTL_MINUTES * 60,
+            "email_masked": _mask_email(acc["email"]),
+            "subtype": acc["subtype"],
+        }
+
     token = _airq_token(acc["id"], acc["subtype"], acc["tenant_id"])
     return {
         "access_token": token,
@@ -1778,8 +1812,125 @@ async def airq_account_login(body: AirqLoginIn):
         "subtype": acc["subtype"],
         "account": {k: acc.get(k) for k in
                       ("id", "email", "name", "subtype", "pad_id",
-                        "aircraft_ids", "phone")},
+                        "aircraft_ids", "state_ids", "all_states",
+                        "phone")},
     }
+
+
+def _mask_email(e: str) -> str:
+    if "@" not in e: return e
+    local, domain = e.split("@", 1)
+    if len(local) <= 2: return f"*@{domain}"
+    return f"{local[0]}{'*'*(len(local)-2)}{local[-1]}@{domain}"
+
+
+def _gen_airq_otp() -> str:
+    return "".join(secrets.choice("0123456789") for _ in range(OTP_LENGTH))
+
+
+async def _issue_airq_otp(acc: dict) -> str:
+    """Mint an OTP challenge for an AirQ regulator account. Emails the
+    code via Resend; best-effort. Returns the challenge_id."""
+    challenge_id = new_id()
+    otp = _gen_airq_otp()
+    await db.airq_login_otps.insert_one({
+        "id": challenge_id,
+        "account_id": acc["id"],
+        "email": acc["email"],
+        "otp_hash": _hash_pw(otp),
+        "expires_at": (datetime.now(timezone.utc)
+                          + timedelta(minutes=OTP_TTL_MINUTES)).isoformat(),
+        "attempts": 0,
+        "consumed": False,
+        "resend_count": 0,
+        "created_at": now_iso(),
+    })
+    try:
+        from email_service import send_email
+        subj = f"Rescigo AirQ · {otp[:3]} {otp[3:]} is your sign-in code"
+        body = f"""
+<div style="font-family:Inter,system-ui,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#0F172A;color:#E2E8F0;border-radius:12px;">
+  <h2 style="margin:0 0 8px;font-size:20px;color:#67E8F9;">AirQ · Regulator sign-in</h2>
+  <p style="margin:0 0 20px;color:#94A3B8;">Hi {acc.get('name') or 'there'}, use this
+  code to complete your sign-in as <b style="color:#E2E8F0;">{acc['subtype']}</b>.</p>
+  <div style="font-size:32px;font-weight:700;letter-spacing:.6em;padding:16px 24px;background:rgba(103,232,249,.08);border:1px solid rgba(103,232,249,.3);border-radius:8px;text-align:center;color:#67E8F9;">
+    {otp}
+  </div>
+  <p style="margin:20px 0 0;font-size:11px;color:#64748B;">
+    Expires in {OTP_TTL_MINUTES} min · Never share this code.
+  </p>
+</div>
+"""
+        await send_email(
+            to=acc["email"], subject=subj, html=body,
+            template_kind="airq_login_otp",
+            tenant_id=acc["tenant_id"],
+            related_id=acc["id"], related_kind="airq_account",
+            actor=acc["id"], actor_name=acc.get("name"),
+        )
+    except Exception as e:   # noqa: BLE001
+        logger.warning(f"airq OTP email send failed: {e}")
+    return challenge_id
+
+
+class AirqVerifyOtpIn(BaseModel):
+    challenge_id: str
+    otp: str
+
+
+@airq_auth_router.post("/login/verify-otp")
+async def airq_verify_otp(body: AirqVerifyOtpIn):
+    ch = await db.airq_login_otps.find_one({"id": body.challenge_id})
+    if not ch: raise HTTPException(400, "Invalid or expired challenge")
+    if ch.get("consumed"): raise HTTPException(400, "Challenge already used")
+    exp = datetime.fromisoformat(ch["expires_at"].replace("Z", "+00:00"))
+    if datetime.now(timezone.utc) > exp:
+        raise HTTPException(400, "OTP expired — request a new one")
+    if ch.get("attempts", 0) >= 5:
+        raise HTTPException(429, "Too many attempts — request a new OTP")
+    ok = _verify_pw(body.otp, ch.get("otp_hash", ""))
+    await db.airq_login_otps.update_one(
+        {"id": body.challenge_id},
+        {"$inc": {"attempts": 1},
+          "$set": {"consumed": True} if ok else {}})
+    if not ok:
+        raise HTTPException(401, "Wrong OTP")
+    acc = await db.airq_accounts.find_one(
+        {"id": ch["account_id"], "is_active": {"$ne": False}},
+        {"_id": 0, "password_hash": 0})
+    if not acc: raise HTTPException(401, "Account gone or inactive")
+    token = _airq_token(acc["id"], acc["subtype"], acc["tenant_id"])
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "subtype": acc["subtype"],
+        "account": {k: acc.get(k) for k in
+                      ("id", "email", "name", "subtype", "pad_id",
+                        "aircraft_ids", "state_ids", "all_states", "phone")},
+    }
+
+
+class AirqResendOtpIn(BaseModel):
+    challenge_id: str
+
+
+@airq_auth_router.post("/login/resend-otp")
+async def airq_resend_otp(body: AirqResendOtpIn):
+    ch = await db.airq_login_otps.find_one({"id": body.challenge_id})
+    if not ch: raise HTTPException(400, "Invalid challenge")
+    if ch.get("resend_count", 0) >= 3:
+        raise HTTPException(429, "Resend limit reached — start login again")
+    acc = await db.airq_accounts.find_one(
+        {"id": ch["account_id"], "is_active": {"$ne": False}}, {"_id": 0})
+    if not acc: raise HTTPException(401, "Account gone or inactive")
+    await db.airq_login_otps.update_one(
+        {"id": body.challenge_id},
+        {"$set": {"consumed": True},
+          "$inc": {"resend_count": 1}})
+    new_challenge = await _issue_airq_otp(acc)
+    return {"challenge_id": new_challenge,
+             "ttl_seconds": OTP_TTL_MINUTES * 60,
+             "email_masked": _mask_email(acc["email"])}
 
 
 @airq_auth_router.get("/me")
@@ -1822,6 +1973,46 @@ async def airq_account_summary(acc: dict = Depends(_airq_account_dep)):
                  "aircraft": aircraft, "missions": missions,
                  "aircraft_count": len(aircraft),
                  "missions_count": len(missions)}
+    if acc["subtype"] in AVIATION_REG_SUBTYPES:
+        # Scope by state: pull pad ids in assigned states (or all-states)
+        state_ids = acc.get("state_ids") or []
+        all_states = bool(acc.get("all_states"))
+        pad_filter: dict = {"tenant_id": tenant}
+        state_names = []
+        if not all_states and state_ids:
+            pad_filter["state_id"] = {"$in": state_ids}
+            state_names = [r["name"] async for r in db.locations.find(
+                {"id": {"$in": state_ids}, "type": "state"},
+                {"_id": 0, "name": 1})]
+        pad_ids = [p["id"] async for p in
+                     db.airq_pads.find(pad_filter, {"_id": 0, "id": 1})]
+        # Clearance queue: missions touching those pads (or all)
+        mq = {"tenant_id": tenant}
+        if pad_ids:
+            mq["$or"] = [{"origin_pad_id": {"$in": pad_ids}},
+                          {"dest_pad_id":   {"$in": pad_ids}}]
+        elif not all_states:
+            # Regulator with 0 pads in scope — return empty
+            return {"subtype": acc["subtype"], "state_names": state_names,
+                     "pads_count": 0, "clearances": [], "incidents": [],
+                     "pending_approvals": []}
+        missions = await db.airq_missions.find(mq, {"_id": 0}).sort(
+            "created_at", -1).to_list(200)
+        incidents = await db.airq_incidents.find(
+            {"tenant_id": tenant, "status": "open"},
+            {"_id": 0}).sort("created_at", -1).to_list(50)
+        approvals = await db.helipad_approvals.find(
+            {"tenant_id": tenant, "status": "submitted"},
+            {"_id": 0}).sort("submitted_at", -1).to_list(50)
+        return {
+            "subtype": acc["subtype"],
+            "state_names": state_names,
+            "all_states": all_states,
+            "pads_count": len(pad_ids),
+            "clearances": missions,
+            "incidents": incidents,
+            "pending_approvals": approvals,
+        }
     raise HTTPException(400, "Unsupported subtype")
 
 
@@ -1860,6 +2051,10 @@ async def seed_and_backfill() -> None:
             [("tenant_id", 1), ("status", 1)])
         await db.airq_accounts.create_index(
             [("tenant_id", 1), ("email", 1)], unique=True)
+        await db.airq_login_otps.create_index(
+            [("id", 1)], unique=True)
+        await db.airq_login_otps.create_index(
+            [("account_id", 1), ("created_at", -1)])
         await db.schemes.create_index(
             [("tenant_id", 1), ("code", 1)], unique=True)
         await db.scheme_wallets.create_index(
