@@ -94,6 +94,7 @@ function AirqOverview() {
   const [showMx,  setShowMx]  = useState(false);
   const [logMid,  setLogMid]  = useState(null);
   const [escMid,  setEscMid]  = useState(null);
+  const [showBulk, setShowBulk] = useState(false);
 
   const load = async () => {
     try {
@@ -128,10 +129,16 @@ function AirqOverview() {
         <div className="bg-white rounded-lg border p-4">
           <div className="flex items-center justify-between mb-2">
             <div className="text-xs uppercase tracking-wider text-[#8A8780]">Pads</div>
-            <button onClick={() => setShowPad(true)} data-testid="airq-pad-add"
-              className="flex items-center gap-1 text-xs px-2 py-1 bg-[#0369A1] text-white rounded">
-              <Plus size={12}/>Pad
-            </button>
+            <div className="flex items-center gap-1">
+              <button onClick={() => setShowBulk(true)} data-testid="airq-pad-bulk"
+                className="flex items-center gap-1 text-xs px-2 py-1 bg-[#7C2D12] text-white rounded">
+                <Plus size={12}/>CSV
+              </button>
+              <button onClick={() => setShowPad(true)} data-testid="airq-pad-add"
+                className="flex items-center gap-1 text-xs px-2 py-1 bg-[#0369A1] text-white rounded">
+                <Plus size={12}/>Pad
+              </button>
+            </div>
           </div>
           {pads.length === 0 ? <div className="text-sm text-[#8A8780]">No pads</div>
             : pads.slice(0,12).map(p => (
@@ -202,6 +209,8 @@ function AirqOverview() {
       {showMx  && <MissionModal aircraft={aircraft} onClose={() => setShowMx(false)} onSaved={() => { setShowMx(false); load(); }}/>}
       {logMid  && <FlightLogModal mid={logMid} onClose={() => setLogMid(null)} onSaved={() => { setLogMid(null); load(); }}/>}
       {escMid  && <EscalationModal mid={escMid} onClose={() => setEscMid(null)}/>}
+      {showBulk && <BulkImportModal onClose={() => setShowBulk(false)}
+                                              onDone={() => { setShowBulk(false); load(); }}/>}
     </div>
   );
 }
@@ -416,6 +425,94 @@ function PropSection({ title, items, render }) {
       {items.map((it, i) => (
         <div key={i} className="text-xs py-0.5 border-b last:border-0">{render(it)}</div>
       ))}
+    </div>
+  );
+}
+
+// ----- Bulk CSV import modal (Iter 233) ----------------------------
+const CSV_TEMPLATE = "name,kind,lat,lng,state,district,lsgd,ward,ownership,surface,night_ops,licence_no,helipad_id,govt_id,csr_public_use\n" +
+                     "Kalamassery hospital pad,hospital_helipad,10.0554,76.3120,Kerala,Ernakulam,Kalamassery,Ward-12,hospital,concrete,true,,,,false\n" +
+                     "Kakkanad drone pad,dronepad,10.0158,76.3419,Kerala,Ernakulam,Thrikkakara,,builder,asphalt,false,,,,true\n";
+
+function BulkImportModal({ onClose, onDone }) {
+  const [csv, setCsv] = useState(CSV_TEMPLATE);
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const onFile = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setCsv(await f.text());
+    setPreview(null);
+  };
+  const run = async (dry_run) => {
+    setBusy(true);
+    try {
+      const r = await api.post("/wave4/airq/pads/bulk-import",
+                                     { csv_text: csv, dry_run });
+      setPreview(r.data);
+      if (!dry_run) {
+        toast.success(`Imported ${r.data.inserted} pads · ${r.data.skipped} skipped`);
+        onDone();
+      } else {
+        toast.success(`Dry-run · ${r.data.would_insert} would import`);
+      }
+    } catch (e) { toast.error(formatApiError(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50" onClick={onClose}>
+      <div className="bg-white rounded-lg max-w-2xl w-full p-5 max-h-[92vh] overflow-y-auto"
+             onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="font-heading text-lg">Bulk import pads · CSV</h2>
+          <button onClick={onClose} className="text-2xl leading-none">×</button>
+        </div>
+        <div className="text-[11px] text-[#5C5A55] mb-2">
+          Required columns: <code>name,kind,lat,lng</code>. Optional:
+          <code> state, district, lsgd, ward, ownership, surface, night_ops,
+          licence_no, helipad_id, govt_id, csr_public_use</code>. State /
+          district / LSGD / ward are matched case-insensitively by name.
+        </div>
+        <input type="file" accept=".csv,text/csv"
+                 onChange={onFile} data-testid="bulk-file"
+                 className="mb-2 text-sm"/>
+        <textarea value={csv} onChange={e => setCsv(e.target.value)}
+                     data-testid="bulk-csv"
+                     className="w-full h-56 border rounded p-2 text-xs font-mono"/>
+        <div className="flex items-center gap-2 mt-3">
+          <button onClick={() => run(true)} disabled={busy}
+                    data-testid="bulk-dry"
+                    className="px-3 py-2 rounded bg-[#4338CA] text-white text-sm disabled:opacity-50">
+            {busy ? "…" : "Dry-run"}
+          </button>
+          <button onClick={() => run(false)} disabled={busy}
+                    data-testid="bulk-run"
+                    className="px-3 py-2 rounded bg-[#7C2D12] text-white text-sm disabled:opacity-50">
+            {busy ? "…" : "Import"}
+          </button>
+        </div>
+        {preview && (
+          <div className="mt-3 text-xs space-y-1">
+            <div>Inserted: <b>{preview.inserted}</b>{preview.would_insert != null && ` · would insert ${preview.would_insert}`} · Skipped: <b>{preview.skipped}</b></div>
+            {preview.warnings?.length > 0 && (
+              <details className="border rounded p-2 bg-[#FEF3C7]">
+                <summary className="cursor-pointer">Warnings ({preview.warnings.length})</summary>
+                {preview.warnings.map((w, i) => (
+                  <div key={i}>Row {w.row}: {w.warnings.join(", ")}</div>
+                ))}
+              </details>
+            )}
+            {preview.errors?.length > 0 && (
+              <details className="border rounded p-2 bg-[#FEE2E2]">
+                <summary className="cursor-pointer">Errors ({preview.errors.length})</summary>
+                {preview.errors.map((e, i) => (
+                  <div key={i}>Row {e.row}: {e.reason}</div>
+                ))}
+              </details>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -842,6 +939,24 @@ function AirqAccounts() {
       toast.success("Password reset");
     } catch (e) { toast.error(formatApiError(e)); }
   };
+  const resendWelcome = async (acc) => {
+    if (!window.confirm(`Rotate password and re-email ${acc.email}?`)) return;
+    try {
+      const r = await api.post(`/wave4/airq/accounts/${acc.id}/resend-welcome`);
+      toast.success(`Welcome resent (email ${r.data.email_status})`);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const impersonate = async (acc) => {
+    if (!window.confirm(
+      `Sign in as ${acc.email}? A 30-min session will open in a new tab.`
+    )) return;
+    try {
+      const r = await api.post(`/wave4/airq/accounts/${acc.id}/impersonate`);
+      localStorage.setItem("airq_account_token", r.data.access_token);
+      toast.success("Impersonation token minted");
+      window.open("/airq/dashboard", "_blank");
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
   return (
     <div className="space-y-3" data-testid="airq-accounts">
       <div className="p-3 rounded-lg bg-[#EEF7FF] border border-[#93C5FD] text-xs text-[#1E3A8A]">
@@ -877,10 +992,21 @@ function AirqAccounts() {
                 </div>
               </div>
               <div className="flex items-center gap-1">
+                <button onClick={() => resendWelcome(a)}
+                          data-testid={`acc-resend-${a.id.slice(0,6)}`}
+                          className="text-[11px] px-2 py-1 rounded bg-[#0369A1] text-white">
+                  Resend
+                </button>
                 <button onClick={() => resetPw(a)}
                           data-testid={`acc-pwd-${a.id.slice(0,6)}`}
                           className="text-[11px] px-2 py-1 rounded bg-[#4338CA] text-white">
                   Reset pw
+                </button>
+                <button onClick={() => impersonate(a)}
+                          data-testid={`acc-impersonate-${a.id.slice(0,6)}`}
+                          className="text-[11px] px-2 py-1 rounded bg-[#7C2D12] text-white"
+                          title="Superadmin only">
+                  Sign in as
                 </button>
                 <button onClick={() => toggleActive(a)}
                           data-testid={`acc-toggle-${a.id.slice(0,6)}`}

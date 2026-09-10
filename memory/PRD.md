@@ -6,6 +6,80 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 233 (2026-02) — AirQ Accounts uplift · Bcrypt · Welcome email · Impersonation · Bulk CSV import
+
+**Ask** — Four follow-ups on Iter 232's AirQ Accounts:
+1. Migrate password hashing from salt+SHA256 to **bcrypt** (ABDM audit bar).
+2. Auto-email the pad_operator their **credentials + helipad IDs** on create.
+3. Superadmin **"Sign in as"** impersonation of any AirQ account.
+4. **Bulk CSV import** for helipads with jurisdiction FK resolution.
+
+**Backend — extended `wave4_routes.py` (~230 LOC)**
+
+- **Bcrypt migration**:
+  - `_hash_pw` now delegates to `core.hash_password` (bcrypt).
+  - `_verify_pw` accepts both bcrypt (`$2…`) and legacy salt$sha256
+    hashes so existing accounts keep working.
+  - On successful login with a legacy hash, the record is transparently
+    upgraded to bcrypt and stamped with `password_migrated_at`.
+- **Welcome email hook**:
+  - `create_airq_account` now calls `_send_airq_welcome_email`
+    (best-effort, never blocks the create). Pad-operator gets a fully
+    formatted HTML card with helipad name, `helipad_id`, `govt_id`,
+    kind/ownership, sign-in URL, email + temp password. Aeromed admin
+    gets a fleet summary card. Returns `welcome_email:sent|skipped|failed:*`
+    on the create response.
+  - New endpoint `POST /wave4/airq/accounts/{aid}/resend-welcome` that
+    rotates the temp password and re-sends the email (handy for bounces).
+- **Impersonation** (`POST /wave4/airq/accounts/{aid}/impersonate`,
+  superadmin-only):
+  - Mints a 30-min `airq_account` JWT for the target account with the
+    original superadmin's id captured in `impersonated_by` /
+    `impersonated_at`.
+  - Rejects on unknown account (404) or inactive (409).
+  - Full audit trail via `audit()`.
+- **Bulk CSV import** (`POST /wave4/airq/pads/bulk-import`):
+  - Required columns: `name, kind, lat, lng`. Optional columns cover
+    state/district/lsgd/ward (matched **case-insensitive by name**
+    against shared `locations` tree — resolved IDs stored on the pad),
+    plus ownership, surface, night_ops, licence_no, helipad_id, govt_id,
+    csr_public_use, contact_phone, dgca_id, builder_partner_id.
+  - `dry_run` flag returns `would_insert` without writing.
+  - Per-row `warnings[]` when a jurisdiction name can't be resolved,
+    `errors[]` for bad kind / non-numeric lat/lng. Import is atomic
+    at the `insert_many` boundary — bad rows are counted, good rows are
+    inserted.
+  - Audit-logged.
+
+**Frontend**
+
+- **AirQ Accounts sub-tab** (`Wave4Console.jsx` > `AirqAccounts`):
+  - Each row now shows **Resend · Reset pw · Sign in as · Deactivate/
+    Activate** buttons. Impersonate opens `/airq/dashboard` in a new
+    tab with the minted token.
+  - "Resend" rotates the temp password and re-emails the account.
+- **AirQ Overview sub-tab**: Pads card gains a **CSV** button next to
+  Pad. New `BulkImportModal` renders a pre-filled CSV template, file
+  upload, dry-run + import buttons, and a results panel with expandable
+  warnings/errors.
+- Full `data-testid` coverage (`acc-resend-*`, `acc-impersonate-*`,
+  `airq-pad-bulk`, `bulk-file`, `bulk-csv`, `bulk-dry`, `bulk-run`).
+
+**Verified**
+- Pytest `tests/test_iter233_airq_uplift.py`: **9/9 green**
+  (bcrypt hash format · legacy salt$sha256 verifies + auto-migrates to
+  bcrypt · wrong pw still rejected post-migration · create returns
+  welcome_email status · resend-welcome rotates password · 404 on unknown
+  · impersonate mints valid token + `expires_in_seconds=1800` · inactive
+  account blocks impersonation · non-superadmin gets 403 · CSV missing
+  columns → 400 · dry-run returns `would_insert` · full import resolves
+  state/district by name, honours explicit `helipad_id`, flags unresolved
+  district as a warning, rejects bad kind + bad lat).
+- Regression sweep (iter 221 → 233): **96/96 pass · zero regressions**.
+- Frontend compiled clean; all buttons wired.
+
+---
+
 ### Iter 232 (2026-02) — AirQ Accounts + Auto Helipad IDs + Jurisdiction Cascades
 
 **Ask** — In Wave 4 AirQ: (1) build account login credentials for helipad

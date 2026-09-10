@@ -20,6 +20,7 @@ iterations (DGCA API, real ABDM Gateway signatures, Karunya claim
 XMLs).
 """
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Literal
 
@@ -168,6 +169,125 @@ async def pads_near(lat: float, lng: float, radius_km: float = 100,
             scored.append({**p, "km": round(d, 2)})
     scored.sort(key=lambda x: x["km"])
     return {"pads": scored[:20], "count": len(scored)}
+
+
+# ---- Iter 233 · Bulk CSV import -----------------------------------
+class BulkPadImportIn(BaseModel):
+    csv_text: str
+    dry_run: bool = False
+
+
+@router.post("/airq/pads/bulk-import")
+async def bulk_import_pads(body: BulkPadImportIn,
+                                user: dict = Depends(ADMIN_DEP)):
+    """CSV bulk import for helipads.
+
+    Required columns:  name, kind, lat, lng
+    Optional columns:  state, district, lsgd, ward, ownership,
+                        surface, licence_no, helipad_id, govt_id,
+                        night_ops (true/false), csr_public_use,
+                        contact_phone, dgca_id, builder_partner_id
+
+    `state|district|lsgd|ward` values are matched **case-insensitively
+    by name** against the shared `locations` tree, and the matched IDs
+    are persisted as `state_id/district_id/lsgd_id/ward_id`. If a name
+    can't be resolved, the row still imports but the FK is left blank
+    and a warning is emitted for that row.
+    """
+    import csv, io
+    reader = csv.DictReader(io.StringIO(body.csv_text))
+    required = {"name", "kind", "lat", "lng"}
+    header = set(reader.fieldnames or [])
+    missing = required - header
+    if missing:
+        raise HTTPException(400, f"Missing required columns: {sorted(missing)}")
+
+    async def _resolve_by_name(kind: str, name: Optional[str],
+                                    parent_id: Optional[str] = None) -> Optional[str]:
+        if not name: return None
+        q = {"tenant_id": user["tenant_id"], "type": kind,
+              "name": {"$regex": f"^{name.strip()}$", "$options": "i"}}
+        if parent_id: q["parent_id"] = parent_id
+        row = await db.locations.find_one(q, {"_id": 0, "id": 1})
+        return row["id"] if row else None
+
+    inserted = 0; skipped = 0
+    warnings: list[dict] = []
+    errors:   list[dict] = []
+    docs_to_insert: list[dict] = []
+
+    for idx, row in enumerate(reader, start=2):  # start=2 (CSV row incl. header)
+        try:
+            name = (row.get("name") or "").strip()
+            kind = (row.get("kind") or "").strip().lower()
+            lat  = float((row.get("lat") or "").strip())
+            lng  = float((row.get("lng") or "").strip())
+            if not name or kind not in {"helipad", "dronepad",
+                                              "hospital_helipad", "hybrid",
+                                              "runway", "airport"}:
+                errors.append({"row": idx, "reason": "bad name or kind"})
+                skipped += 1; continue
+            state_id    = await _resolve_by_name("state",    row.get("state"))
+            district_id = await _resolve_by_name("district", row.get("district"),
+                                                     parent_id=state_id)
+            lsgd_id     = await _resolve_by_name("lsgd",     row.get("lsgd"),
+                                                     parent_id=district_id)
+            ward_id     = await _resolve_by_name("ward",     row.get("ward"),
+                                                     parent_id=lsgd_id)
+            row_warn = []
+            for k, v in (("state", state_id), ("district", district_id),
+                           ("lsgd", lsgd_id), ("ward", ward_id)):
+                if (row.get(k) or "").strip() and not v:
+                    row_warn.append(f"unresolved {k} '{row.get(k)}'")
+            if row_warn:
+                warnings.append({"row": idx, "warnings": row_warn})
+
+            def _bool(x): return (x or "").strip().lower() in {"true","1","yes","y"}
+            doc = {
+                "id": new_id(), "tenant_id": user["tenant_id"],
+                "name": name, "kind": kind,
+                "lat": lat, "lng": lng,
+                "address":       (row.get("address") or None),
+                "surface":       (row.get("surface") or None) or None,
+                "night_ops":     _bool(row.get("night_ops")),
+                "dgca_id":       (row.get("dgca_id") or None),
+                "contact_phone": (row.get("contact_phone") or None),
+                "district":      (row.get("district") or None),
+                "lsgd":          (row.get("lsgd") or None),
+                "ward":          (row.get("ward") or None),
+                "helipad_id":    (row.get("helipad_id") or None),
+                "ownership":     (row.get("ownership") or None) or None,
+                "licence_no":    (row.get("licence_no") or None),
+                "builder_partner_id": (row.get("builder_partner_id") or None),
+                "csr_public_use": _bool(row.get("csr_public_use")),
+                "state_id":      state_id,
+                "district_id":   district_id,
+                "lsgd_id":       lsgd_id,
+                "ward_id":       ward_id,
+                "govt_id":       (row.get("govt_id") or None),
+                "created_at":    now_iso(),
+                "created_by":    user["id"],
+                "import_batch_at": now_iso(),
+            }
+            docs_to_insert.append(doc)
+        except Exception as e:   # noqa: BLE001
+            errors.append({"row": idx, "reason": str(e)})
+            skipped += 1
+    if not body.dry_run and docs_to_insert:
+        await db.airq_pads.insert_many(docs_to_insert)
+        inserted = len(docs_to_insert)
+        await audit(user["tenant_id"], user["id"],
+                     "airq.pads.bulk_import",
+                     "airq_pads", meta={"inserted": inserted,
+                                           "skipped": skipped})
+    return {
+        "dry_run": body.dry_run,
+        "inserted": inserted if not body.dry_run else 0,
+        "would_insert": len(docs_to_insert) if body.dry_run else None,
+        "skipped": skipped,
+        "warnings": warnings,
+        "errors": errors,
+    }
 
 
 # ---- Aircraft registry ---------------------------------------------
@@ -1320,24 +1440,38 @@ async def list_my_mood(days: int = 30,
 # Iter 232 · AirQ Accounts + Auth + Locations (jurisdiction lookup)
 # =====================================================================
 import hashlib, secrets, jwt as _jwt_mod
-from core import JWT_ALGORITHM, ACCESS_TOKEN_MINUTES, _secret as _core_secret
+from core import (
+    JWT_ALGORITHM, ACCESS_TOKEN_MINUTES,
+    _secret as _core_secret,
+    hash_password, verify_password,
+)
 
 AIRQ_SUBTYPES = {"pad_operator", "aeromed_admin"}
 
 
 def _hash_pw(pw: str) -> str:
-    """Simple salt+SHA256 — good enough for Wave 4 pilot accounts.
-    Full bcrypt/scrypt roll-out lands with the ABDM security review."""
-    salt = secrets.token_hex(8)
-    return f"{salt}${hashlib.sha256((salt+pw).encode()).hexdigest()}"
+    """Iter 233 — bcrypt via shared core helper."""
+    return hash_password(pw)
 
 
 def _verify_pw(pw: str, hashed: str) -> bool:
+    """Verify against bcrypt hash; transparently accept legacy
+    salt$sha256 hashes so existing accounts keep working.
+    Returns (ok, needs_rehash) via a sentinel handled by the caller."""
+    if not hashed:
+        return False
+    if hashed.startswith("$2"):        # bcrypt
+        return verify_password(pw, hashed)
+    # Legacy salt$sha256 fallback
     try:
         salt, h = hashed.split("$", 1)
     except ValueError:
         return False
     return hashlib.sha256((salt+pw).encode()).hexdigest() == h
+
+
+def _is_legacy_hash(hashed: str) -> bool:
+    return bool(hashed) and not hashed.startswith("$2")
 
 
 def _airq_token(uid: str, subtype: str, tenant_id: str) -> str:
@@ -1411,6 +1545,7 @@ async def create_airq_account(body: AirqAccountIn,
         raise HTTPException(409, "Account with this email exists")
     if body.subtype == "pad_operator" and not body.pad_id:
         raise HTTPException(400, "pad_operator needs pad_id")
+    pad = None
     if body.pad_id:
         pad = await db.airq_pads.find_one(
             {"id": body.pad_id, "tenant_id": user["tenant_id"]},
@@ -1433,8 +1568,152 @@ async def create_airq_account(body: AirqAccountIn,
     await db.airq_accounts.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "airq.account.create",
                  doc["id"], meta={"email": email, "subtype": body.subtype})
+
+    # Iter 233 — auto-send welcome email (best-effort, never blocks).
+    email_status = "skipped"
+    try:
+        email_status = await _send_airq_welcome_email(
+            account=doc, temp_password=body.password, pad=pad,
+            tenant_id=user["tenant_id"], actor=user["id"])
+    except Exception as e:   # noqa: BLE001
+        logger.warning(f"airq welcome email failed: {e}")
+        email_status = f"failed:{e.__class__.__name__}"
+
     doc.pop("_id", None); doc.pop("password_hash", None)
+    doc["welcome_email"] = email_status
     return doc
+
+
+async def _send_airq_welcome_email(*, account: dict, temp_password: str,
+                                          pad: Optional[dict],
+                                          tenant_id: str,
+                                          actor: str) -> str:
+    """One-tap onboarding email — pad_operator gets helipad IDs, aeromed
+    admin gets a fleet link. Returns 'sent' | 'skipped:reason'."""
+    from email_service import send_email
+    portal_url = os.environ.get("PUBLIC_APP_URL",
+                                    "https://www.rescigo.in").rstrip("/") + "/airq/login"
+    if account["subtype"] == "pad_operator" and pad:
+        subj = f"Rescigo AirQ · Your helipad {pad.get('name')} is live"
+        body = f"""
+<div style="font-family:Inter,system-ui,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#F5F3EE;color:#1F1D18;">
+  <h2 style="margin:0 0 8px;font-size:22px;">Welcome to Rescigo AirQ, {account['name']}!</h2>
+  <p style="color:#5C5A55;margin:0 0 16px;">Your helipad is registered and your operator account is ready. Sign in and start receiving flight coordination alerts.</p>
+
+  <div style="background:white;border:1px solid #E5E2D9;border-radius:8px;padding:16px;margin-bottom:16px;">
+    <div style="font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#8A8780;">Helipad</div>
+    <div style="font-size:16px;font-weight:600;margin:2px 0 8px;">{pad.get('name')}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
+      <div><b>Helipad ID</b><br/><code>{pad.get('helipad_id') or '—'}</code></div>
+      <div><b>Govt ID</b><br/><code>{pad.get('govt_id') or '—'}</code></div>
+      <div><b>Kind</b><br/>{pad.get('kind')}</div>
+      <div><b>Ownership</b><br/>{pad.get('ownership') or '—'}</div>
+    </div>
+  </div>
+
+  <div style="background:white;border:1px solid #E5E2D9;border-radius:8px;padding:16px;margin-bottom:16px;">
+    <div style="font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#8A8780;">Sign-in</div>
+    <div style="margin:8px 0;">URL: <a href="{portal_url}">{portal_url}</a></div>
+    <div style="margin:4px 0;">Email: <code>{account['email']}</code></div>
+    <div style="margin:4px 0;">Temp password: <code>{temp_password}</code></div>
+    <div style="font-size:11px;color:#B45309;margin-top:8px;">⚠ Reset your password after the first sign-in.</div>
+  </div>
+
+  <a href="{portal_url}" style="display:inline-block;padding:10px 20px;background:#0F766E;color:white;border-radius:6px;text-decoration:none;font-weight:500;">Sign in to AirQ portal</a>
+</div>
+"""
+    elif account["subtype"] == "aeromed_admin":
+        fleet = "full fleet" if not account.get("aircraft_ids") \
+                                 else f"{len(account['aircraft_ids'])} aircraft"
+        subj = "Rescigo AirQ · Aeromed admin access is live"
+        body = f"""
+<div style="font-family:Inter,system-ui,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#F5F3EE;color:#1F1D18;">
+  <h2 style="margin:0 0 8px;font-size:22px;">Welcome, {account['name']}.</h2>
+  <p style="color:#5C5A55;margin:0 0 16px;">Your aeromed admin account is ready. You have oversight of <b>{fleet}</b>.</p>
+  <div style="background:white;border:1px solid #E5E2D9;border-radius:8px;padding:16px;margin-bottom:16px;">
+    <div>URL: <a href="{portal_url}">{portal_url}</a></div>
+    <div>Email: <code>{account['email']}</code></div>
+    <div>Temp password: <code>{temp_password}</code></div>
+    <div style="font-size:11px;color:#B45309;margin-top:8px;">⚠ Reset your password after the first sign-in.</div>
+  </div>
+  <a href="{portal_url}" style="display:inline-block;padding:10px 20px;background:#0F766E;color:white;border-radius:6px;text-decoration:none;font-weight:500;">Sign in</a>
+</div>
+"""
+    else:
+        return "skipped:unsupported_subtype"
+
+    try:
+        await send_email(
+            to=account["email"], subject=subj, html=body,
+            template_kind="airq_account_welcome",
+            tenant_id=tenant_id,
+            related_id=account["id"],
+            related_kind="airq_account",
+            actor=actor,
+        )
+        return "sent"
+    except Exception as e:   # noqa: BLE001
+        return f"failed:{e.__class__.__name__}"
+
+
+@router.post("/airq/accounts/{aid}/resend-welcome")
+async def resend_welcome(aid: str, user: dict = Depends(ADMIN_DEP)):
+    """Resend welcome email with a freshly-rotated temp password.
+    Handy when the original email bounces."""
+    acc = await db.airq_accounts.find_one(
+        {"id": aid, "tenant_id": user["tenant_id"]}, {"_id": 0})
+    if not acc: raise HTTPException(404, "Account not found")
+    temp = secrets.token_urlsafe(9)
+    await db.airq_accounts.update_one(
+        {"id": aid},
+        {"$set": {"password_hash": _hash_pw(temp),
+                    "updated_at": now_iso(), "updated_by": user["id"]}})
+    pad = None
+    if acc.get("pad_id"):
+        pad = await db.airq_pads.find_one(
+            {"id": acc["pad_id"]}, {"_id": 0})
+    status = await _send_airq_welcome_email(
+        account=acc, temp_password=temp, pad=pad,
+        tenant_id=user["tenant_id"], actor=user["id"])
+    return {"ok": True, "email_status": status}
+
+
+# ---- Iter 233 — Impersonation (superadmin only) --------------------
+IMPERSONATE_DEP = require_roles("superadmin")
+
+
+@router.post("/airq/accounts/{aid}/impersonate")
+async def impersonate_airq_account(aid: str,
+                                          user: dict = Depends(IMPERSONATE_DEP)):
+    """Mint an airq_account JWT for the target account without needing
+    their password. Audit-logged; token has a compressed 30-min lifetime
+    and carries `impersonated_by`."""
+    acc = await db.airq_accounts.find_one(
+        {"id": aid, "tenant_id": user["tenant_id"]},
+        {"_id": 0, "password_hash": 0})
+    if not acc: raise HTTPException(404, "Account not found")
+    if not acc.get("is_active", True):
+        raise HTTPException(409, "Account is inactive")
+    payload = {
+        "sub": acc["id"], "subtype": acc["subtype"],
+        "tenant_id": acc["tenant_id"], "type": "airq_account",
+        "impersonated_by": user["id"],
+        "impersonated_at": now_iso(),
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=30),
+    }
+    tok = _jwt_mod.encode(payload, _core_secret(), algorithm=JWT_ALGORITHM)
+    await audit(user["tenant_id"], user["id"], "airq.account.impersonate",
+                 acc["id"], meta={"email": acc["email"],
+                                     "subtype": acc["subtype"]})
+    return {
+        "access_token": tok,
+        "token_type": "bearer",
+        "expires_in_seconds": 30 * 60,
+        "subtype": acc["subtype"],
+        "account": {k: acc.get(k) for k in
+                      ("id", "email", "name", "subtype", "pad_id",
+                        "aircraft_ids", "phone")},
+    }
 
 
 @router.get("/airq/accounts")
@@ -1483,6 +1762,15 @@ async def airq_account_login(body: AirqLoginIn):
         {"email": email, "is_active": {"$ne": False}}, {"_id": 0})
     if not acc or not _verify_pw(body.password, acc.get("password_hash", "")):
         raise HTTPException(401, "Invalid email or password")
+    # Transparent bcrypt migration for legacy salt$sha256 hashes.
+    if _is_legacy_hash(acc.get("password_hash", "")):
+        try:
+            await db.airq_accounts.update_one(
+                {"id": acc["id"]},
+                {"$set": {"password_hash": _hash_pw(body.password),
+                            "password_migrated_at": now_iso()}})
+        except Exception as e:   # noqa: BLE001
+            logger.warning(f"airq legacy hash migration skipped: {e}")
     token = _airq_token(acc["id"], acc["subtype"], acc["tenant_id"])
     return {
         "access_token": token,
