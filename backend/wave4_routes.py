@@ -2016,6 +2016,558 @@ async def airq_account_summary(acc: dict = Depends(_airq_account_dep)):
     raise HTTPException(400, "Unsupported subtype")
 
 
+# ---- Iter 235 · Regulator activity feed + audit PDF export --------
+@airq_auth_router.get("/activity")
+async def airq_activity_feed(limit: int = 30,
+                                    acc: dict = Depends(_airq_account_dep)):
+    """Rolling 'who cleared what' feed for regulator peers. Reads audit
+    logs of AirQ regulatory actions across the tenant. Anonymised to
+    initials + action for privacy."""
+    if acc["subtype"] not in AVIATION_REG_SUBTYPES:
+        raise HTTPException(403, "Regulator-only feed")
+    rows = await db.audit_logs.find(
+        {"tenant_id": acc["tenant_id"],
+          "action": {"$in": ["gov.airq.clearance", "airq.dispatch",
+                                 "airq.case.update"]}},
+        {"_id": 0}).sort("at", -1).to_list(min(limit, 100))
+    # Attach actor initials
+    actor_ids = list({r.get("actor") for r in rows if r.get("actor")})
+    users = {u["id"]: u.get("name") or u.get("email") or "Officer"
+                async for u in db.users.find(
+                {"id": {"$in": actor_ids}},
+                {"_id": 0, "id": 1, "name": 1, "email": 1})}
+    def _initials(name):
+        parts = (name or "?").split()
+        return "".join(p[0].upper() for p in parts[:2]) or "??"
+    feed = []
+    for r in rows:
+        n = users.get(r.get("actor"), "Officer")
+        feed.append({
+            "at": r.get("at"),
+            "action": r.get("action"),
+            "actor_initials": _initials(n),
+            "subject_id": r.get("subject_id"),
+            "meta": r.get("meta") or {},
+        })
+    return {"feed": feed, "count": len(feed)}
+
+
+@airq_auth_router.get("/audit-export.pdf")
+async def airq_audit_pdf_export(days: int = 30,
+                                       acc: dict = Depends(_airq_account_dep)):
+    """DGCA-grade audit PDF — clearance actions + incident logs for the
+    regulator's scope over the last `days` days. Ends with a signature
+    block stubbed with the regulator's account name + timestamp."""
+    if acc["subtype"] not in AVIATION_REG_SUBTYPES:
+        raise HTTPException(403, "Regulator-only export")
+    since = (datetime.now(timezone.utc) - timedelta(days=days))
+    since_iso = since.isoformat()
+
+    # Fetch data in the regulator's scope
+    tenant = acc["tenant_id"]
+    scope_states = acc.get("state_ids") or []
+    all_states   = bool(acc.get("all_states"))
+    pad_filter = {"tenant_id": tenant}
+    if not all_states and scope_states:
+        pad_filter["state_id"] = {"$in": scope_states}
+    pad_ids = [p["id"] async for p in
+                 db.airq_pads.find(pad_filter, {"_id": 0, "id": 1})]
+    mq = {"tenant_id": tenant, "created_at": {"$gte": since_iso}}
+    if not all_states and pad_ids:
+        mq["$or"] = [{"origin_pad_id": {"$in": pad_ids}},
+                      {"dest_pad_id":   {"$in": pad_ids}}]
+    elif not all_states:
+        mq["_impossible_"] = True    # ensure empty set
+    missions = await db.airq_missions.find(mq, {"_id": 0}).sort(
+        "created_at", -1).to_list(500)
+    incidents = await db.airq_incidents.find(
+        {"tenant_id": tenant, "created_at": {"$gte": since_iso}},
+        {"_id": 0}).sort("created_at", -1).to_list(500)
+
+    # Render PDF via reportlab
+    from reportlab.lib.pagesizes import A4
+    from reportlab.platypus import (SimpleDocTemplate, Paragraph, Spacer,
+                                        Table, TableStyle, PageBreak)
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib import colors
+    from reportlab.lib.units import cm
+    import io, hashlib
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4,
+                                leftMargin=1.6*cm, rightMargin=1.6*cm,
+                                topMargin=1.8*cm, bottomMargin=1.6*cm,
+                                title="AirQ Audit Export")
+    s = getSampleStyleSheet()
+    title_s = ParagraphStyle("t", parent=s["Title"], fontSize=18,
+                                  textColor=colors.HexColor("#0F172A"))
+    h_s = ParagraphStyle("h", parent=s["Heading2"], fontSize=12,
+                             textColor=colors.HexColor("#0F766E"))
+    small_s = ParagraphStyle("sm", parent=s["Normal"], fontSize=9,
+                                  textColor=colors.HexColor("#5C5A55"))
+    story = []
+    scope_label = ("All states (national)" if all_states
+                     else ", ".join(
+                         [n async for n in
+                             (r["name"] async for r in db.locations.find(
+                                 {"id": {"$in": scope_states}}, {"_id":0,"name":1}))])
+                     or "no states")
+    story += [Paragraph("Rescigo AirQ — Audit export", title_s),
+                Spacer(1, 6),
+                Paragraph(
+                    f"Regulator: <b>{acc['name']}</b> ({acc['subtype']})<br/>"
+                    f"Email: {acc['email']}<br/>"
+                    f"Scope: {scope_label}<br/>"
+                    f"Window: last {days} days (since {since_iso[:10]})<br/>"
+                    f"Generated: {now_iso()}", small_s),
+                Spacer(1, 14)]
+
+    # Clearance actions table
+    story.append(Paragraph(f"Clearance actions ({len(missions)})", h_s))
+    story.append(Spacer(1, 6))
+    rows = [["Mission", "Kind", "Aircraft", "Status", "Cleared at", "Ref"]]
+    for m in missions[:200]:
+        rows.append([
+            m.get("mission_no", "-"),
+            m.get("mission_kind", "-"),
+            m.get("aircraft_call_sign", "-"),
+            m.get("clearance_status") or m.get("status", "-"),
+            (m.get("clearance_at") or "")[:16],
+            m.get("clearance_ref", "-"),
+        ])
+    if len(rows) > 1:
+        tbl = Table(rows, repeatRows=1, colWidths=[3.2*cm]*6)
+        tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#0F172A")),
+            ("TEXTCOLOR",  (0,0), (-1,0), colors.white),
+            ("FONTSIZE",   (0,0), (-1,-1), 8),
+            ("GRID",       (0,0), (-1,-1), 0.25, colors.HexColor("#E5E2D9")),
+            ("BOTTOMPADDING", (0,0), (-1,-1), 4),
+        ]))
+        story.append(tbl)
+    else:
+        story.append(Paragraph("No clearance actions in window.", small_s))
+
+    story += [Spacer(1, 18),
+                Paragraph(f"Incident logs ({len(incidents)})", h_s),
+                Spacer(1, 6)]
+    inc_rows = [["Incident", "Severity", "At", "Status", "Summary"]]
+    for i in incidents[:200]:
+        inc_rows.append([
+            i.get("incident_no", "-"),
+            i.get("severity", "-"),
+            (i.get("at") or "")[:16],
+            i.get("status", "-"),
+            (i.get("summary") or "")[:60],
+        ])
+    if len(inc_rows) > 1:
+        it = Table(inc_rows, repeatRows=1,
+                     colWidths=[2.8*cm, 2*cm, 2.6*cm, 2*cm, 9.6*cm])
+        it.setStyle(TableStyle([
+            ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#B91C1C")),
+            ("TEXTCOLOR",  (0,0), (-1,0), colors.white),
+            ("FONTSIZE",   (0,0), (-1,-1), 8),
+            ("GRID",       (0,0), (-1,-1), 0.25, colors.HexColor("#E5E2D9")),
+        ]))
+        story.append(it)
+    else:
+        story.append(Paragraph("No incidents in window.", small_s))
+
+    # Signature block (stubbed digital signature)
+    sig_payload = f"{acc['id']}|{now_iso()}|{len(missions)}|{len(incidents)}"
+    sig_hash = hashlib.sha256(sig_payload.encode()).hexdigest()[:32].upper()
+    story += [Spacer(1, 24),
+                Paragraph("— Digital signature (stub) —", h_s),
+                Spacer(1, 6),
+                Paragraph(
+                    f"Signed by: <b>{acc['name']}</b> · {acc['subtype']}<br/>"
+                    f"Signed at: {now_iso()}<br/>"
+                    f"SHA-256: <font face='Courier'>{sig_hash}</font><br/>"
+                    f"This stub will be replaced with a real X.509 signature "
+                    f"once DGCA issues certificates to Rescigo regulators.",
+                    small_s)]
+
+    doc.build(story)
+    buf.seek(0)
+    from fastapi.responses import Response
+    filename = f"airq-audit-{acc['subtype']}-{datetime.now(timezone.utc).strftime('%Y%m%d')}.pdf"
+    await audit(acc["tenant_id"], acc["id"], "airq.audit_export",
+                 acc["id"], meta={"days": days,
+                                     "missions": len(missions),
+                                     "incidents": len(incidents),
+                                     "sig_hash": sig_hash})
+    return Response(content=buf.getvalue(),
+                     media_type="application/pdf",
+                     headers={"Content-Disposition":
+                                f'attachment; filename="{filename}"'})
+
+
+# =====================================================================
+# Iter 236 · Pad-operator self-service portal
+# (Profile · Settings · Pad on/off · Dispatches · Staff · Revenue)
+# =====================================================================
+LANDING_FEE_INR = 500   # matches the builder ledger rate
+
+
+async def _require_pad_operator(acc: dict) -> dict:
+    """Guard + fetch the pad this operator owns."""
+    if acc["subtype"] != "pad_operator":
+        raise HTTPException(403, "Pad-operator only")
+    if not acc.get("pad_id"):
+        raise HTTPException(400, "No pad assigned to account")
+    pad = await db.airq_pads.find_one(
+        {"id": acc["pad_id"], "tenant_id": acc["tenant_id"]}, {"_id": 0})
+    if not pad:
+        raise HTTPException(404, "Assigned pad not found")
+    return pad
+
+
+# ---- Profile (name/phone/contact/address) --------------------------
+class PadProfileIn(BaseModel):
+    name: Optional[str] = None            # account holder name
+    phone: Optional[str] = None
+    contact_phone: Optional[str] = None   # phone printed on the pad
+    address: Optional[str] = None
+
+
+@airq_auth_router.get("/pad/profile")
+async def pad_profile_get(acc: dict = Depends(_airq_account_dep)):
+    pad = await _require_pad_operator(acc)
+    return {"account": {k: acc.get(k) for k in
+                          ("id", "name", "email", "phone", "subtype")},
+             "pad": pad}
+
+
+@airq_auth_router.patch("/pad/profile")
+async def pad_profile_update(body: PadProfileIn,
+                                    acc: dict = Depends(_airq_account_dep)):
+    pad = await _require_pad_operator(acc)
+    acc_updates: dict = {}
+    pad_updates: dict = {}
+    if body.name is not None:  acc_updates["name"] = body.name
+    if body.phone is not None: acc_updates["phone"] = body.phone
+    if body.contact_phone is not None: pad_updates["contact_phone"] = body.contact_phone
+    if body.address       is not None: pad_updates["address"]       = body.address
+    if not acc_updates and not pad_updates:
+        raise HTTPException(400, "No fields to update")
+    now = now_iso()
+    if acc_updates:
+        await db.airq_accounts.update_one(
+            {"id": acc["id"]},
+            {"$set": {**acc_updates, "updated_at": now,
+                        "updated_by": acc["id"]}})
+    if pad_updates:
+        await db.airq_pads.update_one(
+            {"id": pad["id"]},
+            {"$set": {**pad_updates, "updated_at": now,
+                        "updated_by": acc["id"]}})
+    await audit(acc["tenant_id"], acc["id"], "airq.pad_operator.profile.update",
+                 acc["id"], meta={"acc": list(acc_updates.keys()),
+                                     "pad": list(pad_updates.keys())})
+    return {"ok": True,
+             "account_fields": list(acc_updates.keys()),
+             "pad_fields": list(pad_updates.keys())}
+
+
+# ---- Settings (notif prefs + password change) ----------------------
+class PadSettingsIn(BaseModel):
+    notify_dispatch_email: Optional[bool] = None
+    notify_dispatch_sms:   Optional[bool] = None
+    notify_maintenance_email: Optional[bool] = None
+    current_password: Optional[str] = None
+    new_password:     Optional[str] = None
+
+
+@airq_auth_router.get("/pad/settings")
+async def pad_settings_get(acc: dict = Depends(_airq_account_dep)):
+    await _require_pad_operator(acc)
+    prefs = acc.get("notify_prefs") or {
+        "notify_dispatch_email": True,
+        "notify_dispatch_sms": False,
+        "notify_maintenance_email": True,
+    }
+    return {"prefs": prefs}
+
+
+@airq_auth_router.patch("/pad/settings")
+async def pad_settings_update(body: PadSettingsIn,
+                                     acc: dict = Depends(_airq_account_dep)):
+    await _require_pad_operator(acc)
+    updates: dict = {}
+    prefs = acc.get("notify_prefs") or {}
+    for k in ("notify_dispatch_email", "notify_dispatch_sms",
+              "notify_maintenance_email"):
+        v = getattr(body, k)
+        if v is not None: prefs[k] = bool(v)
+    if any(getattr(body, k) is not None for k in prefs.keys()):
+        updates["notify_prefs"] = prefs
+    if body.new_password:
+        if len(body.new_password) < 6:
+            raise HTTPException(400, "New password must be 6+ chars")
+        # Fetch full account to verify current password
+        full = await db.airq_accounts.find_one({"id": acc["id"]})
+        if not full or not _verify_pw(body.current_password or "",
+                                            full.get("password_hash", "")):
+            raise HTTPException(401, "Current password is wrong")
+        updates["password_hash"] = _hash_pw(body.new_password)
+        updates["password_migrated_at"] = now_iso()
+    if not updates: raise HTTPException(400, "No fields to update")
+    await db.airq_accounts.update_one(
+        {"id": acc["id"]},
+        {"$set": {**updates, "updated_at": now_iso(),
+                    "updated_by": acc["id"]}})
+    await audit(acc["tenant_id"], acc["id"], "airq.pad_operator.settings.update",
+                 acc["id"],
+                 meta={"password_changed": "password_hash" in updates,
+                          "prefs_changed": "notify_prefs" in updates})
+    return {"ok": True,
+             "prefs": prefs,
+             "password_changed": "password_hash" in updates}
+
+
+# ---- Pad On/Off with reason + off-till date ------------------------
+class PadStatusIn(BaseModel):
+    status: Literal["on", "off"]
+    off_reason: Optional[str] = None
+    off_until:  Optional[str] = None    # ISO date (YYYY-MM-DD)
+
+
+@airq_auth_router.get("/pad/status")
+async def pad_status_get(acc: dict = Depends(_airq_account_dep)):
+    pad = await _require_pad_operator(acc)
+    return {
+        "status": pad.get("operational_status") or "on",
+        "off_reason": pad.get("off_reason"),
+        "off_until":  pad.get("off_until"),
+        "off_at":     pad.get("off_at"),
+        "history":    (pad.get("status_history") or [])[-20:],
+    }
+
+
+@airq_auth_router.patch("/pad/status")
+async def pad_status_set(body: PadStatusIn,
+                                acc: dict = Depends(_airq_account_dep)):
+    pad = await _require_pad_operator(acc)
+    now = now_iso()
+    ev = {"at": now, "by": acc["id"], "status": body.status,
+           "off_reason": body.off_reason, "off_until": body.off_until}
+    if body.status == "off":
+        if not body.off_reason:
+            raise HTTPException(400, "off_reason is required when going off")
+        set_op = {"operational_status": "off",
+                     "off_reason": body.off_reason,
+                     "off_until": body.off_until,
+                     "off_at": now}
+    else:  # on
+        set_op = {"operational_status": "on",
+                     "off_reason": None, "off_until": None, "off_at": None,
+                     "back_on_at": now}
+    await db.airq_pads.update_one(
+        {"id": pad["id"]},
+        {"$set": set_op, "$push": {"status_history": ev}})
+    await audit(acc["tenant_id"], acc["id"], "airq.pad_operator.status",
+                 pad["id"], meta={"status": body.status,
+                                     "off_reason": body.off_reason,
+                                     "off_until": body.off_until})
+    return {"ok": True, **set_op}
+
+
+# ---- Incoming dispatches (rich detail) -----------------------------
+@airq_auth_router.get("/pad/dispatches")
+async def pad_dispatches(days: int = 30,
+                                acc: dict = Depends(_airq_account_dep)):
+    pad = await _require_pad_operator(acc)
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    q = {"tenant_id": acc["tenant_id"],
+          "$or": [{"origin_pad_id": pad["id"]},
+                    {"dest_pad_id":   pad["id"]}],
+          "created_at": {"$gte": since}}
+    rows = await db.airq_missions.find(q, {"_id": 0}).sort(
+        "created_at", -1).to_list(200)
+    # Enrich with aircraft (kind/model) since flights carry only the call sign
+    ac_ids = list({m.get("aircraft_id") for m in rows if m.get("aircraft_id")})
+    ac_map: dict = {}
+    if ac_ids:
+        async for a in db.airq_aircraft.find(
+            {"id": {"$in": ac_ids}, "tenant_id": acc["tenant_id"]},
+            {"_id": 0, "id": 1, "call_sign": 1, "kind": 1,
+              "make_model": 1, "model": 1, "category": 1,
+              "ambulance_type": 1}):
+            ac_map[a["id"]] = a
+    dispatches = []
+    for m in rows:
+        direction = "arrival" if m.get("dest_pad_id") == pad["id"] \
+                                else "departure"
+        payload_kind = ("passenger"
+                          if m.get("mission_kind") in
+                             ("patient_evac", "specialist_shuttle")
+                          else "cargo")
+        dispatches.append({
+            "id":          m.get("id"),
+            "mission_no":  m.get("mission_no"),
+            "mission_kind": m.get("mission_kind"),
+            "direction":   direction,       # arrival | departure
+            "payload_kind": payload_kind,
+            "priority":    m.get("priority"),
+            "status":      m.get("status"),
+            "case_status": m.get("case_status"),
+            "clearance_status": m.get("clearance_status"),
+            "eta":         m.get("dispatched_at") or m.get("created_at"),
+            "aircraft":    ac_map.get(m.get("aircraft_id") or "", {}),
+            "aircraft_call_sign": m.get("aircraft_call_sign"),
+            "patient":     {
+                "name":  m.get("patient_name"),
+                "phone": m.get("patient_phone"),
+                "diagnosis": m.get("diagnosis_summary"),
+                "receiving_hospital": m.get("receiving_hospital_name"),
+            } if payload_kind == "passenger" else None,
+            "item":        {
+                "kind":    m.get("mission_kind"),
+                "notes":   m.get("notes"),
+            } if payload_kind == "cargo" else None,
+            "origin": {"lat": m.get("origin_lat"),
+                          "lng": m.get("origin_lng")},
+            "dest":   {"lat": m.get("dest_lat"),
+                          "lng": m.get("dest_lng")},
+            "created_at":  m.get("created_at"),
+            "completed_at": m.get("completed_at"),
+        })
+    return {"dispatches": dispatches, "count": len(dispatches),
+             "pad": {"id": pad["id"], "name": pad.get("name"),
+                       "helipad_id": pad.get("helipad_id")}}
+
+
+# ---- Staff & Managers under this pad -------------------------------
+class PadStaffIn(BaseModel):
+    name:  str
+    email: str
+    password: str = Field(..., min_length=6)
+    phone: Optional[str] = None
+    role:  Literal["manager", "staff"] = "staff"
+
+
+class PadStaffUpdateIn(BaseModel):
+    name:     Optional[str] = None
+    phone:    Optional[str] = None
+    role:     Optional[Literal["manager", "staff"]] = None
+    is_active: Optional[bool] = None
+    password: Optional[str] = None
+
+
+@airq_auth_router.get("/pad/staff")
+async def pad_staff_list(acc: dict = Depends(_airq_account_dep)):
+    pad = await _require_pad_operator(acc)
+    rows = await db.airq_pad_staff.find(
+        {"tenant_id": acc["tenant_id"], "pad_id": pad["id"]},
+        {"_id": 0, "password_hash": 0}).sort("created_at", -1).to_list(200)
+    return {"staff": rows, "count": len(rows)}
+
+
+@airq_auth_router.post("/pad/staff")
+async def pad_staff_create(body: PadStaffIn,
+                                  acc: dict = Depends(_airq_account_dep)):
+    pad = await _require_pad_operator(acc)
+    email = body.email.lower().strip()
+    if await db.airq_pad_staff.find_one(
+        {"tenant_id": acc["tenant_id"], "email": email}):
+        raise HTTPException(409, "Staff with this email already exists")
+    doc = {
+        "id": new_id(),
+        "tenant_id": acc["tenant_id"],
+        "pad_id": pad["id"],
+        "parent_account_id": acc["id"],
+        "name": body.name, "email": email, "phone": body.phone,
+        "role": body.role,
+        "password_hash": _hash_pw(body.password),
+        "is_active": True,
+        "created_at": now_iso(),
+        "created_by": acc["id"],
+    }
+    await db.airq_pad_staff.insert_one(doc)
+    await audit(acc["tenant_id"], acc["id"], "airq.pad_operator.staff.create",
+                 doc["id"], meta={"email": email, "role": body.role})
+    doc.pop("_id", None); doc.pop("password_hash", None)
+    return doc
+
+
+@airq_auth_router.patch("/pad/staff/{sid}")
+async def pad_staff_update(sid: str, body: PadStaffUpdateIn,
+                                  acc: dict = Depends(_airq_account_dep)):
+    pad = await _require_pad_operator(acc)
+    updates: dict = {k: v for k, v in body.dict().items()
+                      if v is not None and k != "password"}
+    if body.password:
+        if len(body.password) < 6:
+            raise HTTPException(400, "Password must be 6+ chars")
+        updates["password_hash"] = _hash_pw(body.password)
+    if not updates: raise HTTPException(400, "No fields to update")
+    r = await db.airq_pad_staff.update_one(
+        {"id": sid, "tenant_id": acc["tenant_id"], "pad_id": pad["id"]},
+        {"$set": {**updates, "updated_at": now_iso(),
+                    "updated_by": acc["id"]}})
+    if not r.matched_count: raise HTTPException(404, "Staff not found")
+    await audit(acc["tenant_id"], acc["id"], "airq.pad_operator.staff.update",
+                 sid, meta={"fields": list(updates.keys())})
+    return {"ok": True, "fields": list(updates.keys())}
+
+
+@airq_auth_router.delete("/pad/staff/{sid}")
+async def pad_staff_delete(sid: str,
+                                  acc: dict = Depends(_airq_account_dep)):
+    pad = await _require_pad_operator(acc)
+    r = await db.airq_pad_staff.delete_one(
+        {"id": sid, "tenant_id": acc["tenant_id"], "pad_id": pad["id"]})
+    if not r.deleted_count: raise HTTPException(404, "Staff not found")
+    await audit(acc["tenant_id"], acc["id"], "airq.pad_operator.staff.delete",
+                 sid)
+    return {"ok": True}
+
+
+# ---- Revenue (₹500 per landing at this pad) ------------------------
+@airq_auth_router.get("/pad/revenue")
+async def pad_revenue(days: int = 30,
+                             acc: dict = Depends(_airq_account_dep)):
+    pad = await _require_pad_operator(acc)
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    # A landing = a mission that terminates at (or completes at) this pad.
+    q = {"tenant_id": acc["tenant_id"],
+          "dest_pad_id": pad["id"],
+          "created_at": {"$gte": since}}
+    completed = 0
+    inflight  = 0
+    by_kind: dict = {}
+    landings: list = []
+    async for m in db.airq_missions.find(q, {"_id": 0}):
+        kind = m.get("mission_kind") or "unknown"
+        by_kind[kind] = by_kind.get(kind, 0) + 1
+        if m.get("status") == "completed":
+            completed += 1
+        else:
+            inflight += 1
+        landings.append({
+            "mission_no":  m.get("mission_no"),
+            "mission_kind": kind,
+            "status":      m.get("status"),
+            "created_at":  m.get("created_at"),
+            "completed_at": m.get("completed_at"),
+            "amount_inr":  (LANDING_FEE_INR
+                              if m.get("status") == "completed" else 0),
+        })
+    revenue = completed * LANDING_FEE_INR
+    projected = (completed + inflight) * LANDING_FEE_INR
+    return {
+        "days": days,
+        "landing_fee_inr": LANDING_FEE_INR,
+        "completed_landings": completed,
+        "inflight_landings":  inflight,
+        "revenue_inr":        revenue,
+        "projected_inr":      projected,
+        "by_kind":            by_kind,
+        "landings":           landings[:100],
+        "pad": {"id": pad["id"], "name": pad.get("name"),
+                  "helipad_id": pad.get("helipad_id")},
+    }
+
+
 # ---- Locations lookup (state/district/lsgd/ward) -------------------
 @router.get("/airq/locations")
 async def airq_locations(type: Literal["state", "district", "lsgd", "ward"],
@@ -2055,6 +2607,10 @@ async def seed_and_backfill() -> None:
             [("id", 1)], unique=True)
         await db.airq_login_otps.create_index(
             [("account_id", 1), ("created_at", -1)])
+        await db.airq_pad_staff.create_index(
+            [("tenant_id", 1), ("email", 1)], unique=True)
+        await db.airq_pad_staff.create_index(
+            [("tenant_id", 1), ("pad_id", 1)])
         await db.schemes.create_index(
             [("tenant_id", 1), ("code", 1)], unique=True)
         await db.scheme_wallets.create_index(

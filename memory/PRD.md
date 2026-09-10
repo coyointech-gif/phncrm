@@ -6,6 +6,82 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 236 (2026-02) — Pad Operator Portal (Sidebar) · Profile · Settings · On/Off · Dispatches · Staff · Revenue
+
+**Ask** — For pad_operator subtype (helipad/dronepad/airport owner), add
+a proper sidebar-navigated portal with: Profile, Settings, On/Off pad
+(with reason + off-until date), Incoming Dispatches (with drone/air-
+ambulance details, patient/passenger/item info), Add manager/staff with
+credentials, and Revenue tab.
+
+**Backend — appended to `wave4_routes.py` (~330 LOC)**
+
+- **New collection `airq_pad_staff`** with unique `(tenant, email)`.
+  Sub-accounts under a pad operator with roles `manager | staff`,
+  password_hash (bcrypt), `parent_account_id`, `pad_id`.
+- **Pad operator self-service router** under `/api/airq-auth/pad/*`,
+  gated by `_require_pad_operator` (403 for other subtypes):
+  - `GET/PATCH /pad/profile` — account name/phone + pad
+    contact_phone/address.
+  - `GET/PATCH /pad/settings` — notification prefs
+    (`notify_dispatch_email/sms`, `notify_maintenance_email`) +
+    self-service password change (verifies current password).
+  - `GET/PATCH /pad/status` — operational status `on|off` with
+    mandatory `off_reason` and optional `off_until` (ISO date). Every
+    change appended to `status_history[]`.
+  - `GET /pad/dispatches?days=30` — arrival + departure missions
+    touching the pad, enriched with aircraft kind/model, patient
+    block (name/phone/dx/receiving hospital) for evac / shuttle, or
+    cargo block for blood/organ/medicine/drone drops.
+  - `GET/POST/PATCH/DELETE /pad/staff/{sid}` — manager/staff CRUD
+    with credentials (min 6 chars, duplicate-email guard 409).
+  - `GET /pad/revenue?days=30` — ₹500 per completed landing at the
+    pad (matches Wave 4 builder ledger). Returns completed count,
+    inflight count, earned + projected revenue, by-kind breakdown,
+    per-landing log.
+
+**Frontend — `AirqAccountPortal.jsx` refactor (~600 LOC)**
+
+- `PadOperator` component now renders a **sidebar layout** with 7
+  menu items backed by Phosphor icons: Overview · Profile · Settings ·
+  Pad on/off · Incoming dispatches · Managers & staff · Revenue.
+- Sidebar header shows pad name + helipad_id.
+- **Overview** — helipad KVs (helipad/govt id, kind, ownership,
+  jurisdiction, operational status), active missions + approvals cards.
+- **Profile** — editable form (account holder, phone, pad contact
+  phone, address); PATCH round-trip with refresh.
+- **Settings** — 3 notification toggles auto-save on click, and a
+  password-change block with current + new + confirm fields.
+- **Pad on/off** — status pill (OPEN/OFFLINE), on/off toggle buttons,
+  Reason + Off-until inputs (only when Off), status history feed.
+- **Incoming dispatches** — day-window + arrival/departure filters,
+  cards with direction chip (green arrival / indigo departure),
+  payload_kind chip (passenger/cargo), priority pill, patient card
+  (red-tinted) or cargo card (blue-tinted).
+- **Managers & staff** — list + Add member modal (name, email, phone,
+  password, role picker); deactivate/activate + remove per row.
+- **Revenue** — day-window select, 4 KPI tiles (completed / inflight /
+  earned ₹ / projected ₹), by-kind breakdown, landings log.
+- Full `data-testid` coverage (`pad-menu-*`, `pf-*`, `pw-*`,
+  `status-on/off/save`, `disp-*`, `staff-*`, `rev-days`).
+
+**Verified**
+- Pytest `tests/test_iter236_pad_operator_portal.py`: **9/9 green**
+  (profile get+update round-trip · empty update 400 · notification
+  prefs + password change (wrong current 401, right 200, new pw works
+  + old fails) · on/off without reason 400, with reason+until saved
+  + history + toggle back on · dispatches shape with patient block +
+  cargo block + directions · staff CRUD (create, short-pw 422,
+  duplicate 409, update, delete + 404 on repeat) · revenue counts
+  completed only, projected includes inflight, by_kind buckets ·
+  wrong subtype 403 across all 6 endpoints · unauth 401).
+- AirQ regression sweep (iter 229 → 236): **66/66 pass · zero regressions**.
+- Screenshots: All 5 primary tabs (Overview, Pad on/off, Incoming
+  dispatches, Managers & staff, Revenue) render correctly with the
+  new sidebar layout.
+
+---
+
 ### Iter 234 (2026-02) — AirQ Regulator Accounts + Landing Page + Gov Login
 
 **Ask** — In AirQ Accounts, add DGCA / State Aviation account creation with

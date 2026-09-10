@@ -3,7 +3,7 @@
  * Dark aviation aesthetic · cyan/teal accents · feature grid ·
  * dual login CTAs (operator + government).
  */
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import {
   AirplaneTilt, ShieldCheck, MapPin, ChartLineUp, HeartStraight,
@@ -51,16 +51,40 @@ const ROLE_CARDS = [
 
 export default function AirqLanding() {
   const [scrolled, setScrolled] = useState(false);
+  const [scrollY,  setScrollY]  = useState(0);
   useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 40);
-    window.addEventListener("scroll", on);
+    const on = () => { setScrolled(window.scrollY > 40); setScrollY(window.scrollY); };
+    window.addEventListener("scroll", on, { passive: true });
     return () => window.removeEventListener("scroll", on);
+  }, []);
+  // Fade in feature cards once they enter viewport
+  const featRef = useRef(null);
+  const [featShown, setFeatShown] = useState(false);
+  useEffect(() => {
+    if (!featRef.current) return;
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { setFeatShown(true); io.disconnect(); }
+    }, { threshold: 0.1 });
+    io.observe(featRef.current);
+    return () => io.disconnect();
   }, []);
   return (
     <div className="min-h-screen bg-[#020617] text-[#E2E8F0] font-body"
            data-testid="airq-landing-root"
            style={{ background: "radial-gradient(1200px 800px at 20% -10%, rgba(20,184,166,.12), transparent), radial-gradient(1000px 600px at 90% 20%, rgba(59,130,246,.10), transparent), #020617" }}>
-      {/* Nav */}
+      <style>{`
+        @keyframes airqFadeUp {
+          from { opacity: 0; transform: translateY(24px); }
+          to   { opacity: 1; transform: translateY(0); }
+        }
+        .airq-fade-up {
+          opacity: 0;
+          animation: airqFadeUp 0.7s cubic-bezier(.22,.61,.36,1) forwards;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .airq-fade-up { animation: none; opacity: 1; }
+        }
+      `}</style>      {/* Nav */}
       <nav className={`sticky top-0 z-50 transition-colors ${scrolled ? "bg-[#020617]/90 backdrop-blur border-b border-white/5" : "bg-transparent"}`}>
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link to="/airq" className="flex items-center gap-2">
@@ -81,24 +105,34 @@ export default function AirqLanding() {
       </nav>
 
       {/* Hero */}
-      <section className="max-w-6xl mx-auto px-6 pt-12 md:pt-24 pb-16">
-        <div className="max-w-3xl">
+      <section className="max-w-6xl mx-auto px-6 pt-12 md:pt-24 pb-16 relative overflow-hidden">
+        {/* Parallax glow */}
+        <div aria-hidden className="absolute pointer-events-none inset-0"
+               style={{ transform: `translateY(${scrollY * 0.15}px)`, willChange:"transform" }}>
+          <div className="absolute top-24 -left-24 w-72 h-72 rounded-full bg-[#67E8F9] opacity-[.08] blur-3xl"/>
+          <div className="absolute top-56 right-0 w-96 h-96 rounded-full bg-[#A5B4FC] opacity-[.06] blur-3xl"/>
+        </div>
+        <div className="max-w-3xl relative"
+               style={{ transform: `translateY(${scrollY * -0.05}px)`, willChange:"transform" }}>
           <span className="inline-block px-3 py-1 text-[11px] uppercase tracking-[.2em] rounded-full border border-[#67E8F9]/30 text-[#67E8F9] mb-6">
             Aeromedical · Drones · Regulator-grade
           </span>
-          <h1 className="font-heading text-4xl md:text-6xl leading-[1.05] tracking-tight">
+          <h1 className="font-heading text-4xl md:text-6xl leading-[1.05] tracking-tight airq-fade-up"
+                style={{ animationDelay: "0.05s" }}>
             The command centre for<br/>
             <span className="bg-gradient-to-r from-[#67E8F9] via-[#7DD3FC] to-[#A5B4FC] bg-clip-text text-transparent">
               airborne healthcare
             </span>.
           </h1>
-          <p className="text-lg text-[#94A3B8] mt-6 max-w-2xl">
+          <p className="text-lg text-[#94A3B8] mt-6 max-w-2xl airq-fade-up"
+               style={{ animationDelay: "0.2s" }}>
             Rescigo AirQ orchestrates helicopters, fixed-wing, and drones for
             patient evacuation, organ transfer, blood delivery, and medicine
             drops — with a real-time regulator surface that DGCA and state
             aviation authorities can trust.
           </p>
-          <div className="flex flex-wrap items-center gap-3 mt-8">
+          <div className="flex flex-wrap items-center gap-3 mt-8 airq-fade-up"
+                 style={{ animationDelay: "0.35s" }}>
             <Link to="/airq/login" data-testid="hero-cta-operator"
                     className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white text-[#0F172A] font-medium hover:bg-[#E2E8F0] transition">
               Operator sign-in <ArrowRight size={14} weight="bold"/>
@@ -108,7 +142,8 @@ export default function AirqLanding() {
               Government sign-in <ShieldCheck size={14}/>
             </Link>
           </div>
-          <div className="flex items-center gap-4 mt-6 text-[11px] uppercase tracking-[.2em] text-[#64748B]">
+          <div className="flex items-center gap-4 mt-6 text-[11px] uppercase tracking-[.2em] text-[#64748B] airq-fade-up"
+                 style={{ animationDelay: "0.5s" }}>
             <span className="flex items-center gap-1"><ShieldCheck size={12}/> DGCA-shaped compliance</span>
             <span className="flex items-center gap-1"><Clock size={12}/> Append-only flight log</span>
           </div>
@@ -116,7 +151,7 @@ export default function AirqLanding() {
       </section>
 
       {/* Feature grid */}
-      <section className="max-w-6xl mx-auto px-6 pb-20">
+      <section ref={featRef} className="max-w-6xl mx-auto px-6 pb-20">
         <div className="mb-8">
           <div className="text-[11px] uppercase tracking-[.2em] text-[#67E8F9] mb-2">Platform</div>
           <h2 className="font-heading text-3xl md:text-4xl">Everything the fleet needs.</h2>
@@ -126,7 +161,8 @@ export default function AirqLanding() {
             const Icon = f.icon;
             return (
               <div key={i} data-testid={`feat-${i}`}
-                     className="p-5 rounded-xl border border-white/10 bg-white/[.03] hover:bg-white/[.06] hover:border-[#67E8F9]/30 transition">
+                     className={`p-5 rounded-xl border border-white/10 bg-white/[.03] hover:bg-white/[.06] hover:border-[#67E8F9]/30 transition ${featShown ? "airq-fade-up" : "opacity-0"}`}
+                     style={{ animationDelay: `${0.05 + i * 0.07}s` }}>
                 <Icon size={24} className="text-[#67E8F9] mb-3"/>
                 <div className="font-heading text-lg">{f.title}</div>
                 <p className="text-sm text-[#94A3B8] mt-2 leading-relaxed">{f.body}</p>

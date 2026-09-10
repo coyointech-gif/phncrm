@@ -1105,24 +1105,9 @@ function AirqAccountModal({ pads, aircraft, onClose, onSaved }) {
             All states (national scope)
           </label>
           {!f.all_states && (
-            <>
-              <div className="text-[11px] uppercase tracking-wider text-[#8A8780]">
-                Assigned states ({f.state_ids.length})
-              </div>
-              <div className="max-h-32 overflow-y-auto border rounded p-2 mb-2">
-                {states.length === 0 ? <div className="text-xs text-[#8A8780]">
-                    No states seeded — populate the shared `locations` tree first.
-                  </div>
-                  : states.map(s => (
-                    <label key={s.id} className="flex items-center gap-2 text-xs py-1">
-                      <input type="checkbox" checked={f.state_ids.includes(s.id)}
-                               onChange={() => toggleState(s.id)}
-                               data-testid={`acc-state-${s.id.slice(0,6)}`}/>
-                      {s.name}
-                    </label>
-                  ))}
-              </div>
-            </>
+            <StatePillPicker states={states}
+                                selected={f.state_ids}
+                                onToggle={toggleState}/>
           )}
         </>
       )}
@@ -1545,6 +1530,67 @@ function HappinessTab() {
 // =====================================================
 // Shared UI helpers
 // =====================================================
+
+// Iter 235 — searchable pill picker for large state lists
+function StatePillPicker({ states, selected, onToggle }) {
+  const [q, setQ] = useState("");
+  const selSet = new Set(selected || []);
+  const filtered = states.filter(s => !q || s.name.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <div className="mb-2" data-testid="state-pill-picker">
+      <div className="flex items-center justify-between mb-1">
+        <div className="text-[11px] uppercase tracking-wider text-[#8A8780]">
+          Assigned states ({selected.length})
+        </div>
+        {selected.length > 0 && (
+          <button type="button" onClick={() => selected.forEach(onToggle)}
+                    data-testid="state-clear"
+                    className="text-[10px] text-[#B91C1C]">Clear all</button>
+        )}
+      </div>
+      {selected.length > 0 && (
+        <div className="flex flex-wrap gap-1 mb-2 p-2 bg-[#F5F3EE] rounded border">
+          {selected.map(id => {
+            const s = states.find(x => x.id === id);
+            return (
+              <button key={id} type="button" onClick={() => onToggle(id)}
+                        data-testid={`state-pill-${id.slice(0,6)}`}
+                        className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-[#0F766E] text-white text-[11px] hover:bg-[#0B5C56]">
+                {s?.name || id.slice(0,8)}
+                <span className="ml-1 w-4 h-4 rounded-full bg-white/20 flex items-center justify-center text-[10px]">×</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <input placeholder={`Search ${states.length} states…`}
+               value={q} onChange={e => setQ(e.target.value)}
+               data-testid="state-search"
+               className="w-full border rounded px-3 py-1.5 text-sm mb-1"/>
+      <div className="max-h-40 overflow-y-auto border rounded p-1">
+        {filtered.length === 0
+          ? <div className="text-xs text-[#8A8780] p-2">
+              {states.length === 0
+                ? "No states in the locations tree — seed one first."
+                : "No matches"}
+            </div>
+          : filtered.map(s => {
+              const on = selSet.has(s.id);
+              return (
+                <button key={s.id} type="button" onClick={() => onToggle(s.id)}
+                          data-testid={`state-opt-${s.id.slice(0,6)}`}
+                          className={`w-full flex items-center justify-between px-2 py-1 rounded text-xs text-left ${
+                            on ? "bg-[#0F766E]/10 text-[#0F766E]" : "hover:bg-[#F5F3EE]"}`}>
+                  <span>{s.name}</span>
+                  {on && <span className="text-[10px]">✓</span>}
+                </button>
+              );
+            })}
+      </div>
+    </div>
+  );
+}
+
 function Input({ placeholder, value, onChange, testid }) {
   return (
     <input placeholder={placeholder} value={value || ""}
