@@ -66,15 +66,21 @@ class PadIn(BaseModel):
     dgca_id: Optional[str] = None      # DGCA-issued site ID
     contact_phone: Optional[str] = None
     # --- Iter 230 uplift ---------------------------------------------
-    district:      Optional[str] = None
-    lsgd:          Optional[str] = None    # local self-govt body (panchayat/muni)
-    ward:          Optional[str] = None
-    helipad_id:    Optional[str] = None    # internal id
+    district:      Optional[str] = None    # display name (legacy)
+    lsgd:          Optional[str] = None    # local self-govt body (display name)
+    ward:          Optional[str] = None    # display name
+    helipad_id:    Optional[str] = None    # internal id (auto-gen on approval submit)
     ownership:     Optional[Literal["public", "private", "hospital",
                                         "builder", "govt"]] = None
     licence_no:    Optional[str] = None
     builder_partner_id: Optional[str] = None
     csr_public_use: bool = False
+    # --- Iter 232 jurisdiction FKs + govt_id ------------------------
+    state_id:      Optional[str] = None
+    district_id:   Optional[str] = None
+    lsgd_id:       Optional[str] = None
+    ward_id:       Optional[str] = None
+    govt_id:       Optional[str] = None    # auto-gen on approval submit
 
 
 class AircraftIn(BaseModel):
@@ -646,12 +652,34 @@ class PadApprovalActionIn(BaseModel):
 @router.post("/airq/pad-approvals")
 async def submit_pad_approval(body: PadApprovalSubmitIn,
                                     user: dict = Depends(ADMIN_DEP)):
+    proposed = body.proposed_pad.dict()
+
+    # --- Iter 232: auto-generate helipad_id + govt_id if not supplied ---
+    async def _resolve_short(loc_id: Optional[str], fallback: str) -> str:
+        if not loc_id:
+            return fallback
+        row = await db.locations.find_one(
+            {"id": loc_id, "tenant_id": user["tenant_id"]},
+            {"_id": 0, "name": 1})
+        if not row: return fallback
+        return "".join(ch for ch in (row["name"] or "").upper()
+                          if ch.isalnum())[:3] or fallback
+    if not proposed.get("helipad_id"):
+        st = await _resolve_short(proposed.get("state_id"), "IN")
+        dt = await _resolve_short(proposed.get("district_id"), "GEN")
+        seq = new_id()[:5].upper()
+        proposed["helipad_id"] = f"HP-{st}-{dt}-{seq}"
+    if not proposed.get("govt_id"):
+        proposed["govt_id"] = (
+            f"GID-{datetime.now(timezone.utc).strftime('%y')}-"
+            f"{new_id()[:6].upper()}")
+
     doc = {
         "id": new_id(),
         "approval_no": f"HPA-{datetime.now(timezone.utc).strftime('%y%m%d')}-"
                           f"{new_id()[:5].upper()}",
         "tenant_id": user["tenant_id"],
-        "proposed_pad": body.proposed_pad.dict(),
+        "proposed_pad": proposed,
         "status": "submitted",
         "history": [{"at": now_iso(), "status": "submitted",
                          "by": user["id"]}],
@@ -1289,6 +1317,244 @@ async def list_my_mood(days: int = 30,
 
 
 # =====================================================================
+# Iter 232 · AirQ Accounts + Auth + Locations (jurisdiction lookup)
+# =====================================================================
+import hashlib, secrets, jwt as _jwt_mod
+from core import JWT_ALGORITHM, ACCESS_TOKEN_MINUTES, _secret as _core_secret
+
+AIRQ_SUBTYPES = {"pad_operator", "aeromed_admin"}
+
+
+def _hash_pw(pw: str) -> str:
+    """Simple salt+SHA256 — good enough for Wave 4 pilot accounts.
+    Full bcrypt/scrypt roll-out lands with the ABDM security review."""
+    salt = secrets.token_hex(8)
+    return f"{salt}${hashlib.sha256((salt+pw).encode()).hexdigest()}"
+
+
+def _verify_pw(pw: str, hashed: str) -> bool:
+    try:
+        salt, h = hashed.split("$", 1)
+    except ValueError:
+        return False
+    return hashlib.sha256((salt+pw).encode()).hexdigest() == h
+
+
+def _airq_token(uid: str, subtype: str, tenant_id: str) -> str:
+    payload = {
+        "sub": uid, "subtype": subtype,
+        "tenant_id": tenant_id, "type": "airq_account",
+        "exp": datetime.now(timezone.utc)
+                  + timedelta(minutes=ACCESS_TOKEN_MINUTES),
+    }
+    return _jwt_mod.encode(payload, _core_secret(), algorithm=JWT_ALGORITHM)
+
+
+async def get_current_airq_account(authorization: str = "") -> dict:
+    """Dep for AirQ-account scoped routes."""
+    from fastapi import Header
+    # This is a dep body, not a route — use plain header extract
+    raise NotImplementedError   # replaced below
+
+
+# Proper header dep
+from fastapi import Header
+
+
+async def _airq_account_dep(authorization: str = Header(default="")) -> dict:
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Not authenticated")
+    token = authorization[7:]
+    try:
+        payload = _jwt_mod.decode(token, _core_secret(),
+                                    algorithms=[JWT_ALGORITHM])
+    except _jwt_mod.ExpiredSignatureError:
+        raise HTTPException(401, "Token expired")
+    except _jwt_mod.InvalidTokenError:
+        raise HTTPException(401, "Invalid token")
+    if payload.get("type") != "airq_account":
+        raise HTTPException(401, "Invalid token type")
+    acc = await db.airq_accounts.find_one(
+        {"id": payload["sub"], "is_active": {"$ne": False}},
+        {"_id": 0, "password_hash": 0})
+    if not acc:
+        raise HTTPException(401, "Account not found or deactivated")
+    return acc
+
+
+# ---- Admin CRUD for accounts ---------------------------------------
+class AirqAccountIn(BaseModel):
+    email:        str
+    password:     str = Field(..., min_length=6)
+    name:         str
+    subtype:      Literal["pad_operator", "aeromed_admin"]
+    phone:        Optional[str] = None
+    pad_id:       Optional[str] = None    # for pad_operator
+    aircraft_ids: Optional[List[str]] = None  # for aeromed_admin
+
+
+class AirqAccountUpdateIn(BaseModel):
+    name:         Optional[str] = None
+    phone:        Optional[str] = None
+    password:     Optional[str] = None
+    is_active:    Optional[bool] = None
+    pad_id:       Optional[str] = None
+    aircraft_ids: Optional[List[str]] = None
+
+
+@router.post("/airq/accounts")
+async def create_airq_account(body: AirqAccountIn,
+                                    user: dict = Depends(ADMIN_DEP)):
+    email = body.email.lower().strip()
+    if await db.airq_accounts.find_one(
+        {"tenant_id": user["tenant_id"], "email": email}):
+        raise HTTPException(409, "Account with this email exists")
+    if body.subtype == "pad_operator" and not body.pad_id:
+        raise HTTPException(400, "pad_operator needs pad_id")
+    if body.pad_id:
+        pad = await db.airq_pads.find_one(
+            {"id": body.pad_id, "tenant_id": user["tenant_id"]},
+            {"_id": 0})
+        if not pad: raise HTTPException(404, "pad_id not found")
+    doc = {
+        "id": new_id(),
+        "tenant_id": user["tenant_id"],
+        "email": email,
+        "name": body.name,
+        "phone": body.phone,
+        "subtype": body.subtype,
+        "pad_id": body.pad_id,
+        "aircraft_ids": body.aircraft_ids or [],
+        "password_hash": _hash_pw(body.password),
+        "is_active": True,
+        "created_at": now_iso(),
+        "created_by": user["id"],
+    }
+    await db.airq_accounts.insert_one(doc)
+    await audit(user["tenant_id"], user["id"], "airq.account.create",
+                 doc["id"], meta={"email": email, "subtype": body.subtype})
+    doc.pop("_id", None); doc.pop("password_hash", None)
+    return doc
+
+
+@router.get("/airq/accounts")
+async def list_airq_accounts(subtype: Optional[str] = None,
+                                    user: dict = Depends(ADMIN_DEP)):
+    q = {"tenant_id": user["tenant_id"]}
+    if subtype:
+        if subtype not in AIRQ_SUBTYPES:
+            raise HTTPException(400, "Invalid subtype")
+        q["subtype"] = subtype
+    rows = await db.airq_accounts.find(
+        q, {"_id": 0, "password_hash": 0}).sort(
+        "created_at", -1).to_list(500)
+    return {"accounts": rows, "count": len(rows)}
+
+
+@router.patch("/airq/accounts/{aid}")
+async def update_airq_account(aid: str, body: AirqAccountUpdateIn,
+                                    user: dict = Depends(ADMIN_DEP)):
+    updates: dict = {k: v for k, v in body.dict().items()
+                        if v is not None and k != "password"}
+    if body.password:
+        updates["password_hash"] = _hash_pw(body.password)
+    if not updates: raise HTTPException(400, "No fields to update")
+    r = await db.airq_accounts.update_one(
+        {"id": aid, "tenant_id": user["tenant_id"]},
+        {"$set": {**updates, "updated_at": now_iso(),
+                     "updated_by": user["id"]}})
+    if not r.matched_count: raise HTTPException(404, "Account not found")
+    return {"ok": True, "fields": list(updates.keys())}
+
+
+# ---- AirQ-account self-auth ----------------------------------------
+airq_auth_router = APIRouter(prefix="/airq-auth", tags=["airq-account-auth"])
+
+
+class AirqLoginIn(BaseModel):
+    email: str
+    password: str
+
+
+@airq_auth_router.post("/login")
+async def airq_account_login(body: AirqLoginIn):
+    email = body.email.lower().strip()
+    acc = await db.airq_accounts.find_one(
+        {"email": email, "is_active": {"$ne": False}}, {"_id": 0})
+    if not acc or not _verify_pw(body.password, acc.get("password_hash", "")):
+        raise HTTPException(401, "Invalid email or password")
+    token = _airq_token(acc["id"], acc["subtype"], acc["tenant_id"])
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "subtype": acc["subtype"],
+        "account": {k: acc.get(k) for k in
+                      ("id", "email", "name", "subtype", "pad_id",
+                        "aircraft_ids", "phone")},
+    }
+
+
+@airq_auth_router.get("/me")
+async def airq_account_me(acc: dict = Depends(_airq_account_dep)):
+    return acc
+
+
+@airq_auth_router.get("/summary")
+async def airq_account_summary(acc: dict = Depends(_airq_account_dep)):
+    """Scoped dashboard payload — depends on subtype."""
+    tenant = acc["tenant_id"]
+    if acc["subtype"] == "pad_operator":
+        pad = await db.airq_pads.find_one(
+            {"id": acc.get("pad_id"), "tenant_id": tenant}, {"_id": 0})
+        # active missions touching this pad
+        active = await db.airq_missions.find(
+            {"tenant_id": tenant, "status": {"$in": ["dispatched"]},
+              "$or": [{"origin_pad_id": acc.get("pad_id")},
+                         {"dest_pad_id":   acc.get("pad_id")}]},
+            {"_id": 0}).to_list(50)
+        # pending approvals for this pad
+        approvals = await db.helipad_approvals.find(
+            {"tenant_id": tenant,
+              "proposed_pad.helipad_id": (pad or {}).get("helipad_id")},
+            {"_id": 0}).to_list(20)
+        return {"subtype": "pad_operator",
+                 "pad": pad, "active_missions": active,
+                 "approvals": approvals}
+    if acc["subtype"] == "aeromed_admin":
+        ids = acc.get("aircraft_ids") or []
+        aircraft = await db.airq_aircraft.find(
+            {"tenant_id": tenant, "id": {"$in": ids}} if ids else
+            {"tenant_id": tenant}, {"_id": 0}).to_list(200)
+        # Missions where mission.aircraft_id in ids
+        q = {"tenant_id": tenant}
+        if ids: q["aircraft_id"] = {"$in": ids}
+        missions = await db.airq_missions.find(q, {"_id": 0}).sort(
+            "created_at", -1).to_list(50)
+        return {"subtype": "aeromed_admin",
+                 "aircraft": aircraft, "missions": missions,
+                 "aircraft_count": len(aircraft),
+                 "missions_count": len(missions)}
+    raise HTTPException(400, "Unsupported subtype")
+
+
+# ---- Locations lookup (state/district/lsgd/ward) -------------------
+@router.get("/airq/locations")
+async def airq_locations(type: Literal["state", "district", "lsgd", "ward"],
+                              parent_id: Optional[str] = None,
+                              q: Optional[str] = None,
+                              user: dict = Depends(ADMIN_DEP)):
+    """Reads the shared /locations tree already used by customer_routes.
+    Enables the admin Pad Approval modal to render dependent dropdowns."""
+    filt = {"tenant_id": user["tenant_id"], "type": type}
+    if parent_id: filt["parent_id"] = parent_id
+    if q: filt["name"] = {"$regex": q, "$options": "i"}
+    rows = await db.locations.find(
+        filt, {"_id": 0, "id": 1, "name": 1, "parent_id": 1}).sort(
+        "name", 1).to_list(500)
+    return {"locations": rows, "count": len(rows)}
+
+
+# =====================================================================
 # Seed + backfill
 # =====================================================================
 async def seed_and_backfill() -> None:
@@ -1304,6 +1570,8 @@ async def seed_and_backfill() -> None:
             [("tenant_id", 1), ("expires_on", 1)])
         await db.helipad_approvals.create_index(
             [("tenant_id", 1), ("status", 1)])
+        await db.airq_accounts.create_index(
+            [("tenant_id", 1), ("email", 1)], unique=True)
         await db.schemes.create_index(
             [("tenant_id", 1), ("code", 1)], unique=True)
         await db.scheme_wallets.create_index(

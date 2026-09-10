@@ -6,6 +6,75 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 232 (2026-02) — AirQ Accounts + Auto Helipad IDs + Jurisdiction Cascades
+
+**Ask** — In Wave 4 AirQ: (1) build account login credentials for helipad
+operators and air-ambulance admins, (2) in the Pad Approval submit form,
+auto-generate `helipad_id` + `govt_id`, and (3) add State / District / LSGD /
+Ward cascading selects.
+
+**Backend — extended `wave4_routes.py` (~250 LOC)**
+
+- **PadIn uplift**: added `state_id`, `district_id`, `lsgd_id`, `ward_id`
+  and `govt_id` fields (display names kept for legacy consumers).
+- **Auto-ID generation on pad-approval submit**: `helipad_id` is built as
+  `HP-{STATE_SHORT}-{DIST_SHORT}-{5-char}` by looking up the shared
+  `locations` collection; `govt_id` is `GID-{yy}-{6-char}`. Explicit IDs
+  in the payload are honoured.
+- **AirQ Accounts** (`airq_accounts` collection, unique on tenant+email).
+  Admin CRUD: `POST /wave4/airq/accounts`, `GET`, `PATCH` (name/phone/
+  password/active/pad_id/aircraft_ids). Salt+SHA256 hashing.
+- **AirQ-account auth** (`/api/airq-auth/*`): `login` returns a
+  `type=airq_account` JWT with 12h lifetime; `me` and `summary` endpoints
+  scoped per subtype:
+  - `pad_operator` → pad detail + active missions touching the pad +
+    approvals matching that pad's helipad_id.
+  - `aeromed_admin` → aircraft list + recent missions filtered to their
+    `aircraft_ids` (or full fleet if empty).
+- **Locations lookup**: `GET /wave4/airq/locations?type=state|district|
+  lsgd|ward&parent_id=…` reads the shared `locations` tree used by
+  customer_routes — feeds the cascading dropdowns on the frontend.
+
+**Frontend**
+
+- **Admin Pad Approval modal** (`Wave4Console.jsx > PadApprovalModal`):
+  now shows dependent State → District → LSGD → Ward selects with an
+  auto-ID hint banner. Selected names are echoed back to the legacy
+  string fields (`district/lsgd/ward`) for downstream consumers.
+- **AirQ Accounts sub-tab** added inside Wave 4 · AirQ (Overview · Cases
+  · Crew · Compliance · Pad approvals · **Accounts**). Admin can create
+  pad_operator or aeromed_admin, pick pad or fleet, deactivate, or
+  password-reset any account.
+- **Approval list row** now displays the auto-generated `helipad_id` +
+  `govt_id` alongside kind/ownership.
+- **Standalone AirQ portal** at `/airq/login` + `/airq/dashboard`
+  (`airq-account/AirqAccountPortal.jsx`) — dedicated auth, own token
+  cached in `localStorage.airq_account_token`. Pad-operator view shows
+  the pad's govt/helipad IDs, jurisdiction, active flights, and any pad
+  approvals touching it. Aeromed-admin view shows aircraft KPIs and
+  recent missions.
+
+**Verified**
+- Pytest `tests/test_iter232_airq_accounts.py`: **7/7 green**
+  (auto helipad+govt id resolution with state/district lookup · fallback
+  to IN-GEN · respect explicit IDs · locations lookup + bad-type 422 ·
+  pad_operator create+login+summary+password-reset+deactivate · aeromed
+  admin summary + subtype filter · unauthenticated endpoints reject).
+- Fixed order-dependent flakes: iter229 candidate test now uses
+  `limit=100`; iter225 OP-booking picks last-slot with random phone to
+  avoid collisions on repeated runs.
+- Regression sweep (iter 221 → 232): **87/87 pass · zero regressions**.
+- Frontend compiled clean; `/airq/login` and `/airq/dashboard` return
+  200; Wave 4 AirQ now has 6 sub-tabs.
+
+**Deferred**
+- Password strength policy / bcrypt migration (parked with the ABDM
+  security review)
+- Tranche 3 patient-side surfaces (`/me/health/airq-sos`, live tracking)
+- Live Object Storage for AE / compliance / MoU photos
+
+---
+
 ### Iter 231 (2026-02) — Wave 4 · AirQ Tranche 2 · Regulator + Partner + Staff surfaces
 
 **Ask** — Extend Tranche 1's plumbing into `/gov/airq/*` (DGCA), `/gov/csr/*`,

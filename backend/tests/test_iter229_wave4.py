@@ -77,7 +77,7 @@ def test_aero_mission_full_flow(hdrs):
     assert m["status"] == "requested"
     assert m["distance_km"] > 0
     # Candidates
-    c = httpx.post(f"{BASE}/wave4/airq/missions/{mid}/candidates",
+    c = httpx.post(f"{BASE}/wave4/airq/missions/{mid}/candidates?limit=100",
                      headers=hdrs, timeout=10).json()
     assert any(x["id"] == ac["id"] for x in c["candidates"])
     # Dispatch

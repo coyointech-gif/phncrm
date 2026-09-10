@@ -57,6 +57,7 @@ const AIRQ_SUBTABS = [
   { key: "crew",       label: "Crew" },
   { key: "compliance", label: "Compliance" },
   { key: "approvals",  label: "Pad approvals" },
+  { key: "accounts",   label: "Accounts" },
 ];
 
 function AirqTab() {
@@ -79,6 +80,7 @@ function AirqTab() {
       {sub === "crew"       && <AirqCrew/>}
       {sub === "compliance" && <AirqCompliance/>}
       {sub === "approvals"  && <AirqApprovals/>}
+      {sub === "accounts"   && <AirqAccounts/>}
     </div>
   );
 }
@@ -676,6 +678,8 @@ function AirqApprovals() {
                 <div className="font-medium">{a.approval_no} · {a.proposed_pad?.name}</div>
                 <div className="text-[11px] text-[#8A8780]">
                   {a.proposed_pad?.kind} · {a.proposed_pad?.ownership || "?"}
+                  {a.proposed_pad?.helipad_id && ` · ${a.proposed_pad.helipad_id}`}
+                  {a.proposed_pad?.govt_id && ` · ${a.proposed_pad.govt_id}`}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -704,18 +708,68 @@ function AirqApprovals() {
   );
 }
 function PadApprovalModal({ onClose, onSaved }) {
-  const [pad, setPad] = useState({ name: "", kind: "hospital_helipad",
-                                          lat: "", lng: "",
-                                          ownership: "builder", district: "" });
+  const [pad, setPad] = useState({
+    name: "", kind: "hospital_helipad", lat: "", lng: "",
+    ownership: "builder",
+    state_id: "", district_id: "", lsgd_id: "", ward_id: "",
+    licence_no: "",
+  });
+  const [states, setStates] = useState([]);
+  const [districts, setDistricts] = useState([]);
+  const [lsgds, setLsgds] = useState([]);
+  const [wards, setWards] = useState([]);
+
+  // Cascade: load states once, then children on parent change
+  useEffect(() => {
+    api.get("/wave4/airq/locations?type=state")
+      .then(r => setStates(r.data.locations || []))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    setDistricts([]); setLsgds([]); setWards([]);
+    setPad(p => ({ ...p, district_id: "", lsgd_id: "", ward_id: "" }));
+    if (!pad.state_id) return;
+    api.get(`/wave4/airq/locations?type=district&parent_id=${pad.state_id}`)
+      .then(r => setDistricts(r.data.locations || []));
+  }, [pad.state_id]);   // eslint-disable-line
+  useEffect(() => {
+    setLsgds([]); setWards([]);
+    setPad(p => ({ ...p, lsgd_id: "", ward_id: "" }));
+    if (!pad.district_id) return;
+    api.get(`/wave4/airq/locations?type=lsgd&parent_id=${pad.district_id}`)
+      .then(r => setLsgds(r.data.locations || []));
+  }, [pad.district_id]);   // eslint-disable-line
+  useEffect(() => {
+    setWards([]);
+    setPad(p => ({ ...p, ward_id: "" }));
+    if (!pad.lsgd_id) return;
+    api.get(`/wave4/airq/locations?type=ward&parent_id=${pad.lsgd_id}`)
+      .then(r => setWards(r.data.locations || []));
+  }, [pad.lsgd_id]);   // eslint-disable-line
+
+  // Cache resolved display names for the payload (helps legacy consumers)
+  const nameOf = (arr, id) => (arr.find(x => x.id === id) || {}).name || "";
+
   const submit = async () => {
+    if (!pad.name || !pad.lat || !pad.lng) return toast.error("Name + coords required");
     try {
       await api.post("/wave4/airq/pad-approvals", {
-        proposed_pad: { ...pad, lat: parseFloat(pad.lat), lng: parseFloat(pad.lng) }});
-      toast.success("Submitted"); onSaved();
+        proposed_pad: {
+          ...pad,
+          lat: parseFloat(pad.lat), lng: parseFloat(pad.lng),
+          district: nameOf(districts, pad.district_id) || undefined,
+          lsgd:     nameOf(lsgds,     pad.lsgd_id)     || undefined,
+          ward:     nameOf(wards,     pad.ward_id)     || undefined,
+        }});
+      toast.success("Submitted · helipad_id + govt_id auto-generated"); onSaved();
     } catch (e) { toast.error(formatApiError(e)); }
   };
   return (
     <Modal onClose={onClose} title="Submit pad for approval">
+      <div className="mb-3 p-2 bg-[#EEF7FF] border border-[#93C5FD] rounded text-[11px] text-[#1E3A8A]">
+        On submit, <b>helipad_id</b> and <b>govt_id</b> are auto-generated
+        from state + district + a random suffix.
+      </div>
       <Input placeholder="Pad name" value={pad.name} onChange={v => setPad({...pad, name:v})} testid="appr-name"/>
       <Select value={pad.kind} onChange={v => setPad({...pad, kind:v})} testid="appr-kind"
               options={[["helipad","Helipad"],["dronepad","Dronepad"],
@@ -728,9 +782,173 @@ function PadApprovalModal({ onClose, onSaved }) {
         <Input placeholder="Latitude" value={pad.lat} onChange={v => setPad({...pad, lat:v})} testid="appr-lat"/>
         <Input placeholder="Longitude" value={pad.lng} onChange={v => setPad({...pad, lng:v})} testid="appr-lng"/>
       </div>
-      <Input placeholder="District" value={pad.district} onChange={v => setPad({...pad, district:v})} testid="appr-dist"/>
+
+      {/* Jurisdiction dropdowns */}
+      <div className="text-[11px] uppercase tracking-wider text-[#8A8780] mt-2 mb-1">Jurisdiction</div>
+      <Select value={pad.state_id} onChange={v => setPad({...pad, state_id:v})} testid="appr-state"
+              options={[["","— select state —"],
+                          ...states.map(s => [s.id, s.name])]}/>
+      <Select value={pad.district_id} onChange={v => setPad({...pad, district_id:v})} testid="appr-district"
+              options={[["", pad.state_id ? "— select district —" : "(pick state first)"],
+                          ...districts.map(d => [d.id, d.name])]}/>
+      <Select value={pad.lsgd_id} onChange={v => setPad({...pad, lsgd_id:v})} testid="appr-lsgd"
+              options={[["", pad.district_id ? "— select LSGD —" : "(pick district first)"],
+                          ...lsgds.map(l => [l.id, l.name])]}/>
+      <Select value={pad.ward_id} onChange={v => setPad({...pad, ward_id:v})} testid="appr-ward"
+              options={[["", pad.lsgd_id ? "— select ward —" : "(pick LSGD first)"],
+                          ...wards.map(w => [w.id, w.name])]}/>
+      <Input placeholder="Licence no (optional)" value={pad.licence_no} onChange={v => setPad({...pad, licence_no:v})} testid="appr-lic"/>
+
       <button onClick={submit} data-testid="appr-save"
               className="w-full py-2 rounded bg-[#0369A1] text-white">Submit</button>
+    </Modal>
+  );
+}
+
+
+// ----- Accounts sub-tab (pad_operator + aeromed_admin logins) ------
+function AirqAccounts() {
+  const [subtype, setSubtype] = useState("");
+  const [rows, setRows] = useState([]);
+  const [pads, setPads] = useState([]);
+  const [aircraft, setAircraft] = useState([]);
+  const [showAdd, setShowAdd] = useState(false);
+  const load = async () => {
+    try {
+      const q = subtype ? `?subtype=${subtype}` : "";
+      const [a, p, ac] = await Promise.all([
+        api.get(`/wave4/airq/accounts${q}`),
+        api.get("/wave4/airq/pads"),
+        api.get("/wave4/airq/aircraft"),
+      ]);
+      setRows(a.data.accounts || []);
+      setPads(p.data.pads || []);
+      setAircraft(ac.data.aircraft || []);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  useEffect(() => { load(); }, [subtype]);   // eslint-disable-line
+  const toggleActive = async (acc) => {
+    try {
+      await api.patch(`/wave4/airq/accounts/${acc.id}`,
+                        { is_active: !acc.is_active });
+      toast.success(acc.is_active ? "Deactivated" : "Activated"); load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const resetPw = async (acc) => {
+    const p = window.prompt(`New password for ${acc.email} (min 6):`);
+    if (!p || p.length < 6) return toast.error("Password too short");
+    try {
+      await api.patch(`/wave4/airq/accounts/${acc.id}`, { password: p });
+      toast.success("Password reset");
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <div className="space-y-3" data-testid="airq-accounts">
+      <div className="p-3 rounded-lg bg-[#EEF7FF] border border-[#93C5FD] text-xs text-[#1E3A8A]">
+        Two account subtypes: <b>pad_operator</b> (login scoped to one helipad)
+        and <b>aeromed_admin</b> (login scoped to one or more aircraft). Both
+        sign in at <code>/airq/login</code>.
+      </div>
+      <div className="flex items-center justify-between">
+        <Select value={subtype} onChange={setSubtype} testid="acc-filter"
+                options={[["","All accounts"],
+                            ["pad_operator","Pad operator"],
+                            ["aeromed_admin","Aeromed admin"]]}/>
+        <button onClick={() => setShowAdd(true)} data-testid="acc-add"
+                className="flex items-center gap-1 text-xs px-3 py-1.5 bg-[#166534] text-white rounded">
+          <Plus size={12}/>New account
+        </button>
+      </div>
+      <div className="bg-white rounded-lg border p-4">
+        {rows.length === 0 ? <div className="text-sm text-[#8A8780]">No accounts</div>
+          : rows.map(a => (
+            <div key={a.id} className="flex items-center justify-between py-2 border-b last:border-0 text-sm"
+                 data-testid={`acc-row-${a.id.slice(0,6)}`}>
+              <div>
+                <div className="font-medium">{a.name} · {a.email}</div>
+                <div className="text-[11px] text-[#8A8780]">
+                  {a.subtype}
+                  {a.pad_id && ` · pad ${a.pad_id.slice(0,8)}`}
+                  {a.aircraft_ids?.length ? ` · ${a.aircraft_ids.length} aircraft` : ""}
+                  {" · "}
+                  <span className={a.is_active ? "text-[#166534]" : "text-[#7F1D1D]"}>
+                    {a.is_active ? "active" : "inactive"}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1">
+                <button onClick={() => resetPw(a)}
+                          data-testid={`acc-pwd-${a.id.slice(0,6)}`}
+                          className="text-[11px] px-2 py-1 rounded bg-[#4338CA] text-white">
+                  Reset pw
+                </button>
+                <button onClick={() => toggleActive(a)}
+                          data-testid={`acc-toggle-${a.id.slice(0,6)}`}
+                          className={`text-[11px] px-2 py-1 rounded text-white ${
+                            a.is_active ? "bg-[#7F1D1D]" : "bg-[#166534]"}`}>
+                  {a.is_active ? "Deactivate" : "Activate"}
+                </button>
+              </div>
+            </div>
+          ))}
+      </div>
+      {showAdd && <AirqAccountModal pads={pads} aircraft={aircraft}
+                                             onClose={() => setShowAdd(false)}
+                                             onSaved={() => { setShowAdd(false); load(); }}/>}
+    </div>
+  );
+}
+function AirqAccountModal({ pads, aircraft, onClose, onSaved }) {
+  const [f, setF] = useState({ email: "", password: "", name: "",
+                                     subtype: "pad_operator", phone: "",
+                                     pad_id: "", aircraft_ids: [] });
+  const submit = async () => {
+    if (f.password.length < 6) return toast.error("Password must be ≥ 6 chars");
+    if (f.subtype === "pad_operator" && !f.pad_id) return toast.error("Pick a pad");
+    try {
+      await api.post("/wave4/airq/accounts", f);
+      toast.success("Account created"); onSaved();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const toggleAircraft = (id) => {
+    const s = new Set(f.aircraft_ids);
+    s.has(id) ? s.delete(id) : s.add(id);
+    setF({ ...f, aircraft_ids: Array.from(s) });
+  };
+  return (
+    <Modal onClose={onClose} title="New AirQ account">
+      <Select value={f.subtype} onChange={v => setF({...f, subtype:v})} testid="acc-subtype"
+              options={[["pad_operator","Pad operator (one helipad)"],
+                          ["aeromed_admin","Aeromed admin (fleet-wide)"]]}/>
+      <Input placeholder="Full name" value={f.name} onChange={v => setF({...f, name:v})} testid="acc-name"/>
+      <Input placeholder="Email" value={f.email} onChange={v => setF({...f, email:v})} testid="acc-email"/>
+      <Input placeholder="Phone (optional)" value={f.phone} onChange={v => setF({...f, phone:v})} testid="acc-phone"/>
+      <Input placeholder="Temp password (≥ 6 chars)" value={f.password} onChange={v => setF({...f, password:v})} testid="acc-pw"/>
+      {f.subtype === "pad_operator" && (
+        <Select value={f.pad_id} onChange={v => setF({...f, pad_id:v})} testid="acc-pad"
+                options={[["","— pick pad —"], ...pads.map(p => [p.id, p.name])]}/>
+      )}
+      {f.subtype === "aeromed_admin" && (
+        <>
+          <div className="text-[11px] uppercase tracking-wider text-[#8A8780] mt-2">
+            Aircraft ({f.aircraft_ids.length} selected · leave blank for full fleet)
+          </div>
+          <div className="max-h-32 overflow-y-auto border rounded p-2 mb-2">
+            {aircraft.length === 0 ? <div className="text-xs text-[#8A8780]">No aircraft yet</div>
+              : aircraft.map(a => (
+                <label key={a.id} className="flex items-center gap-2 text-xs py-1">
+                  <input type="checkbox" checked={f.aircraft_ids.includes(a.id)}
+                           onChange={() => toggleAircraft(a.id)}
+                           data-testid={`acc-ac-${a.call_sign}`}/>
+                  <span className="font-mono">{a.call_sign}</span>
+                  <span className="text-[#8A8780]">· {a.kind}</span>
+                </label>
+              ))}
+          </div>
+        </>
+      )}
+      <button onClick={submit} data-testid="acc-save"
+              className="w-full py-2 rounded bg-[#166534] text-white">Create account</button>
     </Modal>
   );
 }

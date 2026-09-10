@@ -151,6 +151,7 @@ from wave3_routes import (  # noqa: E402
 from wave4_routes import (  # noqa: E402
     router as wave4_router,
     me_router as wave4_me_router,
+    airq_auth_router as wave4_airq_auth_router,
     seed_and_backfill as wave4_seed_backfill,
 )
 from wave4_tranche2_routes import (  # noqa: E402
@@ -307,6 +308,7 @@ api_router.include_router(wave3_router)
 api_router.include_router(wave3_me_router)
 api_router.include_router(wave4_router)
 api_router.include_router(wave4_me_router)
+api_router.include_router(wave4_airq_auth_router)
 api_router.include_router(gov_airq_router)
 api_router.include_router(gov_csr_router)
 api_router.include_router(wave4_partner_router)

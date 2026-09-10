@@ -75,10 +75,12 @@ def test_op_schedule_materialise_book_flow(hdrs):
     assert s.status_code == 200
     days = s.json()["days"]
     assert len(days) >= 1
-    slot_id = days[0]["slots"][0]["id"]
-    # Book with InstaBook priority
+    # Book with InstaBook priority — pick a slot far into the future
+    # window so a prior test run hasn't already claimed it
+    slot_id = days[-1]["slots"][-1]["id"]
     b = httpx.post(f"{BASE}/me/op/book", timeout=10, json={
-        "slot_id": slot_id, "customer_name":"OP Test","customer_phone":"9991110000",
+        "slot_id": slot_id, "customer_name":"OP Test",
+        "customer_phone":f"999{uuid.uuid4().hex[:7]}",
         "is_instabook": True, "instabook_tier":"priority"})
     assert b.status_code == 200
     d = b.json()
@@ -87,7 +89,8 @@ def test_op_schedule_materialise_book_flow(hdrs):
     assert d["status"] == "booked"
     # Double-book fails
     b2 = httpx.post(f"{BASE}/me/op/book", timeout=10, json={
-        "slot_id": slot_id, "customer_name":"OP Test 2","customer_phone":"9991110001"})
+        "slot_id": slot_id, "customer_name":"OP Test 2",
+        "customer_phone":f"999{uuid.uuid4().hex[:7]}"})
     assert b2.status_code == 409
     # Check-in
     bid = d["id"]
