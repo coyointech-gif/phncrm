@@ -6,7 +6,8 @@ import { toast } from "sonner";
 import {
   ShieldCheck, FunnelSimple, DownloadSimple, FilePdf, FileCsv,
   CalendarBlank, User, Lightning, Clock, ChartBar, Target,
-  ArrowsClockwise, Users, ListBullets, Hourglass,
+  ArrowsClockwise, Users, ListBullets, Hourglass, Warning, Fingerprint,
+  Globe,
 } from "@phosphor-icons/react";
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -36,6 +37,7 @@ export default function AuditLogs() {
   const [data, setData] = useState({ total: 0, returned: 0, rows: [] });
   const [analytics, setAnalytics] = useState(null);
   const [actors, setActors] = useState([]);
+  const [security, setSecurity] = useState(null);
   const [exporting, setExporting] = useState("");
 
   const qs = useMemo(() => {
@@ -67,10 +69,25 @@ export default function AuditLogs() {
     setLoading(false);
   };
 
+  const loadSecurity = async () => {
+    setLoading(true);
+    try {
+      // Use the date-range from the filter to derive `days` for the API.
+      const from = filters.from_date ? new Date(filters.from_date) : null;
+      const days = from
+        ? Math.max(1, Math.ceil((Date.now() - from.getTime()) / 86400000))
+        : 30;
+      const r = await api.get(`/security/alerts?days=${days}&limit=500`);
+      setSecurity(r.data);
+    } catch (e) { toast.error(formatApiError(e)); }
+    setLoading(false);
+  };
+
   useEffect(() => { loadActors(); }, []);
   useEffect(() => {
     if (tab === "logs") loadLogs();
-    else loadAnalytics();
+    else if (tab === "analytics") loadAnalytics();
+    else if (tab === "security") loadSecurity();
   }, [tab, filters]);
 
   const downloadExport = async (kind) => {
@@ -185,12 +202,13 @@ export default function AuditLogs() {
         {[
           { id: "logs", label: "Event Log", Icon: ListBullets },
           { id: "analytics", label: "Analytics", Icon: ChartBar },
+          { id: "security", label: "Security Alerts", Icon: Warning },
         ].map(t => (
           <button key={t.id} onClick={() => setTab(t.id)}
                   data-testid={`tab-${t.id}`}
                   className={`inline-flex items-center gap-2 px-4 h-10 rounded-md text-sm font-medium transition
                     ${tab === t.id
-                      ? "bg-[#2D5A27] text-white"
+                      ? (t.id === "security" ? "bg-[#B12A1E] text-white" : "bg-[#2D5A27] text-white")
                       : "border border-[#E5E2D9] text-[#5C5A55] hover:bg-[#F7F6F2]"}`}>
             <t.Icon size={14} weight="duotone"/> {t.label}
           </button>
@@ -199,8 +217,10 @@ export default function AuditLogs() {
 
       {tab === "logs" ? (
         <LogsTab data={data} loading={loading}/>
-      ) : (
+      ) : tab === "analytics" ? (
         <AnalyticsTab data={analytics} loading={loading}/>
+      ) : (
+        <SecurityTab data={security} loading={loading} reload={loadSecurity}/>
       )}
     </AppShell>
   );
@@ -447,6 +467,193 @@ function ListCard({ title, subtitle, rows, metricLabel, accent, testid }) {
             </div>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+
+/* ---------------- SECURITY ALERTS TAB (Iter 237) ---------------- */
+function SecurityTab({ data, loading, reload }) {
+  const [filter, setFilter] = useState("all");   // all | probe | adentry_visit | new_devices
+  if (loading || !data) {
+    return (
+      <div className="bg-white border border-[#E5E2D9] rounded-md p-12 text-center text-[#8A8780]"
+             data-testid="security-tab-loading">
+        {loading ? "Scanning intrusion attempts…" : "No security data yet."}
+      </div>
+    );
+  }
+  const { totals = {}, top_ips = [], top_paths = [], rows = [] } = data;
+  const filtered = rows.filter(r => {
+    if (filter === "all")           return true;
+    if (filter === "probe")         return r.kind === "probe";
+    if (filter === "adentry_visit") return r.kind === "adentry_visit";
+    if (filter === "new_devices")   return r.kind === "adentry_visit" && (r.visits || 1) === 1;
+    return true;
+  });
+  return (
+    <div className="space-y-4" data-testid="security-tab">
+      {/* KPIs */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <Kpi label="Bot probes" value={totals.probes} Icon={Warning} accent="#B12A1E"/>
+        <Kpi label="/adentry visits" value={totals.adentry_visits} Icon={ShieldCheck} accent="#0B2B66"/>
+        <Kpi label="New devices" value={totals.new_devices} Icon={Fingerprint} accent="#C9A227"/>
+        <Kpi label="Top offender hits"
+              value={top_ips[0]?.hits || 0} Icon={Globe} accent="#2D5A27"/>
+      </div>
+      {/* Top IPs + Top paths */}
+      <div className="grid md:grid-cols-2 gap-4">
+        <div className="bg-white border border-[#E5E2D9] rounded-md">
+          <div className="px-4 py-3 border-b border-[#E5E2D9] flex items-center gap-2">
+            <Globe size={14} weight="duotone" color="#B12A1E"/>
+            <div className="font-heading text-sm">Top offending IPs</div>
+            <div className="flex-1"/>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">
+              {top_ips.length} unique
+            </div>
+          </div>
+          {top_ips.length === 0 ? (
+            <div className="p-6 text-sm text-[#8A8780] text-center">No probe activity in this window.</div>
+          ) : (
+            <div className="divide-y" data-testid="security-top-ips">
+              {top_ips.map((r, i) => (
+                <div key={r.ip} className="p-3 flex items-start gap-3">
+                  <div className="w-6 text-[11px] font-mono text-[#8A8780] text-right">{i + 1}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-mono text-xs text-[#1A1A1A]">{r.ip}</div>
+                    <div className="text-[10px] text-[#8A8780] mt-0.5 truncate">
+                      {(r.paths_sample || []).slice(0, 3).join(" · ") || "—"}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-sm font-mono text-[#B12A1E]">{r.hits}</div>
+                    <div className="text-[10px] text-[#8A8780]">hits</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="bg-white border border-[#E5E2D9] rounded-md">
+          <div className="px-4 py-3 border-b border-[#E5E2D9] flex items-center gap-2">
+            <Target size={14} weight="duotone" color="#B12A1E"/>
+            <div className="font-heading text-sm">Most-probed paths</div>
+            <div className="flex-1"/>
+            <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">
+              {top_paths.length} paths
+            </div>
+          </div>
+          {top_paths.length === 0 ? (
+            <div className="p-6 text-sm text-[#8A8780] text-center">No probes logged in this window.</div>
+          ) : (
+            <div className="divide-y" data-testid="security-top-paths">
+              {top_paths.map((r, i) => (
+                <div key={r.path} className="p-3 flex items-center gap-3">
+                  <div className="w-6 text-[11px] font-mono text-[#8A8780] text-right">{i + 1}</div>
+                  <div className="flex-1 font-mono text-xs truncate">{r.path}</div>
+                  <div className="text-sm font-mono text-[#B12A1E]">{r.hits}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Filter chips + refresh */}
+      <div className="flex items-center gap-2 flex-wrap">
+        {[
+          ["all",           "All events"],
+          ["probe",         "Bot probes"],
+          ["adentry_visit", "/adentry visits"],
+          ["new_devices",   "New devices only"],
+        ].map(([id, label]) => (
+          <button key={id} onClick={() => setFilter(id)}
+                    data-testid={`security-filter-${id}`}
+                    className={`text-[11px] px-3 py-1.5 rounded border ${
+                      filter === id
+                        ? "bg-[#B12A1E] text-white border-[#B12A1E]"
+                        : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+            {label}
+          </button>
+        ))}
+        <div className="flex-1"/>
+        <button onClick={reload} data-testid="security-refresh"
+                  className="text-[11px] px-3 py-1.5 rounded border border-[#E5E2D9] text-[#5C5A55] hover:bg-[#F7F6F2] inline-flex items-center gap-1">
+          <ArrowsClockwise size={11} weight="bold"/> Refresh
+        </button>
+      </div>
+
+      {/* Event feed */}
+      <div className="bg-white border border-[#E5E2D9] rounded-md">
+        <div className="px-6 py-4 border-b border-[#E5E2D9] flex items-center gap-2">
+          <Warning size={16} weight="fill" color="#B12A1E"/>
+          <div className="font-heading">Security event feed</div>
+          <div className="flex-1"/>
+          <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780]">
+            {filtered.length} events
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm" data-testid="security-feed-table">
+            <thead>
+              <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
+                <th className="px-4 py-3">When</th>
+                <th className="px-4 py-3">Kind</th>
+                <th className="px-4 py-3">Path / Device</th>
+                <th className="px-4 py-3">IP</th>
+                <th className="px-4 py-3">User-Agent</th>
+                <th className="px-4 py-3">Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.length === 0 && (
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-[#8A8780]">
+                  No events match this filter.
+                </td></tr>
+              )}
+              {filtered.map((r, i) => (
+                <tr key={r.id} data-testid={`security-row-${r.id}`}
+                      className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
+                  <td className="px-4 py-2.5 font-mono text-[11px] text-[#5C5A55] whitespace-nowrap">
+                    {fmtTs(r.at)}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    {r.kind === "probe" ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#FEE2E2] text-[#B12A1E]">
+                        <Warning size={10} weight="fill"/> Probe
+                      </span>
+                    ) : (r.visits || 1) === 1 ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#FEF3C7] text-[#B45309]">
+                        <Fingerprint size={10} weight="fill"/> New device
+                      </span>
+                    ) : (
+                      <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#E0E7FF] text-[#4338CA]">
+                        Revisit ×{r.visits}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5 font-mono text-[11px] text-[#1A1A1A] max-w-[240px] truncate">
+                    {r.kind === "probe"
+                      ? (r.path || "—")
+                      : `${r.platform || "?"} · ${r.screen || ""} · ${r.tz || ""} · ${r.lang || ""}`}
+                  </td>
+                  <td className="px-4 py-2.5 font-mono text-[11px] text-[#5C5A55]">{r.ip || "—"}</td>
+                  <td className="px-4 py-2.5 text-[10px] text-[#8A8780] max-w-[240px] truncate">
+                    {r.user_agent || r.last_ua || "—"}
+                  </td>
+                  <td className="px-4 py-2.5 text-[11px] text-[#5C5A55]">
+                    {r.kind === "probe"
+                      ? <>Pattern <code className="text-[#B12A1E]">{r.pattern}</code>
+                          {r.referer ? <> · ref <span className="text-[#8A8780]">{r.referer.slice(0, 40)}</span></> : null}</>
+                      : <>Fingerprint <code>{(r.fingerprint || "").slice(0, 12)}</code>
+                          {r.referrer ? <> · ref <span className="text-[#8A8780]">{r.referrer.slice(0, 40)}</span></> : null}</>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

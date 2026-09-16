@@ -6,6 +6,8 @@ import {
   Flask, Bandaids, Drop, Pill, Trash,
 } from "@phosphor-icons/react";
 
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+
 /**
  * Premium "waste stream misplaced" 404 page.
  * - Top-left rescigo logo (link to /).
@@ -16,6 +18,20 @@ import {
 export default function NotFound() {
   useEffect(() => {
     document.title = "Page not found · Rescigo Health";
+    // Iter 237 — fire a security beacon so probe attempts on suspicious
+    // paths (e.g. /wp-admin, /.env, /phpmyadmin) get logged. Server-side
+    // decides whether the path is suspicious; legit typos are ignored.
+    try {
+      fetch(`${BACKEND_URL}/api/security/probe-beacon`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: window.location.pathname,
+          referrer: document.referrer || "",
+        }),
+        keepalive: true,
+      }).catch(() => { /* silent */ });
+    } catch { /* ignore */ }
   }, []);
 
   // Floating waste icons (deterministic positions, framer animations)

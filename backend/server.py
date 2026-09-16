@@ -160,6 +160,12 @@ from wave4_tranche2_routes import (  # noqa: E402
     staff_router as wave4_staff_router,
     seed_and_backfill as wave4_t2_seed_backfill,
 )
+from security_alerts_routes import (  # noqa: E402
+    router as security_router,
+    public_router as security_public_router,
+    SecurityMiddleware,
+    seed_security_indexes,
+)
 from billing_rollup_routes import router as billing_rollup_router  # noqa: E402
 from about_routes import (  # noqa: E402
     public_router as about_public_router,
@@ -333,6 +339,8 @@ api_router.include_router(hospital_customer_router)
 api_router.include_router(emdispatch_public_router)
 api_router.include_router(emdispatch_hospital_router)
 api_router.include_router(emdispatch_admin_router)
+api_router.include_router(security_router)
+api_router.include_router(security_public_router)
 
 app.include_router(api_router)
 
@@ -359,6 +367,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Iter 237 · Security probe middleware — catches bot scans for
+# /admin, /wp-admin, /phpmyadmin, /.env, etc. Runs OUTSIDE the
+# api_router prefix (root paths), returns 404, logs to security_alerts.
+app.add_middleware(SecurityMiddleware)
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -477,6 +490,10 @@ async def startup_event():
         await wave4_t2_seed_backfill()
     except Exception as _e:   # noqa: BLE001
         logger.warning(f"wave4 tranche2 seed skipped: {_e}")
+    try:
+        await seed_security_indexes()
+    except Exception as _e:   # noqa: BLE001
+        logger.warning(f"security indexes skipped: {_e}")
     try:
         start_review_prompt_loop()
     except Exception as _e:   # noqa: BLE001

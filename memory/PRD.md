@@ -6,6 +6,81 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 237 (2026-02) — Security Alerts tab + Customer app "Forgot passcode" fix
+
+**Bug fix** — Customer `/me/login` "Forgot passcode? Log in with OTP"
+now actually sends an OTP and shows the simple 6-digit OTP entry
+(STEP 2 · VERIFY OTP) instead of the confusing "reset passcode"
+form that required knowing a fresh 6-digit PIN up front. The reset
+flow is still available as a small secondary link ("Or reset my
+passcode with a fresh code").
+- File: `pages/me/MeLogin.jsx` — `switchToOtp` now calls
+  `/public/customer/login/otp` + `setMode("otp")`; a new
+  `startPasscodeReset` handler keeps the old reset-passcode flow one
+  tap away. New testid `me-reset-pin`.
+
+**Feature — Security Alerts** (new tab under System → Audit Logs).
+
+Backend (`security_alerts_routes.py` + Starlette middleware, ~250 LOC).
+- **`SecurityMiddleware`** intercepts every request and matches the path
+  (with an optional `/api/` prefix stripped) against a regex list of
+  well-known bot probes: `/wp-admin`, `/wp-login.php`, `/wpadmin`,
+  `/wordpress`, `/administrator`, `/phpmyadmin`, `/pma`, `/.env`,
+  `/.git`, `/.aws`, `/config.*`, `/backup*`, `/setup.php`,
+  `/install.php`, `/xmlrpc.php`, `/manager`, `/vendor/phpunit/`,
+  `/cgi-bin/`, `/actuator`, `/HNAP1/`, `/boaform/`, `/superadmin`,
+  `/admin(.php)`, `/adminpanel`, `/admincp`. Legit `/api/admin/*` and
+  `/adentry` are explicitly whitelisted. Matches are logged to
+  `security_alerts` (kind=`probe`, ip, ua, path, method, referer,
+  pattern) and responded to with a bare 404.
+- **`POST /security/probe-beacon`** (public) — the React 404 page
+  beacons `{ path, referrer }`. Server re-runs the pattern check so
+  legit typos are silently ignored, real probes get logged.
+- **`POST /security/adentry-visit`** (public) — beacon fired from
+  `AdminEntry.jsx` on mount. Stores `{ip, fingerprint, screen, tz,
+  lang, platform, referrer, visits}` in `security_alerts`
+  (kind=`adentry_visit`) keyed by `sha256(ip|fingerprint)` — first
+  occurrence = new device, subsequent = revisit with visit counter.
+- **`GET /security/alerts`** (superadmin/admin) — window-scoped feed
+  with totals (probes, adentry_visits, new_devices), top offender IPs,
+  most-probed paths, and paged rows. Filters: `kind`, `days`,
+  `only_new_devices`, `limit`.
+- Indexes on `(kind, at)`, `(ip, at)`, `(kind, combo_hash)`.
+
+Frontend.
+- **NotFound page** (`pages/marketing/NotFound.jsx`) now fires the
+  probe beacon in `useEffect` — every 404 renders in React ends up
+  reported to the backend for server-side classification.
+- **AdminEntry** (`/adentry`) fires the adentry beacon on mount
+  with a stable browser+screen+tz fingerprint hash.
+- **AuditLogs page** — added third tab **Security Alerts**
+  (`data-testid="tab-security"`) with red accent theme. Renders:
+  4 KPI tiles (Bot probes · /adentry visits · New devices · Top
+  offender hits), Top offending IPs card, Most-probed paths card,
+  filter chips (All events · Bot probes · /adentry visits · New
+  devices only), and a Security event feed table with kind badges
+  (Probe / New device / Revisit ×N), IP, UA, and Detail column
+  showing pattern + referrer.
+
+**Verified**
+- Pytest `tests/test_iter237_security_alerts.py`: **12/12 green**
+  (probe middleware flags `/wp-admin` + all `/api/wp-admin` variants
+  with 404 · legit `/api/auth/me` still returns 401 not 404 ·
+  adentry beacon first hit = new_device · repeat hits bump visit
+  counter · probe-beacon logs suspicious paths + ignores typos ·
+  alerts listing returns totals+top_ips+top_paths+rows ·
+  kind + only_new_devices filters ·  non-admin 401/403 · missing
+  token 401).
+- Regression: pad_operator (iter236) + wave4 (iter229) +
+  airq accounts (iter232) = **38/38 green · zero regressions**.
+- Screenshots: `/audit-logs` → Security Alerts tab renders 4 KPIs +
+  Top IPs + Top paths + event feed with color-coded badges.
+- Customer app OTP fix screenshot: `/me/login` → tap "Forgot
+  passcode? Log in with OTP" → now shows "STEP 2 · VERIFY OTP" with
+  demo OTP banner instead of the reset form.
+
+---
+
 ### Iter 236 (2026-02) — Pad Operator Portal (Sidebar) · Profile · Settings · On/Off · Dispatches · Staff · Revenue
 
 **Ask** — For pad_operator subtype (helipad/dronepad/airport owner), add

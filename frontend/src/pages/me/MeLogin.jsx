@@ -111,8 +111,21 @@ export default function MeLogin() {
   const skipPinSet = () => { /* removed — passcode is now mandatory */ };
 
   const switchToOtp = async () => {
-    // Iter 138 — "Forgot passcode?" fires the email-first reset flow.
-    // Backend sends the OTP to the registered email (SMS fallback).
+    // The button says "Log in with OTP" so behave literally: send an
+    // OTP challenge and switch to the simple OTP step. If the customer
+    // later remembers their passcode they can change PIN from settings;
+    // if they truly want a full reset they can tap the small link below.
+    setMode("otp");
+    setPin("");
+    setOtp("");
+    setNewPin("");
+    setConfirmPin("");
+    setDevOtp("");
+    await sendOtp();
+  };
+
+  const startPasscodeReset = async () => {
+    // Full "reset my passcode" flow — OTP + new PIN in one form.
     setMode("forgot");
     setPin("");
     setOtp("");
@@ -386,6 +399,11 @@ export default function MeLogin() {
                         data-testid="me-forgot-pin"
                         className="w-full text-xs text-[#DC2626] underline inline-flex items-center justify-center gap-1">
                   <KeyReturn size={12}/>Forgot passcode? Log in with OTP
+                </button>
+                <button type="button" onClick={startPasscodeReset}
+                        data-testid="me-reset-pin"
+                        className="w-full text-[11px] text-[#8A8780] hover:text-[#DC2626] underline">
+                  Or reset my passcode with a fresh code
                 </button>
               </form>
             ) : (

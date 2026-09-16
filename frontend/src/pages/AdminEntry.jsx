@@ -56,6 +56,20 @@ export default function AdminEntry() {
   useEffect(() => {
     axios.get(`${API}/public/branding`).then((r) => setBranding(r.data)).catch(() => {});
     setIp(`${navigator.platform || "unknown"} · ${(navigator.language || "")}`.slice(0, 40));
+    // Iter 237 — beacon /adentry mount for security audit (new-device
+    // detection). Fingerprint uses stable browser+screen signals.
+    try {
+      const fp = `${navigator.userAgent || ""}|${navigator.platform || ""}|${screen.width}x${screen.height}|${(new Date()).getTimezoneOffset()}|${navigator.language || ""}`;
+      const hash = Array.from(fp).reduce((a, c) => ((a << 5) - a + c.charCodeAt(0)) | 0, 0).toString(36);
+      axios.post(`${API}/security/adentry-visit`, {
+        fingerprint: `${hash}-${fp.length}`,
+        screen: `${screen.width}x${screen.height}`,
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        lang: navigator.language,
+        platform: navigator.platform,
+        referrer: document.referrer || "",
+      }).catch(() => { /* silent */ });
+    } catch { /* ignore */ }
   }, []);
 
   // Countdown for OTP TTL
