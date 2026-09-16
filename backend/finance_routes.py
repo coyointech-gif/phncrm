@@ -108,6 +108,8 @@ class ManualInvoiceIn(BaseModel):
     # QR bags to a manual invoice so chain-of-custody is preserved even for
     # office-created bills. Each entry gets `collected` on save.
     attach_qr_bags: List[str] = Field(default_factory=list)
+    # Iter 238 · Optional link back to an SR that produced this manual bill.
+    source_sr_id: Optional[str] = None
 
 
 class CreateOrderIn(BaseModel):
@@ -705,6 +707,7 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         "created_by_role": user.get("role"),
         "created_at": now_iso(),
         "date": today_iso_date,
+        "source_sr_id": body.source_sr_id,
     }
     # Public ebill URL — full URL with custom domain when configured
     base = await _public_base_url_for_tenant(request, tid)
@@ -1272,6 +1275,132 @@ async def bulk_delete_invoices(
                 meta={"deleted": r.deleted_count, "all": body.all,
                        "invoice_nos": nos[:10]})
     return {"deleted": r.deleted_count}
+
+
+@router.get("/finance/invoices/nearby")
+async def list_nearby_invoices(
+    customer_id: str,
+    service_date: str,                # YYYY-MM-DD
+    window_days: int = 2,
+    user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW)),
+):
+    """Iter 238 · Duplicate-bill guardrail.
+
+    Returns any invoices for the given `customer_id` whose `service_date`
+    (or, if absent, `created_at`) falls within `service_date ± window_days`.
+    Used by the Manual Invoice builder (and SR-based invoice creation) to
+    warn the user before generating a potential duplicate bill.
+
+    Response rows include the fields the heads-up modal needs to display:
+    - id, invoice_no, service_date, created_at
+    - field_staff_id / field_staff_name (the person who did the work)
+    - billed_by_id  / billed_by_name  (the user who created the invoice)
+    - package_id    / package_name    / package_lines (readable summary)
+    - total, subtotal, payment_status, status
+    """
+    from datetime import datetime as _dt, timedelta as _td
+    try:
+        anchor = _dt.strptime(service_date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(400, "service_date must be YYYY-MM-DD")
+    window_days = max(0, min(int(window_days or 0), 14))
+    lo = (anchor - _td(days=window_days)).isoformat()
+    hi = (anchor + _td(days=window_days)).isoformat()
+
+    tid = user["tenant_id"]
+    # Match on invoice.service_date when present, else fall back to
+    # created_at truncated to date.
+    q = {
+        "tenant_id": tid,
+        "customer_id": customer_id,
+        "status": {"$ne": "cancelled"},
+        "$or": [
+            {"service_date": {"$gte": lo, "$lte": hi}},
+            {"$and": [
+                {"service_date": {"$exists": False}},
+                {"created_at": {"$gte": lo,
+                                    "$lte": f"{hi}T23:59:59.999999+00:00"}},
+            ]},
+        ],
+    }
+    rows = await db.invoices.find(q, {"_id": 0}).sort("service_date", -1) \
+        .to_list(50)
+
+    # Enrich each row with human-friendly names.
+    staff_ids = {r.get("field_staff_id") for r in rows if r.get("field_staff_id")}
+    billed_ids = {r.get("created_by") for r in rows if r.get("created_by")}
+    all_ids = list(staff_ids | billed_ids)
+    staff_map: dict[str, str] = {}
+    if all_ids:
+        async for s in db.staff.find(
+            {"id": {"$in": all_ids}, "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1}):
+            staff_map[s["id"]] = s.get("name") or ""
+        async for u in db.users.find(
+            {"id": {"$in": all_ids}, "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1}):
+            staff_map.setdefault(u["id"], u.get("name") or "")
+
+    pkg_ids = {r.get("package_id") for r in rows if r.get("package_id")}
+    pkg_map: dict[str, str] = {}
+    if pkg_ids:
+        async for p in db.packages.find(
+            {"id": {"$in": list(pkg_ids)}, "tenant_id": tid},
+            {"_id": 0, "id": 1, "name": 1}):
+            pkg_map[p["id"]] = p.get("name") or ""
+
+    def _lines_summary(inv: dict) -> str:
+        items = inv.get("items") or []
+        parts = []
+        for it in items[:6]:
+            label = (it.get("label") or "").strip()
+            qty = it.get("qty")
+            if not label: continue
+            if qty:
+                parts.append(f"{label} × {qty}")
+            else:
+                parts.append(label)
+        return " · ".join(parts)[:220]
+
+    out = []
+    for r in rows:
+        anchor_date = r.get("service_date") or (r.get("created_at") or "")[:10]
+        try:
+            days_off = (
+                _dt.strptime(anchor_date, "%Y-%m-%d").date() - anchor
+            ).days
+        except Exception:
+            days_off = None
+        out.append({
+            "id":                r.get("id"),
+            "invoice_no":        r.get("invoice_no"),
+            "service_date":      r.get("service_date"),
+            "created_at":        r.get("created_at"),
+            "days_from_target":  days_off,
+            "same_day":          days_off == 0,
+            "field_staff_id":    r.get("field_staff_id"),
+            "field_staff_name":  staff_map.get(r.get("field_staff_id") or "", ""),
+            "billed_by_id":      r.get("created_by"),
+            "billed_by_name":    staff_map.get(r.get("created_by") or "", ""),
+            "package_id":        r.get("package_id"),
+            "package_name":      pkg_map.get(r.get("package_id") or "", ""),
+            "package_lines":     _lines_summary(r),
+            "subtotal":          r.get("subtotal") or 0,
+            "gst_amount":        r.get("gst_amount") or 0,
+            "total":             r.get("total") or 0,
+            "payment_status":    r.get("payment_status"),
+            "status":            r.get("status"),
+            "payment_method":    r.get("payment_method"),
+            "paid_at":           r.get("paid_at"),
+        })
+    return {
+        "count":       len(out),
+        "same_day":    sum(1 for x in out if x["same_day"]),
+        "window_days": window_days,
+        "target_date": anchor.isoformat(),
+        "rows":        out,
+    }
 
 
 @router.get("/finance/invoices/drafts")

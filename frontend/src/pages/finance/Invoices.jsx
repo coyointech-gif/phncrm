@@ -4,6 +4,7 @@ import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { thermalPrint, pairPrinter } from "../../lib/thermalPrinter";
 import DangerZoneModal from "../../components/DangerZoneModal";
+import NearbyInvoicesModal from "../../components/NearbyInvoicesModal";
 import { buildInvoiceReceipt } from "../../lib/receiptBuilder";
 import {
   Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
@@ -21,6 +22,7 @@ const STATUS_STYLE = {
 export default function Invoices() {
   const [items, setItems] = useState([]);
   const [openNew, setOpenNew] = useState(false);
+  const [prefill, setPrefill] = useState(null);
   const [openPay, setOpenPay] = useState(null);
   const [selected, setSelected] = useState(new Set());
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -29,6 +31,22 @@ export default function Invoices() {
   const [dzBusy, setDzBusy] = useState(false);
   const { user } = useAuth();
   const isSuper = user?.role === "superadmin";
+
+  // Iter 238 · Auto-open the Manual Invoice builder pre-filled from an
+  // SR when the URL carries ?prefill=<base64-json>.
+  useEffect(() => {
+    try {
+      const p = new URLSearchParams(window.location.search).get("prefill");
+      if (!p) return;
+      const decoded = JSON.parse(decodeURIComponent(atob(p)));
+      setPrefill(decoded);
+      setOpenNew(true);
+      // strip the query so a refresh doesn't reopen it
+      const url = new URL(window.location.href);
+      url.searchParams.delete("prefill");
+      window.history.replaceState({}, "", url.toString());
+    } catch { /* ignore malformed prefill */ }
+  }, []);
 
   // Iter 139 — filters + summary + exports
   const [filters, setFilters] = useState({
@@ -496,7 +514,9 @@ export default function Invoices() {
         </div>
       </div>
 
-      {openNew && <InvoiceBuilder onClose={() => setOpenNew(false)} onSaved={load}/>}
+      {openNew && <InvoiceBuilder initial={prefill}
+                                       onClose={() => { setOpenNew(false); setPrefill(null); }}
+                                       onSaved={load}/>}
       {openPay && <PaymentModal invoice={openPay} onClose={() => setOpenPay(null)} onDone={load}/>}
       {consolidatedOpen && (
         <ConsolidatedModal
@@ -667,7 +687,7 @@ const InvoiceBulkDeleteModal = ({ mode, count, onClose, onConfirm }) => {
   );
 };
 
-function InvoiceBuilder({ onClose, onSaved }) {
+function InvoiceBuilder({ onClose, onSaved, initial }) {
   const [customers, setCustomers] = useState([]);
   const [services, setServices] = useState([]);
   const [serviceCategories, setServiceCategories] = useState([]);
@@ -678,25 +698,28 @@ function InvoiceBuilder({ onClose, onSaved }) {
   const [packages, setPackages] = useState([]);
   const [settings, setSettings] = useState(null);
 
-  const [mode, setMode] = useState("walkin"); // walkin or existing
-  const [customerId, setCustomerId] = useState("");
+  const [mode, setMode] = useState(initial?.customer_id ? "existing" : "walkin"); // walkin or existing
+  const [customerId, setCustomerId] = useState(initial?.customer_id || "");
   const [walkinName, setWalkinName] = useState("");
   const [serviceId, setServiceId] = useState("");
-  const [serviceCategoryId, setServiceCategoryId] = useState("");
-  const [packageId, setPackageId] = useState("");
+  const [serviceCategoryId, setServiceCategoryId] = useState(initial?.service_category_id || "");
+  const [packageId, setPackageId] = useState(initial?.package_id || "");
   const [wasteLines, setWasteLines] = useState([]);
   const [productLines, setProductLines] = useState([]);
   const [extraIds, setExtraIds] = useState([]);
   const [distance, setDistance] = useState(0);
   const todayIso = () => new Date().toISOString().slice(0, 10);
-  const [serviceDate, setServiceDate] = useState(todayIso());
-  const [dueDate, setDueDate] = useState(todayIso());
-  const [fieldStaffId, setFieldStaffId] = useState("");
+  const [serviceDate, setServiceDate] = useState(initial?.service_date || todayIso());
+  const [dueDate, setDueDate] = useState(initial?.service_date || todayIso());
+  const [fieldStaffId, setFieldStaffId] = useState(initial?.field_staff_id || "");
   const [extraSegments, setExtraSegments] = useState([]); // [{date, field_staff_id, label, amount}]
   // Iter 41 · Manual-invoice QR toggle. When ON, the entered codes get
   // "collected" + chain-of-custody-linked on save.
   const [attachQr, setAttachQr] = useState(false);
   const [qrCodesText, setQrCodesText] = useState("");
+  // Iter 238 · duplicate-bill guardrail
+  const [pendingSubmit, setPendingSubmit] = useState(null);
+  const [srcSrId] = useState(initial?.source_sr_id || "");
   // Iter 136 — customer type-to-search + package auto-apply signals.
   const [custSearch, setCustSearch] = useState("");
   const filteredCustomers = React.useMemo(() => {
@@ -913,8 +936,9 @@ function InvoiceBuilder({ onClose, onSaved }) {
        extraSegments,
        packages, wasteTypes, products, charges, settings, fieldStaff]);
 
-  const submit = async (e) => {
-    e.preventDefault();
+  // Iter 238 · Duplicate guardrail — split submit into two phases so we
+  // can flash the NearbyInvoicesModal between form validation and API POST.
+  const performSave = async () => {
     try {
       const r = await api.post("/finance/invoices", {
         customer_id: mode === "existing" ? customerId : null,
@@ -930,6 +954,7 @@ function InvoiceBuilder({ onClose, onSaved }) {
         service_date: serviceDate,
         due_date: dueDate,
         field_staff_id: fieldStaffId || null,
+        source_sr_id: srcSrId || null,
         consolidated_segments: extraSegments
           .filter(s => s.service_date && (
             (s.package_id || s.waste_lines?.length || s.product_lines?.length || s.extra_charge_ids?.length)
@@ -954,6 +979,17 @@ function InvoiceBuilder({ onClose, onSaved }) {
       toast.success(`Invoice ${r.data.invoice_no} created`);
       onSaved?.(); onClose?.();
     } catch (e) { toast.error(formatApiError(e)); }
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    // For "existing customer" mode, run the duplicate-bill check before
+    // POSTing. Walk-in bills bypass the guard.
+    if (mode === "existing" && customerId && serviceDate) {
+      setPendingSubmit({ customer_id: customerId, service_date: serviceDate });
+      return;
+    }
+    await performSave();
   };
 
   // When a package is selected, auto-populate waste lines grouped by category.
@@ -1002,6 +1038,15 @@ function InvoiceBuilder({ onClose, onSaved }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      {pendingSubmit && (
+        <NearbyInvoicesModal
+          customerId={pendingSubmit.customer_id}
+          serviceDate={pendingSubmit.service_date}
+          windowDays={2}
+          onCancel={() => setPendingSubmit(null)}
+          onProceed={async () => { setPendingSubmit(null); await performSave(); }}
+        />
+      )}
       <div className="bg-white rounded-md w-full max-w-4xl max-h-[92vh] overflow-auto" onClick={e => e.stopPropagation()}>
         <div className="p-6 border-b border-[#E5E2D9] flex items-center justify-between sticky top-0 bg-white z-10">
           <div>

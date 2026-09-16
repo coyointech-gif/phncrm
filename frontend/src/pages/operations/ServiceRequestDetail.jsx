@@ -8,7 +8,9 @@ import { buildSrReceipt } from "../../lib/receiptBuilder";
 import {
   ArrowLeft, PencilSimple, Warning, CheckCircle, XCircle, Calendar,
   CurrencyInr, Clock, X, WhatsappLogo, ArrowsClockwise, MapPin, Truck,
+  Receipt,
 } from "@phosphor-icons/react";
+import NearbyInvoicesModal from "../../components/NearbyInvoicesModal";
 
 const STATE_STYLE = {
   NEW: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -38,6 +40,32 @@ export default function ServiceRequestDetail() {
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
+  // Iter 238 · duplicate-bill guardrail before jumping to /invoices
+  const [nearby, setNearby] = useState(null);
+
+  const goCreateInvoice = () => {
+    // The completed SR pre-fills every relevant invoice field.
+    const svc = r.service_date || r.completed_at?.slice(0, 10)
+                  || r.scheduled_date || r.preferred_date
+                  || new Date().toISOString().slice(0, 10);
+    setNearby({
+      customer_id: r.customer_id,
+      service_date: svc,
+      prefill: {
+        customer_id: r.customer_id,
+        service_category_id: r.service_category_id || null,
+        package_id: r.package_id || null,
+        service_date: svc,
+        field_staff_id: r.assigned_staff_id || null,
+        source_sr_id: r.id,
+      },
+    });
+  };
+
+  const openInvoiceBuilder = (prefill) => {
+    const encoded = btoa(encodeURIComponent(JSON.stringify(prefill)));
+    nav(`/finance/invoices?prefill=${encoded}`);
+  };
 
   const load = async () => {
     try {
@@ -239,6 +267,12 @@ export default function ServiceRequestDetail() {
               <button onClick={() => act("complete", null, "Marked completed")} disabled={busy} data-testid="act-complete"
                       className="w-full h-10 bg-[#2D5A27] hover:bg-[#3A7033] text-white rounded text-sm">
                 Mark Completed
+              </button>
+            )}
+            {r.status === "COMPLETED" && r.customer_id && (
+              <button onClick={goCreateInvoice} data-testid="act-create-invoice"
+                      className="w-full h-10 bg-[#B45309] hover:bg-[#92400E] text-white rounded text-sm inline-flex items-center justify-center gap-2">
+                <Receipt size={14}/>Create Manual Invoice
               </button>
             )}
             {!["COMPLETED","CANCELLED","REJECTED"].includes(r.status) && (
@@ -747,6 +781,17 @@ export default function ServiceRequestDetail() {
             </>
           )}
         </Modal>
+      )}
+
+      {/* Iter 238 · Duplicate-bill guardrail before jumping to /invoices */}
+      {nearby && (
+        <NearbyInvoicesModal
+          customerId={nearby.customer_id}
+          serviceDate={nearby.service_date}
+          windowDays={2}
+          onCancel={() => setNearby(null)}
+          onProceed={() => { openInvoiceBuilder(nearby.prefill); setNearby(null); }}
+        />
       )}
     </AppShell>
   );

@@ -6,6 +6,75 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 238 (2026-02) — Duplicate-bill guardrail · Manual Invoice from SR
+
+**Ask** — When creating a manual invoice for a customer, check the
+selected service date (±2 days) for any existing bills for that same
+customer. If matches exist, show a heads-up modal with each existing
+bill's date, field staff, billed-by, package + quantities, amount and
+payment status. Two buttons: "OK, Close" (cancel) or "Create new
+invoice anyway" (proceed with a duplicate). Also add a "Create Manual
+Invoice" button on completed SR detail pages so the invoice builder
+opens pre-filled from the SR (customer, service_category, package,
+service_date, field staff).
+
+**Backend** (`finance_routes.py`).
+- **`GET /finance/invoices/nearby`** (office+admin+super) — accepts
+  `customer_id`, `service_date` (YYYY-MM-DD) and `window_days` (default
+  2, capped at 14). Matches on `invoice.service_date` with a fallback
+  to `created_at`. Returns rows enriched with `field_staff_name`,
+  `billed_by_name`, `package_name`, a truncated `package_lines`
+  summary, plus computed `days_from_target` and `same_day` flags.
+  Response envelope: `{count, same_day, window_days, target_date,
+  rows[]}`.
+- **`ManualInvoiceIn.source_sr_id`** (Optional) — new field on the
+  create-invoice request; persisted on the invoice doc so any manual
+  bill created from an SR can be traced back to it.
+- Route ordering respected: `/finance/invoices/nearby` sits before
+  `/finance/invoices/{iid}` so FastAPI resolves it as a literal path
+  instead of an invoice-id lookup.
+
+**Frontend**.
+- **`components/NearbyInvoicesModal.jsx`** — reusable guardrail modal.
+  Fetches `/finance/invoices/nearby` on mount. If zero matches,
+  auto-invokes `onProceed({silent:true})` and unmounts (no
+  interruption). Otherwise renders the amber warning card, a table of
+  matches with per-row same-day badge / off-by-N-day chip / payment
+  status pill / date, field staff, billed-by, package name, package
+  lines summary and total (₹ incl. GST). Two testids: `nearby-ok-close`
+  and `nearby-create-anyway`.
+- **Manual Invoice builder** (`pages/finance/Invoices.jsx`) — split
+  `submit()` into `submit` (validates + fires guardrail) and
+  `performSave()` (actual POST). For existing-customer mode with a
+  service date, the guardrail modal pops before the API call and
+  `Create new invoice anyway` calls `performSave()`. Builder also
+  accepts an `initial` prefill prop AND a `?prefill=<base64-json>`
+  URL param so it can be pre-populated from anywhere.
+- **SR Detail** (`pages/operations/ServiceRequestDetail.jsx`) — new
+  "Create Manual Invoice" action button (amber) visible when SR
+  status is `COMPLETED` and a customer is attached. Click opens the
+  guardrail modal directly (does its own nearby check); on
+  `Create new invoice anyway` we `nav("/finance/invoices?prefill=…")`
+  which auto-opens the builder with SR-derived defaults
+  (customer_id, service_category_id, package_id, service_date,
+  field_staff_id, source_sr_id).
+
+**Verified**
+- Pytest `tests/test_iter238_duplicate_invoice_guard.py`: **7/7 green**
+  (same-day match returns with `same_day=true` and days_from_target=0 ·
+  window edges: ±2d catches at window=2, misses at window=1 ·
+  unrelated date returns no match · bad date → 400 · missing token →
+  401 · row shape has all fields the modal renders · `source_sr_id`
+  round-trip persisted).
+- Regression: iter229 + iter236 + iter237 + iter238 = **38/38 green**.
+- Screenshot: Manual invoice builder → picking a customer with an
+  existing same-day invoice → clicking Create Invoice pops the
+  amber guardrail modal with the matched RSG-INV-2026-000197 (SAME
+  DAY · DRAFT · Package: TEST187 · ₹785.56 incl. ₹43.56 GST) and the
+  two "OK, Close" / "Create new invoice anyway" CTAs.
+
+---
+
 ### Iter 237 (2026-02) — Security Alerts tab + Customer app "Forgot passcode" fix
 
 **Bug fix** — Customer `/me/login` "Forgot passcode? Log in with OTP"
