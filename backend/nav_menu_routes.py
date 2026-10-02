@@ -121,14 +121,58 @@ def _default_tenant(request: Request) -> str:
             or os.environ.get("DEFAULT_TENANT_ID", "tenant_rescigo_default"))
 
 
+async def _menu_items_with_site_pages(tenant_id: str, menu_key: str,
+                                              items: list[dict]) -> list[dict]:
+    """Iter 239 · Ensure every page an admin flipped ON under *Public Pages
+    Visibility* (SITE_PAGES → Main group) also appears in the public *main*
+    navigation. Previously the main menu was 100% CMS-driven, so toggling
+    `/health`, `/hygiene`, `/services` ON in Site Pages Visibility had no
+    effect on the top-nav — users had to also edit the Nav Menu, which was
+    non-obvious.
+
+    Rules:
+      • Only applies to the "main" menu.
+      • The current home-page is NEVER added to the menu (it already lives
+        at `/`).
+      • Pages already present in the menu are left in place (admin ordering
+        preserved) — we only *append* missing ones.
+      • A page is appended iff its `menu` flag is ON in Site Pages Visibility.
+    """
+    if menu_key != "main":
+        return items
+    try:
+        from site_pages_routes import SITE_PAGES, _get_doc, _resolve
+    except Exception:   # noqa: BLE001
+        return items
+    doc = await _get_doc(tenant_id)
+    resolved = _resolve(doc.get("pages") or {})
+    home_path = doc.get("home_path") or "/"
+    main_paths_ordered = [p for p in SITE_PAGES if p["group"] == "Main"]
+    existing = {it["path"] for it in items}
+    for p in main_paths_ordered:
+        if p["path"] in ("/", home_path):
+            continue
+        if p["path"] in existing:
+            continue
+        entry = resolved.get(p["path"])
+        if entry and entry.get("menu_enabled"):
+            items.append({"path": p["path"], "label": p["label"],
+                           "enabled": True})
+    return items
+
+
 # ============================================================
 # Public — used by marketing nav, footer, legal block
 # ============================================================
 @public_router.get("/{menu_key}")
 async def public_menu(menu_key: str, request: Request):
-    data = await _read(_default_tenant(request), menu_key)
+    tenant_id = _default_tenant(request)
+    data = await _read(tenant_id, menu_key)
     # Public consumers only see enabled items in display order.
     data["items"] = [it for it in data["items"] if it["enabled"]]
+    # Auto-append Site-Pages-Main entries that admins ticked ON.
+    data["items"] = await _menu_items_with_site_pages(
+        tenant_id, menu_key, data["items"])
     # Hard rule: /adentry must NEVER appear in any public menu, even if
     # an admin accidentally added it via the nav editor. That URL is
     # direct-entry only, not a discoverable link.
@@ -145,10 +189,10 @@ async def public_all_menus(request: Request):
     out = {}
     for k in MENU_KEYS:
         data = await _read(tenant_id, k)
-        # Hide disabled items AND hard-filter `/adentry` — it must never
-        # appear in any public-facing menu regardless of admin edits.
-        out[k] = [it for it in data["items"]
+        items = [it for it in data["items"]
                    if it["enabled"] and it["path"] != "/adentry"]
+        items = await _menu_items_with_site_pages(tenant_id, k, items)
+        out[k] = [it for it in items if it["path"] != "/adentry"]
     return out
 
 

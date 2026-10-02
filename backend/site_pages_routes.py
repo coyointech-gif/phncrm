@@ -53,12 +53,17 @@ SITE_PAGES = [
     {"path": "/services",            "label": "All Services",        "group": "Main"},
     {"path": "/about",               "label": "About Us",            "group": "Main"},
     {"path": "/contact",             "label": "Contact",             "group": "Main"},
+    {"path": "/careers",             "label": "Careers",             "group": "Main"},
 
     # Solutions
     {"path": "/for-government",      "label": "For Government",      "group": "Solutions"},
     {"path": "/for-companies",       "label": "For Companies",       "group": "Solutions"},
     {"path": "/for-healthcare",      "label": "For Healthcare",      "group": "Solutions"},
     {"path": "/training",            "label": "Training & Certification Academy", "group": "Solutions"},
+    {"path": "/airq",                "label": "AirQ (Air Ambulance / Helipad)", "group": "Solutions"},
+    {"path": "/amb-public",          "label": "Ambulance Public Portal", "group": "Solutions"},
+    {"path": "/franchise",           "label": "Franchise Program",   "group": "Solutions"},
+    {"path": "/government",          "label": "Government Portal (public)", "group": "Solutions"},
 
     # Resources
     {"path": "/newsroom",            "label": "Newsroom",            "group": "Resources"},
@@ -66,12 +71,16 @@ SITE_PAGES = [
     {"path": "/csr-sustainability",  "label": "CSR & Sustainability", "group": "Resources"},
     {"path": "/security-compliance", "label": "Security & Compliance", "group": "Resources"},
     {"path": "/investors",           "label": "Investor Relations",  "group": "Resources"},
+    {"path": "/certificates",        "label": "Certificates",         "group": "Resources"},
+    {"path": "/training/home",       "label": "Training Home",        "group": "Resources"},
 
     # Engagement
     {"path": "/game",                "label": "Segregation Challenge (Game)", "group": "Engagement"},
     {"path": "/sdg2030",             "label": "SDG 2030 Impact",     "group": "Engagement"},
     {"path": "/training/verify",     "label": "Certificate Verification", "group": "Engagement"},
     {"path": "/register",            "label": "Public Register",     "group": "Engagement"},
+    {"path": "/quickpay",            "label": "QuickPay (public pay-link)", "group": "Engagement"},
+    {"path": "/qr",                  "label": "QR Scanner (public)",  "group": "Engagement"},
 
     # Legal
     {"path": "/terms",               "label": "Terms of Service",    "group": "Legal"},

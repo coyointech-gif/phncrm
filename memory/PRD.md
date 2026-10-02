@@ -6,6 +6,49 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 239 (2026-02) — Site Pages ↔ Main Menu auto-inject + catalog expansion
+
+**Ask** — "/hygiene, /health, /services pages not showing in main menu
+(even if ON in Public Pages Visibility); currently only the home-page
+path renders. Also, list ALL pages we created in Public Pages
+Visibility — many pages are missing."
+
+**Backend**.
+- **`site_pages_routes.SITE_PAGES`** — catalog expanded from 22 → 31
+  entries. Added: `/careers` (Main), `/airq`, `/amb-public`,
+  `/franchise`, `/government` (Solutions), `/certificates`,
+  `/training/home` (Resources), `/quickpay`, `/qr` (Engagement).
+- **`nav_menu_routes._menu_items_with_site_pages`** (new helper) —
+  for the `main` menu key, auto-appends every SITE_PAGES Main-group
+  entry that is menu-enabled AND not already in the CMS-ordered list
+  AND not the current home-page. CMS admin ordering is preserved
+  (CMS items first, auto-appended items follow). Called from both
+  `GET /public/nav-menus/main` and `GET /public/nav-menus`
+  (all-menus convenience).
+- Sign-in / footer / legal menus are **not** affected — the
+  auto-inject only runs for `menu_key == "main"`.
+- Home-page guard: when `set-home` points to a Main page (e.g.
+  `/hygiene`), that path is excluded from the main menu so it isn't
+  duplicated as both the brand-click target and a nav item.
+
+**Verified**
+- Pytest `tests/test_iter239_site_pages_main_menu.py`: **9/9 green**
+  (new catalog entries appear in both public + admin endpoints · each
+  group has ≥1 page · /health, /hygiene, /services, /careers appear
+  in main menu when ON · menu_enabled=false removes the page from
+  main nav · home-page path excluded from menu · the all-menus
+  endpoint applies the same rule · signin menu untouched · CMS
+  ordering preserved before auto-appends · existing toggle round-trip
+  still works).
+- Admin UI: `/admin/site-pages` header now reads **"30 live / 31
+  pages"** and the Main section shows all 7 Main-group pages
+  (Home · Health · Hygiene · All Services · About · Contact · Careers).
+- Public: `/` top-nav now renders Solutions · Resources · For
+  Government · For Companies · For Healthcare · About · Contact ·
+  **Health Services · Hygiene Services · All Services · Careers**.
+
+---
+
 ### Iter 238 (2026-02) — Duplicate-bill guardrail · Manual Invoice from SR
 
 **Ask** — When creating a manual invoice for a customer, check the
