@@ -268,6 +268,119 @@ def _render_daily_health_email(live: list[dict], hidden: list[dict]) -> tuple[st
     return subject, html
 
 
+# ============================================================
+# Toggle-alert batching (iter 239c)
+#
+# Previously every PUT /toggle fired one Resend email per path. A bulk
+# admin edit of 10 pages → 10 emails × 3 recipients each = 30 Resend
+# credits in seconds. We now coalesce toggle alerts: the first flip in
+# a tenant starts a 90-second window, additional flips in that window
+# get appended to a shared buffer, and the whole batch is sent as ONE
+# consolidated email when the window closes.
+# ============================================================
+_TOGGLE_BATCH_WINDOW_SECONDS = int(
+    os.environ.get("SITE_PAGES_TOGGLE_BATCH_SECONDS", "90"))
+_toggle_batches: dict[str, dict] = {}       # tenant_id -> {actor, flips, task}
+
+
+async def _flush_toggle_batch(tenant_id: str) -> None:
+    batch = _toggle_batches.pop(tenant_id, None)
+    if not batch or not batch.get("flips"):
+        return
+    try:
+        from email_service import send_email
+        recipients = await _admin_recipients(tenant_id)
+        if not recipients:
+            return
+        doc = await _get_doc(tenant_id)
+        resolved = _resolve(doc.get("pages") or {})
+        live, hidden = _summary_block(resolved)
+        subject, html = _render_batch_toggle_email(
+            batch["actor"], batch["flips"], live, hidden,
+        )
+        await send_email(
+            to=recipients, subject=subject, html=html,
+            template_kind="site_pages.toggle",
+            tenant_id=tenant_id,
+            tags=[{"name": "category", "value": "site-pages"},
+                   {"name": "kind",     "value": "toggle-batch"}],
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"toggle batch flush failed: {e}")
+
+
+async def _queue_toggle_alert(tenant_id: str, actor: str,
+                                 path: str, enabled: bool):
+    """Append this flip to the tenant's batch; schedule a flush if first."""
+    label = PATH_TO_LABEL.get(path, path)
+    batch = _toggle_batches.get(tenant_id)
+    if batch is None:
+        batch = {"actor": actor, "flips": [], "task": None}
+        _toggle_batches[tenant_id] = batch
+    # The last actor to flip "wins" the From line — mirrors Slack bulk ops.
+    batch["actor"] = actor
+    batch["flips"].append({"path": path, "label": label, "enabled": enabled,
+                              "at": now_iso()})
+    if batch["task"] is None:
+        async def _delayed():
+            await asyncio.sleep(_TOGGLE_BATCH_WINDOW_SECONDS)
+            await _flush_toggle_batch(tenant_id)
+        batch["task"] = asyncio.create_task(_delayed())
+
+
+def _render_batch_toggle_email(actor: str, flips: list[dict],
+                                   live: list[dict], hidden: list[dict]
+                                  ) -> tuple[str, str]:
+    """One email summarising N page flips. Replaces N × per-flip emails."""
+    from email_service import _wrap
+    now_hidden = sum(1 for f in flips if not f["enabled"])
+    now_live   = sum(1 for f in flips if f["enabled"])
+    if len(flips) == 1:  # fall back to single-flip style for N=1
+        f = flips[0]
+        return _render_toggle_email(actor, f["label"], f["path"],
+                                        f["enabled"], live, hidden)
+    rows = "".join(
+        f'<tr>'
+        f'<td style="padding:6px 0;border-bottom:1px solid #F1EFE7;color:#1A1A1A;font-size:13px;">'
+        f'  <span style="color:{"#2D5A27" if f["enabled"] else "#B12A1E"};font-weight:600;">'
+        f'    {"● live" if f["enabled"] else "○ hidden"}'
+        f'  </span>'
+        f'  &nbsp; {f["label"]}'
+        f'</td>'
+        f'<td style="padding:6px 0;border-bottom:1px solid #F1EFE7;color:#8A8780;font-family:monospace;font-size:11px;text-align:right;">{f["path"]}</td>'
+        f'</tr>'
+        for f in flips
+    )
+    body = f"""
+      <tr><td style="padding:28px 32px 8px 32px;">
+        <div style="display:inline-block;padding:6px 12px;border-radius:999px;
+                    background:#0A25401A;color:#0A2540;
+                    font-size:11px;letter-spacing:0.22em;text-transform:uppercase;
+                    font-weight:600;margin-bottom:18px;">
+          Site Pages · {len(flips)} changes in {_TOGGLE_BATCH_WINDOW_SECONDS}s
+        </div>
+        <h1 style="margin:0;font-size:22px;line-height:1.25;color:#1A1A1A;font-weight:600;">
+          {now_live} back online · {now_hidden} hidden
+        </h1>
+        <p style="margin:14px 0 0 0;color:#5C5A55;font-size:14px;line-height:1.6;">
+          Toggled by: <strong>{actor}</strong>.
+        </p>
+        <table cellspacing="0" cellpadding="0" style="margin-top:16px;width:100%;">
+          {rows}
+        </table>
+        <p style="margin:20px 0 0 0;color:#5C5A55;font-size:13px;line-height:1.6;">
+          <strong>{len(live)}</strong> live · <strong>{len(hidden)}</strong> hidden across {len(live)+len(hidden)} total pages.
+        </p>
+      </td></tr>
+    """
+    html = _wrap(body, brand_name="Site Pages Visibility",
+                  footer_lines=[
+                      f"Batched update · {len(flips)} toggles merged into one email to protect your email quota.",
+                  ])
+    subject = f"[Rescigo] {len(flips)} page toggles · {now_live} live / {now_hidden} hidden"
+    return subject, html
+
+
 async def _send_toggle_alert(tenant_id: str, actor: str, path: str,
                                 enabled: bool):
     try:
@@ -418,17 +531,15 @@ async def toggle_site_page(body: ToggleIn, user: dict = Depends(ADMIN_DEP)):
                 meta={"page": curr["page"], "menu": curr["menu"],
                        "changed_page": body.enabled is not None,
                        "changed_menu": body.menu_enabled is not None})
-    # Email alert fires only when the public-page visibility ACTUALLY flips
-    # (prev != new). Previously any PUT with `enabled` set would fire an
-    # email even if the value was unchanged — tests and bulk-admin flows
-    # could rapidly burn through the Resend daily quota that way. Iter 239.
+    # Toggle-alert email is BATCHED (iter 239c) — the first flip starts a
+    # 90-second window; all subsequent flips in that window merge into one
+    # consolidated email. Prevents bulk-admin edits from burning Resend
+    # credits (previously 10 flips → 30 Resend credits across recipients).
     if body.enabled is not None and prev_page != curr["page"]:
         try:
             actor = user.get("name") or user.get("email") or user.get("id")
-            asyncio.create_task(
-                _send_toggle_alert(user["tenant_id"], actor,
-                                     body.path, body.enabled),
-            )
+            await _queue_toggle_alert(user["tenant_id"], actor,
+                                           body.path, body.enabled)
         except Exception as e:  # noqa: BLE001
             logger.warning(f"toggle alert dispatch failed: {e}")
     return {"ok": True, "path": body.path,

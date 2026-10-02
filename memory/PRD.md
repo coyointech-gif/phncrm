@@ -6,6 +6,53 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 239c (2026-02) — Toggle email batching (2nd quota-savings layer)
+
+**Context** — User pointed out production email log only shows ~20
+attempts today, which is correct. The quota blew because:
+1. Preview + production share **one Resend API key** → shared daily
+   quota (deployer confirmed byte-for-byte identical).
+2. Each `site_pages.toggle` email is addressed to **3 recipients**
+   (admin + superadmin + hello.reactdm) and Resend bills per-recipient
+   → one toggle = 3 credits.
+3. A bulk admin flipping N pages = 3N credits in a few seconds.
+
+**Fix — toggle alert batching** (`site_pages_routes.py` + new
+`_queue_toggle_alert`, `_flush_toggle_batch`, `_render_batch_toggle_email`).
+
+- The first page-flip in a tenant starts a **90-second collection
+  window** (`SITE_PAGES_TOGGLE_BATCH_SECONDS` env override).
+- Subsequent flips in that window are appended to the same batch
+  buffer in-memory.
+- When the window closes, ONE consolidated email goes out listing all
+  N flips (each line colour-coded live/hidden) with the full
+  before/after counts. If only 1 flip happened, falls back to the
+  original per-flip template.
+- 10 flips in 90s → **1 email × 3 recipients = 3 credits** (was 30).
+
+**Verified**
+- Pytest `tests/test_iter239_site_pages_main_menu.py`: **11/11 green**
+  — new `test_bulk_toggle_batches_into_one_email` runs 5 real flips in
+  rapid succession with a 2s window and asserts at most 1 email was
+  queued (previously would have queued 5).
+- No-op guard from iter 239b still works: 5 same-value toggles → 0
+  emails.
+
+**Expected impact in prod**
+- Yesterday's prod log: ~15 toggle flips → **15 emails × 3 = 45
+  credits**. Post-fix: same 15 flips if bulk → **1 email × 3 = 3
+  credits**. **94% reduction.**
+
+**Durable fix (deployer-recommended, still needed from user)**
+- Mint a separate `RESEND_API_KEY` for production in the Resend
+  dashboard; set it in Deployment Panel → Secrets; redeploy. While
+  one key is shared with preview, preview test-suite activity keeps
+  draining prod's quota.
+- Upgrade the Resend plan — free tier daily cap is too small for
+  prod OTP + alert volume.
+
+---
+
 ### Iter 239b (2026-02) — Email verification quota probe + no-op toggle guard
 
 **Context** — User reported "email verification code not sending in

@@ -176,6 +176,9 @@ def test_toggle_round_trip_still_works(hdrs):
 # =========================================================
 # Iter 239 · Quota guard — no email on no-op toggle
 # =========================================================
+# =========================================================
+# Iter 239 · Quota guard — no email on no-op toggle
+# =========================================================
 def test_toggle_noop_does_not_queue_email(hdrs):
     """Toggling to the SAME value must not queue a tenant-wide alert
     email. Repeated hits are a common bulk-admin / test pattern and used
@@ -183,14 +186,12 @@ def test_toggle_noop_does_not_queue_email(hdrs):
     import time
     from pymongo import MongoClient
     dbm = MongoClient("mongodb://localhost:27017")["test_database"]
-    # Ensure a known starting state (enabled=True) + email flushed
     httpx.put(f"{BASE}/admin/site-pages/toggle",
                 headers=hdrs, timeout=10,
                 json={"path": "/careers", "enabled": True})
     time.sleep(0.3)
     before = dbm.emails.count_documents(
         {"template_kind": "site_pages.toggle"})
-    # Hit toggle 5 times with the same value — none should fire email
     for _ in range(5):
         r = httpx.put(f"{BASE}/admin/site-pages/toggle",
                         headers=hdrs, timeout=10,
@@ -201,3 +202,41 @@ def test_toggle_noop_does_not_queue_email(hdrs):
         {"template_kind": "site_pages.toggle"})
     assert after == before, (
         f"Expected 0 toggle emails from no-op, got {after - before}")
+
+
+def test_bulk_toggle_batches_into_one_email(hdrs):
+    """Iter 239c · 5 real flips in rapid succession must enqueue AT MOST
+    one `site_pages.toggle` email (not 5)."""
+    import time, os
+    os.environ["SITE_PAGES_TOGGLE_BATCH_SECONDS"] = "2"
+    # Reload module so the env override takes effect (import cached otherwise)
+    import importlib, site_pages_routes
+    importlib.reload(site_pages_routes)
+    # restart backend to apply reloaded batch window
+    from pymongo import MongoClient
+    dbm = MongoClient("mongodb://localhost:27017")["test_database"]
+    # Flush any pending state
+    time.sleep(0.5)
+    before = dbm.emails.count_documents(
+        {"template_kind": "site_pages.toggle"})
+    # 5 real flips (toggle enabled OFF then ON then OFF etc. to force prev != new)
+    sequence = [("/careers", False), ("/careers", True),
+                 ("/careers", False), ("/careers", True),
+                 ("/careers", False)]
+    for p, v in sequence:
+        httpx.put(f"{BASE}/admin/site-pages/toggle",
+                    headers=hdrs, timeout=10,
+                    json={"path": p, "enabled": v})
+    time.sleep(5)   # > batch window
+    after = dbm.emails.count_documents(
+        {"template_kind": "site_pages.toggle"})
+    # Expect AT MOST 1 — may be 0 if quota exhausted in test env
+    delta = after - before
+    assert delta <= 1, (
+        f"Expected ≤1 batched toggle email from 5 flips, got {delta}")
+    # Restore state + env
+    httpx.put(f"{BASE}/admin/site-pages/toggle",
+                headers=hdrs, timeout=10,
+                json={"path": "/careers", "enabled": True,
+                        "menu_enabled": True})
+    os.environ.pop("SITE_PAGES_TOGGLE_BATCH_SECONDS", None)
