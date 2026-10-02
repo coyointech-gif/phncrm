@@ -402,6 +402,7 @@ async def toggle_site_page(body: ToggleIn, user: dict = Depends(ADMIN_DEP)):
                  "menu": bool(raw.get("menu", True))}
     else:
         curr = {"page": True, "menu": True}
+    prev_page = curr["page"]
     if body.enabled is not None:
         curr["page"] = body.enabled
     if body.menu_enabled is not None:
@@ -417,9 +418,11 @@ async def toggle_site_page(body: ToggleIn, user: dict = Depends(ADMIN_DEP)):
                 meta={"page": curr["page"], "menu": curr["menu"],
                        "changed_page": body.enabled is not None,
                        "changed_menu": body.menu_enabled is not None})
-    # Email alert fires only when the public-page visibility flips — menu-only
-    # toggles are an admin UX concern and don't warrant a tenant-wide alert.
-    if body.enabled is not None:
+    # Email alert fires only when the public-page visibility ACTUALLY flips
+    # (prev != new). Previously any PUT with `enabled` set would fire an
+    # email even if the value was unchanged — tests and bulk-admin flows
+    # could rapidly burn through the Resend daily quota that way. Iter 239.
+    if body.enabled is not None and prev_page != curr["page"]:
         try:
             actor = user.get("name") or user.get("email") or user.get("id")
             asyncio.create_task(

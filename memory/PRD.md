@@ -6,6 +6,38 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 239b (2026-02) — Email verification quota probe + no-op toggle guard
+
+**Context** — User reported "email verification code not sending in
+production". Preview-side diagnosis revealed:
+
+- Direct `send_email()` probe against Resend from the preview pod
+  returned `RateLimitError: You have reached your daily email sending
+  quota.`
+- `db.emails` showed 202 sends in the last 24h, **184 of which were
+  `site_pages.toggle` admin-alert emails** — the iter 239 regression
+  suite toggles pages ON/OFF and each toggle used to fire a tenant-wide
+  alert even when the new value equalled the current value. That
+  rapidly burned the Resend daily quota.
+
+**Fix** — `site_pages_routes.toggle_site_page` now short-circuits:
+the toggle-alert email is only enqueued when `body.enabled is not None
+AND prev_page != new_page`. No-op toggles (and menu-only toggles) stay
+free of outbound email. New pytest `test_toggle_noop_does_not_queue_email`
+verifies 5 same-value toggles raise 0 `site_pages.toggle` emails.
+
+**Production path** — Dispatched to deployer agent for the actual prod
+RCA: confirm `RESEND_API_KEY` is set in production, verify
+`rescigo.in` is a verified Resend sender domain, and read production
+`db.emails` for the live failure reason. (Can't be done from this
+pod — prod secrets + prod DB are isolated from preview.)
+
+**Verified**
+- Pytest `test_iter239_site_pages_main_menu.py`: **10/10 green**
+  (adds the new no-op guard test).
+
+---
+
 ### Iter 239 (2026-02) — Site Pages ↔ Main Menu auto-inject + catalog expansion
 
 **Ask** — "/hygiene, /health, /services pages not showing in main menu
