@@ -6,6 +6,76 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 243 (2026-02) — FindGPS · Universal Live Tracker + mandatory location gate
+
+**Route · /findgps (superadmin-only)**
+- New dedicated map (Leaflet) showing every logged-in actor on one pane:
+  office/admin users, field staff, partner users, and customers that
+  currently have an active SR / booking. Four distinct hues per kind;
+  offline markers desaturate.
+- Top bar filters: role chips (All / Staff / Office / Partners / Customers)
+  with counts, Online/Offline toggle (2-min window), free-text search
+  (name · phone · ID · SR), Refresh and CSV export.
+- Side list with click-to-select drawer showing name/role/phone/last-ping,
+  with date-picker + Load history that reuses `_segment_trail`
+  (segments / stops / total distance), plus Call & WhatsApp quick actions.
+- Nav item added under "5a. Live Operations" (superadmin-visible only).
+
+**Backend · /app/backend/findgps_routes.py**
+- `GET /api/findgps/overview?role=&online=&q=` — superadmin dep.
+  Aggregates users.last_location + staff_tracking + training_partner_users.last_location
+  + customers.last_location (only when a NEW/QUOTED/APPROVED/SCHEDULED/
+  IN_PROGRESS SR or active health_booking exists). Returns
+  `{entities[], counts{total,online,offline,staff,user,partner,customer},
+   online_window_s=120}`.
+- `POST /api/findgps/ping/user` — any `users` session; validates
+  null-island (422) and accuracy > 200m (422); writes
+  `users.last_location` + inserts a `gps_pings` row (`group=user`).
+- `POST /api/findgps/ping/partner` — partner JWT (lazy import of
+  `get_current_partner_user` to dodge import cycles); same guards +
+  `training_partner_users.last_location`.
+- `GET /api/findgps/entity/{kind}/{id}/history?date=YYYY-MM-DD` — reuses
+  `_segment_trail` from live_routes; validates `kind` ∈ user|staff|partner|customer.
+- `GET /api/findgps/export.csv` — CSV of the current filtered view;
+  header `kind,id,name,role,phone,activity,lat,lng,last_ts,online`.
+- All dashboard endpoints behind `require_roles(ROLE_SUPERADMIN)`.
+
+**Frontend · platform-wide LocationGate**
+- `src/lib/LocationGate.jsx` — wraps every authenticated layout
+  (`AppShell`, `MeLayout`, `PartnerLayout`, `StaffLayout`). On mount,
+  requests `navigator.geolocation.watchPosition`:
+  * Granted → children render AND a 30-second ticker POSTs to the
+    layout-specific `pingPath`.
+  * Denied / unavailable → children are hard-blocked by a
+    "Location access required" screen with Enable & Retry + How-to link.
+  * Mid-session revocation triggers the layout's `onRevoked` logout.
+- Ping paths per layout:
+  * AppShell (office/admin) → `/api/findgps/ping/user`
+  * MeLayout (customer) → `/api/me/location/ping` (existing)
+  * PartnerLayout → `/api/findgps/ping/partner`
+  * StaffLayout → `/api/staff-app/ping` (existing)
+
+**Testing**
+- `tests/test_iter242_findgps.py` (15 cases) · auth 401/403, shape,
+  role/online/search filters, null-island + accuracy caps on ping/user,
+  partner-ping auth guard, history validation, CSV guard.
+- `tests/test_iter242_findgps_extra.py` (10 cases, authored by testing
+  subagent) — parametrized filters, free-text search, full history
+  shape, exact CSV header, customer-visibility toggle (SR add/remove).
+- Full `/findgps` suite 25/25 pass.
+
+**Files**
+- Added: `/app/backend/findgps_routes.py`,
+  `/app/frontend/src/pages/findgps/FindGpsDashboard.jsx`,
+  `/app/frontend/src/lib/LocationGate.jsx`,
+  `/app/backend/tests/test_iter242_findgps.py`,
+  `/app/backend/tests/test_iter242_findgps_extra.py`.
+- Modified: `server.py`, `App.js`, `components/layout/AppShell.jsx`,
+  `components/layout/Sidebar.jsx`, `pages/me/MeLayout.jsx`,
+  `pages/staff-app/StaffLayout.jsx`, `pages/partner/PartnerPages.jsx`.
+
+---
+
 ### Iter 242 (2026-02) — Live Ops · Replay mode + superadmin-only lock
 
 **Replay mode** — Added to the GPS history map (`HistoryMap`).
