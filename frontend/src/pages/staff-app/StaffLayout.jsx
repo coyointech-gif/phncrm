@@ -4,6 +4,7 @@ import { Truck, List, SignOut, Leaf, ArrowLeft, Bell, Storefront, Gear, Package,
 import { useStaffAuth } from "../../lib/staffAuth";
 import { staffApi, getGps } from "../../lib/staffApi";
 import StaffSecuritySettings from "./StaffSecuritySettings";
+import LocationGate from "../../lib/LocationGate";
 
 export default function StaffLayout() {
   const { staff, logout, ready } = useStaffAuth();
@@ -78,6 +79,14 @@ export default function StaffLayout() {
   const onTaskRoute = /^\/staff-app\/tasks\/[^/]+/.test(loc.pathname);
 
   return (
+    <LocationGate
+      pingPath="/api/staff-app/ping"
+      tokenKey="rescigo_staff_token"
+      bodyShape="staff"
+      staffId={staff.id}
+      label="Rescigo Field"
+      onRevoked={() => { try { logout?.(); } catch { /* noop */ } }}
+    >
     <div className="min-h-screen bg-[#F7F6F2]" data-testid="staff-shell">
       <header className="sticky top-0 z-20 bg-[#0F1F0C] text-white">
         <div className="max-w-lg mx-auto flex items-center gap-3 px-4 h-14">
@@ -190,6 +199,7 @@ export default function StaffLayout() {
         </div>
       </nav>
     </div>
+    </LocationGate>
   );
 }
 

@@ -1,10 +1,11 @@
 import React, { useEffect } from "react";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
+import LocationGate from "../../lib/LocationGate";
 
 const APP_NAME = "Rescigo Health";
 
-export default function AppShell({ title, subtitle, actions, children }) {
+function AppShellInner({ title, subtitle, actions, children }) {
   // Iter 138 — Browser tab title shows "Page name · App name" so users
   // can identify tabs when many are open.
   useEffect(() => {
@@ -33,5 +34,18 @@ export default function AppShell({ title, subtitle, actions, children }) {
         </main>
       </div>
     </div>
+  );
+}
+
+export default function AppShell(props) {
+  return (
+    <LocationGate
+      pingPath="/api/findgps/ping/user"
+      tokenKey="rescigo_token"
+      bodyShape="universal"
+      label="Rescigo"
+    >
+      <AppShellInner {...props} />
+    </LocationGate>
   );
 }

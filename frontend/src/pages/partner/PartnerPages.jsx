@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import React, { useEffect, useMemo, useState } from "react";
+import LocationGate from "../../lib/LocationGate";
 import {
   NavLink, Outlet, Link, useNavigate, useParams,
 } from "react-router-dom";
@@ -464,6 +465,13 @@ export function PartnerLayout() {
   if (!me) return <div className="p-12 text-center text-[#5C5A55]">Loading…</div>;
   const primary = me.partner?.primary_color || BLUE;
   return (
+    <LocationGate
+      pingPath="/api/findgps/ping/partner"
+      tokenKey="rescigo_partner_token"
+      bodyShape="universal"
+      label="Rescigo Partner"
+      onRevoked={() => { try { clearPartnerAuth(); } catch { /* noop */ } }}
+    >
     <div className="min-h-screen bg-[#F7F6F2] flex" data-testid="partner-portal">
       <aside className="w-64 bg-white border-r border-[#0B2B66]/10 flex flex-col">
         <div className="p-5 border-b border-[#0B2B66]/10">
@@ -506,6 +514,7 @@ export function PartnerLayout() {
         <Outlet context={{ me, primary }}/>
       </main>
     </div>
+    </LocationGate>
   );
 }
 

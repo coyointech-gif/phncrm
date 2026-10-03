@@ -10,6 +10,7 @@ import { useCustAuth } from "../../lib/customerAuth";
 import { useCustomerCms } from "../../lib/useCustomerCms";
 import MeReminderAlarm from "./MeReminderAlarm";
 import LocationUpdatePrompt from "./LocationUpdatePrompt";
+import LocationGate from "../../lib/LocationGate";
 
 /**
  * Rescigo Health — customer shell (2026 nav revamp)
@@ -140,6 +141,13 @@ export default function MeLayout() {
                      .slice(0, 2).map(s => s[0]?.toUpperCase()).join("");
 
   return (
+    <LocationGate
+      pingPath="/api/me/location/ping"
+      tokenKey="rescigo_cust_token"
+      bodyShape="customer"
+      label="Rescigo Health"
+      onRevoked={() => { try { logout?.(); } catch { /* noop */ } }}
+    >
     <div className="min-h-[100dvh] bg-white font-body text-[#111827]" data-testid="me-shell">
       {/* Centered mobile frame */}
       <div className="mx-auto max-w-[460px] min-h-[100dvh] bg-white shadow-[0_0_60px_rgba(220,38,38,0.06)] relative flex flex-col overflow-x-hidden">
@@ -350,5 +358,6 @@ export default function MeLayout() {
         .animate-slideIn { animation: slideIn 0.22s ease-out; }
       `}</style>
     </div>
+    </LocationGate>
   );
 }

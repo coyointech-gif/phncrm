@@ -135,6 +135,7 @@ import CustomerRewards from "./pages/customers/CustomerRewards";
 import FleetMgmt from "./pages/fleet/FleetMgmt";
 import Operations from "./pages/operations/Operations";
 import LiveDashboard from "./pages/live/LiveDashboard";
+import FindGpsDashboard from "./pages/findgps/FindGpsDashboard";
 import QrInventory from "./pages/qr/QrInventory";
 import DisposalCenter from "./pages/disposal/DisposalCenter";
 import FraudDashboard from "./pages/fraud/FraudDashboard";
@@ -456,6 +457,7 @@ function App() {
             <Route path="/operations/routes/ai-suggest" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><AISuggestRoutes /></P>} />
             <Route path="/operations/routes/:id" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><RouteJobDetail /></P>} />
             <Route path="/live" element={<P roles={["superadmin"]}><LiveDashboard /></P>} />
+            <Route path="/findgps" element={<P roles={["superadmin"]}><FindGpsDashboard /></P>} />
             <Route path="/staff" element={<P><StaffList /></P>} />
             <Route path="/workforce/leaderboard" element={<P><WorkforceLeaderboard /></P>} />
             <Route path="/workforce/shifts" element={<P roles={["superadmin","admin","manager"]}><WorkforceShifts /></P>} />

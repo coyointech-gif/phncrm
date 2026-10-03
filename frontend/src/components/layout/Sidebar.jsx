@@ -132,6 +132,8 @@ const MODULES = [
         roles: ["superadmin", "admin", "manager"] },
       { to: "/live", label: "Live Ops Dashboard", icon: MapTrifold, perm: "operations.live_ops",
         roles: ["superadmin"] },
+      { to: "/findgps", label: "FindGPS · Universal Tracker", icon: MapTrifold,
+        roles: ["superadmin"] },
     ],
   },
   {
