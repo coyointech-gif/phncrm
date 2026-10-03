@@ -4,10 +4,11 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Pulse, CheckCircle, Clock, XCircle, Users, Bell, MapPin, ArrowsClockwise,
-  NavigationArrow,
+  NavigationArrow, MagnifyingGlass, X, Trash, DownloadSimple,
 } from "@phosphor-icons/react";
 import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
+import { API_BASE } from "../../lib/api";
 
 delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
@@ -68,6 +69,11 @@ export default function LiveDashboard() {
   const [showStaff, setShowStaff] = useState(true);
   const [showCustomers, setShowCustomers] = useState(false);
   const [provider, setProvider] = useState("leaflet"); // "leaflet" | "google"
+  // Iter 240 · staff search + location filter
+  const [staffQuery, setStaffQuery] = useState("");
+  const [staffLocFilter, setStaffLocFilter] = useState("all"); // "all" or role
+  const [clearing, setClearing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   // Track previous positions to detect motion since last poll.
   const prevPositionsRef = useRef(new Map()); // staff_id -> {lat,lng,ts}
 
@@ -129,12 +135,72 @@ export default function LiveDashboard() {
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
-  const mapCenter = locations.length > 0
-    ? [locations[0].latitude, locations[0].longitude]
-    : [9.9312, 76.2673]; // Kochi
+  // Iter 240 · bulk clear + CSV export for alerts
+  const clearAll = async () => {
+    const n = alerts.length;
+    if (!n) return;
+    if (!window.confirm(
+      `Close ALL ${n} open alert${n > 1 ? "s" : ""}? This cannot be undone.`
+    )) return;
+    setClearing(true);
+    try {
+      const r = await api.post("/alerts/clear-all",
+        { scope: "open", confirm: true });
+      toast.success(`Cleared ${r.data.cleared} alert(s)`);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setClearing(false);
+  };
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const token = localStorage.getItem("rescigo_token");
+      const r = await fetch(`${API_BASE}/alerts/export.csv?days=90`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!r.ok) throw new Error(await r.text());
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `alerts-${new Date().toISOString().slice(0,10)}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Alerts CSV downloaded");
+    } catch (e) {
+      toast.error(e?.message || "Export failed");
+    }
+    setExporting(false);
+  };
 
-  const staffCount = locations.length;
-  const movingCount = locations.filter(l => l.moving).length;
+  // Iter 240 · derive filtered staff locations for the map + markers.
+  const availableRoles = useMemo(() => {
+    const roles = new Set(locations.map(l => l.role).filter(Boolean));
+    return Array.from(roles).sort();
+  }, [locations]);
+
+  const filteredLocations = useMemo(() => {
+    const q = staffQuery.trim().toLowerCase();
+    return locations.filter(l => {
+      if (staffLocFilter !== "all" && l.role !== staffLocFilter) return false;
+      if (!q) return true;
+      return (
+        (l.staff_name || "").toLowerCase().includes(q) ||
+        (l.phone || "").toLowerCase().includes(q) ||
+        (l.role || "").toLowerCase().includes(q) ||
+        (l.staff_id || "").toLowerCase().includes(q)
+      );
+    });
+  }, [locations, staffQuery, staffLocFilter]);
+
+  const mapCenter = filteredLocations.length > 0
+    ? [filteredLocations[0].latitude, filteredLocations[0].longitude]
+    : locations.length > 0
+      ? [locations[0].latitude, locations[0].longitude]
+      : [9.9312, 76.2673]; // Kochi
+
+  const staffCount = filteredLocations.length;
+  const movingCount = filteredLocations.filter(l => l.moving).length;
 
   return (
     <AppShell title="Live Operations" subtitle="Module 6"
@@ -200,14 +266,53 @@ export default function LiveDashboard() {
             {provider === "leaflet"
               ? <LeafletMap center={mapCenter} showStaff={showStaff}
                              showCustomers={showCustomers}
-                             locations={locations} customers={customers}/>
+                             locations={filteredLocations} customers={customers}/>
               : <GoogleMap center={mapCenter} showStaff={showStaff}
                              showCustomers={showCustomers}
-                             locations={locations} customers={customers}/>}
+                             locations={filteredLocations} customers={customers}/>}
+          </div>
+          {/* Iter 240 · Staff search + location/role filter */}
+          <div className="px-6 py-3 border-t border-[#E5E2D9] bg-[#FAFAF7]
+                            flex flex-wrap items-center gap-2"
+                 data-testid="live-staff-search">
+            <div className="relative flex-1 min-w-[220px]">
+              <MagnifyingGlass size={14}
+                 className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8780]"/>
+              <input type="text" value={staffQuery}
+                       onChange={e => setStaffQuery(e.target.value)}
+                       placeholder="Search field staff by name, phone, role, id…"
+                       data-testid="staff-search-input"
+                       className="w-full h-9 pl-9 pr-8 border border-[#E5E2D9]
+                                   rounded-md text-sm bg-white"/>
+              {staffQuery && (
+                <button onClick={() => setStaffQuery("")}
+                           data-testid="staff-search-clear"
+                           className="absolute right-2 top-1/2 -translate-y-1/2
+                                       p-1 text-[#8A8780] hover:text-[#C25D38]">
+                  <X size={12}/>
+                </button>
+              )}
+            </div>
+            <select value={staffLocFilter}
+                      onChange={e => setStaffLocFilter(e.target.value)}
+                      data-testid="staff-location-filter"
+                      className="h-9 px-3 border border-[#E5E2D9] rounded-md
+                                 text-xs bg-white">
+              <option value="all">All locations · {locations.length}</option>
+              {availableRoles.map(r => (
+                <option key={r} value={r}>Role: {r}</option>
+              ))}
+            </select>
+            <span className="text-[11px] text-[#5C5A55] ml-1">
+              {staffQuery || staffLocFilter !== "all"
+                ? `Showing ${filteredLocations.length} of ${locations.length}`
+                : `${locations.length} on-duty staff`}
+            </span>
           </div>
           {locations.length === 0 && (
             <div className="px-6 py-3 text-xs text-[#8A8780] bg-[#F7F6F2] border-t border-[#E5E2D9]">
-              No live pings yet. Field staff on duty ping every ~30 s from the mobile app.
+              No on-duty staff with live pings. Field staff must clock in from the mobile app;
+              logged-out staff don&apos;t appear on the live map.
             </div>
           )}
         </div>
@@ -216,6 +321,28 @@ export default function LiveDashboard() {
           <div className="px-6 py-4 border-b border-[#E5E2D9] flex items-center gap-2">
             <Bell size={16} color="#C25D38" weight="fill"/>
             <div className="font-heading">Alerts</div>
+            <div className="flex-1"/>
+            <button onClick={exportCsv} disabled={exporting}
+                      data-testid="alerts-export-csv"
+                      title="Download all alerts (last 90 days) as CSV"
+                      className="h-8 px-2.5 inline-flex items-center gap-1
+                                 text-[11px] border border-[#E5E2D9] rounded
+                                 text-[#5C5A55] hover:bg-[#F7F6F2] disabled:opacity-50">
+              <DownloadSimple size={12} weight="bold"/>
+              {exporting ? "Exporting…" : "CSV"}
+            </button>
+            <button onClick={clearAll}
+                      disabled={clearing || alerts.length === 0}
+                      data-testid="alerts-clear-all"
+                      title="Mark every open alert as closed"
+                      className="h-8 px-2.5 inline-flex items-center gap-1
+                                 text-[11px] border border-[#C25D38] rounded
+                                 text-[#C25D38] hover:bg-[#C25D38] hover:text-white
+                                 disabled:opacity-40 disabled:hover:bg-white
+                                 disabled:hover:text-[#C25D38]">
+              <Trash size={12} weight="bold"/>
+              {clearing ? "Clearing…" : `Clear all${alerts.length ? ` (${alerts.length})` : ""}`}
+            </button>
           </div>
           <div className="divide-y divide-[#E5E2D9] max-h-[440px] overflow-y-auto" data-testid="alerts-list">
             {alerts.length === 0 && <div className="px-6 py-10 text-center text-sm text-[#8A8780]">All clear.</div>}

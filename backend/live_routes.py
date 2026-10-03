@@ -1,8 +1,10 @@
 """Module 6: Live Operations Dashboard + Alerts."""
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Optional
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+import csv, io
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
@@ -69,9 +71,12 @@ async def staff_locations(user: dict = Depends(get_current_user)):
     # gone — they were the direct cause of the Live Ops map zooming out
     # to the whole planet.
     staff_ids = list({r["staff_id"] for r in rows})
+    # Iter 240 · only surface staff that are currently ON DUTY (clocked in).
+    # Logged-out staff must disappear from the live map — their last known
+    # ping is stale and privacy-sensitive once their shift has ended.
     staff = await db.field_staff.find(
         {"tenant_id": tid, "id": {"$in": staff_ids}},
-        {"_id": 0, "id": 1, "name": 1, "phone": 1, "role": 1},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "role": 1, "status": 1},
     ).to_list(500)
     smap = {s["id"]: s for s in staff}
     out = []
@@ -85,10 +90,13 @@ async def staff_locations(user: dict = Depends(get_current_user)):
         s = smap.get(r["staff_id"])
         if not s:
             continue  # orphan tracking row
+        if (s.get("status") or "").lower() != "on_duty":
+            continue  # logged-out / off-duty staff hidden
         r["latitude"] = lat; r["longitude"] = lng
         r["staff_name"] = s["name"]
         r["role"] = s.get("role", "?")
         r["phone"] = s.get("phone")
+        r["status"] = s.get("status")
         out.append(r)
     return out
 
@@ -187,3 +195,110 @@ async def ack_alert(aid: str, body: AlertAckIn,
         raise HTTPException(404, "Not found")
     await audit(user["tenant_id"], user["id"], f"alert.{body.status}", aid)
     return {"success": True}
+
+
+# =====================================================================
+# Iter 240 · Bulk alert operations
+# =====================================================================
+class AlertClearIn(BaseModel):
+    status: Optional[str] = None     # only clear alerts matching this status
+    severity: Optional[str] = None   # only clear alerts matching this severity
+    scope: str = "open"              # "open" | "all"
+    confirm: bool = False            # safety flag — must be true
+
+
+@router.post("/alerts/clear-all")
+async def clear_all_alerts(
+    body: AlertClearIn,
+    user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    """Bulk-close every alert matching the given filter.
+
+    * scope="open" (default) → only closes OPEN alerts.
+    * scope="all"            → marks every non-closed alert as closed too.
+
+    All matched rows get status="closed", handled_by + handled_at set
+    to the actor + now, and an audit row is written with the total
+    count (not per-alert) so audit logs don't drown in a bulk-clear."""
+    if not body.confirm:
+        raise HTTPException(400, "confirm=true required for bulk clear")
+    q: dict = {"tenant_id": user["tenant_id"]}
+    if body.scope == "open":
+        q["status"] = {"$ne": "closed"}
+    if body.status:
+        q["status"] = body.status
+    if body.severity:
+        q["severity"] = body.severity
+    now = now_iso()
+    res = await db.alerts.update_many(
+        q,
+        {"$set": {"status": "closed",
+                   "handled_by": user["id"],
+                   "handled_at": now,
+                   "cleared_by_bulk": True}},
+    )
+    await audit(user["tenant_id"], user["id"], "alert.clear-all", "bulk",
+                 meta={"matched": res.matched_count,
+                          "modified": res.modified_count,
+                          "scope": body.scope,
+                          "severity": body.severity,
+                          "status_filter": body.status})
+    return {"success": True, "cleared": res.modified_count,
+             "matched": res.matched_count}
+
+
+@router.get("/alerts/export.csv")
+async def export_alerts_csv(
+    status: Optional[str] = None,
+    severity: Optional[str] = None,
+    days: int = 90,
+    user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+):
+    """CSV export of alerts matching the filter."""
+    q: dict = {"tenant_id": user["tenant_id"]}
+    if status:   q["status"] = status
+    if severity: q["severity"] = severity
+    if days > 0:
+        since = (datetime.now(timezone.utc) -
+                   timedelta(days=max(1, min(days, 3650)))).isoformat()
+        q["created_at"] = {"$gte": since}
+    rows = await db.alerts.find(q, {"_id": 0}) \
+        .sort("created_at", -1).to_list(10000)
+
+    # Enrich handled_by with staff/user name for readability
+    handler_ids = list({r.get("handled_by") for r in rows if r.get("handled_by")})
+    name_map: dict = {}
+    if handler_ids:
+        async for u in db.users.find(
+            {"id": {"$in": handler_ids},
+              "tenant_id": user["tenant_id"]},
+            {"_id": 0, "id": 1, "name": 1}):
+            name_map[u["id"]] = u.get("name") or ""
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "created_at", "severity", "type", "message", "status",
+        "handled_by", "handled_at", "staff_id", "subject_id",
+    ])
+    for r in rows:
+        writer.writerow([
+            r.get("created_at", ""),
+            r.get("severity", ""),
+            r.get("type", ""),
+            (r.get("message") or "").replace("\n", " "),
+            r.get("status", ""),
+            name_map.get(r.get("handled_by") or "", r.get("handled_by") or ""),
+            r.get("handled_at", ""),
+            r.get("staff_id", ""),
+            r.get("subject_id", ""),
+        ])
+    buf.seek(0)
+    fname = f"alerts-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M')}.csv"
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )

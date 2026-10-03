@@ -6,6 +6,63 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 240 (2026-02) — Live Ops · on-duty filter · staff search · alerts bulk-clear & CSV export
+
+**Ask** — In Operations → Live Operations map view: (1) add a search box
+to filter field staff + a locations dropdown, (2) stop showing logged-
+out staff on the live map, (3) in Alerts give a Clear-all action and a
+CSV export.
+
+**Backend** (`live_routes.py`).
+- **`/live/staff-locations`** — now joins `field_staff.status` and
+  drops any row whose owner isn't `on_duty`. Logged-out / off-duty
+  staff vanish from the live map even if their last ping is fresh.
+  Response row gains a `status` field for clients.
+- **`POST /alerts/clear-all`** (superadmin + admin + manager) — bulk
+  closes every alert matching `{scope, severity, status}`. Requires
+  `confirm=true` safety flag. All matched rows get `status=closed`,
+  `handled_by`, `handled_at`, and `cleared_by_bulk=true`. Writes ONE
+  audit row with the counts so logs don't drown.
+- **`GET /alerts/export.csv?status=&severity=&days=90`** — streams a
+  text/csv download with `created_at, severity, type, message, status,
+  handled_by (resolved to user.name), handled_at, staff_id,
+  subject_id` columns. Content-Disposition attachment named
+  `alerts-YYYYMMDD-HHMM.csv`.
+
+**Frontend** (`pages/live/LiveDashboard.jsx`).
+- **Staff search** — new row below the map with a magnifying-glass
+  input (filters by name, phone, role, staff_id substring) + a
+  locations dropdown that pivots on `role` (All locations · N / Role:
+  collector / Role: driver …). Live counter: "Showing M of N" when
+  filters active, else "N on-duty staff". `useMemo`-derived
+  `filteredLocations` passed to both Leaflet + Google providers so
+  the map markers match the list.
+- **Alerts panel header** — two new CTAs:
+  - **CSV** button (grey outline, Phosphor DownloadSimple) → fetches
+    the backend with the stored Bearer token and triggers an
+    `<a download>` for the blob.
+  - **Clear all (N)** button (red outline, Phosphor Trash) with the
+    live open-count. Pops `window.confirm`, then `POST /alerts/clear-
+    all {scope:"open", confirm:true}` and reloads.
+- Empty-state copy updated: "No on-duty staff with live pings. Field
+  staff must clock in from the mobile app; logged-out staff don't
+  appear on the live map."
+- Test IDs: `staff-search-input`, `staff-search-clear`,
+  `staff-location-filter`, `alerts-clear-all`, `alerts-export-csv`.
+
+**Verified**
+- Pytest `tests/test_iter240_live_ops_alerts.py`: **6/6 green**
+  (on-duty-only filter · clear-all without confirm → 400 · clear-all
+  closes seeded opens AND preserves pre-closed rows AND writes
+  cleared_by_bulk flag · clear-all rejects customer role · CSV
+  export returns correct content-type + attachment header + row
+  content · CSV export rejects customer role).
+- UI screenshot: `/live` shows 4 new elements (CSV, Clear-all,
+  search, locations dropdown) and the on-duty filter — KPIs show
+  12 active staff but only 1 on-duty row on the map.
+
+---
+
 ### Iter 239c (2026-02) — Toggle email batching (2nd quota-savings layer)
 
 **Context** — User pointed out production email log only shows ~20
