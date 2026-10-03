@@ -6,6 +6,59 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 241 (2026-02) — Live Ops · GPS history by date
+
+**Ask** — "In Live Operations, give option to select date and show
+history: moving / not-moving per staff + locations visited (GPS
+history)."
+
+**Backend** (`live_routes.py` + `gps_pings_service.py`).
+- **TTL raised 7 → 30 days** on `gps_pings` so the date-picker can
+  look back a full month. Index `ts_expiry` recreated with the new
+  TTL on next boot (and manually re-applied here).
+- **`GET /live/staff-history?date=YYYY-MM-DD&staff_id=`** — bundles
+  per-staff for a single UTC day:
+  - Walks consecutive pings and emits segments with `moving=true`
+    when the pair is **>15 m apart AND >1 km/h implied speed**.
+  - Collapses clusters of **≥3 pings within 40 m lasting ≥5 min**
+    into "stops" (center lat/lng, arrived/left timestamps, visits).
+  - Returns `{total_distance_m, moving_time_s, idle_time_s,
+    point_count, first_ping, last_ping, segments[], stops[]}`.
+  - Null-island pings are silently dropped (defensive — old rows).
+  - Response wraps a bundle per staff ordered by distance desc so
+    the busiest staff lead the list.
+
+**Frontend** (`pages/live/LiveDashboard.jsx`).
+- **Date picker** added to the map toolbar labelled "History:" with a
+  red **Live** button to return to real-time mode. Date capped to
+  today (future dates disabled).
+- **HistoryMap** component (new) renders a per-segment Leaflet
+  Polyline — solid green for moving, dashed grey for idle — plus a
+  green **Start** marker, orange **End** marker, and yellow **Stop**
+  markers with popups showing arrived→left + duration + ping count.
+- **HistoryPanel** component (new) replaces the live staff-search
+  panel while in history mode:
+  - Staff selector pills (indigo for the active one, with ping count).
+  - Selected staff: 4 KPI tiles (Total distance · Moving · Idle ·
+    Stops), stops list with "open in maps" deep-link to Google Maps,
+    and a per-second-weighted **Movement timeline** heatbar with
+    moving (green) / idle (grey) legend.
+- Test IDs: `history-date-picker`, `history-exit`, `history-panel`,
+  `history-empty`, `history-staff-<id>`, `history-detail-<id>`.
+
+**Verified**
+- Pytest `tests/test_iter241_gps_history.py`: **6/6 green** (bad date
+  → 400 · missing token → 401 · empty day returns empty bundle +
+  retention_days=30 · synthetic 25-ping trail yields ≥5 moving + ≥5
+  idle segments + ≥1 stop ≥5 min · staff name + role resolved into
+  bundle · staff_id filter isolates correctly).
+- Full file suite: 12/12 (iter 240 + 241).
+- UI screenshots: map shows the colour-coded polyline + markers; the
+  panel shows **"978 m total · 19m moving · 15m idle · 1 stop"**
+  plus the stops list and movement timeline heatbar.
+
+---
+
 ### Iter 240 (2026-02) — Live Ops · on-duty filter · staff search · alerts bulk-clear & CSV export
 
 **Ask** — In Operations → Live Operations map view: (1) add a search box

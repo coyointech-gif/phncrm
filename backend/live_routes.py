@@ -302,3 +302,179 @@ async def export_alerts_csv(
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )
+
+# =====================================================================
+# Iter 241 · GPS history by date
+# =====================================================================
+import math
+
+
+def _hav_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Haversine distance between two WGS-84 points in metres."""
+    R = 6_371_000.0
+    phi1 = math.radians(lat1); phi2 = math.radians(lat2)
+    dphi = math.radians(lat2 - lat1); dl = math.radians(lng2 - lng1)
+    a = math.sin(dphi/2)**2 + math.cos(phi1)*math.cos(phi2)*math.sin(dl/2)**2
+    return 2 * R * math.asin(math.sqrt(a))
+
+
+def _segment_trail(points: list[dict]) -> dict:
+    """Walk a sorted-by-ts list of pings and emit:
+       - total_distance_m
+       - segments: list of {start, end, distance_m, duration_s, speed_kmph,
+                                moving: bool, points: [...] }
+       - stops: list of long idle clusters (center + duration_s + visits)
+       - moving_time_s / idle_time_s
+    """
+    if not points:
+        return {"total_distance_m": 0, "segments": [], "stops": [],
+                 "moving_time_s": 0, "idle_time_s": 0,
+                 "first_ping": None, "last_ping": None, "point_count": 0}
+    total = 0.0
+    moving_time = 0.0
+    idle_time = 0.0
+    segments: list[dict] = []
+    # Each adjacent pair is a mini-segment; mark moving if speed > 1 km/h
+    for a, b in zip(points, points[1:]):
+        try:
+            d = _hav_m(a["lat"], a["lng"], b["lat"], b["lng"])
+            dt = (datetime.fromisoformat(b["ts"].replace("Z", "+00:00"))
+                    - datetime.fromisoformat(a["ts"].replace("Z", "+00:00"))
+                   ).total_seconds()
+        except Exception:   # noqa: BLE001
+            continue
+        if dt <= 0:
+            continue
+        speed_kmph = (d / dt) * 3.6 if dt > 0 else 0.0
+        is_moving = d > 15.0 and speed_kmph > 1.0  # >15m gap and >1 km/h
+        if is_moving:
+            total += d
+            moving_time += dt
+        else:
+            idle_time += dt
+        segments.append({
+            "start": a["ts"], "end": b["ts"],
+            "a_lat": a["lat"], "a_lng": a["lng"],
+            "b_lat": b["lat"], "b_lng": b["lng"],
+            "distance_m": round(d, 1),
+            "duration_s": round(dt, 0),
+            "speed_kmph": round(speed_kmph, 1),
+            "moving": is_moving,
+        })
+
+    # Collapse adjacent idle pings (<15m within 15 min window) into "stops"
+    stops: list[dict] = []
+    i = 0
+    while i < len(points):
+        anchor = points[i]
+        j = i + 1
+        total_dur = 0.0
+        while j < len(points):
+            try:
+                d2 = _hav_m(anchor["lat"], anchor["lng"],
+                              points[j]["lat"], points[j]["lng"])
+                dt2 = (datetime.fromisoformat(points[j]["ts"].replace("Z", "+00:00"))
+                         - datetime.fromisoformat(anchor["ts"].replace("Z", "+00:00"))
+                        ).total_seconds()
+            except Exception:   # noqa: BLE001
+                break
+            if d2 > 40:   # moved >40m, cluster ends
+                break
+            total_dur = dt2
+            j += 1
+        if total_dur >= 300 and (j - i) >= 3:   # >=5 min and >=3 pings
+            stops.append({
+                "lat": anchor["lat"], "lng": anchor["lng"],
+                "arrived_at": anchor["ts"],
+                "left_at": points[j - 1]["ts"],
+                "duration_s": round(total_dur, 0),
+                "visits": j - i,
+            })
+            i = j
+        else:
+            i += 1
+
+    return {
+        "total_distance_m": round(total, 1),
+        "moving_time_s": round(moving_time, 0),
+        "idle_time_s":   round(idle_time, 0),
+        "point_count":   len(points),
+        "first_ping":    points[0]["ts"],
+        "last_ping":     points[-1]["ts"],
+        "segments":      segments,
+        "stops":         stops,
+    }
+
+
+@router.get("/live/staff-history")
+async def staff_history(
+    date: str,                              # YYYY-MM-DD
+    staff_id: Optional[str] = None,         # if omitted → every staff on that day
+    user: dict = Depends(get_current_user),
+):
+    """Return GPS trail(s) for the given calendar day (UTC).
+
+    * `staff_id` omitted  → one bundle per staff that pinged on that day.
+    * `staff_id` present → single-staff trail with full segments + stops.
+
+    Segments mark `moving: true` when the pair of pings is >15 m apart
+    AND the implied speed is >1 km/h. Stops are clusters of ≥3 pings
+    within 40 m lasting ≥5 min.
+    """
+    try:
+        anchor = datetime.strptime(date, "%Y-%m-%d").replace(
+            tzinfo=timezone.utc)
+    except ValueError:
+        raise HTTPException(400, "date must be YYYY-MM-DD")
+    day_start = anchor.isoformat()
+    day_end   = (anchor + timedelta(days=1)).isoformat()
+    tid = user["tenant_id"]
+
+    q: dict = {"tenant_id": tid, "group": "field",
+                "ts": {"$gte": day_start, "$lt": day_end}}
+    if staff_id:
+        q["actor_id"] = staff_id
+    rows = await db.gps_pings.find(
+        q,
+        {"_id": 0, "actor_id": 1, "lat": 1, "lng": 1,
+          "ts": 1, "source": 1},
+    ).sort("ts", 1).to_list(50000)
+
+    # Drop null-island pings (defensive — older rows may predate the guard)
+    rows = [r for r in rows
+             if not (abs(r.get("lat") or 0) < 0.0005
+                      and abs(r.get("lng") or 0) < 0.0005)]
+
+    # Group by staff + compute per-staff stats
+    by_staff: dict[str, list] = {}
+    for r in rows:
+        by_staff.setdefault(r["actor_id"], []).append(r)
+    staff_meta = {}
+    if by_staff:
+        async for s in db.field_staff.find(
+            {"tenant_id": tid, "id": {"$in": list(by_staff.keys())}},
+            {"_id": 0, "id": 1, "name": 1, "role": 1, "phone": 1}):
+            staff_meta[s["id"]] = s
+
+    bundles = []
+    for sid, pts in by_staff.items():
+        stats = _segment_trail(pts)
+        meta = staff_meta.get(sid, {})
+        bundles.append({
+            "staff_id":   sid,
+            "staff_name": meta.get("name") or "Unknown",
+            "role":       meta.get("role"),
+            "phone":      meta.get("phone"),
+            **stats,
+        })
+    # Sort by total distance desc so busiest staff lead the list
+    bundles.sort(key=lambda b: -(b.get("total_distance_m") or 0))
+    return {
+        "date": date,
+        "retention_days": 30,
+        "staff_count": len(bundles),
+        "total_pings": len(rows),
+        "bundles": bundles if not staff_id or len(bundles) != 1
+                     else bundles,
+    }
+

@@ -17,7 +17,7 @@ from typing import Optional
 from core import db, new_id, now_iso
 
 
-PING_TTL_DAYS = 7
+PING_TTL_DAYS = 30
 
 
 async def ensure_index() -> None:

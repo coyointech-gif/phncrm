@@ -6,7 +6,7 @@ import {
   Pulse, CheckCircle, Clock, XCircle, Users, Bell, MapPin, ArrowsClockwise,
   NavigationArrow, MagnifyingGlass, X, Trash, DownloadSimple,
 } from "@phosphor-icons/react";
-import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, CircleMarker, Popup, useMap, Polyline } from "react-leaflet";
 import L from "leaflet";
 import { API_BASE } from "../../lib/api";
 
@@ -74,6 +74,12 @@ export default function LiveDashboard() {
   const [staffLocFilter, setStaffLocFilter] = useState("all"); // "all" or role
   const [clearing, setClearing] = useState(false);
   const [exporting, setExporting] = useState(false);
+  // Iter 241 · GPS history mode
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const [historyDate, setHistoryDate] = useState("");
+  const [historyData, setHistoryData] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyStaffId, setHistoryStaffId] = useState("");
   // Track previous positions to detect motion since last poll.
   const prevPositionsRef = useRef(new Map()); // staff_id -> {lat,lng,ts}
 
@@ -173,6 +179,29 @@ export default function LiveDashboard() {
     setExporting(false);
   };
 
+  // Iter 241 · fetch GPS history on date change.
+  useEffect(() => {
+    if (!historyDate) { setHistoryData(null); return; }
+    setHistoryLoading(true);
+    const qs = new URLSearchParams({ date: historyDate });
+    if (historyStaffId) qs.set("staff_id", historyStaffId);
+    api.get(`/live/staff-history?${qs.toString()}`)
+      .then(r => setHistoryData(r.data))
+      .catch(e => toast.error(formatApiError(e)))
+      .finally(() => setHistoryLoading(false));
+  }, [historyDate, historyStaffId]);
+
+  // Flatten the selected history for the Leaflet polyline + markers.
+  const historyTrail = useMemo(() => {
+    if (!historyData?.bundles?.length) return null;
+    const target = historyStaffId
+      ? historyData.bundles.find(b => b.staff_id === historyStaffId)
+      : historyData.bundles[0];
+    return target || null;
+  }, [historyData, historyStaffId]);
+
+  const inHistoryMode = !!historyDate;
+
   // Iter 240 · derive filtered staff locations for the map + markers.
   const availableRoles = useMemo(() => {
     const roles = new Set(locations.map(l => l.role).filter(Boolean));
@@ -231,12 +260,35 @@ export default function LiveDashboard() {
           {/* Iter 172 — layer & provider toolbar */}
           <div className="px-6 py-3 border-b border-[#E5E2D9] flex flex-wrap items-center gap-2"
                data-testid="live-map-toolbar">
-            <MapPin size={16} color="#2D5A27" weight="fill"/>
-            <div className="font-heading">Staff live map</div>
+            <MapPin size={16} color={inHistoryMode ? "#4338CA" : "#2D5A27"} weight="fill"/>
+            <div className="font-heading">
+              {inHistoryMode ? "GPS history" : "Staff live map"}
+            </div>
             <span className="ml-2 text-[11px] text-[#5C5A55]">
-              {staffCount} staff · {movingCount} moving
+              {inHistoryMode
+                ? historyLoading
+                  ? "Loading…"
+                  : historyData
+                    ? `${historyData.staff_count} staff · ${historyData.total_pings} pings on ${historyData.date}`
+                    : ""
+                : `${staffCount} staff · ${movingCount} moving`}
             </span>
             <div className="flex-1"/>
+            {/* Iter 241 · Date picker */}
+            <div className="inline-flex items-center gap-1 text-[11px]">
+              <span className="text-[#5C5A55]">History:</span>
+              <input type="date" value={historyDate} max={todayStr}
+                     onChange={e => { setHistoryDate(e.target.value); setHistoryStaffId(""); }}
+                     data-testid="history-date-picker"
+                     className="h-8 px-2 rounded border border-[#E5E2D9] bg-white text-[11px]"/>
+              {historyDate && (
+                <button onClick={() => { setHistoryDate(""); setHistoryStaffId(""); }}
+                        data-testid="history-exit"
+                        className="h-8 px-2 rounded border border-[#C25D38] text-[11px] text-[#C25D38] hover:bg-[#C25D38] hover:text-white">
+                  Live
+                </button>
+              )}
+            </div>
             <button onClick={() => setShowStaff(v => !v)}
                     data-testid="live-toggle-staff"
                     className={`h-8 px-3 rounded-full text-[11px] font-medium border ${
@@ -263,14 +315,22 @@ export default function LiveDashboard() {
             </div>
           </div>
           <div className="h-[440px]" data-testid="live-map">
-            {provider === "leaflet"
-              ? <LeafletMap center={mapCenter} showStaff={showStaff}
-                             showCustomers={showCustomers}
-                             locations={filteredLocations} customers={customers}/>
-              : <GoogleMap center={mapCenter} showStaff={showStaff}
-                             showCustomers={showCustomers}
-                             locations={filteredLocations} customers={customers}/>}
+            {inHistoryMode
+              ? <HistoryMap trail={historyTrail} loading={historyLoading}/>
+              : provider === "leaflet"
+                ? <LeafletMap center={mapCenter} showStaff={showStaff}
+                               showCustomers={showCustomers}
+                               locations={filteredLocations} customers={customers}/>
+                : <GoogleMap center={mapCenter} showStaff={showStaff}
+                               showCustomers={showCustomers}
+                               locations={filteredLocations} customers={customers}/>}
           </div>
+          {inHistoryMode ? (
+            <HistoryPanel data={historyData} loading={historyLoading}
+                             selectedId={historyStaffId}
+                             onSelect={setHistoryStaffId}/>
+          ) : (
+          <>
           {/* Iter 240 · Staff search + location/role filter */}
           <div className="px-6 py-3 border-t border-[#E5E2D9] bg-[#FAFAF7]
                             flex flex-wrap items-center gap-2"
@@ -314,6 +374,8 @@ export default function LiveDashboard() {
               No on-duty staff with live pings. Field staff must clock in from the mobile app;
               logged-out staff don&apos;t appear on the live map.
             </div>
+          )}
+          </>
           )}
         </div>
 
@@ -563,3 +625,175 @@ const Kpi = ({ label, value, icon: Icon, accent, danger }) => (
     </div>
   </div>
 );
+
+// ============================================================
+// Iter 241 · GPS history map + side panel
+// ============================================================
+function HistoryMap({ trail, loading }) {
+  if (loading) return <div className="h-full flex items-center justify-center text-sm text-[#8A8780]">Loading history…</div>;
+  if (!trail || !trail.segments?.length) {
+    return (
+      <div className="h-full flex items-center justify-center text-sm text-[#8A8780] bg-[#F7F6F2]">
+        No GPS trail for this staff on this date.
+      </div>
+    );
+  }
+  const path = [
+    [trail.segments[0].a_lat, trail.segments[0].a_lng],
+    ...trail.segments.map(s => [s.b_lat, s.b_lng]),
+  ];
+  const first = path[0];
+  const last = path[path.length - 1];
+  return (
+    <MapContainer center={first} zoom={14} style={{ height: "100%", width: "100%" }}>
+      <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OSM'/>
+      <FitAll points={path.map(([lat, lng]) => ({ lat, lng }))}/>
+      {trail.segments.map((s, i) => (
+        <Polyline key={i}
+                    positions={[[s.a_lat, s.a_lng], [s.b_lat, s.b_lng]]}
+                    pathOptions={{
+                      color: s.moving ? "#2D5A27" : "#8A8780",
+                      weight: s.moving ? 4 : 2,
+                      opacity: s.moving ? 0.85 : 0.5,
+                      dashArray: s.moving ? null : "5, 6",
+                    }}/>
+      ))}
+      <CircleMarker center={first} radius={9}
+                       pathOptions={{ color: "#166534", fillColor: "#22C55E", fillOpacity: 1 }}>
+        <Popup>Start · {trail.first_ping?.slice(11, 16)}</Popup>
+      </CircleMarker>
+      <CircleMarker center={last} radius={9}
+                       pathOptions={{ color: "#9A3412", fillColor: "#F97316", fillOpacity: 1 }}>
+        <Popup>End · {trail.last_ping?.slice(11, 16)}</Popup>
+      </CircleMarker>
+      {trail.stops?.map((s, i) => (
+        <CircleMarker key={`stop-${i}`} center={[s.lat, s.lng]} radius={11}
+                         pathOptions={{ color: "#B45309", fillColor: "#FBBF24", fillOpacity: 0.9 }}>
+          <Popup>
+            <div className="text-xs">
+              <div className="font-semibold">Stop · {Math.round(s.duration_s / 60)} min</div>
+              <div className="text-[11px] text-[#5C5A55]">
+                {s.arrived_at?.slice(11, 16)} → {s.left_at?.slice(11, 16)}
+              </div>
+              <div className="text-[11px] text-[#8A8780]">{s.visits} pings in this cluster</div>
+            </div>
+          </Popup>
+        </CircleMarker>
+      ))}
+    </MapContainer>
+  );
+}
+
+
+function HistoryPanel({ data, loading, selectedId, onSelect }) {
+  if (loading) {
+    return <div className="px-6 py-4 border-t border-[#E5E2D9] text-sm text-[#8A8780]">
+      Loading GPS history…
+    </div>;
+  }
+  if (!data || !data.bundles?.length) {
+    return (
+      <div className="px-6 py-6 border-t border-[#E5E2D9] bg-[#F7F6F2] text-sm text-[#8A8780] text-center"
+             data-testid="history-empty">
+        No GPS pings recorded for this date. GPS history retention is 30 days.
+      </div>
+    );
+  }
+  const sel = selectedId
+    ? data.bundles.find(b => b.staff_id === selectedId)
+    : data.bundles[0];
+
+  const fmtDur = (s) => {
+    if (!s) return "0";
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m`;
+    const h = Math.floor(m / 60);
+    return `${h}h ${m - h * 60}m`;
+  };
+  const fmtDist = (m) => m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+  return (
+    <div className="border-t border-[#E5E2D9] bg-[#FAFAF7]" data-testid="history-panel">
+      <div className="px-6 py-3 border-b border-[#E5E2D9] flex items-center gap-2 flex-wrap">
+        <span className="text-[11px] uppercase tracking-wider text-[#8A8780]">Staff on this day:</span>
+        {data.bundles.map(b => (
+          <button key={b.staff_id} onClick={() => onSelect(b.staff_id)}
+                    data-testid={`history-staff-${b.staff_id}`}
+                    className={`h-8 px-3 rounded-full text-[11px] font-medium border ${
+                      (sel?.staff_id === b.staff_id)
+                        ? "bg-[#4338CA] text-white border-[#4338CA]"
+                        : "bg-white text-[#5C5A55] border-[#E5E2D9] hover:bg-[#F3F4F6]"}`}>
+            {b.staff_name} · {b.point_count} pts
+          </button>
+        ))}
+      </div>
+      {sel && (
+        <div className="p-6 space-y-4" data-testid={`history-detail-${sel.staff_id}`}>
+          <div>
+            <div className="font-heading text-base">{sel.staff_name}</div>
+            <div className="text-[11px] text-[#8A8780]">{sel.role || "—"} · {sel.phone || ""}</div>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <KpiPill label="Total distance" value={fmtDist(sel.total_distance_m)} accent="#2D5A27"/>
+            <KpiPill label="Moving"         value={fmtDur(sel.moving_time_s)}      accent="#166534"/>
+            <KpiPill label="Idle"           value={fmtDur(sel.idle_time_s)}        accent="#8A8780"/>
+            <KpiPill label="Stops"          value={String(sel.stops?.length || 0)} accent="#B45309"/>
+          </div>
+          <div>
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mb-2">
+              Stops · {sel.stops?.length || 0}
+            </div>
+            {!sel.stops?.length ? (
+              <div className="text-xs text-[#8A8780] italic">No long idle clusters detected.</div>
+            ) : (
+              <div className="space-y-1">
+                {sel.stops.map((s, i) => (
+                  <div key={i} className="flex items-center justify-between text-xs py-1.5 border-b border-[#F1EFE7] last:border-0">
+                    <span className="font-mono text-[#5C5A55]">
+                      {s.arrived_at.slice(11, 16)} → {s.left_at.slice(11, 16)}
+                    </span>
+                    <span className="text-[#1A1A1A]">{fmtDur(s.duration_s)} · {s.visits} pings</span>
+                    <a href={`https://www.google.com/maps?q=${s.lat},${s.lng}`}
+                         target="_blank" rel="noreferrer"
+                         className="text-[#4338CA] underline text-[11px]">open in maps</a>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div>
+            <div className="text-[11px] uppercase tracking-[0.2em] text-[#8A8780] mb-2">
+              Movement timeline
+            </div>
+            <div className="h-6 flex rounded overflow-hidden border border-[#E5E2D9]">
+              {sel.segments?.map((s, i) => (
+                <div key={i} title={`${s.moving ? "Moving" : "Idle"} · ${fmtDist(s.distance_m)} · ${fmtDur(s.duration_s)}`}
+                       style={{
+                         flex: Math.max(s.duration_s, 1),
+                         background: s.moving ? "#166534" : "#D4D1C7",
+                       }}/>
+              ))}
+            </div>
+            <div className="flex justify-between text-[10px] text-[#8A8780] mt-1 font-mono">
+              <span>{sel.first_ping?.slice(11, 16)}</span>
+              <span>{sel.last_ping?.slice(11, 16)}</span>
+            </div>
+            <div className="flex items-center gap-3 mt-2 text-[10px] text-[#8A8780]">
+              <span className="inline-flex items-center gap-1"><span className="w-3 h-2 rounded bg-[#166534]"/>moving</span>
+              <span className="inline-flex items-center gap-1"><span className="w-3 h-2 rounded bg-[#D4D1C7]"/>idle</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function KpiPill({ label, value, accent }) {
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md p-3">
+      <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780]">{label}</div>
+      <div className="font-heading text-lg mt-1" style={{ color: accent }}>{value}</div>
+    </div>
+  );
+}
+
