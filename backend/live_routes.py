@@ -12,6 +12,13 @@ from core import (
 
 router = APIRouter(tags=["live"])
 
+# Iter 242 · Live Operations surface is superadmin-only. The staff
+# mobile app still pings via /live/ping (any authenticated staff),
+# but every dashboard-serving endpoint (kpis, staff-locations,
+# customer-locations, alerts list, staff-history, alerts clear-all,
+# alerts CSV export) is gated behind this dep.
+LIVE_DEP = require_roles(ROLE_SUPERADMIN)
+
 
 class StaffPingIn(BaseModel):
     staff_id: str
@@ -25,7 +32,7 @@ class AlertAckIn(BaseModel):
 
 
 @router.get("/live/kpis")
-async def live_kpis(date: Optional[str] = None, user: dict = Depends(get_current_user)):
+async def live_kpis(date: Optional[str] = None, user: dict = Depends(LIVE_DEP)):
     tid = user["tenant_id"]
     today = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     total_tasks = await db.tasks.count_documents({"tenant_id": tid, "date": today})
@@ -64,7 +71,7 @@ async def live_kpis(date: Optional[str] = None, user: dict = Depends(get_current
 
 
 @router.get("/live/staff-locations")
-async def staff_locations(user: dict = Depends(get_current_user)):
+async def staff_locations(user: dict = Depends(LIVE_DEP)):
     tid = user["tenant_id"]
     rows = await db.staff_tracking.find({"tenant_id": tid}, {"_id": 0}).to_list(500)
     # Iter 172 · drop bogus (0,0) pings and rows whose field_staff doc is
@@ -106,7 +113,7 @@ async def staff_locations(user: dict = Depends(get_current_user)):
 # this layer on/off; kept as a separate endpoint to avoid inflating
 # /live/staff-locations for tenants with 3k+ customers.
 @router.get("/live/customer-locations")
-async def customer_locations(user: dict = Depends(get_current_user)):
+async def customer_locations(user: dict = Depends(LIVE_DEP)):
     tid = user["tenant_id"]
     rows = []
     async for c in db.customers.find(
@@ -172,7 +179,7 @@ async def ping(body: StaffPingIn,
 
 @router.get("/alerts")
 async def list_alerts(status: Optional[str] = None, severity: Optional[str] = None,
-                      user: dict = Depends(get_current_user)):
+                      user: dict = Depends(LIVE_DEP)):
     q = {"tenant_id": user["tenant_id"]}
     if status:
         q["status"] = status
@@ -183,7 +190,7 @@ async def list_alerts(status: Optional[str] = None, severity: Optional[str] = No
 
 @router.post("/alerts/{aid}/ack")
 async def ack_alert(aid: str, body: AlertAckIn,
-                    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+                    user: dict = Depends(LIVE_DEP)):
     if body.status not in ("acknowledged", "closed"):
         raise HTTPException(400, "Invalid status")
     res = await db.alerts.update_one(
@@ -210,8 +217,7 @@ class AlertClearIn(BaseModel):
 @router.post("/alerts/clear-all")
 async def clear_all_alerts(
     body: AlertClearIn,
-    user: dict = Depends(require_roles(
-        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+    user: dict = Depends(LIVE_DEP),
 ):
     """Bulk-close every alert matching the given filter.
 
@@ -253,8 +259,7 @@ async def export_alerts_csv(
     status: Optional[str] = None,
     severity: Optional[str] = None,
     days: int = 90,
-    user: dict = Depends(require_roles(
-        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
+    user: dict = Depends(LIVE_DEP),
 ):
     """CSV export of alerts matching the filter."""
     q: dict = {"tenant_id": user["tenant_id"]}
@@ -410,7 +415,7 @@ def _segment_trail(points: list[dict]) -> dict:
 async def staff_history(
     date: str,                              # YYYY-MM-DD
     staff_id: Optional[str] = None,         # if omitted → every staff on that day
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(LIVE_DEP),
 ):
     """Return GPS trail(s) for the given calendar day (UTC).
 

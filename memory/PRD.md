@@ -6,6 +6,48 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 242 (2026-02) — Live Ops · Replay mode + superadmin-only lock
+
+**Replay mode** — Added to the GPS history map (`HistoryMap`).
+- A **pulsing indigo cursor** marks the live playback position; past
+  segments render at full opacity while future segments fade to 15%.
+- **Overlay controls** at the bottom of the map: ▶ Play / ▮▮ Pause ·
+  ↺ Reset · a scrub `<input type="range">` tied to the segment index ·
+  a live `HH:MM` timecode · a speed dropdown with 30× / 60× / 120× /
+  240× / 600× (default 60×).
+- Timing: each segment ticks for `(segment.duration_s * 1000) / speedX`
+  clamped to 100 ms – 5 s so a long idle stop doesn't freeze the UI
+  nor flash past.
+- Replay resets automatically when a different staff is selected or
+  a different date is loaded. Pressing play after the end rewinds to
+  the start.
+- Test IDs: `replay-overlay`, `replay-toggle`, `replay-reset`,
+  `replay-scrub`, `replay-speed`.
+
+**Superadmin-only lock** — `/live` surface restricted on both ends.
+- Frontend: `App.js` wraps `<LiveDashboard/>` in `<P roles={["superadmin"]}>`;
+  `Sidebar.jsx` hides the "Live Ops Dashboard" nav item from all
+  other roles.
+- Backend (`live_routes.py`): new `LIVE_DEP = require_roles(ROLE_SUPERADMIN)`
+  dep applied to every dashboard-serving endpoint
+  — `/live/kpis`, `/live/staff-locations`, `/live/customer-locations`,
+    `/alerts` (GET list), `/alerts/{aid}/ack`, `/alerts/clear-all`,
+    `/alerts/export.csv`, `/live/staff-history`.
+- Staff-side `/live/ping` endpoint **remains unaffected** — staff
+  mobile pings keep flowing (gated by the staff auth guard, not
+  LIVE_DEP).
+
+**Verified**
+- Pytest `tests/test_iter240_live_ops_alerts.py` + `test_iter241_gps_history.py`
+  = **13/13 green**, including new `test_live_endpoints_locked_to_superadmin`
+  that asserts both `admin` and `manager` roles get 401/403 across all
+  5 live-ops GETs.
+- UI screenshot: superadmin on `/live` → picks a date → replay overlay
+  renders at the bottom with play/scrub/time/speed, animated indigo
+  cursor marker visible on the trail.
+
+---
+
 ### Iter 241 (2026-02) — Live Ops · GPS history by date
 
 **Ask** — "In Live Operations, give option to select date and show

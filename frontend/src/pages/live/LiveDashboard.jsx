@@ -628,8 +628,31 @@ const Kpi = ({ label, value, icon: Icon, accent, danger }) => (
 
 // ============================================================
 // Iter 241 · GPS history map + side panel
+// Iter 242 · Replay mode — animate the day's trail at 60× speed
 // ============================================================
 function HistoryMap({ trail, loading }) {
+  const [replayIdx, setReplayIdx] = useState(0);        // segment index
+  const [playing, setPlaying]     = useState(false);
+  const [speedX, setSpeedX]       = useState(60);       // playback multiplier
+  const tickRef = useRef(null);
+
+  // Reset when trail changes.
+  useEffect(() => { setReplayIdx(0); setPlaying(false); }, [trail?.staff_id, trail?.first_ping]);
+
+  // Playback loop — walks the segments[] array, advancing based on
+  // each segment's real duration ÷ speed. 60× means every real-world
+  // minute collapses to 1 second on screen.
+  useEffect(() => {
+    if (!playing || !trail?.segments?.length) return;
+    if (replayIdx >= trail.segments.length - 1) { setPlaying(false); return; }
+    const seg = trail.segments[replayIdx];
+    const realMs = Math.max(100, Math.min(5000,
+      ((seg.duration_s || 1) * 1000) / Math.max(speedX, 1)));
+    tickRef.current = setTimeout(
+      () => setReplayIdx(i => i + 1), realMs);
+    return () => clearTimeout(tickRef.current);
+  }, [playing, replayIdx, speedX, trail]);
+
   if (loading) return <div className="h-full flex items-center justify-center text-sm text-[#8A8780]">Loading history…</div>;
   if (!trail || !trail.segments?.length) {
     return (
@@ -643,44 +666,109 @@ function HistoryMap({ trail, loading }) {
     ...trail.segments.map(s => [s.b_lat, s.b_lng]),
   ];
   const first = path[0];
-  const last = path[path.length - 1];
+  const last  = path[path.length - 1];
+  const cur   = trail.segments[Math.min(replayIdx, trail.segments.length - 1)];
+  const curPos = [cur.b_lat, cur.b_lng];
+  const curTime = cur.end || cur.start;
+
   return (
-    <MapContainer center={first} zoom={14} style={{ height: "100%", width: "100%" }}>
-      <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OSM'/>
-      <FitAll points={path.map(([lat, lng]) => ({ lat, lng }))}/>
-      {trail.segments.map((s, i) => (
-        <Polyline key={i}
-                    positions={[[s.a_lat, s.a_lng], [s.b_lat, s.b_lng]]}
-                    pathOptions={{
-                      color: s.moving ? "#2D5A27" : "#8A8780",
-                      weight: s.moving ? 4 : 2,
-                      opacity: s.moving ? 0.85 : 0.5,
-                      dashArray: s.moving ? null : "5, 6",
-                    }}/>
-      ))}
-      <CircleMarker center={first} radius={9}
-                       pathOptions={{ color: "#166534", fillColor: "#22C55E", fillOpacity: 1 }}>
-        <Popup>Start · {trail.first_ping?.slice(11, 16)}</Popup>
-      </CircleMarker>
-      <CircleMarker center={last} radius={9}
-                       pathOptions={{ color: "#9A3412", fillColor: "#F97316", fillOpacity: 1 }}>
-        <Popup>End · {trail.last_ping?.slice(11, 16)}</Popup>
-      </CircleMarker>
-      {trail.stops?.map((s, i) => (
-        <CircleMarker key={`stop-${i}`} center={[s.lat, s.lng]} radius={11}
-                         pathOptions={{ color: "#B45309", fillColor: "#FBBF24", fillOpacity: 0.9 }}>
+    <div className="h-full relative">
+      <MapContainer center={first} zoom={14} style={{ height: "100%", width: "100%" }}>
+        <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OSM'/>
+        <FitAll points={path.map(([lat, lng]) => ({ lat, lng }))}/>
+        {/* Render past segments at full opacity, future at low opacity */}
+        {trail.segments.map((s, i) => {
+          const passed = i <= replayIdx;
+          return (
+            <Polyline key={i}
+                        positions={[[s.a_lat, s.a_lng], [s.b_lat, s.b_lng]]}
+                        pathOptions={{
+                          color: s.moving ? "#2D5A27" : "#8A8780",
+                          weight: s.moving ? 4 : 2,
+                          opacity: passed ? (s.moving ? 0.9 : 0.5) : 0.15,
+                          dashArray: s.moving ? null : "5, 6",
+                        }}/>
+          );
+        })}
+        {/* Start / End */}
+        <CircleMarker center={first} radius={9}
+                         pathOptions={{ color: "#166534", fillColor: "#22C55E", fillOpacity: 1 }}>
+          <Popup>Start · {trail.first_ping?.slice(11, 16)}</Popup>
+        </CircleMarker>
+        <CircleMarker center={last} radius={9}
+                         pathOptions={{ color: "#9A3412", fillColor: "#F97316", fillOpacity: 0.7 }}>
+          <Popup>End · {trail.last_ping?.slice(11, 16)}</Popup>
+        </CircleMarker>
+        {trail.stops?.map((s, i) => (
+          <CircleMarker key={`stop-${i}`} center={[s.lat, s.lng]} radius={11}
+                           pathOptions={{ color: "#B45309", fillColor: "#FBBF24",
+                                           fillOpacity: 0.9 }}>
+            <Popup>
+              <div className="text-xs">
+                <div className="font-semibold">Stop · {Math.round(s.duration_s / 60)} min</div>
+                <div className="text-[11px] text-[#5C5A55]">
+                  {s.arrived_at?.slice(11, 16)} → {s.left_at?.slice(11, 16)}
+                </div>
+                <div className="text-[11px] text-[#8A8780]">{s.visits} pings in this cluster</div>
+              </div>
+            </Popup>
+          </CircleMarker>
+        ))}
+        {/* The animated "current position" cursor — pulsing indigo dot */}
+        <CircleMarker center={curPos} radius={10}
+                         pathOptions={{
+                           color: "#4338CA", fillColor: "#6366F1",
+                           fillOpacity: 1, weight: 3,
+                         }}>
           <Popup>
             <div className="text-xs">
-              <div className="font-semibold">Stop · {Math.round(s.duration_s / 60)} min</div>
-              <div className="text-[11px] text-[#5C5A55]">
-                {s.arrived_at?.slice(11, 16)} → {s.left_at?.slice(11, 16)}
+              <div className="font-semibold">Now at: {curTime?.slice(11, 16)}</div>
+              <div className="text-[11px]">
+                {cur.moving ? "🟢 Moving" : "⚪ Idle"} · {Math.round(cur.distance_m)} m · {Math.round(cur.speed_kmph)} km/h
               </div>
-              <div className="text-[11px] text-[#8A8780]">{s.visits} pings in this cluster</div>
             </div>
           </Popup>
         </CircleMarker>
-      ))}
-    </MapContainer>
+      </MapContainer>
+      {/* Replay overlay (iter 242) */}
+      <div className="absolute left-3 right-3 bottom-3 z-[500] bg-white/95 backdrop-blur-sm
+                        border border-[#E5E2D9] rounded-lg px-3 py-2 shadow-md
+                        flex items-center gap-2 flex-wrap"
+             data-testid="replay-overlay">
+        <button onClick={() => {
+                    if (replayIdx >= trail.segments.length - 1) setReplayIdx(0);
+                    setPlaying(p => !p);
+                  }}
+                  data-testid="replay-toggle"
+                  className={`h-8 w-8 rounded-full flex items-center justify-center ${
+                    playing ? "bg-[#B45309] text-white" : "bg-[#4338CA] text-white"
+                  }`}>
+          {playing ? "▮▮" : "▶"}
+        </button>
+        <button onClick={() => { setReplayIdx(0); setPlaying(false); }}
+                  data-testid="replay-reset"
+                  className="h-8 px-2 rounded border border-[#E5E2D9] text-[11px] text-[#5C5A55] hover:bg-[#F7F6F2]">
+          ↺
+        </button>
+        <div className="flex-1 flex items-center gap-2 min-w-[140px]">
+          <input type="range" min="0" max={trail.segments.length - 1}
+                   value={replayIdx}
+                   onChange={e => { setReplayIdx(+e.target.value); setPlaying(false); }}
+                   data-testid="replay-scrub"
+                   className="w-full accent-[#4338CA]"/>
+        </div>
+        <div className="text-[10px] font-mono text-[#5C5A55] tabular-nums">
+          {curTime?.slice(11, 16) || "--:--"}
+        </div>
+        <select value={speedX} onChange={e => setSpeedX(+e.target.value)}
+                  data-testid="replay-speed"
+                  className="h-8 px-2 rounded border border-[#E5E2D9] text-[11px] bg-white">
+          {[30, 60, 120, 240, 600].map(s => (
+            <option key={s} value={s}>{s}×</option>
+          ))}
+        </select>
+      </div>
+    </div>
   );
 }
 

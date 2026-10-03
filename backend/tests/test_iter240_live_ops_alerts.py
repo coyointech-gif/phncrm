@@ -130,6 +130,24 @@ def test_alerts_clear_all_requires_role(hdrs):
     assert r.status_code in (401, 403)
 
 
+def test_live_endpoints_locked_to_superadmin():
+    """Iter 242 · admin + manager roles must be rejected from live-ops
+    endpoints (not just customers)."""
+    for role in ("admin", "manager"):
+        tok = jwt.encode({
+            "sub":f"x-{role}","email":"x","role":role,
+            "tenant_id":TENANT, "type":"access",
+            "exp": datetime.datetime.utcnow() + datetime.timedelta(hours=1),
+        }, JWT_SECRET, algorithm="HS256")
+        h = {"Authorization": f"Bearer {tok}"}
+        for path in ("/live/kpis", "/live/staff-locations",
+                      "/live/customer-locations", "/alerts",
+                      "/live/staff-history?date=2026-10-03"):
+            r = httpx.get(f"{BASE}{path}", headers=h, timeout=10)
+            assert r.status_code in (401, 403), (
+                f"[{role}] {path} returned {r.status_code}, expected 401/403")
+
+
 # =========================================================
 # Alerts CSV export
 # =========================================================

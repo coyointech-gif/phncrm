@@ -130,7 +130,8 @@ const MODULES = [
       { to: "/operations/routes?status=assigned", label: "Route · Jobs", icon: Path, perm: "operations.routes_jobs" },
       { to: "/operations/daily-briefing", label: "Daily Briefing", icon: Sparkle, perm: "operations.daily_briefing",
         roles: ["superadmin", "admin", "manager"] },
-      { to: "/live", label: "Live Ops Dashboard", icon: MapTrifold, perm: "operations.live_ops" },
+      { to: "/live", label: "Live Ops Dashboard", icon: MapTrifold, perm: "operations.live_ops",
+        roles: ["superadmin"] },
     ],
   },
   {

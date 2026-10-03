@@ -455,7 +455,7 @@ function App() {
             <Route path="/operations/routes/new" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><RouteCreate /></P>} />
             <Route path="/operations/routes/ai-suggest" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><AISuggestRoutes /></P>} />
             <Route path="/operations/routes/:id" element={<P roles={["superadmin","admin","manager","service_coordinator","office_staff","office"]}><RouteJobDetail /></P>} />
-            <Route path="/live" element={<P><LiveDashboard /></P>} />
+            <Route path="/live" element={<P roles={["superadmin"]}><LiveDashboard /></P>} />
             <Route path="/staff" element={<P><StaffList /></P>} />
             <Route path="/workforce/leaderboard" element={<P><WorkforceLeaderboard /></P>} />
             <Route path="/workforce/shifts" element={<P roles={["superadmin","admin","manager"]}><WorkforceShifts /></P>} />
