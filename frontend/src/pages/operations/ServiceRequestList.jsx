@@ -1142,6 +1142,24 @@ function SrInboxRow({ r, onAssign, onReschedule, onQuickAssign, showDate }) {
       <div className="md:col-span-4 min-w-0">
         <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
           <span className="font-mono text-[10px] text-[#8A8780]">{r.request_no}</span>
+          {r.prepaid && (
+            <span data-testid={`sr-prepaid-${r.id}`}
+                   title={`Prepaid · dispatch state: ${r.gig_dispatch_state || "idle"}`}
+                   className="px-1.5 py-0.5 text-[9px] uppercase tracking-wider rounded font-bold bg-[#C7E0C2] text-[#2D5A27] border-l-2 border-[#2D5A27]">
+              Prepaid
+            </span>
+          )}
+          {r.gig_dispatch_state === "searching" && (
+            <span data-testid={`sr-dispatch-${r.id}`}
+                   className="px-1.5 py-0.5 text-[9px] uppercase tracking-wider rounded font-semibold bg-[#F9E4B7] text-[#7A5A11] animate-pulse">
+              Finding partner
+            </span>
+          )}
+          {r.gig_dispatch_state === "accepted" && (
+            <span className="px-1.5 py-0.5 text-[9px] uppercase tracking-wider rounded font-semibold bg-[#DDD1EF] text-[#4A2E6B]">
+              Partner accepted
+            </span>
+          )}
           {showDate && r.preferred_date && (
             <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-[#F7F6F2] border border-[#E5E2D9] text-[#5C5A55]"
                   data-testid="sr-inbox-row-date">

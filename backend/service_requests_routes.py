@@ -198,6 +198,9 @@ class ServiceRequestIn(BaseModel):
     extra_charge_ids: List[str] = Field(default_factory=list)
     source: str = "admin"
     override_date: bool = False  # admin-only override of system schedule
+    # Iter 243 · Gig-partner marketplace
+    allow_partners: Optional[bool] = None   # None → use tenant default
+    is_urgent: bool = False                  # medical / urgent (gig dispatch)
 
 
 class QuoteIn(BaseModel):
@@ -579,6 +582,18 @@ async def create_request(body: ServiceRequestIn,
         "events": [{"ts": now.isoformat(), "type": "created",
                      "actor": user["id"], "actor_name": user.get("name")}],
     }
+    # Iter 243 · Gig-partner marketplace defaults
+    try:
+        from gig_partners_routes import get_settings as _gig_settings
+        gig_s = await _gig_settings(tid)
+        doc["allow_partners"] = (gig_s.get("default_allow_partners", True)
+                                   if body.allow_partners is None
+                                   else bool(body.allow_partners))
+    except Exception:  # noqa: BLE001
+        doc["allow_partners"] = bool(body.allow_partners) if body.allow_partners is not None else True
+    doc["is_urgent"] = bool(body.is_urgent)
+    doc["gig_dispatch_state"] = None
+    doc["gig_partner_id"] = None
     await db.service_requests.insert_one(doc)
     await audit(tid, user["id"], "service_request.create", doc["id"],
                 meta={"customer_id": body.customer_id, "priority": body.priority,
@@ -627,6 +642,7 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
                          from_date: Optional[str] = None, to_date: Optional[str] = None,
                          overdue: Optional[bool] = None,
                          include_deleted: bool = False,
+                         prepaid_first: bool = True,
                          user: dict = Depends(get_current_user)):
     q = {"tenant_id": user["tenant_id"]}
     if status:
@@ -709,10 +725,17 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
     _STATUS_RANK = {"NEW": 0, "QUOTED": 0, "APPROVED": 0, "SCHEDULED": 0,
                      "IN_PROGRESS": 0, "COMPLETED": 1,
                      "CANCELLED": 1, "REJECTED": 1}
+    # Iter 243 · Prepaid-first — when enabled, every prepaid SR floats
+    # to the top of its status bucket, sorted by paid_at / created_at
+    # (oldest paid at the top so ops can clear the queue FIFO). Toggle
+    # off via ?prepaid_first=false for the legacy flat view.
+    def _paid_ts(r):
+        return _to_ts(r.get("paid_at") or r.get("created_at"))
     rows.sort(key=lambda r: (
         _STATUS_RANK.get(r.get("status"), 0),
+        0 if (prepaid_first and bool(r.get("prepaid"))) else 1,
         _PRIO.get(r.get("priority"), 9),
-        -(_to_ts(r.get("created_at"))),
+        -(_to_ts(r.get("created_at"))) if not (prepaid_first and bool(r.get("prepaid"))) else _paid_ts(r),
     ))
     return rows
 

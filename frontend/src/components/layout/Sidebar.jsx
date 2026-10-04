@@ -163,6 +163,8 @@ const MODULES = [
       { to: "/workforce/payroll", label: "Payroll", icon: CurrencyInr, perm: "workforce.payroll",
         roles: ["superadmin", "admin", "manager", "hr"] },
       { to: "/fleet", label: "Fleet & Vehicles", icon: Truck, perm: "workforce.fleet" },
+      { to: "/admin/gig-partners", label: "Gig Partners · Marketplace", icon: UsersThree,
+        roles: ["superadmin", "admin", "manager"] },
     ],
   },
   {
@@ -192,6 +194,8 @@ const MODULES = [
       { to: "/finance/expenses", label: "Expenses", icon: Wallet, perm: "finance.expenses" },
       { to: "/finance/revenue", label: "Revenue", icon: ChartLine, perm: "finance.revenue" },
       { to: "/finance/rollup", label: "Rollup & CRM", icon: ChartLine, perm: "finance.rollup" },
+      { to: "/finance/partner-payouts", label: "Partner Payouts", icon: CurrencyInr,
+        roles: ["superadmin", "admin", "manager"] },
       { to: "/finance/settings", label: "Finance Settings", icon: Gear, perm: "finance.settings",
         roles: ADMIN_ONLY },
     ],

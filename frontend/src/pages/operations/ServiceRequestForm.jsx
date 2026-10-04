@@ -61,6 +61,8 @@ export default function ServiceRequestForm() {
     extra_charge_ids: [],
     source_ticket_id: initialQuery.source_ticket_id || null,
     source_chat_id:   initialQuery.source_chat_id || null,
+    allow_partners: null,   // null = use tenant default
+    is_urgent: false,
   });
   const [busy, setBusy] = useState(false);
 
@@ -191,6 +193,8 @@ export default function ServiceRequestForm() {
           ? Number(form.estimated_weight_kg) : null,
         photos: [],
         override_date: !!form.override_date,
+        allow_partners: form.allow_partners,
+        is_urgent: !!form.is_urgent,
       };
       if (isEdit) await api.put(`/service-requests/${id}`, payload);
       else await api.post("/service-requests", payload);
@@ -620,6 +624,33 @@ export default function ServiceRequestForm() {
             </div>
           </div>
         )}
+
+        {/* Partner marketplace options (Iter 243) */}
+        <div className="bg-white border border-[#E5E2D9] rounded-md p-4 space-y-2">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox"
+                    checked={form.allow_partners !== false}
+                    onChange={e => setForm(f => ({...f, allow_partners: e.target.checked}))}
+                    data-testid="sr-allow-partners"
+                    className="mt-0.5"/>
+            <div>
+              <div className="text-sm font-medium">Also allow authorised service partners to accept this job</div>
+              <div className="text-[11px] text-[#8A8780]">
+                When prepaid, the request auto-broadcasts to nearby on-duty gig partners.
+              </div>
+            </div>
+          </label>
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" checked={!!form.is_urgent}
+                    onChange={e => setForm(f => ({...f, is_urgent: e.target.checked}))}
+                    data-testid="sr-is-urgent"
+                    className="mt-0.5"/>
+            <div>
+              <div className="text-sm font-medium">Priority: Urgent (medical)</div>
+              <div className="text-[11px] text-[#8A8780]">Adds an URGENT ribbon to the partner offer card.</div>
+            </div>
+          </label>
+        </div>
 
         {/* Submit */}
         <button type="submit" data-testid="sr-save"

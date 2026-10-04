@@ -23,6 +23,11 @@ from qr_routes import router as qr_router  # noqa: E402
 from disposal_routes import router as disposal_router  # noqa: E402
 from live_routes import router as live_router  # noqa: E402
 from findgps_routes import router as findgps_router  # noqa: E402
+from gig_partners_routes import (
+    admin_router as gig_admin_router,
+    app_router as gig_app_router,
+    dispatch_router as gig_dispatch_router,
+)  # noqa: E402
 from fraud_routes import router as fraud_router, start_background as fraud_start  # noqa: E402
 from finance_routes import router as finance_router  # noqa: E402
 from crm_routes import router as crm_router, ensure_archive_indexes  # noqa: E402
@@ -233,6 +238,9 @@ api_router.include_router(qr_router)
 api_router.include_router(disposal_router)
 api_router.include_router(live_router)
 api_router.include_router(findgps_router)
+api_router.include_router(gig_admin_router)
+api_router.include_router(gig_app_router)
+api_router.include_router(gig_dispatch_router)
 api_router.include_router(fraud_router)
 api_router.include_router(finance_router)
 api_router.include_router(crm_router)
