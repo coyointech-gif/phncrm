@@ -6,6 +6,114 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 244 (2026-02) — Prepaid-First SR + Gig Partner Marketplace (Phase 1 MVP)
+
+**Core idea**
+A gig-partner (part-time field staff) marketplace layered on top of the
+existing in-house field staff. Prepaid service requests with
+`allow_partners=true` auto-dispatch to the nearest on-duty gig
+partners; in-house flow stays untouched.
+
+**Backend · `/app/backend/gig_partners_routes.py`** (3 routers,
+mounted under `/api`):
+- Collections introduced: `gig_partners`, `gig_partner_otp`,
+  `gig_dispatches`, `gig_dispatch_offers`, `gig_earnings`,
+  `gig_settings`, `gig_ratings`, `gig_strikes`. Distinct from the
+  existing `service_partners` (B2B business partners).
+- Admin router `/gig-partners/*` (super/admin/manager):
+  - `GET/PATCH /settings` — dispatch_mode (broadcast / nearest_ring /
+    round_robin), default_allow_partners, offer_ttl_s, base_fee,
+    free_km, per_km_rate, min_charge, grace_window_s,
+    acceptance_fee / cancellation_fee / no_show_fee, rating_floor.
+  - CRUD: `GET`, `POST`, `PATCH /{pid}`, `POST /{pid}/suspend`,
+    `POST /{pid}/reinstate`. Validates service_radius_km ∈ {5,10,20,50,100}
+    and rejects duplicate phones with 409.
+  - Payouts: `GET /payouts/summary`, `GET /payouts`, `POST /payouts/mark-paid`
+    (reference required), `GET /payouts/export.csv`. Earnings auto-promote
+    from `pending → payable` after the grace window.
+  - Ratings: `POST /{pid}/ratings` — rolling average + auto-suspend when
+    `rating_avg < rating_floor` after `rating_floor_window_orders`.
+- Partner-app router `/gig-partner-app/*` (phone-OTP JWT, scope
+  "gig_partner"):
+  - `POST /login/start` + `/login/verify` (dev_otp exposed in non-prod).
+  - `GET /me`, `POST /duty/on`, `POST /duty/off`, `POST /duty/switch-drops`,
+    `POST /location/ping` (null-island + accuracy guards).
+  - `GET /offers`, `POST /offers/accept` (atomic
+    `find_one_and_update` on `gig_dispatches` with `state=searching`
+    guard — a single partner can win; siblings auto-expired).
+  - `POST /offers/decline` with reason — 3 declines in 30 min →
+    cooldown; 10 declines in 24 h → auto-suspend + `gig_strikes` row.
+  - `POST /jobs/arrive` with 4-digit arrival OTP; `POST /jobs/complete`
+    computes earning + inserts `gig_earnings`.
+  - `GET /earnings?scope=today|week|month|all` — totals + rows.
+  - `POST /ratings/customer` — partner rates customer.
+- Dispatch router `/gig-dispatch/*`:
+  - `POST /start` idempotent on `(sr_id, state in [searching,accepted])`;
+    issues offers per `dispatch_mode`; records `eligible_count` +
+    `offer_count`.
+  - `GET /` live board; `GET /{id}` dispatch detail with offers list.
+
+**Service Request extensions** (`service_requests_routes.py`)
+- `ServiceRequestIn` now accepts `allow_partners: Optional[bool]`
+  (nullable → tenant default) and `is_urgent: bool`.
+- `list_requests` has a new `prepaid_first: bool = true` query param
+  that pins prepaid SRs to the top of their open-status bucket (ordered
+  by paid_at FIFO); legacy order via `?prepaid_first=false`.
+- SR docs now carry `allow_partners`, `is_urgent`, `gig_dispatch_state`,
+  `gig_partner_id` from creation.
+
+**Frontend**
+- `/admin/gig-partners` (`pages/gig-partners/GigPartnersAdmin.jsx`):
+  tabs (all/active/suspended/pending), search, CRUD drawer with LSGD +
+  drop-location + radius pill group, Dispatch Settings drawer.
+- `/finance/partner-payouts` (`pages/gig-partners/PartnerPayouts.jsx`):
+  summary cards, per-partner groups, selectable payable rows, bulk
+  "Mark as Paid" with reference + CSV export.
+- `/partner-app/login` + `/partner-app` (`pages/partner-app/*`):
+  dark driver-partner shell wrapped in LocationGate; tabs for Duty,
+  Offers (Swiggy-style stacked card with Accept / Decline + reason
+  sheet), Jobs placeholder, Earnings (today/week/month/all).
+- SR form (`ServiceRequestForm.jsx`): new "Also allow authorised service
+  partners to accept this job" checkbox + "Priority: Urgent (medical)"
+  toggle.
+- SR list (`ServiceRequestList.jsx`): bright PREPAID badge + live
+  "Finding partner" / "Partner accepted" status chip per row.
+- Nav items added: `Gig Partners · Marketplace` under Field Workforce,
+  `Partner Payouts` under Finance.
+
+**Testing**
+- `tests/test_iter243_gig_partners.py` (19) + `tests/test_iter243_gig_partners_extra.py`
+  (8) — 27/27 passing. Covers settings get/patch, CRUD +
+  409/400 validation, OTP + verify flow, duty + null-island guards,
+  dispatch happy path, **atomic single-winner on concurrent accept
+  (threaded race)**, decline cooldown at 3/30 min, auto-suspend at
+  10/24 h with `gig_strikes` row, payouts summary/mark-paid/CSV,
+  and strict prepaid-first ordering flip.
+
+**Files**
+- Added: `/app/backend/gig_partners_routes.py`,
+  `/app/frontend/src/pages/gig-partners/GigPartnersAdmin.jsx`,
+  `/app/frontend/src/pages/gig-partners/PartnerPayouts.jsx`,
+  `/app/frontend/src/pages/partner-app/PartnerAppLogin.jsx`,
+  `/app/frontend/src/pages/partner-app/PartnerAppShell.jsx`,
+  `/app/frontend/src/lib/gigApi.js`,
+  `/app/backend/tests/test_iter243_gig_partners.py`,
+  `/app/backend/tests/test_iter243_gig_partners_extra.py`.
+- Modified: `server.py`, `service_requests_routes.py`, `App.js`,
+  `components/layout/Sidebar.jsx`, `pages/operations/ServiceRequestForm.jsx`,
+  `pages/operations/ServiceRequestList.jsx`.
+
+**Phase 2 (parked)**
+- Auto-fallback to in-house field staff when dispatch exhausts.
+- Public `/become-a-partner` self-signup.
+- Weekly auto-UPI payouts via Razorpay-X.
+- Phone-number masking + WhatsApp notifications.
+- Trip-chaining smart pre-offers (90% done + 2 km rule).
+- Customer-side Arrival OTP display + Favourite + Reschedule + Share link
+  (customer app surfaces).
+
+---
+
 ### Iter 243 (2026-02) — FindGPS · Universal Live Tracker + mandatory location gate
 
 **Route · /findgps (superadmin-only)**
