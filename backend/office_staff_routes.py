@@ -42,7 +42,7 @@ WRITE_OFFICE_ROLES = ["office", "manager", "hr"]  # canonical on create/update
 # provisioning office/back-office staff. `superadmin` is intentionally
 # excluded — only an existing superadmin can promote another (guarded
 # separately via /users/{id}/role).
-EXTRA_ASSIGNABLE_BUILTIN_ROLES = ["admin", "service_coordinator"]
+EXTRA_ASSIGNABLE_BUILTIN_ROLES = ["admin", "service_coordinator", "onboarding_manager"]
 _MANAGE_ROLES = (ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_HR)
 
 
@@ -295,6 +295,7 @@ async def office_staff_available_roles(user: dict = Depends(require_roles(*_MANA
         "office":              "Office Staff",
         "office_staff":        "Office Staff",
         "service_coordinator": "Service Coordinator",
+        "onboarding_manager":  "Onboarding Manager (Gig Partners)",
     }
     custom = await db.custom_roles.find(
         {"tenant_id": user["tenant_id"], "is_active": {"$ne": False}},

@@ -19,7 +19,9 @@ const empty = {
   aadhaar_no: "", pan_no: "",
   bank_account: "", ifsc: "", upi_id: "",
   vehicle_type: "bike", vehicle_number: "",
-  assigned_lsgds: "", assigned_drop_locations: "",
+  state_id: "", district_id: "",
+  assigned_lsgds: "",
+  assigned_drop_locations: [],   // array of ids (multi-select)
   service_radius_km: 10,
   service_categories: "",
   notes: "",
@@ -35,6 +37,10 @@ export default function GigPartnersAdmin() {
   const [busy, setBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState(null);
+  const [dropLocations, setDropLocations] = useState([]);
+  const [states, setStates] = useState([]);
+  const [districts, setDistricts] = useState([]);
+  const [scope, setScope] = useState({ limited: false });
 
   const load = async () => {
     try {
@@ -50,6 +56,16 @@ export default function GigPartnersAdmin() {
   useEffect(() => {
     api.get("/gig-partners/settings").then(r => setSettings(r.data))
        .catch(() => {});
+    api.get("/gig-partners/drop-locations").then(r => setDropLocations(r.data || []))
+       .catch(() => {});
+    api.get("/gig-partners/scope").then(r => setScope(r.data || { limited: false }))
+       .catch(() => {});
+    // Load states + districts for the hierarchy pickers.
+    api.get("/master/locations").then(r => {
+      const locs = r.data || [];
+      setStates(locs.filter(l => l.type === "state"));
+      setDistricts(locs.filter(l => l.type === "district"));
+    }).catch(() => {});
   }, []);
 
   const openCreate = () => {
@@ -62,8 +78,10 @@ export default function GigPartnersAdmin() {
     setForm({
       ...empty, ...p,
       assigned_lsgds: (p.assigned_lsgds || []).join(", "),
-      assigned_drop_locations: (p.assigned_drop_locations || []).join(", "),
+      assigned_drop_locations: p.assigned_drop_locations || [],
       service_categories: (p.service_categories || []).join(", "),
+      state_id: p.state_id || "",
+      district_id: p.district_id || "",
     });
     setEditOpen(true);
   };
@@ -72,9 +90,11 @@ export default function GigPartnersAdmin() {
     setBusy(true);
     const payload = {
       ...form,
+      state_id: form.state_id || null,
+      district_id: form.district_id || null,
       service_radius_km: parseInt(form.service_radius_km, 10) || 10,
       assigned_lsgds: form.assigned_lsgds.split(",").map(s => s.trim()).filter(Boolean),
-      assigned_drop_locations: form.assigned_drop_locations.split(",").map(s => s.trim()).filter(Boolean),
+      assigned_drop_locations: form.assigned_drop_locations || [],
       service_categories: form.service_categories.split(",").map(s => s.trim()).filter(Boolean),
     };
     try {
@@ -175,8 +195,22 @@ export default function GigPartnersAdmin() {
             <p className="text-sm text-[#5C5A55] mt-1">
               Part-time field staff who can accept nearby prepaid service requests.
             </p>
+            {scope.limited && (
+              <div className="mt-2 inline-flex items-center gap-2 px-2 py-1 rounded-md bg-[#F9E4B7] text-[#7A5A11] text-[11px]"
+                    data-testid="gig-scope-banner">
+                Your region: {(scope.states || []).map(s => s.name).join(", ") || "—"}
+                {(scope.districts || []).length > 0 && (
+                  <> · {(scope.districts || []).map(d => d.name).join(", ")}</>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex gap-2">
+            <button onClick={() => (window.location.href = "/admin/onboarding-managers")}
+                     data-testid="gig-open-onboarding"
+                     className="h-9 px-3 rounded-md border border-[#D9D5C6] bg-white text-xs flex items-center gap-2">
+              Onboarding Managers
+            </button>
             <button onClick={() => setSettingsOpen(true)} data-testid="gig-open-settings"
                      className="h-9 px-3 rounded-md border border-[#D9D5C6] bg-white text-xs flex items-center gap-2">
               <Gear size={14}/> Dispatch settings
@@ -294,12 +328,74 @@ export default function GigPartnersAdmin() {
                 </div>
                 <div>
                   <label className="block text-[11px] uppercase tracking-wider text-[#8A8780]">
-                    Assigned drop locations (comma-separated IDs)
+                    State
                   </label>
-                  <input value={form.assigned_drop_locations}
-                          onChange={e => setForm(f => ({...f, assigned_drop_locations: e.target.value}))}
-                          data-testid="gig-drops"
-                          className="h-9 w-full px-2 border border-[#D9D5C6] rounded-md"/>
+                  <select value={form.state_id || ""}
+                           onChange={e => setForm(f => ({...f, state_id: e.target.value,
+                                                            district_id: ""}))}
+                           data-testid="gig-state"
+                           className="h-9 w-full px-2 border border-[#D9D5C6] rounded-md bg-white">
+                    <option value="">— Select state —</option>
+                    {states
+                      .filter(s => !scope.limited || (scope.state_ids || []).includes(s.id)
+                                     || districts.some(d => d.parent_id === s.id && (scope.district_ids || []).includes(d.id)))
+                      .map(s => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider text-[#8A8780]">
+                    District
+                  </label>
+                  <select value={form.district_id || ""}
+                           onChange={e => setForm(f => ({...f, district_id: e.target.value}))}
+                           data-testid="gig-district"
+                           className="h-9 w-full px-2 border border-[#D9D5C6] rounded-md bg-white">
+                    <option value="">— Select district —</option>
+                    {districts
+                      .filter(d => (!form.state_id || d.parent_id === form.state_id))
+                      .filter(d => !scope.limited
+                                     || (scope.district_ids || []).includes(d.id)
+                                     || (scope.state_ids || []).includes(d.parent_id))
+                      .map(d => (
+                        <option key={d.id} value={d.id}>{d.name}</option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider text-[#8A8780]">
+                    Drop locations (multi-select from master)
+                  </label>
+                  <div className="border border-[#D9D5C6] rounded-md p-2 max-h-48 overflow-y-auto space-y-1"
+                        data-testid="gig-drops">
+                    {dropLocations.length === 0 && (
+                      <div className="text-xs text-[#8A8780] p-2">
+                        No drop locations yet — create one in Master → Drop Locations.
+                      </div>
+                    )}
+                    {dropLocations
+                      .filter(d => !form.district_id || d.district_id === form.district_id || !d.district_id)
+                      .map(d => {
+                        const checked = (form.assigned_drop_locations || []).includes(d.id);
+                        return (
+                          <label key={d.id}
+                                   data-testid={`gig-drop-${d.id}`}
+                                   className={`flex items-center gap-2 px-2 py-1 rounded cursor-pointer text-sm hover:bg-[#F7F6F2] ${
+                                     checked ? "bg-[#F0EEE4]" : ""}`}>
+                            <input type="checkbox" checked={checked}
+                                    onChange={e => setForm(f => {
+                                      const cur = new Set(f.assigned_drop_locations || []);
+                                      if (e.target.checked) cur.add(d.id); else cur.delete(d.id);
+                                      return {...f, assigned_drop_locations: Array.from(cur)};
+                                    })}/>
+                            <span className="flex-1">{d.name}</span>
+                            {d.access === "private" &&
+                              <span className="text-[10px] text-[#8A8780]">private</span>}
+                          </label>
+                        );
+                      })}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-[11px] uppercase tracking-wider text-[#8A8780]">

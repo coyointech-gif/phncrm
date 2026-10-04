@@ -6,6 +6,69 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 245 (2026-02) — Onboarding Manager role + hierarchy for gig partners
+
+**New role**
+- `ROLE_ONBOARDING_MGR = "onboarding_manager"` added to `core.py` ·
+  surfaced in Staff Mgmt role picker as "Onboarding Manager (Gig Partners)"
+  via `office_staff_routes.EXTRA_ASSIGNABLE_BUILTIN_ROLES`.
+
+**Backend hierarchy enforcement** (`gig_partners_routes.py`)
+- `_actor_scope(user)` + `_in_scope(partner, scope)` + `_scope_filter(scope)`
+  — the three helpers used by every CRUD handler.
+- `PartnerIn` + `PartnerPatch` now accept `state_id` + `district_id`.
+- Create / Patch / Suspend / Reinstate:
+  * Super/admin/manager unrestricted.
+  * Onboarding manager must pick a state/district inside their
+    `assigned_states` / `assigned_districts`. Attempts to create
+    outside → **403**; attempts to patch a partner outside their
+    region → **403**; attempts to **move** an in-region partner
+    outside → **403**; cannot flip `status="deleted"`.
+  * `list_partners` auto-filters to the actor's region (empty list
+    for an onboarding manager with no assignments yet).
+- `GET /gig-partners/scope` — returns the actor's scope + the resolved
+  state/district docs so the UI can pre-fill pickers.
+- `GET /gig-partners/drop-locations` — the drop master list filtered
+  by the actor's region (so an onboarding manager only sees drops
+  inside their districts).
+- `GET /gig-partners/onboarding-managers` + `POST /onboarding-managers/assign`
+  — super/admin only. Validates every state/district id against the
+  `locations` collection and refuses unknown ids (**400**).
+
+**Frontend**
+- `GigPartnersAdmin.jsx`:
+  * Loads `/scope`, `/drop-locations` + master `/locations` on mount.
+  * New **State → District** cascading selects on the partner form.
+  * **Drop locations now a checkbox multi-select** backed by the master
+    collection (filtered to the picked district when one is set).
+  * Scope banner at the top when the actor is region-limited.
+  * "Onboarding Managers" button in the header, visible for
+    super/admin/manager only.
+- `OnboardingManagersAdmin.jsx` (new): lists every onboarding manager
+  with checkbox grids for states + districts; one click per toggle,
+  Save button per row.
+- Sidebar + App routes: `/admin/gig-partners` opens for
+  `onboarding_manager`; `/admin/onboarding-managers` stays
+  super/admin/manager only.
+
+**Testing**
+- `tests/test_iter244_hierarchy.py` (13 cases) covering /scope,
+  /drop-locations filtering, assign guard + unknown-id rejection,
+  CRUD guards (create outside → 403, create without region → 400,
+  create inside → 200 with drop ids persisted as a plain list,
+  patch outside → 403, move-out → 403), listing & onboarding
+  manager listing. **Full gig-partner regression**:
+  40/40 tests pass across iter 243 base + extra + iter 244.
+
+**Files**
+- Added: `/app/frontend/src/pages/gig-partners/OnboardingManagersAdmin.jsx`,
+  `/app/backend/tests/test_iter244_hierarchy.py`.
+- Modified: `core.py`, `office_staff_routes.py`, `gig_partners_routes.py`,
+  `App.js`, `components/layout/Sidebar.jsx`,
+  `pages/gig-partners/GigPartnersAdmin.jsx`.
+
+---
+
 ### Iter 244 (2026-02) — Prepaid-First SR + Gig Partner Marketplace (Phase 1 MVP)
 
 **Core idea**

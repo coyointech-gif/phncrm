@@ -38,7 +38,7 @@ from pydantic import BaseModel, Field
 from core import (
     db, new_id, now_iso, audit,
     get_current_user, require_roles,
-    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+    ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_ONBOARDING_MGR,
 )
 
 logger = logging.getLogger("gig_partners")
@@ -47,7 +47,13 @@ admin_router = APIRouter(prefix="/gig-partners", tags=["gig-partners-admin"])
 app_router   = APIRouter(prefix="/gig-partner-app", tags=["gig-partner-app"])
 dispatch_router = APIRouter(prefix="/gig-dispatch", tags=["gig-dispatch"])
 
-ADMIN_DEP = require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)
+# Full-write access: super/admin/manager. Onboarding managers (ROLE_ONBOARDING_MGR)
+# can read + CRUD partners but ONLY within their assigned state/district
+# hierarchy (enforced in each handler).
+ADMIN_DEP = require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
+                            ROLE_ONBOARDING_MGR)
+# Settings and onboarding-manager assignments stay super/admin/manager only.
+FULL_ADMIN_DEP = require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)
 
 JWT_ALGO = "HS256"
 JWT_TTL_HOURS = 24 * 7
@@ -139,6 +145,57 @@ def _km(a_lat: float, a_lng: float, b_lat: float, b_lng: float) -> float:
 
 
 # ============================================================
+# Hierarchy — onboarding manager assigned states/districts
+# ============================================================
+def _actor_scope(user: dict) -> dict:
+    """Return the state/district scope the actor is restricted to.
+    Super/admin/manager → unrestricted (empty sets).
+    Onboarding manager → whatever is set on their users row.
+    """
+    role = user.get("role")
+    if role == ROLE_ONBOARDING_MGR:
+        return {
+            "limited": True,
+            "state_ids": set(user.get("assigned_states") or []),
+            "district_ids": set(user.get("assigned_districts") or []),
+        }
+    return {"limited": False, "state_ids": set(), "district_ids": set()}
+
+
+def _in_scope(partner: dict, scope: dict) -> bool:
+    """True when the partner falls inside the actor's hierarchy."""
+    if not scope["limited"]:
+        return True
+    # If the onboarding manager has NO state/district assignment, lock
+    # them out of everything (fail-safe).
+    if not scope["state_ids"] and not scope["district_ids"]:
+        return False
+    pstate = partner.get("state_id")
+    pdist = partner.get("district_id")
+    if scope["district_ids"] and pdist and pdist in scope["district_ids"]:
+        return True
+    if scope["state_ids"] and pstate and pstate in scope["state_ids"]:
+        return True
+    return False
+
+
+def _scope_filter(scope: dict) -> dict:
+    """Mongo filter clause for the actor's hierarchy, so list queries
+    only return partners the actor is allowed to see."""
+    if not scope["limited"]:
+        return {}
+    ors = []
+    if scope["district_ids"]:
+        ors.append({"district_id": {"$in": list(scope["district_ids"])}})
+    if scope["state_ids"]:
+        ors.append({"state_id": {"$in": list(scope["state_ids"])}})
+    if not ors:
+        # Impossible match — onboarding manager has no assignment yet.
+        return {"id": "__none__"}
+    return {"$or": ors}
+
+
+# ============================================================
 # Settings
 # ============================================================
 async def get_settings(tenant_id: str) -> dict:
@@ -167,12 +224,12 @@ class SettingsIn(BaseModel):
 
 
 @admin_router.get("/settings")
-async def admin_get_settings(user: dict = Depends(ADMIN_DEP)):
+async def admin_get_settings(user: dict = Depends(FULL_ADMIN_DEP)):
     return await get_settings(user["tenant_id"])
 
 
 @admin_router.patch("/settings")
-async def admin_patch_settings(body: SettingsIn, user: dict = Depends(ADMIN_DEP)):
+async def admin_patch_settings(body: SettingsIn, user: dict = Depends(FULL_ADMIN_DEP)):
     patch = {k: v for k, v in body.model_dump().items() if v is not None}
     if not patch:
         raise HTTPException(400, "No fields to update")
@@ -200,6 +257,9 @@ class PartnerIn(BaseModel):
     ifsc: Optional[str] = None
     vehicle_type: Optional[str] = None     # bike / scooter / auto / van / car / none
     vehicle_number: Optional[str] = None
+    # Hierarchy — mandatory for onboarding-manager-created partners.
+    state_id: Optional[str] = None
+    district_id: Optional[str] = None
     assigned_lsgds: List[str] = Field(default_factory=list)
     assigned_drop_locations: List[str] = Field(default_factory=list)
     service_radius_km: int = Field(default=10, description="5|10|20|50|100")
@@ -220,6 +280,8 @@ class PartnerPatch(BaseModel):
     ifsc: Optional[str] = None
     vehicle_type: Optional[str] = None
     vehicle_number: Optional[str] = None
+    state_id: Optional[str] = None
+    district_id: Optional[str] = None
     assigned_lsgds: Optional[List[str]] = None
     assigned_drop_locations: Optional[List[str]] = None
     service_radius_km: Optional[int] = None
@@ -240,6 +302,8 @@ async def list_partners(status: Optional[str] = None, q: Optional[str] = None,
         query["status"] = status
     else:
         query["status"] = {"$ne": "deleted"}
+    scope = _actor_scope(user)
+    query.update(_scope_filter(scope))
     rows = await db.gig_partners.find(query, {"_id": 0, "pin_hash": 0}).sort(
         "created_at", -1).to_list(5000)
     if q:
@@ -255,6 +319,16 @@ async def list_partners(status: Optional[str] = None, q: Optional[str] = None,
 async def create_partner(body: PartnerIn, user: dict = Depends(ADMIN_DEP)):
     if body.service_radius_km not in RADIUS_OPTIONS:
         raise HTTPException(400, f"service_radius_km must be one of {RADIUS_OPTIONS}")
+    # Hierarchy enforcement for onboarding managers.
+    scope = _actor_scope(user)
+    if scope["limited"]:
+        if not body.state_id and not body.district_id:
+            raise HTTPException(400,
+                "Pick a state or district you're authorised for.")
+        probe = {"state_id": body.state_id, "district_id": body.district_id}
+        if not _in_scope(probe, scope):
+            raise HTTPException(403,
+                "This state/district is outside your assigned region.")
     exists = await db.gig_partners.find_one({"tenant_id": user["tenant_id"],
                                                 "phone": body.phone,
                                                 "status": {"$ne": "deleted"}},
@@ -278,10 +352,13 @@ async def create_partner(body: PartnerIn, user: dict = Depends(ADMIN_DEP)):
         "rating_avg": None,
         "created_at": now_iso(),
         "created_by": user["id"],
+        "created_by_role": user.get("role"),
     }
     await db.gig_partners.insert_one(doc)
     await audit(user["tenant_id"], user["id"], "gig.partner.create",
-                 doc["id"], meta={"name": body.name, "phone": body.phone})
+                 doc["id"], meta={"name": body.name, "phone": body.phone,
+                                     "state_id": body.state_id,
+                                     "district_id": body.district_id})
     doc.pop("_id", None)
     return doc
 
@@ -294,6 +371,27 @@ async def update_partner(pid: str, body: PartnerPatch,
         raise HTTPException(400, f"service_radius_km must be one of {RADIUS_OPTIONS}")
     if not patch:
         raise HTTPException(400, "No fields to update")
+    # Pull the row first so we can enforce hierarchy on BOTH the old
+    # and the proposed-new region (prevents an onboarding manager from
+    # yanking a partner out of their own scope).
+    existing = await db.gig_partners.find_one(
+        {"id": pid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not existing:
+        raise HTTPException(404, "Partner not found")
+    scope = _actor_scope(user)
+    if scope["limited"]:
+        if not _in_scope(existing, scope):
+            raise HTTPException(403, "Partner is outside your assigned region.")
+        probe = {
+            "state_id":    patch.get("state_id",    existing.get("state_id")),
+            "district_id": patch.get("district_id", existing.get("district_id")),
+        }
+        if not _in_scope(probe, scope):
+            raise HTTPException(403, "You can't move a partner outside your region.")
+        # Onboarding managers cannot flip status to "deleted"; use suspend.
+        if patch.get("status") == "deleted":
+            raise HTTPException(403, "Not allowed to hard-delete.")
     r = await db.gig_partners.update_one(
         {"id": pid, "tenant_id": user["tenant_id"]},
         {"$set": patch},
@@ -306,9 +404,23 @@ async def update_partner(pid: str, body: PartnerPatch,
     return gp
 
 
+async def _check_mutate_partner(pid: str, user: dict) -> dict:
+    """Fetch partner + hierarchy guard for suspend/reinstate paths."""
+    existing = await db.gig_partners.find_one(
+        {"id": pid, "tenant_id": user["tenant_id"]}, {"_id": 0},
+    )
+    if not existing:
+        raise HTTPException(404, "Partner not found")
+    scope = _actor_scope(user)
+    if scope["limited"] and not _in_scope(existing, scope):
+        raise HTTPException(403, "Partner is outside your assigned region.")
+    return existing
+
+
 @admin_router.post("/{pid}/suspend")
 async def suspend_partner(pid: str, body: SuspendIn,
                             user: dict = Depends(ADMIN_DEP)):
+    await _check_mutate_partner(pid, user)
     r = await db.gig_partners.update_one(
         {"id": pid, "tenant_id": user["tenant_id"]},
         {"$set": {"status": "suspended", "duty_status": "off",
@@ -330,6 +442,7 @@ async def suspend_partner(pid: str, body: SuspendIn,
 
 @admin_router.post("/{pid}/reinstate")
 async def reinstate_partner(pid: str, user: dict = Depends(ADMIN_DEP)):
+    await _check_mutate_partner(pid, user)
     r = await db.gig_partners.update_one(
         {"id": pid, "tenant_id": user["tenant_id"]},
         {"$set": {"status": "active"},
@@ -340,6 +453,111 @@ async def reinstate_partner(pid: str, user: dict = Depends(ADMIN_DEP)):
         raise HTTPException(404, "Partner not found")
     await audit(user["tenant_id"], user["id"], "gig.partner.reinstate", pid)
     return {"ok": True}
+
+
+# ============================================================
+# Scope-aware helpers for the onboarding-manager UI
+# ============================================================
+@admin_router.get("/scope")
+async def my_scope(user: dict = Depends(ADMIN_DEP)):
+    """Expose the actor's state/district assignments so the frontend
+    can pre-fill pickers and hide out-of-scope options."""
+    scope = _actor_scope(user)
+    out = {
+        "limited": scope["limited"],
+        "state_ids":    list(scope["state_ids"]),
+        "district_ids": list(scope["district_ids"]),
+        "states": [], "districts": [],
+    }
+    # Resolve the loc docs so the UI has names.
+    all_ids = scope["state_ids"] | scope["district_ids"]
+    if all_ids:
+        async for loc in db.locations.find(
+            {"id": {"$in": list(all_ids)},
+              "tenant_id": user["tenant_id"]},
+            {"_id": 0, "id": 1, "name": 1, "type": 1,
+              "parent_id": 1, "district_id": 1}):
+            if loc["type"] == "state":
+                out["states"].append(loc)
+            elif loc["type"] == "district":
+                out["districts"].append(loc)
+    return out
+
+
+@admin_router.get("/drop-locations")
+async def partner_drop_locations(user: dict = Depends(ADMIN_DEP)):
+    """Return the drop locations the actor can pick for a new partner.
+    For onboarding managers we filter down to drops that live inside
+    their assigned district(s) / state(s)."""
+    tid = user["tenant_id"]
+    scope = _actor_scope(user)
+    rows = await db.drop_locations.find({"tenant_id": tid},
+                                            {"_id": 0}).to_list(5000)
+    if not scope["limited"]:
+        return rows
+    allowed_district_ids = set(scope["district_ids"])
+    # If states are assigned, expand to every district inside them.
+    if scope["state_ids"]:
+        async for d in db.locations.find(
+            {"tenant_id": tid, "type": "district",
+              "parent_id": {"$in": list(scope["state_ids"])}},
+            {"_id": 0, "id": 1}):
+            allowed_district_ids.add(d["id"])
+    return [r for r in rows if r.get("district_id") in allowed_district_ids]
+
+
+# ============================================================
+# Onboarding-manager role assignment (super/admin only)
+# ============================================================
+class OnboardingAssignIn(BaseModel):
+    user_id: str
+    assigned_states: List[str] = Field(default_factory=list)
+    assigned_districts: List[str] = Field(default_factory=list)
+
+
+@admin_router.get("/onboarding-managers")
+async def list_onboarding_managers(user: dict = Depends(FULL_ADMIN_DEP)):
+    rows = await db.users.find(
+        {"tenant_id": user["tenant_id"], "role": ROLE_ONBOARDING_MGR,
+          "status": {"$ne": "deleted"}},
+        {"_id": 0, "id": 1, "name": 1, "email": 1, "phone": 1,
+          "assigned_states": 1, "assigned_districts": 1,
+          "status": 1, "created_at": 1},
+    ).to_list(500)
+    return rows
+
+
+@admin_router.post("/onboarding-managers/assign")
+async def assign_onboarding_manager(body: OnboardingAssignIn,
+                                        user: dict = Depends(FULL_ADMIN_DEP)):
+    """Set / replace the state + district list on an onboarding manager.
+    Validates every id is a real location in this tenant."""
+    tid = user["tenant_id"]
+    all_ids = set(body.assigned_states) | set(body.assigned_districts)
+    if all_ids:
+        found = set()
+        async for loc in db.locations.find(
+            {"tenant_id": tid, "id": {"$in": list(all_ids)}},
+            {"_id": 0, "id": 1, "type": 1}):
+            found.add(loc["id"])
+        missing = all_ids - found
+        if missing:
+            raise HTTPException(400,
+                f"Unknown state/district ids: {sorted(missing)}")
+    r = await db.users.update_one(
+        {"id": body.user_id, "tenant_id": tid,
+          "role": ROLE_ONBOARDING_MGR},
+        {"$set": {"assigned_states": body.assigned_states,
+                   "assigned_districts": body.assigned_districts}},
+    )
+    if r.matched_count == 0:
+        raise HTTPException(404, "Onboarding manager not found")
+    await audit(tid, user["id"], "gig.onboarding_mgr.assign", body.user_id,
+                 meta={"states": body.assigned_states,
+                          "districts": body.assigned_districts})
+    return {"ok": True,
+             "assigned_states": body.assigned_states,
+             "assigned_districts": body.assigned_districts}
 
 
 # ============================================================

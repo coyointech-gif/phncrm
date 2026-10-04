@@ -164,6 +164,8 @@ const MODULES = [
         roles: ["superadmin", "admin", "manager", "hr"] },
       { to: "/fleet", label: "Fleet & Vehicles", icon: Truck, perm: "workforce.fleet" },
       { to: "/admin/gig-partners", label: "Gig Partners · Marketplace", icon: UsersThree,
+        roles: ["superadmin", "admin", "manager", "onboarding_manager"] },
+      { to: "/admin/onboarding-managers", label: "Onboarding Managers", icon: UsersThree,
         roles: ["superadmin", "admin", "manager"] },
     ],
   },

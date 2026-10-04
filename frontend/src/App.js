@@ -137,6 +137,7 @@ import Operations from "./pages/operations/Operations";
 import LiveDashboard from "./pages/live/LiveDashboard";
 import FindGpsDashboard from "./pages/findgps/FindGpsDashboard";
 import GigPartnersAdmin from "./pages/gig-partners/GigPartnersAdmin";
+import OnboardingManagersAdmin from "./pages/gig-partners/OnboardingManagersAdmin";
 import PartnerPayouts from "./pages/gig-partners/PartnerPayouts";
 import PartnerAppLogin from "./pages/partner-app/PartnerAppLogin";
 import PartnerAppShell from "./pages/partner-app/PartnerAppShell";
@@ -464,7 +465,8 @@ function App() {
             <Route path="/findgps" element={<P roles={["superadmin"]}><FindGpsDashboard /></P>} />
 
             {/* Gig Partner marketplace (admin surface) */}
-            <Route path="/admin/gig-partners" element={<P roles={["superadmin","admin","manager"]}><GigPartnersAdmin /></P>} />
+            <Route path="/admin/gig-partners" element={<P roles={["superadmin","admin","manager","onboarding_manager"]}><GigPartnersAdmin /></P>} />
+            <Route path="/admin/onboarding-managers" element={<P roles={["superadmin","admin","manager"]}><OnboardingManagersAdmin /></P>} />
             <Route path="/finance/partner-payouts" element={<P roles={["superadmin","admin","manager"]}><PartnerPayouts /></P>} />
 
             {/* Gig Partner app (standalone — phone OTP, no admin layout) */}
