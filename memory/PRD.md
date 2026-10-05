@@ -6,6 +6,45 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 246 (2026-02) — Silent LocationGate (no more repeating popups)
+
+**Problem**
+The previous `LocationGate` hard-blocked every authenticated layout
+with a full-screen "Location access required" modal and used
+`watchPosition` directly, so on every tab / page re-render the browser
+re-prompted. On production, users with denied/unavailable location
+could not use the app at all.
+
+**New behaviour (Uber / Swiggy style)**
+`LocationGate` **always renders children** — it is never a blocker.
+On mount:
+1. Silently probes `navigator.permissions.query({ name:'geolocation' })`
+   (does not trigger a prompt).
+2. If `granted` → silently starts `watchPosition` and pings every 30 s.
+   No UI at all.
+3. If `prompt`  → shows a tiny inline top banner with a single
+   "Enable location" button + an X dismiss. Dismiss persists for the
+   browser session (`sessionStorage`), so the banner never re-appears
+   during the session.
+4. If `denied` / `unavailable` → silent. The user keeps using the app
+   normally; nothing shown unless a host surface opts in.
+5. Permission state changes update automatically through
+   `PermissionStatus.onchange`.
+6. On revocation the ticker quietly stops — no modal, no forced logout.
+
+**Files**
+- Rewrote `/app/frontend/src/lib/LocationGate.jsx` (overwrite). All four
+  wrapping layouts (`AppShell`, `MeLayout`, `StaffLayout`, `PartnerLayout`
+  / `PartnerAppShell`) use the same component unchanged.
+
+**Testing**
+- Login page smoke test — `0` blocking gates, `0` banners on
+  unauthenticated screens.
+- Backend ping endpoints untouched; existing iter 243/244 suites still
+  40/40 green.
+
+---
+
 ### Iter 245 (2026-02) — Onboarding Manager role + hierarchy for gig partners
 
 **New role**

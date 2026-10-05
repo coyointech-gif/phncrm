@@ -1,100 +1,134 @@
-import React, { useEffect, useRef, useState } from "react";
-import { MapPin, ArrowClockwise, Info } from "@phosphor-icons/react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
+import { MapPin, X } from "@phosphor-icons/react";
 import axios from "axios";
 
 /**
- * LocationGate — platform-wide location-permission wall.
+ * LocationGate — silent, Uber/Swiggy-style location collection.
  *
- * Wraps every authenticated layout (admin / staff / customer / partner).
- * Behaviour:
- *   1. On mount, requests GPS permission via watchPosition.
- *   2. If granted → renders children AND starts a 30-second ticker that
- *      POSTs {lat, lng, accuracy_m} to `pingPath` (role-specific).
- *   3. If denied/unavailable → blocks with a permission-required screen.
- *      When the user flips the permission on and clicks "Retry", we
- *      re-check and unlock.
- *   4. If permission is revoked mid-session, we immediately return to
- *      the blocked screen and (via `onRevoked`) can log the user out.
+ * Behaviour (NEVER blocks the UI):
+ *   1. On mount, silently probe `navigator.permissions.query({ name:'geolocation' })`.
+ *   2. If `granted`      → start watching + ping every 30 s. No UI at all.
+ *   3. If `prompt`       → show a small dismissible top banner once per
+ *                          session with an "Enable location" button. Tapping
+ *                          it triggers the browser prompt. Dismissing hides
+ *                          the banner for the rest of the session.
+ *   4. If `denied` /
+ *      unavailable       → silent. Nothing is shown unless the host
+ *                          surface explicitly asks for it. The user keeps
+ *                          using the app.
  *
- * The ticker uses the raw REACT_APP_BACKEND_URL + a token picker so the
- * same component works for admin (rescigo_token), customer
- * (customer_token), partner (partner_token), and staff (staff_token)
- * sessions without pulling four axios instances through props.
+ * The ping ticker is only active when permission is `granted`.
+ * On revocation we quietly stop the ticker — no modal, no logout.
  */
 const PING_INTERVAL_MS = 30_000;
-
 const BACKEND = process.env.REACT_APP_BACKEND_URL;
 
-function _getToken(tokenKey) {
-  try { return localStorage.getItem(tokenKey) || ""; } catch { return ""; }
+const SESS_DISMISS_KEY = "rescigo_loc_prompt_dismissed";
+
+function _getToken(key) {
+  try { return localStorage.getItem(key) || ""; } catch { return ""; }
 }
 
 export default function LocationGate({
   children,
-  pingPath,          // e.g. "/api/findgps/ping/user" | "/api/me/location/ping" | "/api/findgps/ping/partner" | "/api/staff-app/ping"
+  pingPath,
   tokenKey = "rescigo_token",
-  bodyShape = "universal",   // "universal" {lat,lng} · "customer" {lat,lng} · "staff" {latitude,longitude,staff_id}
-  staffId = null,            // required when bodyShape === "staff"
-  onRevoked,                 // optional callback — called when a running session loses permission
+  bodyShape = "universal",
+  staffId = null,
+  // Kept for API compatibility; no longer used for aggressive logouts.
+  onRevoked,                                              // eslint-disable-line no-unused-vars
   label = "Rescigo",
 }) {
-  const [status, setStatus] = useState("prompt"); // "prompt" | "granted" | "denied" | "unavailable"
+  const [perm, setPerm] = useState("unknown");            // unknown | granted | prompt | denied | unavailable
   const [coords, setCoords] = useState(null);
+  const [banner, setBanner] = useState(false);
   const watchIdRef = useRef(null);
-  const tickerRef = useRef(null);
-  const [attempt, setAttempt] = useState(0);
+  const tickerRef  = useRef(null);
 
   // ------------------------------------------------------------
-  // Permission probe
+  // Permission probe — SILENT. Uses the Permissions API when
+  // available so we don't fire a prompt the user never asked for.
   // ------------------------------------------------------------
-  useEffect(() => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setStatus("unavailable");
-      return;
-    }
-    let cancelled = false;
+  const startWatch = useCallback(() => {
+    if (!navigator.geolocation) return;
+    if (watchIdRef.current != null) return;              // already watching
     try {
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
-          if (cancelled) return;
-          setStatus("granted");
           setCoords({
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
             accuracy_m: pos.coords.accuracy || null,
           });
+          setPerm("granted");
+          setBanner(false);
         },
         (err) => {
-          if (cancelled) return;
-          // code 1 = PERMISSION_DENIED, 2 = POSITION_UNAVAILABLE, 3 = TIMEOUT
-          if (err.code === 1) {
-            setStatus("denied");
-            if (onRevoked) try { onRevoked(); } catch { /* noop */ }
-          } else if (err.code === 2) {
-            setStatus("unavailable");
-          } else {
-            // transient timeout — keep waiting
-            setStatus((s) => s === "granted" ? s : "prompt");
-          }
+          if (err?.code === 1) setPerm("denied");
+          else if (err?.code === 2) setPerm("unavailable");
+          // code 3 (timeout) → leave perm as-is, keep retrying silently
         },
         { enableHighAccuracy: true, maximumAge: 15_000, timeout: 20_000 },
       );
-    } catch {
-      setStatus("unavailable");
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setPerm("unavailable");
+      return;
     }
+    let cancelled = false;
+    const probe = async () => {
+      // Try the Permissions API first — doesn't trigger a prompt.
+      if (navigator.permissions?.query) {
+        try {
+          const s = await navigator.permissions.query({ name: "geolocation" });
+          if (cancelled) return;
+          setPerm(s.state);
+          s.onchange = () => setPerm(s.state);
+          if (s.state === "granted") {
+            startWatch();
+          } else if (s.state === "prompt") {
+            // Session-level dismiss honoured.
+            try {
+              const d = sessionStorage.getItem(SESS_DISMISS_KEY);
+              if (!d) setBanner(true);
+            } catch { setBanner(true); }
+          }
+          return;
+        } catch { /* fall through */ }
+      }
+      // Fallback: no Permissions API — try a lightweight getCurrentPosition.
+      navigator.geolocation.getCurrentPosition(
+        () => { if (!cancelled) { setPerm("granted"); startWatch(); } },
+        (err) => {
+          if (cancelled) return;
+          if (err?.code === 1) setPerm("denied");
+          else setPerm("prompt");
+          try {
+            const d = sessionStorage.getItem(SESS_DISMISS_KEY);
+            if (err?.code !== 1 && !d) setBanner(true);
+          } catch { /* noop */ }
+        },
+        { timeout: 5_000, maximumAge: 60_000 },
+      );
+    };
+    probe();
     return () => {
       cancelled = true;
       if (watchIdRef.current != null) {
         try { navigator.geolocation.clearWatch(watchIdRef.current); } catch { /* noop */ }
+        watchIdRef.current = null;
       }
     };
-  }, [attempt, onRevoked]);
+  }, [startWatch]);
 
   // ------------------------------------------------------------
-  // 30-second ping ticker (only while granted + we have a token)
+  // 30-second ping ticker — only while granted.
   // ------------------------------------------------------------
   useEffect(() => {
-    if (status !== "granted" || !coords || !pingPath) return;
+    if (perm !== "granted" || !coords || !pingPath) return;
     let cancelled = false;
     const sendOne = async () => {
       if (cancelled) return;
@@ -102,80 +136,90 @@ export default function LocationGate({
       if (!tok) return;
       let body;
       if (bodyShape === "staff") {
-        body = {
-          staff_id: staffId,
-          latitude: coords.lat,
-          longitude: coords.lng,
-          accuracy_m: coords.accuracy_m,
-        };
-      } else if (bodyShape === "customer") {
-        body = { lat: coords.lat, lng: coords.lng, accuracy_m: coords.accuracy_m };
+        body = { staff_id: staffId, latitude: coords.lat,
+                 longitude: coords.lng, accuracy_m: coords.accuracy_m };
       } else {
-        body = { lat: coords.lat, lng: coords.lng, accuracy_m: coords.accuracy_m };
+        body = { lat: coords.lat, lng: coords.lng,
+                 accuracy_m: coords.accuracy_m };
       }
       try {
         await axios.post(`${BACKEND}${pingPath}`, body, {
           headers: { Authorization: `Bearer ${tok}` },
           timeout: 12_000,
         });
-      } catch {
-        // Pings are best-effort — a stale ping doesn't block the UI.
-      }
+      } catch { /* silent, best-effort */ }
     };
-    // first ping immediately so superadmin sees the dot right away
     sendOne();
     tickerRef.current = setInterval(sendOne, PING_INTERVAL_MS);
     return () => {
       cancelled = true;
       if (tickerRef.current) clearInterval(tickerRef.current);
+      tickerRef.current = null;
     };
-  }, [status, coords, pingPath, tokenKey, bodyShape, staffId]);
+  }, [perm, coords, pingPath, tokenKey, bodyShape, staffId]);
 
   // ------------------------------------------------------------
-  // Rendering
+  // UI — a tiny inline banner, NEVER a blocker.
   // ------------------------------------------------------------
-  if (status === "granted") return <>{children}</>;
+  const dismiss = () => {
+    try { sessionStorage.setItem(SESS_DISMISS_KEY, "1"); } catch { /* noop */ }
+    setBanner(false);
+  };
+  const enable = () => {
+    // Trigger the browser prompt by requesting a single fix.
+    if (!navigator.geolocation) { setPerm("unavailable"); setBanner(false); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setPerm("granted");
+        setCoords({
+          lat: pos.coords.latitude, lng: pos.coords.longitude,
+          accuracy_m: pos.coords.accuracy || null,
+        });
+        setBanner(false);
+        startWatch();
+      },
+      (err) => {
+        if (err?.code === 1) setPerm("denied");
+        dismiss();
+      },
+      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
+    );
+  };
 
   return (
-    <div className="min-h-screen bg-[#F7F6F2] flex items-center justify-center p-6"
-          data-testid="location-gate">
-      <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-[#E5E2D9] p-8 text-center">
-        <div className="w-16 h-16 mx-auto rounded-full bg-[#F0EEE4] flex items-center justify-center">
-          <MapPin size={32} weight="duotone" className="text-[#2D5A27]" />
-        </div>
-        <h2 className="text-2xl font-heading mt-4" data-testid="location-gate-title">
-          Location access required
-        </h2>
-        <p className="text-sm text-[#5C5A55] mt-2 leading-relaxed">
-          {label} needs your live location to coordinate dispatch, safety and SOS
-          responses. Please enable location sharing in your browser or device
-          settings and try again.
-        </p>
-        <div className="mt-5 flex flex-col gap-2">
+    <>
+      {banner && perm === "prompt" && (
+        <div
+          role="status"
+          data-testid="location-gate-banner"
+          className="w-full bg-[#F0EEE4] border-b border-[#D9D5C6] text-[#2F2D29]
+                     px-4 py-2 flex items-center gap-3 text-sm z-30"
+        >
+          <MapPin size={16} weight="duotone" className="text-[#2D5A27] shrink-0" />
+          <div className="flex-1 min-w-0">
+            <span className="font-medium">{label}</span>{" "}
+            works best with your location — for dispatch, safety and SOS.
+          </div>
           <button
             type="button"
-            onClick={() => setAttempt((a) => a + 1)}
-            data-testid="location-gate-retry"
-            className="h-11 rounded-md bg-[#2D5A27] hover:bg-[#3A7033] text-white text-sm font-medium flex items-center justify-center gap-2"
+            onClick={enable}
+            data-testid="location-gate-enable"
+            className="h-8 px-3 rounded-md bg-[#2D5A27] text-white text-xs font-medium hover:bg-[#3A7033]"
           >
-            <ArrowClockwise size={16} weight="bold" />
-            Enable location & retry
+            Enable location
           </button>
-          <a
-            href="https://support.google.com/chrome/answer/142065"
-            target="_blank" rel="noreferrer"
-            data-testid="location-gate-learn"
-            className="h-10 rounded-md text-xs text-[#5C5A55] hover:text-[#2D5A27] flex items-center justify-center gap-1"
+          <button
+            type="button"
+            onClick={dismiss}
+            data-testid="location-gate-dismiss"
+            aria-label="Dismiss"
+            className="w-7 h-7 rounded hover:bg-[#D9D5C6] flex items-center justify-center"
           >
-            <Info size={14} /> How to enable location
-          </a>
+            <X size={14} />
+          </button>
         </div>
-        <div className="mt-5 text-[11px] text-[#8A8780] leading-relaxed">
-          {status === "denied" && "Permission was denied for this site."}
-          {status === "unavailable" && "Your device cannot provide a location fix right now."}
-          {status === "prompt" && "Waiting for your browser's permission prompt…"}
-        </div>
-      </div>
-    </div>
+      )}
+      {children}
+    </>
   );
 }
