@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
+import { PaymentCell } from "../../components/payments/PaymentInfo";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { api, formatApiError } from "../../lib/api";
@@ -82,6 +83,7 @@ export default function ServiceRequestList() {
   const [status, setStatus] = useState("");
   const [priority, setPriority] = useState("");
   const [overdue, setOverdue] = useState(false);
+  const [payFilter, setPayFilter] = useState("");
   // Iter 205 · Pagination — client-side, 25 per page. Ops rarely needs
   // deep archives so a slice-based approach beats server-side keyset
   // pagination for the load-everything endpoint we already have.
@@ -124,6 +126,7 @@ export default function ServiceRequestList() {
       if (status) params.set("status", status);
       if (priority) params.set("priority", priority);
       if (overdue) params.set("overdue", "true");
+      if (payFilter) params.set("payment", payFilter);
       if (selectedCustomer?.id) params.set("customer_id", selectedCustomer.id);
       const [r, s] = await Promise.all([
         api.get(`/service-requests?${params}`),
@@ -133,7 +136,7 @@ export default function ServiceRequestList() {
       setStats(s.data);
     } catch (e) { toast.error(formatApiError(e)); }
   };
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [status, priority, overdue, selectedCustomer]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [status, priority, overdue, selectedCustomer, payFilter]);
 
   // Iter 204 · Debounced customer typeahead — only fires while there is
   // no customer selected. Once a customer is picked we clamp the SR
@@ -181,7 +184,7 @@ export default function ServiceRequestList() {
   // Iter 205 · reset to page 1 whenever the filter set changes, and
   // clamp `page` so a deep page can't be "orphaned" after a filter
   // shrinks the list.
-  useEffect(() => { setPage(1); }, [status, priority, overdue, selectedCustomer, customerBucket]);
+  useEffect(() => { setPage(1); }, [status, priority, overdue, selectedCustomer, customerBucket, payFilter]);
   const totalPages = Math.max(1, Math.ceil(bucketedItems.length / pageSize));
   const clampedPage = Math.min(page, totalPages);
   const pagedItems = useMemo(() => {
@@ -374,6 +377,13 @@ export default function ServiceRequestList() {
           <option value="">All priorities</option>
           {["LOW","NORMAL","HIGH","URGENT"].map(p => <option key={p} value={p}>{p}</option>)}
         </select>
+        <select value={payFilter} onChange={e => setPayFilter(e.target.value)} data-testid="filter-payment"
+                className="h-9 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+          <option value="">All payments</option>
+          <option value="prepaid">Prepaid</option>
+          <option value="paid">Paid</option>
+          <option value="unpaid">Unpaid</option>
+        </select>
         <label className="flex items-center gap-2 text-sm cursor-pointer">
           <input type="checkbox" checked={overdue} onChange={e => setOverdue(e.target.checked)} data-testid="filter-overdue"/>
           <span>Only overdue</span>
@@ -466,13 +476,14 @@ export default function ServiceRequestList() {
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Preferred</th>
               <th className="px-4 py-3">Quote</th>
+              <th className="px-4 py-3">Payment</th>
               <th className="px-4 py-3">Response SLA</th>
               <th className="px-4 py-3">Complete SLA</th>
               <th className="px-4 py-3 text-right"></th>
             </tr>
           </thead>
           <tbody>
-            {bucketedItems.length === 0 && <tr><td colSpan={10} className="px-6 py-12 text-center text-[#8A8780]">No requests.</td></tr>}
+            {bucketedItems.length === 0 && <tr><td colSpan={11} className="px-6 py-12 text-center text-[#8A8780]">No requests.</td></tr>}
             {pagedItems.map((r, i) => (
               <tr key={r.id} className={`${i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"} ${(r.is_overdue_response || r.is_overdue_completion) ? "border-l-2 border-[#C25D38]" : ""}`}
                   data-testid={`sr-row-${r.id}`}>
@@ -516,6 +527,7 @@ export default function ServiceRequestList() {
                 </td>
                 <td className="px-4 py-3 font-mono text-xs">{r.preferred_date}<div className="text-[10px] text-[#8A8780]">{r.preferred_slot || ""}</div></td>
                 <td className="px-4 py-3 font-mono text-xs">{r.quote_amount != null ? `₹${r.quote_amount}` : "—"}</td>
+                <td className="px-4 py-3"><PaymentCell payment={r.payment} testid={`sr-payment-${r.id}`}/></td>
                 <td className="px-4 py-3 font-mono text-xs">
                   {r.status === "NEW" ? (
                     <span className={r.is_overdue_response ? "text-[#C25D38] font-semibold" : "text-[#5C5A55]"}>
@@ -1240,6 +1252,9 @@ function SrInboxRow({ r, onAssign, onReschedule, onQuickAssign, showDate }) {
         <div className="text-[10px] text-[#8A8780] mt-0.5">
           Status: <strong className="text-[#1A1A1A]">{r.status}</strong>
           {r.assigned_staff_name && <> · Assigned: <strong>{r.assigned_staff_name}</strong></>}
+        </div>
+        <div className="mt-1.5 p-1.5 rounded-md bg-[#FAFAF7] border border-[#E5E2D9] inline-block">
+          <PaymentCell payment={r.payment} testid={`sr-inbox-payment-${r.id}`}/>
         </div>
         {/* Iter 183/220h — Customer's fixed assignment (Ops · Assign Staff)
             + per-SR supervising office staff. */}

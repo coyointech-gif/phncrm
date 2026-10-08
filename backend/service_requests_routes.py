@@ -16,6 +16,7 @@ from typing import Optional, List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from payment_summary import attach_sr_payments
 
 from core import (
     db, get_current_user, get_current_customer, audit, new_id, now_iso, require_roles,
@@ -643,6 +644,7 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
                          overdue: Optional[bool] = None,
                          include_deleted: bool = False,
                          prepaid_first: bool = True,
+                         payment: Optional[Literal["prepaid", "paid", "unpaid"]] = None,
                          user: dict = Depends(get_current_user)):
     q = {"tenant_id": user["tenant_id"]}
     if status:
@@ -720,6 +722,13 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
             r.setdefault("responsible_office_staff_name", cinfo.get("ro_name"))
     if overdue:
         rows = [r for r in rows if r["is_overdue_response"] or r["is_overdue_completion"]]
+    await attach_sr_payments(tid, rows)
+    if payment == "paid":
+        rows = [r for r in rows if r["payment"]["state"] in ("paid", "prepaid")]
+    elif payment:
+        rows = [r for r in rows if r["payment"]["state"] == payment]
+    for r in rows:
+        r["prepaid"] = r["payment"]["prepaid"]
     # Spec: HIGH/URGENT pinned to top until completed
     _PRIO = {"URGENT": 0, "HIGH": 1, "NORMAL": 2, "LOW": 3}
     _STATUS_RANK = {"NEW": 0, "QUOTED": 0, "APPROVED": 0, "SCHEDULED": 0,

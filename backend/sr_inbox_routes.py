@@ -34,6 +34,7 @@ from core import (db, get_current_user, require_roles, ROLE_SUPERADMIN,
                     ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR, ROLE_OFFICE,
                     ROLE_OFFICE_NEW)
 from routing_service import road_route, haversine_km
+from payment_summary import attach_sr_payments
 
 log = logging.getLogger("rescigo.sr_inbox")
 router = APIRouter(tags=["sr-inbox"])
@@ -428,6 +429,7 @@ async def sr_inbox(
         and not sr.get("invoice_no")
         and sr.get("status") not in ("COMPLETED", "CANCELLED", "REJECTED")
     ]
+    await attach_sr_payments(tid, srs)
     # ─── 2. Prefetch customers + agents (one Mongo hit each) ────────
     cust_ids = list({sr.get("customer_id") for sr in srs if sr.get("customer_id")})
     cust_map: dict = {}
@@ -498,6 +500,9 @@ async def sr_inbox(
             # Iter 162 — delay tier for the blink animation
             "delay": _compute_delay(sr),
             "is_on_premises": _is_on_premises(sr),
+            "payment": sr.get("payment"),
+            "prepaid": (sr.get("payment") or {}).get("prepaid", False),
+            "gig_dispatch_state": sr.get("gig_dispatch_state"),
         }
     enriched = await asyncio.gather(*[_enrich(s) for s in srs])
     # ─── 4. Group by date ───────────────────────────────────────────

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
+import { PaymentCell } from "../../components/payments/PaymentInfo";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { MapPin, Truck, WhatsappLogo, Robot, Clock } from "@phosphor-icons/react";
@@ -92,6 +93,7 @@ export default function DailyServiceRequests() {
                   <th className="px-5 py-2">Priority</th>
                   <th className="px-5 py-2">Staff / Vehicle</th>
                   <th className="px-5 py-2">Status</th>
+                  <th className="px-5 py-2">Payment</th>
                   <th className="px-5 py-2 text-right">Actions</th>
                 </tr>
               </thead>
@@ -114,6 +116,7 @@ export default function DailyServiceRequests() {
                     <td className="px-5 py-2">
                       <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${STATE_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status}</span>
                     </td>
+                    <td className="px-5 py-2"><PaymentCell payment={r.payment} testid={`daily-payment-${r.id}`}/></td>
                     <td className="px-5 py-2 text-right space-x-2">
                       {r.customer_phone && (
                         <button onClick={() => sendWA(r.id)} data-testid={`wa-${r.id}`}

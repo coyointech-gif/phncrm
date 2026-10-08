@@ -21,6 +21,7 @@ from service_requests_routes import (
     _MANAGE, _WEEKDAYS, _enrich, _gmap_url, _next_request_no, _sla_cfg,
     _utcnow,
 )
+from payment_summary import attach_sr_payments
 
 router = APIRouter(tags=["service-requests-scheduler"])
 
@@ -40,6 +41,7 @@ async def daily_list(date: Optional[str] = None,
          "status": {"$nin": ["COMPLETED", "CANCELLED", "REJECTED", "MISSED"]}},
         {"_id": 0},
     ).to_list(5000)
+    await attach_sr_payments(tid, rows)
     zids = {r.get("zone_id") for r in rows if r.get("zone_id")}
     znames: dict = {}
     if zids:

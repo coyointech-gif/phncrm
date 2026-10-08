@@ -13,14 +13,17 @@ import { toast } from "sonner";
 import {
   Heartbeat, ListChecks, Users, ShieldCheck, Lightning,
   Plus, MagnifyingGlass, ArrowClockwise, X, Bandaids,
-  Stethoscope, Truck,
+  Stethoscope, Truck, CalendarCheck, CurrencyInr,
 } from "@phosphor-icons/react";
+import { HealthBookingsTab } from "./HealthBookingsTab";
+import { PaymentCell, RecordPaymentDialog } from "../../components/payments/PaymentInfo";
 
 const TABS = [
   { key: "overview",  label: "Overview",      icon: Heartbeat  },
   { key: "catalogue", label: "Service Catalogue", icon: ListChecks },
   { key: "partners",  label: "Providers",     icon: Stethoscope },
   { key: "hsr",       label: "Service Requests", icon: Bandaids },
+  { key: "bookings",  label: "Health Bookings", icon: CalendarCheck },
   { key: "instabook", label: "InstaBook",     icon: Lightning },
   { key: "trust",     label: "Trust & Verification", icon: ShieldCheck },
 ];
@@ -100,6 +103,7 @@ export default function HealthServicesCommand() {
         {tab === "catalogue" && <CatalogueTab/>}
         {tab === "partners"  && <PartnersTab/>}
         {tab === "hsr"       && <HsrTab/>}
+        {tab === "bookings"  && <HealthBookingsTab/>}
         {tab === "instabook" && <InstabookTab/>}
         {tab === "trust"     && <TrustTab/>}
       </div>
@@ -455,6 +459,7 @@ function HsrTab() {
   const [status, setStatus] = useState("all");
   const [q, setQ] = useState("");
   const [showNew, setShowNew] = useState(false);
+  const [payFor, setPayFor] = useState(null);
   const [loading, setLoading] = useState(false);
 
   const load = async () => {
@@ -509,7 +514,7 @@ function HsrTab() {
         </button>
       </div>
 
-      <div className="bg-white rounded-lg border border-[#E5E2D9] overflow-hidden">
+      <div className="bg-white rounded-lg border border-[#E5E2D9] overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-[#F5F3EE] text-[#5C5A55] text-[11px] uppercase tracking-wider">
             <tr>
@@ -518,13 +523,15 @@ function HsrTab() {
               <th className="text-left px-4 py-3">Service</th>
               <th className="text-center px-4 py-3">Urgency</th>
               <th className="text-center px-4 py-3">Status</th>
+              <th className="text-left px-4 py-3">Payment</th>
               <th className="text-left px-4 py-3">Created</th>
+              <th className="px-4 py-3"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#F0EDE4]">
-            {loading && <tr><td colSpan={6} className="text-center py-8 text-[#8A8780]">Loading…</td></tr>}
+            {loading && <tr><td colSpan={8} className="text-center py-8 text-[#8A8780]">Loading…</td></tr>}
             {!loading && rows.length === 0 && (
-              <tr><td colSpan={6} className="text-center py-10">
+              <tr><td colSpan={8} className="text-center py-10">
                 <div className="text-[#8A8780]">No service requests yet</div>
                 <button onClick={() => setShowNew(true)} className="mt-3 text-sm text-[#B91C1C] hover:underline">Create the first one →</button>
               </td></tr>
@@ -548,13 +555,26 @@ function HsrTab() {
                 <td className="px-4 py-3 text-center">
                   <span className={`px-2 py-0.5 rounded-full text-[11px] ${STATUS_STYLE[r.status] || ""}`}>{r.status.replace(/_/g, " ")}</span>
                 </td>
+                <td className="px-4 py-3"><PaymentCell payment={r.payment_summary} testid={`hsr-payment-${r.hsr_no}`}/></td>
                 <td className="px-4 py-3 text-[11px] text-[#8A8780]">{fmtRelative(r.created_at)}</td>
+                <td className="px-4 py-3 text-right">
+                  {r.payment_summary?.state === "unpaid" && r.status !== "cancelled" && (
+                    <button onClick={() => setPayFor(r)} data-testid={`hsr-record-pay-${r.hsr_no}`}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-[#B91C1C] hover:underline whitespace-nowrap">
+                      <CurrencyInr size={12}/>Record payment
+                    </button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
 
+      {payFor && (
+        <RecordPaymentDialog url={`/health-services/hsr/${payFor.id}/payment`} title={payFor.hsr_no}
+                             onClose={() => setPayFor(null)} onSaved={() => { setPayFor(null); load(); }}/>
+      )}
       {showNew && <NewHsrModal onClose={() => setShowNew(false)} onSaved={() => { setShowNew(false); load(); }}/>}
     </div>
   );

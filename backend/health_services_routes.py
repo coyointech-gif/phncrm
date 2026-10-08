@@ -28,6 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from core import db, new_id, now_iso, audit, require_roles
+from payment_summary import recorded_payment, RecordPaymentIn, payment_patch
 
 logger = logging.getLogger("health_services")
 
@@ -373,6 +374,8 @@ async def list_hsr(status: Optional[str] = None,
         ]
     rows = await db.health_service_requests.find(qdoc, {"_id": 0}).sort(
         "created_at", -1).limit(limit).to_list(limit)
+    for r in rows:
+        r["payment_summary"] = recorded_payment(r)
 
     total = await db.health_service_requests.count_documents(
         {"tenant_id": user["tenant_id"]})
@@ -450,6 +453,59 @@ async def patch_hsr(hid: str, body: HsrPatch,
     await audit(user["tenant_id"], user["id"], "hsr.update", hid,
                 meta={"fields": list(p.keys())})
     return fresh
+
+
+async def _record_payment(coll, kind: str, rid: str, body: RecordPaymentIn, user: dict):
+    q = {"id": rid, "tenant_id": user["tenant_id"]}
+    doc = await coll.find_one(q, {"_id": 0, "id": 1, "payment_status": 1})
+    if not doc:
+        raise HTTPException(404, "Not found")
+    if doc.get("payment_status") == "paid":
+        raise HTTPException(409, "Payment already recorded")
+    await coll.update_one(q, {"$set": payment_patch(body, user)})
+    await audit(user["tenant_id"], user["id"], f"{kind}.payment_recorded", rid,
+                meta={"amount": body.amount, "source": body.source, "payment_id": body.payment_id})
+    fresh = await coll.find_one(q, {"_id": 0})
+    return recorded_payment(fresh, fresh.get("amount"))
+
+
+@router.post("/hsr/{hid}/payment")
+async def record_hsr_payment(hid: str, body: RecordPaymentIn, user: dict = Depends(ADMIN_DEP)):
+    return await _record_payment(db.health_service_requests, "hsr", hid, body, user)
+
+
+@router.get("/bookings")
+async def list_health_bookings(type: Optional[str] = None,
+                               status: Optional[str] = None,
+                               payment: Optional[Literal["paid", "unpaid"]] = None,
+                               q: Optional[str] = None,
+                               limit: int = 200,
+                               user: dict = Depends(ADMIN_DEP)):
+    limit = min(max(limit, 1), 1000)
+    qdoc = {"tenant_id": user["tenant_id"]}
+    if type and type != "all":
+        qdoc["type"] = type
+    if status and status != "all":
+        qdoc["status"] = status
+    if payment == "paid":
+        qdoc["payment_status"] = "paid"
+    elif payment == "unpaid":
+        qdoc["payment_status"] = {"$ne": "paid"}
+    if q:
+        qdoc["$or"] = [{"no": {"$regex": q, "$options": "i"}},
+                       {"customer_phone": {"$regex": q, "$options": "i"}},
+                       {"partner_name": {"$regex": q, "$options": "i"}},
+                       {"details.patient_name": {"$regex": q, "$options": "i"}}]
+    rows = await db.health_bookings.find(qdoc, {"_id": 0, "timeline": 0}).sort(
+        "created_at", -1).limit(limit).to_list(limit)
+    for r in rows:
+        r["payment_summary"] = recorded_payment(r, r.get("amount"))
+    return {"bookings": rows, "count": len(rows)}
+
+
+@router.post("/bookings/{bid}/payment")
+async def record_booking_payment(bid: str, body: RecordPaymentIn, user: dict = Depends(ADMIN_DEP)):
+    return await _record_payment(db.health_bookings, "health_booking", bid, body, user)
 
 
 # ================================================================
