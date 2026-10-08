@@ -6,6 +6,47 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 250 (2026-02) — /partner-hygiene — Hygiene Service Partners landing
+
+**Public page `/partner-hygiene`**
+Pixel-close to the uploaded reference:
+- Hero with eyebrow "— HYGIENE SERVICE PARTNERS", split headline
+  ("More bookings." + coral-red "Better service management."),
+  the verbatim supporting paragraph, two CTAs (filled Register +
+  outline Explore Partner Platform) and a 3-chip mini-benefits row
+  (Reach more customers / Manage your teams / Grow your business).
+- Right side: bathroom hero image, four floating workflow cards
+  (New Cleaning Booking · Team Assigned · Service Checklist · Job
+  Completed) and a prominent in-hero **Register Your Hygiene
+  Company** form card with 5 fields (Company Name, Contact Person,
+  Mobile, Email, City/Service Location) + "Get Started" CTA.
+  Below `lg` the form moves to its own section so phones get a
+  comfortable full-width form.
+- **Service Opportunities** — 6-card grid with photos: Home Deep
+  Cleaning, Bathroom & Kitchen, Sofa/Mattress/Upholstery, Office &
+  Commercial, Healthcare Facility, Water Tank & Specialised.
+- **Platform Benefits** — 8-cell grid: Customer Booking Discovery,
+  Service Catalogue, Staff & Team Scheduling, Service Checklists,
+  Before & After Documentation, Payments & Settlements, Partner
+  Dashboard, Partner Support.
+- **How Partnership Works** — 5-step strip on a soft-pink wash
+  (Register / Verify / Configure / Review Terms / Start Receiving).
+- Final CTA bar: handshake icon, "Join a growing network…", two
+  buttons (Apply as a Hygiene Partner + Contact Partnerships Team).
+
+**Backend reuse**
+No new endpoint — the form posts to the existing
+`POST /api/public/partner-enquiry` (iter 249) with
+`category="hygiene"` and the message prefixed `[Hygiene partner
+registration]` so hygiene leads land in the same `partner_enquiries`
+inbox already covered by its own pytest suite.
+
+**Files**
+- Added: `/app/frontend/src/pages/marketing/PartnerHygieneLanding.jsx`.
+- Modified: `App.js` (new route `/partner-hygiene`).
+
+---
+
 ### Iter 249 (2026-02) — /partner · Partner-with-us landing + contact form
 
 **Public page `/partner` (also `/partner-with-us`, `/become-a-partner`, `/partners`)**

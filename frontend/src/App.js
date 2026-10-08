@@ -9,6 +9,7 @@ import ProtectedRoute from "./lib/ProtectedRoute";
 import HomePage from "./pages/marketing/HomePage";
 import ServiceLandingPage, { ServicesHub } from "./pages/marketing/ServiceLandingPage";
 import PartnerLanding from "./pages/marketing/PartnerLanding";
+import PartnerHygieneLanding from "./pages/marketing/PartnerHygieneLanding";
 import HealthLanding from "./pages/marketing/HealthLanding";
 import HygieneLanding from "./pages/marketing/HygieneLanding";
 import GovernmentPortal from "./pages/marketing/GovernmentPortal";
@@ -315,6 +316,7 @@ function App() {
               <Route path="/about" element={<G path="/about" label="About Us"><AboutUs /></G>} />
               <Route path="/services" element={<ServicesHub />} />
               <Route path="/partner" element={<PartnerLanding />} />
+              <Route path="/partner-hygiene" element={<PartnerHygieneLanding />} />
               <Route path="/partner-with-us" element={<PartnerLanding />} />
               <Route path="/become-a-partner" element={<PartnerLanding />} />
               <Route path="/partners" element={<PartnerLanding />} />
