@@ -1111,6 +1111,9 @@ async def me_group_razorpay_order(gid: str,
             "razorpay_order_created_at": _utcnow().isoformat(),
         }},
     )
+    for t in totals_per_sr:
+        await db.service_requests.update_one(
+            {"tenant_id": tid, "id": t["id"]}, {"$set": {"prepaid_amount": round(t["grand_total"], 2)}})
     return {
         "order_id": order["order_id"], "amount": amount_paise, "currency": "INR",
         "key_id": order.get("key_id"), "demo": order.get("demo", False),

@@ -40,7 +40,7 @@ def test_prepaid_sr_synced_to_transactions_and_payments():
         assert _run(record_sr_prepaid(sid)) is True
         assert _run(record_sr_prepaid(sid)) is False  # idempotent
         assert DB.transactions.count_documents({"service_request_id": sid}) == 1
-        assert DB.payments.count_documents({"service_request_id": sid}) == 1
+        assert DB.payments.count_documents({"service_request_ids": sid}) == 1
         rows = httpx.get(f"{BASE}/finance/transactions?q={pid}", headers=_h(), timeout=30).json()
         row = next(r for r in rows if r.get("service_request_id") == sid)
         assert row["amount"] == 530 and row["customer_name"] == f"P255 {tag}" and row["provider"] == "razorpay"
@@ -52,7 +52,7 @@ def test_prepaid_sr_synced_to_transactions_and_payments():
         DB.customers.delete_one({"id": cid})
         DB.service_requests.delete_one({"id": sid})
         DB.transactions.delete_many({"service_request_id": sid})
-        DB.payments.delete_many({"service_request_id": sid})
+        DB.payments.delete_many({"service_request_ids": sid})
 
 
 def test_manual_txn_without_customer_resolves_via_invoice():
@@ -74,3 +74,38 @@ def test_manual_txn_without_customer_resolves_via_invoice():
         DB.customers.delete_one({"id": cid})
         DB.invoices.delete_one({"id": iid})
         DB.transactions.delete_one({"id": tid_})
+
+
+def test_multi_date_group_payment_single_gateway_row_and_shares_sum():
+    tag = uuid.uuid4().hex[:6]
+    cid, oid, pid = f"TEST_iter255_g_{tag}", f"order_G255{tag}", f"pay_G255{tag}"
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    sids = [f"TEST_iter255_gs{i}_{tag}" for i in range(3)]
+    DB.customers.insert_one({"id": cid, "tenant_id": TENANT, "name": f"G255 {tag}", "phone": "5" + tag + "222"})
+    for i, sid in enumerate(sids):
+        DB.service_requests.insert_one({
+            "id": sid, "tenant_id": TENANT, "request_no": sid, "customer_id": cid, "status": "NEW",
+            "priority": "NORMAL", "created_at": now, "preferred_date": f"2026-10-0{i + 1}",
+            "paid_upfront": True, "payment_status": "paid", "paid_at": now,
+            "payment_source": "pay_and_book_razorpay", "razorpay_payment_id": pid,
+            "razorpay_order_id": oid, "razorpay_order_amount_paise": 15000, "quote_amount": 50})
+    # legacy duplicate gateway rows (pre-fix behaviour) must be merged
+    for sid in sids:
+        DB.payments.insert_one({"id": uuid.uuid4().hex, "tenant_id": TENANT, "service_request_id": sid,
+                                "razorpay_payment_id": pid, "purpose": "sr_prepaid", "amount": 50})
+    try:
+        from prepaid_sync import record_sr_prepaid
+        for sid in sids:
+            _run(record_sr_prepaid(sid))
+        rows = list(DB.payments.find({"razorpay_payment_id": pid}))
+        assert len(rows) == 1 and rows[0]["amount"] == 150 and rows[0]["sr_nos"] == sids
+        txns = list(DB.transactions.find({"razorpay_payment_id": pid}))
+        assert len(txns) == 3 and round(sum(t["amount"] for t in txns), 2) == 150
+        assert all(t["group_sr_count"] == 3 and t["group_payment_total"] == 150 for t in txns)
+        shares = [DB.service_requests.find_one({"id": s})["prepaid_amount"] for s in sids]
+        assert round(sum(shares), 2) == 150
+    finally:
+        DB.customers.delete_one({"id": cid})
+        DB.service_requests.delete_many({"id": {"$in": sids}})
+        DB.transactions.delete_many({"razorpay_payment_id": pid})
+        DB.payments.delete_many({"razorpay_payment_id": pid})

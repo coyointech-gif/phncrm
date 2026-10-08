@@ -13531,3 +13531,8 @@ automatically without operator intervention.
 - `backend/prepaid_sync.py`: `record_sr_prepaid` (called from `_mark_sr_paid_upfront`), `record_health_payment` (health bookings wallet/razorpay/admin-recorded), `backfill_all` run on startup (idempotent; also fixes legacy manual txns). Per-SR `prepaid_amount` (group orders split by each SR's computed total).
 - `/finance/transactions` resolves customer via invoice for legacy rows, defaults type; UI shows manual method/ref/verifier/staff/notes and "Prepaid · Pay & Book" tag.
 - Tests: `tests/test_iter255_ledger_sync.py`.
+
+## Iteration 256 (2026-06) — Multi-date Pay & Book payment de-duplication
+- Verified via Razorpay API: pay_TdUuKIksmkXW6t = ONE captured ₹150 UPI payment (order notes: pay_and_book_multi_date, sr_count 3) covering SR2600779/780/781 at ₹50 each. Revenue (sums `transactions`) = ₹150 — correct; but iter-255 sync wrote 3 gateway rows into `payments` (Razorpay Payments page) for one payment.
+- Fix (`prepaid_sync.py`): one `payments` row per Razorpay payment (full order amount, `sr_nos`, `service_request_ids`); legacy duplicates merged on startup backfill. `transactions` keep per-SR shares with `group_index/group_sr_count/group_payment_total`; shares always sum to captured amount. Group order creation now stores per-SR `prepaid_amount`.
+- UI: Razorpay Payments shows all SR nos + "Prepaid · N SRs · one payment"; Transactions shows "Share i/N of one ₹X payment".

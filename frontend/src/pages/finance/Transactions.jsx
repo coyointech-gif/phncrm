@@ -197,6 +197,11 @@ export default function Transactions() {
                     </div>
                   )}
                   {t.purpose === "sr_prepaid" && <div className="mt-1 text-[9px] uppercase tracking-[0.18em] text-[#2D5A27]" data-testid={`txn-prepaid-${t.id}`}>Prepaid · Pay &amp; Book</div>}
+                  {t.group_sr_count > 1 && (
+                    <div className="text-[10px] text-[#5C5A55]" data-testid={`txn-split-${t.id}`}>
+                      Share {t.group_index}/{t.group_sr_count} of one ₹{Number(t.group_payment_total || 0).toFixed(2)} payment
+                    </div>
+                  )}
                 </td>
                 <td className="px-6 py-3 font-mono text-right">₹{Number(t.amount || 0).toFixed(2)}</td>
                 <td className="px-6 py-3">

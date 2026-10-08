@@ -110,7 +110,14 @@ export default function RazorpayPayments() {
                 return (
                   <tr key={p.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"} data-testid={`rzp-row-${p.id}`}>
                     <td className="px-4 py-3 text-xs text-[#5C5A55] whitespace-nowrap">{(p.created_at || "").slice(0, 16).replace("T", " ")}</td>
-                    <td className="px-4 py-3 font-mono text-xs">{p.invoice_no || "—"}</td>
+                    <td className="px-4 py-3 font-mono text-xs">
+                      {p.sr_nos?.length > 1 ? (
+                        <div data-testid={`rzp-srs-${p.id}`}>
+                          <div>{p.sr_nos.join(", ")}</div>
+                          <div className="text-[9px] uppercase tracking-[0.16em] text-[#2D5A27] font-sans">Prepaid · {p.sr_nos.length} SRs · one payment</div>
+                        </div>
+                      ) : (p.invoice_no || "—")}
+                    </td>
                     <td className="px-4 py-3 text-xs">{p.customer_name || "—"}</td>
                     <td className="px-4 py-3 font-mono text-[10px] text-[#5C5A55] break-all">{p.razorpay_order_id}</td>
                     <td className="px-4 py-3 font-mono text-[10px] text-[#5C5A55] break-all">{p.razorpay_payment_id || "—"}</td>
