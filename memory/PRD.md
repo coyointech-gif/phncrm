@@ -13497,3 +13497,12 @@ automatically without operator intervention.
 - `frontend/src/components/layout/NotificationBell.jsx` (new)
 - `frontend/src/components/layout/Topbar.jsx`
 - `frontend/src/index.css`
+
+## Iteration 250/251 (2026-06) — /partner-bmw + Page Images CMS
+- New public page `/partner-bmw` (Waste Management Partners) — hero w/ workflow cards + in-hero registration form (desktop) / below hero (mobile), 4 opportunity cards, 8 benefits + dashboard mock, 5-step process, final CTA. Enquiries → `POST /api/public/partner-enquiry` category `biomedical_waste`. AI-generated default images.
+- Shared `frontend/src/pages/marketing/PartnerRegisterForm.jsx` (used by /partner-hygiene + /partner-bmw; fixed focus-loss-on-typing bug).
+- Generic Page Images CMS: `backend/page_images_routes.py` (REGISTRY of page → section → slot; add new pages there). `GET /api/public/page-images/{slug}`, `GET/PUT /api/admin/page-images` (empty url = reset). Stored in `site_configs` key `page_images`; services slots map to legacy `services_page` config.
+- Admin UI `/admin/content/page-images` (Content Management → Page Images): select page, section, image location, paste URL, live preview, reset.
+- Pages wired: /services, /partner, /partner-hygiene, /partner-bmw (hook `lib/pageImages.js`).
+- Tests: `backend/tests/test_iter250_page_images.py`; iter248 test now restores services_page config. Report: test_reports/iteration_251.json (100%).
+- Backlog unchanged: Object Storage (parked), Gig Marketplace Phase 2, AirQ Tranche 3, Happiness Arm, ABDM, real DGCA/ATC/Weather feeds. Idea: image upload instead of URLs once Object Storage is enabled.
