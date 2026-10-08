@@ -1,0 +1,16 @@
+﻿Invoice No,Customer,Category,Date,Amount INR,Status,Paid on,Payment ID,Source
+RSG-INV-2026-000095,,,2026-08-02,0.0,Unpaid,,,
+RSG-INV-2026-000096,manju nath s  Pettah,bulk_pickup,2026-08-02,380.0,Paid,2026-08-13,69f0ff2f-9893-4b25-ad5c-31de2301f85a,wallet
+RSG-INV-2026-000100,manju nath s  Pettah,bulk_pickup,2026-08-02,69.22,Paid,2026-08-13,8d18bb38-093a-4bb0-835c-ed643ea2e0ba,wallet
+RSG-INV-2026-000115,manju nath s  Pettah,,2026-08-03,5162.08,Unpaid,,,
+RSG-INV-2026-000118,manju nath s  Pettah,bulk_pickup,2026-08-05,675.0,Unpaid,,,
+RSG-INV-2026-000120,manju nath s  Pettah,route_visit,2026-08-19,1780.0,Unpaid,,,
+RSG-INV-2026-000125,manju nath s  Pettah,,2026-08-24,1680.0,Unpaid,,,
+RSG-INV-2026-000134,Swachh rank,,2026-09-01,180.0,Unpaid,,,
+RSG-INV-2026-000137,manju nath s  Pettah,,2026-09-01,180.0,Unpaid,,,
+RSG-INV-2026-000205,manju nath s  Pettah,,2026-09-16,218.0,Unpaid,,,
+RSG-INV-2026-000206,manju nath s  Pettah,,2026-09-16,100.0,Unpaid,,,
+RSG-INV-2026-000215,manju nath s  Pettah,,2026-09-16,100.0,Unpaid,,,
+RSG-INV-2026-000233,manju nath s  Pettah,,2026-10-03,498.0,Unpaid,,,
+RSG-INV-2026-000234,manju nath s  Pettah,,2026-10-03,380.0,Unpaid,,,
+RSG-INV-2026-000235,manju nath s  Pettah,,2026-10-03,380.0,Unpaid,,,

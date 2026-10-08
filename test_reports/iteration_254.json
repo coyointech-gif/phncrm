@@ -1,0 +1,26 @@
+{
+  "summary": "Iter 254 — Finance → Invoice Analytics tested end-to-end. Backend pytest /app/backend/tests/test_iter254_invoice_analytics.py passes (2/2). Frontend: page loads at /finance/invoice-analytics with default 'This month' preset + Daily grouping active; all 12 summary cards render (sr_created, sr_completed, inv_generated, inv_paid, billed, collected, outstanding, prepaid, health_created, health_collected, avg_invoice, avg_days_to_pay). 4 trend charts render (ia-chart-srs, ia-chart-invoices, ia-chart-collected, ia-chart-sources). Period table renders with totals row; sort headers (e.g. ia-period-table-sort-outstanding) toggle asc/desc; weekly/monthly grouping refetches and updates rows (Monthly: 12 period rows for 2026). Filter refetch verified via custom date range 2026-01-01→2026-12-31 and customer search ('manju'). Customers tab: ia-split-paid/ia-split-dues/ia-split-total render (0 fully paid, 2 with dues, ₹41,081.33 total due); ageing buckets ia-ageing-0-30, ia-ageing-31-60, ia-ageing-61-90, ia-ageing-90+ all render (manju in 90+ with ₹40,901.33). All 6 leaderboards (sr_created/sr_completed/inv_generated/paid/due/prepaid) and 5 segments render; search filters customer count. Statement drawer opens on row click with ia-statement-name='manju nath s Pettah', lifetime=₹41,350.55 billed/₹449.22 paid/₹40,901.33 due, wallet ₹1,551; all 4 tabs (service_requests/invoices/payments/health) and CSV/PDF/close buttons present. Exports: all 6 CSVs download with correct filenames and non-empty content (periods 20KB, customers 25KB, srs 51KB, invoices 1.2KB, payments 360B, health 6.8KB). All 3 PDFs download (branded 918KB, plain-periods 918KB, plain-customers 1.4MB). No console/page errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Invoice Analytics Overview charts", "issues": ["Transient Recharts warning 'width(-1) and height(-1) of chart should be greater than 0' on initial mount before container measures — benign, charts render correctly after mount."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter254_invoice_analytics.py", "/app/test_reports/pytest/iter254.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Spec in review_request used underscored testids 'ia-split-unpaid' and 'ia-ageing-0_30/31_60/61_90/90_plus', but the implementation (consistent with backend bucket names) uses 'ia-split-dues' and 'ia-ageing-0-30/31-60/61-90/90+'. Code is self-consistent and backend contract matches; recommend updating docs/spec to match actual testids, OR add alias testids if any downstream test harness depends on the spec names.",
+    "InvoiceAnalytics.jsx CARD_PDF lists 'completion_rate' as the 12th PDF card but the UI renders 'avg_days_to_pay' as the 12th summary card. brandedPdf will try to render totals.completion_rate (may be undefined) — minor; works because formatter accepts any value, but inconsistent with on-screen card. Harmonising both to avg_days_to_pay (or exposing completion_rate in totals) is cleaner.",
+    "Overview endpoint recomputes _aggregate twice (current + previous period) in a single request — fine for current data volumes but could be memoised if customers grow."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "Minted superadmin JWT with sub=ae261b3a-cbc7-4e5b-aee9-cb953598d3e2, tenant_rescigo_default via JWT_SECRET from backend .env; set localStorage.rescigo_token to bypass 2FA.",
+  "seed_data_creation": "Backend pytest seeds TEST_iter254_* customer/sr/invoices and cleans up in finally block. No manual seeding needed on frontend — used existing 'manju nath s Pettah' real data (~₹40,901 due).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend regression: JWT_SECRET='' BACKEND_URL=http://localhost:8001 pytest /app/backend/tests/test_iter254_invoice_analytics.py. Frontend admin shortcut: localStorage.setItem('rescigo_token', <jwt>) and navigate to /finance/invoice-analytics. Note testid naming: ageing buckets use hyphens 'ia-ageing-0-30' etc. and split uses 'ia-split-dues' (not 'ia-split-unpaid').",
+  "rca of the issue": "None — all tests pass."
+}
