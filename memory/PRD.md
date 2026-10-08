@@ -6,6 +6,60 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 248 (2026-02) — /services page: Sign-up/Login, city chips, partner strip, CMS
+
+**On the public `/services` page**
+- Added **Sign up now** (coral filled) + **Login now** (outline) buttons
+  under the hero copy with a "Free · takes 30 seconds" hint. Both links
+  target CMS-configurable URLs (default: `/me/login`).
+- Added a **city chips row** ("Serving · Thiruvananthapuram · Kochi · Kottayam")
+  that deep-links each chip to the city-scoped service landing
+  (`/services/biomedical-waste-collection/<slug>`). Driven by the CMS so
+  admins can rename / add / reorder cities.
+- Added a **partner logos trust strip** rendered just under the hero
+  (grayscale, lazy-loaded) — only shown when at least one logo is
+  configured. Headline: "Trusted by hospitals, clinics & pharmacies
+  across Kerala".
+- Hero image, pillar images (Health · Hygiene · BMW) and the two auth
+  URLs are now **CMS-driven** with safe local fallbacks when the CMS
+  endpoint is unreachable.
+- **Removed** the "All services / Pick the right compliance track"
+  fallback grid at the bottom of the page per the spec.
+
+**Backend · `/app/backend/services_page_cms_routes.py`**
+- `GET /api/public/services-page` — unauthenticated. Returns one blob
+  with all image URLs, auth URLs, partner logos array and city chips
+  array. Falls back to sensible defaults if nothing has been saved.
+- `GET /api/admin/services-page` — superadmin/admin.
+- `PUT /api/admin/services-page` — superadmin/admin. Validates URL
+  length ≤ 600, serialises nested models cleanly, audits every write.
+  Rejects empty payloads with 400 and non-admin tokens with 401/403.
+- Config stored in `site_configs` (key = `services_page`) so a single
+  tenant can hold multiple page-level configs over time.
+
+**Admin UI · `/admin/content/services-page`**
+- New `ServicesPageCms.jsx` with inline image previews next to each
+  URL field, repeater rows for partner logos (name · URL · alt · delete)
+  and city chips (name · slug · delete), plus Sign-up / Login URL
+  fields and a Preview button that opens `/services` in a new tab.
+- Linked from the sidebar under section 11 Content Management
+  (above Publications CMS).
+
+**Testing**
+- `tests/test_iter248_services_page_cms.py` — 4 cases: public GET
+  defaults, admin auth guard (401), admin PUT persists hero + logos
+  + cities and bounces non-admin (403), empty-PUT rejected (400).
+  All 4 pass.
+
+**Files**
+- Added: `/app/backend/services_page_cms_routes.py`,
+  `/app/frontend/src/pages/admin/ServicesPageCms.jsx`,
+  `/app/backend/tests/test_iter248_services_page_cms.py`.
+- Modified: `server.py`, `App.js`, `components/layout/Sidebar.jsx`,
+  `pages/marketing/ServiceLandingPage.jsx`.
+
+---
+
 ### Iter 247 (2026-02) — /services page redesign (Everyday-care theme)
 
 **What changed**

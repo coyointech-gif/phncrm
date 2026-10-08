@@ -228,6 +228,8 @@ const MODULES = [
     perm: "settings",
     items: [
       { to: "/admin/content", label: "Publications CMS", icon: Newspaper, perm: "settings.publications" },
+      { to: "/admin/content/services-page", label: "/services page settings",
+        icon: Image, roles: ["superadmin", "admin"] },
       { to: "/admin/customer-app-cms", label: "Customer App CMS", icon: Phone, perm: "settings.publications" },
       { to: "/admin/ad-banners", label: "Ad Banner Manager", icon: Image, perm: "settings.publications" },
       { to: "/admin/alarm-sounds", label: "Alarm Sounds", icon: Sparkle, perm: "settings.publications" },

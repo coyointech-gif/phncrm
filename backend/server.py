@@ -28,6 +28,10 @@ from gig_partners_routes import (
     app_router as gig_app_router,
     dispatch_router as gig_dispatch_router,
 )  # noqa: E402
+from services_page_cms_routes import (
+    public_router as services_page_public_router,
+    admin_router as services_page_admin_router,
+)  # noqa: E402
 from fraud_routes import router as fraud_router, start_background as fraud_start  # noqa: E402
 from finance_routes import router as finance_router  # noqa: E402
 from crm_routes import router as crm_router, ensure_archive_indexes  # noqa: E402
@@ -241,6 +245,8 @@ api_router.include_router(findgps_router)
 api_router.include_router(gig_admin_router)
 api_router.include_router(gig_app_router)
 api_router.include_router(gig_dispatch_router)
+api_router.include_router(services_page_public_router)
+api_router.include_router(services_page_admin_router)
 api_router.include_router(fraud_router)
 api_router.include_router(finance_router)
 api_router.include_router(crm_router)

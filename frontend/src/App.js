@@ -53,6 +53,7 @@ import {
 import GovUserManagement from "./pages/admin/GovUserManagement";
 import TrainingPartners from "./pages/admin/TrainingPartners";
 import ContentManagement from "./pages/admin/ContentManagement";
+import ServicesPageCms from "./pages/admin/ServicesPageCms";
 import AdminAboutEditor from "./pages/admin/AdminAboutEditor";
 import AdminOTPSettings from "./pages/admin/AdminOTPSettings";
 import CustomerAppCms from "./pages/admin/CustomerAppCms";
@@ -506,6 +507,7 @@ function App() {
             {/* Training Partners (admin-only) + Partner Portal + Hospital Landing */}
             <Route path="/admin/training-partners" element={<P roles={["superadmin","admin","manager"]}><TrainingPartners/></P>}/>
             <Route path="/admin/content" element={<P roles={["superadmin","admin"]}><ContentManagement/></P>}/>
+            <Route path="/admin/content/services-page" element={<P roles={["superadmin","admin"]}><ServicesPageCms/></P>}/>
             <Route path="/admin/customer-app-cms" element={<P roles={["superadmin","admin"]}><CustomerAppCms/></P>}/>
             <Route path="/admin/eagleeye" element={<P roles={["superadmin","admin"]}><EagleEye/></P>}/>
             <Route path="/admin/ad-banners" element={<P roles={["superadmin","admin"]}><AdBannerManager/></P>}/>

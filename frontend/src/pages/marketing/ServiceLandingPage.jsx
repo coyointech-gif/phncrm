@@ -543,6 +543,40 @@ export function ServicesHub() {
   const nav = useNavigate();
   const [city, setCity]   = React.useState(CITY_OPTIONS[0]);
   const [q,    setQ]      = React.useState("");
+  const [cms,  setCms]    = React.useState(null);
+
+  // Load CMS-managed images / logos / city chips / auth URLs.
+  React.useEffect(() => {
+    let cancelled = false;
+    fetch(`${process.env.REACT_APP_BACKEND_URL}/api/public/services-page`)
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (!cancelled && d) setCms(d); })
+      .catch(() => { /* fall back to defaults */ });
+    return () => { cancelled = true; };
+  }, []);
+
+  const C = cms || {};
+  const heroImg  = C.hero_image_url  || "https://images.unsplash.com/photo-1631217868264-e5b90bb7e133?auto=format&fit=crop&w=1200&q=70";
+  const heroAlt  = C.hero_image_alt  || "Doctor consulting with a family at home";
+  const pHealth  = C.pillar_health_image_url  || "https://images.unsplash.com/photo-1612531386530-97286d97c2d2?auto=format&fit=crop&w=800&q=70";
+  const pHygiene = C.pillar_hygiene_image_url || "https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?auto=format&fit=crop&w=800&q=70";
+  const pBmw     = C.pillar_bmw_image_url     || "https://images.unsplash.com/photo-1583912086096-8c60d75a53f9?auto=format&fit=crop&w=800&q=70";
+  const signupUrl = C.signup_url || "/me/login";
+  const loginUrl  = C.login_url  || "/me/login";
+  const partnerLogos = Array.isArray(C.partner_logos) ? C.partner_logos : [];
+  const cityChips    = Array.isArray(C.cities) && C.cities.length
+    ? C.cities
+    : [
+        { name: "Thiruvananthapuram", slug: "trivandrum" },
+        { name: "Kochi", slug: "kochi" },
+        { name: "Kottayam", slug: "kottayam" },
+      ];
+
+  const pillarsRuntime = [
+    { ...PILLARS[0], photo: pHealth  },
+    { ...PILLARS[1], photo: pHygiene },
+    { ...PILLARS[2], photo: pBmw     },
+  ];
 
   const doSearch = (e) => {
     e?.preventDefault?.();
@@ -592,11 +626,60 @@ export function ServicesHub() {
               Healthcare, hygiene and essential care services, connected through one platform.
             </p>
 
+            {/* Sign up / Login row (mobile-first stacked, inline on >=sm) */}
+            <div className="mt-5 flex flex-wrap items-center gap-3"
+                  data-testid="services-auth-row">
+              <Link
+                to={signupUrl}
+                data-testid="services-signup"
+                className="inline-flex items-center gap-2 h-11 px-5 rounded-full
+                            bg-[#D23247] hover:bg-[#B52236] text-white
+                            text-sm font-medium transition-colors"
+              >
+                Sign up now <ArrowRight size={14} weight="bold"/>
+              </Link>
+              <Link
+                to={loginUrl}
+                data-testid="services-login"
+                className="inline-flex items-center gap-2 h-11 px-5 rounded-full
+                            border border-slate-300 bg-white hover:border-[#D23247]
+                            hover:text-[#D23247] text-slate-800 text-sm font-medium
+                            transition-colors"
+              >
+                Login now
+              </Link>
+              <span className="text-xs text-slate-500 pl-1">
+                Free · takes 30 seconds
+              </span>
+            </div>
+
+            {/* City chips — deep-link to city-scoped service landings */}
+            <div className="mt-5 flex items-center gap-2 flex-wrap"
+                  data-testid="services-city-chips">
+              <span className="text-[11px] uppercase tracking-[0.25em] text-slate-500 font-medium">
+                Serving
+              </span>
+              {cityChips.map(c => (
+                <Link
+                  key={c.slug}
+                  to={`/services/biomedical-waste-collection/${c.slug}`}
+                  data-testid={`services-city-chip-${c.slug}`}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full
+                              border border-[#F0EEEA] bg-white
+                              hover:border-[#D23247] hover:text-[#D23247]
+                              text-xs font-medium text-slate-700 transition-colors"
+                >
+                  <MapPinIcon size={12} weight="duotone" className="text-[#D23247]"/>
+                  {c.name}
+                </Link>
+              ))}
+            </div>
+
             {/* Search row */}
             <form
               onSubmit={doSearch}
               data-testid="services-search"
-              className="mt-7 rounded-2xl bg-white border border-[#F0EEEA] shadow-sm
+              className="mt-5 rounded-2xl bg-white border border-[#F0EEEA] shadow-sm
                          p-2 flex flex-wrap items-center gap-2"
             >
               <label className="flex items-center gap-2 px-3 h-11 rounded-full bg-[#FDE2E4]/50
@@ -642,8 +725,8 @@ export function ServicesHub() {
             <div className="relative rounded-[32px] overflow-hidden
                              aspect-[4/5] sm:aspect-[5/6] lg:aspect-[6/7] bg-[#FDE2E4]">
               <img
-                src="https://images.unsplash.com/photo-1631217868264-e5b90bb7e133?auto=format&fit=crop&w=1200&q=70"
-                alt="Doctor consulting with a family at home"
+                src={heroImg}
+                alt={heroAlt}
                 loading="eager"
                 className="absolute inset-0 w-full h-full object-cover"
               />
@@ -762,45 +845,38 @@ export function ServicesHub() {
       </section>
 
       {/* ============================================================
+          PARTNER LOGOS STRIP (CMS-managed) — rendered only if any
+          logos are configured in /admin/content/services-page.
+          ============================================================ */}
+      {partnerLogos.length > 0 && (
+        <section className="pb-12 max-w-7xl mx-auto px-5 lg:px-10"
+                  data-testid="services-partner-strip">
+          <div className="text-[11px] uppercase tracking-[0.3em] text-slate-500 font-medium text-center">
+            Trusted by hospitals, clinics & pharmacies across Kerala
+          </div>
+          <div className="mt-5 flex items-center justify-center gap-6 sm:gap-10 flex-wrap
+                           grayscale opacity-80">
+            {partnerLogos.map((p, i) => (
+              <img
+                key={i}
+                src={p.logo_url}
+                alt={p.alt || p.name}
+                title={p.name}
+                loading="lazy"
+                className="h-9 sm:h-11 object-contain max-w-[140px]"
+                data-testid={`services-partner-logo-${i}`}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ============================================================
           PILLARS — Health / Hygiene / BMW
           ============================================================ */}
       <section className="pb-20 max-w-7xl mx-auto px-5 lg:px-10">
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {PILLARS.map(p => <PillarCard key={p.key} p={p}/>)}
-        </div>
-
-        {/* Fallback detail grid — keeps SEO/service landings linkable */}
-        <div className="mt-16">
-          <div className="text-[11px] uppercase tracking-[0.3em] text-slate-500 font-medium">
-            All services
-          </div>
-          <h2 className="font-heading text-3xl sm:text-4xl mt-3 text-slate-900">
-            Pick the right compliance track
-          </h2>
-          <div className="mt-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {Object.entries(SERVICES).map(([slug, s]) => {
-              const Icon = s.icon;
-              return (
-                <Link key={slug} to={`/services/${slug}`}
-                       data-testid={`services-link-${slug}`}
-                       className="p-5 rounded-2xl border border-[#F0EEEA] bg-white
-                                   hover:border-[#D23247] hover:shadow-md transition-all
-                                   flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#FDE2E4] text-[#D23247]
-                                   grid place-items-center shrink-0">
-                    <Icon size={18} weight="duotone"/>
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-heading text-base text-slate-900">{s.name}</div>
-                    <div className="text-[12px] text-slate-500 mt-1 leading-relaxed">{s.tagline}</div>
-                    <div className="mt-2 text-[12px] text-[#D23247] inline-flex items-center gap-1 font-medium">
-                      Learn more <ArrowRight size={11} weight="bold"/>
-                    </div>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+          {pillarsRuntime.map(p => <PillarCard key={p.key} p={p}/>)}
         </div>
       </section>
 
