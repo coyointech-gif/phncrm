@@ -1,0 +1,26 @@
+{
+  "summary": "Iter 257 prepaid-on-manual-invoice feature fully verified. Backend: all 10 pytest cases (test_iter257_prepaid_invoice.py + test_iter257_prepaid_flows.py) PASS: SR prepaid lookup, prepaid-covers-invoice→paid, partial-prepaid+discount→unpaid balance, discount validation, customers prepaid-srs listing + apply-prepaid onto existing invoice + idempotency guard, finalize partial/full prepaid, dues uses balance_due, public ebill exposes prepaid_amount/payment_id/balance_due, razorpay order amount == balance_due*100. PDFs: both /pdf and /pdf?detailed=1 contain 'Prepaid' + 'BALANCE DUE' (partial) or 'FULLY PAID' (fully covered) text (verified via pypdf extract on freshly-created manual invoices). Frontend: /finance/invoices list renders inv-prepaid-<id>, inv-balance-<id>, inv-apply-prepaid-<id> for unpaid rows; Manual invoice builder with Existing customer+TEST SR auto-selects manual-prepaid-picker/manual-prepaid-select and renders the manual-prepaid settlement block ('Prepaid at booking · −₹380 · payment date · pay_id · Remaining ₹0 · Total due · Fully paid') — all four UI testids present and populated with live data.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter257_prepaid_invoice.py",
+    "/app/backend/tests/test_iter257_prepaid_flows.py",
+    "/app/test_reports/pytest/iter257_retest.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "invoice_prepaid.settle() correctly handles prepaid_sr_id (manual-invoice path) and source_sr_id (SR-linked) with same balance_due/prepaid_payment_id/prepaid_paid_at stamping.",
+    "finance_routes.ManualInvoiceIn.prepaid_sr_id and /customers/{cid}/prepaid-srs filter out SRs already applied to any issued invoice — verified via test_manual_invoice_picks_customer_prepaid_sr_and_apply_to_existing (listing empties after use; 400 on reapply).",
+    "/invoices/{iid}/apply-prepaid rejects paid invoices and double-apply (400) — verified.",
+    "invoice_pdf_v2 (thermal/short) and pdf_service (detailed) both emit 'Prepaid at booking' row and 'BALANCE DUE'/'FULLY PAID' totals — PyPDF text extraction confirms both PDF variants include the markers.",
+    "Invoices.jsx InvoicePrepaidCell renders inv-prepaid-<id>/inv-balance-<id>; InvoiceApplyPrepaid renders inv-apply-prepaid-<id> on unpaid rows and inv-apply-prepaid-<id>-<request_no> options; manual builder has manual-prepaid-picker, manual-prepaid-select, manual-prepaid testids — all present in rendered DOM."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "100% (list + manual builder prepaid UI verified against seeded TEST_ SR)"},
+  "test_credentials": "Minted admin JWT (sub ae261b3a-cbc7-4e5b-aee9-cb953598d3e2, superadmin, tenant_rescigo_default) with backend JWT_SECRET; stored in localStorage.rescigo_token.",
+  "seed_data_creation": "TEST_ui257_c_<tag> customer + TEST_ui257_s_<tag> prepaid SR (razorpay_payment_id pay_UI<tag>, paid_upfront true, 38000 paise=₹380) seeded via mongo for UI run and cleaned up after.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter 257 feature end-to-end verified. To rerun: pytest backend/tests/test_iter257_prepaid_invoice.py backend/tests/test_iter257_prepaid_flows.py -v; UI driver: seed TEST_ customer+paid_upfront SR, mint JWT, open /finance/invoices → Manual invoice → Existing customer → search TEST tag → observe manual-prepaid-picker/select/settlement block.",
+  "rca of the issue": "User's original bug (manual invoice shows plain UNPAID ignoring prepaid SR₹380) is resolved by the three code paths now in place: (1) ManualInvoiceIn.prepaid_sr_id → invoice_prepaid.settle stamps prepaid_amount/payment_id/paid_at/balance_due at create-time; (2) GET /customers/{cid}/prepaid-srs feeds the builder dropdown so operators pick the right SR; (3) POST /invoices/{iid}/apply-prepaid retrofits older manually-created invoices. Both PDF renderers also emit the Prepaid row and BALANCE DUE/FULLY PAID footer so the printed artefacts match the DB."
+}
