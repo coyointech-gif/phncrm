@@ -6,6 +6,52 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 247 (2026-02) — /services page redesign (Everyday-care theme)
+
+**What changed**
+Completely rebuilt the `/services` ServicesHub component in
+`ServiceLandingPage.jsx` to match the uploaded "Everyday care. Made
+simpler." theme. The old single-column green eyebrow + 3-column tile
+list is gone.
+
+**New layout (mobile-first)**
+- Split hero on desktop (`lg:grid-cols-[1fr_1.05fr]`), stacked on mobile.
+- Left column: eyebrow "Care · Hygiene · Responsible Healthcare",
+  split headline (black + coral-red "Made simpler."), one-line body,
+  pill-shaped search bar (city picker + query + Search CTA), and
+  a **2 × 4 category grid** (Medicine, Lab Tests, Ambulance, Equipment,
+  Doctor, Home Nursing, Hygiene, BMW) — pastel icon tile per theme.
+- Right column: family hero photo wrapped in a 32-px rounded card
+  on a soft pink canvas, with **four floating service cards**
+  (Medicine Delivery · Lab Tests · Doctor Consultation · Ambulance
+  Booking) and a "Trusted by families across Kerala · 4.8/5" pill.
+  Floating cards use `hidden sm:flex` / `hidden md:flex` so mobile
+  stays uncluttered.
+- Three **pillar cards** at the bottom (Health · Hygiene · BMW), each
+  with a side photo, body copy, coral-red CTA, and a 3-bullet
+  reassurance strip (verified partners / quality / booking).
+- Fallback: "All services" link grid kept at the end so SEO landings
+  stay crawlable.
+- Palette: coral-red primary `#D23247`, soft pastels (`#FDE2E4`,
+  `#E1EEFF`, `#DCFCE7`, `#EDE4FF`, `#FEE4EC`, `#FFE4D1`) for category
+  tiles. Fonts and section rhythm match the uploaded screen.
+- Interactive: in-app route navigation via `useNavigate`
+  (`/me/health/medicines`, `/me/health/lab-tests`, `/me/health/ambulance`,
+  `/me/health/doctor`, `/hygiene`, `/services/biomedical-waste-collection`).
+
+**Files**
+- Modified: `/app/frontend/src/pages/marketing/ServiceLandingPage.jsx`
+  (ServicesHub replaced; SERVICES catalog + per-slug landing pages
+  untouched).
+
+**Testing**
+- Visual smoke: hero, 8 category tiles, 3 pillars + 3 fallback links
+  all rendered. Mobile Tailwind breakpoints verified in code
+  (`grid-cols-2 md:grid-cols-4`, `md:grid-cols-2 lg:grid-cols-3`,
+  `hidden sm:flex` floating cards). No backend changes.
+
+---
+
 ### Iter 246 (2026-02) — Silent LocationGate (no more repeating popups)
 
 **Problem**

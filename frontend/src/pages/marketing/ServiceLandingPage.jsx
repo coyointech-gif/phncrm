@@ -389,51 +389,421 @@ export default function ServiceLandingPage() {
 
 // ============================================================
 // Services hub — /services (index page)
+// Redesigned 2026-02 per the uploaded "Everyday care. Made simpler."
+// theme: clean white canvas, coral-red primary CTA, pastel category
+// tiles, hero family photo with floating service cards, and three
+// pillar cards at the bottom (Health · Hygiene · BMW). Mobile-first.
 // ============================================================
+import { useNavigate } from "react-router-dom";
+import {
+  Pill, TestTube, Ambulance, Wheelchair, UserCircle, FirstAid,
+  SprayBottle, Trash, MagnifyingGlass, MapPin as MapPinIcon,
+  Star, CaretRight,
+} from "@phosphor-icons/react";
+
+const CITY_OPTIONS = [
+  "Thiruvananthapuram", "Kochi", "Kozhikode", "Kottayam", "Thrissur",
+];
+
+// Each category tile mirrors the uploaded theme — soft pastel background,
+// clear line icon, two-line title. "to" routes to the right surface
+// when logged out (marketing landings) or in-app (customer flows).
+const CATEGORY_TILES = [
+  { key: "medicine",  title: "Medicine\nDelivery",      Icon: Pill,
+    bg: "bg-[#FDE2E4]",       fg: "text-[#D23247]",       to: "/me/health/medicines" },
+  { key: "labs",      title: "Lab Tests\n& Diagnostics", Icon: TestTube,
+    bg: "bg-[#E1EEFF]",       fg: "text-[#2563EB]",       to: "/me/health/lab-tests" },
+  { key: "ambulance", title: "Ambulance\nBooking",      Icon: Ambulance,
+    bg: "bg-[#DCFCE7]",       fg: "text-[#15803D]",       to: "/me/health/ambulance" },
+  { key: "equipment", title: "Medical\nEquipment",      Icon: Wheelchair,
+    bg: "bg-[#EDE4FF]",       fg: "text-[#6B38CC]",       to: "/me/health/equipment" },
+  { key: "doctor",    title: "Doctor\nConsultation",    Icon: UserCircle,
+    bg: "bg-[#FEE4EC]",       fg: "text-[#D23247]",       to: "/me/health/doctor" },
+  { key: "nursing",   title: "Home Nursing\n& Patient Care", Icon: FirstAid,
+    bg: "bg-[#FFE4D1]",       fg: "text-[#D97706]",       to: "/me/health/home-care" },
+  { key: "hygiene",   title: "Hygiene\nServices",       Icon: SprayBottle,
+    bg: "bg-[#E1EEFF]",       fg: "text-[#2563EB]",       to: "/hygiene" },
+  { key: "bmw",       title: "BMW\nCollection",         Icon: Trash,
+    bg: "bg-[#FDE2E4]",       fg: "text-[#D23247]",       to: "/services/biomedical-waste-collection" },
+];
+
+const PILLARS = [
+  {
+    key: "health",
+    title: "Health Services",
+    body: "From medicines to diagnostics, doctors and home care — complete healthcare at your doorstep.",
+    tint: "bg-[#FEE4EC]",
+    cta: "Explore Health Services",
+    to:  "/health",
+    bullets: ["Verified partners", "Quality assured", "Convenient booking"],
+    bulletColor: "text-[#D23247]",
+    photo: "https://images.unsplash.com/photo-1612531386530-97286d97c2d2?auto=format&fit=crop&w=800&q=70",
+    photoAlt: "Doctor smiling at the camera",
+  },
+  {
+    key: "hygiene",
+    title: "Hygiene Services",
+    body: "Professional cleaning, disinfection and hygiene solutions for homes, offices and healthcare facilities.",
+    tint: "bg-[#DCECFF]",
+    cta: "Explore Hygiene Services",
+    to:  "/hygiene",
+    bullets: ["Trained professionals", "Safe products", "Flexible booking"],
+    bulletColor: "text-[#2563EB]",
+    photo: "https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?auto=format&fit=crop&w=800&q=70",
+    photoAlt: "Hygiene professional cleaning a surface",
+  },
+  {
+    key: "bmw",
+    title: "Biomedical Waste Management",
+    body: "Doorstep collection, QR tracking and compliant disposal for homes, clinics and institutions.",
+    tint: "bg-[#FEE4EC]",
+    cta: "Explore BMW Services",
+    to:  "/services/biomedical-waste-collection",
+    bullets: ["QR tracked", "Compliant disposal", "For homes & institutions"],
+    bulletColor: "text-[#15803D]",
+    photo: "https://images.unsplash.com/photo-1583912086096-8c60d75a53f9?auto=format&fit=crop&w=800&q=70",
+    photoAlt: "Biomedical waste collector in red uniform",
+  },
+];
+
+function CategoryTile({ tile }) {
+  const nav = useNavigate();
+  const [first, second] = tile.title.split("\n");
+  const Icon = tile.Icon;
+  return (
+    <button
+      type="button"
+      onClick={() => nav(tile.to)}
+      data-testid={`services-cat-${tile.key}`}
+      className="group text-left bg-white rounded-2xl border border-[#F0EEEA]
+                 hover:border-[#D23247] hover:shadow-md transition-all
+                 p-3 sm:p-4 flex items-center gap-3"
+    >
+      <div className={`${tile.bg} ${tile.fg} shrink-0 rounded-xl
+                       w-11 h-11 sm:w-12 sm:h-12 grid place-items-center
+                       transition-transform group-hover:scale-105`}>
+        <Icon size={22} weight="duotone"/>
+      </div>
+      <div className="min-w-0">
+        <div className="text-sm sm:text-[15px] font-semibold text-slate-900 leading-tight">
+          {first}
+        </div>
+        <div className="text-sm sm:text-[15px] font-semibold text-slate-900 leading-tight">
+          {second}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function PillarCard({ p }) {
+  return (
+    <article
+      data-testid={`services-pillar-${p.key}`}
+      className="rounded-3xl overflow-hidden bg-white border border-[#F0EEEA]
+                 shadow-sm hover:shadow-md transition-shadow"
+    >
+      <div className={`relative ${p.tint} p-5 sm:p-6 flex gap-4 min-h-[220px]`}>
+        <div className="flex-1 min-w-0 pr-2 flex flex-col">
+          <h3 className="font-heading text-2xl sm:text-[26px] text-slate-900 leading-tight">
+            {p.title}
+          </h3>
+          <p className="text-[13px] sm:text-sm text-slate-700 mt-2 leading-relaxed max-w-xs">
+            {p.body}
+          </p>
+          <Link
+            to={p.to}
+            data-testid={`services-pillar-${p.key}-cta`}
+            className="mt-auto inline-flex items-center gap-2 h-11 px-4 rounded-full
+                       bg-[#D23247] text-white text-xs sm:text-sm font-medium
+                       hover:bg-[#B52236] transition-colors w-fit"
+          >
+            {p.cta} <ArrowRight size={14} weight="bold"/>
+          </Link>
+        </div>
+        <div className="shrink-0 w-[42%] sm:w-[46%] relative">
+          <img src={p.photo} alt={p.photoAlt}
+                 loading="lazy"
+                 className="absolute inset-0 w-full h-full object-cover rounded-2xl"/>
+        </div>
+      </div>
+      <div className="px-5 sm:px-6 py-3 bg-white border-t border-[#F5F3EE]
+                       flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12px] sm:text-[13px]">
+        {p.bullets.map((b, i) => (
+          <span key={i} className="inline-flex items-center gap-1.5 text-slate-700">
+            <CheckCircle size={14} weight="fill" className={p.bulletColor}/> {b}
+          </span>
+        ))}
+      </div>
+    </article>
+  );
+}
+
 export function ServicesHub() {
+  const nav = useNavigate();
+  const [city, setCity]   = React.useState(CITY_OPTIONS[0]);
+  const [q,    setQ]      = React.useState("");
+
+  const doSearch = (e) => {
+    e?.preventDefault?.();
+    if (!q.trim()) {
+      nav("/me/health/medicines");
+      return;
+    }
+    nav(`/me/health/medicines?q=${encodeURIComponent(q.trim())}&city=${encodeURIComponent(city)}`);
+  };
+
   const jsonLd = [
     organizationSchema(),
     ...CITY_BRANCHES.map(localBusinessSchema),
   ];
   const breadcrumbs = [
-    { name: "Home", path: "/" },
+    { name: "Home",     path: "/" },
     { name: "Services", path: "/services" },
   ];
+
   return (
     <div className="min-h-screen bg-white" data-testid="page-services-hub">
-      <SEO title="All services — Biomedical, Diaper, Sanitary waste"
-            description="Rescigo services: biomedical waste collection, diaper disposal, sanitary napkin disposal, home BMW pickup and expired medicine disposal — across Kerala and India."
-            path="/services"
-            keywords="biomedical waste Kerala, diaper waste Kerala, sanitary waste Kerala, expired medicine disposal Kerala, home biomedical waste"
-            jsonLd={jsonLd} breadcrumbs={breadcrumbs}/>
+      <SEO
+        title="Everyday care, made simpler — Rescigo Health"
+        description="Medicines, lab tests, doctors, ambulances, home nursing, hygiene services and compliant biomedical waste disposal — one platform across Kerala."
+        path="/services"
+        keywords="medicine delivery, lab tests, ambulance booking, home nursing, hygiene services, biomedical waste Kerala"
+        jsonLd={jsonLd}
+        breadcrumbs={breadcrumbs}
+      />
       <MarketingNav/>
-      <section className="pt-32 pb-16 max-w-6xl mx-auto px-6 lg:px-12">
-        <Eyebrow>Our services</Eyebrow>
-        <h1 className="font-heading text-4xl md:text-5xl mt-4 text-slate-900 max-w-3xl leading-tight">
-          CPCB-compliant waste collection <span className="italic text-[#2D5A27]">for every home in Kerala.</span>
-        </h1>
-        <p className="text-lg text-slate-600 mt-4 max-w-2xl">
-          Pick a service — we'll route you to the compliance track that fits.
-        </p>
-        <div className="mt-10 grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {Object.entries(SERVICES).map(([slug, s]) => {
-            const Icon = s.icon;
-            return (
-              <Link key={slug} to={`/services/${slug}`}
-                     className="p-6 rounded-xl border border-slate-200 hover:border-[#2D5A27] hover:shadow-lg transition-all group">
-                <div className="w-11 h-11 rounded-lg bg-[#2D5A27]/10 text-[#2D5A27] grid place-items-center mb-4 group-hover:bg-[#2D5A27] group-hover:text-white transition-colors">
-                  <Icon size={20} weight="duotone"/>
+
+      {/* ============================================================
+          HERO · split copy + family photo + category grid
+          ============================================================ */}
+      <section className="pt-24 sm:pt-28 pb-10 sm:pb-16 max-w-7xl mx-auto px-5 lg:px-10">
+        <div className="grid lg:grid-cols-[1fr_1.05fr] gap-10 lg:gap-14 items-start">
+          {/* ---- Left: copy + search + categories ---- */}
+          <div className="order-1">
+            <div className="text-[11px] uppercase tracking-[0.3em] text-slate-500 font-medium">
+              Care · Hygiene · Responsible Healthcare
+            </div>
+            <h1 className="font-heading text-[40px] sm:text-5xl lg:text-6xl leading-[1.05] mt-5 text-slate-900">
+              Everyday care.<br/>
+              <span className="text-[#D23247]">Made simpler.</span>
+            </h1>
+            <p className="text-base sm:text-lg text-slate-600 mt-4 max-w-md">
+              Healthcare, hygiene and essential care services, connected through one platform.
+            </p>
+
+            {/* Search row */}
+            <form
+              onSubmit={doSearch}
+              data-testid="services-search"
+              className="mt-7 rounded-2xl bg-white border border-[#F0EEEA] shadow-sm
+                         p-2 flex flex-wrap items-center gap-2"
+            >
+              <label className="flex items-center gap-2 px-3 h-11 rounded-full bg-[#FDE2E4]/50
+                                shrink-0 cursor-pointer">
+                <MapPinIcon size={16} weight="duotone" className="text-[#D23247]"/>
+                <select
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  data-testid="services-city"
+                  className="bg-transparent text-sm font-medium text-slate-800 outline-none pr-1"
+                >
+                  {CITY_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </label>
+              <div className="flex items-center gap-2 flex-1 min-w-[140px] px-3 h-11">
+                <MagnifyingGlass size={16} className="text-slate-400 shrink-0"/>
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Search medicines, lab tests, home care and more"
+                  data-testid="services-search-input"
+                  className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
+                />
+              </div>
+              <button
+                type="submit"
+                data-testid="services-search-submit"
+                className="h-11 px-5 sm:px-7 rounded-full bg-[#D23247] hover:bg-[#B52236]
+                           text-white text-sm font-medium transition-colors w-full sm:w-auto"
+              >
+                Search
+              </button>
+            </form>
+
+            {/* Category grid — 2 cols mobile, 4 cols desktop (as per theme) */}
+            <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-3">
+              {CATEGORY_TILES.map(t => <CategoryTile key={t.key} tile={t}/>)}
+            </div>
+          </div>
+
+          {/* ---- Right: family hero + floating service cards ---- */}
+          <div className="order-2 relative">
+            <div className="relative rounded-[32px] overflow-hidden
+                             aspect-[4/5] sm:aspect-[5/6] lg:aspect-[6/7] bg-[#FDE2E4]">
+              <img
+                src="https://images.unsplash.com/photo-1631217868264-e5b90bb7e133?auto=format&fit=crop&w=1200&q=70"
+                alt="Doctor consulting with a family at home"
+                loading="eager"
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+            </div>
+
+            {/* Floating card: Medicine Delivery */}
+            <div className="hidden sm:flex absolute top-4 sm:top-6 -left-2 sm:left-6
+                             bg-white rounded-2xl shadow-xl border border-[#F0EEEA]
+                             p-3 pr-5 items-center gap-3 max-w-[220px]">
+              <div className="w-10 h-10 rounded-xl bg-[#FDE2E4] text-[#D23247]
+                               grid place-items-center shrink-0">
+                <Pill size={20} weight="duotone"/>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[13px] font-semibold text-slate-900 leading-tight">
+                  Medicine Delivery
                 </div>
-                <div className="font-heading text-lg text-slate-900">{s.name}</div>
-                <div className="text-xs text-slate-500 mt-1">{s.tagline}</div>
-                <div className="mt-3 text-xs text-[#2D5A27] inline-flex items-center gap-1">
-                  Learn more <ArrowRight size={10} weight="bold"/>
+                <div className="text-[11px] text-slate-500 leading-tight">
+                  From nearby pharmacies
                 </div>
-              </Link>
-            );
-          })}
+                <div className="text-[11px] text-[#15803D] font-semibold mt-0.5">
+                  30-60 mins
+                </div>
+              </div>
+            </div>
+
+            {/* Floating card: Lab Tests */}
+            <div className="hidden sm:flex absolute top-4 sm:top-10 -right-2 sm:right-4
+                             bg-white rounded-2xl shadow-xl border border-[#F0EEEA]
+                             p-3 pr-5 items-center gap-3 max-w-[200px]">
+              <div className="w-10 h-10 rounded-xl bg-[#E1EEFF] text-[#2563EB]
+                               grid place-items-center shrink-0">
+                <TestTube size={20} weight="duotone"/>
+              </div>
+              <div>
+                <div className="text-[13px] font-semibold text-slate-900 leading-tight">
+                  Lab Tests
+                </div>
+                <div className="text-[11px] text-slate-500 leading-tight">
+                  Home sample collection
+                </div>
+                <Link to="/me/health/lab-tests"
+                       className="text-[11px] text-[#2563EB] font-semibold mt-0.5 inline-flex items-center gap-1">
+                  Book Now <CaretRight size={10} weight="bold"/>
+                </Link>
+              </div>
+            </div>
+
+            {/* Floating card: Doctor Consultation */}
+            <div className="hidden md:flex absolute top-[42%] -right-4 md:right-2
+                             bg-white rounded-2xl shadow-xl border border-[#F0EEEA]
+                             p-3 pr-5 items-center gap-3 max-w-[220px]">
+              <div className="w-10 h-10 rounded-xl bg-[#FEE4EC] text-[#D23247]
+                               grid place-items-center shrink-0">
+                <UserCircle size={20} weight="duotone"/>
+              </div>
+              <div>
+                <div className="text-[13px] font-semibold text-slate-900 leading-tight">
+                  Doctor Consultation
+                </div>
+                <div className="text-[11px] text-slate-500 leading-tight">
+                  Online or at home
+                </div>
+                <Link to="/me/health/doctor"
+                       className="text-[11px] text-[#D23247] font-semibold mt-0.5 inline-flex items-center gap-1">
+                  Book Now <CaretRight size={10} weight="bold"/>
+                </Link>
+              </div>
+            </div>
+
+            {/* Floating card: Ambulance Booking */}
+            <div className="hidden sm:flex absolute bottom-20 sm:bottom-16 -left-2 sm:left-10
+                             bg-white rounded-2xl shadow-xl border border-[#F0EEEA]
+                             p-3 pr-5 items-center gap-3 max-w-[240px]">
+              <div className="w-10 h-10 rounded-xl bg-[#FDE2E4] text-[#D23247]
+                               grid place-items-center shrink-0">
+                <Ambulance size={20} weight="duotone"/>
+              </div>
+              <div>
+                <div className="text-[13px] font-semibold text-slate-900 leading-tight">
+                  Ambulance Booking
+                </div>
+                <div className="text-[11px] text-slate-500 leading-tight">
+                  Emergency & scheduled
+                </div>
+                <Link to="/me/health/ambulance"
+                       className="text-[11px] text-[#D23247] font-semibold mt-0.5 inline-flex items-center gap-1">
+                  Book Now <CaretRight size={10} weight="bold"/>
+                </Link>
+              </div>
+            </div>
+
+            {/* Floating pill: Trusted by families */}
+            <div className="hidden sm:flex absolute bottom-4 right-2 sm:right-6
+                             bg-white rounded-full shadow-xl border border-[#F0EEEA]
+                             py-2 px-3 items-center gap-2">
+              <div className="flex -space-x-2">
+                {["https://randomuser.me/api/portraits/women/22.jpg",
+                   "https://randomuser.me/api/portraits/men/41.jpg",
+                   "https://randomuser.me/api/portraits/women/68.jpg"].map((src, i) => (
+                  <img key={i} src={src} alt=""
+                        className="w-7 h-7 rounded-full border-2 border-white object-cover"/>
+                ))}
+              </div>
+              <div className="text-[11px] text-slate-700 leading-tight">
+                <div className="font-semibold">Trusted by families</div>
+                <div className="text-slate-500">across Kerala</div>
+              </div>
+              <div className="flex items-center gap-0.5 text-[#F59E0B]">
+                <Star size={12} weight="fill"/>
+                <span className="text-[11px] font-semibold text-slate-800 ml-0.5">4.8/5</span>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
+
+      {/* ============================================================
+          PILLARS — Health / Hygiene / BMW
+          ============================================================ */}
+      <section className="pb-20 max-w-7xl mx-auto px-5 lg:px-10">
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {PILLARS.map(p => <PillarCard key={p.key} p={p}/>)}
+        </div>
+
+        {/* Fallback detail grid — keeps SEO/service landings linkable */}
+        <div className="mt-16">
+          <div className="text-[11px] uppercase tracking-[0.3em] text-slate-500 font-medium">
+            All services
+          </div>
+          <h2 className="font-heading text-3xl sm:text-4xl mt-3 text-slate-900">
+            Pick the right compliance track
+          </h2>
+          <div className="mt-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {Object.entries(SERVICES).map(([slug, s]) => {
+              const Icon = s.icon;
+              return (
+                <Link key={slug} to={`/services/${slug}`}
+                       data-testid={`services-link-${slug}`}
+                       className="p-5 rounded-2xl border border-[#F0EEEA] bg-white
+                                   hover:border-[#D23247] hover:shadow-md transition-all
+                                   flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#FDE2E4] text-[#D23247]
+                                   grid place-items-center shrink-0">
+                    <Icon size={18} weight="duotone"/>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-heading text-base text-slate-900">{s.name}</div>
+                    <div className="text-[12px] text-slate-500 mt-1 leading-relaxed">{s.tagline}</div>
+                    <div className="mt-2 text-[12px] text-[#D23247] inline-flex items-center gap-1 font-medium">
+                      Learn more <ArrowRight size={11} weight="bold"/>
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
       <MarketingFooter/>
     </div>
   );
