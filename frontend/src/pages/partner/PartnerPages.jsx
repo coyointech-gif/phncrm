@@ -202,7 +202,7 @@ const _postLoginPath = (queryNext, userObj) => {
   if (queryNext && queryNext.startsWith("/")) return queryNext;
   const role = userObj?.role || "";
   if (role === "partner_learner") return "/training/home";
-  return "/partner";
+  return "/partner-portal";
 };
 
 // When the partner-login response carries a parallel trainee_token (issued
@@ -435,15 +435,15 @@ export function PartnerBrandedLogin() {
 // Partner Layout
 // ============================================================================
 const NAV = [
-  { to: "/partner", label: "Overview", icon: Gauge, end: true },
-  { to: "/partner/users", label: "User Management", icon: Users },
-  { to: "/partner/programs", label: "Training Programs", icon: GraduationCap },
-  { to: "/partner/progress", label: "Course Progress", icon: ChartBar },
-  { to: "/partner/certificates", label: "Certification Center", icon: Certificate },
-  { to: "/partner/branding", label: "Co-Branding", icon: Palette },
-  { to: "/partner/billing", label: "Billing", icon: Receipt },
-  { to: "/partner/reports", label: "Reports", icon: FileText },
-  { to: "/partner/audit", label: "Audit Logs", icon: ShieldCheck },
+  { to: "/partner-portal", label: "Overview", icon: Gauge, end: true },
+  { to: "/partner-portal/users", label: "User Management", icon: Users },
+  { to: "/partner-portal/programs", label: "Training Programs", icon: GraduationCap },
+  { to: "/partner-portal/progress", label: "Course Progress", icon: ChartBar },
+  { to: "/partner-portal/certificates", label: "Certification Center", icon: Certificate },
+  { to: "/partner-portal/branding", label: "Co-Branding", icon: Palette },
+  { to: "/partner-portal/billing", label: "Billing", icon: Receipt },
+  { to: "/partner-portal/reports", label: "Reports", icon: FileText },
+  { to: "/partner-portal/audit", label: "Audit Logs", icon: ShieldCheck },
 ];
 
 export function PartnerLayout() {

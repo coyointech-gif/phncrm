@@ -8,6 +8,7 @@ import ProtectedRoute from "./lib/ProtectedRoute";
 
 import HomePage from "./pages/marketing/HomePage";
 import ServiceLandingPage, { ServicesHub } from "./pages/marketing/ServiceLandingPage";
+import PartnerLanding from "./pages/marketing/PartnerLanding";
 import HealthLanding from "./pages/marketing/HealthLanding";
 import HygieneLanding from "./pages/marketing/HygieneLanding";
 import GovernmentPortal from "./pages/marketing/GovernmentPortal";
@@ -313,6 +314,10 @@ function App() {
               <Route path="/careers" element={<Careers />} />
               <Route path="/about" element={<G path="/about" label="About Us"><AboutUs /></G>} />
               <Route path="/services" element={<ServicesHub />} />
+              <Route path="/partner" element={<PartnerLanding />} />
+              <Route path="/partner-with-us" element={<PartnerLanding />} />
+              <Route path="/become-a-partner" element={<PartnerLanding />} />
+              <Route path="/partners" element={<PartnerLanding />} />
               <Route path="/services/:serviceSlug" element={<ServiceLandingPage />} />
               <Route path="/services/:serviceSlug/:citySlug" element={<ServiceLandingPage />} />
               <Route path="/newsroom" element={<G path="/newsroom" label="Newsroom"><PublicationsListing variant="newsroom" /></G>} />
@@ -543,7 +548,7 @@ function App() {
             <Route path="/delivery-app/tasks/:id" element={<CourierTaskDetail/>}/>
             <Route path="/partner/login" element={<PartnerLogin/>}/>
             <Route path="/training/hospital/:slug/login" element={<PartnerBrandedLogin/>}/>
-            <Route path="/partner" element={<PartnerLayout/>}>
+            <Route path="/partner-portal" element={<PartnerLayout/>}>
               <Route index element={<PartnerOverview/>}/>
               <Route path="users" element={<PartnerUsers/>}/>
               <Route path="programs" element={<PartnerPrograms/>}/>

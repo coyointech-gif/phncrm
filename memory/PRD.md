@@ -6,6 +6,60 @@
 - Auth: JWT+bcrypt (admin) · phone-OTP+customer-JWT (`/me`) · phone-OTP+device-bound-staff-JWT (`/staff-app`)
 
 ## Implemented
+### Iter 249 (2026-02) — /partner · Partner-with-us landing + contact form
+
+**Public page `/partner` (also `/partner-with-us`, `/become-a-partner`, `/partners`)**
+- Hero with eyebrow "— Partner Network", split headline
+  ("Partner with Rescigo Health." + coral-red "Grow your reach.
+  Simplify your operations."), paragraph, two CTAs (Become a Partner /
+  Explore Partner Solutions) and a right-hand image carrying four
+  floating workflow cards (New Medicine Enquiry · Lab Test Booking ·
+  Transport Enquiry · Partner Dashboard). Mobile hides the floating
+  cards so phones stay clean.
+- Partner categories grid — 4 cards (Pharmacy · Diagnostic Lab ·
+  Ambulance · Hospital & Clinic) each with icon + photo + body +
+  "Explore Partnership" link to the contact form.
+- Platform benefits grid — 6 cells (Customer Discovery / Booking &
+  Enquiry / Operational Coordination / Partner Dashboard /
+  Payments & Settlements / Partner Support).
+- "How partnership works" — 5-step process strip on a soft-pink wash.
+- **Contact form** (bottom section, id `#partner-contact`): name,
+  email, phone, company, partner category, city, free-text message.
+  Includes a hidden honeypot field (`website`) that silently drops
+  spam submissions. Shows an inline "Thanks" success state and keeps
+  the user on the same page.
+
+**Route cleanup**
+- Training-partner authenticated portal mount moved from `/partner`
+  → `/partner-portal` (and its nav + post-login redirect updated)
+  so the clean `/partner` URL is free for the marketing landing.
+  `/partner/login` continues to work; backend API calls
+  (`/api/partner/*`) are untouched.
+
+**Backend · `/app/backend/partner_enquiry_routes.py`**
+- `POST /api/public/partner-enquiry` — public. Pydantic-validates
+  name, EmailStr, phone, category literal, 2000-char message,
+  honours the honeypot. Writes to `partner_enquiries` with
+  `status="new"`, IP + user-agent for triage.
+- `GET /api/admin/partner-enquiries` + `PATCH /{eid}` — super /
+  admin / manager. Audited.
+
+**Testing**
+- `tests/test_iter249_partner_enquiry.py` (6 cases): happy path
+  persists, message-too-short → 422, bad email → 422, bad category
+  → 422, honeypot silently drops (200 but no row), admin list +
+  status-patch flow. All 6 pass.
+
+**Files**
+- Added: `/app/backend/partner_enquiry_routes.py`,
+  `/app/frontend/src/pages/marketing/PartnerLanding.jsx`,
+  `/app/backend/tests/test_iter249_partner_enquiry.py`.
+- Modified: `server.py`, `App.js`,
+  `pages/partner/PartnerPages.jsx` (NAV constants + post-login
+  redirect pointed at `/partner-portal`).
+
+---
+
 ### Iter 248 (2026-02) — /services page: Sign-up/Login, city chips, partner strip, CMS
 
 **On the public `/services` page**
