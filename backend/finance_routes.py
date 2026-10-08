@@ -1,5 +1,6 @@
 """Module 12: Finance & Payments — invoices, transactions, dues, provider abstraction."""
 import os
+from invoice_prepaid import payable
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -110,6 +111,10 @@ class ManualInvoiceIn(BaseModel):
     attach_qr_bags: List[str] = Field(default_factory=list)
     # Iter 238 · Optional link back to an SR that produced this manual bill.
     source_sr_id: Optional[str] = None
+    # Iter 257 · manual-invoice discount (applied before GST)
+    discount_type: Optional[Literal["amount", "percent"]] = None
+    discount_value: float = Field(default=0, ge=0)
+    discount_reason: Optional[str] = Field(default=None, max_length=200)
 
 
 class CreateOrderIn(BaseModel):
@@ -665,6 +670,14 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         })
 
     gst_rate = settings["gst_rate"]
+    from invoice_prepaid import discount_lines
+    if body.discount_type and body.discount_value > 0:
+        if body.discount_type == "percent" and body.discount_value > 100:
+            raise HTTPException(400, "Discount % cannot exceed 100")
+        if not (body.discount_reason or "").strip():
+            raise HTTPException(400, "Discount reason is required")
+        calc["items"].extend(discount_lines(calc["items"], gst_rate, body.discount_type,
+                                            body.discount_value, body.discount_reason.strip()))
     # Per-line GST — package base + package excess use their own
     # configured rate/mode; other lines fall back to the tenant default.
     _agg = _aggregate_gst(calc["items"], gst_rate)
@@ -708,12 +721,24 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
         "created_at": now_iso(),
         "date": today_iso_date,
         "source_sr_id": body.source_sr_id,
+        "discount": ({"type": body.discount_type, "value": body.discount_value,
+                      "amount": round(-sum(i["amount"] for i in calc["items"] if i.get("is_discount")), 2),
+                      "reason": (body.discount_reason or "").strip(), "by": user.get("name") or user.get("email")}
+                     if body.discount_type and body.discount_value > 0 else None),
     }
+    if body.source_sr_id and not invoice.get("service_request_id"):
+        invoice["service_request_id"] = body.source_sr_id
     # Public ebill URL — full URL with custom domain when configured
     base = await _public_base_url_for_tenant(request, tid)
     invoice["ebill_url"] = _build_ebill_url(base, invoice["invoice_no"])
     invoice["ebill_base_url"] = base
     await db.invoices.insert_one(invoice)
+    invoice.pop("_id", None)
+    if invoice["discount"]:
+        await audit(tid, user["id"], "finance.invoice.discount", invoice["invoice_no"], meta=invoice["discount"])
+    from invoice_prepaid import apply_prepaid
+    if await apply_prepaid(tid, invoice["id"]):
+        invoice.update(await db.invoices.find_one({"id": invoice["id"]}, {"_id": 0}))
 
     # Iter 41 · Attach QR bags requested from the office builder. Each bag
     # must be issued & unused; auto-marks them collected, writes a chain-
@@ -1596,6 +1621,8 @@ async def approve_invoice(iid: str, body: InvoiceVerifyIn, request: Request,
     await db.invoices.update_one({"id": iid, "tenant_id": tid}, {"$set": upd})
     await audit(tid, user["id"], "invoice.approve", iid,
                 meta={"invoice_no": inv["invoice_no"], "remarks": body.remarks})
+    from invoice_prepaid import apply_prepaid
+    await apply_prepaid(tid, iid)
     return {"success": True, "invoice_no": inv["invoice_no"], "ebill_url": ebill_url}
 
 
@@ -1709,6 +1736,10 @@ async def public_ebill(invoice_no: str, request: Request, response: Response):
         "total": inv.get("total"),
         "total_in_words": amount_in_words(inv.get("total") or 0),
         "payment_status": inv.get("payment_status"),
+        "prepaid_amount": inv.get("prepaid_amount"),
+        "prepaid_paid_at": inv.get("prepaid_paid_at"),
+        "prepaid_payment_id": inv.get("prepaid_payment_id"),
+        "balance_due": inv.get("balance_due"),
         "package_id": inv.get("package_id"),
         # Service & billing attribution
         "service_date": inv.get("service_date"),
@@ -1766,7 +1797,7 @@ async def manual_payment(iid: str, body: ManualPaymentIn, request: Request,
         "type": "payment", "customer_id": inv.get("customer_id"),
         "invoice_id": iid, "invoice_no": inv["invoice_no"],
         "txn_no": f"MAN-{int(datetime.now(timezone.utc).timestamp())}",
-        "amount": body.amount if body.amount is not None else inv["total"],
+        "amount": body.amount if body.amount is not None else payable(inv),
         "status": "paid",
         "provider": "manual",
         "method": body.method,
@@ -2098,7 +2129,7 @@ async def dues(user: dict = Depends(get_current_user)):
         {"$group": {
             "_id": "$customer_id",
             "customer_name": {"$first": "$customer.name"},
-            "outstanding": {"$sum": "$total"},
+            "outstanding": {"$sum": {"$ifNull": ["$balance_due", "$total"]}},
             "invoices": {"$sum": 1},
             "last_date": {"$max": "$date"},
         }},
@@ -2631,6 +2662,13 @@ async def preview_draft_invoice(
 
 
 
+@router.get("/finance/sr-prepaid/{rid}")
+async def get_sr_prepaid(rid: str, user: dict = Depends(get_current_user)):
+    """Iter 257 · Prepaid (Pay & Book) info for an SR — shown in every invoicing UI."""
+    from invoice_prepaid import sr_prepaid_info
+    return {"prepaid": await sr_prepaid_info(user["tenant_id"], rid)}
+
+
 @router.put("/finance/draft-invoices/{iid}")
 async def edit_draft_invoice(
     iid: str, body: DraftEditIn,
@@ -2719,7 +2757,7 @@ async def finalize_draft_invoice(
     # customer already settled.
     prepaid = bool(inv.get("prepaid"))
     upd = {
-        "payment_status": "paid" if prepaid else "unpaid",
+        "payment_status": "unpaid",
         # Iter 136 fix — canonical terminal status is "issued" (matches
         # the manual approve path). "active" was inherited from older
         # POS code and caused list filters to treat finalised drafts as
@@ -2751,10 +2789,11 @@ async def finalize_draft_invoice(
         upd["total"] = _agg["total"]
     if body.notes is not None:
         upd["finalize_notes"] = body.notes
-    if prepaid:
-        upd["paid_at"] = now_iso()
-        upd["payment_source"] = "prepaid_pay_and_book"
     await db.invoices.update_one({"id": iid, "tenant_id": tid}, {"$set": upd})
+    # Iter 257 · prepaid only covers what was actually paid; balance stays due
+    from invoice_prepaid import apply_prepaid
+    if prepaid or inv.get("service_request_id"):
+        await apply_prepaid(tid, iid)
     # Back-link on the SR
     if inv.get("service_request_id"):
         await db.service_requests.update_one(

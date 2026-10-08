@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { thermalPrint, pairPrinter } from "../../lib/thermalPrinter";
 import DangerZoneModal from "../../components/DangerZoneModal";
 import NearbyInvoicesModal from "../../components/NearbyInvoicesModal";
+import { PrepaidSettlement } from "../../components/payments/PrepaidSettlement";
 import { buildInvoiceReceipt } from "../../lib/receiptBuilder";
 import {
   Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
@@ -720,6 +721,14 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
   // Iter 238 · duplicate-bill guardrail
   const [pendingSubmit, setPendingSubmit] = useState(null);
   const [srcSrId] = useState(initial?.source_sr_id || "");
+  const [discType, setDiscType] = useState("");
+  const [discValue, setDiscValue] = useState("");
+  const [discReason, setDiscReason] = useState("");
+  const [srPrepaid, setSrPrepaid] = useState(null);
+  useEffect(() => {
+    if (!srcSrId) return;
+    api.get(`/finance/sr-prepaid/${srcSrId}`).then(r => setSrPrepaid(r.data.prepaid)).catch(() => {});
+  }, [srcSrId]);
   // Iter 136 — customer type-to-search + package auto-apply signals.
   const [custSearch, setCustSearch] = useState("");
   const filteredCustomers = React.useMemo(() => {
@@ -923,16 +932,23 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
         gstAdded += (amt * pct) / 100;
       }
     });
+    // Iter 257 · discount before GST — scales taxable base (and its GST) proportionally
+    const positive = items.reduce((a, it) => a + (!it.is_segment_header && Number(it.amount) > 0 ? Number(it.amount) : 0), 0);
+    const dv = Number(discValue) || 0;
+    const discount = discType && dv > 0 && positive > 0
+      ? Math.min(discType === "percent" ? (positive * Math.min(dv, 100)) / 100 : dv, positive) : 0;
+    const f = positive > 0 ? 1 - discount / positive : 1;
     setPreview({
       items,
-      subtotal: sub,
-      gst_amount: gstAdded + gstEmbedded,
-      gst_added: gstAdded,
-      gst_embedded: gstEmbedded,
-      total: sub + gstAdded,
+      discount,
+      subtotal: sub - discount,
+      gst_amount: (gstAdded + gstEmbedded) * f,
+      gst_added: gstAdded * f,
+      gst_embedded: gstEmbedded * f,
+      total: sub - discount + gstAdded * f,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [packageId, wasteLines, productLines, extraIds,
+  }, [packageId, wasteLines, productLines, extraIds, discType, discValue,
        extraSegments,
        packages, wasteTypes, products, charges, settings, fieldStaff]);
 
@@ -955,6 +971,9 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
         due_date: dueDate,
         field_staff_id: fieldStaffId || null,
         source_sr_id: srcSrId || null,
+        discount_type: discType || null,
+        discount_value: Number(discValue) || 0,
+        discount_reason: discReason.trim() || null,
         consolidated_segments: extraSegments
           .filter(s => s.service_date && (
             (s.package_id || s.waste_lines?.length || s.product_lines?.length || s.extra_charge_ids?.length)
@@ -983,6 +1002,12 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (discType && Number(discValue) > 0 && !discReason.trim()) {
+      toast.error("Enter a reason for the discount"); return;
+    }
+    if (discType === "percent" && Number(discValue) > 100) {
+      toast.error("Discount % cannot exceed 100"); return;
+    }
     // For "existing customer" mode, run the duplicate-bill check before
     // POSTing. Walk-in bills bypass the guard.
     if (mode === "existing" && customerId && serviceDate) {
@@ -1470,16 +1495,43 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
                 <span className="font-mono">₹{preview.gst_amount.toFixed(2)}</span>
               </div>
               <div className={`flex justify-between font-heading text-lg pt-1 ${preview.total < 0 ? "text-[#7A2E18]" : "text-[#2D5A27]"}`}>
-                <span>{preview.total < 0 ? "Pay customer" : "Total due"}</span>
+                <span>{preview.total < 0 ? "Pay customer" : srPrepaid ? "Invoice total" : "Total due"}</span>
                 <span data-testid="preview-total">₹{Math.abs(preview.total).toFixed(2)}</span>
               </div>
             </div>
+            <DiscountBox type={discType} setType={setDiscType} value={discValue} setValue={setDiscValue}
+                         reason={discReason} setReason={setDiscReason} discount={preview.discount}/>
+            <PrepaidSettlement prepaid={srPrepaid} total={preview.total} testid="manual-prepaid"/>
             <div className="mt-4 pt-4 border-t border-[#E5E2D9] text-[11px] text-[#5C5A55] leading-relaxed">
               No manual price editing — all rates pulled from pricing engine. Only quantities/lines are adjustable. PAY-type waste reduces the bill total.
             </div>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function DiscountBox({ type, setType, value, setValue, reason, setReason, discount }) {
+  const inp = "h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white";
+  return (
+    <div className="mt-3 p-3 rounded-md border border-dashed border-[#D9D5C6] space-y-2" data-testid="manual-discount">
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] font-semibold">Discount (before GST)</span>
+        {discount > 0 && <span className="font-mono text-sm text-[#7A2E18]" data-testid="manual-discount-amount">− ₹{discount.toFixed(2)}</span>}
+      </div>
+      <div className="flex gap-2">
+        <select value={type} onChange={e => setType(e.target.value)} className={inp} data-testid="manual-discount-type">
+          <option value="">No discount</option>
+          <option value="amount">₹ Amount</option>
+          <option value="percent">% Percent</option>
+        </select>
+        {type && <input type="number" min="0" step="0.01" value={value} onChange={e => setValue(e.target.value)}
+                        placeholder={type === "percent" ? "e.g. 10" : "e.g. 50"} className={`${inp} w-28`}
+                        data-testid="manual-discount-value"/>}
+      </div>
+      {type && <input value={reason} onChange={e => setReason(e.target.value)} maxLength={200}
+                      placeholder="Reason (required)" className={`${inp} w-full`} data-testid="manual-discount-reason"/>}
     </div>
   );
 }

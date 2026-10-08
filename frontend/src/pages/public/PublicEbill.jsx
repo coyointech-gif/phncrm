@@ -37,7 +37,8 @@ export default function PublicEbill() {
   if (!bill) return <Center>Loading…</Center>;
 
   const paid = bill.payment_status === "paid";
-  const showPayNow = !paid && (bill.total ?? 0) > 0;
+  const dueNow = bill.balance_due ?? bill.total ?? 0;
+  const showPayNow = !paid && dueNow > 0;
 
   const loadRzpScript = () => new Promise((resolve) => {
     if (window.Razorpay) return resolve(true);
@@ -211,6 +212,8 @@ export default function PublicEbill() {
             <Row k={`GST @ ${bill.gst_rate}%`} v={bill.gst_amount}/>
             <div className="border-t border-[#E5E2D9] pt-2"/>
             <Row k="Total" v={bill.total} bold/>
+            {bill.prepaid_amount > 0 && <Row k={`Prepaid at booking${bill.prepaid_payment_id ? ` (${bill.prepaid_payment_id})` : ""}`} v={-bill.prepaid_amount}/>}
+            {bill.prepaid_amount > 0 && <Row k="Balance due" v={bill.balance_due ?? 0} bold/>}
           </div>
           {bill.total_in_words && (
             <div className="mt-3 pt-3 border-t border-[#F0ECE3] text-xs text-[#5C5A55] italic" data-testid="ebill-total-words">
@@ -267,7 +270,7 @@ export default function PublicEbill() {
             {showPayNow && (
               <button onClick={payNow} disabled={paying} data-testid="ebill-paynow"
                       className="h-10 px-4 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center gap-1.5 w-full justify-center">
-                <CreditCard size={14} weight="bold"/>{paying ? "Starting…" : `Pay ₹${(bill.total ?? 0).toFixed(2)} Now`}
+                <CreditCard size={14} weight="bold"/>{paying ? "Starting…" : `Pay ₹${Number(dueNow).toFixed(2)} Now`}
               </button>
             )}
             <a href={`${API}/ebill/${invoiceNo}/pdf`}

@@ -85,6 +85,11 @@ class EndDutyIn(BaseModel):
 
 
 # ---------------- Auth ----------------
+
+async def _sr_prepaid(sr):
+    from invoice_prepaid import sr_prepaid_info
+    return await sr_prepaid_info(sr["tenant_id"], sr["id"]) if sr and sr.get("tenant_id") else None
+
 @router.post("/public/staff/login/otp")
 async def staff_otp(body: OTPReqIn, request: Request):
     tenant_id = _default_tenant(request)
@@ -1088,6 +1093,7 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
                                       or (sr or {}).get("notes"),
             "scheduled_at": (sr or {}).get("scheduled_at"),
             "waste_types": (sr or {}).get("waste_types") or [],
+            "prepaid": await _sr_prepaid(sr),
         } if sr else None,
         "package": package,
         "included_types": included_types,

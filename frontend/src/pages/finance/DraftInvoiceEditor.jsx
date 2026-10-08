@@ -5,6 +5,7 @@ import {
   Plus, Trash, MagnifyingGlass, Truck, Calendar, Tag, IdentificationCard,
 } from "@phosphor-icons/react";
 import { api, formatApiError } from "../../lib/api";
+import { PrepaidSettlement } from "../../components/payments/PrepaidSettlement";
 import { extraChargeLabel } from "../../lib/labels";
 
 /**
@@ -65,6 +66,12 @@ export default function DraftInvoiceEditor({ invoiceId, onClose, onSaved }) {
   }, [invoiceId]);
 
   const inv = ctx?.invoice;
+  const [prepaid, setPrepaid] = useState(null);
+  const srId = inv?.service_request_id || inv?.source_sr_id;
+  useEffect(() => {
+    if (!srId) return;
+    api.get(`/finance/sr-prepaid/${srId}`).then(r => setPrepaid(r.data.prepaid)).catch(() => {});
+  }, [srId]);
   const included = ctx?.included_types || [];
   const allWaste = ctx?.all_waste_types || [];
   const allProducts = ctx?.all_products || [];
@@ -475,6 +482,7 @@ export default function DraftInvoiceEditor({ invoiceId, onClose, onSaved }) {
                     </span>
                   </div>
                 )}
+                <PrepaidSettlement prepaid={prepaid} total={preview?.total ?? inv?.total} dark testid="draft-prepaid"/>
               </div>
             </>
           )}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { PrepaidSettlement } from "../../components/payments/PrepaidSettlement";
 import { useParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -1027,6 +1028,7 @@ export default function StaffTaskDetail() {
           excessSum={previewTotals.excessSum}
           extraSum={previewTotals.extraSum}
           payable={previewTotals.payable}
+          prepaid={ctx.service_request?.prepaid}
         />
       )}
     </div>
@@ -1237,7 +1239,7 @@ function ScanModal({
 // ═════════════════════════════════════════════════════════════════════
 function ConfirmSubmitModal({
   onCancel, onConfirm, busy, asDraft, total, extraCounts, extraCharges,
-  pkgName, pkgPrice, excessSum, extraSum, payable,
+  pkgName, pkgPrice, excessSum, extraSum, payable, prepaid,
 }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-3"
@@ -1312,6 +1314,8 @@ function ConfirmSubmitModal({
               ₹{payable.toFixed(2)}
             </span>
           </div>
+          <PrepaidSettlement prepaid={prepaid} total={payable} testid="task-prepaid"/>
+          {prepaid && <div className="text-[10px] text-[#8A8780]">Figures before GST — the final invoice deducts the prepaid amount from the GST-inclusive total.</div>}
 
           {asDraft && (
             <div className="text-[11px] text-[#7A5A11] bg-[#FFF7E6] border border-[#F5C518] rounded p-2 inline-flex items-start gap-1.5">

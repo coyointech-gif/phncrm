@@ -19,6 +19,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from invoice_prepaid import payable
 from core import db, new_id, now_iso, get_current_customer, get_current_user
 from payment_providers import get_provider
 
@@ -202,7 +203,7 @@ async def pay_invoices_from_wallet(body: InvoiceWalletPayIn,
     if len(invs) != len(body.invoice_ids):
         raise HTTPException(400, "Some invoices are already paid or not yours")
 
-    total = sum(int(round((i.get("total") or 0))) for i in invs)
+    total = sum(int(round(payable(i))) for i in invs)
     if total <= 0:
         raise HTTPException(400, "Invoice total is zero — nothing to pay")
 
@@ -247,7 +248,7 @@ async def pay_invoices_from_wallet(body: InvoiceWalletPayIn,
             "invoice_id": inv["id"],
             "invoice_no": inv.get("invoice_no"),
             "customer_id": cust["id"],
-            "amount": float(inv.get("total") or 0),
+            "amount": payable(inv),
             "method": "wallet",
             "wallet_txn_id": txn["id"],
             "status": "captured",

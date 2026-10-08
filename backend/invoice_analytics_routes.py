@@ -53,7 +53,7 @@ async def _dataset(tid: str) -> dict:
         {"_id": 0, "id": 1, "invoice_no": 1, "customer_id": 1, "service_request_id": 1, "date": 1,
          "created_at": 1, "total": 1, "payment_status": 1, "paid_at": 1, "payment_method": 1,
          "razorpay_payment_id": 1, "upi_txn_id": 1, "payment_txn_no": 1, "wallet_txn_id": 1,
-         "paid_txn_id": 1}).to_list(200000)
+         "paid_txn_id": 1, "prepaid_amount": 1, "balance_due": 1, "payment_source": 1}).to_list(200000)
     inv_rows = []
     for i in invs:
         paid = i.get("payment_status") == "paid"
@@ -61,6 +61,10 @@ async def _dataset(tid: str) -> dict:
             "kind": "invoice", "id": i["id"], "no": i.get("invoice_no"), "customer_id": i.get("customer_id"),
             "sr_id": i.get("service_request_id"), "category": sr_cat.get(i.get("service_request_id")),
             "date": _d(i.get("date") or i.get("created_at")), "amount": float(i.get("total") or 0),
+            "due": float(i["balance_due"]) if i.get("balance_due") is not None else float(i.get("total") or 0),
+            "cash": (0.0 if (i.get("payment_method") == "prepaid" or i.get("payment_source") == "prepaid_pay_and_book")
+                     and not i.get("prepaid_amount") else
+                     max(float(i.get("total") or 0) - float(i.get("prepaid_amount") or 0), 0.0)),
             "paid": paid, "paid_on": _d(i.get("paid_at")) if paid else None, "paid_at": i.get("paid_at"),
             "source": _source(i.get("payment_method")) if paid else None,
             "payment_id": (i.get("razorpay_payment_id") or i.get("upi_txn_id") or i.get("payment_txn_no")
@@ -86,11 +90,11 @@ def _health_row(kind, h, no, category, by_phone, amount) -> dict:
 
 def _payments(ds: dict) -> list:
     out = []
-    paid_inv_srs = {i["sr_id"] for i in ds["invoices"] if i["paid"] and i["sr_id"]}
+    paid_inv_srs = set()  # prepaid SR payments are always counted; invoices count only the balance
     for i in ds["invoices"]:
-        if i["paid"]:
+        if i["paid"] and i["cash"] > 0:
             out.append({"kind": "invoice", "ref": i["no"], "customer_id": i["customer_id"], "category": i["category"],
-                        "amount": i["amount"], "on": i["paid_on"], "paid_at": i["paid_at"], "source": i["source"],
+                        "amount": i["cash"], "on": i["paid_on"], "paid_at": i["paid_at"], "source": i["source"],
                         "payment_id": i["payment_id"], "prepaid": False})
     for s in ds["srs"]:
         p = s["pay"]
@@ -185,7 +189,7 @@ def _aggregate(fd: dict, lo: str, hi: str, group: str) -> tuple:
             r["inv_generated_amt"] += i["amount"]
             r["billed"] += i["amount"]
             if not i["paid"]:
-                r["outstanding"] += i["amount"]
+                r["outstanding"] += i["due"]
         if i["paid"] and inr(i["paid_on"]):
             r = rows[_bucket(i["paid_on"], group)]
             r["inv_paid"] += 1
@@ -301,7 +305,7 @@ def _customer_table(ds, fd, lo, hi) -> list:
                 a["inv_paid"] += 1
             else:
                 a["inv_unpaid"] += 1
-                due(a, i["date"], i["amount"])
+                due(a, i["date"], i["due"])
     for h in fd["health"]:
         if h["customer_id"] and inr(h["created"]):
             a = acc[h["customer_id"]]
@@ -361,7 +365,7 @@ async def statement(cid: str, user: dict = Depends(ROLES)):
     pays = [p for p in _payments(ds) if p["customer_id"] == cid]
     billed = sum(i["amount"] for i in invs) + sum(h["amount"] for h in health if not h["dead"])
     paid = sum(p["amount"] for p in pays if not p.get("refunded"))
-    due = sum(i["amount"] for i in invs if not i["paid"]) + sum(
+    due = sum(i["due"] for i in invs if not i["paid"]) + sum(
         h["amount"] for h in health if not h["dead"] and h["pay"]["state"] == "unpaid")
     srt = lambda rows, k: sorted(rows, key=lambda r: r.get(k) or "", reverse=True)  # noqa: E731
     return {"customer": {"id": cid, "name": c.get("name"), "code": c.get("customer_code") or c.get("code"),

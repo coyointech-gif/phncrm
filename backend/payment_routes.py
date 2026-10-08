@@ -27,6 +27,7 @@ import razorpay
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from invoice_prepaid import payable
 from core import (
     db, audit, new_id, now_iso,
     get_current_user, require_roles, get_current_customer,
@@ -79,7 +80,7 @@ async def create_order(body: OrderIn, customer: dict = Depends(get_current_custo
         raise HTTPException(400, "Invoice is already paid")
     if inv.get("payment_status") == "draft":
         raise HTTPException(400, "Invoice is awaiting admin approval")
-    amount_paise = int(round(float(inv.get("total") or 0) * 100))
+    amount_paise = int(round(payable(inv) * 100))
     if amount_paise <= 0:
         raise HTTPException(400, "Invoice has no payable amount")
 
@@ -116,7 +117,7 @@ async def create_order(body: OrderIn, customer: dict = Depends(get_current_custo
         "razorpay_order_id": order["id"],
         "razorpay_payment_id": None,
         "razorpay_signature": None,
-        "amount": float(inv.get("total") or 0),
+        "amount": payable(inv),
         "amount_paise": amount_paise,
         "currency": "INR",
         "status": "created",  # created → captured | failed | refunded
@@ -223,7 +224,7 @@ async def create_pay_all_order(customer: dict = Depends(get_current_customer)):
     ).to_list(500)
     if not invs:
         raise HTTPException(400, "No unpaid invoices")
-    total = sum(float(i.get("total") or 0) for i in invs)
+    total = sum(payable(i) for i in invs)
     amount_paise = int(round(total * 100))
     if amount_paise <= 0:
         raise HTTPException(400, "No payable amount")
@@ -311,7 +312,7 @@ async def submit_manual_upi(body: ManualPayIn,
     invs = await db.invoices.find(q, {"_id": 0}).to_list(500)
     if not invs:
         raise HTTPException(400, "No matching unpaid invoices")
-    total = sum(float(i.get("total") or 0) for i in invs)
+    total = sum(payable(i) for i in invs)
     if abs(total - body.amount) > 1.0:
         raise HTTPException(
             400,
@@ -451,7 +452,7 @@ async def approve_manual_payment(mid: str, body: ManualVerifyIn,
             "invoice_id": iid,
             "invoice_no": inv.get("invoice_no"),
             "customer_id": doc["customer_id"],
-            "amount": float(inv.get("total") or 0),
+            "amount": payable(inv),
             "method": "manual_upi",
             "upi_txn_id": doc["upi_txn_id"],
             "status": "captured",
@@ -515,7 +516,7 @@ async def create_public_order(body: PublicOrderIn):
         raise HTTPException(400, "Invoice is already paid")
     if inv.get("payment_status") == "draft":
         raise HTTPException(400, "Invoice is awaiting admin approval")
-    amount_paise = int(round(float(inv.get("total") or 0) * 100))
+    amount_paise = int(round(payable(inv) * 100))
     if amount_paise <= 0:
         raise HTTPException(400, "Invoice has no payable amount")
     tid = inv["tenant_id"]
@@ -553,7 +554,7 @@ async def create_public_order(body: PublicOrderIn):
         "razorpay_order_id": order["id"],
         "razorpay_payment_id": None,
         "razorpay_signature": None,
-        "amount": float(inv.get("total") or 0),
+        "amount": payable(inv),
         "amount_paise": amount_paise,
         "currency": "INR",
         "status": "created",
@@ -1011,7 +1012,7 @@ async def quickpay_order(body: QuickpayOrderIn):
     ).to_list(500)
     if not invs:
         raise HTTPException(400, "No unpaid invoices")
-    total = round(sum(float(i.get("total") or 0) for i in invs), 2)
+    total = round(sum(payable(i) for i in invs), 2)
     amount_paise = int(round(total * 100))
     if amount_paise <= 0:
         raise HTTPException(400, "No payable amount")
