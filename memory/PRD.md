@@ -13512,3 +13512,10 @@ automatically without operator intervention.
 - Health: `GET /health-services/hsr` rows carry `payment_summary`; `POST /health-services/hsr/{id}/payment`; new admin `GET /health-services/bookings` + `POST /health-services/bookings/{id}/payment` (record amount/source/payment id/date/prepaid).
 - Frontend: shared `components/payments/PaymentInfo.jsx` (PaymentCell, RecordPaymentDialog). Payment column + filter on Operations SR list, payment box on SR inbox rows, Payment column on Daily list, HSR tab payment + Record payment, new "Health Bookings" tab (`HealthBookingsTab.jsx`).
 - Tests: `backend/tests/test_iter252_payment_visibility.py`; report iteration_252.json (100%).
+
+## Iteration 253 (2026-06) — Auto health payments, Revenue summary, Payment export
+- `backend/health_booking_payments.py`: `/me/health/bookings/{id}/pay/wallet`, `/pay/razorpay-order`, `/pay/razorpay-verify` (signature + capture cross-check); Razorpay webhook also flips bookings (`handle_booking_webhook`). Cancel (customer or provider) of a paid booking refunds to wallet → payment_status `refunded`.
+- Customer UI: PayMethodPicker (Wallet / Razorpay / Pay later) on doctor + lab booking; ambulance wallet/razorpay now charge; My health bookings shows paid/unpaid/refunded pill + "Pay now" (Wallet / UPI-Card).
+- `backend/payment_reports_routes.py`: `GET /service-requests-stats/payments?period=today|week|month` (prepaid/paid by IST payment date, outstanding by service date) and `GET /service-requests-export/payments.csv?from_date&to_date`. Health exports: `/health-services/hsr/export.csv`, `/health-services/bookings/export.csv`.
+- Admin UI: RevenueSummary strip at top of /operations/service-requests (export range follows period), export buttons on Health Services SR + Bookings tabs.
+- Tests: `tests/test_iter253_auto_pay_reports.py`; report iteration_253.json (100%). Razorpay live checkout not exercised in tests (live keys).

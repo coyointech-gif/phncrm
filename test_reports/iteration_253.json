@@ -1,0 +1,27 @@
+{
+  "summary": "Iter 253 Auto Health Payments + Revenue Summary + Payment Exports verified. All 6 backend pytests pass. Frontend end-to-end: doctor booking with Wallet debits balance (3000->2600->2100) and shows PAID·WALLET with 'Paid ₹400 from wallet' toast; MyHealthBookings Pay-Now (Wallet) flips UNPAID->PAID with toast. Admin /operations/service-requests shows revenue-summary with today/week/month toggles correctly syncing sr-export-from/to date inputs; sr-export-btn downloads CSV (sr-export_<from>_to_<to>.csv). /health-services Service Requests tab exposes hsr-export-* and downloads CSV; Health Bookings tab exposes hb-export-* and downloads CSV; Health Bookings admin list shows PAID state with payment-ID + wallet source for our seeded TEST bookings. Razorpay LIVE flow was NOT exercised (per instructions).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/operations/service-requests Revenue Summary", "issues": ["Default period selected is 'Today' (not 'This month') though spec notes defaults are 'this month elsewhere' - minor; functional behaviour is correct and switcher works."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter253_auto_pay_reports.py"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Health booking payment flow (/api/me/health/bookings/{id}/pay/wallet) is idempotent & correctly decrements customer wallet_balance and marks booking.payment_status=paid with payment.source=wallet and prepaid=true.",
+    "Razorpay verify endpoint correctly rejects bad signature and order mismatch with 400.",
+    "Service-request revenue-summary responds with from_date/to_date and prepaid/paid/outstanding buckets; invalid period returns 422.",
+    "CSV exports produce text/csv with attachment Content-Disposition; filename includes range; auth-required endpoints return 401/403 when unauthenticated; invalid date range returns 400."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "Minted customer JWT with sub=TEST_iter253fe_c_48c567 and superadmin JWT via JWT_SECRET from backend .env; set localStorage keys rescigo_cust_token / rescigo_cust_user (customer) and rescigo_token (admin).",
+  "seed_data_creation": "Created TEST_iter253fe_c_* customer with wallet_balance 3000 + an unpaid TEST_iter253fe_unpaid_* booking; cleaned up afterward (customers/health_bookings/customer_wallet_txns).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend regression file /app/backend/tests/test_iter253_auto_pay_reports.py must be run with env JWT_SECRET unset (uses hardcoded fallback matching backend .env) and BACKEND_URL=http://localhost:8001. Admin JWT shortcut: localStorage.setItem('rescigo_token', <token>). Customer flow needs rescigo_cust_token + rescigo_cust_user BOTH set in localStorage otherwise app redirects to /login.",
+  "rca of the issue": "None - all tests pass."
+}
