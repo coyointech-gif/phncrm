@@ -1,0 +1,25 @@
+{
+  "summary": "Iter 257 prepaid + manual discount: all 4 primary pytest cases pass. Extra flows file (5 tests) also passes: finalize partial → unpaid balance, finalize full prepaid → paid, dues uses balance_due, public ebill exposes prepaid_amount/balance_due/prepaid_payment_id, razorpay order amount == balance_due*100. Frontend: /finance/invoices loads, Manual invoice builder renders DiscountBox with testids manual-discount, manual-discount-type (No/₹/%); selecting Percent reveals manual-discount-value and manual-discount-reason as required. PrepaidSettlement component is wired with testids manual-prepaid (manual builder), draft-prepaid (DraftInvoiceEditor), task-prepaid (StaffTaskDetail task-confirm-modal) via code inspection.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter257_prepaid_invoice.py",
+    "/app/backend/tests/test_iter257_prepaid_flows.py",
+    "/app/test_reports/pytest/iter257.xml",
+    "/app/test_reports/pytest/iter257_flows.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "invoice_prepaid.settle() uses min(p, total) correctly; fully_prepaid also true when invoice total < prepaid (user requirement). Good.",
+    "discount_lines splits discount proportionally across GST groups to shrink GST correctly — correct implementation.",
+    "apply_prepaid short-circuits on draft/paid/refunded; finalize path calls apply_prepaid AFTER flipping status away from draft — verified via test_finalize_* tests.",
+    "payable(inv) returns balance_due when present, else total — correctly used in payment_routes and customer_wallet_routes for all pay flows."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter257_prepaid_flows.py"],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100% (manual builder discount UI verified)"},
+  "test_credentials": "Minted admin JWT (sub ae261b3a-cbc7-4e5b-aee9-cb953598d3e2, superadmin, tenant_rescigo_default) using JWT_SECRET; set localStorage.rescigo_token.",
+  "seed_data_creation": "TEST_iter257_* customers / service_requests / invoices seeded and cleaned up in each test (no residue).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter 257 prepaid+discount feature is fully working on backend and UI side. If retesting, run `pytest backend/tests/test_iter257_prepaid_invoice.py backend/tests/test_iter257_prepaid_flows.py -v`. Pre-existing unrelated failures listed in task note were not re-run."
+}

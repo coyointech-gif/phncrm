@@ -13536,3 +13536,11 @@ automatically without operator intervention.
 - Verified via Razorpay API: pay_TdUuKIksmkXW6t = ONE captured ₹150 UPI payment (order notes: pay_and_book_multi_date, sr_count 3) covering SR2600779/780/781 at ₹50 each. Revenue (sums `transactions`) = ₹150 — correct; but iter-255 sync wrote 3 gateway rows into `payments` (Razorpay Payments page) for one payment.
 - Fix (`prepaid_sync.py`): one `payments` row per Razorpay payment (full order amount, `sr_nos`, `service_request_ids`); legacy duplicates merged on startup backfill. `transactions` keep per-SR shares with `group_index/group_sr_count/group_payment_total`; shares always sum to captured amount. Group order creation now stores per-SR `prepaid_amount`.
 - UI: Razorpay Payments shows all SR nos + "Prepaid · N SRs · one payment"; Transactions shows "Share i/N of one ₹X payment".
+
+## Iteration 257 (2026-06) — Prepaid deduction on invoices + manual discount
+- `backend/invoice_prepaid.py`: `sr_prepaid_info`, `apply_prepaid` (stamps prepaid_amount/paid_at/payment_id/source + balance_due; fully covered → paid via `payment_method=prepaid`, else unpaid/partially_paid), `payable(inv)` (balance used by Razorpay orders, wallet pay, manual-payment default, dues), `discount_lines` (pre-GST negative lines per GST group).
+- Applied on manual invoice create (source_sr_id), approve, draft finalize (fixed: finalize no longer marks every prepaid invoice paid). Pricing untouched.
+- `GET /finance/sr-prepaid/{sr_id}`; staff task ctx `service_request.prepaid`; public e-bill shows prepaid + balance and pays balance.
+- Manual invoicing: discount ₹/% before GST, reason required, audit `finance.invoice.discount`, stored as `invoice.discount`.
+- UI: shared `PrepaidSettlement` in DraftInvoiceEditor, manual invoice builder, staff confirm modal. Invoice Analytics uses balance for dues and counts invoice cash = total − prepaid.
+- Tests: test_iter257_prepaid_invoice.py, test_iter257_prepaid_flows.py; report iteration_255.json (100%).
