@@ -782,6 +782,9 @@ async def razorpay_webhook(request: Request):
     # webhook arriving while the customer is still on Razorpay's page
     # can reconcile either flow.
     sr_hits = await _handle_sr_payment_webhook(order_id, payment_id, event, pe)
+    from health_booking_payments import handle_booking_webhook
+    if await handle_booking_webhook(order_id, payment_id, event, pe):
+        sr_hits += 1
 
     # Iter 220d · Wallet recharge reconciliation.
     # `customer_wallet_txns` stores a `pending` placeholder when the

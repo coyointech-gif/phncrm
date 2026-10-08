@@ -28,7 +28,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from core import db, new_id, now_iso, audit, require_roles
-from payment_summary import recorded_payment, RecordPaymentIn, payment_patch
+from payment_summary import (recorded_payment, RecordPaymentIn, payment_patch,
+                             csv_response, payment_csv_cells, period_range, ist_date)
 
 logger = logging.getLogger("health_services")
 
@@ -506,6 +507,39 @@ async def list_health_bookings(type: Optional[str] = None,
 @router.post("/bookings/{bid}/payment")
 async def record_booking_payment(bid: str, body: RecordPaymentIn, user: dict = Depends(ADMIN_DEP)):
     return await _record_payment(db.health_bookings, "health_booking", bid, body, user)
+
+
+async def _paid_rows(coll, tid: str, from_date: Optional[str], to_date: Optional[str]) -> tuple:
+    lo, hi = (from_date, to_date) if from_date and to_date else period_range("month")
+    rows = await coll.find({"tenant_id": tid, "payment_status": {"$in": ["paid", "refunded"]}},
+                           {"_id": 0, "timeline": 0, "history": 0}).to_list(50000)
+    rows = [r for r in rows if lo <= (ist_date((r.get("payment") or {}).get("paid_at")) or "") <= hi]
+    rows.sort(key=lambda r: (r.get("payment") or {}).get("paid_at") or "")
+    return lo, hi, rows
+
+
+@router.get("/hsr/export.csv")
+async def export_hsr_payments(from_date: Optional[str] = None, to_date: Optional[str] = None,
+                              user: dict = Depends(ADMIN_DEP)):
+    lo, hi, rows = await _paid_rows(db.health_service_requests, user["tenant_id"], from_date, to_date)
+    header = ["HSR No", "Customer", "Phone", "Service", "Status", "Payment", "Amount (INR)",
+              "Payment Date", "Payment ID", "Source", "Prepaid"]
+    data = [[r.get("hsr_no"), r.get("customer_name"), r.get("customer_phone"), r.get("service_name"),
+             r.get("status"), *payment_csv_cells(recorded_payment(r)),
+             "Yes" if (r.get("payment") or {}).get("prepaid") else "No"] for r in rows]
+    return csv_response(f"hsr-payments_{lo}_to_{hi}.csv", header, data)
+
+
+@router.get("/bookings/export.csv")
+async def export_booking_payments(from_date: Optional[str] = None, to_date: Optional[str] = None,
+                                  user: dict = Depends(ADMIN_DEP)):
+    lo, hi, rows = await _paid_rows(db.health_bookings, user["tenant_id"], from_date, to_date)
+    header = ["Booking No", "Type", "Provider", "Patient", "Phone", "Status", "Payment",
+              "Amount (INR)", "Payment Date", "Payment ID", "Source", "Prepaid"]
+    data = [[r.get("no"), r.get("type"), r.get("partner_name"), (r.get("details") or {}).get("patient_name"),
+             r.get("customer_phone"), r.get("status"), *payment_csv_cells(recorded_payment(r, r.get("amount"))),
+             "Yes" if (r.get("payment") or {}).get("prepaid") else "No"] for r in rows]
+    return csv_response(f"health-bookings-payments_{lo}_to_{hi}.csv", header, data)
 
 
 # ================================================================

@@ -7,6 +7,7 @@ const STATE = {
   prepaid: { label: "Prepaid", cls: "bg-[#C7E0C2] text-[#2D5A27] border-l-2 border-[#2D5A27]" },
   paid:    { label: "Paid",    cls: "bg-[#DCFCE7] text-[#15803D]" },
   unpaid:  { label: "Unpaid",  cls: "bg-[#FDE2E4] text-[#B42828]" },
+  refunded:{ label: "Refunded", cls: "bg-[#E0E7FF] text-[#4338CA]" },
 };
 const SOURCE_LABEL = { wallet: "Wallet", razorpay: "Razorpay", upi: "UPI", cash: "Cash",
                        card: "Card", bank_transfer: "Bank transfer", manual: "Manual" };

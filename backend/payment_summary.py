@@ -7,9 +7,51 @@ request. `state` ∈ prepaid | paid | unpaid.
 from __future__ import annotations
 
 from typing import Literal, Optional
+from datetime import datetime, timedelta, timezone
+import csv
+import io
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from core import db, new_id, now_iso
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def ist_date(iso: Optional[str]) -> Optional[str]:
+    if not iso:
+        return None
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(IST).date().isoformat()
+    except ValueError:
+        return iso[:10]
+
+
+def period_range(period: str) -> tuple:
+    today = datetime.now(IST).date()
+    if period == "week":
+        start = today - timedelta(days=today.weekday())
+        return start.isoformat(), (start + timedelta(days=6)).isoformat()
+    if period == "month":
+        start = today.replace(day=1)
+        nxt = (start + timedelta(days=32)).replace(day=1)
+        return start.isoformat(), (nxt - timedelta(days=1)).isoformat()
+    return today.isoformat(), today.isoformat()
+
+
+def csv_response(filename: str, header: list, rows: list) -> StreamingResponse:
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(header)
+    for r in rows:
+        w.writerow(["" if v is None else v for v in r])
+    return StreamingResponse(iter(["\ufeff" + buf.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+def payment_csv_cells(p: dict) -> list:
+    return [(p.get("state") or "").title(), p.get("amount"), p.get("paid_at"),
+            p.get("payment_id"), p.get("source")]
 
 
 def _source(raw: Optional[str]) -> Optional[str]:
@@ -86,6 +128,10 @@ async def attach_sr_payments(tenant_id: str, rows: list) -> list:
 
 def recorded_payment(doc: dict, default_amount=None) -> dict:
     p = doc.get("payment") or {}
+    if doc.get("payment_status") == "refunded" and p:
+        return {"state": "refunded", "prepaid": bool(p.get("prepaid")), "amount": p.get("amount"),
+                "paid_at": p.get("paid_at"), "payment_id": p.get("payment_id"),
+                "source": p.get("source"), "refunded_at": p.get("refunded_at")}
     if doc.get("payment_status") == "paid" and p:
         return {"state": "paid", "prepaid": bool(p.get("prepaid")), "amount": p.get("amount"),
                 "paid_at": p.get("paid_at"), "payment_id": p.get("payment_id"),

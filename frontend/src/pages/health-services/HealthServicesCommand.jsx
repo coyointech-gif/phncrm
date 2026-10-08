@@ -17,6 +17,7 @@ import {
 } from "@phosphor-icons/react";
 import { HealthBookingsTab } from "./HealthBookingsTab";
 import { PaymentCell, RecordPaymentDialog } from "../../components/payments/PaymentInfo";
+import { ExportPaymentsButton } from "../../components/payments/ExportPayments";
 
 const TABS = [
   { key: "overview",  label: "Overview",      icon: Heartbeat  },
@@ -496,6 +497,7 @@ function HsrTab() {
           </button>
         ))}
         <div className="flex-1"/>
+        <ExportPaymentsButton url="/health-services/hsr/export.csv" testid="hsr-export"/>
         <div className="relative">
           <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8780]"/>
           <input

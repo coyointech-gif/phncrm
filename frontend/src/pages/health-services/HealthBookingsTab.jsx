@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { MagnifyingGlass, CurrencyInr } from "@phosphor-icons/react";
 import { api, formatApiError } from "../../lib/api";
 import { PaymentCell, RecordPaymentDialog } from "../../components/payments/PaymentInfo";
+import { ExportPaymentsButton } from "../../components/payments/ExportPayments";
 
 const TYPES = ["all", "doctor", "lab", "ambulance"];
 const PAY = [{ k: "", l: "All payments" }, { k: "paid", l: "Paid" }, { k: "unpaid", l: "Unpaid" }];
@@ -65,6 +66,7 @@ export function HealthBookingsTab() {
           {PAY.map(o => <option key={o.k} value={o.k}>{o.l}</option>)}
         </select>
         <div className="flex-1"/>
+        <ExportPaymentsButton url="/health-services/bookings/export.csv" testid="hb-export"/>
         <div className="relative">
           <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8780]"/>
           <input value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === "Enter" && load()}

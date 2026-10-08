@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { PaymentCell } from "../../components/payments/PaymentInfo";
+import { RevenueSummary } from "../../components/payments/RevenueSummary";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { api, formatApiError } from "../../lib/api";
@@ -235,6 +236,7 @@ export default function ServiceRequestList() {
           <Plus size={14} weight="bold"/>New request
         </button>
       }>
+      <RevenueSummary refreshKey={items.length}/>
       {/* Iter 161 — Customer-created SR inbox (with nearby-agent
           intelligence + weather). Sits above the weekly grid. */}
       <CustomerSrInbox onAssign={loadWeek} onReschedule={loadWeek}/>

@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { custApi, formatErr } from "../../lib/customerApi";
+import { payHealthBooking, PayMethodPicker } from "../../components/payments/HealthPay";
 import AlarmSoundPicker from "./AlarmSoundPicker";
 import AddressPicker from "../../components/AddressPicker";
 import LovedOnePicker from "../../components/LovedOnePicker";
@@ -226,6 +227,7 @@ export function DoctorDetail() {
   const [selSlot, setSelSlot] = useState(null);
   const [form, setForm] = useState({ chief_complaint: "", patient_name: "", patient_age: "", patient_gender: "", phone: "", address: "", latitude: null, longitude: null, loved_one_id: null });
   const [busy, setBusy] = useState(false);
+  const [payMethod, setPayMethod] = useState("wallet");
 
   useEffect(() => {
     (async () => {
@@ -267,6 +269,7 @@ export function DoctorDetail() {
         address: form.address || null,
       });
       toast.success(`Booked ${r.data.no}`);
+      if (payMethod === "wallet" || payMethod === "razorpay") await payHealthBooking(r.data, payMethod);
       nav("/me/health/bookings");
     } catch (e) { toast.error(formatErr(e)); }
     setBusy(false);
@@ -370,6 +373,7 @@ export function DoctorDetail() {
             />
           )}
         </div>
+        {fee > 0 && <PayMethodPicker value={payMethod} onChange={setPayMethod} testPrefix="doc"/>}
         <button onClick={book} disabled={busy || !selSlot} data-testid="book-doctor"
                  className="mt-4 h-10 px-4 bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded text-sm font-medium inline-flex items-center gap-1.5">
           Confirm booking · ₹{fee} <ArrowRight size={12}/>
@@ -432,6 +436,7 @@ export function LabDetail() {
   const [time, setTime] = useState("09:00");
   const [form, setForm] = useState({ patient_name: "", patient_age: "", patient_gender: "", phone: "", address: "", latitude: null, longitude: null, loved_one_id: null });
   const [busy, setBusy] = useState(false);
+  const [payMethod, setPayMethod] = useState("wallet");
 
   useEffect(() => {
     (async () => {
@@ -474,6 +479,7 @@ export function LabDetail() {
         address: form.address || null,
       });
       toast.success(`Booked ${r.data.no}`);
+      if (payMethod === "wallet" || payMethod === "razorpay") await payHealthBooking(r.data, payMethod);
       nav("/me/health/bookings");
     } catch (e) { toast.error(formatErr(e)); }
     setBusy(false);
@@ -574,6 +580,7 @@ export function LabDetail() {
           <span>Total</span>
           <span>₹{total.toLocaleString("en-IN")}</span>
         </div>
+        {sel.size > 0 && <PayMethodPicker value={payMethod} onChange={setPayMethod} testPrefix="lab"/>}
         <button onClick={book} disabled={busy || !sel.size} data-testid="book-lab"
                  className="mt-3 h-10 w-full bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white rounded text-sm font-medium inline-flex items-center justify-center gap-1.5">
           Confirm lab booking <ArrowRight size={12}/>
@@ -742,6 +749,7 @@ export function AmbulanceBook() {
         fare_total: quote?.total || null,
       });
       toast.success(`Booked ${r.data.no}`);
+      if (payMethod === "wallet" || payMethod === "razorpay") await payHealthBooking(r.data, payMethod);
       nav("/me/health/bookings");
     } catch (e) { toast.error(formatErr(e)); }
     setBusy(false);
@@ -944,6 +952,42 @@ export function MyHealthBookings() {
   );
 }
 
+const PAY_PILL = {
+  paid: "bg-[#DCFCE7] text-[#15803D]", refunded: "bg-[#E0E7FF] text-[#4338CA]",
+  unpaid: "bg-[#FDE2E4] text-[#B42828]",
+};
+function BookingPayPill({ b }) {
+  const st = b.payment_status === "paid" || b.payment_status === "refunded" ? b.payment_status : "unpaid";
+  if (!(b.amount > 0)) return null;
+  return (
+    <span data-testid={`booking-pay-status-${b.no}`}
+          className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider font-semibold ${PAY_PILL[st]}`}>
+      {st}{st === "paid" && b.payment?.source ? ` · ${b.payment.source}` : ""}
+    </span>
+  );
+}
+
+function BookingPayNow({ b, reload }) {
+  const [busy, setBusy] = useState(false);
+  const unpaid = b.amount > 0 && !["paid", "refunded"].includes(b.payment_status)
+    && !["cancelled", "no_show"].includes(b.status);
+  if (!unpaid) return null;
+  const pay = async (method) => {
+    setBusy(true);
+    if (await payHealthBooking(b, method)) reload();
+    setBusy(false);
+  };
+  return (
+    <div className="px-3 pb-3 -mt-1 flex items-center gap-2 flex-wrap" data-testid={`booking-paynow-${b.no}`}>
+      <span className="text-[11px] text-[#B42828] font-medium">Payment pending · Pay now:</span>
+      <button disabled={busy} onClick={() => pay("wallet")} data-testid={`booking-pay-wallet-${b.no}`}
+              className="h-7 px-2.5 text-[11px] rounded bg-[#DC2626] hover:bg-[#B91C1C] text-white disabled:opacity-50">Wallet</button>
+      <button disabled={busy} onClick={() => pay("razorpay")} data-testid={`booking-pay-razorpay-${b.no}`}
+              className="h-7 px-2.5 text-[11px] rounded border border-[#DC2626] text-[#DC2626] hover:bg-[#FDECEC] disabled:opacity-50">UPI / Card</button>
+    </div>
+  );
+}
+
 function BookingRow({ b, reload }) {
   const [open, setOpen] = useState(false);
   const sm = STATUS_META[b.status] || STATUS_META.requested;
@@ -955,8 +999,8 @@ function BookingRow({ b, reload }) {
   const cancel = async () => {
     if (!window.confirm("Cancel this booking?")) return;
     try {
-      await custApi.post(`/me/health/bookings/${b.id}/cancel`);
-      toast.success("Booking cancelled");
+      const r = await custApi.post(`/me/health/bookings/${b.id}/cancel`);
+      toast.success(r.data.refunded ? `Booking cancelled · ₹${r.data.refund_amount} refunded to wallet` : "Booking cancelled");
       reload();
     } catch (e) { toast.error(formatErr(e)); }
   };
@@ -988,8 +1032,12 @@ function BookingRow({ b, reload }) {
           <div className="font-medium text-sm truncate mt-0.5">{b.partner_name}</div>
           <div className="text-[11px] text-[#5C5A55] truncate">{subtitle}</div>
         </div>
-        <div className="text-right text-sm font-mono flex-none">₹{Number(b.amount || 0).toLocaleString("en-IN")}</div>
+        <div className="text-right flex-none">
+          <div className="text-sm font-mono">₹{Number(b.amount || 0).toLocaleString("en-IN")}</div>
+          <BookingPayPill b={b}/>
+        </div>
       </button>
+      <BookingPayNow b={b} reload={reload}/>
       {open && (
         <div className="border-t border-[#F0ECE3] p-3 text-xs space-y-2">
           <div className="grid grid-cols-2 gap-2">

@@ -523,6 +523,9 @@ async def partner_update_booking_status(bid: str, body: BookingStatusIn,
     await audit(ctx["partner"]["tenant_id"], ctx["user"]["id"],
                 "health_booking.status", bid,
                 meta={"status": body.status})
+    if body.status == "cancelled":
+        from health_booking_payments import refund_if_paid
+        await refund_if_paid(b, f"Refund — provider cancelled booking {b.get('no')}")
     return await db.health_bookings.find_one({"id": bid}, {"_id": 0})
 
 
@@ -1231,7 +1234,10 @@ async def cust_cancel_booking(bid: str,
         {"$set": {"status": "cancelled", "timeline": timeline,
                   "updated_at": now_iso()}},
     )
-    return {"ok": True}
+    from health_booking_payments import refund_if_paid
+    refund = await refund_if_paid(b, f"Refund for cancelled booking {b.get('no')}")
+    return {"ok": True, "refunded": bool(refund),
+            "refund_amount": (refund or {}).get("amount")}
 
 
 @customer_router.get("/health/bookings/{bid}/reports/{rep_id}/file")
