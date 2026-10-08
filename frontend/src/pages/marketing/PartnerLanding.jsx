@@ -23,6 +23,7 @@ import {
   CheckCircle, Handshake, CaretRight,
 } from "@phosphor-icons/react";
 import { MarketingNav, MarketingFooter } from "./_shared";
+import { usePageImages } from "../../lib/pageImages";
 import SEO, {
   CITY_BRANCHES, organizationSchema, localBusinessSchema,
 } from "../../lib/seo";
@@ -286,6 +287,7 @@ function ContactForm() {
 }
 
 export default function PartnerLanding() {
+  const images = usePageImages("partner");
   const jsonLd = [
     organizationSchema(),
     ...CITY_BRANCHES.map(localBusinessSchema),
@@ -352,7 +354,7 @@ export default function PartnerLanding() {
             <div className="relative rounded-[32px] overflow-hidden
                              aspect-[4/3] sm:aspect-[5/4] bg-[#FDE2E4]">
               <img
-                src="https://images.unsplash.com/photo-1631815588090-d4bfec5b1ccb?auto=format&fit=crop&w=1200&q=70"
+                src={images["hero.main"] || "https://images.unsplash.com/photo-1631815588090-d4bfec5b1ccb?auto=format&fit=crop&w=1200&q=70"}
                 alt="Hospital team collaborating with a pharmacy partner"
                 className="absolute inset-0 w-full h-full object-cover"
               />
@@ -400,7 +402,8 @@ export default function PartnerLanding() {
           </a>
         </div>
         <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {CATEGORIES.map(c => <CategoryCard key={c.key} c={c}/>)}
+          {CATEGORIES.map(c => <CategoryCard key={c.key}
+              c={{ ...c, photo: images[`categories.${c.key}`] || c.photo }}/>)}
         </div>
       </section>
 

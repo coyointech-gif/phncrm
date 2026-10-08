@@ -10,6 +10,8 @@ import HomePage from "./pages/marketing/HomePage";
 import ServiceLandingPage, { ServicesHub } from "./pages/marketing/ServiceLandingPage";
 import PartnerLanding from "./pages/marketing/PartnerLanding";
 import PartnerHygieneLanding from "./pages/marketing/PartnerHygieneLanding";
+import PartnerBmwLanding from "./pages/marketing/PartnerBmwLanding";
+import PageImagesCms from "./pages/admin/PageImagesCms";
 import HealthLanding from "./pages/marketing/HealthLanding";
 import HygieneLanding from "./pages/marketing/HygieneLanding";
 import GovernmentPortal from "./pages/marketing/GovernmentPortal";
@@ -317,6 +319,7 @@ function App() {
               <Route path="/services" element={<ServicesHub />} />
               <Route path="/partner" element={<PartnerLanding />} />
               <Route path="/partner-hygiene" element={<PartnerHygieneLanding />} />
+              <Route path="/partner-bmw" element={<PartnerBmwLanding />} />
               <Route path="/partner-with-us" element={<PartnerLanding />} />
               <Route path="/become-a-partner" element={<PartnerLanding />} />
               <Route path="/partners" element={<PartnerLanding />} />
@@ -515,6 +518,7 @@ function App() {
             <Route path="/admin/training-partners" element={<P roles={["superadmin","admin","manager"]}><TrainingPartners/></P>}/>
             <Route path="/admin/content" element={<P roles={["superadmin","admin"]}><ContentManagement/></P>}/>
             <Route path="/admin/content/services-page" element={<P roles={["superadmin","admin"]}><ServicesPageCms/></P>}/>
+            <Route path="/admin/content/page-images" element={<P roles={["superadmin","admin"]}><PageImagesCms/></P>}/>
             <Route path="/admin/customer-app-cms" element={<P roles={["superadmin","admin"]}><CustomerAppCms/></P>}/>
             <Route path="/admin/eagleeye" element={<P roles={["superadmin","admin"]}><EagleEye/></P>}/>
             <Route path="/admin/ad-banners" element={<P roles={["superadmin","admin"]}><AdBannerManager/></P>}/>

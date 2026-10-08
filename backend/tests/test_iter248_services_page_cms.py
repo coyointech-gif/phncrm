@@ -43,6 +43,10 @@ def test_put_persists_images_logos_cities_and_rejects_non_admin():
                      json={"hero_image_url": "x"})
     assert r.status_code in (401, 403)
 
+    from pymongo import MongoClient
+    col = MongoClient("mongodb://localhost:27017")["test_database"].site_configs
+    q = {"tenant_id": "tenant_rescigo_default", "key": "services_page"}
+    snapshot = col.find_one(q)
     hdrs = _hdrs()
     new_hero = f"https://cdn.example.com/{uuid.uuid4().hex[:8]}.jpg"
     payload = {
@@ -76,6 +80,10 @@ def test_put_persists_images_logos_cities_and_rejects_non_admin():
     r2 = httpx.get(f"{BASE}/public/services-page", timeout=10)
     assert r2.status_code == 200
     assert r2.json()["hero_image_url"] == new_hero
+    if snapshot:
+        col.replace_one(q, snapshot)
+    else:
+        col.delete_one(q)
 
 
 def test_empty_put_rejected():

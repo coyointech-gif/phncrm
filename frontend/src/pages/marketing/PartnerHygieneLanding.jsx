@@ -15,10 +15,8 @@
  * Form submits to POST /api/public/partner-enquiry with
  * category='hygiene'. Mobile-first.
  */
-import React, { useState } from "react";
+import React from "react";
 import { Link } from "react-router-dom";
-import { toast } from "sonner";
-import axios from "axios";
 import {
   ArrowRight, Users, Calendar, ChartLine, Sparkle, Bathtub, Couch,
   Building, FirstAid, Drop, Laptop, CreditCard, Headset, FileText,
@@ -27,29 +25,29 @@ import {
   CalendarCheck, CheckSquare, Camera,
 } from "@phosphor-icons/react";
 import { MarketingNav, MarketingFooter } from "./_shared";
+import { usePageImages } from "../../lib/pageImages";
+import { PartnerRegisterForm } from "./PartnerRegisterForm";
 import SEO, {
   CITY_BRANCHES, organizationSchema, localBusinessSchema,
 } from "../../lib/seo";
 
-const BACKEND = process.env.REACT_APP_BACKEND_URL;
-
 const OPPORTUNITIES = [
-  { title: "Home Deep Cleaning", Icon: House,
+  { key: "home_deep_cleaning", title: "Home Deep Cleaning", Icon: House,
     body: "Comprehensive cleaning services for homes and apartments.",
     photo: "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=800&q=70" },
-  { title: "Bathroom & Kitchen Cleaning", Icon: Bathtub,
+  { key: "bathroom_kitchen", title: "Bathroom & Kitchen Cleaning", Icon: Bathtub,
     body: "Specialised cleaning for high-use household areas.",
     photo: "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=800&q=70" },
-  { title: "Sofa, Mattress & Upholstery Cleaning", Icon: Couch,
+  { key: "upholstery", title: "Sofa, Mattress & Upholstery Cleaning", Icon: Couch,
     body: "Professional fabric and upholstery cleaning services.",
     photo: "https://images.unsplash.com/photo-1527515637462-cff94eecc1ac?auto=format&fit=crop&w=800&q=70" },
-  { title: "Office & Commercial Cleaning", Icon: Building,
+  { key: "office_commercial", title: "Office & Commercial Cleaning", Icon: Building,
     body: "Scheduled and contract-based cleaning for workplaces.",
     photo: "https://images.unsplash.com/photo-1521737604893-d14cc237f11d?auto=format&fit=crop&w=800&q=70" },
-  { title: "Healthcare Facility Cleaning", Icon: FirstAid,
+  { key: "healthcare_facility", title: "Healthcare Facility Cleaning", Icon: FirstAid,
     body: "Cleaning and hygiene services for eligible clinics and hospitals.",
     photo: "https://images.unsplash.com/photo-1587351021355-a479a299d2f9?auto=format&fit=crop&w=800&q=70" },
-  { title: "Water Tank & Specialised Cleaning", Icon: Drop,
+  { key: "water_tank", title: "Water Tank & Specialised Cleaning", Icon: Drop,
     body: "Water tank, post-construction and specialised cleaning.",
     photo: "https://images.unsplash.com/photo-1536337005238-94b997371b40?auto=format&fit=crop&w=800&q=70" },
 ];
@@ -132,110 +130,16 @@ function BenefitCard({ b }) {
   );
 }
 
-function RegisterForm({ compact = false }) {
-  const empty = {
-    name: "", company: "", phone: "", email: "", city: "",
-    message: "I'd like to register as a hygiene service partner.",
-    category: "hygiene",
-    website: "",   // honeypot
-  };
-  const [form, setForm] = useState(empty);
-  const [busy, setBusy]   = useState(false);
-  const [done, setDone]   = useState(false);
-  const update = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (busy) return;
-    if (!form.name || !form.company || !form.phone || !form.email || !form.city) {
-      toast.error("Please fill in all fields");
-      return;
-    }
-    setBusy(true);
-    try {
-      await axios.post(`${BACKEND}/api/public/partner-enquiry`, {
-        ...form,
-        message: `[Hygiene partner registration] ${form.message}`,
-      }, { timeout: 15000 });
-      setDone(true); setForm(empty);
-      toast.success("Thanks! Our hygiene partnerships team will reach out.");
-    } catch (e2) {
-      const d = e2?.response?.data?.detail;
-      toast.error(typeof d === "string" ? d :
-                   Array.isArray(d) ? d.map(x => x.msg).join("; ") :
-                   "Could not submit, please try again");
-    }
-    setBusy(false);
-  };
-
-  const Field = ({ Icon, label, k, type = "text", placeholder }) => (
-    <div>
-      <label className="block text-[11px] uppercase tracking-wider text-slate-500 font-medium mb-1">
-        {label}
-      </label>
-      <div className="flex items-center gap-2 h-10 px-3 border border-[#E5E2D9] rounded-md focus-within:border-[#D23247]">
-        {Icon && <Icon size={14} className="text-slate-400 shrink-0"/>}
-        <input type={type} value={form[k]} onChange={update(k)}
-                placeholder={placeholder}
-                data-testid={`hyg-reg-${k}`}
-                className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"/>
-      </div>
-    </div>
-  );
-
-  if (done) {
-    return (
-      <div data-testid="hyg-reg-done"
-            className="rounded-2xl bg-[#DCFCE7] border border-[#86EFAC] p-6 text-center">
-        <CheckCircle size={36} weight="duotone" className="text-[#15803D] mx-auto"/>
-        <h3 className="font-heading text-lg mt-2 text-slate-900">Thanks!</h3>
-        <p className="text-sm text-slate-700 mt-1">
-          We'll reach out within one business day.
-        </p>
-        <button onClick={() => setDone(false)}
-                 className="mt-3 text-xs font-medium text-[#D23247] hover:underline">
-          Register another company
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <form onSubmit={submit} data-testid="hyg-register-form"
-           className={`bg-white rounded-2xl border border-[#F0EEEA] p-5 sm:p-6
-                        ${compact ? "" : "shadow-xl"}`}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="font-heading text-xl text-slate-900">Register Your Hygiene Company</h3>
-          <p className="text-[12px] text-slate-500 mt-0.5">Join the Rescigo Health partner network.</p>
-        </div>
-      </div>
-      <input tabIndex={-1} autoComplete="off" value={form.website} name="website"
-              onChange={update("website")} aria-hidden="true"
-              className="absolute left-[-9999px] opacity-0 pointer-events-none"/>
-      <div className="mt-4 space-y-3">
-        <Field Icon={Buildings} label="Company Name" k="company" placeholder="Enter your company name"/>
-        <Field Icon={Users}     label="Contact Person" k="name" placeholder="Enter name"/>
-        <Field Icon={Phone}     label="Mobile Number" k="phone" placeholder="Enter mobile number" type="tel"/>
-        <Field Icon={Envelope}  label="Email Address" k="email" placeholder="Enter email address" type="email"/>
-        <Field Icon={MapPin}    label="City / Service Location" k="city" placeholder="Thiruvananthapuram, Kerala"/>
-      </div>
-      <button type="submit" disabled={busy} data-testid="hyg-register-submit"
-               className="mt-5 h-12 w-full inline-flex items-center justify-center gap-2
-                           bg-[#D23247] hover:bg-[#B52236] text-white
-                           text-sm font-semibold rounded-md
-                           disabled:opacity-60 transition-colors">
-        {busy ? "Sending…" : "Get Started"} <ArrowRight size={14} weight="bold"/>
-      </button>
-      <p className="text-[11px] text-slate-500 mt-3">
-        This is the first step. You can complete the full registration,
-        document upload and service details in the next steps.
-      </p>
-    </form>
-  );
-}
+const RegisterForm = ({ compact }) => (
+  <PartnerRegisterForm compact={compact} category="hygiene" tag="Hygiene partner registration"
+    testPrefix="hyg" title="Register Your Hygiene Company"
+    subtitle="Join the Rescigo Health partner network."
+    defaultMessage="I'd like to register as a hygiene service partner."
+    successMsg="Thanks! Our hygiene partnerships team will reach out."/>
+);
 
 export default function PartnerHygieneLanding() {
+  const images = usePageImages("partner-hygiene");
   const jsonLd = [organizationSchema(), ...CITY_BRANCHES.map(localBusinessSchema)];
   const breadcrumbs = [
     { name: "Home", path: "/" },
@@ -320,7 +224,7 @@ export default function PartnerHygieneLanding() {
           <div className="relative">
             <div className="relative rounded-[32px] overflow-hidden aspect-[4/5] bg-[#FDE2E4]">
               <img
-                src="https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=1200&q=70"
+                src={images["hero.main"] || "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=1200&q=70"}
                 alt="Hygiene team cleaning a modern home"
                 className="absolute inset-0 w-full h-full object-cover"
               />
@@ -387,7 +291,8 @@ export default function PartnerHygieneLanding() {
           </a>
         </div>
         <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {OPPORTUNITIES.map(o => <OpportunityCard key={o.title} o={o}/>)}
+          {OPPORTUNITIES.map(o => <OpportunityCard key={o.title}
+              o={{ ...o, photo: images[`opportunities.${o.key}`] || o.photo }}/>)}
         </div>
       </section>
 
