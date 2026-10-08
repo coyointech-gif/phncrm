@@ -416,6 +416,9 @@ logger = logging.getLogger("rescigo")
 async def startup_event():
     logger.info("Starting up — seeding, backfilling, indexing...")
     await seed()
+    import asyncio as _asyncio
+    from prepaid_sync import backfill_all as _ledger_backfill
+    _asyncio.create_task(_ledger_backfill())
     # Kick off the FCM reminder scheduler (safe no-op if service account is
     # missing).
     try:

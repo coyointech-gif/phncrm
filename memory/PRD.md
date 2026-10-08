@@ -13525,3 +13525,9 @@ automatically without operator intervention.
 - Frontend `/finance/invoice-analytics` (pages/finance/invoice-analytics/*): sticky filters with presets, cards with % vs previous, recharts trends + donut, sortable period table w/ totals, Customers tab (split, ageing, leaderboards, segments, table) and statement drawer (CSV/PDF). Export menu: 6 CSVs + PDF (branded management report with chart snapshot via html2canvas, or plain table) using jspdf + jspdf-autotable.
 - Tests: `tests/test_iter254_invoice_analytics.py`; report iteration_254.json (100%).
 - Phase 2 backlog: saved views, scheduled email/WhatsApp PDF, zone/staff/category breakdowns. Phase 3: collection forecasting, dues-risk scoring, reminder/pay-link from report, YoY & GST summaries.
+
+## Iteration 255 (2026-06) — Prod fix: prepaid + manual payments in finance ledgers
+- Root cause: Pay & Book (prepaid SR) Razorpay payments only flipped the SR — never written to `transactions`/`payments`, so missing from Finance → Transactions / Razorpay Payments. Manual invoice payments were stored without `customer_id`/`type`.
+- `backend/prepaid_sync.py`: `record_sr_prepaid` (called from `_mark_sr_paid_upfront`), `record_health_payment` (health bookings wallet/razorpay/admin-recorded), `backfill_all` run on startup (idempotent; also fixes legacy manual txns). Per-SR `prepaid_amount` (group orders split by each SR's computed total).
+- `/finance/transactions` resolves customer via invoice for legacy rows, defaults type; UI shows manual method/ref/verifier/staff/notes and "Prepaid · Pay & Book" tag.
+- Tests: `tests/test_iter255_ledger_sync.py`.

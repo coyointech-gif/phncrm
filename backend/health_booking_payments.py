@@ -46,6 +46,9 @@ async def mark_booking_paid(b: dict, source: str, payment_id: str, amount: float
          "$push": {"timeline": {"at": now, "status": b.get("status"), "by": "system",
                                 "note": f"Paid ₹{amount} via {source}"}}},
     )
+    if r.modified_count == 1:
+        from prepaid_sync import record_health_payment
+        await record_health_payment(b["id"])
     return r.modified_count == 1
 
 

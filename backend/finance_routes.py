@@ -1763,6 +1763,7 @@ async def manual_payment(iid: str, body: ManualPaymentIn, request: Request,
     now = now_iso()
     txn_doc = {
         "id": txn_id, "tenant_id": tid,
+        "type": "payment", "customer_id": inv.get("customer_id"),
         "invoice_id": iid, "invoice_no": inv["invoice_no"],
         "txn_no": f"MAN-{int(datetime.now(timezone.utc).timestamp())}",
         "amount": body.amount if body.amount is not None else inv["total"],
@@ -2053,6 +2054,14 @@ async def list_transactions(
     rows = await db.transactions.find(match, {"_id": 0}) \
         .sort(key, direction).to_list(max(1, min(limit, 2000)))
 
+    # Iter 255 · legacy rows (manual payments) had no customer_id — resolve via invoice
+    missing_inv = list({r["invoice_id"] for r in rows if not r.get("customer_id") and r.get("invoice_id")})
+    if missing_inv:
+        inv_cust = {i["id"]: i.get("customer_id") async for i in db.invoices.find(
+            {"tenant_id": user["tenant_id"], "id": {"$in": missing_inv}}, {"_id": 0, "id": 1, "customer_id": 1})}
+        for r in rows:
+            if not r.get("customer_id") and r.get("invoice_id"):
+                r["customer_id"] = inv_cust.get(r["invoice_id"])
     # Join customer name / phone once per unique customer_id
     cust_ids = list({r.get("customer_id") for r in rows if r.get("customer_id")})
     lookup: dict = {}
@@ -2067,6 +2076,7 @@ async def list_transactions(
         r["customer_name"] = c.get("name")
         r["customer_phone"] = c.get("phone")
         r["customer_code"] = c.get("customer_code")
+        r["type"] = r.get("type") or "payment"
 
     ql = (q or "").strip().lower()
     if ql:

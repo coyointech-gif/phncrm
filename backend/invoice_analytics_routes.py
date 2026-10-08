@@ -38,7 +38,7 @@ async def _dataset(tid: str) -> dict:
         {"_id": 0, "id": 1, "request_no": 1, "customer_id": 1, "customer_name": 1, "service_category": 1,
          "status": 1, "created_at": 1, "completed_at": 1, "field_completed_at": 1, "quote_amount": 1,
          "paid_upfront": 1, "prepaid": 1, "payment_status": 1, "paid_at": 1, "payment_source": 1,
-         "razorpay_payment_id": 1, "razorpay_order_amount_paise": 1, "invoice_id": 1,
+         "razorpay_payment_id": 1, "razorpay_order_amount_paise": 1, "prepaid_amount": 1, "invoice_id": 1,
          "draft_invoice_id": 1}).to_list(200000)
     await attach_sr_payments(tid, srs)
     sr_rows = [{"kind": "sr", "id": s["id"], "no": s.get("request_no"), "customer_id": s.get("customer_id"),

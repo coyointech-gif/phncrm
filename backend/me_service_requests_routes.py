@@ -709,6 +709,11 @@ async def _mark_sr_paid_upfront(sr: dict, payment_id: str,
                                         "source": source})
         except Exception:  # noqa: BLE001
             logger.exception("push_event failed for SR %s (non-fatal)", rid)
+        try:
+            from prepaid_sync import record_sr_prepaid
+            await record_sr_prepaid(rid)
+        except Exception:  # noqa: BLE001
+            logger.exception("ledger sync failed for SR %s (non-fatal)", rid)
         return True
     return False
 

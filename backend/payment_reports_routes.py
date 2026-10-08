@@ -29,7 +29,7 @@ async def _srs(tid: str) -> list:
          "service_category": 1, "status": 1, "preferred_date": 1, "scheduled_date": 1,
          "quote_amount": 1, "paid_upfront": 1, "prepaid": 1, "payment_status": 1,
          "paid_at": 1, "payment_source": 1, "razorpay_payment_id": 1,
-         "razorpay_order_amount_paise": 1, "invoice_id": 1, "draft_invoice_id": 1},
+         "razorpay_order_amount_paise": 1, "prepaid_amount": 1, "invoice_id": 1, "draft_invoice_id": 1},
     ).to_list(100000)
     return await attach_sr_payments(tid, rows)
 

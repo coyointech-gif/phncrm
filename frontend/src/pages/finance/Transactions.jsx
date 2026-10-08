@@ -188,6 +188,15 @@ export default function Transactions() {
                     {t.provider || t.method || "—"}
                   </span>
                   {t.demo && <span className="ml-1 text-[9px] uppercase tracking-[0.18em] text-[#C25D38]">demo</span>}
+                  {t.provider === "manual" && (
+                    <div className="mt-1 text-[10px] text-[#5C5A55] leading-tight space-y-0.5" data-testid={`txn-manual-${t.id}`}>
+                      <div className="uppercase">{(t.method || "").replace(/_/g, " ")}{t.external_txn_no ? ` · ${t.external_txn_no}` : ""}</div>
+                      {t.verified_by_name && <div>Verified: {t.verified_by_name}</div>}
+                      {t.staff_in_charge_name && <div>Staff: {t.staff_in_charge_name}</div>}
+                      {t.notes && <div className="italic truncate max-w-[160px]" title={t.notes}>{t.notes}</div>}
+                    </div>
+                  )}
+                  {t.purpose === "sr_prepaid" && <div className="mt-1 text-[9px] uppercase tracking-[0.18em] text-[#2D5A27]" data-testid={`txn-prepaid-${t.id}`}>Prepaid · Pay &amp; Book</div>}
                 </td>
                 <td className="px-6 py-3 font-mono text-right">₹{Number(t.amount || 0).toFixed(2)}</td>
                 <td className="px-6 py-3">

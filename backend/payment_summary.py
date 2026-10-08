@@ -78,7 +78,9 @@ def _invoice_payment_id(inv: dict) -> Optional[str]:
 def sr_payment(sr: dict, inv: Optional[dict]) -> dict:
     if sr.get("paid_upfront") or sr.get("prepaid"):
         paise = sr.get("razorpay_order_amount_paise")
-        amount = round(paise / 100, 2) if paise else (inv or {}).get("total") or sr.get("quote_amount")
+        amount = sr.get("prepaid_amount")
+        if amount is None:
+            amount = round(paise / 100, 2) if paise else (inv or {}).get("total") or sr.get("quote_amount")
         return {"state": "prepaid", "prepaid": True, "amount": amount,
                 "paid_at": sr.get("paid_at"),
                 "payment_id": sr.get("razorpay_payment_id"),

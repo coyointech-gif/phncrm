@@ -464,6 +464,9 @@ async def _record_payment(coll, kind: str, rid: str, body: RecordPaymentIn, user
     if doc.get("payment_status") == "paid":
         raise HTTPException(409, "Payment already recorded")
     await coll.update_one(q, {"$set": payment_patch(body, user)})
+    if kind == "health_booking":
+        from prepaid_sync import record_health_payment
+        await record_health_payment(rid)
     await audit(user["tenant_id"], user["id"], f"{kind}.payment_recorded", rid,
                 meta={"amount": body.amount, "source": body.source, "payment_id": body.payment_id})
     fresh = await coll.find_one(q, {"_id": 0})
