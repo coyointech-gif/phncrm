@@ -136,6 +136,7 @@ from staff_portal_routes import (  # noqa: E402
 )
 from health_booking_payments import router as health_booking_pay_router  # noqa: E402
 from payment_reports_routes import router as payment_reports_router  # noqa: E402
+from invoice_analytics_routes import router as invoice_analytics_router  # noqa: E402
 from health_booking_routes import (  # noqa: E402
     partner_router as health_booking_partner_router,
     customer_router as health_booking_customer_router,
@@ -332,6 +333,7 @@ api_router.include_router(health_booking_partner_router)
 api_router.include_router(health_booking_customer_router)
 api_router.include_router(health_booking_pay_router)
 api_router.include_router(payment_reports_router)
+api_router.include_router(invoice_analytics_router)
 api_router.include_router(health_services_router)
 api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)

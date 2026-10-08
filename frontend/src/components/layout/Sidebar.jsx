@@ -7,6 +7,7 @@ import {
   Wallet,
   GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer, Scales,
   Sparkle, Phone, Bell, Clock, Heartbeat, Pill,
+  ChartLineUp,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { api } from "../../lib/api";
@@ -187,6 +188,8 @@ const MODULES = [
         roles: ["superadmin", "admin", "manager", "office_staff", "office"] },
       { to: "/finance/invoices", label: "Invoices", icon: CurrencyInr, perm: "finance.invoices" },
       { to: "/finance/invoices-pending", label: "Invoice Pending", icon: CurrencyInr, perm: "finance.invoices_pending" },
+      { to: "/finance/invoice-analytics", label: "Invoice Analytics", icon: ChartLineUp, perm: "finance",
+        roles: ["superadmin", "admin", "manager", "finance", "accountant"] },
       { to: "/finance/transactions", label: "Transactions", icon: CurrencyInr, perm: "finance.transactions" },
       { to: "/finance/payments", label: "Razorpay Payments", icon: CurrencyInr, perm: "finance.razorpay" },
       { to: "/finance/wallet-txns", label: "Wallet Transactions", icon: Wallet, perm: "finance.razorpay" },
