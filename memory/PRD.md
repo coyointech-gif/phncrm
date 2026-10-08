@@ -13506,3 +13506,9 @@ automatically without operator intervention.
 - Pages wired: /services, /partner, /partner-hygiene, /partner-bmw (hook `lib/pageImages.js`).
 - Tests: `backend/tests/test_iter250_page_images.py`; iter248 test now restores services_page config. Report: test_reports/iteration_251.json (100%).
 - Backlog unchanged: Object Storage (parked), Gig Marketplace Phase 2, AirQ Tranche 3, Happiness Arm, ABDM, real DGCA/ATC/Weather feeds. Idea: image upload instead of URLs once Object Storage is enabled.
+
+## Iteration 252 (2026-06) — Payment visibility on request lists
+- `backend/payment_summary.py`: every SR list row gets `payment {state: prepaid|paid|unpaid, prepaid, amount, paid_at, payment_id, source}` from SR upfront Razorpay fields or linked invoice (wallet/razorpay/upi/manual). Used by `/service-requests` (+ `?payment=prepaid|paid|unpaid`), `/daily-service-requests`, `/operations/sr-inbox`. Fixed the "Prepaid" badge (now driven by paid_upfront).
+- Health: `GET /health-services/hsr` rows carry `payment_summary`; `POST /health-services/hsr/{id}/payment`; new admin `GET /health-services/bookings` + `POST /health-services/bookings/{id}/payment` (record amount/source/payment id/date/prepaid).
+- Frontend: shared `components/payments/PaymentInfo.jsx` (PaymentCell, RecordPaymentDialog). Payment column + filter on Operations SR list, payment box on SR inbox rows, Payment column on Daily list, HSR tab payment + Record payment, new "Health Bookings" tab (`HealthBookingsTab.jsx`).
+- Tests: `backend/tests/test_iter252_payment_visibility.py`; report iteration_252.json (100%).

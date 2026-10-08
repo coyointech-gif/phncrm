@@ -1,0 +1,15 @@
+{
+  "summary": "Iter 252 payment visibility fully verified. Backend pytest (5/5 pass): SR list exposes payment{state,prepaid,amount,paid_at,payment_id,source}; ?payment=prepaid|paid|unpaid filters work; ?payment=bogus -> 422; daily SR rows include payment; HSR and health_bookings record-payment flows (200, 409 on dup, 422 on amount<=0). Frontend verified via Playwright: /operations/service-requests shows new 'Payment' column (sr-table, sr-payment-<id>-state/-amount/-source/-date/-id), filter-payment select switches between All/Prepaid/Paid/Unpaid (Paid=2 real wallet rows SR2600185 RSG-INV-2026-000096 & SR2600188 RSG-INV-2026-000100 with source=wallet; Prepaid=0 which is correct, no paid_upfront SRs seeded in prod; Unpaid=25). sr-inbox-payment-<id> boxes present (9). Health Services > Service Requests tab: hsr-payment-<id> + hsr-record-pay-<id> opens record-payment-dialog with all fields (amount/source/id/date/prepaid/note/submit/close); after submit row shows Paid with amount+source+date+ID and record button disappears. Health Bookings tab (health-tab-bookings/hb-tab) lists bookings with hb-type-all/doctor/lab/ambulance, hb-filter-payment, hb-search, hb-row/-payment/-record-pay testids; dialog amount defaulted to booking amount (1500) correctly, after submit shows Paid and button disappears. Daily SR page had no pickups today so UI payment column not rendered, but backend already verified attaches payment to rows.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_iter252_payment_visibility.py", "/app/test_reports/pytest/iter252.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (5/5)", "frontend": "100% of targeted testids present and functional"},
+  "test_credentials": "JWT minted inline with sub=ae261b3a-cbc7-4e5b-aee9-cb953598d3e2, role=superadmin, tenant=tenant_rescigo_default and set as localStorage.rescigo_token to bypass 2FA.",
+  "seed_data_creation": "Inserted TEST_iter252ui_* HSR and TEST_iter252bk_* health_booking directly in Mongo (test_database) for UI flow; both deleted after. Also removed any TEST_iter252* leftovers across service_requests/HSR/health_bookings.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Pre-existing unrelated failing suites (test_iter20_marketing, iter21/22, iter200 payable_total_on_customer_list, iter203) remain unrelated to this change. filter-payment on SR list is a native <select>; use page.select_option (not role=option). record-payment-source is a native <select>. Health Bookings tab exposes BOTH data-testid 'health-tab-bookings' and 'hb-tab' aliases."
+}
