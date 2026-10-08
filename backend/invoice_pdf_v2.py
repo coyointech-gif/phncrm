@@ -389,7 +389,8 @@ def _draw_bottom_section(c: canvas.Canvas, invoice: dict, customer: dict,
     c.setFillColor(MUTED); c.setFont("Helvetica", 8)
     c.drawString(lb_x, qr_card_y + qr_card_h - 1.75 * cm, "PAYMENT STATUS")
     is_paid = (invoice.get("payment_status") or "").lower() == "paid"
-    pill_txt = "PAID" if is_paid else "UNPAID"
+    prepaid_amt = float(invoice.get("prepaid_amount") or 0)
+    pill_txt = "PAID" if is_paid else ("PARTIALLY PAID" if prepaid_amt > 0 else "UNPAID")
     pill_w = c.stringWidth(pill_txt, "Helvetica-Bold", 8) + 0.6 * cm
     pill_bg = HexColor("#DCEEDC") if is_paid else RED_SOFT
     pill_ink = GREEN_OK if is_paid else RED_INK
@@ -409,14 +410,16 @@ def _draw_bottom_section(c: canvas.Canvas, invoice: dict, customer: dict,
     tot_w = 6.4 * cm; tot_h = card_h
     c.setStrokeColor(BORDER); c.setFillColor(BG_SOFT)
     c.roundRect(tot_x, tot_y, tot_w, tot_h, 0.25 * cm, fill=1, stroke=1)
-    ty = [tot_y + tot_h - 0.7 * cm]
+    prepaid_mode = float(invoice.get("prepaid_amount") or 0) > 0
+    step = 0.4 * cm if prepaid_mode else 0.5 * cm
+    ty = [tot_y + tot_h - (0.5 if prepaid_mode else 0.7) * cm]
     def _row(label, value, val_color=INK, sep=True):
         c.setFillColor(MUTED); c.setFont("Helvetica", 9)
         c.drawString(tot_x + 0.4 * cm, ty[0], label)
         c.setFillColor(val_color); c.setFont("Helvetica-Bold", 10)
         c.drawRightString(tot_x + tot_w - 0.4 * cm, ty[0],
                            f"Rs {_rupee(value)}")
-        ty[0] -= 0.5 * cm
+        ty[0] -= step
         if sep:
             c.setStrokeColor(DIVIDER); c.setLineWidth(0.3)
             c.line(tot_x + 0.4 * cm, ty[0] + 0.2 * cm,
@@ -424,15 +427,39 @@ def _draw_bottom_section(c: canvas.Canvas, invoice: dict, customer: dict,
     _row("Subtotal", invoice.get("subtotal", 0))
     if pay_total > 0:
         _row("Refund", -pay_total, val_color=GREEN_OK)
-    _row(f"GST ({invoice.get('gst_rate', 0)}%)",
-          invoice.get("gst_amount", 0), sep=False)
-    ty[0] -= 0.15 * cm
-    c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 8)
-    c.drawString(tot_x + 0.4 * cm, ty[0], "TOTAL PAYABLE")
-    ty[0] -= 0.75 * cm
-    c.setFillColor(RED); c.setFont("Helvetica-Bold", 22)
-    c.drawRightString(tot_x + tot_w - 0.4 * cm, ty[0],
-                       f"Rs {_rupee(abs(net_total))}")
+    if prepaid_amt > 0:
+        # Iter 258 · prepaid (Pay & Book) settlement
+        _row(f"GST ({invoice.get('gst_rate', 0)}%)", invoice.get("gst_amount", 0))
+        _row("Invoice total", net_total)
+        _row("Prepaid at booking", -prepaid_amt, val_color=GREEN_OK, sep=False)
+        c.setFillColor(MUTED); c.setFont("Helvetica", 6.5)
+        pid = invoice.get("prepaid_payment_id") or "-"
+        c.drawString(tot_x + 0.4 * cm, ty[0] + 0.05 * cm,
+                     f"{_dmy(invoice.get('prepaid_paid_at'))} · {pid}"[:48])
+        ty[0] -= 0.25 * cm
+        bal = 0.0 if is_paid else float(invoice.get("balance_due")
+                                        if invoice.get("balance_due") is not None
+                                        else max(net_total - prepaid_amt, 0))
+        c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 8)
+        c.drawString(tot_x + 0.4 * cm, ty[0], "BALANCE DUE" if bal > 0 else "FULLY PAID")
+        ty[0] -= 0.5 * cm
+        c.setFillColor(RED if bal > 0 else GREEN_OK); c.setFont("Helvetica-Bold", 15)
+        c.drawRightString(tot_x + tot_w - 0.4 * cm, ty[0], f"Rs {_rupee(bal)}")
+    else:
+        _row(f"GST ({invoice.get('gst_rate', 0)}%)",
+              invoice.get("gst_amount", 0), sep=False)
+        ty[0] -= 0.15 * cm
+        c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 8)
+        c.drawString(tot_x + 0.4 * cm, ty[0], "TOTAL PAYABLE")
+        ty[0] -= 0.75 * cm
+        c.setFillColor(RED); c.setFont("Helvetica-Bold", 22)
+        c.drawRightString(tot_x + tot_w - 0.4 * cm, ty[0],
+                           f"Rs {_rupee(abs(net_total))}")
+    if is_paid and invoice.get("paid_at"):
+        c.setFillColor(MUTED); c.setFont("Helvetica", 6.5)
+        ref = invoice.get("razorpay_payment_id") or invoice.get("payment_txn_no") or invoice.get("upi_txn_id") or ""
+        c.drawRightString(tot_x + tot_w - 0.4 * cm, tot_y + 0.2 * cm,
+                          f"Paid {_dmy(invoice.get('paid_at'))} · {(invoice.get('payment_method') or '').upper()} {ref}"[:60])
 
     # Attribution badges
     badge_y = 1.7 * cm; badge_h = 0.7 * cm

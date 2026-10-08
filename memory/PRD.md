@@ -13544,3 +13544,9 @@ automatically without operator intervention.
 - Manual invoicing: discount ₹/% before GST, reason required, audit `finance.invoice.discount`, stored as `invoice.discount`.
 - UI: shared `PrepaidSettlement` in DraftInvoiceEditor, manual invoice builder, staff confirm modal. Invoice Analytics uses balance for dues and counts invoice cash = total − prepaid.
 - Tests: test_iter257_prepaid_invoice.py, test_iter257_prepaid_flows.py; report iteration_255.json (100%).
+
+## Iteration 258 (2026-06) — Prepaid on manual invoices (list + PDFs)
+- Root cause: manual invoices created from Finance → Invoices by picking the customer had no SR link, so apply_prepaid never ran; list/PDFs also didn't render prepaid/balance.
+- `GET /finance/customers/{cid}/prepaid-srs` (unapplied prepaid SRs), `prepaid_sr_id` on manual invoice create (auto-selected when one), `POST /finance/invoices/{iid}/apply-prepaid` for existing unpaid invoices (one SR → one invoice; audit).
+- Invoice list: prepaid amount/date/payment id + Balance due / Fully paid; "Apply prepaid" link on unpaid invoices.
+- PDFs: A4 v2 totals card shows Invoice total, Prepaid at booking (date · id), BALANCE DUE / FULLY PAID, PARTIALLY PAID pill, paid date/ref; detailed page + thermal show prepaid & balance (thermal TOTAL DUE bug with 0 balance fixed).

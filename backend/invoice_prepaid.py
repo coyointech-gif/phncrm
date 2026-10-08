@@ -38,7 +38,7 @@ async def apply_prepaid(tid: str, invoice_id: str) -> Optional[dict]:
     inv = await db.invoices.find_one({"id": invoice_id, "tenant_id": tid}, {"_id": 0})
     if not inv or inv.get("status") == "draft" or inv.get("payment_status") in ("paid", "refunded"):
         return None
-    info = await sr_prepaid_info(tid, inv.get("service_request_id") or inv.get("source_sr_id"))
+    info = await sr_prepaid_info(tid, inv.get("prepaid_sr_id") or inv.get("service_request_id") or inv.get("source_sr_id"))
     if not info:
         return None
     s = settle(float(inv.get("total") or 0), info)
@@ -90,4 +90,23 @@ def discount_lines(items: list, default_rate: float, dtype: Optional[str], value
         out.append({"label": f"{label} · {reason}"[:120], "qty": 1, "rate": -part, "amount": -part,
                     "transaction_type": "DISCOUNT", "line_gst_percent": pct, "line_gst_inclusive": incl,
                     "is_discount": True})
+    return out
+
+
+async def unapplied_prepaid_srs(tid: str, customer_id: str) -> list:
+    """Prepaid SRs of a customer whose prepayment isn't on any invoice yet."""
+    srs = await db.service_requests.find(
+        {"tenant_id": tid, "customer_id": customer_id, "paid_upfront": True,
+         "status": {"$nin": ["CANCELLED", "REJECTED", "DELETED"]}},
+        {"_id": 0, "id": 1}).sort("paid_at", -1).to_list(50)
+    out = []
+    for s_ in srs:
+        used = await db.invoices.find_one(
+            {"tenant_id": tid, "status": {"$ne": "draft"}, "prepaid_amount": {"$gt": 0},
+             "$or": [{"prepaid_sr_id": s_["id"]}, {"service_request_id": s_["id"]}, {"source_sr_id": s_["id"]}]},
+            {"_id": 1})
+        if not used:
+            info = await sr_prepaid_info(tid, s_["id"])
+            if info:
+                out.append({"sr_id": s_["id"], **info})
     return out

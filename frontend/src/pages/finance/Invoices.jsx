@@ -419,6 +419,7 @@ export default function Invoices() {
                   <td className="px-6 py-3">
                     <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${STATUS_STYLE[inv.payment_status]}`}>{inv.payment_status}</span>
                     {inv.manual_flag && <span className="ml-1 text-[9px] uppercase tracking-[0.18em] text-[#C25D38]">MANUAL</span>}
+                    <InvoicePrepaidCell inv={inv} onApplied={load}/>
                   </td>
                   <td className="px-6 py-3 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1" data-testid={`inv-actions-${inv.id}`}>
@@ -725,10 +726,20 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
   const [discValue, setDiscValue] = useState("");
   const [discReason, setDiscReason] = useState("");
   const [srPrepaid, setSrPrepaid] = useState(null);
+  const [prepaidOpts, setPrepaidOpts] = useState([]);
+  const [prepaidSrId, setPrepaidSrId] = useState("");
   useEffect(() => {
-    if (!srcSrId) return;
-    api.get(`/finance/sr-prepaid/${srcSrId}`).then(r => setSrPrepaid(r.data.prepaid)).catch(() => {});
-  }, [srcSrId]);
+    if (srcSrId) {
+      api.get(`/finance/sr-prepaid/${srcSrId}`).then(r => setSrPrepaid(r.data.prepaid)).catch(() => {});
+      return;
+    }
+    setPrepaidOpts([]); setPrepaidSrId(""); setSrPrepaid(null);
+    if (!customerId) return;
+    api.get(`/finance/customers/${customerId}/prepaid-srs`).then(r => {
+      setPrepaidOpts(r.data.items);
+      if (r.data.items.length === 1) { setPrepaidSrId(r.data.items[0].sr_id); setSrPrepaid(r.data.items[0]); }
+    }).catch(() => {});
+  }, [srcSrId, customerId]);
   // Iter 136 — customer type-to-search + package auto-apply signals.
   const [custSearch, setCustSearch] = useState("");
   const filteredCustomers = React.useMemo(() => {
@@ -971,6 +982,7 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
         due_date: dueDate,
         field_staff_id: fieldStaffId || null,
         source_sr_id: srcSrId || null,
+        prepaid_sr_id: !srcSrId && prepaidSrId ? prepaidSrId : null,
         discount_type: discType || null,
         discount_value: Number(discValue) || 0,
         discount_reason: discReason.trim() || null,
@@ -1501,6 +1513,17 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
             </div>
             <DiscountBox type={discType} setType={setDiscType} value={discValue} setValue={setDiscValue}
                          reason={discReason} setReason={setDiscReason} discount={preview.discount}/>
+            {!srcSrId && prepaidOpts.length > 0 && (
+              <div className="mt-3" data-testid="manual-prepaid-picker">
+                <label className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] font-semibold">Apply customer's prepaid amount</label>
+                <select value={prepaidSrId} data-testid="manual-prepaid-select"
+                        onChange={e => { setPrepaidSrId(e.target.value); setSrPrepaid(prepaidOpts.find(o => o.sr_id === e.target.value) || null); }}
+                        className="mt-1 h-9 w-full px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
+                  <option value="">Don't apply</option>
+                  {prepaidOpts.map(o => <option key={o.sr_id} value={o.sr_id}>{o.request_no} · ₹{o.amount} · {(o.paid_at || "").slice(0, 10)}</option>)}
+                </select>
+              </div>
+            )}
             <PrepaidSettlement prepaid={srPrepaid} total={preview.total} testid="manual-prepaid"/>
             <div className="mt-4 pt-4 border-t border-[#E5E2D9] text-[11px] text-[#5C5A55] leading-relaxed">
               No manual price editing — all rates pulled from pricing engine. Only quantities/lines are adjustable. PAY-type waste reduces the bill total.
@@ -1508,6 +1531,51 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function InvoicePrepaidCell({ inv, onApplied }) {
+  const [opts, setOpts] = useState(null);
+  const pre = Number(inv.prepaid_amount || 0);
+  if (pre > 0) {
+    const due = inv.payment_status === "paid" ? 0 : Number(inv.balance_due ?? 0);
+    return (
+      <div className="mt-1 text-[10px] leading-tight" data-testid={`inv-prepaid-${inv.id}`}>
+        <div className="text-[#2D5A27] font-semibold">Prepaid ₹{pre.toFixed(2)}</div>
+        <div className="text-[#8A8780] font-mono">{(inv.prepaid_paid_at || "").slice(0, 10)} · {inv.prepaid_payment_id || "—"}</div>
+        <div className={due > 0 ? "text-[#B42828] font-semibold" : "text-[#2D5A27]"} data-testid={`inv-balance-${inv.id}`}>
+          {due > 0 ? `Balance due ₹${due.toFixed(2)}` : "Fully paid"}
+        </div>
+      </div>
+    );
+  }
+  if (inv.payment_status !== "unpaid" || !inv.customer_id) return null;
+  const check = async () => {
+    try {
+      const r = await api.get(`/finance/customers/${inv.customer_id}/prepaid-srs`);
+      if (!r.data.items.length) { toast.info("No unused prepaid amount for this customer"); return; }
+      setOpts(r.data.items);
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const apply = async (sr) => {
+    try {
+      await api.post(`/finance/invoices/${inv.id}/apply-prepaid`, { sr_id: sr.sr_id });
+      toast.success(`Applied ₹${sr.amount} prepaid from ${sr.request_no}`);
+      setOpts(null); onApplied();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  return (
+    <div className="mt-1">
+      {!opts ? (
+        <button onClick={check} data-testid={`inv-apply-prepaid-${inv.id}`}
+                className="text-[10px] text-[#2D5A27] underline underline-offset-2">Apply prepaid</button>
+      ) : opts.map(o => (
+        <button key={o.sr_id} onClick={() => apply(o)} data-testid={`inv-apply-prepaid-${inv.id}-${o.request_no}`}
+                className="block text-[10px] text-left text-[#2D5A27] hover:underline">
+          Use {o.request_no} · ₹{o.amount} ({(o.paid_at || "").slice(0, 10)})
+        </button>
+      ))}
     </div>
   );
 }

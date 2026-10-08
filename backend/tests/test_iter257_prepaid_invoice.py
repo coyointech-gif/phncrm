@@ -96,3 +96,35 @@ def test_discount_validation():
     finally:
         _clean(cid, sid)
         DB.invoices.delete_many({"source_sr_id": sid})
+
+
+def test_manual_invoice_picks_customer_prepaid_sr_and_apply_to_existing():
+    cid, sid = _seed(5000)
+    ids = []
+    try:
+        opts = httpx.get(f"{BASE}/finance/customers/{cid}/prepaid-srs", headers=_h()).json()["items"]
+        assert [o["sr_id"] for o in opts] == [sid] and opts[0]["amount"] == 50
+        r = httpx.post(f"{BASE}/finance/invoices", headers=_h(), timeout=30,
+                       json={"customer_id": cid, "extra_charge_ids": [EC["id"]], "prepaid_sr_id": sid})
+        assert r.status_code == 200, r.text
+        inv = r.json(); ids.append(inv["id"])
+        assert inv["prepaid_amount"] == 50 and inv["prepaid_sr_id"] == sid
+        assert abs(inv["balance_due"] - (inv["total"] - 50)) < 0.01
+        # prepaid is now used → no longer offered, cannot be applied twice
+        assert httpx.get(f"{BASE}/finance/customers/{cid}/prepaid-srs", headers=_h()).json()["items"] == []
+        r2 = httpx.post(f"{BASE}/finance/invoices", headers=_h(), timeout=30,
+                        json={"customer_id": cid, "extra_charge_ids": [EC["id"]]})
+        ids.append(r2.json()["id"])
+        assert httpx.post(f"{BASE}/finance/invoices/{ids[1]}/apply-prepaid", headers=_h(),
+                          json={"sr_id": sid}).status_code == 400
+        # free it up and apply onto the existing invoice instead
+        DB.invoices.delete_one({"id": ids[0]})
+        a = httpx.post(f"{BASE}/finance/invoices/{ids[1]}/apply-prepaid", headers=_h(), json={"sr_id": sid})
+        assert a.status_code == 200 and a.json()["prepaid_amount"] == 50 and a.json()["payment_status"] == "unpaid"
+        pdf = httpx.get(f"{BASE}/finance/invoices/{ids[1]}/pdf", headers=_h(), timeout=30)
+        assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+        pdf = httpx.get(f"{BASE}/finance/invoices/{ids[1]}/pdf?detailed=1", headers=_h(), timeout=30)
+        assert pdf.status_code == 200
+    finally:
+        _clean(cid, sid)
+        DB.invoices.delete_many({"id": {"$in": ids}})

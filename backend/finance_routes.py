@@ -115,6 +115,7 @@ class ManualInvoiceIn(BaseModel):
     discount_type: Optional[Literal["amount", "percent"]] = None
     discount_value: float = Field(default=0, ge=0)
     discount_reason: Optional[str] = Field(default=None, max_length=200)
+    prepaid_sr_id: Optional[str] = None
 
 
 class CreateOrderIn(BaseModel):
@@ -728,6 +729,11 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
     }
     if body.source_sr_id and not invoice.get("service_request_id"):
         invoice["service_request_id"] = body.source_sr_id
+    if body.prepaid_sr_id:
+        from invoice_prepaid import unapplied_prepaid_srs
+        if body.prepaid_sr_id not in {x["sr_id"] for x in await unapplied_prepaid_srs(tid, body.customer_id or "")}:
+            raise HTTPException(400, "That prepaid SR is not available for this customer")
+        invoice["prepaid_sr_id"] = body.prepaid_sr_id
     # Public ebill URL — full URL with custom domain when configured
     base = await _public_base_url_for_tenant(request, tid)
     invoice["ebill_url"] = _build_ebill_url(base, invoice["invoice_no"])
@@ -2660,6 +2666,38 @@ async def preview_draft_invoice(
         "delta_total": round(total - float(inv.get("total") or 0), 2),
     }
 
+
+
+@router.get("/finance/customers/{cid}/prepaid-srs")
+async def customer_prepaid_srs(cid: str, user: dict = Depends(get_current_user)):
+    from invoice_prepaid import unapplied_prepaid_srs
+    return {"items": await unapplied_prepaid_srs(user["tenant_id"], cid)}
+
+
+class ApplyPrepaidIn(BaseModel):
+    sr_id: str
+
+
+@router.post("/finance/invoices/{iid}/apply-prepaid")
+async def apply_prepaid_to_invoice(iid: str, body: ApplyPrepaidIn,
+                                   user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, "accountant"))):
+    """Iter 258 · link a customer's prepaid SR to an existing unpaid invoice."""
+    from invoice_prepaid import apply_prepaid, unapplied_prepaid_srs
+    tid = user["tenant_id"]
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    if inv.get("payment_status") in ("paid", "refunded") or inv.get("status") == "draft":
+        raise HTTPException(400, "Only issued, unpaid invoices can take a prepaid amount")
+    if float(inv.get("prepaid_amount") or 0) > 0:
+        raise HTTPException(400, "A prepaid amount is already applied to this invoice")
+    if body.sr_id not in {x["sr_id"] for x in await unapplied_prepaid_srs(tid, inv.get("customer_id") or "")}:
+        raise HTTPException(400, "That prepaid SR is not available for this customer")
+    await db.invoices.update_one({"id": iid}, {"$set": {"prepaid_sr_id": body.sr_id}})
+    res = await apply_prepaid(tid, iid)
+    await audit(tid, user["id"], "finance.invoice.apply_prepaid", inv["invoice_no"],
+                meta={"sr_id": body.sr_id, "amount": (res or {}).get("prepaid_amount")})
+    return await db.invoices.find_one({"id": iid}, {"_id": 0})
 
 
 @router.get("/finance/sr-prepaid/{rid}")

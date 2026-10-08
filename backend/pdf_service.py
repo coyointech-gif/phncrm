@@ -758,6 +758,11 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
     lc_y = _kv("GST rate", f"{invoice.get('gst_rate', 0)}%", lc_y)
     lc_y = _kv("GST amount", f"Rs.{float(invoice.get('gst_amount') or 0):.2f}", lc_y)
     rc_y = _kv("Total", f"Rs.{float(invoice.get('total') or 0):.2f}", rc_y, x_col=right_col)
+    if float(invoice.get("prepaid_amount") or 0) > 0:
+        rc_y = _kv("Prepaid at booking", f"Rs.{float(invoice['prepaid_amount']):.2f} · "
+                   f"{invoice.get('prepaid_payment_id') or '-'}", rc_y, x_col=right_col)
+        rc_y = _kv("Balance due", f"Rs.{0 if invoice.get('payment_status') == 'paid' else float(invoice.get('balance_due') or 0):.2f}",
+                   rc_y, x_col=right_col)
     rc_y = _kv("Payment status", (invoice.get("payment_status") or "—").upper(), rc_y, x_col=right_col)
     rc_y = _kv("Payment method", (invoice.get("payment_method") or "—"), rc_y, x_col=right_col)
     if invoice.get("payment_txn_no"):
@@ -1118,8 +1123,16 @@ def generate_invoice_thermal_pdf(invoice: dict, tenant: dict, customer: dict,
     if pays:
         pay_total = sum(abs(float(p.get("amount") or 0)) for p in pays)
         kv("Payments", f"−₹{pay_total:.2f}")
+    prepaid_amt = float(invoice.get("prepaid_amount") or 0)
+    if prepaid_amt:
+        kv("Invoice total", f"₹{total:.2f}")
+        kv("Prepaid", f"−₹{prepaid_amt:.2f}")
+        if invoice.get("prepaid_payment_id"):
+            kv("  Ref", str(invoice["prepaid_payment_id"])[:24], size=6)
     hr()
-    kv("TOTAL DUE", f"₹{float(balance_due or total):.2f}", bold=True, size=9)
+    due_now = 0.0 if invoice.get("payment_status") == "paid" else float(
+        balance_due if balance_due is not None else total)
+    kv("TOTAL DUE", f"₹{due_now:.2f}", bold=True, size=9)
     gap(2)
 
     # Footer / QR / thanks ─────────────────────
