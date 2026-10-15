@@ -706,6 +706,8 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
   const [products, setProducts] = useState([]);
   const [packages, setPackages] = useState([]);
   const [settings, setSettings] = useState(null);
+  const [refFailed, setRefFailed] = useState([]);
+  const [refRetry, setRefRetry] = useState(0);
 
   const [mode, setMode] = useState(initial?.customer_id ? "existing" : "walkin"); // walkin or existing
   const [customerId, setCustomerId] = useState(initial?.customer_id || "");
@@ -749,16 +751,33 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
   }, [srcSrId, customerId]);
   // Iter 136 — customer type-to-search + package auto-apply signals.
   const [custSearch, setCustSearch] = useState("");
-  const filteredCustomers = React.useMemo(() => {
-    const q = custSearch.trim().toLowerCase();
-    if (!q) return customers.slice(0, 200);  // cap for perf
-    return customers.filter(c =>
-      (c.name || "").toLowerCase().includes(q) ||
-      (c.phone || "").includes(q) ||
-      (c.customer_code || "").toLowerCase().includes(q) ||
-      (c.id || "").includes(q)
-    ).slice(0, 50);
-  }, [customers, custSearch]);
+  const [filteredCustomers, setFilteredCustomers] = useState([]);
+  const [custLoading, setCustLoading] = useState(false);
+  const [custError, setCustError] = useState("");
+  const [custRetry, setCustRetry] = useState(0);
+  const mergeCustomers = (rows) => setCustomers(prev => {
+    const m = new Map(prev.map(c => [c.id, c]));
+    rows.forEach(c => m.set(c.id, { ...m.get(c.id), ...c }));
+    return [...m.values()];
+  });
+  useEffect(() => {
+    const q = custSearch.trim();
+    setCustError("");
+    if (!q) { setFilteredCustomers([]); setCustLoading(false); return; }
+    setCustLoading(true);
+    let live = true;
+    const t = setTimeout(() => {
+      api.get("/customers", { params: { status: "approved", q, limit: 20 } })
+        .then(r => { if (!live) return; setFilteredCustomers(r.data); mergeCustomers(r.data); })
+        .catch(e => { if (live) setCustError(formatApiError(e)); })
+        .finally(() => { if (live) setCustLoading(false); });
+    }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [custSearch, custRetry]);
+  useEffect(() => {
+    if (!initial?.customer_id) return;
+    api.get(`/customers/${initial.customer_id}`).then(r => mergeCustomers([r.data])).catch(() => {});
+  }, [initial?.customer_id]);
   const selectedCustomer = React.useMemo(
     () => customers.find(c => c.id === customerId), [customers, customerId]);
   const customerHasPackage = !!selectedCustomer?.package_id;
@@ -768,20 +787,18 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
                               && packageId && packageId !== selectedCustomer?.package_id;
 
   useEffect(() => {
-    Promise.all([
-      api.get("/customers?status=approved"),
-      api.get("/services"), api.get("/waste-types"),
-      api.get("/charges"), api.get("/products"), api.get("/packages"),
-      api.get("/finance/settings"),
-      api.get("/service-categories").catch(() => ({ data: [] })),
-      api.get("/staff").catch(() => ({ data: [] })),
-    ]).then(([c, s, w, ch, p, pkgs, st, sc, fs]) => {
-      setCustomers(c.data); setServices(s.data); setWasteTypes(w.data);
-      setCharges(ch.data); setProducts(p.data); setPackages(pkgs.data);
-      setSettings(st.data); setServiceCategories(sc.data || []);
-      setFieldStaff(fs.data || []);
+    const sources = [
+      ["/services", setServices], ["/waste-types", setWasteTypes],
+      ["/charges", setCharges], ["/products", setProducts], ["/packages", setPackages],
+      ["/finance/settings", setSettings], ["/service-categories", setServiceCategories],
+      ["/staff", setFieldStaff],
+    ];
+    setRefFailed([]);
+    sources.forEach(([url, set]) => {
+      api.get(url).then(r => set(r.data || (url === "/finance/settings" ? null : [])))
+        .catch(() => setRefFailed(f => [...f, url]));
     });
-  }, []);
+  }, [refRetry]);
 
   // Default the package + service category to the customer's mapped values
   useEffect(() => {
@@ -1144,7 +1161,18 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
                 ) : custSearch ? (
                   <div className="border border-[#E5E2D9] rounded-md max-h-60 overflow-y-auto bg-white"
                        data-testid="inv-customer-suggestions">
-                    {filteredCustomers.length === 0 && (
+                    {custLoading && (
+                      <div className="p-3 text-[11px] text-[#5C5A55] italic" data-testid="inv-customer-loading">Searching…</div>
+                    )}
+                    {!custLoading && custError && (
+                      <div className="p-3 text-[11px] text-[#7A2E18] flex items-center gap-2" data-testid="inv-customer-error">
+                        <span className="flex-1">Couldn't load customers: {custError}</span>
+                        <button type="button" onClick={() => setCustRetry(n => n + 1)}
+                                data-testid="inv-customer-retry"
+                                className="px-2 py-1 border border-[#7A2E18] rounded text-[11px] font-medium hover:bg-[#FBEDE8]">Retry</button>
+                      </div>
+                    )}
+                    {!custLoading && !custError && filteredCustomers.length === 0 && (
                       <div className="p-3 text-[11px] text-[#8A8780] italic">No customers match.</div>
                     )}
                     {filteredCustomers.map(c => (
@@ -1160,7 +1188,15 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
                   </div>
                 ) : (
                   <div className="text-[10px] text-[#8A8780] italic">
-                    Start typing to search {customers.length}+ customers.
+                    Start typing a name, phone or customer code to search.
+                  </div>
+                )}
+                {refFailed.length > 0 && (
+                  <div className="mt-2 p-2 text-[11px] text-[#7A2E18] border border-[#E8C4B6] bg-[#FBEDE8] rounded-md flex items-center gap-2"
+                       data-testid="inv-ref-error">
+                    <span className="flex-1">Some invoice data didn't load ({refFailed.join(", ")}). Check the connection.</span>
+                    <button type="button" onClick={() => setRefRetry(n => n + 1)} data-testid="inv-ref-retry"
+                            className="px-2 py-1 border border-[#7A2E18] rounded font-medium">Retry</button>
                   </div>
                 )}
                 {/* Hidden native select to preserve `required` validation */}

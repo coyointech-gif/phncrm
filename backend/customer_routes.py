@@ -320,8 +320,10 @@ async def list_customers(status: Optional[str] = None,
                           service_frequency: Optional[str] = None,  # weekly|bi-weekly|monthly|on_demand
                           service_status: Optional[str] = None,     # active|inactive|…
                           delayed_days: Optional[int] = None,  # >7/10/15/30/60
+                          limit: int = 5000,
                           user: dict = Depends(get_current_user)):
     tid = user["tenant_id"]
+    limit = max(1, min(int(limit or 5000), 5000))
     query: dict = {"tenant_id": tid}
     if status:
         # Allow the caller to use canonical or legacy values interchangeably.
@@ -380,11 +382,14 @@ async def list_customers(status: Optional[str] = None,
             # inclusive end of day
             rng["$lte"] = registered_to + "T23:59:59"
         query["created_at"] = rng
-    if q:
+    if q and q.strip():
+        import re as _re
+        qe = _re.escape(q.strip())
         q_or = [
-            {"name": {"$regex": q, "$options": "i"}},
-            {"phone": {"$regex": q, "$options": "i"}},
-            {"customer_code": {"$regex": q, "$options": "i"}},
+            {"name": {"$regex": qe, "$options": "i"}},
+            {"phone": {"$regex": qe, "$options": "i"}},
+            {"customer_code": {"$regex": qe, "$options": "i"}},
+            {"id": q.strip()},
         ]
         query.setdefault("$and", []).append({"$or": q_or})
 
@@ -432,7 +437,7 @@ async def list_customers(status: Optional[str] = None,
         "last_serviced": [("updated_at", _DESC)],  # DB-side proxy; final sort in-memory below
     }
     _db_sort = _sort_map.get(sort_field, _sort_map["updated_at"])
-    rows = await db.customers.find(query, projection).sort(_db_sort).limit(5000).to_list(5000)
+    rows = await db.customers.find(query, projection).sort(_db_sort).limit(limit).to_list(limit)
     for r in rows:
         r["status"] = _canon_status(r.get("status"))
 
