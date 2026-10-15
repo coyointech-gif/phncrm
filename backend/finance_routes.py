@@ -908,6 +908,10 @@ async def _resolve_customer_ids_for_geo(
     return cust_ids
 
 
+_INVOICE_LIST_PROJECTION = {"_id": 0, "pre_edit_items": 0, "edit_history": 0, "events": 0,
+                            "timeline": 0, "audit_trail": 0, "pdf_cache": 0}
+
+
 def _build_invoice_filter_query(
     tid: str,
     payment_status: Optional[str] = None,
@@ -971,10 +975,11 @@ async def list_invoices(
     lsgd_id: Optional[str] = None,
     ward_id: Optional[str] = None,
     search: Optional[str] = None,
-    limit: int = 100000,
+    limit: int = 2000,
     user: dict = Depends(get_current_user),
 ):
     tid = user["tenant_id"]
+    limit = max(1, min(int(limit or 2000), 5000))
     geo_scope = await _resolve_customer_ids_for_geo(
         tid, district_id, lsgd_id, ward_id,
     )
@@ -984,7 +989,7 @@ async def list_invoices(
         date_from=date_from, date_to=date_to, search=search,
         customer_ids_scope=geo_scope,
     )
-    rows = await db.invoices.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    rows = await db.invoices.find(q, _INVOICE_LIST_PROJECTION).sort("created_at", -1).limit(limit).to_list(limit)
     base = await _public_base_url_for_tenant(request, user["tenant_id"])
     for r in rows:
         # Always recompute on read so a tenant domain change reflects everywhere.
@@ -1085,7 +1090,7 @@ async def _fetch_invoices_for_export(
         date_from=date_from, date_to=date_to, search=search,
         customer_ids_scope=geo_scope,
     )
-    rows = await db.invoices.find(q, {"_id": 0}).sort("date", -1).to_list(100000)
+    rows = await db.invoices.find(q, _INVOICE_LIST_PROJECTION).sort("date", -1).limit(5000).to_list(5000)
 
     cust_ids = list({r.get("customer_id") for r in rows if r.get("customer_id")})
     cust_lookup: dict = {}

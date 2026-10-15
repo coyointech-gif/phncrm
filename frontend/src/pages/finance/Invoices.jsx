@@ -62,11 +62,18 @@ export default function Invoices() {
   const [exportOpen, setExportOpen] = useState(false);
   const [consolidatedOpen, setConsolidatedOpen] = useState(false);
 
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(filters.search.trim()), 450);
+    return () => clearTimeout(t);
+  }, [filters.search]);
+
   const filterQs = useMemo(() => {
     const p = new URLSearchParams();
-    Object.entries(filters).forEach(([k, v]) => { if (v) p.set(k, v); });
+    Object.entries({ ...filters, search: debouncedSearch }).forEach(([k, v]) => { if (v) p.set(k, v); });
     return p.toString();
-  }, [filters]);
+  }, [filters.district_id, filters.lsgd_id, filters.ward_id, filters.payment_status,
+      filters.date_from, filters.date_to, debouncedSearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = async () => {
     try {

@@ -13550,3 +13550,9 @@ automatically without operator intervention.
 - `GET /finance/customers/{cid}/prepaid-srs` (unapplied prepaid SRs), `prepaid_sr_id` on manual invoice create (auto-selected when one), `POST /finance/invoices/{iid}/apply-prepaid` for existing unpaid invoices (one SR → one invoice; audit).
 - Invoice list: prepaid amount/date/payment id + Balance due / Fully paid; "Apply prepaid" link on unpaid invoices.
 - PDFs: A4 v2 totals card shows Invoice total, Prepaid at booking (date · id), BALANCE DUE / FULLY PAID, PARTIALLY PAID pill, paid date/ref; detailed page + thermal show prepaid & balance (thermal TOTAL DUE bug with 0 balance fixed).
+
+
+## 2026-06 · Iter 258 — Production OOM fix (rescigo.in)
+- RCA: prod pods OOMKilled at 512Mi. GET /finance/invoices loaded up to 100k full docs per keystroke; invoices/payments/transactions had no indexes; ledger backfill re-ran on every restart.
+- Fix: invoice list capped (default 2000, max 5000) + lean projection; export capped 5000; search debounced 450ms in Invoices.jsx; indexes added in seed.create_indexes for service_requests/invoices/transactions/payments/health_bookings/customers; prepaid_sync.backfill_once runs once per version (system_flags) after indexes, throttled.
+- Pending: redeploy + user verification in production. Suggest raising deployment tier for headroom.
