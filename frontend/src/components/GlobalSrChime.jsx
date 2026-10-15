@@ -43,7 +43,7 @@ export default function GlobalSrChime() {
 
     const tick = async () => {
       try {
-        const r = await api.get("/operations/sr-inbox?view=day");
+        const r = await api.get("/operations/sr-inbox?view=day&lite=true");
         if (!alive) return;
         const seen = knownIdsRef.current;
         const fresh = [];

@@ -49,6 +49,8 @@ NEARBY_TOP_N = 5
 # ─────────────────── weather cache (10-min TTL) ──────────────────
 _WEATHER_CACHE: dict = {}  # key: (lat, lng, hour_bucket) → {"data": dict, "expires_at": ts}
 _WEATHER_TTL = 600  # 10 minutes
+_WEATHER_SEM = asyncio.Semaphore(3)
+_WEATHER_COOLDOWN_UNTIL = 0.0
 
 # Open-Meteo WMO code → short label. Covers the codes we render in
 # ops; anything outside falls back to the numeric code.
@@ -69,18 +71,26 @@ _WMO = {
 async def _fetch_weather(lat: float, lng: float) -> Optional[dict]:
     """Open-Meteo current-weather. Free, no key. Never raises — returns
     None on failure so the SR row still renders."""
-    key = (round(lat, 2), round(lng, 2))
+    global _WEATHER_COOLDOWN_UNTIL
+    key = (round(lat, 1), round(lng, 1))
     now = time.time()
     cached = _WEATHER_CACHE.get(key)
     if cached and cached["expires_at"] > now:
         return cached["data"]
+    if now < _WEATHER_COOLDOWN_UNTIL:
+        return (cached or {}).get("data")
     url = ("https://api.open-meteo.com/v1/forecast"
-            f"?latitude={lat}&longitude={lng}"
+            f"?latitude={key[0]}&longitude={key[1]}"
             "&current_weather=true"
             "&timezone=auto")
     try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
-            r = await client.get(url)
+        async with _WEATHER_SEM:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                r = await client.get(url)
+        if r.status_code == 429:
+            _WEATHER_COOLDOWN_UNTIL = now + 900
+            log.warning("open-meteo 429 — pausing weather fetches for 15 min")
+            return (cached or {}).get("data")
         r.raise_for_status()
         cur = r.json().get("current_weather") or {}
         if not cur:
@@ -99,7 +109,8 @@ async def _fetch_weather(lat: float, lng: float) -> Optional[dict]:
         return data
     except Exception as e:  # noqa: BLE001
         log.warning("weather fetch failed for %s: %s", key, e)
-        return None
+        _WEATHER_CACHE[key] = {"data": (cached or {}).get("data"), "expires_at": now + _WEATHER_TTL}
+        return (cached or {}).get("data")
 
 
 def _extract_customer_location(cust: dict) -> Optional[dict]:
@@ -355,6 +366,7 @@ async def sr_inbox(
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
     view: str = "week",
+    lite: bool = False,
     user: dict = Depends(require_roles(*STAFF_ROLES)),
 ):
     """Customer-created SRs, grouped by date, enriched with nearby-
@@ -459,8 +471,8 @@ async def sr_inbox(
     async def _enrich(sr: dict) -> dict:
         cust = cust_map.get(sr.get("customer_id")) or {}
         loc = _extract_customer_location(cust)
-        near_task = _nearby_agents_with_road(loc, agents) if loc else None
-        wx_task = _fetch_weather(loc["lat"], loc["lng"]) if loc else None
+        near_task = _nearby_agents_with_road(loc, agents) if loc and not lite else None
+        wx_task = _fetch_weather(loc["lat"], loc["lng"]) if loc and not lite else None
         near, wx = await asyncio.gather(
             near_task or _noop_list(),
             wx_task or _noop_none(),

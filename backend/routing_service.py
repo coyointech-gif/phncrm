@@ -14,6 +14,7 @@ Any failure — network, quota, missing key — falls back to a
 haversine × 1.25 estimate at 40 km/h so callers never see a hard
 error and the UI can badge the row as "estimate".
 """
+import asyncio
 import logging
 import math
 import os
@@ -53,28 +54,52 @@ def _haversine_fallback(from_lat, from_lng, to_lat, to_lng) -> dict:
     return {"distance_km": approx_km, "duration_min": approx_min, "source": "fallback"}
 
 
+_OSRM_CACHE: dict = {}
+_OSRM_TTL = 600
+_OSRM_SEM = asyncio.Semaphore(4)
+_OSRM_COOLDOWN_UNTIL = 0.0
+
+
 async def _osrm_route(from_lat, from_lng, to_lat, to_lng) -> Optional[dict]:
+    global _OSRM_COOLDOWN_UNTIL
+    key = (round(from_lat, 3), round(from_lng, 3), round(to_lat, 3), round(to_lng, 3))
+    now = time.time()
+    hit = _OSRM_CACHE.get(key)
+    if hit and hit[0] > now:
+        return hit[1]
+    if now < _OSRM_COOLDOWN_UNTIL:
+        return None
     url = (f"{OSRM_BASE}/route/v1/driving/"
             f"{from_lng},{from_lat};{to_lng},{to_lat}"
             "?overview=false&alternatives=false&steps=false")
+    out = None
     try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
-            r = await client.get(url)
+        async with _OSRM_SEM:
+            async with httpx.AsyncClient(timeout=4.0) as client:
+                r = await client.get(url)
+        if r.status_code == 429:
+            _OSRM_COOLDOWN_UNTIL = now + 300
+            log.warning("OSRM 429 — pausing road routing for 5 min")
+            return None
         r.raise_for_status()
         data = r.json()
         route = (data.get("routes") or [{}])[0]
         distance_m = float(route.get("distance") or 0)
         duration_s = float(route.get("duration") or 0)
         if distance_m > 0:
-            return {
+            out = {
                 "distance_km": round(distance_m / 1000.0, 2),
                 "duration_min": round(duration_s / 60.0, 1),
                 "source": "osrm",
             }
     except Exception as e:  # noqa: BLE001
+        _OSRM_COOLDOWN_UNTIL = now + 60
         log.warning("OSRM route failed (%s → %s): %s",
                      (from_lat, from_lng), (to_lat, to_lng), e)
-    return None
+    if len(_OSRM_CACHE) > 5000:
+        _OSRM_CACHE.clear()
+    _OSRM_CACHE[key] = (now + _OSRM_TTL, out)
+    return out
 
 
 async def _google_route(from_lat, from_lng, to_lat, to_lng) -> Optional[dict]:

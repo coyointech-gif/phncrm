@@ -13562,3 +13562,8 @@ automatically without operator intervention.
 - Fix: server-side debounced search GET /customers?status=approved&q=&limit=20 (q escaped; matches name/phone/code/id + digits-only phone), customer cache merge, prefill via /customers/{id}; reference lists load independently with error banner + Retry; customer search error + Retry; service category auto-fill only uses valid category ids.
 - Tested: /app/test_reports/iteration_258.json (42/42 backend, frontend flows pass for superadmin + office_staff); minor issues fixed after.
 - Note: office/office_staff roles lack finance.invoices permission in preview (Access revoked) — role config, not code.
+
+## 2026-06 · Iter 258c — Single-worker event-loop saturation (prod)
+- Deployer RCA: prod backend fix live on tier_1 (no OOM), but FRONTEND stale; uvicorn single worker saturated by staff polling — GlobalSrChime polled /operations/sr-inbox every 25s per tab, each SR triggering open-meteo (429s, failures uncached) + OSRM (8s timeout, uncached) calls.
+- Fix: sr-inbox `lite=true` (skip weather/road enrichment) used by GlobalSrChime; weather cache key ~11km, failures cached, 15-min cooldown on 429, semaphore(3), 3s timeout; OSRM results cached 10 min, 5-min cooldown on 429, 60s on error, semaphore(4), 4s timeout.
+- Pending: user redeploy (ships frontend + these fixes). Pre-existing failing test: test_iter184 TestLiveAgents::test_shape_and_sorting (fails without changes too, data-dependent).
