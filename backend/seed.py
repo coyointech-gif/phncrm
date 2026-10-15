@@ -4,6 +4,7 @@ Idempotent — safe to run on every backend boot. This is the only way
 production-deployed MongoDB gets bootstrapped with the canonical accounts.
 """
 import os
+import logging
 from core import db, hash_password, new_id, now_iso, verify_password
 
 
@@ -496,4 +497,28 @@ async def create_indexes():
         [("tenant_id", 1), ("service_days", 1)],
         name="tenant_service_days",
     )
+    # Iter 258 · Production RCA — finance/SR lookups were full collection scans.
+    _perf_indexes = {
+        "service_requests": [[("id", 1)], [("tenant_id", 1), ("created_at", -1)],
+                             [("tenant_id", 1), ("razorpay_order_id", 1)],
+                             [("paid_upfront", 1), ("razorpay_payment_id", 1)]],
+        "invoices": [[("tenant_id", 1), ("id", 1)], [("tenant_id", 1), ("created_at", -1)],
+                     [("tenant_id", 1), ("customer_id", 1)], [("tenant_id", 1), ("invoice_no", 1)],
+                     [("tenant_id", 1), ("service_request_id", 1)], [("tenant_id", 1), ("prepaid_sr_id", 1)],
+                     [("tenant_id", 1), ("source_sr_id", 1)]],
+        "transactions": [[("tenant_id", 1), ("service_request_id", 1), ("razorpay_payment_id", 1)],
+                         [("tenant_id", 1), ("health_booking_id", 1)], [("tenant_id", 1), ("invoice_id", 1)],
+                         [("tenant_id", 1), ("created_at", -1)]],
+        "payments": [[("tenant_id", 1), ("razorpay_payment_id", 1)], [("tenant_id", 1), ("health_booking_id", 1)],
+                     [("tenant_id", 1), ("customer_id", 1)], [("tenant_id", 1), ("created_at", -1)]],
+        "health_bookings": [[("id", 1)], [("payment_status", 1)]],
+        "customers": [[("tenant_id", 1), ("name", 1)], [("tenant_id", 1), ("customer_code", 1)]],
+    }
+    for _coll, _specs in _perf_indexes.items():
+        for _spec in _specs:
+            try:
+                await db[_coll].create_index(_spec, background=True)
+            except Exception as _e:  # noqa: BLE001
+                logging.getLogger(__name__).warning(f"index {_coll} {_spec} skipped: {_e}")
+
 

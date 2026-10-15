@@ -416,9 +416,6 @@ logger = logging.getLogger("rescigo")
 async def startup_event():
     logger.info("Starting up — seeding, backfilling, indexing...")
     await seed()
-    import asyncio as _asyncio
-    from prepaid_sync import backfill_all as _ledger_backfill
-    _asyncio.create_task(_ledger_backfill())
     # Kick off the FCM reminder scheduler (safe no-op if service account is
     # missing).
     try:
@@ -464,6 +461,9 @@ async def startup_event():
     except Exception as e:
         logger.warning(f"Customer backfill skipped: {e}")
     await create_indexes()
+    import asyncio as _asyncio
+    from prepaid_sync import backfill_once as _ledger_backfill
+    _asyncio.create_task(_ledger_backfill())
     await ensure_chat_indexes()   # Iter 90 — chat TTL + secondary indexes
     await ensure_voice_indexes()  # Iter 115 — voice_notes TTL (7-day auto-delete)
     await ensure_archive_indexes()  # Iter 121 — tickets_archive TTL (30-day)

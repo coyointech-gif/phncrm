@@ -5,6 +5,7 @@ legacy rows on startup (incl. customer_id/type on manual txns).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from core import db, new_id, now_iso
@@ -145,9 +146,11 @@ async def backfill_all() -> dict:
         async for sr in db.service_requests.find(
                 {"paid_upfront": True, "razorpay_payment_id": {"$nin": [None, ""]}}, {"_id": 0, "id": 1}):
             out["sr"] += await record_sr_prepaid(sr["id"])
+            await asyncio.sleep(0.02)
         async for b in db.health_bookings.find(
                 {"payment_status": {"$in": ["paid", "refunded"]}}, {"_id": 0, "id": 1}):
             out["health"] += await record_health_payment(b["id"])
+            await asyncio.sleep(0.02)
         async for t in db.transactions.find(
                 {"invoice_id": {"$nin": [None, ""]},
                  "$or": [{"customer_id": {"$in": [None, ""]}}, {"type": {"$exists": False}}]},
@@ -166,3 +169,17 @@ async def backfill_all() -> dict:
         logger.exception("prepaid/ledger backfill failed")
     logger.info("ledger backfill: %s", out)
     return out
+
+
+BACKFILL_VERSION = "iter258"
+
+
+async def backfill_once() -> None:
+    """Run the heavy ledger backfill once per version (not on every boot)."""
+    key = {"key": "ledger_backfill"}
+    flag = await db.system_flags.find_one(key, {"_id": 0, "version": 1})
+    if (flag or {}).get("version") == BACKFILL_VERSION:
+        return
+    out = await backfill_all()
+    await db.system_flags.update_one(key, {"$set": {"version": BACKFILL_VERSION, "result": out,
+                                                    "at": now_iso()}}, upsert=True)
