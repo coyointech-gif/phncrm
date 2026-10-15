@@ -1,0 +1,38 @@
+{
+  "summary": "Tested the fix for staff manual-invoice customer search. Backend: 42/42 pytest checks passed, run as both superadmin and office_staff (customers limit clamp, q on name/phone/code/exact id, regex escaping, invoice list default 2000 / cap 5000 with pre_edit_items left out). Frontend (Playwright): opening the builder sends no request to /api/customers. Typing shows 'Searching…', then a debounced request to /customers?status=approved&q=..&limit=20. Search by name, phone digits and customer code works. A nonsense query and 'ma(' both show 'No customers match.'. Picking a customer shows name, code and phone, and the package auto-fills with its chip. 'Change' resets the picker. Blocking /api/customers shows inv-customer-error, and Retry recovers. Blocking /api/charges shows the inv-ref-banner while customer search keeps working, and Retry clears it. Typing 'krish' in the invoice list search sent only 1 request. A manual invoice for an existing customer was created end to end as office_staff (POST 200). superadmin and office_staff behaved the same. NOTE: in preview, office_staff and office roles lack finance.invoices permission, so the page shows 'Access revoked'. I granted finance.* in the frontend only (by intercepting /api/auth/me in Playwright) to reach the page; no DB change.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/customers?q=", "issue": "Phone search fails for phones stored with spaces or a leading space (e.g. ' 6282 581 457'). q=6282581457 returns 0 results; q='6282 581' matches. Many preview customers have spaced phones, so staff typing a full 10-digit number won't find them. Suggest also matching a digits-only normalized phone (e.g. a phone_digits field, or a regex with optional \\s* between digits)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "InvoiceBuilder customer picker", "issue": "When a search fails, the previous query's suggestions (filteredCustomers) stay listed under the error, so staff can pick a result that doesn't match what they typed. Clear filteredCustomers in the catch, or when q changes.", "selector": "[data-testid=inv-customer-error]", "priority": "LOW"},
+      {"component": "InvoiceBuilder ref banner", "issue": "The banner lists '/charges, /charges' because the StrictMode double effect appends twice (dev only). Deduplicate the refFailed entries.", "selector": "[data-testid=inv-ref-error]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "InvoiceBuilder", "issues": ["Pre-existing data issue: for customer TH26D0001 the 'auto from customer / package' chip shows but Service Category reads '— none —'. customer.preferred_service_category='home_service' is a slug, not a service_categories id, and it takes priority over the package's valid service_category_id. Suggest only using the preferred value when it matches a loaded category, otherwise fall back to the package's category."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter258_invoice_customer_search.py", "/app/test_reports/pytest/iter258.xml"],
+  "action_items": [
+    "Make phone search ignore spaces (normalized digits match) in list_customers q",
+    "Clear stale suggestions when the customer search errors",
+    "Deduplicate the refFailed list",
+    "Confirm production staff roles (office/office_staff) have the finance.invoices permission. In preview they show 'Access revoked' on /finance/invoices",
+    "Optional: when preferred_service_category isn't a valid category id, fall back to the package's category"
+  ],
+  "critical_code_review_comments": [
+    "Invoices.jsx is about 2250 lines; split InvoiceBuilder into its own module",
+    "The hidden native <select required> for inv-customer can't be focused, so if no customer is picked the browser blocks submit with a console error and no visible message. Replace it with an explicit check and a toast",
+    "list_customers: limit=0 falls back to 5000 because of `limit or 5000` (not clamped to 1). This is harmless but inconsistent with the stated 1..5000 clamp"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter258_invoice_customer_search.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% of requested flows (3 minor issues)"},
+  "seed_data_creation": "Created invoice RSG-INV-2026-000285 (id e3f79f8a-554e-42b0-8371-01306cee3464) for TEST189-CUST-A, ₹236, unpaid. DELETE on this invoice returned 405 (Method Not Allowed), so it was left in place.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Mint JWTs with PYTHONPATH=/app/backend. office_staff (office@rescigo.health) and office (sam@rescigo.health) lack finance.invoices perms in preview. To reach /finance/invoices, intercept /api/auth/me in Playwright and add 'finance.*'. Test customers: TH26D0001 (id 8769131f-..., has a package), TEST189-CUST-A."
+}

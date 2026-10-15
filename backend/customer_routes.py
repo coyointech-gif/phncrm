@@ -391,6 +391,10 @@ async def list_customers(status: Optional[str] = None,
             {"customer_code": {"$regex": qe, "$options": "i"}},
             {"id": q.strip()},
         ]
+        _digits = _re.sub(r"\D", "", q)
+        if len(_digits) >= 3 and _re.fullmatch(r"[\d\s+\-()]+", q.strip()):
+            q_or.append({"phone": {"$regex": r"[\s\-()]*".join(_digits)}})
+            q_or.append({"phone_normalized": {"$regex": _digits}})
         query.setdefault("$and", []).append({"$or": q_or})
 
     projection = {

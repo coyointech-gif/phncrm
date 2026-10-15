@@ -769,7 +769,7 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
     const t = setTimeout(() => {
       api.get("/customers", { params: { status: "approved", q, limit: 20 } })
         .then(r => { if (!live) return; setFilteredCustomers(r.data); mergeCustomers(r.data); })
-        .catch(e => { if (live) setCustError(formatApiError(e)); })
+        .catch(e => { if (live) { setFilteredCustomers([]); setCustError(formatApiError(e)); } })
         .finally(() => { if (live) setCustLoading(false); });
     }, 300);
     return () => { live = false; clearTimeout(t); };
@@ -796,7 +796,7 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
     setRefFailed([]);
     sources.forEach(([url, set]) => {
       api.get(url).then(r => set(r.data || (url === "/finance/settings" ? null : [])))
-        .catch(() => setRefFailed(f => [...f, url]));
+        .catch(() => setRefFailed(f => (f.includes(url) ? f : [...f, url])));
     });
   }, [refRetry]);
 
@@ -807,7 +807,8 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
     if (!c) return;
     if (c.package_id) setPackageId(c.package_id);
     // Auto service-category: customer.preferred_service_category OR derive from package
-    let sc = c.preferred_service_category || c.service_category_id || "";
+    let sc = [c.preferred_service_category, c.service_category_id]
+      .find(v => v && serviceCategories.some(x => x.id === v)) || "";
     if (!sc && c.package_id) {
       const pkg = packages.find(p => p.id === c.package_id);
       if (pkg?.service_category_id) sc = pkg.service_category_id;
@@ -815,7 +816,7 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
     if (sc) setServiceCategoryId(sc);
     // Auto field staff: customer.assigned_field_staff_id (if exists)
     if (c.assigned_field_staff_id) setFieldStaffId(c.assigned_field_staff_id);
-  }, [customerId, customers, packages, mode]);
+  }, [customerId, customers, packages, serviceCategories, mode]);
 
   const switchMode = (m) => {
     setMode(m);

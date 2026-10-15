@@ -13556,3 +13556,9 @@ automatically without operator intervention.
 - RCA: prod pods OOMKilled at 512Mi. GET /finance/invoices loaded up to 100k full docs per keystroke; invoices/payments/transactions had no indexes; ledger backfill re-ran on every restart.
 - Fix: invoice list capped (default 2000, max 5000) + lean projection; export capped 5000; search debounced 450ms in Invoices.jsx; indexes added in seed.create_indexes for service_requests/invoices/transactions/payments/health_bookings/customers; prepaid_sync.backfill_once runs once per version (system_flags) after indexes, throttled.
 - Pending: redeploy + user verification in production. Suggest raising deployment tier for headroom.
+
+## 2026-06 · Iter 258b — Manual invoice customer search (staff)
+- RCA: InvoiceBuilder downloaded all approved customers (2.2MB+) inside an all-or-nothing Promise.all with 20s timeout → staff on slower networks got an empty customer box; superadmin on fast link didn't.
+- Fix: server-side debounced search GET /customers?status=approved&q=&limit=20 (q escaped; matches name/phone/code/id + digits-only phone), customer cache merge, prefill via /customers/{id}; reference lists load independently with error banner + Retry; customer search error + Retry; service category auto-fill only uses valid category ids.
+- Tested: /app/test_reports/iteration_258.json (42/42 backend, frontend flows pass for superadmin + office_staff); minor issues fixed after.
+- Note: office/office_staff roles lack finance.invoices permission in preview (Access revoked) — role config, not code.
