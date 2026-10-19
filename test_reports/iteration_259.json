@@ -1,0 +1,39 @@
+{
+  "summary": "Iter 259: Customer 360 profile tab data fix + wallet refund workflow (request -> superadmin approve/reject). Backend pytest 13/14 passed (only failure: payment_date not validated as a real date). UI: all 10 tabs render with data for customer 8769131f (timeline 50 entries with dates, svc-table 60 rows with SR numbers/staff/packages), error+retry state works, refund create/approve/reject flow works end-to-end, balance debits only after approval, 'Refund' txn appears, section hidden for office_staff. Test data cleaned up (wallet_balance restored to 1551, refund requests/txns/audit entries removed).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/crm/customers/{cid}/wallet/refunds", "issue": "payment_date is only length-checked (10 chars); 'abcdefghij' accepted with 200. Validate with date.fromisoformat / regex ^\\d{4}-\\d{2}-\\d{2}$ (optionally reject future dates)."},
+      {"endpoint": "customer_wallet_routes._debit", "issue": "Balance check then $inc is not atomic (find_one, then find_one_and_update). Two concurrent approvals/debits could take wallet negative. Add {'wallet_balance': {'$gte': amount}} to the _credit filter for debits."},
+      {"endpoint": "POST /api/crm/wallet/refunds/{rid}/reject", "issue": "Reject update is not checked (modified_count) - if a concurrent approve claimed it as 'processing', reject still returns 200 'rejected' while the record ends approved. Low risk."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Service History tab", "issues": ["Backend now returns a 'cancelled' count (2 for test customer) but there's no Cancelled tile; only Completed/In progress/Pending/Missed are shown, so tiles don't add up to row count."]},
+      {"screen": "Activity Timeline", "issues": ["Timeline is capped at 50 (customer has 73) with no 'show more'; meta is shown as raw JSON."]},
+      {"screen": "Payment Behaviour > Wallet transactions", "issues": ["Refund txn row only shows 'Refund' + amount; refund mode / transaction id / payment date are not displayed there (they are visible in the Wallet Refunds row)."]},
+      {"screen": "Wallet Refunds approve/reject", "issues": ["Uses window.prompt for approval note/reject reason; a shadcn dialog would be more consistent. Rejecting with <3 chars silently does nothing (no toast)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter259_profile_wallet_refunds.py", "/app/backend/tests/cleanup_iter259.py", "/app/backend/tests/mint_tokens_iter259.py", "/app/test_reports/pytest/iter259.xml"],
+  "action_items": [
+    "Validate payment_date as a real YYYY-MM-DD date in RefundIn",
+    "Make wallet debit atomic (balance >= amount in update filter)",
+    "Optional: add Cancelled tile in Service History, show refund mode/txn id in wallet txn list, replace window.prompt with dialog"
+  ],
+  "critical_code_review_comments": [
+    "RefundIn.payment_date has no format validation",
+    "_debit race condition (check-then-inc)",
+    "reject_refund ignores update result",
+    "CustomerDetail.jsx is 1211 lines - should be split into tab components"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter259_profile_wallet_refunds.py", "/app/backend/tests/cleanup_iter259.py", "/app/backend/tests/mint_tokens_iter259.py", "/app/backend/tests/inspect_iter259.py"],
+  "success_rate": {"backend": "93% (13/14)", "frontend": "100%"},
+  "seed_data_creation": "None persisted. Test refund requests, refund wallet txns and wallet_refund.* audit logs deleted; customers.wallet_balance restored to 1551 for 8769131f.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens: run tests/mint_tokens_iter259.py (writes JSON to stdout -> /tmp/tok.json) with backend .env sourced; pytest file reads /tmp/tok.json. Always run tests/cleanup_iter259.py after (restores balance to 1551 - update ORIG if real balance changes)."
+}

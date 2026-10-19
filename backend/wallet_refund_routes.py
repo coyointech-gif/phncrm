@@ -3,6 +3,7 @@
 Admin/Finance raise a refund request with payout details; Superadmin approves
 before the wallet balance is debited. Every step is audit-logged.
 """
+from datetime import date
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -22,7 +23,7 @@ class RefundIn(BaseModel):
     amount: int = Field(gt=0)
     refund_mode: Literal["pg", "cash", "upi"]
     transaction_id: str = Field(default="", max_length=120)
-    payment_date: str = Field(min_length=10, max_length=10)
+    payment_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     reason: str = Field(min_length=3, max_length=500)
 
 
@@ -58,6 +59,11 @@ async def create_refund(cid: str, body: RefundIn, user: dict = Depends(INITIATOR
         raise HTTPException(404, "Customer not found")
     if cust.get("wallet_closed"):
         raise HTTPException(400, "Wallet is closed for this customer")
+    try:
+        if date.fromisoformat(body.payment_date) > date.today():
+            raise HTTPException(422, "Payment date cannot be in the future")
+    except ValueError:
+        raise HTTPException(422, "Invalid payment date")
     if body.refund_mode in ("pg", "upi") and not body.transaction_id.strip():
         raise HTTPException(422, "Transaction ID is required for gateway / UPI refunds")
     available = int(cust.get("wallet_balance") or 0) - await _pending_total(tid, cid)
@@ -132,7 +138,9 @@ async def reject_refund(rid: str, body: DecisionIn, user: dict = Depends(APPROVE
         raise HTTPException(422, "Rejection reason is required")
     upd = {"status": "rejected", "approved_by": user["id"], "approved_by_name": _who(user),
            "approved_at": now_iso(), "decision_note": body.note.strip()}
-    await db.wallet_refund_requests.update_one({"id": rid, "status": "pending_approval"}, {"$set": upd})
+    r = await db.wallet_refund_requests.update_one({"id": rid, "status": "pending_approval"}, {"$set": upd})
+    if r.modified_count == 0:
+        raise HTTPException(409, "Refund is already being processed")
     await audit(tid, user["id"], "wallet_refund.rejected", req["customer_id"],
                 {"refund_id": rid, "amount": req["amount"], "note": body.note.strip()})
     return {**req, **upd}

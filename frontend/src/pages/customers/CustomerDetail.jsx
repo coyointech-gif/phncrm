@@ -661,32 +661,46 @@ const OverviewTab = ({ c, data }) => {
   );
 };
 
-const TimelineTab = ({ items }) => (
-  items.length === 0 ? <Empty icon={Pulse} text="No activity recorded yet." /> :
+const fmtMeta = (meta) => Object.entries(meta)
+  .filter(([, v]) => v !== null && v !== "" && v !== false && typeof v !== "object")
+  .map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(" · ");
+
+const TimelineTab = ({ items }) => {
+  const [limit, setLimit] = useState(50);
+  if (items.length === 0) return <Empty icon={Pulse} text="No activity recorded yet." />;
+  return (
   <div className="relative pl-6" data-testid="timeline-list">
     <div className="absolute left-[9px] top-2 bottom-2 w-px bg-[#E5E2D9]" />
-    {items.slice(0, 50).map((a, i) => (
+    {items.slice(0, limit).map((a, i) => (
       <div key={a.id || i} className="relative pb-5">
         <div className="absolute -left-6 top-1.5 w-3 h-3 rounded-full bg-[#2D5A27] border-2 border-white ring-2 ring-[#D4E0D1]" />
         <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">{a.at ? new Date(a.at).toLocaleString() : ""}</div>
-        <div className="font-medium text-sm text-[#1A1A1A]">{a.action}</div>
-        {a.meta && Object.keys(a.meta).length > 0 && (
-          <div className="text-xs text-[#5C5A55] mt-1 font-mono">{JSON.stringify(a.meta)}</div>
+        <div className="font-medium text-sm text-[#1A1A1A] capitalize">{String(a.action || "").replace(/[._]/g, " ")}</div>
+        {a.meta && fmtMeta(a.meta) && (
+          <div className="text-xs text-[#5C5A55] mt-1">{fmtMeta(a.meta)}</div>
         )}
       </div>
     ))}
+    {items.length > limit && (
+      <button onClick={() => setLimit(l => l + 50)} data-testid="timeline-show-more"
+              className="h-8 px-3 border border-[#E5E2D9] rounded-md text-xs font-semibold hover:bg-[#F7F6F2]">
+        Show more ({items.length - limit} older)
+      </button>
+    )}
   </div>
-);
+  );
+};
 
 const ServicesTab = ({ services }) => {
   const { counts, items } = services;
   return (
     <div>
-      <div className="grid grid-cols-4 gap-2 mb-5">
+      <div className="grid grid-cols-5 gap-2 mb-5">
         <Tile label="Completed" value={counts.completed} tint="green" />
         <Tile label="In progress" value={counts.in_progress} />
         <Tile label="Pending" value={counts.pending} />
         <Tile label="Missed" value={counts.missed} tint="red" />
+        <Tile label="Cancelled" value={counts.cancelled || 0} />
       </div>
       {items.length === 0 ? <Empty icon={Truck} text="No service history yet." /> : (
         <table className="w-full text-sm" data-testid="svc-table">
@@ -809,6 +823,7 @@ const PaymentsTab = ({ payments, customerId }) => {
                     {t.created_at ? new Date(t.created_at).toLocaleString() : ""}
                     {t.verified_by_name ? ` · verified by ${t.verified_by_name}` : ""}
                     {t.status && t.status !== "verified" ? ` · ${t.status}` : ""}
+                    {t.refund_request_id ? ` · ${({ pg: "Payment gateway", cash: "Cash", upi: "UPI" })[t.refund_mode] || t.refund_mode}${t.transaction_id ? ` · Txn ${t.transaction_id}` : ""} · paid ${t.payment_date}` : ""}
                   </div>
                 </div>
                 <div className={`font-black shrink-0 ml-2 ${(t.amount || 0) >= 0 ? "text-[#15803D]" : "text-[#DC2626]"}`}>

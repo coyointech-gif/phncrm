@@ -48,7 +48,7 @@ const RefundForm = ({ customerId, maxAmount, onDone }) => {
         <input required={needsTxn} value={f.transaction_id} onChange={set("transaction_id")} className={inputCls} data-testid="wallet-refund-txn-id" />
       </label>
       <label className="block text-xs font-semibold">Payment date
-        <input type="date" required value={f.payment_date} onChange={set("payment_date")} className={inputCls} data-testid="wallet-refund-date" />
+        <input type="date" required max={today()} value={f.payment_date} onChange={set("payment_date")} className={inputCls} data-testid="wallet-refund-date" />
       </label>
       <label className="block text-xs font-semibold">Reason
         <textarea required minLength={3} rows={2} value={f.reason} onChange={set("reason")} className={`${inputCls} h-auto py-1.5`} data-testid="wallet-refund-reason" />
@@ -77,10 +77,43 @@ const RefundRow = ({ r, canApprove, onDecide }) => (
   </div>
 );
 
+const DecisionDialog = ({ decision, onClose, onDone }) => {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setNote(""); }, [decision]);
+  if (!decision) return null;
+  const { r, action } = decision;
+  const isReject = action === "reject";
+  const submit = async () => {
+    if (isReject && note.trim().length < 3) { toast.error("Please enter a rejection reason (min 3 characters)"); return; }
+    setBusy(true);
+    try {
+      await api.post(`/crm/wallet/refunds/${r.id}/${action}`, { note: note.trim() });
+      toast.success(isReject ? "Refund rejected" : `Refund approved · ${inr(r.amount)} debited from wallet`);
+      onDone();
+    } catch (err) { toast.error(formatApiError(err)); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent data-testid="wallet-refund-decision-dialog">
+        <DialogHeader><DialogTitle>{isReject ? "Reject refund" : "Approve refund"} · {inr(r.amount)}</DialogTitle></DialogHeader>
+        <div className="text-xs text-[#5C5A55]">{r.refund_mode_label}{r.transaction_id ? ` · Txn ${r.transaction_id}` : ""} · paid {r.payment_date} · {r.reason}</div>
+        <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} className={`${inputCls} h-auto py-1.5`}
+                  placeholder={isReject ? "Reason for rejecting (required)" : "Approval note (optional)"} data-testid="wallet-refund-decision-note" />
+        <button onClick={submit} disabled={busy} data-testid="wallet-refund-decision-confirm"
+                className={`h-9 rounded-md text-white text-sm font-bold disabled:opacity-60 ${isReject ? "bg-[#7A2E18]" : "bg-[#15803D]"}`}>
+          {busy ? "Saving…" : isReject ? "Reject refund" : "Approve & debit wallet"}
+        </button>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
 export const WalletRefunds = ({ customerId, balance, onChanged }) => {
   const { user } = useAuth();
   const [rows, setRows] = useState([]);
   const [open, setOpen] = useState(false);
+  const [decision, setDecision] = useState(null);
   const role = user?.role;
   const canInitiate = INITIATOR_ROLES.includes(role);
   const canApprove = role === "superadmin";
@@ -91,15 +124,7 @@ export const WalletRefunds = ({ customerId, balance, onChanged }) => {
   if (!canInitiate) return null;
   const pending = rows.filter(r => r.status === "pending_approval").reduce((s, r) => s + r.amount, 0);
   const available = Math.max(0, balance - pending);
-  const decide = async (r, action) => {
-    const note = window.prompt(action === "approve" ? "Approval note (optional)" : "Reason for rejecting");
-    if (note === null || (action === "reject" && note.trim().length < 3)) return;
-    try {
-      await api.post(`/crm/wallet/refunds/${r.id}/${action}`, { note });
-      toast.success(action === "approve" ? `Refund approved · ${inr(r.amount)} debited` : "Refund rejected");
-      load(); onChanged();
-    } catch (err) { toast.error(formatApiError(err)); }
-  };
+  const decide = (r, action) => setDecision({ r, action });
   return (
     <div className="bg-white border-t border-[#F0EEE7]" data-testid="wallet-refunds">
       <div className="px-5 pt-3 pb-1 flex items-center justify-between">
@@ -114,6 +139,7 @@ export const WalletRefunds = ({ customerId, balance, onChanged }) => {
           <RefundForm customerId={customerId} maxAmount={available} onDone={() => { setOpen(false); load(); }} />
         </DialogContent>
       </Dialog>
+      <DecisionDialog decision={decision} onClose={() => setDecision(null)} onDone={() => { setDecision(null); load(); onChanged(); }} />
     </div>
   );
 };

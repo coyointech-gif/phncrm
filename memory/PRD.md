@@ -13567,3 +13567,9 @@ automatically without operator intervention.
 - Deployer RCA: prod backend fix live on tier_1 (no OOM), but FRONTEND stale; uvicorn single worker saturated by staff polling — GlobalSrChime polled /operations/sr-inbox every 25s per tab, each SR triggering open-meteo (429s, failures uncached) + OSRM (8s timeout, uncached) calls.
 - Fix: sr-inbox `lite=true` (skip weather/road enrichment) used by GlobalSrChime; weather cache key ~11km, failures cached, 15-min cooldown on 429, semaphore(3), 3s timeout; OSRM results cached 10 min, 5-min cooldown on 429, 60s on error, semaphore(4), 4s timeout.
 - Pending: user redeploy (ships frontend + these fixes). Pre-existing failing test: test_iter184 TestLiveAgents::test_shape_and_sorting (fails without changes too, data-dependent).
+
+## 2026-06 · Iter 259 — Customer 360 tabs + Wallet refunds
+- RCA (prod): all customer endpoints 200; tabs empty because /customers/{id}/profile read legacy fields — activity used audit_logs.target_id/at (real: target/timestamp); service history only read db.tasks (real data in service_requests); outstanding ignored balance_due.
+- Fix: profile merges service_requests into services (status normalized, staff names, request_no, invoice_no, cancelled count); activity from audit target/timestamp; total_due uses balance_due. UI: Cancelled tile, timeline Show more + readable meta, profile load error + Retry.
+- Wallet refunds (wallet_refund_routes.py, components/payments/WalletRefunds.jsx): Admin/Manager/Finance/Accountant request (amount ≤ balance − pending, mode pg/cash/upi, txn id required for pg/upi, payment date not future, reason); Superadmin approve (debits wallet, kind 'refund') / reject (reason). Account stays active. Audit: wallet_refund.requested/approved/rejected. _debit now atomic ($gte guard).
+- Tested: /app/test_reports/iteration_259.json + backend/tests/test_iter259_profile_wallet_refunds.py (14/14). Minor issues fixed after.

@@ -42,14 +42,16 @@ def _scope(cust: dict) -> dict:
 
 async def _credit(cust_scope: dict, amount: int, kind: str, doc_extra: dict) -> dict:
     """Atomically credit + insert ledger row. Returns the txn doc."""
+    flt = {"id": cust_scope["customer_id"], "tenant_id": cust_scope["tenant_id"],
+           "$or": [{"wallet_closed": {"$ne": True}}, {"wallet_closed": {"$exists": False}}]}
+    if amount < 0:
+        flt["wallet_balance"] = {"$gte": -amount}
     r = await db.customers.find_one_and_update(
-        {"id": cust_scope["customer_id"], "tenant_id": cust_scope["tenant_id"],
-         "$or": [{"wallet_closed": {"$ne": True}}, {"wallet_closed": {"$exists": False}}]},
-        {"$inc": {"wallet_balance": amount}},
-        return_document=True,
+        flt, {"$inc": {"wallet_balance": amount}}, return_document=True,
     )
     if r is None:
-        raise HTTPException(400, "Wallet is closed for this customer")
+        raise HTTPException(400, "Insufficient wallet balance" if amount < 0
+                            else "Wallet is closed for this customer")
     balance = r.get("wallet_balance", amount)
     doc = {
         "id": new_id(), **cust_scope,
