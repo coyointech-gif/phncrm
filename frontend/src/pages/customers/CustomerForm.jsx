@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
@@ -30,8 +30,24 @@ const VEHICLE_TYPES = [
   { value: "6_wheeler_truck", label: "6 Wheeler Truck" },
 ];
 
+const useLocLevel = (type, parentId, enabled) => {
+  const [state, setState] = useState({ items: [], loading: false, error: "" });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!enabled) { setState({ items: [], loading: false, error: "" }); return; }
+    let live = true;
+    setState(s => ({ ...s, loading: true, error: "" }));
+    const params = parentId ? { type, parent_id: parentId } : { type };
+    const get = (n) => api.get("/locations", { params }).catch(e => (n > 0 ? get(n - 1) : Promise.reject(e)));
+    get(1)
+      .then(r => live && setState({ items: (r.data || []).sort((a, b) => String(a.name).localeCompare(String(b.name))), loading: false, error: "" }))
+      .catch(e => live && setState({ items: [], loading: false, error: formatApiError(e) }));
+    return () => { live = false; };
+  }, [type, parentId, enabled, tick]);
+  return { ...state, retry: () => setTick(t => t + 1) };
+};
+
 export default function CustomerForm({ onClose, onSaved, initial }) {
-  const [locations, setLocations] = useState([]);
   const [packages, setPackages] = useState([]);
   // Iter 78 — D-BMW waste-type options for the "Primary waste" chips.
   const [wasteTypeOptions, setWasteTypeOptions] = useState([]);
@@ -60,7 +76,6 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
   });
 
   useEffect(() => {
-    api.get("/locations").then((r) => setLocations(r.data)).catch(() => {});
     api.get("/packages").then((r) => setPackages(r.data)).catch(() => {});
     // Iter 78 — D-BMW waste catalogue (auth OK since admin is logged in).
     // Falls back gracefully if the tenant has no D-BMW config yet.
@@ -94,19 +109,13 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
     return () => { cancelled = true; };
   }, [initial?.id]);
 
-  const states = useMemo(() => locations.filter((x) => x.type === "state"), [locations]);
-  const districts = useMemo(
-    () => locations.filter((x) => x.type === "district" && (!form.state_id || x.parent_id === form.state_id)),
-    [locations, form.state_id],
-  );
-  const lsgds = useMemo(
-    () => locations.filter((x) => x.type === "lsgd" && (!form.district_id || x.parent_id === form.district_id)),
-    [locations, form.district_id],
-  );
-  const wards = useMemo(
-    () => locations.filter((x) => x.type === "ward" && (!form.lsgd_id || x.parent_id === form.lsgd_id)),
-    [locations, form.lsgd_id],
-  );
+  // Iter 260 — cascade loads one level at a time (small, retryable requests).
+  const states = useLocLevel("state", "", true);
+  const districts = useLocLevel("district", form.state_id, !!form.state_id);
+  const lsgds = useLocLevel("lsgd", form.district_id, !!form.district_id);
+  const wards = useLocLevel("ward", form.lsgd_id, !!form.lsgd_id);
+  const locError = [states, districts, lsgds, wards].find(l => l.error);
+  const retryLocations = () => [states, districts, lsgds, wards].forEach(l => l.error && l.retry());
 
   // Auto-resolve Health Zone from ward → master mapping
   const [zoneInfo, setZoneInfo] = useState({ status: "idle", name: null, error: null });
@@ -233,24 +242,31 @@ export default function CustomerForm({ onClose, onSaved, initial }) {
             <div className="grid grid-cols-2 gap-4">
               <SelectField label="State *" testid="cf-state" value={form.state_id}
                 onChange={(v) => setForm(f => ({ ...f, state_id: v, district_id: "", lsgd_id: "", ward_id: "" }))}
-                options={[{ value: "", label: "— select state —" }, ...states.map(s => ({ value: s.id, label: s.name }))]} />
+                options={[{ value: "", label: states.loading ? "Loading states…" : "— select state —" }, ...states.items.map(s => ({ value: s.id, label: s.name }))]} />
               <SelectField label="District *" testid="cf-district" value={form.district_id}
                 disabled={!form.state_id}
                 onChange={(v) => setForm(f => ({ ...f, district_id: v, lsgd_id: "", ward_id: "" }))}
-                options={[{ value: "", label: form.state_id ? "— select —" : "Select state first" }, ...districts.map(s => ({ value: s.id, label: s.name }))]} />
+                options={[{ value: "", label: form.state_id ? "— select —" : "Select state first" }, ...districts.items.map(s => ({ value: s.id, label: s.name }))]} />
               <SelectField label="LSGD *" testid="cf-lsgd" value={form.lsgd_id}
                 disabled={!form.district_id}
                 onChange={(v) => setForm(f => ({ ...f, lsgd_id: v, ward_id: "" }))}
-                options={[{ value: "", label: form.district_id ? "— select —" : "Select district first" }, ...lsgds.map(s => ({ value: s.id, label: `${s.name}${s.lsgd_type ? ` (${s.lsgd_type.replace("_", " ")})` : ""}` }))]} />
+                options={[{ value: "", label: form.district_id ? "— select —" : "Select district first" }, ...lsgds.items.map(s => ({ value: s.id, label: `${s.name}${s.lsgd_type ? ` (${s.lsgd_type.replace("_", " ")})` : ""}` }))]} />
               <WardSearchField
                 label="Ward *"
                 testid="cf-ward"
                 value={form.ward_id}
-                wards={wards}
+                wards={wards.items}
                 lsgdSelected={!!form.lsgd_id}
                 onChange={(v) => setForm(f => ({ ...f, ward_id: v }))}
               />
             </div>
+
+            {locError && (
+              <div className="mt-3 p-2 rounded-md border border-[#E8C4B6] bg-[#FBEDE8] text-xs text-[#7A2E18] flex items-center gap-2" data-testid="cf-location-error">
+                <span className="flex-1">Couldn't load locations: {locError.error}</span>
+                <button type="button" onClick={retryLocations} className="h-7 px-3 border border-[#7A2E18] rounded font-bold" data-testid="cf-location-retry">Retry</button>
+              </div>
+            )}
 
             {/* Auto-derived Health Zone (read-only) */}
             <div className="mt-3" data-testid="cf-zone-block">
