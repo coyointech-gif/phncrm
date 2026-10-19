@@ -13573,3 +13573,8 @@ automatically without operator intervention.
 - Fix: profile merges service_requests into services (status normalized, staff names, request_no, invoice_no, cancelled count); activity from audit target/timestamp; total_due uses balance_due. UI: Cancelled tile, timeline Show more + readable meta, profile load error + Retry.
 - Wallet refunds (wallet_refund_routes.py, components/payments/WalletRefunds.jsx): Admin/Manager/Finance/Accountant request (amount ≤ balance − pending, mode pg/cash/upi, txn id required for pg/upi, payment date not future, reason); Superadmin approve (debits wallet, kind 'refund') / reject (reason). Account stays active. Audit: wallet_refund.requested/approved/rejected. _debit now atomic ($gte guard).
 - Tested: /app/test_reports/iteration_259.json + backend/tests/test_iter259_profile_wallet_refunds.py (14/14). Minor issues fixed after.
+
+## 2026-06 · Iter 260 — Staff New Customer state/district
+- Report: staff can't open State in Customer Mgmt → New Customer; superadmin can. Prod logs: /api/locations 100% 200, not role-gated, single tenant, 1827 locations (1 state Kerala). Not reproducible server-side; likely silent client failure / stale bundle.
+- Fix: CustomerForm loads locations level-by-level (/locations?type=&parent_id=) via useLocLevel hook with 1 auto-retry, "Loading states…" placeholder, visible error + Retry (cf-location-error / cf-location-retry). Verified in preview as manager (Kerala → 15 districts).
+- Pending: user redeploy + staff hard refresh; if persists, need staff screenshot/device info.
