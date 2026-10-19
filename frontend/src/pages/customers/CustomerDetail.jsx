@@ -12,6 +12,7 @@ import {
 import CustomerForm from "./CustomerForm";
 import { EditTicketModal } from "../crm/Tickets";
 import SmartDataTab from "./SmartDataTab";
+import { WalletRefunds } from "../../components/payments/WalletRefunds";
 import { useAuth } from "../../lib/auth";
 
 const STATUS_ICON = { approved: CheckCircle, pending: Clock, rejected: XCircle };
@@ -61,9 +62,11 @@ export default function CustomerDetail() {
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
+  const [loadError, setLoadError] = useState("");
   const load = async () => {
+    setLoadError("");
     try { const r = await api.get(`/customers/${id}/profile`); setData(r.data); }
-    catch (e) { toast.error(formatApiError(e)); }
+    catch (e) { setLoadError(formatApiError(e)); toast.error(formatApiError(e)); }
   };
   useEffect(() => {
     load();
@@ -85,7 +88,16 @@ export default function CustomerDetail() {
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
-  if (!data) return <AppShell title="Customer" subtitle="Loading"><div className="p-6">Loading…</div></AppShell>;
+  if (!data) return (
+    <AppShell title="Customer" subtitle={loadError ? "Couldn't load" : "Loading"}>
+      {loadError ? (
+        <div className="p-6 flex items-center gap-3 text-sm text-[#7A2E18]" data-testid="cust-profile-error">
+          <span>Couldn't load customer details: {loadError}</span>
+          <button onClick={load} className="h-8 px-3 border border-[#7A2E18] rounded-md font-bold" data-testid="cust-profile-retry">Retry</button>
+        </div>
+      ) : <div className="p-6">Loading…</div>}
+    </AppShell>
+  );
 
   const c = data.customer;
   const Icon = STATUS_ICON[c.status] || Clock;
@@ -739,12 +751,13 @@ const WasteTab = ({ waste }) => {
 
 const PaymentsTab = ({ payments, customerId }) => {
   const [wallet, setWallet] = useState(null);
+  const [walletTick, setWalletTick] = useState(0);
   useEffect(() => {
     if (!customerId) return;
     api.get(`/crm/customers/${customerId}/wallet`)
       .then(r => setWallet(r.data))
       .catch(() => setWallet(null));
-  }, [customerId]);
+  }, [customerId, walletTick]);
 
   const balance = wallet?.balance ?? 0;
   const txns = wallet?.txns || [];
@@ -806,6 +819,7 @@ const PaymentsTab = ({ payments, customerId }) => {
           No wallet transactions yet.
         </div>
       )}
+      {wallet && <WalletRefunds customerId={customerId} balance={balance} onChanged={() => setWalletTick(n => n + 1)} />}
     </div>
 
     <div className="grid grid-cols-4 gap-3 mb-5">
