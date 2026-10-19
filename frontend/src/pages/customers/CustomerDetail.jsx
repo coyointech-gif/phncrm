@@ -668,7 +668,7 @@ const TimelineTab = ({ items }) => (
     {items.slice(0, 50).map((a, i) => (
       <div key={a.id || i} className="relative pb-5">
         <div className="absolute -left-6 top-1.5 w-3 h-3 rounded-full bg-[#2D5A27] border-2 border-white ring-2 ring-[#D4E0D1]" />
-        <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">{new Date(a.at).toLocaleString()}</div>
+        <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780]">{a.at ? new Date(a.at).toLocaleString() : ""}</div>
         <div className="font-medium text-sm text-[#1A1A1A]">{a.action}</div>
         {a.meta && Object.keys(a.meta).length > 0 && (
           <div className="text-xs text-[#5C5A55] mt-1 font-mono">{JSON.stringify(a.meta)}</div>
@@ -694,17 +694,22 @@ const ServicesTab = ({ services }) => {
             <tr className="bg-[#F7F6F2] text-left text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
               <th className="px-3 py-2">Date</th>
               <th className="px-3 py-2">Status</th>
+              <th className="px-3 py-2">Request / Task</th>
               <th className="px-3 py-2">Staff</th>
-              <th className="px-3 py-2">Sequence</th>
+              <th className="px-3 py-2">Invoice</th>
             </tr>
           </thead>
           <tbody>
             {items.map((t, i) => (
-              <tr key={t.id} className={i % 2 ? "bg-[#FAFAF7]" : "bg-white"}>
-                <td className="px-3 py-2 font-mono">{t.date}</td>
-                <td className="px-3 py-2 capitalize">{t.status.replace("_", " ")}</td>
-                <td className="px-3 py-2 text-xs text-[#5C5A55]">{t.assigned_staff_id || "—"}</td>
-                <td className="px-3 py-2 text-xs font-mono">#{t.sequence || "—"}</td>
+              <tr key={t.id} className={i % 2 ? "bg-[#FAFAF7]" : "bg-white"} data-testid={`svc-row-${t.id}`}>
+                <td className="px-3 py-2 font-mono">{t.date || "—"}</td>
+                <td className="px-3 py-2 capitalize">{String(t.status || "pending").replace("_", " ")}</td>
+                <td className="px-3 py-2 text-xs font-mono">
+                  {t.request_no || (t.sequence ? `Task #${t.sequence}` : "Task")}
+                  {(t.package_name || t.service_category) && <span className="ml-1 font-sans text-[#8A8780]">· {t.package_name || t.service_category}</span>}
+                </td>
+                <td className="px-3 py-2 text-xs text-[#5C5A55]">{t.assigned_staff_name || "—"}</td>
+                <td className="px-3 py-2 text-xs font-mono">{t.invoice_no || "—"}</td>
               </tr>
             ))}
           </tbody>

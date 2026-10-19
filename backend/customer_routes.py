@@ -1396,14 +1396,41 @@ async def customer_profile(cid: str, user: dict = Depends(get_current_user)):
 
     # Activity (audit logs)
     activity = await db.audit_logs.find(
-        {"tenant_id": tid, "target_id": cid}, {"_id": 0}
-    ).sort("at", -1).to_list(200)
+        {"tenant_id": tid, "$or": [{"target": cid}, {"target_id": cid}]}, {"_id": 0}
+    ).sort("timestamp", -1).to_list(200)
+    for a in activity:
+        a["at"] = a.get("at") or a.get("timestamp")
 
     # Services / tasks
     services = await db.tasks.find(
         {"tenant_id": tid, "customer_id": cid}, {"_id": 0}
     ).sort("date", -1).to_list(500)
-    svc_counts = {"pending": 0, "in_progress": 0, "completed": 0, "missed": 0}
+    # Iter 259 — customer service history lives mostly in service_requests.
+    sr_rows = await db.service_requests.find(
+        {"tenant_id": tid, "customer_id": cid, "status": {"$ne": "DELETED"},
+         "deleted_at": {"$in": [None, ""]}},
+        {"_id": 0, "id": 1, "request_no": 1, "status": 1, "scheduled_date": 1,
+         "preferred_date": 1, "created_at": 1, "completed_at": 1, "assigned_staff_id": 1,
+         "assigned_staff_name": 1, "service_category": 1, "package_name": 1,
+         "invoice_no": 1, "task_id": 1, "cancel_reason": 1},
+    ).to_list(1000)
+    sr_status = {"NEW": "pending", "SCHEDULED": "in_progress", "COMPLETED": "completed",
+                 "CANCELLED": "cancelled", "REJECTED": "cancelled"}
+    sr_task_ids = {r.get("task_id") for r in sr_rows if r.get("task_id")}
+    services = [t for t in services if t.get("id") not in sr_task_ids] + [{
+        **r, "source": "service_request",
+        "date": r.get("scheduled_date") or r.get("preferred_date") or (r.get("created_at") or "")[:10],
+        "status": sr_status.get(r.get("status"), (r.get("status") or "pending").lower()),
+    } for r in sr_rows]
+    staff_ids = list({t["assigned_staff_id"] for t in services
+                      if t.get("assigned_staff_id") and not t.get("assigned_staff_name")})
+    if staff_ids:
+        names = {u["id"]: u.get("name") or u.get("email") async for u in db.users.find(
+            {"id": {"$in": staff_ids}}, {"_id": 0, "id": 1, "name": 1, "email": 1})}
+        for t in services:
+            t.setdefault("assigned_staff_name", names.get(t.get("assigned_staff_id")))
+    services.sort(key=lambda t: t.get("date") or "", reverse=True)
+    svc_counts = {"pending": 0, "in_progress": 0, "completed": 0, "missed": 0, "cancelled": 0}
     for t in services:
         svc_counts[t.get("status", "pending")] = svc_counts.get(t.get("status", "pending"), 0) + 1
 
@@ -1435,9 +1462,10 @@ async def customer_profile(cid: str, user: dict = Depends(get_current_user)):
         {"tenant_id": tid, "customer_id": cid}, {"_id": 0}
     ).sort("created_at", -1).to_list(200)
     paid = [i for i in invoices if i.get("payment_status") == "paid"]
-    unpaid = [i for i in invoices if i.get("payment_status") == "unpaid"]
+    unpaid = [i for i in invoices if i.get("payment_status") not in ("paid", "draft", "cancelled", "void")]
     total_paid = sum(i.get("total", 0) for i in paid)
-    total_due = sum(i.get("total", 0) for i in unpaid)
+    total_due = round(sum(float(i["balance_due"]) if i.get("balance_due") is not None
+                          else float(i.get("total") or 0) for i in unpaid), 2)
     payments = await db.payments.find(
         {"tenant_id": tid, "customer_id": cid}, {"_id": 0}
     ).sort("created_at", -1).to_list(200)
@@ -1472,7 +1500,7 @@ async def customer_profile(cid: str, user: dict = Depends(get_current_user)):
     return {
         "customer": c,
         "activity": activity,
-        "services": {"counts": svc_counts, "items": services[:50]},
+        "services": {"counts": svc_counts, "items": services[:100]},
         "waste": {
             "total_kg": round(total_kg, 2),
             "total_co2_kg": round(total_co2, 2),
