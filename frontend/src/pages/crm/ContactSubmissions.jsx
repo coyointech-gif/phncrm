@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
+import { useAuth } from "../../lib/auth";
+import { LeadDateFilter, DownloadBtn } from "../../components/crm/LeadDateFilter";
+import { rangeFor, inRange, exportContactsCsv } from "./leadExport";
 import {
   ArrowsClockwise, Funnel, Trash, EnvelopeSimple, Phone, Calendar, User,
   X, ChatCircleDots, Buildings, Globe, ChartLineUp, Lightning,
@@ -48,11 +51,16 @@ export default function ContactSubmissions() {
   };
   useEffect(() => { load(); }, []);
 
+  const { can } = useAuth();
+  const canExport = can(["superadmin", "admin"]);
+  const [preset, setPreset] = useState("all");
+  const [custom, setCustom] = useState({ from: "", to: "" });
+  const range = rangeFor(preset, custom);
   const filtered = useMemo(() => rows.filter((r) => {
     if (filter.status && r.status !== filter.status) return false;
     if (filter.role && r.role !== filter.role) return false;
-    return true;
-  }), [rows, filter]);
+    return inRange(r.created_at, range);
+  }), [rows, filter, range[0], range[1]]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setStatus = async (lid, status) => {
     setBusy((b) => ({ ...b, [lid]: true }));
@@ -116,9 +124,14 @@ export default function ContactSubmissions() {
           <option value="">All visitor types</option>
           {Object.keys(ROLE_LABEL).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
         </select>
+        <LeadDateFilter preset={preset} setPreset={setPreset} custom={custom} setCustom={setCustom} testPrefix="contact" />
         <span className="text-[10px] text-[#8A8780] inline-flex items-center gap-1 ml-auto">
           <Globe size={10} /> Source · homepage / Section I lead form
         </span>
+        {canExport && (
+          <DownloadBtn label={`Download CSV (${filtered.length})`} testid="contact-download-csv" disabled={!filtered.length}
+                       onClick={() => exportContactsCsv(filtered, range)} />
+        )}
       </div>
 
       <div className="grid lg:grid-cols-3 gap-5">

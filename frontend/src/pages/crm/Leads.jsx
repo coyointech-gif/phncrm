@@ -4,6 +4,8 @@ import { api, formatApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { toast } from "sonner";
 import { Plus, X, Phone, Trash, Clock, Chat, EnvelopeSimple, Globe } from "@phosphor-icons/react";
+import { LeadDateFilter, DownloadBtn } from "../../components/crm/LeadDateFilter";
+import { rangeFor, inRange, exportLeadsCsv, exportLeadsPdf, delayHrs, delayLevel, fmtDelay, fmtDate } from "./leadExport";
 
 const STATUSES = ["new", "contacted", "interested", "converted", "lost"];
 const STATUS_COLOR = {
@@ -52,6 +54,10 @@ const relativeAgo = (iso) => {
 
 export default function Leads() {
   const { can } = useAuth();
+  const canExport = can(["superadmin", "admin"]);
+  const [preset, setPreset] = useState("all");
+  const [custom, setCustom] = useState({ from: "", to: "" });
+  const [stage, setStage] = useState("");
   const canEdit = can(["superadmin", "admin", "manager", "service_coordinator", "office_staff", "office"]);
   const [leads, setLeads] = useState([]);
   const [pipeline, setPipeline] = useState([]);
@@ -100,12 +106,16 @@ export default function Leads() {
     try { await api.delete(`/leads/${id}`); load(); } catch (e) { toast.error(formatApiError(e)); }
   };
 
+  const range = rangeFor(preset, custom);
+  const dated = useMemo(() => leads.filter(l => inRange(l.created_at, range)),
+    [leads, range[0], range[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visible = stage ? dated.filter(l => l.status === stage) : dated;
   // Group leads by status once per render
   const grouped = useMemo(() => {
     const g = Object.fromEntries(STATUSES.map(s => [s, []]));
-    leads.forEach(l => { if (g[l.status]) g[l.status].push(l); });
+    dated.forEach(l => { if (g[l.status]) g[l.status].push(l); });
     return g;
-  }, [leads]);
+  }, [dated]);
 
   return (
     <AppShell title="Leads Pipeline" subtitle="Module 4 · CRM"
@@ -116,11 +126,31 @@ export default function Leads() {
         </button>
       }
     >
+      <div className="mb-4 bg-white border border-[#E5E2D9] rounded-md p-3 flex items-center gap-3 flex-wrap" data-testid="leads-toolbar">
+        <LeadDateFilter preset={preset} setPreset={setPreset} custom={custom} setCustom={setCustom} testPrefix="leads" />
+        <div className="flex items-center gap-1 flex-wrap" data-testid="leads-stage-tabs">
+          {[["", "All", dated.length], ...STATUSES.map(s => [s, s, grouped[s]?.length || 0])].map(([k, l, n]) => (
+            <button key={k || "all"} onClick={() => setStage(k)} data-testid={`leads-stage-${k || "all"}`}
+                    className={`h-8 px-3 rounded-full text-xs capitalize border transition-colors ${stage === k ? "bg-[#1A1A1A] text-white border-[#1A1A1A]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+              {l} <span className="font-mono opacity-70">{n}</span>
+            </button>
+          ))}
+        </div>
+        {canExport && (
+          <div className="ml-auto flex gap-2">
+            <DownloadBtn label="Download CSV" testid="leads-download-csv" disabled={!visible.length}
+                         onClick={() => exportLeadsCsv(visible, range, stage)} />
+            <DownloadBtn label="Download PDF" testid="leads-download-pdf" disabled={!visible.length}
+                         onClick={() => exportLeadsPdf(visible, range, stage, stage ? [stage] : STATUSES)} />
+          </div>
+        )}
+      </div>
       <StaleLegend/>
+      {stage ? <StageTable leads={visible} now={now} /> :
       <div className="grid grid-cols-5 gap-4 overflow-x-auto" data-testid="kanban">
         {STATUSES.map(s => {
           const items = grouped[s] || [];
-          const total = pipeline.find(p => p.status === s)?.count || 0;
+          const total = preset === "all" ? (pipeline.find(p => p.status === s)?.count || 0) : items.length;
           return (
             <div key={s} className="bg-white border border-[#E5E2D9] rounded-md flex flex-col min-w-[240px]">
               <div className="px-4 py-3 border-b border-[#E5E2D9] flex items-center gap-2">
@@ -139,7 +169,7 @@ export default function Leads() {
             </div>
           );
         })}
-      </div>
+      </div>}
 
       {open && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setOpen(false)}>
@@ -173,6 +203,37 @@ export default function Leads() {
         </div>
       )}
     </AppShell>
+  );
+}
+
+const DELAY_CLS = { stale: "text-[#7A2E18] font-semibold", warn: "text-[#7A5A11] font-semibold", ok: "text-[#5C5A55]" };
+
+function StageTable({ leads, now }) {
+  return (
+    <div className="bg-white border border-[#E5E2D9] rounded-md overflow-x-auto" data-testid="leads-stage-table">
+      <table className="w-full text-sm">
+        <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
+          <tr>{["Lead", "Phone", "Source", "Status", "Captured", "Last updated", "Delay"].map(h => <th key={h} className="text-left px-3 py-2">{h}</th>)}</tr>
+        </thead>
+        <tbody>
+          {leads.length === 0 && <tr><td colSpan={7} className="px-3 py-10 text-center text-[#8A8780]">No leads in this stage for the selected dates.</td></tr>}
+          {leads.map((l, i) => {
+            const h = delayHrs(l, now);
+            return (
+              <tr key={l.id} className={i % 2 ? "bg-[#FAFAF7]" : ""} data-testid={`leads-row-${l.id}`}>
+                <td className="px-3 py-2 font-medium">{l.name}</td>
+                <td className="px-3 py-2 font-mono text-xs">{l.phone}</td>
+                <td className="px-3 py-2 text-xs">{sourceMeta(l.source).label}</td>
+                <td className="px-3 py-2 text-xs capitalize">{l.status}</td>
+                <td className="px-3 py-2 text-xs">{fmtDate(l.created_at)}</td>
+                <td className="px-3 py-2 text-xs">{fmtDate(l.updated_at || l.created_at)}</td>
+                <td className={`px-3 py-2 text-xs ${DELAY_CLS[delayLevel(h)]}`} data-testid={`leads-delay-${l.id}`}>{fmtDelay(h)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -224,7 +285,7 @@ function LeadCard({ lead, status, canEdit, now, onMove, onDelete }) {
       <div className="mt-2 pt-2 border-t border-dashed border-[#E5E2D9] space-y-0.5">
         <div className="text-[10px] text-[#8A8780] flex items-center gap-1">
           <Clock size={9}/>
-          <span>Recorded {relativeAgo(lead.created_at)}</span>
+          <span>Captured {relativeAgo(lead.created_at)}</span>
           <span className="opacity-60">·</span>
           <span title={new Date(lead.created_at).toLocaleString()} className="font-mono">
             {new Date(lead.created_at).toLocaleString([], {
@@ -237,9 +298,9 @@ function LeadCard({ lead, status, canEdit, now, onMove, onDelete }) {
           stale.level === "warn"  ? "text-[#7A5A11] font-medium" : "text-[#8A8780]"
         }`}>
           <Clock size={9}/>
-          {stale.hrs >= 1
-            ? `${Math.floor(stale.hrs)}h in ${status}`
-            : `just moved to ${status}`}
+          <span data-testid={`lead-delay-${lead.id}`}>
+            Status: <b className="capitalize">{status}</b> · Delay {fmtDelay(stale.hrs)}
+          </span>
         </div>
       </div>
 
