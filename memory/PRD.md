@@ -13578,3 +13578,9 @@ automatically without operator intervention.
 - Report: staff can't open State in Customer Mgmt → New Customer; superadmin can. Prod logs: /api/locations 100% 200, not role-gated, single tenant, 1827 locations (1 state Kerala). Not reproducible server-side; likely silent client failure / stale bundle.
 - Fix: CustomerForm loads locations level-by-level (/locations?type=&parent_id=) via useLocLevel hook with 1 auto-retry, "Loading states…" placeholder, visible error + Retry (cf-location-error / cf-location-retry). Verified in preview as manager (Kerala → 15 districts).
 - Pending: user redeploy + staff hard refresh; if persists, need staff screenshot/device info.
+
+## 2026-06 · Iter 261 — CRM Leads Pipeline exports + filters
+- Leads.jsx: date filter (All/Today/This week/This month/Last month/Custom on created_at), stage tabs All/New/Contacted/Interested/Converted/Lost with counts, stage table (Captured, Last updated, Delay colour 24h/34h), cards show Captured + Status + Delay; CSV + landscape PDF (stage summary box + table) of filtered leads.
+- ContactSubmissions.jsx: same date filter + Download CSV (filtered rows).
+- Downloads visible only to superadmin/admin. Shared: pages/crm/leadExport.js, components/crm/LeadDateFilter.jsx. Client-side export.
+- Tested: /app/test_reports/iteration_260.json — all pass.

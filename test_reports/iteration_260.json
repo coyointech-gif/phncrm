@@ -1,0 +1,33 @@
+{
+  "summary": "Frontend-only test of Leads Pipeline export/date-filter/stage tabs and Contact Submissions date filter + CSV. All requested features work for superadmin/admin; downloads hidden for manager. office_staff cannot open /crm/leads at all in this env ('Access revoked' from role-permission config, pre-existing, not caused by this feature).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "verified": [
+    "leads-toolbar renders; leads-date-preset all/today/this_week/this_month/last_month/custom change stage-tab counts (All 35 -> today 1 -> this_month 13 -> last_month 0); custom shows leads-date-from/to; empty range disables download buttons",
+    "Stage tabs show counts; selecting a stage shows leads-stage-table with columns Lead, Phone, Source, Status, Captured, Last updated, Delay; All returns to kanban",
+    "leads-delay-{id} colouring: fresh = neutral #5C5A55, >34h = #7A2E18 bold; kanban cards show 'Captured ...' and lead-delay-{id} 'Status: X · Delay Nh'",
+    "CSV leads_new_2026-10-22_to_2026-10-22.csv / leads_all_all-time.csv (35 rows), header Name,Phone,Email,Source,Location,Stage,Captured,Last updated,Delay,Notes; commas/quotes escaped correctly",
+    "PDF leads_<stage>_<range>.pdf downloads; MediaBox 841.89x595.28 = A4 landscape",
+    "Moving a lead new->contacted updates counts and delay resets to <1h",
+    "Contact Submissions: contact-download-csv shows count (12), downloads contact-submissions_all_all-time.csv with 12 rows; date presets/custom + status filter update count and CSV (custom 2026-10-01..08 -> 5 rows); KPIs remain unfiltered",
+    "Role visibility: admin sees leads CSV/PDF + contact CSV; manager sees none but page and date filter work"
+  ],
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Minor: office_staff gets 'Access revoked' on /crm/leads (role permission config) although canEdit includes office_staff — confirm intended; unrelated to this feature.",
+    "Minor: CSV values not guarded against formula injection (cells beginning with =,+,-,@) — leads come from public forms.",
+    "Minor: Contact Submissions empty-state text says 'No submissions yet' even when filters/date range just exclude rows.",
+    "Minor: Kanban column header uses server pipeline count when preset=all but stage tabs use client count; could diverge if /leads is capped/paginated."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100%"},
+  "seed_data_creation": "Created TEST_Export Lead via API and deleted it afterwards",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Tokens minted with PYTHONPATH=/app/backend python script (from core import db, create_access_token) and set as localStorage rescigo_token. office_staff is blocked from /crm/leads and /crm/contact-submissions by route/permission config."
+}
