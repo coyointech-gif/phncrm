@@ -13584,3 +13584,9 @@ automatically without operator intervention.
 - ContactSubmissions.jsx: same date filter + Download CSV (filtered rows).
 - Downloads visible only to superadmin/admin. Shared: pages/crm/leadExport.js, components/crm/LeadDateFilter.jsx. Client-side export.
 - Tested: /app/test_reports/iteration_260.json — all pass.
+
+## 2026-06 · Iter 262 — Event loop frozen by sync Razorpay SDK (prod, all users)
+- Deployer RCA: single uvicorn worker; sync razorpay SDK calls (order.payments / payment.fetch / order.create) ran on the event loop with NO timeout; a hung Razorpay socket (RemoteDisconnected) froze every request → /locations etc 20s timeouts, /health 503.
+- Fix: payment_providers.TimeoutSession (4s connect/10s read) + make_rzp_client + rzp_call (asyncio.to_thread); fetch_payment/fetch_order_payments now async (callers awaited in me_service_requests_routes, customer_wallet_routes reconcile, payment_routes webhook); all order.create in payment_routes (4), training_routes, provider offloaded. FCM messaging.send offloaded via _fcm_send_async.
+- Verified: loop keeps ticking during real Razorpay calls; razorpay/wallet tests same as before (2 pre-existing failures unchanged).
+- Remaining (secondary): high-frequency polling endpoints; consider >1 uvicorn worker.

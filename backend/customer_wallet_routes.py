@@ -778,7 +778,7 @@ async def _reconcile_pending_recharges(tenant_id: Optional[str] = None,
         if not oid:
             continue
         try:
-            payments = p.fetch_order_payments(oid) or []
+            payments = await p.fetch_order_payments(oid) or []
         except Exception as e:  # noqa: BLE001
             errors.append({"order_id": oid, "error": str(e)})
             continue

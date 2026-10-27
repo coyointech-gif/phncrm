@@ -680,7 +680,7 @@ async def create_enrollment_payment_order(enr_id: str,
     key_id + prefill ready for the Razorpay Checkout JS SDK. The resulting
     `db.payments` row is tagged with related_kind=training_enrollment."""
     import hashlib as _hashlib  # noqa: F401
-    import razorpay
+    from payment_providers import make_rzp_client, rzp_call
     tid = me["tenant_id"]
     enr = await db.training_enrollments.find_one(
         {"id": enr_id, "trainee_id": me["id"], "tenant_id": tid}, {"_id": 0},
@@ -696,7 +696,7 @@ async def create_enrollment_payment_order(enr_id: str,
     secret = os.environ.get("RAZORPAY_KEY_SECRET", "")
     if not key or not secret:
         raise HTTPException(503, "Razorpay is not configured on the server")
-    client = razorpay.Client(auth=(key, secret))
+    client = make_rzp_client(key, secret)
     client.set_app_details({"title": "Rescigo Academy", "version": "1.0"})
     trainee = await db.training_users.find_one({"id": me["id"]}, {"_id": 0})
     notes = {
@@ -704,7 +704,7 @@ async def create_enrollment_payment_order(enr_id: str,
         "course_id": enr.get("course_id"), "trainee_id": me["id"],
         "trainee_email": me["email"],
     }
-    order = client.order.create({
+    order = await rzp_call(client.order.create, {
         "amount": amount_paise, "currency": "INR",
         "receipt": f"TRN-{enr_id[:32]}", "payment_capture": 1, "notes": notes,
     })

@@ -103,9 +103,20 @@ def _fcm_send(token: str, title: str, body: str, data: Optional[dict] = None) ->
         # Token might be stale — cleanup deleted / not registered errors
         s = str(e).lower()
         if "registration-token-not-registered" in s or "invalid-registration-token" in s:
-            asyncio.create_task(db.fcm_tokens.delete_one({"token": token}))
+            _STALE_TOKENS.append(token)
         log.warning("FCM send failed: %s", e)
         return False
+
+
+_STALE_TOKENS: list = []
+
+
+async def _fcm_send_async(token: str, title: str, body: str, data: Optional[dict] = None) -> bool:
+    """Run the blocking FCM SDK send off the event loop."""
+    ok = await asyncio.to_thread(_fcm_send, token, title, body, data)
+    while _STALE_TOKENS:
+        await db.fcm_tokens.delete_one({"token": _STALE_TOKENS.pop()})
+    return ok
 
 
 # ─── Pydantic ────────────────────────────────────────────
@@ -174,7 +185,7 @@ async def send_test(cust: dict = Depends(get_current_customer)):
         raise HTTPException(404, "No FCM devices registered")
     sent, failed = 0, 0
     for t in tokens:
-        ok = _fcm_send(t["token"],
+        ok = await _fcm_send_async(t["token"],
                         "Rigo says",
                         "This is a test alarm from Rescigo Health.",
                         {"open_url": "/me/health/pills", "kind": "test"})
@@ -293,7 +304,7 @@ async def _scan_and_push():
         dose = r.get("dosage") or ""
         body = f"Time for {med}" + (f" · {dose}" if dose else "")
         for t in tokens:
-            _fcm_send(t["token"], "Rigo says",
+            await _fcm_send_async(t["token"], "Rigo says",
                        body,
                        {"open_url": "/me/health/pills",
                         "reminder_id": r["id"],

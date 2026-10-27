@@ -723,7 +723,7 @@ async def _cross_check_payment(provider, payment_id: str, order_id: str,
     """Verify a Razorpay payment id: fetched, captured, on the right
     order, and (when known) at the right amount. Raises HTTPException
     when something looks off; returns the payment dict on success."""
-    payment = provider.fetch_payment(payment_id)
+    payment = await provider.fetch_payment(payment_id)
     if not payment:
         raise HTTPException(400, "Payment fetch failed — unable to verify capture")
     if payment.get("demo"):
@@ -903,7 +903,7 @@ async def me_sr_refresh_payment(rid: str,
     provider = get_provider("razorpay")
     if not provider:
         raise HTTPException(503, "Razorpay is not configured")
-    payments = provider.fetch_order_payments(order_id)
+    payments = await provider.fetch_order_payments(order_id)
     captured = next((p for p in payments if p.get("status") == "captured"), None)
     if not captured:
         return {"already_paid": False,

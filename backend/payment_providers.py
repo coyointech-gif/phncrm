@@ -9,10 +9,12 @@ Used by:
   • commerce_routes — partner-order checkout
 """
 import os
+import asyncio
 import logging
 from typing import Optional, Protocol
 
 import razorpay
+import requests
 
 from core import new_id
 
@@ -35,6 +37,23 @@ class PaymentProvider(Protocol):
 # Razorpay — live SDK
 # ============================================================
 _RZP_CLIENT: Optional[razorpay.Client] = None
+RZP_TIMEOUT = (4, 10)  # connect, read seconds
+
+
+class TimeoutSession(requests.Session):
+    """requests.Session that never waits forever on Razorpay."""
+    def request(self, *args, **kwargs):
+        kwargs.setdefault("timeout", RZP_TIMEOUT)
+        return super().request(*args, **kwargs)
+
+
+def make_rzp_client(kid: str, ksec: str) -> razorpay.Client:
+    return razorpay.Client(session=TimeoutSession(), auth=(kid, ksec))
+
+
+async def rzp_call(fn, *args):
+    """Run a blocking Razorpay SDK call off the event loop."""
+    return await asyncio.to_thread(fn, *args)
 
 
 def _rzp_client() -> Optional[razorpay.Client]:
@@ -46,7 +65,7 @@ def _rzp_client() -> Optional[razorpay.Client]:
     ksec = os.environ.get("RAZORPAY_KEY_SECRET")
     if not kid or not ksec:
         return None
-    _RZP_CLIENT = razorpay.Client(auth=(kid, ksec))
+    _RZP_CLIENT = make_rzp_client(kid, ksec)
     return _RZP_CLIENT
 
 
@@ -85,7 +104,7 @@ class RazorpayProvider:
         receipt = (meta.get("order_no") or meta.get("invoice_no")
                     or new_id()[:24])[:40]
         try:
-            order = client.order.create({
+            order = await rzp_call(client.order.create, {
                 "amount": int(amount),
                 "currency": currency,
                 "receipt": receipt,
@@ -122,7 +141,7 @@ class RazorpayProvider:
         except Exception:  # noqa: BLE001
             return False
 
-    def fetch_payment(self, payment_id: str) -> Optional[dict]:
+    async def fetch_payment(self, payment_id: str) -> Optional[dict]:
         """Iter 200 · Cross-check helper for razorpay-verify.
 
         Returns the Razorpay payment dict (status, amount, order_id, etc.)
@@ -136,12 +155,12 @@ class RazorpayProvider:
             return {"id": payment_id, "status": "captured",
                      "amount": 0, "order_id": None, "demo": True}
         try:
-            return client.payment.fetch(payment_id)
+            return await rzp_call(client.payment.fetch, payment_id)
         except Exception:  # noqa: BLE001
             logger.exception("Razorpay payment.fetch failed for %s", payment_id)
             return None
 
-    def fetch_order_payments(self, order_id: str) -> list:
+    async def fetch_order_payments(self, order_id: str) -> list:
         """Iter 202 · List all payments for a given Razorpay Order.
 
         Powers the /refresh-payment poll so a customer who closed their
@@ -153,7 +172,7 @@ class RazorpayProvider:
         if client is None:
             return []
         try:
-            resp = client.order.payments(order_id)
+            resp = await rzp_call(client.order.payments, order_id)
             return list((resp or {}).get("items") or [])
         except Exception:  # noqa: BLE001
             logger.exception("Razorpay order.payments failed for %s", order_id)

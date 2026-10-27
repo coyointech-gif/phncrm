@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 import razorpay
+from payment_providers import make_rzp_client, rzp_call
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -43,7 +44,7 @@ def _client() -> razorpay.Client:
     secret = os.environ.get("RAZORPAY_KEY_SECRET", "")
     if not key or not secret:
         raise HTTPException(503, "Razorpay is not configured on the server")
-    c = razorpay.Client(auth=(key, secret))
+    c = make_rzp_client(key, secret)
     c.set_app_details({"title": "Rescigo Health", "version": "1.0"})
     return c
 
@@ -93,7 +94,7 @@ async def create_order(body: OrderIn, customer: dict = Depends(get_current_custo
         "customer_name": (customer.get("name") or "")[:80],
     }
     try:
-        order = _client().order.create({
+        order = await rzp_call(_client().order.create, {
             "amount": amount_paise,
             "currency": "INR",
             "receipt": receipt,
@@ -238,7 +239,7 @@ async def create_pay_all_order(customer: dict = Depends(get_current_customer)):
         "invoice_count": str(len(invs)),
     }
     try:
-        order = _client().order.create({
+        order = await rzp_call(_client().order.create, {
             "amount": amount_paise, "currency": "INR",
             "receipt": receipt, "payment_capture": 1, "notes": notes,
         })
@@ -531,7 +532,7 @@ async def create_public_order(body: PublicOrderIn):
         "source": "ebill_public",
     }
     try:
-        order = _client().order.create({
+        order = await rzp_call(_client().order.create, {
             "amount": amount_paise,
             "currency": "INR",
             "receipt": receipt,
@@ -761,7 +762,7 @@ async def razorpay_webhook(request: Request):
                     from payment_providers import get_provider
                     provider = get_provider("razorpay")
                     if provider:
-                        payments = provider.fetch_order_payments(order_id)
+                        payments = await provider.fetch_order_payments(order_id)
                         captured = next((p for p in payments if p.get("status") == "captured"), None)
                         if captured:
                             payment_id = captured.get("id")
@@ -1026,7 +1027,7 @@ async def quickpay_order(body: QuickpayOrderIn):
         "invoice_count": str(len(invs)),
     }
     try:
-        order = _client().order.create({
+        order = await rzp_call(_client().order.create, {
             "amount": amount_paise, "currency": "INR",
             "receipt": receipt, "payment_capture": 1, "notes": notes,
         })
