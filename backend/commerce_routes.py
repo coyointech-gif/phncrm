@@ -13,7 +13,7 @@ once the live key is wired (same flow already used for waste invoices).
 """
 import logging
 from datetime import datetime, timezone
-from typing import Optional, List
+from typing import Literal, Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -47,7 +47,7 @@ class ProductIn(BaseModel):
     type: str = "sale"                    # sale | rental
     unit: str = "unit"                    # piece, pack, day, hour
     image_url: Optional[str] = None
-    product_category: Optional[str] = Field(default=None, max_length=40)
+    product_category: Optional[Literal["", "prescription", "otc", "baby_care", "personal_care", "wellness", "other"]] = None
     pack_info: Optional[str] = Field(default=None, max_length=60)
     # Pricing — interpret per `type`
     price: Optional[float] = None         # sale: per-unit
@@ -65,7 +65,7 @@ class ProductUpdate(BaseModel):
     sku: Optional[str] = None
     unit: Optional[str] = None
     image_url: Optional[str] = None
-    product_category: Optional[str] = Field(default=None, max_length=40)
+    product_category: Optional[Literal["", "prescription", "otc", "baby_care", "personal_care", "wellness", "other"]] = None
     pack_info: Optional[str] = Field(default=None, max_length=60)
     price: Optional[float] = None
     daily_rate: Optional[float] = None

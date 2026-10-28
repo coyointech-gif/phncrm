@@ -22,12 +22,12 @@ const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { minimumFractio
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 export function openState(p) {
-  const now = new Date();
+  const ist = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata" }));
   const days = (p.days_open || []).map(d => d.slice(0, 3).toLowerCase());
-  const openDay = !days.length || days.includes(DAYS[now.getDay()]);
+  const openDay = !days.length || days.includes(DAYS[ist.getDay()]);
   if (!openDay) return { label: "Closed today", open: false };
   if (!p.hours_open || !p.hours_close) return { label: "Open today", open: true, soft: true };
-  const hm = now.toTimeString().slice(0, 5);
+  const hm = `${String(ist.getHours()).padStart(2, "0")}:${String(ist.getMinutes()).padStart(2, "0")}`;
   const open = hm >= p.hours_open && hm <= p.hours_close;
   return { label: open ? "Open now" : hm < p.hours_open ? "Opens later" : "Closed now", open };
 }
@@ -59,36 +59,34 @@ function PartnerRow({ p, i }) {
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-start gap-2">
-            <div className="flex-1 min-w-0 font-display font-bold text-[16px] text-[#111827] truncate">{p.name}</div>
-            {p.home_delivery && (
-              <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-[#15803D] bg-[#ECFDF3] rounded-full px-2 py-0.5" data-testid={`partner-home-delivery-${p.id}`}>
-                <CheckCircle size={12} weight="fill" /> Home delivery
-              </span>
-            )}
+            <div className="flex-1 min-w-0 font-display font-bold text-[16px] text-[#111827] leading-snug line-clamp-2">{p.name}</div>
+            <span className="shrink-0 text-[13px] font-semibold text-[#DC2626] bg-[#FFF1F1] rounded-lg px-3 py-1 inline-flex items-center gap-1">View <ArrowRight size={12} weight="bold" /></span>
           </div>
+          {p.home_delivery && (
+            <span className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#15803D] bg-[#ECFDF3] rounded-full px-2 py-0.5" data-testid={`partner-home-delivery-${p.id}`}>
+              <CheckCircle size={12} weight="fill" /> Home delivery
+            </span>
+          )}
           {(p.address || p.business_name) && (
             <div className="flex items-center gap-1.5 text-[13px] text-[#6B7280] mt-0.5">
               <MapPin size={13} className="shrink-0" /><span className="truncate">{p.address || p.business_name}</span>
             </div>
           )}
-          <div className="flex items-center justify-between gap-2 mt-0.5">
-            <div className="flex items-center gap-1.5 text-[13px] min-w-0 whitespace-nowrap overflow-hidden">
-              <Clock size={13} className="text-[#6B7280] shrink-0" />
-              <span className={st.open ? "text-[#15803D] font-medium" : "text-[#9CA3AF]"} data-testid={`partner-open-${p.id}`}>{st.label}</span>
-              {p.hours_open && <span className="text-[#6B7280] truncate">· {p.hours_open} – {p.hours_close}</span>}
-            </div>
-            <span className="shrink-0 text-[13px] font-semibold text-[#DC2626] bg-[#FFF1F1] rounded-lg px-3 py-1 inline-flex items-center gap-1">View <ArrowRight size={12} weight="bold" /></span>
+          <div className="flex items-center gap-1.5 text-[13px] mt-0.5 min-w-0 whitespace-nowrap overflow-hidden">
+            <Clock size={13} className="text-[#6B7280] shrink-0" />
+            <span className={st.open ? "text-[#15803D] font-medium" : "text-[#9CA3AF]"} data-testid={`partner-open-${p.id}`}>{st.label}</span>
+            {p.hours_open && <span className="text-[#6B7280] truncate">· {p.hours_open} – {p.hours_close}</span>}
           </div>
         </div>
       </div>
-      <div className="mt-3 pt-3 border-t border-[#F3F4F6] grid grid-cols-2 gap-2 text-[12px] text-[#374151]">
+      <div className="mt-3 pt-3 border-t border-[#F3F4F6] grid grid-cols-2 items-center gap-2 text-[12px] text-[#374151]">
         <span className="inline-flex items-center gap-1.5 min-w-0" data-testid={`partner-delivery-${p.id}`}>
           <Moped size={16} className="text-[#DC2626] shrink-0" /><span className="truncate">{deliveryText(p)}</span>
         </span>
         <span className="inline-flex items-center gap-1.5 min-w-0 border-l border-[#F3F4F6] pl-2">
           {p.offer_text ? <Tag size={16} className="text-[#DC2626] shrink-0" /> : km != null ? <NavigationArrow size={16} className="text-[#DC2626] shrink-0" /> : <Package size={16} className="text-[#DC2626] shrink-0" />}
           <span className="truncate" data-testid={`partner-distance-${p.id}`}>
-            {p.offer_text || p.highlight_text || (km != null ? `${km} km by road` : pretty(p.service_mode) || "Trusted partner")}
+            {p.offer_text || p.highlight_text || (km != null ? `${km} km by road` : "Trusted partner")}
           </span>
         </span>
       </div>

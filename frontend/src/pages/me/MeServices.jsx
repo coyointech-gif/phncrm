@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useParams } from "react-router-dom";
 import { custApi } from "../../lib/customerApi";
 import { openRazorpay } from "../../lib/razorpay";
@@ -500,8 +501,8 @@ function CheckoutModal({ lines, partner, onClose, onQty }) {
     setBusy(false);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-3 overflow-auto"
+  return createPortal(
+    <div className="fixed inset-0 z-[60] bg-black/40 flex items-end sm:items-center justify-center p-3 overflow-auto"
           onClick={onClose} data-testid="checkout-modal">
       <div className="bg-white rounded-t-2xl sm:rounded-xl w-full max-w-md p-6 space-y-4"
             onClick={e => e.stopPropagation()}>
@@ -604,7 +605,8 @@ function CheckoutModal({ lines, partner, onClose, onQty }) {
             : `You'll pay ${partner.name} directly on delivery.`}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

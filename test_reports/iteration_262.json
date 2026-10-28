@@ -1,0 +1,44 @@
+{
+  "summary": "Tested the health service partner and pharmacy redesign on both backend and frontend. Backend: 6 of 7 pytest checks passed. Road distance comes from OSRM, partner fields round-trip through the admin PUT, product_category/pack_info work on create and update, and one order holds several items (stock comes back on cancel). The one failure: product_category accepts any string. Frontend at 390x844: on /me/services/pharmacy, equipment_rental and biohazard, cards sit 16px from both edges with no horizontal overflow. Delivery text comes from travel time (e.g. 'Delivery in 33–48 mins'; 'Delivery in 40–60 mins' when there is no lat/lng) and distance shows 'N km by road'. The home-delivery and open-now filters, search and the empty state work. The Apollo shop works: category tabs (All/OTC/Baby Care/More/Wellness), search, Add→stepper, minus to 0 removes the item, the cart bar is centred (12px each side, above the nav) and the chat button is hidden while the cart shows. The checkout modal shows lines with +/− that sync with the cart, and a cash-on-delivery order created one order with 2 items, which was then cancelled. On the Doctors, Labs and Ambulance pages, cards are padded with no overflow. The ambulance Map view does not cover the bottom nav, which stays tappable at every scroll position. The admin Service Partners form fields save, and the partner portal product category, pack info and image URL fields save.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST/PUT /api/service-partners/me/products", "issue": "product_category is not checked against the allowed list (prescription/otc/baby_care/personal_care/wellness/other). 'zzz_bogus' is accepted with 200. Use a Literal/enum or a validator."},
+      {"endpoint": "PUT /api/service-partners/me/products/{pid}", "issue": "The patch drops None values, so a field can't be set back to null. Only an empty string clears pack_info, image_url or product_category."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CheckoutModal on partner shop (MeServices.jsx)", "issue": "The bottom tab nav (fixed z-40, outside main) draws ON TOP of the checkout modal and its backdrop. MeLayout's <main className='isolate'> traps the modal's z-50 inside main's stacking context. Users can tap Home/Health while the modal is open, and the nav covers about the last 60px of the modal's scroll area. At 390x667 the Pay/Place order button is only 5px above the nav. With more lines or rental days it can end up under the nav. Fix: render the modal through a portal to document.body (or a z-index above the nav), or give the modal container bottom padding equal to the nav height plus the safe area.", "selector": "[data-testid=checkout-modal], nav", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/me/services/pharmacy list card", "issues": [
+        "When a partner has no lat/lng and no offer or highlight, the bottom-right cell shows pretty(service_mode), e.g. 'Both' with a package icon. This means nothing to customers. Show 'Trusted partner' or the service radius instead.",
+        "At 390px, when the Home delivery badge shows, the name is cut off ('Apollo Pharmac…') and the hours are cut off ('09:00 – 21…') because of the View button. Consider moving the hours or the View button to their own line.",
+        "The floating chat button covers the 'View' button on the second card of the partner list."
+      ]},
+      {"screen": "Open/closed label", "issue_note": "openState() uses the device's local time. That is fine for users in India, but the browser in the preview test ran on UTC, so every card showed 'Opens later'. Consider using Asia/Kolkata or the partner's timezone explicitly.", "issues": ["Open-now filter depends on device timezone"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter262_partner_redesign.py", "/app/test_reports/pytest/pytest_iter262.xml"],
+  "action_items": [
+    "Render CheckoutModal (and other /me modals) through a portal, or raise them above the bottom nav. The nav currently sits on top of the modal because <main> is 'isolate'.",
+    "Check product_category against the allowed list in ProductIn and ProductUpdate.",
+    "Partner card fallback text: don't show the raw service_mode ('Both').",
+    "Optional: fix the cut-off name and hours on narrow cards, and the chat button covering the list's View button."
+  ],
+  "critical_code_review_comments": [
+    "MeServices.jsx still contains about 240 lines of dead code (OldServicePartners and the old detail page, with an eslint-disable). Remove it. The old CheckoutModal call there passes 'product=' to the new lines-based signature and would crash if it were ever mounted.",
+    "index.css defines .no-scrollbar twice (lines ~354 and ~368).",
+    "_ROAD_CACHE is an in-process dict that gets wiped completely once it passes 5000 entries. It is fine for now but is not shared across workers.",
+    "list_partners_for_customer only works out road distance for the first 15 partners. Partners after that fall back to haversine distance, and the list is still sorted by haversine rather than road distance."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter262_partner_redesign.py"],
+  "success_rate": {"backend": "86% (6/7, the 1 failure is minor validation)", "frontend": "95% (all requested flows work; 1 medium bug: nav stacks over the checkout modal)"},
+  "seed_data_creation": "Temporary TEST_ products (otc/baby_care/wellness) were created on Apollo Pharmacy and deleted. Apollo home_delivery/offer were set and then reset to false/empty strings (they were null originally). Test orders RSG-ORD-2026-000007 and -000008 were created and cancelled, and stock was restored.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Customer 9019069059 has last_location of about 8.4668,77.0024, so OSRM road distance shows for Apollo (12.51 km) and one other pharmacy. 'sam' has no lat/lng. Partner token: mint with service_partners_routes.create_service_partner_token, using service_partner_users where partner_id is Apollo. The ambulance page opens in Map view by default; amb-card-* only exists after clicking amb-view-list.",
+  "rca of the issue": "Nav over the modal: MeLayout.jsx:195 puts `relative isolate` on <main>, which creates a new stacking context. CheckoutModal (fixed z-50) is rendered inside main, so its z-index only counts inside main. The bottom nav (fixed z-40) is a sibling of main and paints above everything inside it, including the modal backdrop. Repro: open the Apollo shop, Add, View Cart, and the bottom nav is visible and clickable over the dark backdrop. Fix: use createPortal(document.body) for the modal."
+}
