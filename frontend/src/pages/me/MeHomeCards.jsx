@@ -8,7 +8,7 @@ import { custApi } from "../../lib/customerApi";
 
 const card = "bg-white rounded-[22px] border border-[#F1EFEC] shadow-[0_6px_24px_rgba(17,24,39,0.05)]";
 const ACTIVE_SR = ["NEW", "QUOTED", "APPROVED", "SCHEDULED", "IN_PROGRESS"];
-const todayIso = () => new Date().toLocaleDateString("en-CA");
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 export const HomeGreeting = ({ name }) => {
   const h = new Date().getHours();
@@ -95,7 +95,7 @@ const stepOf = (sr, t) => {
   const ts = t?.task?.status;
   if (sr.status === "COMPLETED" || ts === "completed") return 3;
   if (sr.status === "IN_PROGRESS" || ts === "in_progress" || t?.staff_location) return 2;
-  if (sr.status === "SCHEDULED" || sr.task_id || t?.staff) return 1;
+  if (t?.staff || sr.assigned_staff_id || sr.assigned_staff_name) return 1;
   return 0;
 };
 
@@ -249,7 +249,7 @@ export const DuesCard = ({ dues }) => !dues?.count ? null : (
       <div className="w-12 h-12 rounded-2xl bg-[#FFF7ED] text-[#EA580C] flex items-center justify-center"><Receipt size={22} weight="duotone" /></div>
       <div className="flex-1">
         <div className="text-[13px] text-[#6B7280]">Outstanding dues · {dues.count} invoice{dues.count > 1 ? "s" : ""}</div>
-        <div className="font-display font-black text-[20px] text-[#111827]">₹{Number(dues.amount).toFixed(2)}</div>
+        <div className="font-display font-black text-[20px] text-[#111827]">₹{Number(dues.amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
       </div>
       <span className="text-[13px] font-semibold text-[#DC2626] inline-flex items-center gap-1">Pay <ArrowRight size={12} weight="bold" /></span>
     </Link>

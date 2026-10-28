@@ -13590,3 +13590,8 @@ automatically without operator intervention.
 - Fix: payment_providers.TimeoutSession (4s connect/10s read) + make_rzp_client + rzp_call (asyncio.to_thread); fetch_payment/fetch_order_payments now async (callers awaited in me_service_requests_routes, customer_wallet_routes reconcile, payment_routes webhook); all order.create in payment_routes (4), training_routes, provider offloaded. FCM messaging.send offloaded via _fcm_send_async.
 - Verified: loop keeps ticking during real Razorpay calls; razorpay/wallet tests same as before (2 pre-existing failures unchanged).
 - Remaining (secondary): high-frequency polling endpoints; consider >1 uvicorn worker.
+
+## 2026-06 · Iter 263 — Customer app home redesign (/me)
+- Minimal design per user screenshot: greeting, Biomedical Waste Collection card + Book a Pickup, Next Collection (date block, zone, booked chip), Live Service Tracking card (today's / in-progress SR; Booked→Assigned→On the way→Collected, staff, ETA, Open map; polls 60s), Quick Services tiles (Book Pickup, Buy Biohazard Bags, Request New Bags modal, Live Tracking, Medicines, Lab Tests, Equipment, More), Wallet card (Add Money/Transactions/Payments), Dues card; lower "For you": today's care, banners, health/family strips, special dates, grievance.
+- Removed first-build home UI (gradient hero, quick-access, primary services, upcoming gradient, wallet strip, stay-safe, Your account cards). Verification lock preserved.
+- Files: pages/me/MeHomeCards.jsx (new), MeDashboard.jsx, index.css (.me-fade-up). Tested: /app/test_reports/iteration_261.json (pass; tester fixed todayIso; Assigned step now needs staff; dues en-IN format).

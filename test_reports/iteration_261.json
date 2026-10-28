@@ -1,0 +1,33 @@
+{
+  "summary": "Frontend-only test of redesigned customer /me home (MeDashboard + MeHomeCards) at 430x900 and 390x844 with customer 9019069059. All new cards/testids render, old first-build testids absent, links route correctly, Request New Bags modal opens, wallet/dues show, pending-customer locking works, no console errors, no horizontal overflow. Found and FIXED one real bug: Live Service Tracking never showed today's pickup because todayIso() used toLocaleDateString('en-CA') which returned '28-10-2026' (not ISO) in Chromium; replaced with manual YYYY-MM-DD build. After fix, active state shows SR no + date, 4 steps (Booked done, Assigned current), Open map -> /me/tracking/{sr_id} works and tracking API returns 200.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "LivePickupCard (MeHomeCards.jsx)", "issue": "todayIso() via toLocaleDateString('en-CA') returned dd-mm-yyyy in Chromium, so me-live-steps never rendered for a SCHEDULED SR dated today. FIXED by tester.", "selector": "[data-testid='me-live-steps']", "priority": "HIGH (fixed)"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Home dues card", "issues": ["DuesCard amount uses toFixed(2) -> '₹11153.08' while wallet uses en-IN grouping '₹1,551.00'; use same formatter for consistency"]},
+      {"screen": "Live tracking", "issues": ["SR with status SCHEDULED but no staff/task shows step 'Assigned' as current - arguably should stay on 'Booked' until staff assigned (stepOf treats SCHEDULED as Assigned)"]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Optional: format DuesCard amount with toLocaleString('en-IN', 2 decimals) like WalletCard",
+    "Optional: in stepOf(), only mark 'Assigned' when staff/task assigned (assigned_staff_id/task_id/trk.staff), not merely SCHEDULED",
+    "Optional: NextCollectionCard new Date('YYYY-MM-DD') parses as UTC - shows previous day for negative-offset timezones; parse as local (new Date(y, m-1, d))"
+  ],
+  "critical_code_review_comments": [
+    "MeDashboard.jsx is 1204 lines (>700) - consider splitting remaining strips (TodaysCareStrip, HealthDailyStrip, FamilyDashboardStrip etc.) into own files",
+    "Never rely on toLocaleDateString locale tricks for ISO dates (fixed in MeHomeCards)",
+    "/me/home-dashboard is fetched by 3 separate components on the home page (lines ~856, ~1035, ~1113) - duplicate network calls; lift into one fetch/context",
+    "Banners section not visible for this tenant (CMS ads flag/content) - could not verify visual of MeHomeBanners"
+  ],
+  "updated_files": ["/app/frontend/src/pages/me/MeHomeCards.jsx"],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "95% (1 bug found and fixed, retested OK)"},
+  "seed_data_creation": "Temporarily set service_requests id e387a0e3-e091-4cae-a50e-7447e1e7d370 scheduled_date to today (2026-10-28) and reverted to 2026-09-18. next-collection-dates was mocked via Playwright route (zone has no schedule) to verify date block/zone 'Pettah Zone'/'Pickup booked' chip.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Customer zone has no collection schedule so me-next-none shows 'Zone has no schedule' by default; mock /api/me/next-collection-dates to test the date block. Pending state tested by setting status='pending' in localStorage rescigo_cust_user. Old testids (me-hero, me-quick-access, me-primary-services, me-upcoming-pickup, me-wallet-strip, me-stay-safe, me-zone-card, me-next-task, me-stats) confirmed absent. Lower sections present: me-today-care, me-health-strip, me-family-strip, me-grievance-btn; me-special-dates absent because API returns no rules.",
+  "rca of the issue": "LivePickupCard compared SR scheduled_date ('2026-10-28') against todayIso() = new Date().toLocaleDateString('en-CA'). Chromium in test env (ICU/CLDR) returned '28-10-2026', so no match -> 'No active pickup today' while NextCollection showed 'Pickup booked' for the same SR. Fix: build YYYY-MM-DD from getFullYear/getMonth/getDate."
+}
