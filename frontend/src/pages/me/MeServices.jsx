@@ -5,6 +5,7 @@ import { custApi } from "../../lib/customerApi";
 import { openRazorpay } from "../../lib/razorpay";
 import { toast } from "sonner";
 import { MePageTitle, MeSection, MeStagger } from "./MeUI";
+import { MeServicePartners as NewServicePartners, MePartnerDetail as NewPartnerDetail } from "./MePartnerPages";
 import {
   Leaf, Pill, Wheelchair, FirstAid, Stethoscope, TestTube, Truck, Warning,
   ArrowRight, MagnifyingGlass, MapPin, Clock, Phone, Storefront,
@@ -138,7 +139,11 @@ function ServiceTile({ tile }) {
 // ====================================================================
 //  Subcategory list: /me/services/:subcategory
 // ====================================================================
-export function MeServicePartners() {
+export const MeServicePartners = NewServicePartners;
+export const MePartnerDetail = () => <NewPartnerDetail CheckoutModal={CheckoutModal} />;
+
+// eslint-disable-next-line no-unused-vars
+function OldServicePartners() {
   const { subcategory } = useParams();
   const [list, setList] = useState(null);
   const [q, setQ] = useState("");
@@ -293,7 +298,8 @@ function PartnerCard({ p, accent }) {
 // ====================================================================
 //  Partner detail: /me/services/partner/:id  +  catalog + checkout
 // ====================================================================
-export function MePartnerDetail() {
+// eslint-disable-next-line no-unused-vars
+function OldPartnerDetail() {
   const { id } = useParams();
   const [p, setP] = useState(null);
   const [products, setProducts] = useState([]);
@@ -417,26 +423,26 @@ function ProductCard({ prod, accent, onOrder }) {
   );
 }
 
-function CheckoutModal({ product, partner, onClose }) {
-  const [qty, setQty] = useState(1);
+function lineAmount(product, qty, days) {
+  if (product.type !== "rental") return (product.price ?? 0) * qty;
+  let rate = product.daily_rate || 0;
+  if (days >= 30 && product.monthly_rate) rate = (Math.floor(days / 30) * product.monthly_rate + (days % 30) * (product.daily_rate || 0)) / days;
+  else if (days >= 7 && product.weekly_rate) rate = (Math.floor(days / 7) * product.weekly_rate + (days % 7) * (product.daily_rate || 0)) / days;
+  return rate * days * qty;
+}
+
+function CheckoutModal({ lines, partner, onClose, onQty }) {
   const [rentalDays, setRentalDays] = useState(1);
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [payment, setPayment] = useState("online");  // online | cod
   const [busy, setBusy] = useState(false);
-  const isRental = product.type === "rental";
-
-  const lineTotal = (() => {
-    if (!isRental) return (product.price ?? 0) * qty;
-    const d = rentalDays;
-    let rate = product.daily_rate || 0;
-    if (d >= 30 && product.monthly_rate)      rate = (Math.floor(d/30) * product.monthly_rate + (d % 30) * (product.daily_rate || 0)) / d;
-    else if (d >= 7 && product.weekly_rate)   rate = (Math.floor(d/7) * product.weekly_rate + (d % 7) * (product.daily_rate || 0)) / d;
-    return rate * d * qty;
-  })();
-  const depositTotal = isRental ? ((product.deposit || 0) * qty) : 0;
+  const isRental = lines.some(l => l.product.type === "rental");
+  const lineTotal = lines.reduce((s, l) => s + lineAmount(l.product, l.qty, rentalDays), 0);
+  const depositTotal = lines.reduce((s, l) => s + (l.product.type === "rental" ? (l.product.deposit || 0) * l.qty : 0), 0);
   const grand = lineTotal + depositTotal;
+  useEffect(() => { if (!lines.length) onClose(); }, [lines.length]);
 
   const submit = async () => {
     if (!address.trim()) { toast.error("Delivery address is required"); return; }
@@ -446,8 +452,8 @@ function CheckoutModal({ product, partner, onClose }) {
       // if Razorpay flow falls through, and keeps inventory commit atomic)
       const r = await custApi.post("/me/orders", {
         partner_id: partner.id,
-        items: [{ product_id: product.id, qty,
-                   rental_days: isRental ? rentalDays : null }],
+        items: lines.map(l => ({ product_id: l.product.id, qty: l.qty,
+                   rental_days: l.product.type === "rental" ? rentalDays : null })),
         delivery_address: address.trim(),
         delivery_phone: phone.trim() || null,
         customer_notes: notes.trim() || null,
@@ -502,22 +508,29 @@ function CheckoutModal({ product, partner, onClose }) {
         <div className="flex items-start justify-between">
           <div>
             <div className="text-[10px] uppercase tracking-[0.22em] text-[#5C5A55]">
-              {isRental ? "Rent equipment" : "Place order"}
+              {isRental ? "Rent / order" : "Place order"}
             </div>
-            <div className="font-heading text-xl">{product.name}</div>
+            <div className="font-heading text-xl">Your cart</div>
             <div className="text-[11px] text-[#5C5A55]">from {partner.name}</div>
           </div>
-          <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded">×</button>
+          <button onClick={onClose} className="p-1 hover:bg-[#F7F6F2] rounded" data-testid="ckt-close">×</button>
+        </div>
+
+        <div className="space-y-2" data-testid="ckt-lines">
+          {lines.map(l => (
+            <div key={l.product.id} className="flex items-center gap-2 text-sm" data-testid={`ckt-line-${l.product.id}`}>
+              <div className="flex-1 min-w-0 truncate">{l.product.name}</div>
+              <div className="flex items-center border border-[#E5E2D9] rounded-lg">
+                <button type="button" onClick={() => onQty(l.product.id, l.qty - 1)} className="w-8 h-8" data-testid={`ckt-minus-${l.product.id}`}>−</button>
+                <span className="w-6 text-center">{l.qty}</span>
+                <button type="button" disabled={l.product.stock != null && l.qty >= l.product.stock} onClick={() => onQty(l.product.id, l.qty + 1)} className="w-8 h-8 disabled:opacity-30" data-testid={`ckt-plus-${l.product.id}`}>+</button>
+              </div>
+              <div className="w-20 text-right font-mono text-xs">₹{lineAmount(l.product, l.qty, rentalDays).toFixed(2)}</div>
+            </div>
+          ))}
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          <label className="block">
-            <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Quantity</div>
-            <input type="number" min="1" value={qty}
-                    onChange={e => setQty(Math.max(1, Number(e.target.value) || 1))}
-                    data-testid="ckt-qty"
-                    className="w-full h-9 px-3 border border-[#E5E2D9] rounded text-sm"/>
-          </label>
           {isRental && (
             <label className="block">
               <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Rental days</div>
@@ -564,7 +577,7 @@ function CheckoutModal({ product, partner, onClose }) {
 
         <div className="bg-[#F7F6F2] rounded p-3 text-xs space-y-1">
           <div className="flex justify-between">
-            <span>{qty} × {product.name}{isRental ? ` · ${rentalDays} day(s)` : ""}</span>
+            <span>{lines.reduce((n, l) => n + l.qty, 0)} item(s){isRental ? ` · ${rentalDays} rental day(s)` : ""}</span>
             <span className="font-mono">₹{lineTotal.toFixed(2)}</span>
           </div>
           {depositTotal > 0 && (

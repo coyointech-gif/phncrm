@@ -99,6 +99,11 @@ class PartnerCreate(BaseModel):
     any_hospital: Optional[bool] = False
     vehicle_class: Optional[str] = None   # e.g. BLS / ALS / ACLS / Air Ambulance
     equipment_list: Optional[List[str]] = None
+    # Iter 264 — customer card highlights
+    home_delivery: Optional[bool] = None
+    delivery_time_text: Optional[str] = Field(default=None, max_length=40)
+    offer_text: Optional[str] = Field(default=None, max_length=80)
+    highlight_text: Optional[str] = Field(default=None, max_length=80)
     # Initial login user
     admin_login_email: Optional[EmailStr] = None  # default = partner email
     admin_login_name: Optional[str] = None
@@ -128,6 +133,11 @@ class PartnerUpdate(BaseModel):
     any_hospital: Optional[bool] = None
     vehicle_class: Optional[str] = None
     equipment_list: Optional[List[str]] = None
+    # Iter 264 — customer card highlights
+    home_delivery: Optional[bool] = None
+    delivery_time_text: Optional[str] = Field(default=None, max_length=40)
+    offer_text: Optional[str] = Field(default=None, max_length=80)
+    highlight_text: Optional[str] = Field(default=None, max_length=80)
 
 
 class LoginIn(BaseModel):
@@ -310,6 +320,10 @@ async def admin_create_partner(body: PartnerCreate,
         "any_hospital": bool(body.any_hospital),
         "vehicle_class": body.vehicle_class,
         "equipment_list": body.equipment_list or [],
+        "home_delivery": bool(body.home_delivery),
+        "delivery_time_text": body.delivery_time_text,
+        "offer_text": body.offer_text,
+        "highlight_text": body.highlight_text,
         "is_active": True,
         "created_at": now_iso(),
         "created_by": user["id"],

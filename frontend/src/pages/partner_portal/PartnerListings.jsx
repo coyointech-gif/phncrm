@@ -199,6 +199,8 @@ function ProductForm({ editing, partner, onClose, onSaved }) {
     type: editing?.type || (partnerDefaultsRental ? "rental" : "sale"),
     unit: editing?.unit || "unit",
     image_url: editing?.image_url || "",
+    product_category: editing?.product_category || "",
+    pack_info: editing?.pack_info || "",
     price: editing?.price ?? "",
     daily_rate: editing?.daily_rate ?? "",
     weekly_rate: editing?.weekly_rate ?? "",
@@ -270,6 +272,22 @@ function ProductForm({ editing, partner, onClose, onSaved }) {
           <Field label="Stock" hint="Leave blank for unlimited">
             <input type="number" min="0" value={form.stock} onChange={e => setForm({...form, stock: e.target.value})} className={inputCls}/>
           </Field>
+          <Field label="Shop category" hint="Shown as a tab in the customer shop">
+            <select value={form.product_category} onChange={e => setForm({...form, product_category: e.target.value})}
+                    className={inputCls} data-testid="product-category-select">
+              <option value="">— none —</option>
+              {[["prescription","Prescription"],["otc","OTC"],["baby_care","Baby Care"],["personal_care","Personal Care"],["wellness","Wellness"],["other","Other"]]
+                .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </Field>
+          <Field label="Pack info" hint="e.g. Tablet · 10 pieces">
+            <input value={form.pack_info} onChange={e => setForm({...form, pack_info: e.target.value})} className={inputCls} data-testid="product-pack-info"/>
+          </Field>
+          <div className="col-span-2">
+            <Field label="Image URL" hint="Product photo shown in the shop">
+              <input value={form.image_url} onChange={e => setForm({...form, image_url: e.target.value})} className={inputCls} data-testid="product-image-url"/>
+            </Field>
+          </div>
           <div className="col-span-2">
             <Field label="Description">
               <textarea value={form.description} onChange={e => setForm({...form, description: e.target.value})} rows={2}

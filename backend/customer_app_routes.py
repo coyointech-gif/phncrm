@@ -1,5 +1,6 @@
 """Customer-side Mobile Dashboard APIs: OTP login, profile, bookings, tracking, dues, certificates."""
 import io
+import asyncio
 import os
 import secrets
 from datetime import datetime, timezone
@@ -1010,6 +1011,8 @@ async def list_partners_for_customer(
             {"business_name": {"$regex": q, "$options": "i"}},
         ]
     rows = await db.service_partners.find(qdoc, {"_id": 0}).to_list(2000)
+    if near_lat is None or near_lng is None:
+        near_lat, near_lng = _customer_latlng(cust)
     # Distance + radius coverage
     out = []
     for p in rows:
@@ -1035,6 +1038,10 @@ async def list_partners_for_customer(
             "days_open": p.get("days_open") or [],
             "distance_km": round(dist, 2) if dist not in (None, float("inf")) else None,
             "in_radius": in_radius,
+            "home_delivery": bool(p.get("home_delivery")),
+            "delivery_time_text": p.get("delivery_time_text"),
+            "offer_text": p.get("offer_text"),
+            "highlight_text": p.get("highlight_text"),
         })
     if near_lat is not None and near_lng is not None:
         out.sort(key=lambda x: (
@@ -1043,7 +1050,48 @@ async def list_partners_for_customer(
         ))
     else:
         out.sort(key=lambda x: x["name"].lower())
-    return {"partners": out, "total": len(out)}
+    if near_lat is not None and near_lng is not None:
+        await _attach_road(out[:15], near_lat, near_lng)
+    return {"partners": out, "total": len(out),
+            "origin": {"lat": near_lat, "lng": near_lng} if near_lat is not None else None}
+
+
+_ROAD_CACHE: dict = {}
+
+
+def _customer_latlng(cust: dict):
+    ll = cust.get("last_location") or {}
+    lat = cust.get("lat") or ll.get("lat")
+    lng = cust.get("lng") or ll.get("lng")
+    return (float(lat), float(lng)) if lat is not None and lng is not None else (None, None)
+
+
+async def _road_for(p: dict, lat: float, lng: float) -> None:
+    """Actual road distance + driving time partner → customer (cached 10 min)."""
+    import time as _t
+    from routing_service import road_route
+    if p.get("lat") is None or p.get("lng") is None:
+        return
+    key = (p["id"], round(lat, 3), round(lng, 3))
+    hit = _ROAD_CACHE.get(key)
+    if not hit or hit[0] < _t.time():
+        try:
+            r = await asyncio.wait_for(road_route(float(p["lat"]), float(p["lng"]), lat, lng), 12)
+        except Exception:  # noqa: BLE001
+            r = None
+        if len(_ROAD_CACHE) > 5000:
+            _ROAD_CACHE.clear()
+        hit = (_t.time() + 600, r)
+        _ROAD_CACHE[key] = hit
+    r = hit[1]
+    if r and r.get("source") != "fallback":
+        p["road_distance_km"] = r.get("distance_km")
+        p["travel_min"] = r.get("duration_traffic_min") or r.get("duration_min")
+        p["route_source"] = r.get("source")
+
+
+async def _attach_road(rows: list, lat: float, lng: float) -> None:
+    await asyncio.gather(*[_road_for(p, lat, lng) for p in rows])
 
 
 @router.get("/me/partners/{pid}")
@@ -1059,6 +1107,9 @@ async def partner_detail_for_customer(pid: str,
     p.pop("created_by", None)
     p.pop("subscription_plan_id", None)
     p.pop("commission_pct", None)   # internal economics
+    lat, lng = _customer_latlng(cust)
+    if lat is not None:
+        await _road_for(p, lat, lng)
     return p
 
 

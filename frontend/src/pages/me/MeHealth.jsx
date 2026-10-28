@@ -182,18 +182,21 @@ function DoctorCard({ doctor }) {
   const cheapestFee = ["fee_teleconsult", "fee_clinic", "fee_home"]
     .map(k => p[k]).filter(v => v != null).sort((a, b) => a - b)[0];
   return (
-    <Link to={`/me/health/doctors/${doctor.id}`} className="bg-white rounded-xl border border-[#E5E2D9] p-4 hover:border-[#DC2626] hover:shadow-sm transition-all">
+    <Link to={`/me/health/doctors/${doctor.id}`} data-testid={`doctor-card-${doctor.id}`} className="bg-white rounded-[20px] border border-[#F1EFEC] shadow-[0_6px_24px_rgba(17,24,39,0.05)] p-4 block active:scale-[0.99] transition-transform">
       <div className="flex items-start gap-3">
-        <div className="w-14 h-14 rounded-full bg-[#F0ECE3] grid place-items-center text-[#DC2626] flex-none">
-          <Stethoscope size={20} weight="duotone"/>
+        <div className="w-14 h-14 rounded-2xl bg-[#FFF1F1] grid place-items-center text-[#DC2626] flex-none">
+          <Stethoscope size={26} weight="duotone"/>
         </div>
         <div className="flex-1 min-w-0">
-          <div className="font-heading text-base text-[#1A1A1A] truncate">{doctor.name}</div>
-          <div className="text-xs text-[#DC2626] font-medium">{p.specialty}</div>
-          <div className="text-[11px] text-[#8A8780] mt-0.5 truncate">{p.qualifications || "—"}</div>
-          <div className="flex items-center gap-3 mt-2 text-[11px] text-[#5C5A55]">
-            {p.years_experience ? <span><Star size={10} weight="duotone"/> {p.years_experience} yrs</span> : null}
-            {cheapestFee != null && <span><CurrencyInr size={10}/> from ₹{cheapestFee}</span>}
+          <div className="flex items-start gap-2">
+            <div className="flex-1 min-w-0 font-display font-bold text-[16px] text-[#111827] truncate">{doctor.name}</div>
+            <span className="shrink-0 text-[13px] font-semibold text-[#DC2626] bg-[#FFF1F1] rounded-lg px-3 py-1">View →</span>
+          </div>
+          <div className="text-[13px] text-[#DC2626] font-medium">{p.specialty}</div>
+          <div className="text-[12px] text-[#6B7280] mt-0.5 truncate">{p.qualifications || "—"}</div>
+          <div className="flex items-center gap-3 mt-2 text-[12px] text-[#374151]">
+            {p.years_experience ? <span className="inline-flex items-center gap-1"><Star size={12} weight="duotone"/> {p.years_experience} yrs</span> : null}
+            {cheapestFee != null && <span className="inline-flex items-center gap-1"><CurrencyInr size={12}/> from ₹{cheapestFee}</span>}
           </div>
           <div className="flex gap-1 mt-2">
             {p.fee_teleconsult != null && <Pill v="Tele" color="#0B2B66"/>}
@@ -400,14 +403,17 @@ export function LabList() {
       {loading && <Skeleton/>}
       <div className="grid md:grid-cols-2 gap-3">
         {partners.map(p => (
-          <Link key={p.id} to={`/me/health/labs/${p.id}`}
-                 className="bg-white border border-[#E5E2D9] rounded-xl p-4 hover:border-[#DC2626] hover:shadow-sm">
+          <Link key={p.id} to={`/me/health/labs/${p.id}`} data-testid={`lab-card-${p.id}`}
+                 className="bg-white rounded-[20px] border border-[#F1EFEC] shadow-[0_6px_24px_rgba(17,24,39,0.05)] p-4 block active:scale-[0.99] transition-transform">
             <div className="flex items-start gap-3">
-              <div className="w-12 h-12 rounded-full bg-[#F0ECE3] grid place-items-center text-[#DC2626]"><TestTube size={18} weight="duotone"/></div>
+              <div className="w-14 h-14 rounded-2xl bg-[#ECFDF3] grid place-items-center text-[#16A34A] flex-none"><TestTube size={26} weight="duotone"/></div>
               <div className="flex-1 min-w-0">
-                <div className="font-heading text-base truncate">{p.name}</div>
-                <div className="text-[11px] text-[#5C5A55] flex items-center gap-1"><MapPin size={9}/> {p.address || "—"}</div>
-                <div className="text-[11px] text-[#DC2626] mt-1">{p.tests_count} tests offered</div>
+                <div className="flex items-start gap-2">
+                  <div className="flex-1 min-w-0 font-display font-bold text-[16px] text-[#111827] truncate">{p.name}</div>
+                  <span className="shrink-0 text-[13px] font-semibold text-[#DC2626] bg-[#FFF1F1] rounded-lg px-3 py-1">View →</span>
+                </div>
+                <div className="text-[13px] text-[#6B7280] flex items-center gap-1 mt-0.5"><MapPin size={13} className="shrink-0"/> <span className="truncate">{p.address || "—"}</span></div>
+                <div className="text-[13px] text-[#15803D] font-medium mt-1">{p.tests_count} tests offered</div>
               </div>
             </div>
           </Link>
@@ -653,13 +659,16 @@ export function AmbulanceList() {
       {!loading && view === "list" && (
         <div className="grid md:grid-cols-2 gap-3">
           {partners.map(p => (
-            <Link key={p.id} to={`/me/health/ambulance/${p.id}`}
-                   className="bg-white border border-[#E5E2D9] rounded-xl p-4 hover:border-[#7A2E18] hover:shadow-sm">
+            <Link key={p.id} to={`/me/health/ambulance/${p.id}`} data-testid={`amb-card-${p.id}`}
+                   className="bg-white rounded-[20px] border border-[#F1EFEC] shadow-[0_6px_24px_rgba(17,24,39,0.05)] p-4 block active:scale-[0.99] transition-transform">
               <div className="flex items-start gap-3">
-                <div className="w-12 h-12 rounded-full bg-[#FCEEEA] grid place-items-center text-[#7A2E18]"><AmbulanceIcon size={18} weight="duotone"/></div>
+                <div className="w-14 h-14 rounded-2xl bg-[#FCEEEA] grid place-items-center text-[#7A2E18] flex-none"><AmbulanceIcon size={26} weight="duotone"/></div>
                 <div className="flex-1 min-w-0">
-                  <div className="font-heading text-base truncate">{p.name}</div>
-                  <div className="text-[11px] text-[#5C5A55] flex items-center gap-1"><MapPin size={9}/> {p.address || "—"}</div>
+                  <div className="flex items-start gap-2">
+                    <div className="flex-1 min-w-0 font-display font-bold text-[16px] text-[#111827] truncate">{p.name}</div>
+                    <span className="shrink-0 text-[13px] font-semibold text-[#DC2626] bg-[#FFF1F1] rounded-lg px-3 py-1">Book →</span>
+                  </div>
+                  <div className="text-[13px] text-[#6B7280] flex items-center gap-1 mt-0.5"><MapPin size={13} className="shrink-0"/> <span className="truncate">{p.address || "—"}</span></div>
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {(p.vehicle_classes || []).map(c => <Pill key={c} v={c} color="#7A2E18"/>)}
                   </div>

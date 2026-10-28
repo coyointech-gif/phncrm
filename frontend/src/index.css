@@ -364,3 +364,6 @@ code {
 /* Customer home — staggered entrance */
 @keyframes meFadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .me-fade-up { animation: meFadeUp 420ms cubic-bezier(.2,.7,.2,1) both; }
+body.me-cart-open [data-testid="me-chat-fab"] { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

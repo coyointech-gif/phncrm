@@ -228,6 +228,10 @@ function PartnerForm({ editing, tax, onClose, onCreated }) {
     delivery_rate_per_km: editing?.delivery_rate_per_km ?? 30,
     min_order_amount: editing?.min_order_amount ?? 500,
     convenience_charge: editing?.convenience_charge ?? 100,
+    home_delivery: editing?.home_delivery ?? false,
+    delivery_time_text: editing?.delivery_time_text || "",
+    offer_text: editing?.offer_text || "",
+    highlight_text: editing?.highlight_text || "",
     attached_hospital_ids: editing?.attached_hospital_ids || [],
     any_hospital: editing?.any_hospital ?? false,
     vehicle_class: editing?.vehicle_class || "",
@@ -451,6 +455,24 @@ function PartnerForm({ editing, tax, onClose, onCreated }) {
           <div className="col-span-2 text-[11px] text-[#5C5A55] leading-relaxed bg-[#F7F6F2] rounded p-2.5">
             Defaults: <b>₹30/km</b> delivery · <b>₹500</b> minimum order · <b>₹100</b> convenience charge for smaller orders.
           </div>
+          <Field label="Home delivery" testid="f-home-delivery" hint="Shows a 'Home delivery' badge to customers">
+            <label className="flex items-center gap-2 h-9 text-sm">
+              <input type="checkbox" checked={!!form.home_delivery} onChange={e => setForm({...form, home_delivery: e.target.checked})} data-testid="f-home-delivery-input"/>
+              Offers home delivery
+            </label>
+          </Field>
+          <Field label="Delivery time" testid="f-delivery-time" hint="Used when road time can't be calculated (default 40–60 mins)">
+            <input value={form.delivery_time_text || ""} onChange={e => setForm({...form, delivery_time_text: e.target.value})}
+                    placeholder="40–60 mins" data-testid="f-delivery-time-input" className={inputCls}/>
+          </Field>
+          <Field label="Offer line" testid="f-offer" hint="e.g. 10% off on selected items">
+            <input value={form.offer_text || ""} onChange={e => setForm({...form, offer_text: e.target.value})}
+                    data-testid="f-offer-input" className={inputCls}/>
+          </Field>
+          <Field label="Highlight" testid="f-highlight" hint="e.g. Wide range of medicines">
+            <input value={form.highlight_text || ""} onChange={e => setForm({...form, highlight_text: e.target.value})}
+                    data-testid="f-highlight-input" className={inputCls}/>
+          </Field>
         </Section>
 
         {form.subcategory === "ambulance" && (
