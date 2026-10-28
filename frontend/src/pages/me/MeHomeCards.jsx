@@ -175,7 +175,7 @@ const TONES = {
 export const QuickServices = ({ locked, gate, onRequestBags }) => {
   const tiles = [
     { key: "waste", label: "Book\nPickup", icon: Recycle, tone: "red", to: "/me/requests?new=1", hygiene: true },
-    { key: "buy-bags", label: "Buy Biohazard\nBags", icon: ShoppingBag, tone: "orange", to: "/me/services?s=bags", hygiene: true },
+    { key: "buy-bags", label: "All\nServices", icon: ShoppingBag, tone: "orange", to: "/me/services", hygiene: true },
     { key: "request-bags", label: "Request\nNew Bags", icon: Package, tone: "amber", onClick: onRequestBags, hygiene: true },
     { key: "tracking", label: "Live\nTracking", icon: Truck, tone: "teal", to: "/me/tracking", hygiene: true },
     { key: "medicines", label: "Order\nMedicines", icon: Pill, tone: "blue", to: "/me/services/pharmacy" },
