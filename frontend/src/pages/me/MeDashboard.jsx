@@ -1,24 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Leaf, CurrencyInr, Package, Certificate, Calendar,
-  ArrowRight, Warning, MapPin, ShoppingBag, Plus, X,
-  Microphone, Stop, Trash, Play,
-  Truck, Recycle, Heartbeat, Stethoscope, TestTube, PersonSimple,
-  FirstAidKit, Wheelchair, ClipboardText, HandHeart,
-  Bell, MagnifyingGlass, QrCode, User, Wallet, Gift, UsersThree,
-  Pill, HouseSimple, DotsNine, Virus, HandSoap, Ambulance, ShareNetwork, Clock,
-  CheckCircle, Lock,
+  Certificate, Calendar, ArrowRight, Warning, Plus, X, Microphone, Stop, Trash, Stethoscope, TestTube, FirstAidKit, UsersThree, Pill, Ambulance, Clock, CheckCircle,
 } from "@phosphor-icons/react";
 import { ISSUE_TAGS } from "../../lib/grievanceTags";
 import { custApi } from "../../lib/customerApi";
 import { useCustAuth } from "../../lib/customerAuth";
 import { toast } from "sonner";
-import { RIGO_AVATAR_URL } from "../../components/rigo";
-import { MeStagger } from "./MeUI";
 import MeHomeBanners from "./MeHomeBanners";
 import AmbulanceMiniTracker from "../../components/AmbulanceMiniTracker";
 import { useCustomerCms } from "../../lib/useCustomerCms";
+import { HomeGreeting, BmwBookCard, NextCollectionCard, LivePickupCard, QuickServices, WalletCard, DuesCard, SectionLabel } from "./MeHomeCards";
 
 const MOODS = [
   { key: "normal",    label: "Fine",       emoji: "🙂" },
@@ -29,12 +21,6 @@ const MOODS = [
 
 const ISSUE_TAGS_LOCAL = ISSUE_TAGS;  // re-alias for existing map calls
 
-const HeroStat = ({ label, value }) => (
-  <div className="px-3 py-2.5 text-center">
-    <div className="text-[9px] uppercase tracking-[0.16em] text-white/60 font-bold">{label}</div>
-    <div className="text-[14px] font-black text-white leading-tight mt-0.5">{value}</div>
-  </div>
-);
 
 export default function MeDashboard() {
   const [s, setS] = useState(null);
@@ -42,9 +28,10 @@ export default function MeDashboard() {
   const [me, setMe] = useState(null);
   const [upcoming, setUpcoming] = useState(null);
   const [specialDates, setSpecialDates] = useState([]);
-  const [bagSummary, setBagSummary] = useState(null);
-  const [deliveryAlert, setDeliveryAlert] = useState(null);
+  const [, setBagSummary] = useState(null);
+  const [, setDeliveryAlert] = useState(null);
   const [reqOpen, setReqOpen] = useState(false);
+  const [srs, setSrs] = useState([]);
   const cms = useCustomerCms();
   const { customer } = useCustAuth();
   // Iter 220f — mirror the routing gate on the home page so pending /
@@ -70,6 +57,7 @@ export default function MeDashboard() {
       .catch((e) => setErr(e?.response?.data?.detail || "Could not load"));
     custApi.get("/me").then(r => setMe(r.data)).catch(() => {});
     custApi.get("/me/next-collection-dates").then(r => setUpcoming(r.data)).catch(() => {});
+    custApi.get("/me/service-requests").then(r => setSrs(Array.isArray(r.data) ? r.data : (r.data?.rows || []))).catch(() => {});
     custApi.get("/me/special-collection-dates")
       .then(r => setSpecialDates(r.data?.rules || []))
       .catch(() => {});
@@ -109,523 +97,58 @@ export default function MeDashboard() {
     };
   }, []);
 
-  if (err) return <div className="text-sm text-[#C25D38]">{err}</div>;
-  if (!s) return <div className="text-sm text-[#8A8780]">Loading…</div>;
+  if (err) return <div className="text-sm text-[#C25D38] px-5 py-6">{err}</div>;
+  if (!s) return <div className="text-sm text-[#8A8780] px-5 py-6">Loading…</div>;
 
-  const nextPickup = upcoming?.next || upcoming?.rows?.[0] || null;
-  const shortName  = (me?.name || "").split(" ")[0] || "there";
-  const now = new Date();
-  const timeGreet = now.getHours() < 12 ? "Good morning"
-                     : now.getHours() < 17 ? "Good afternoon"
-                     : "Good evening";
-
-  const primaryServices = [
-    { key: "biomedical-waste", label: "Biomedical\nWaste", icon: Virus,        tone: "red",    to: "/me/requests?new=1",      hygiene: true },
-    { key: "medicine-order",   label: "Medicine\nOrder",   icon: Pill,         tone: "green",  to: "/me/services/pharmacy" },
-    { key: "health-services",  label: "Health\nServices",  icon: Stethoscope,  tone: "blue",   to: "/me/health" },
-    { key: "rent-equipments",  label: "Rent\nEquipments",  icon: Wheelchair,   tone: "purple", to: "/me/services/rentals" },
-    { key: "buy-bags",         label: "Buy Biohazard\nBags", icon: ShoppingBag, tone: "orange", to: "/me/services?s=bags",     hygiene: true },
-    { key: "gloves-supply",    label: "Gloves\nSupply",    icon: HandSoap,     tone: "mint",   to: "/me/services?s=gloves",   hygiene: true },
-    { key: "order-supplies",   label: "Order\nSupplies",   icon: Package,      tone: "amber",  to: "/me/orders" },
-    { key: "more",             label: "More\nServices",    icon: DotsNine,     tone: "slate",  to: "/me/services" },
-  ];
-  const svcTones = {
-    red:    "bg-[#FEE2E2] text-[#DC2626]",
-    green:  "bg-[#DCFCE7] text-[#15803D]",
-    blue:   "bg-[#DBEAFE] text-[#1D4ED8]",
-    purple: "bg-[#EDE9FE] text-[#7C3AED]",
-    orange: "bg-[#FFEDD5] text-[#EA580C]",
-    mint:   "bg-[#CCFBF1] text-[#0F766E]",
-    amber:  "bg-[#FEF3C7] text-[#B45309]",
-    slate:  "bg-[#F1F5F9] text-[#334155]",
-  };
+  const shortName = (me?.name || customer?.name || "").split(" ")[0] || "there";
 
   return (
-    <div className="font-body bg-white" data-testid="me-dashboard">
-      {/* Global top bar is rendered by MeLayout; MeDashboard focuses on hero + tiles. */}
+    <div className="font-body bg-[#FCFCFB] pb-6" data-testid="me-dashboard">
+      <HomeGreeting name={shortName} />
+      <BmwBookCard locked={isUnverified} gate={hygieneGate} />
+      <NextCollectionCard me={me} upcoming={upcoming} srs={srs} />
+      <LivePickupCard srs={srs} locked={isUnverified} />
+      <QuickServices locked={isUnverified} gate={hygieneGate} onRequestBags={() => setReqOpen(true)} />
+      <WalletCard balance={s?.wallet} />
+      <DuesCard dues={s?.dues} />
 
-      {/* ═══════════════════════════════════════════════════════
-          HERO · immersive gradient stage with layered depth,
-          Rigo mascot, live status ring, and personalized greeting
-          ═══════════════════════════════════════════════════════ */}
-      <section className="px-5 pt-3 pb-2 relative overflow-visible" data-testid="me-hero">
-        <div className="relative rounded-[28px] overflow-hidden bg-gradient-to-br from-[#DC2626] via-[#B91C1C] to-[#7F1D1D] shadow-[0_20px_50px_-20px_rgba(220,38,38,0.55)]">
-          {/* Decorative radial glows */}
-          <div className="absolute -top-16 -left-16 w-64 h-64 rounded-full bg-white/10 blur-3xl pointer-events-none"/>
-          <div className="absolute -bottom-20 -right-16 w-72 h-72 rounded-full bg-[#F5C518]/20 blur-3xl pointer-events-none"/>
-          {/* Sparkle noise */}
-          <svg aria-hidden="true" className="absolute inset-0 w-full h-full opacity-[0.08] pointer-events-none">
-            <defs>
-              <pattern id="dot" x="0" y="0" width="24" height="24" patternUnits="userSpaceOnUse">
-                <circle cx="1" cy="1" r="1" fill="white"/>
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#dot)"/>
-          </svg>
-
-          <div className="relative px-5 pt-5 pb-5 min-h-[210px]">
-            {/* Greeting pill */}
-            <div className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.22em] font-bold bg-white/15 backdrop-blur-md text-white/90 rounded-full px-3 py-1 border border-white/20" data-testid="me-hero-greeting">
-              <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#86D67D] animate-pulse"/>
-              {timeGreet}
-            </div>
-
-            {/* Name */}
-            <div className="mt-3 font-display font-black text-[22px] leading-[1.1] tracking-tight text-white">
-              Hi <span className="text-[#F5C518]">{shortName}</span> 
-            </div>
-            <p className="text-[12px] text-white/80 mt-1 leading-snug max-w-[210px]">
-              We care for health. You focus on life.
-            </p>
-
-            {/* Live status ring — next pickup / active bookings.
-                Iter 220f — for unverified customers we route both the
-                "Next pickup" chip and the "Request a pickup" CTA to
-                the Hygiene gate so they cannot enter waste-management
-                flows before verification. */}
-            {nextPickup && !isUnverified ? (
-              <button
-                type="button"
-                onClick={() => window.location.href = "/me/tracking"}
-                data-testid="me-hero-pickup"
-                className="mt-3 inline-flex items-center gap-3 bg-white/15 hover:bg-white/25 backdrop-blur-md text-white rounded-2xl border border-white/25 pl-3 pr-4 py-2 active:scale-[0.98] transition-transform text-left"
-              >
-                <div className="relative w-9 h-9">
-                  <span className="absolute inset-0 rounded-full bg-white/20 animate-ping"/>
-                  <div className="relative w-9 h-9 rounded-full bg-white text-[#DC2626] flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.25)]">
-                    <Truck size={18} weight="fill"/>
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[9px] uppercase tracking-[0.18em] text-white/70 font-bold">Next pickup</div>
-                  <div className="text-[12px] font-bold leading-tight text-white">
-                    {new Date(nextPickup.date || nextPickup).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}
-                    {nextPickup.slot && <span className="text-[#F5C518]"> · {nextPickup.slot}</span>}
-                  </div>
-                </div>
-              </button>
-            ) : (
-              <Link
-                to={isUnverified ? hygieneGate : "/me/requests?action=new"}
-                data-testid={isUnverified ? "me-hero-request-locked" : "me-hero-request"}
-                className="mt-3 inline-flex items-center gap-3 bg-white/15 hover:bg-white/25 backdrop-blur-md text-white rounded-2xl border border-white/25 pl-3 pr-4 py-2 active:scale-[0.98] transition-transform"
-              >
-                <div className="relative w-9 h-9 rounded-full bg-white text-[#DC2626] flex items-center justify-center shadow-[0_6px_16px_rgba(0,0,0,0.25)]">
-                  {isUnverified ? <Lock size={16} weight="fill"/> : <Plus size={18} weight="bold"/>}
-                </div>
-                <div>
-                  <div className="text-[9px] uppercase tracking-[0.18em] text-white/70 font-bold">
-                    {isUnverified ? "Verification pending" : "Book now"}
-                  </div>
-                  <div className="text-[12px] font-bold leading-tight">
-                    {isUnverified ? "Unlock hygiene pickups" : "Request a pickup"}
-                  </div>
-                </div>
-              </Link>
-            )}
-
-            {/* Mascot — floats against the gradient */}
-            <img
-              src={RIGO_AVATAR_URL}
-              alt="Rigo mascot"
-              className="absolute -top-2 -right-2 w-[150px] h-[190px] object-contain pointer-events-none select-none rigo-wave"
-              style={{ filter: "drop-shadow(0 25px 30px rgba(0,0,0,0.35))" }}
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* ═══════════════════════════════════════════════════════
-          TODAY · Pill reminders + active health appointments
-          ═══════════════════════════════════════════════════════ */}
+      <SectionLabel>For you</SectionLabel>
       <TodaysCareStrip/>
-
-      {/* ═══════════════════════════════════════════════════════
-          QUICK ACCESS · vibrant gradient tabs (Hygiene / Health / Care / Wallet)
-          ═══════════════════════════════════════════════════════ */}
-      <section className="px-5 mt-4" data-testid="me-quick-access">
-        <div className="grid grid-cols-4 gap-2.5">
-          {[
-            { to: "/me/hygiene", label: "Hygiene",  icon: Recycle,   grad: "from-[#DC2626] to-[#B91C1C]" },
-            { to: "/me/health",  label: "Health",   icon: Heartbeat, grad: "from-[#1E3A8A] to-[#1E40AF]" },
-            { to: "/me/care",    label: "Daily Care", icon: HandHeart, grad: "from-[#DB2777] to-[#9D174D]" },
-            { to: "/me/wallet",  label: "Wallet",   icon: Wallet,    grad: "from-[#15803D] to-[#166534]" },
-          ].map(q => (
-            <Link key={q.to} to={q.to}
-                  data-testid={`me-quick-${q.label.toLowerCase().replace(/\s+/g,"-")}`}
-                  className="group relative overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-[0_6px_20px_rgba(0,0,0,0.05)] p-2.5 active:scale-[0.97] transition-transform">
-              <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${q.grad} text-white flex items-center justify-center shadow-inner`}>
-                <q.icon size={20} weight="fill"/>
-              </div>
-              <div className="mt-2 text-[11px] font-bold text-[#111827] leading-tight text-center">{q.label}</div>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {/* ═══════════════════════════════════════════════════════
-          PROMOTIONAL BANNERS · geo-targeted from CMS
-          ═══════════════════════════════════════════════════════ */}
       {cms.isFeatureVisible("home", "ads") && <MeHomeBanners/>}
-
-      {/* ═══════════════════════════════════════════════════════
-          Iter 155 Phase 1 — Health-first daily strip
-          Emergency SOS + today's activity + family cards
-          ═══════════════════════════════════════════════════════ */}
       <HealthDailyStrip/>
       <FamilyDashboardStrip/>
 
-      {/* ═══════════════════════════════════════════════════════
-          PRIMARY SERVICES · 8-tile card
-          ═══════════════════════════════════════════════════════ */}
-      <section className="px-5 mt-4" data-testid="me-primary-services">
-        <div className="bg-white rounded-3xl border border-gray-100 shadow-[0_8px_24px_rgba(0,0,0,0.04)] p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center">
-                <DotsNine size={16} weight="bold"/>
-              </div>
-              <div className="font-display font-bold text-[15px] text-[#111827]">Primary Services</div>
+      {specialDates.length > 0 && (
+        <section className="px-5 mt-4" data-testid="me-special-dates">
+          <div className="bg-white rounded-[22px] border border-[#F1EFEC] shadow-[0_6px_24px_rgba(17,24,39,0.05)] p-4">
+            <div className="font-display font-bold text-[16px] text-[#111827] flex items-center gap-2">
+              <Calendar size={16} weight="duotone" className="text-[#DC2626]" /> Special collection days
             </div>
-            <Link to="/me/services" className="text-[12px] font-bold text-[#DC2626] inline-flex items-center gap-1">
-              View all <ArrowRight size={11} weight="bold"/>
-            </Link>
-          </div>
-          <MeStagger stagger={30}>
-            <div className="grid grid-cols-4 gap-3">
-              {primaryServices.map(s => {
-                const locked = isUnverified && s.hygiene;
-                const to = locked ? hygieneGate : s.to;
-                return (
-                <Link key={s.key} to={to}
-                      data-testid={`primary-${s.key}`}
-                      className="flex flex-col items-center gap-1.5 active:scale-[0.95] transition-transform">
-                  <div className={`relative w-16 h-16 rounded-2xl flex items-center justify-center ${svcTones[s.tone]} ${locked ? "opacity-70" : ""}`}>
-                    <s.icon size={26} weight="duotone"/>
-                    {locked && (
-                      <span data-testid={`primary-${s.key}-lock`}
-                            className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-[#F59E0B] text-white flex items-center justify-center ring-2 ring-white shadow-sm">
-                        <Lock size={11} weight="fill"/>
-                      </span>
-                    )}
+            <div className="space-y-3 mt-3">
+              {specialDates.map(r => (
+                <div key={r.id}>
+                  <div className="font-semibold text-[14px] text-[#111827]">{r.title}</div>
+                  {r.notes && <div className="text-[12px] text-[#6B7280] mt-0.5 whitespace-pre-wrap">{r.notes}</div>}
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {r.dates.slice(0, 6).map(d => (
+                      <span key={d} className="text-[12px] bg-[#FFF1F1] text-[#DC2626] px-2.5 py-1 rounded-full">{formatSpecialDate(d)}</span>
+                    ))}
+                    {r.dates.length > 6 && <span className="text-[12px] text-[#6B7280] self-center">+{r.dates.length - 6} more</span>}
                   </div>
-                  <span className={`text-[11px] font-semibold leading-tight text-center whitespace-pre-line ${locked ? "text-gray-400" : "text-[#374151]"}`}>
-                    {s.label}
-                  </span>
-                </Link>
-                );
-              })}
-            </div>
-          </MeStagger>
-        </div>
-      </section>
-
-      {/* ═══════════════════════════════════════════════════════
-          UPCOMING PICKUP
-          ═══════════════════════════════════════════════════════ */}
-      {nextPickup && (
-        <section className="px-5 mt-4" data-testid="me-upcoming-pickup">
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FEE2E2] via-[#FECACA] to-[#FEE2E2] border border-red-100 p-5">
-            <div className="absolute top-0 right-0 opacity-25">
-              <Truck size={128} weight="fill" className="text-[#DC2626]"/>
-            </div>
-            <div className="relative">
-              <span className="inline-block text-[10px] uppercase tracking-widest font-bold bg-[#FFE4E6] text-[#DC2626] rounded-full px-3 py-1">
-                Upcoming pickup
-              </span>
-              <div className="font-display font-black text-lg text-[#111827] mt-3 leading-tight" data-testid="me-pickup-when">
-                {new Date(nextPickup.date || nextPickup).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}
-                {nextPickup.slot && <span className="text-[#DC2626]">, {nextPickup.slot}</span>}
-              </div>
-              <div className="mt-1.5 flex items-center gap-1.5 text-[12px] text-gray-700">
-                <MapPin size={12} weight="fill" className="text-[#DC2626]"/>
-                <span className="truncate">{me?.address || me?.ward || "Your registered address"}</span>
-                <span className="inline-block ml-1 text-[9px] uppercase tracking-widest font-bold bg-white/70 text-[#DC2626] rounded-full px-2 py-0.5">
-                  {me?.customer_type || "Residential"}
-                </span>
-              </div>
-              {nextPickup.driver_name && (
-                <div className="mt-1 flex items-center gap-1.5 text-[12px] text-gray-700">
-                  <User size={12} weight="fill" className="text-[#15803D]"/>
-                  Driver: <span className="font-semibold text-[#15803D]">{nextPickup.driver_name}</span>
                 </div>
-              )}
-              <div className="mt-4 grid grid-cols-2 gap-2">
-                <Link to="/me/bookings" data-testid="me-pickup-reschedule"
-                      className="h-11 rounded-full bg-white text-[#111827] text-[13px] font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform border border-gray-100">
-                  <Calendar size={14} weight="duotone"/>Reschedule
-                </Link>
-                <Link to="/me/tracking" data-testid="me-pickup-track"
-                      className="h-11 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[13px] font-bold inline-flex items-center justify-center gap-1.5 active:scale-[0.97] transition-transform shadow-[0_10px_25px_rgba(220,38,38,0.30)]">
-                  <MapPin size={14} weight="fill"/>Track Pickup
-                </Link>
-              </div>
+              ))}
             </div>
           </div>
         </section>
       )}
 
-      {/* ═══════════════════════════════════════════════════════
-          WALLET · REWARDS · REFER
-          ═══════════════════════════════════════════════════════ */}
-      <section className="px-5 mt-4" data-testid="me-wallet-strip">
-        <div className="bg-white rounded-3xl border border-gray-100 shadow-[0_8px_24px_rgba(0,0,0,0.04)] p-4 grid grid-cols-3 gap-3">
-          <Link to="/me/wallet" data-testid="me-wallet"
-                className="active:scale-[0.98] transition-transform">
-            <div className="flex items-center gap-1.5">
-              <div className="w-7 h-7 rounded-lg bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center">
-                <Wallet size={14} weight="duotone"/>
-              </div>
-              <div className="text-[11px] font-semibold text-[#374151]">Wallet</div>
-            </div>
-            <div className="font-display font-black text-lg text-[#111827] mt-1.5" data-testid="me-wallet-balance">₹{Number(s?.wallet ?? 0).toFixed(2)}</div>
-            <div className="text-[11px] text-[#DC2626] font-bold mt-1 inline-flex items-center gap-0.5">
-              Add money <ArrowRight size={10} weight="bold"/>
-            </div>
-          </Link>
-          <Link to="/me/affiliate" data-testid="me-rewards"
-                className="active:scale-[0.98] transition-transform border-l border-gray-100 pl-3">
-            <div className="flex items-center gap-1.5">
-              <div className="w-7 h-7 rounded-lg bg-[#FEF3C7] text-[#B45309] flex items-center justify-center">
-                <Gift size={14} weight="duotone"/>
-              </div>
-              <div className="text-[11px] font-semibold text-[#374151]">Rewards</div>
-            </div>
-            <div className="font-display font-black text-lg text-[#111827] mt-1.5" data-testid="me-rewards-balance">₹{Number(s?.rewards ?? 0).toFixed(2)}</div>
-            <div className="text-[11px] text-[#DC2626] font-bold mt-1 inline-flex items-center gap-0.5">
-              View <ArrowRight size={10} weight="bold"/>
-            </div>
-          </Link>
-          <Link to="/me/affiliate" data-testid="me-refer"
-                className="active:scale-[0.98] transition-transform border-l border-gray-100 pl-3">
-            <div className="flex items-center gap-1.5">
-              <div className="w-7 h-7 rounded-lg bg-[#DCFCE7] text-[#15803D] flex items-center justify-center">
-                <UsersThree size={14} weight="duotone"/>
-              </div>
-              <div className="text-[11px] font-semibold text-[#374151]">Refer</div>
-            </div>
-            <div className="text-[11px] text-gray-500 mt-1.5 leading-tight">Invite friends, earn rewards.</div>
-            <div className="text-[11px] text-[#DC2626] font-bold mt-1 inline-flex items-center gap-0.5">
-              Refer now <ArrowRight size={10} weight="bold"/>
-            </div>
-          </Link>
-        </div>
-      </section>
-
-      {/* ═══════════════════════════════════════════════════════
-          STAY SAFE · biohazard bags red banner
-          ═══════════════════════════════════════════════════════ */}
-      <section className="px-5 mt-4" data-testid="me-stay-safe">
-        <Link to="/me/services?s=bags"
-              className="block relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#DC2626] via-[#B91C1C] to-[#7F1D1D] text-white p-5 shadow-[0_20px_50px_rgba(220,38,38,0.25)] active:scale-[0.99] transition-transform">
-          <div className="absolute -top-12 -right-8 w-40 h-40 rounded-full bg-white/10 blur-2xl"/>
-          <div className="absolute -bottom-16 -left-16 w-48 h-48 rounded-full bg-black/20 blur-2xl"/>
-          <div className="relative flex items-center gap-4">
-            <div className="flex-1 min-w-0">
-              <div className="font-display font-black text-[20px] leading-tight">Stay safe. Stay prepared.</div>
-              <div className="text-[12px] text-white/85 mt-1.5 leading-relaxed">
-                Get premium biohazard bags, gloves &amp; safety supplies.
-              </div>
-              <div className="mt-4">
-                <span className="inline-flex items-center gap-1.5 h-10 px-5 rounded-full bg-white text-[#DC2626] text-[13px] font-bold shadow-md">
-                  Shop Now <ArrowRight size={13} weight="bold"/>
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <div className="w-14 h-14 rounded-2xl bg-[#FEF3C7] flex items-center justify-center rotate-[-8deg]">
-                <Package size={30} weight="duotone" className="text-[#B45309]"/>
-              </div>
-              <div className="w-14 h-14 rounded-2xl bg-[#DBEAFE] flex items-center justify-center rotate-[8deg]">
-                <HandSoap size={30} weight="duotone" className="text-[#1D4ED8]"/>
-              </div>
-            </div>
-          </div>
-        </Link>
-      </section>
-
-      {/* ── Divider label ── */}
-      <div className="px-5 mt-8 mb-3">
-        <div className="text-[10px] uppercase tracking-[0.22em] text-gray-400 font-bold">Your account</div>
-      </div>
-
-      <div className="space-y-5 px-5">
-      {/* Iter 72 — bag-delivery-pending alert kept dormant */}
-
-      {/* Health Zone + upcoming below (existing) */}
-      {/* Health Zone + upcoming below (existing) */}
-
-      {/* 2. Your Health Zone + Collection Schedule */}
-      {(me || upcoming) && (
-        <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-zone-card">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-md bg-[#FEE2E2] flex items-center justify-center shrink-0">
-              <MapPin size={18} color="#DC2626" weight="fill" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-[11px] uppercase tracking-[0.18em] text-[#8A8780]">Your Health Zone</div>
-              <div className="font-heading text-lg text-[#1A1A1A]" data-testid="me-zone-name">
-                {me?.zone_name || <span className="text-[#C25D38] text-sm">⚠ Not mapped</span>}
-              </div>
-              {me?.ward_name && (
-                <div className="text-xs text-[#5C5A55]">
-                  {me.ward_name}{me.lsgd_name ? ` · ${me.lsgd_name}` : ""}
-                </div>
-              )}
-              {upcoming && (upcoming.schedule_days || []).length > 0 && (
-                <div className="mt-3">
-                  <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] mb-1.5">Collection days</div>
-                  <div className="flex flex-wrap gap-1">
-                    {upcoming.schedule_days.map(d => (
-                      <span key={d} className="inline-block text-[10px] px-2 py-0.5 bg-[#FEE2E2]/40 text-[#DC2626] rounded-full capitalize">
-                        {d.slice(0, 3)}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {upcoming && (upcoming.dates || []).length > 0 && (
-                <div className="mt-3">
-                  <div className="text-[10px] uppercase tracking-[0.18em] text-[#8A8780] mb-1.5">Next pickups</div>
-                  <div className="flex flex-wrap gap-1">
-                    {upcoming.dates.slice(0, 3).map(d => (
-                      <span key={d} className="inline-block text-[10px] font-mono px-2 py-0.5 border border-[#E5E2D9] rounded" data-testid={`me-next-${d}`}>
-                        {d}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {upcoming?.warning && (
-                <div className="mt-2 text-[11px] text-[#C25D38] inline-flex items-center gap-1">
-                  <Warning size={11}/>{upcoming.warning}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 3. Next pickup */}
-      <div className="bg-white rounded-lg border border-[#E5E2D9] p-4" data-testid="me-next-task">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-md bg-[#FEE2E2] flex items-center justify-center">
-            <Calendar size={18} color="#DC2626" weight="fill" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-[11px] uppercase tracking-[0.18em] text-[#8A8780]">Next pickup</div>
-            {s.next_task ? (
-              <>
-                <div className="font-heading text-lg text-[#1A1A1A]">{s.next_task.date}</div>
-                <div className="text-xs text-[#5C5A55] capitalize">Status: {s.next_task.status.replace("_", " ")}</div>
-                <Link to={`/me/tracking/${s.next_task.id}`}
-                      className="inline-flex items-center gap-1.5 mt-2 text-xs text-[#DC2626] font-medium">
-                  Track pickup <ArrowRight size={10} weight="bold" />
-                </Link>
-              </>
-            ) : (
-              <>
-                <div className="font-heading text-lg text-[#1A1A1A]">No scheduled task</div>
-                <Link to="/me/requests?new=1"
-                      className="inline-flex items-center gap-1.5 mt-2 text-xs text-[#DC2626] font-medium">
-                  Request pickup <ArrowRight size={10} weight="bold" />
-                </Link>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* 4. Book next pickup + My pickups */}
-      <div className="grid grid-cols-2 gap-3">
-        <Link to="/me/requests?new=1" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#DC2626] transition-colors" data-testid="me-action-book">
-          <Calendar size={20} color="#DC2626" weight="duotone" />
-          <div className="font-heading text-sm mt-2">Book next pickup</div>
-          <div className="text-[11px] text-[#8A8780]">Create a service request</div>
-        </Link>
-        <Link to="/me/tracking" className="bg-white border border-[#E5E2D9] rounded-lg p-4 hover:border-[#DC2626] transition-colors" data-testid="me-action-pickups">
-          <Package size={20} color="#DC2626" weight="duotone" />
-          <div className="font-heading text-sm mt-2">My pickups</div>
-          <div className="text-[11px] text-[#8A8780]">History & live status</div>
-        </Link>
-      </div>
-
-      {/* 5. Bag Balance — removed per user request (Feb 2026) */}
-
-      {/* 6. Dues */}
-      {s.dues.count > 0 && (
-        <Link to="/me/dues" className="block">
-          <div className="bg-white border border-[#F4C7B9] rounded-lg p-4 flex items-center gap-3" data-testid="me-dues-alert">
-            <div className="w-10 h-10 rounded-md bg-[#C25D38]/10 flex items-center justify-center">
-              <Warning size={18} color="#C25D38" weight="fill" />
-            </div>
-            <div className="flex-1">
-              <div className="text-[11px] uppercase tracking-[0.18em] text-[#C25D38]">Outstanding dues</div>
-              <div className="font-heading text-lg text-[#1A1A1A]">₹{s.dues.amount.toFixed(2)}</div>
-              <div className="text-xs text-[#5C5A55]">{s.dues.count} unpaid invoice{s.dues.count > 1 ? "s" : ""}</div>
-            </div>
-            <ArrowRight size={16} weight="bold" className="text-[#5C5A55]" />
-          </div>
-        </Link>
-      )}
-
-      {/* 7. Completed · 8. Open tickets  (Certificates removed per user request Feb 2026) */}
-      <div className="grid grid-cols-2 gap-3" data-testid="me-stats">
-        <StatCard icon={Package} label="Completed" value={s.completed_tasks} />
-        <StatCard icon={CurrencyInr} label="Open tickets" value={s.open_tickets} />
-      </div>
-
-      {/* Grievance quick-launch — customer-scoped ticket flow */}
-      <GrievanceLauncher />
-
-      {/* 9b. Special Collection Days — surfaces only when this customer's
-              zone has an upcoming ad-hoc drive scheduled by the admin. */}
-      {specialDates.length > 0 && (
-        <div className="rounded-xl border border-[#DC2626]/25 bg-[#EDF7EA] p-4"
-             data-testid="me-special-dates">
-          <div className="flex items-center gap-2 mb-3">
-            <Calendar size={16} weight="fill" className="text-[#DC2626]" />
-            <div className="text-[11px] uppercase tracking-[0.18em] text-[#7F1D1D] font-semibold">
-              Special collection days for your area
-            </div>
-          </div>
-          <div className="space-y-3">
-            {specialDates.map(r => (
-              <div key={r.id} className="bg-white rounded-md border border-[#DC2626]/15 p-3">
-                <div className="font-semibold text-sm text-[#1A1A1A]">{r.title}</div>
-                {r.notes && (
-                  <div className="text-xs text-[#5C5A55] mt-0.5 whitespace-pre-wrap">{r.notes}</div>
-                )}
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {r.dates.slice(0, 6).map(d => (
-                    <span key={d} className="text-[11px] font-mono bg-[#DC2626] text-white px-2 py-0.5 rounded">
-                      {formatSpecialDate(d)}
-                    </span>
-                  ))}
-                  {r.dates.length > 6 && (
-                    <span className="text-[11px] text-[#5C5A55] self-center">+{r.dates.length - 6} more</span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 10. Your Green Impact — removed per user request (Feb 2026) */}
+      <div className="px-5 mt-4"><GrievanceLauncher /></div>
 
       {reqOpen && <BagRequestModal onClose={() => setReqOpen(false)} onCreated={() => { setReqOpen(false); loadBags(); }}/>}
-      </div>
     </div>
   );
 }
 
-const Tile = ({ label, value }) => (
-  <div className="bg-[#F7F6F2] rounded px-2 py-1.5">
-    <div className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]">{label}</div>
-    <div className="font-mono font-semibold text-sm">{value ?? 0}</div>
-  </div>
-);
 
 function formatSpecialDate(iso) {
   try {
@@ -1029,13 +552,6 @@ export function BagRequestModal({ onClose, onCreated }) {
   );
 }
 
-const StatCard = ({ icon: Icon, label, value }) => (
-  <div className="bg-white border border-[#E5E2D9] rounded-lg p-3">
-    <Icon size={16} color="#5C5A55" weight="duotone" />
-    <div className="font-heading text-2xl mt-1.5">{value}</div>
-    <div className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780] leading-tight">{label}</div>
-  </div>
-);
 
 export function GrievanceLauncher({ triggerText, initialOpen = false, hideButton = false, onSubmitted }) {
   const [open, setOpen] = useState(initialOpen);
