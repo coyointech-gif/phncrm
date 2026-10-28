@@ -62,7 +62,7 @@ export default function Invoices() {
   const [exportOpen, setExportOpen] = useState(false);
   const [consolidatedOpen, setConsolidatedOpen] = useState(false);
 
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState(() => (new URLSearchParams(window.location.search).get("search") || "").trim());
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(filters.search.trim()), 450);
     return () => clearTimeout(t);

@@ -13613,3 +13613,12 @@ automatically without operator intervention.
 - Push: every staff chat message → FCM to customer's devices (chat channel/tag, opens /me/chat). Fixed FCM bug: WebpushFCMOptions.link was relative → all pushes (incl. pill reminders) failed; now absolute via PUBLIC_APP_URL/PRODUCTION_BASE_URL; stale "unregistered" tokens cleaned.
 - UI: ChatAssist.jsx (LiveSuggestion, TranslateDraftButton മല + undo, TranslateIncoming on customer bubbles); StartChatButton gains templates/live suggestion/ML + preselect via /crm/chats?start=<customerId>; CustomerDetail "Message customer" button. Existing Magic Rewrite = Improve.
 - Tested: /app/test_reports/iteration_263.json (backend 10/10, UI all pass); push link bug + task ref + chat styling + name trim fixed after.
+
+## 2026-06 · Iter 267 — AI Service Analytics (Customer 360° Intelligence tab)
+- customer_ai_analytics_routes.py: GET /customers/{cid}/ai-analytics (30d/90d/1y/all/custom; custom needs date_from else 400), POST .../summary (Emergent LLM via chat_assist_routes._llm, 24h cache in customer_ai_summaries, refresh, graceful "unavailable"), GET/PATCH .../actions (assign/done/dismissed/open + note + history; untouched open recs replaced on new summary), GET .../assignees (active superadmin/admin/manager), GET .../export.csv (sections + records + coverage/exclusions), POST .../export-log (PDF audit), POST /me/app-events (customer app engagement, tracked from launch via MeLayout).
+- Access: superadmin/admin all; manager must match assigned zone_id AND district_id (whichever are set); none set → 403. Manager zone/district set in Office Staff form (shown only for role=manager; cleared when role changes).
+- Read-only: no invoice/SR/payment writes. Health = service names only (no clinical). Staff ids resolved to names / "Former staff". Package name resolved.
+- UI: AiAnalyticsTab.jsx (health score + formula, AI summary w/ evidence links, sections, sticky nav, period filter w/ loading + stale-response guard, CSV/PDF). Invoices page accepts ?search=.
+- Tests: backend/tests/test_iter267_customer_ai_analytics.py (7 pass); /app/test_reports/iteration_264.json, iteration_265.json (all fixes verified; final minor fixes: custom Refresh guard, custom 400, unique task refs, invoice search init).
+- Known pre-existing (not fixed): soft-deleted users (deleted_at set) can still authenticate with a valid JWT.
+- Backlog: Phase 2 — portfolio-level analytics across customers, scheduled weekly at-risk digest.

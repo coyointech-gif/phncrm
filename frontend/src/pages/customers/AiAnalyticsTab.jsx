@@ -92,7 +92,7 @@ function Summary({ customerId, params, onDone }) {
         <Sparkle size={16} weight="fill" className="text-[#DC2626]" />
         <span className="font-heading text-base flex-1">AI Executive Summary</span>
         {s?.generated_at && <span className="text-[10px] text-[#8A8780]">{s.cached ? "Saved" : "Generated"} {new Date(s.generated_at).toLocaleString()}</span>}
-        <button onClick={() => load(true)} disabled={busy} data-testid="ai360-refresh" className="h-8 px-2 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1 disabled:opacity-50">
+        <button onClick={() => load(true)} disabled={busy || (params.period === "custom" && !(params.date_from && params.date_to))} data-testid="ai360-refresh" className="h-8 px-2 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1 disabled:opacity-50">
           <ArrowClockwise size={12} className={busy ? "animate-spin" : ""} /> Refresh</button>
       </div>
       {busy && !s ? <div className="mt-3 text-sm text-[#8A8780] animate-pulse">Analysing…</div>

@@ -57,7 +57,9 @@ async def _ensure_indexes():
 
 def _period(period: str, d_from: Optional[str], d_to: Optional[str]):
     today = date.today()
-    if period == "custom" and d_from:
+    if period == "custom":
+        if not _d(d_from):
+            raise HTTPException(400, "Custom period needs a valid start date")
         return _d(d_from), _d(d_to) or today
     days = {"30d": 30, "90d": 90, "1y": 365}.get(period)
     return (today - timedelta(days=days) if days else None), today
@@ -104,7 +106,7 @@ async def _collect(c: dict, lo, hi) -> dict:
         if (t.get("service_request_id") or t.get("sr_id")) in sr_by_id:
             continue
         sched, st = _d(t.get("date")), t.get("status")
-        rows.append({"source": "task", "ref": f"Task {t.get('sequence') or t['id'][:6]}", "id": t["id"], "module": "hygiene",
+        rows.append({"source": "task", "ref": f"Task {t.get('sequence') or ''}-{t['id'][:4]}".replace(" -", " "), "id": t["id"], "module": "hygiene",
                      "date": str(sched or ""), "label": "verified" if st == "completed" else "missed" if st == "missed" or (sched and sched < today and st != "completed") else "scheduled",
                      "status": st, "scheduled": str(sched or ""), "completed": str(_d(t.get("completed_at")) or ""),
                      "delay_days": None, "staff_assigned": t.get("assigned_staff_name") or t.get("assigned_staff_id"),

@@ -1,0 +1,36 @@
+{
+  "summary": "Retest of AI Service Analytics fixes from iteration_264 (backend via public URL plus UI via Playwright). 9 of 9 new pytest checks and 7 of 7 regression checks passed. In the UI, 9 of 10 items were confirmed fixed: staff names or 'Former staff' instead of UUIDs (sam 10, Former staff 3, ...; 0 of 97 record rows show a UUID), Package shows 'RED STAR', refreshing the summary twice no longer grows the list (7 then 7 = 3 actions with history kept + 4 new), the assignee dropdown lists only active users (Super Administrator) and PATCH with an inactive manager returns 400, the assign caption reads '→ Super Administrator' and 'assigned to Super Administrator by Admin', invoice links go to /finance/invoices?search=RSG-INV-... and the Invoices search box is pre-filled with 1 matching row, task rows have no links, SR links open SR detail, quickly switching periods shows 'Updating…' and the final data matches the last period (30d, 4 services, score 70, same as the API), CSV and PDF download, the office-staff form stores null for cleared zone/district and changing role to office clears both, and the manager scope matrix is correct (403/200/403/403/200/200, out-of-scope customer 403). One remaining issue: in Custom mode with no 'from' date, clicking Refresh still sends POST /summary?period=custom&date_from=&date_to=<today>&refresh=true.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST/GET /api/customers/{cid}/ai-analytics[/summary] period=custom", "issue": "When date_from is empty, _period() falls back to lifetime and ignores date_to, returning period {from: null, to: today}. The summary is then cached under key 'custom::<to>' and replaces the untouched open actions. The backend should return 400 when period=custom has no date_from."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AiAnalyticsTab Summary Refresh button", "issue": "In Custom mode with only 'to' filled in (pre-filled with today), clicking Refresh sends POST /summary with an empty date_from and refresh=true. This calls the LLM with lifetime data and overwrites the AI recommendations. The automatic load is guarded correctly; the Refresh button is not.", "selector": "[data-testid='ai360-refresh']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Finance Invoices opened via ?search=", "issues": ["The first GET /finance/invoices fires without the search filter (debouncedSearch starts as ''), and the filtered request follows about 450ms later. This is wasted work and could race if the unfiltered response arrives last. Initialise debouncedSearch from the URL value."]},
+      {"screen": "AI Analytics evidence chips", "issues": ["'Task 1' and RSG-ORD-* evidence show as plain text, which is acceptable. However, several tasks share the ref 'Task 1', so the refs dict in ai_summary keeps only the last match. Use a unique ref such as the task id prefix."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter268_ai_analytics_fixes.py", "/app/backend/tests/test_iter267_customer_ai_analytics.py", "/app/test_reports/pytest/pytest_iter268.xml"],
+  "action_items": [
+    "Disable or guard the Summary Refresh button (load(true)) when period==='custom' and date_from or date_to is missing",
+    "Backend: return 400 for period=custom without date_from on the analytics, summary and export.csv endpoints instead of silently using lifetime",
+    "Optional: initialise Invoices debouncedSearch from the URL search param to avoid the unfiltered first fetch",
+    "Optional: make task refs unique (not 'Task 1') so evidence mapping is unambiguous"
+  ],
+  "critical_code_review_comments": [
+    "ai_summary deletes every untouched open action for the customer on each summary run for any period. Running a 30d summary therefore removes recommendations produced by the 90d summary. This is acceptable if intended, but the recommendations are not tied to a period.",
+    "Soft-deleted users (reactdms admin, manager@rescigo.health) still authenticate with a valid JWT. This was known before this change and is out of scope."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter268_ai_analytics_fixes.py"],
+  "success_rate": {"backend": "100% (16/16)", "frontend": "90% (9/10 items; custom-period Refresh guard missing)"},
+  "seed_data_creation": "Temporary action TEST_iter268_action was created and then deleted. The manager a0c632c2 user doc was restored from a backup (role manager, zone and district null). The UI test assignment on one action was reverted. Cached custom:: summaries created by the tests were deleted. The two summary refreshes replaced the untouched AI actions with new LLM output; this is expected behaviour.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Customer 8769131f-db26-4a8c-b8e3-564634ef5e17 (package RED STAR). Out-of-scope customer b7561cf4-ea57-4385-8b5c-e597ac7a6d04. Manager a0c632c2 is soft-deleted but its JWT works; always restore zone/district to null and role to manager. The only active assignee is superadmin ae261b3a. Inactive manager 8baab269 is used for the 400 test. Token is in /tmp/admintok.txt."
+}
