@@ -135,14 +135,21 @@ async def _collect(c: dict, lo, hi) -> dict:
                      "staff_assigned": o.get("partner_name"), "amount": o.get("grand_total") or o.get("total") or 0, "rescheduled": False})
     sids = {r["staff_assigned"] for r in rows if r.get("staff_assigned")}
     if sids:
-        names = {s["id"]: s.get("name") for s in await db.staff.find({"tenant_id": tid, "id": {"$in": list(sids)}},
+        names = {s["id"]: s.get("name") for s in await db.field_staff.find({"tenant_id": tid, "id": {"$in": list(sids)}},
                                                                      {"_id": 0, "id": 1, "name": 1}).to_list(500)}
+        for x in srs + tasks:
+            if x.get("assigned_staff_id") and x.get("assigned_staff_name"):
+                names.setdefault(x["assigned_staff_id"], x["assigned_staff_name"])
         for r in rows:
-            if r.get("staff_assigned") in names:
-                r["staff_assigned"] = names[r["staff_assigned"]] or r["staff_assigned"]
+            v = r.get("staff_assigned")
+            if v in names and names[v]:
+                r["staff_assigned"] = names[v]
+            elif v and len(v) == 36 and v.count("-") == 4:
+                r["staff_assigned"] = "Former staff"
     rows = [r for r in rows if lo is None or _in(_d(r["date"]), lo, hi) or r["label"] == "scheduled" and _d(r["date"]) and _d(r["date"]) >= today]
     rows.sort(key=lambda r: r["date"], reverse=True)
-    return {"rows": rows, "srs": srs, "invs": [i for i in invs if lo is None or _in(_d(i.get("date") or i.get("created_at")), lo, hi)],
+    pkg = await db.packages.find_one({"id": c["package_id"], "tenant_id": tid}, {"_id": 0, "name": 1}) if c.get("package_id") else None
+    return {"rows": rows, "package_name": (pkg or {}).get("name"), "srs": srs, "invs": [i for i in invs if lo is None or _in(_d(i.get("date") or i.get("created_at")), lo, hi)],
             "all_invs": invs, "bags": bags, "tickets": tickets, "wallet": wallet, "chats": chats, "events": events,
             "hb": hb, "orders": orders, "linked": linked, "task_sr": task_sr}
 
@@ -241,7 +248,7 @@ def _analytics(c: dict, data: dict, lo, hi) -> dict:
                     "quality": _quality(len(rows), ["service_requests", "tasks", "invoices", "health_bookings", "partner_orders"],
                                         ["no completion proof on billed-only invoices"] if labels.get("billed_only") else [])},
         "hygiene": {"bags_scanned": len(bags), "weight_by_type": {k: round(v, 2) for k, v in by_waste.items()},
-                    "package": c.get("package_name") or c.get("package_id"), "service_days": c.get("service_days"),
+                    "package": c.get("package_name") or data.get("package_name") or "—", "service_days": c.get("service_days"),
                     "missed": labels.get("missed", 0),
                     "flags": (["Long gap since last collection"] if days_since and avg_gap and days_since > 2 * avg_gap else []),
                     "quality": _quality(len(bags), ["qr_bags"], [] if bags else ["no QR bag scans recorded"])},
@@ -329,13 +336,16 @@ async def ai_summary(cid: str, refresh: bool = False, period: str = "90d", date_
     gen = now_iso()
     await db.customer_ai_summaries.update_one(key, {"$set": {**key, "summary": summary, "generated_at": gen,
         "expires_at": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()}}, upsert=True)
-    # seed trackable actions
-    for it in summary.get("actions") or []:
-        await db.customer_ai_actions.update_one(
-            {"tenant_id": user["tenant_id"], "customer_id": cid, "text": it["text"]},
-            {"$setOnInsert": {"id": new_id(), "status": "open", "created_at": gen, "history": []}}, upsert=True)
+    # replace untouched open recommendations; keep ones staff acted on
     for it in summary.get("actions") or []:
         it["text"] = str(it.get("text") or "")[:300]
+    new_texts = [it["text"] for it in summary.get("actions") or [] if it["text"]]
+    await db.customer_ai_actions.delete_many({"tenant_id": user["tenant_id"], "customer_id": cid, "status": "open",
+                                              "history": {"$size": 0}, "text": {"$nin": new_texts}})
+    for t in new_texts:
+        await db.customer_ai_actions.update_one(
+            {"tenant_id": user["tenant_id"], "customer_id": cid, "text": t},
+            {"$setOnInsert": {"id": new_id(), "status": "open", "created_at": gen, "history": []}}, upsert=True)
     await audit(user["tenant_id"], user["id"], "customer.ai_analytics.summary", cid, meta={"refresh": refresh})
     return {**summary, "cached": False, "generated_at": gen}
 
@@ -357,7 +367,7 @@ async def list_actions(cid: str, user: dict = Depends(VIEWERS)):
 async def list_assignees(cid: str, user: dict = Depends(VIEWERS)):
     await _scoped_customer(cid, user)
     return await db.users.find({"tenant_id": user["tenant_id"], "role": {"$in": ["superadmin", "admin", "manager"]},
-                                "deleted_at": None}, {"_id": 0, "id": 1, "name": 1, "email": 1, "role": 1}).to_list(200)
+                                "deleted_at": None, "status": {"$ne": "inactive"}}, {"_id": 0, "id": 1, "name": 1, "email": 1, "role": 1}).to_list(200)
 
 
 @router.patch("/customers/{cid}/ai-analytics/actions/{aid}")
@@ -365,7 +375,8 @@ async def patch_action(cid: str, aid: str, body: ActionPatch, user: dict = Depen
     await _scoped_customer(cid, user)
     upd = {k: v for k, v in body.model_dump().items() if v is not None}
     if body.assigned_to:
-        u = await db.users.find_one({"id": body.assigned_to, "tenant_id": user["tenant_id"],
+        u = await db.users.find_one({"id": body.assigned_to, "tenant_id": user["tenant_id"], "deleted_at": None,
+                                     "status": {"$ne": "inactive"},
                                      "role": {"$in": ["superadmin", "admin", "manager"]}}, {"_id": 0, "name": 1, "email": 1})
         if not u:
             raise HTTPException(400, "Assignee must be a Superadmin, Admin or Manager")

@@ -1,0 +1,52 @@
+{
+  "summary": "Iter 267 AI Service Analytics (Customer Detail tab) tested end-to-end via public URL. Backend: 12/12 pytest pass (new public-URL suite incl. full manager scope matrix: none→403, zone ok/district mismatch→403, zone mismatch→403, zone-only match→200, district-only match→200, both match→200, subroutes /actions & /export.csv also scoped; office→403; action patch done/open, invalid assignee 400, bad status 422; CSV). Frontend (admin, JWT-minted): ai360 tab renders health score, AI summary with overview + evidence links, all 9 sections; period 30d/90d/1y/all reloads with correct data; custom shows from/to inputs and reloads; nav pills scroll correctly; View records table with label badges + links; Refresh regenerates (~9s, button disabled while busy); assign/done/dismiss/reopen with prompt note work and history shown; CSV + PDF download. Manager UI: in-scope customer renders, out-of-scope shows 'This customer is outside your assigned zone/district'. OfficeStaffForm: zone/district selects shown only for role=manager, save persists zone_id/district_id (manager restored to null afterwards). Found & fixed 2 bugs (staff-name lookup used empty db.staff collection; SR evidence link pointed to list page instead of detail).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/customers/{cid}/ai-analytics", "issue": "Staff names: lookup used db.staff (collection is empty, real one is field_staff) → raw UUIDs shown. FIXED by tester. Remaining: staff ids that no longer exist in field_staff (e.g. 7a11c9d5… 'sam', deleted) still render as raw UUIDs and split counts (same person appears as 'sam' 6 and '7a11c9d5…' 4 because SRs carry assigned_staff_name but tasks only id). Build an id→name map from SR/task assigned_staff_name too and fall back to 'Former staff'."},
+      {"endpoint": "GET /api/customers/{cid}/ai-analytics", "issue": "hygiene.package returns package_id UUID when package_name missing (UI 'Package' stat shows 30072fe4-af87-…); resolve package name."},
+      {"endpoint": "POST /api/customers/{cid}/ai-analytics/summary", "issue": "Every summary generation (each period/custom range/refresh) upserts actions keyed by exact text → near-duplicate recommendations accumulate (27 for test customer after a few runs). Dedupe/replace open AI actions per summary or scope them to a run/period."},
+      {"endpoint": "GET /api/customers/{cid}/ai-analytics/assignees + PATCH actions", "issue": "Filter only deleted_at=None; includes status 'inactive' users (both 'Lekshmi' managers inactive). PATCH assigned_to validation also doesn't reject inactive/deleted users."},
+      {"endpoint": "core.get_current_user (pre-existing, not this feature)", "issue": "Soft-deleted users (deleted_at set, e.g. reactdms@gmail.com admin and manager@rescigo.health) still authenticate with a valid JWT — no deleted_at/status check."},
+      {"endpoint": "PUT /api/office-staff/{id}", "issue": "Clearing zone/district via form stores '' (exclude_none keeps empty strings) and changing role away from manager keeps stale zone_id/district_id. Works functionally (falsy) but normalise ''→None and clear scope when role != manager."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AiAnalyticsTab evidence/record links", "issue": "Invoice link /finance/invoices?id= is ignored by Invoices page (no deep-link), task link /tasks?id= has no route → NotFound. SR link FIXED by tester to /operations/service-requests/{id}.", "selector": "[data-testid=ai360-section-service] tbody a", "priority": "MEDIUM"},
+      {"component": "Actions history label", "issue": "After assign, the history caption shows ' by Admin' with no verb (history entry has no status). Show 'assigned to <name> by <user>'.", "selector": "[data-testid^=ai360-action-]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Custom period", "issue": "Summary component fires POST /summary with date_from='' immediately on selecting Custom and again on each date input change (date_to='') → wasted LLM calls and cached summaries under keys like 'custom::'. Guard Summary load like the analytics effect (skip until from set; ideally until both set).", "affected_selectors": ["ai360-period", "ai360-from", "ai360-to"]},
+      {"flow": "Period switching", "issue": "No request cancellation/ordering and no loading state when switching period; old data stays visible until response; out-of-order responses could show the wrong period (observed stale data once while an uncached LLM summary was in flight).", "affected_selectors": ["ai360-period"]}
+    ],
+    "design_issues": [
+      {"screen": "AI Service Analytics", "issues": ["Raw UUIDs visible in Staff section and records Staff column for deleted staff; Package stat shows UUID", "Recommendations list grows long with duplicates — consider grouping/limiting"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter268_ai_analytics_public.py", "/app/backend/tests/test_iter267_customer_ai_analytics.py", "/app/test_reports/pytest/pytest_iter268.xml"],
+  "action_items": [
+    "Fix duplicate AI action accumulation on each summary run",
+    "Guard Summary load in custom mode until date_from (and date_to) set",
+    "Fix invoice/task evidence links (deep-link targets)",
+    "Resolve deleted-staff ids via SR/task assigned_staff_name; resolve package name",
+    "Filter inactive users from assignees + PATCH validation",
+    "Show verb for assign history entries",
+    "(Pre-existing) reject soft-deleted users in get_current_user"
+  ],
+  "critical_code_review_comments": [
+    "customer_ai_analytics_routes._collect: db.staff → db.field_staff (fixed)",
+    "ai_summary truncates action text to 300 chars only after upserting actions with untruncated text",
+    "themes Counter expression is convoluted (ai_tag/tags precedence) — simplify",
+    "Analytics effect + Summary effect lack AbortController; consider cancelling stale requests",
+    "Audit log written on every analytics view including every period switch (may be noisy, but acceptable)"
+  ],
+  "updated_files": ["/app/backend/customer_ai_analytics_routes.py", "/app/frontend/src/pages/customers/AiAnalyticsTab.jsx", "/app/backend/tests/test_iter268_ai_analytics_public.py"],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "~90% (all requested flows work; link/dup issues)"},
+  "test_credentials": "Admin JWT from /tmp/admintok.txt; manager JWT minted via core.create_access_token (/tmp/mgrtok.txt). Note: reactdms@gmail.com and manager@rescigo.health have deleted_at set in DB.",
+  "seed_data_creation": "Test notes 'TEST_note'/'TEST_ui_note' added to action history for customer 8769131f…; one action assigned to Super Administrator. Manager zone_id/district_id restored to null.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Customer 8769131f-db26-4a8c-b8e3-564634ef5e17 zone=46ef65a4… (health_zones 'Pettah Zone'), district=77cdf278… (Trivandrum). Out-of-scope customer b7561cf4-ea57-4385-8b5c-e597ac7a6d04. Manager id a0c632c2-14df-4c83-8eec-261c2bd0019d, edit form at /admin/staff-mgmt/{id}/edit. Always restore manager zone/district to null.",
+  "rca of the issue": "Staff UUIDs: _collect queried db.staff which has 0 docs; field staff live in db.field_staff. SR link: linkFor used list URL with ?sr= which ServiceRequestList never reads; detail route is /operations/service-requests/:id."
+}

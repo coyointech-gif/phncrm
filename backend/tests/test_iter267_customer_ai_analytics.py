@@ -90,7 +90,7 @@ def test_actions_flow(ctx):
     url = f"{BASE}/customers/{cid}/ai-analytics/actions/{aid}"
     people = _get(ctx, "admin", "/ai-analytics/assignees").json()
     assert people and all(p["role"] in ("superadmin", "admin", "manager") for p in people)
-    r = requests.patch(url, headers=h, json={"assigned_to": ctx["mgr"]["id"]}, timeout=20)
+    r = requests.patch(url, headers=h, json={"assigned_to": people[0]["id"]}, timeout=20)
     assert r.status_code == 200 and r.json()["assigned_to_name"]
     assert requests.patch(url, headers=h, json={"assigned_to": ctx["office"]["id"]}, timeout=20).status_code == 400 if ctx["office"] else True
     r = requests.patch(url, headers=h, json={"status": "done", "note": "called"}, timeout=20)

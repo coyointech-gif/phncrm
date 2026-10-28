@@ -339,6 +339,11 @@ async def update_office_staff(sid: str, body: OfficeStaffUpdate,
     if not existing:
         raise HTTPException(404, "Staff not found")
     payload = body.model_dump(exclude_none=True)
+    for k in ("zone_id", "district_id"):
+        if k in payload and not payload[k]:
+            payload[k] = None
+    if (body.role or existing.get("role")) != "manager":
+        payload["zone_id"] = payload["district_id"] = None
     if body.role:
         await _assert_assignable_role(body.role, user["tenant_id"])
     if body.phone and body.phone != existing.get("phone"):

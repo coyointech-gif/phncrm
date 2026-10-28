@@ -53,7 +53,7 @@ export default function Invoices() {
   const [filters, setFilters] = useState({
     date_from: "", date_to: "",
     district_id: "", lsgd_id: "", ward_id: "",
-    payment_status: "", search: "",
+    payment_status: "", search: new URLSearchParams(window.location.search).get("search") || "",
   });
   const [summary, setSummary] = useState(null);
   const [districts, setDistricts] = useState([]);

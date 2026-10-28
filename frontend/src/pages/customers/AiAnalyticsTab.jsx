@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { jsPDF } from "jspdf";
@@ -16,8 +16,8 @@ const LABEL = {
 const STATUS = { happy: ["Happy", "#15803D"], watch: ["Watch", "#B45309"], at_risk: ["At risk", "#B91C1C"] };
 const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const card = "bg-white border border-[#E5E2D9] rounded-xl";
-const linkFor = (src, id) => ({ service_request: `/operations/service-requests?sr=${id}`, invoice: `/finance/invoices?id=${id}`,
-  task: `/tasks?id=${id}` }[src] || null);
+const linkFor = (src, id, ref) => ({ service_request: `/operations/service-requests/${id}`,
+  invoice: `/finance/invoices?search=${encodeURIComponent(ref || "")}` }[src] || null);
 
 const Badge = ({ label }) => { const [t, c] = LABEL[label] || [label, "bg-[#F3F4F6]"]; return <span className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider ${c}`}>{t}</span>; };
 const Quality = ({ q }) => !q ? null : (
@@ -58,7 +58,7 @@ function Section({ id, title, q, children, records }) {
 const RecordTable = ({ rows }) => (
   <div className="overflow-x-auto max-h-72 border border-[#F0EEE7] rounded-md"><table className="w-full text-xs">
     <thead className="bg-[#F7F6F2] sticky top-0"><tr>{["Date", "Ref", "Source", "Module", "Label", "Status", "Delay", "Staff", "Amount"].map(h => <th key={h} className="text-left px-2 py-1.5">{h}</th>)}</tr></thead>
-    <tbody>{rows.map((r, i) => { const to = linkFor(r.source, r.id); return (
+    <tbody>{rows.map((r, i) => { const to = linkFor(r.source, r.id, r.ref); return (
       <tr key={`${r.source}-${r.id}-${i}`} className={i % 2 ? "bg-[#FAFAF7]" : ""}>
         <td className="px-2 py-1 font-mono">{r.date}</td>
         <td className="px-2 py-1">{to ? <Link to={to} className="underline text-[#DC2626]">{r.ref}</Link> : r.ref}</td>
@@ -71,13 +71,17 @@ const RecordTable = ({ rows }) => (
 function Summary({ customerId, params, onDone }) {
   const [s, setS] = useState(null);
   const [busy, setBusy] = useState(false);
+  const seq = useRef(0);
   const load = useCallback((refresh) => {
+    const my = ++seq.current;
     setBusy(true);
     api.post(`/customers/${customerId}/ai-analytics/summary`, null, { params: { ...params, refresh }, timeout: 90000 })
-      .then(r => { setS(r.data); onDone?.(); }).catch(e => setS({ unavailable: true, message: formatApiError(e) })).finally(() => setBusy(false));
+      .then(r => { if (my === seq.current) { setS(r.data); onDone?.(); } })
+      .catch(e => my === seq.current && setS({ unavailable: true, message: formatApiError(e) }))
+      .finally(() => my === seq.current && setBusy(false));
   }, [customerId, params.period, params.date_from, params.date_to]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { load(false); }, [load]);
-  const Ev = ({ ev }) => (ev || []).map(e => { const to = linkFor(e.source, e.id);
+  useEffect(() => { if (params.period !== "custom" || (params.date_from && params.date_to)) load(false); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  const Ev = ({ ev }) => (ev || []).map(e => { const to = linkFor(e.source, e.id, e.ref);
     return to ? <Link key={e.ref} to={to} className="ml-1 text-[10px] underline text-[#DC2626]">{e.ref}</Link> : <span key={e.ref} className="ml-1 text-[10px] text-[#8A8780]">{e.ref}</span>; });
   const List = ({ title, items, tone }) => !items?.length ? null : (
     <div><div className={`text-[10px] uppercase tracking-[0.16em] font-bold ${tone}`}>{title}</div>
@@ -120,7 +124,8 @@ function Actions({ customerId, tick }) {
         <div className="divide-y divide-[#F0EEE7]">{rows.map(a => (
           <div key={a.id} className="py-2 flex items-center gap-2 text-sm" data-testid={`ai360-action-${a.id}`}>
             <span className={`flex-1 ${a.status !== "open" ? "line-through text-[#8A8780]" : ""}`}>{a.text}
-              {a.history?.length > 0 && <span className="ml-2 text-[10px] text-[#8A8780]">{a.history.at(-1).status} by {a.history.at(-1).by}{a.history.at(-1).note ? ` · ${a.history.at(-1).note}` : ""}</span>}</span>
+              {a.assigned_to_name && <span className="ml-2 text-[10px] text-[#0B2B66]" data-testid={`ai360-action-assignee-${a.id}`}>→ {a.assigned_to_name}</span>}
+              {a.history?.length > 0 && (() => { const h = a.history.at(-1); return <span className="ml-2 text-[10px] text-[#8A8780]">{h.status ? `marked ${h.status}` : h.assigned_to_name ? `assigned to ${h.assigned_to_name}` : "updated"} by {h.by}{h.note ? ` · ${h.note}` : ""}</span>; })()}</span>
             <select value={a.assigned_to || ""} onChange={e => e.target.value && send(a, { assigned_to: e.target.value })}
               className="h-7 px-1 border border-[#E5E2D9] rounded text-[11px] max-w-[140px]" data-testid={`ai360-action-assign-${a.id}`}>
               <option value="">Assign…</option>{people.map(p => <option key={p.id} value={p.id}>{p.name || p.email} ({p.role})</option>)}</select>
@@ -139,11 +144,15 @@ export default function AiAnalyticsTab({ customerId, customerName }) {
   const [a, setA] = useState(null);
   const [err, setErr] = useState("");
   const [tick, setTick] = useState(0);
+  const [loading, setLoading] = useState(false);
   const params = period === "custom" ? { period, date_from: custom.from, date_to: custom.to } : { period };
   useEffect(() => {
-    if (period === "custom" && !custom.from) return;
-    setErr("");
-    api.get(`/customers/${customerId}/ai-analytics`, { params, timeout: 60000 }).then(r => setA(r.data)).catch(e => setErr(formatApiError(e)));
+    if (period === "custom" && !(custom.from && custom.to)) return;
+    let live = true;
+    setErr(""); setLoading(true);
+    api.get(`/customers/${customerId}/ai-analytics`, { params, timeout: 60000 })
+      .then(r => live && setA(r.data)).catch(e => live && setErr(formatApiError(e))).finally(() => live && setLoading(false));
+    return () => { live = false; };
   }, [customerId, period, custom.from, custom.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const csv = async () => {
@@ -179,7 +188,8 @@ export default function AiAnalyticsTab({ customerId, customerName }) {
       <div className="sticky top-0 z-10 bg-[#F7F6F2]/95 backdrop-blur py-2 flex items-center gap-2 flex-wrap">
         {nav.map(([k, l]) => <a key={k} href={`#ai360-${k}`} data-testid={`ai360-nav-${k}`} onClick={e => { e.preventDefault(); document.getElementById(`ai360-${k}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); }} className="text-[11px] px-2 py-1 rounded-full border border-[#E5E2D9] bg-white">{l}</a>)}
         <div className="ml-auto flex items-center gap-2">
-          <select value={period} onChange={e => setPeriod(e.target.value)} className="h-8 px-2 border border-[#E5E2D9] rounded-md text-xs" data-testid="ai360-period">
+          {loading && <span className="text-[11px] text-[#8A8780] animate-pulse" data-testid="ai360-loading">Updating…</span>}
+          <select value={period} onChange={e => { setPeriod(e.target.value); if (e.target.value === "custom" && !custom.to) setCustom(c => ({ ...c, to: new Date().toISOString().slice(0, 10) })); }} className="h-8 px-2 border border-[#E5E2D9] rounded-md text-xs" data-testid="ai360-period">
             {PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           {period === "custom" && <><input type="date" value={custom.from} onChange={e => setCustom({ ...custom, from: e.target.value })} className="h-8 px-1 border rounded text-xs" data-testid="ai360-from" />
             <input type="date" value={custom.to} onChange={e => setCustom({ ...custom, to: e.target.value })} className="h-8 px-1 border rounded text-xs" data-testid="ai360-to" /></>}
