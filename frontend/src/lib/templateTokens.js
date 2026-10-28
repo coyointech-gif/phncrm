@@ -17,6 +17,12 @@ export const TEMPLATE_TOKENS = [
   { key: "agent_name",     label: "Your name (agent)", example: "Priya V." },
   { key: "tenant",         label: "Company / brand", example: "Rescigo Health" },
   { key: "today",          label: "Today's date",    example: "26 Feb 2026" },
+  { key: "customer_code",  label: "Customer code",   example: "C-000123" },
+  { key: "due_amount",     label: "Outstanding dues", example: "₹1,250.00" },
+  { key: "next_pickup_date", label: "Next pickup date", example: "2026-06-21" },
+  { key: "request_no",     label: "Next request no", example: "SR2600608" },
+  { key: "zone",           label: "Customer zone",   example: "Pettah Zone" },
+  { key: "wallet_balance", label: "Wallet balance",  example: "₹500.00" },
 ];
 
 const _FALLBACK = {
@@ -51,6 +57,12 @@ export function substituteTokens(body, ctx = {}) {
     agent_name:     ctx.agent_name     || _FALLBACK.agent_name,
     tenant:         ctx.tenant         || _FALLBACK.tenant,
     today:          ctx.today          || _todayLabel(),
+    customer_code:  ctx.customer_code  || "—",
+    due_amount:     ctx.due_amount     || "₹0.00",
+    next_pickup_date: ctx.next_pickup_date || "your next scheduled day",
+    request_no:     ctx.request_no     || "—",
+    zone:           ctx.zone           || "your area",
+    wallet_balance: ctx.wallet_balance || "₹0.00",
   };
   return body.replace(/\{([a-z_][a-z0-9_]*)\}/gi, (m, key) => {
     const k = key.toLowerCase();

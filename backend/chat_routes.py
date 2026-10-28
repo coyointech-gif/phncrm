@@ -236,6 +236,10 @@ async def _post_message(conv: dict, sender: str, sender_id: str,
                                   conv.get("customer_id"), conv["id"])
         except Exception:  # noqa: BLE001
             pass
+    if sender == "staff":
+        import asyncio as _aio
+        from chat_assist_routes import push_chat_to_customer
+        _aio.create_task(push_chat_to_customer(conv, sender_name, text))
     msg.pop("_id", None)
     return msg
 

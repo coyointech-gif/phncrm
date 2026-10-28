@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { StartChatButton } from "../../components/crm/StartChatButton";
+import { LiveSuggestion, TranslateDraftButton, TranslateIncoming } from "../../components/crm/ChatAssist";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
@@ -18,7 +19,7 @@ import {
   CaretUp, CaretDown, Sparkle, Robot,
 } from "@phosphor-icons/react";
 import { RigoAvatar } from "../../components/rigo";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
 import { TicketFormModal, emptyForm } from "./Tickets";
 import { linkify } from "../../lib/linkify";
@@ -43,6 +44,8 @@ const QUICK_FILTERS = [
 ];
 
 export default function Chats() {
+  const [startParams, setStartParams] = useSearchParams();
+  const startCustomerId = startParams.get("start");
   const [conversations, setConversations] = useState([]);
   const [status, setStatus] = useState("");
   // Iter 216 — client-side quick filters + sort. Orthogonal to the
@@ -156,7 +159,9 @@ export default function Chats() {
           {filtered.length !== conversations.length && ` · ${filtered.length} shown`}
         </div>
         <div className="flex items-center gap-2">
-          <StartChatButton onStarted={(id) => { loadConvs(); setActiveId(id); }} />
+          <StartChatButton initialCustomerId={startCustomerId}
+                           onClearInitial={() => setStartParams({}, { replace: true })}
+                           onStarted={(id) => { loadConvs(); setActiveId(id); }} />
           {/* Global AI badge — visible to every staff so they know the current state */}
           <span data-testid="chat-global-ai-badge"
                 title={aiGlobalEnabled
@@ -585,6 +590,7 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
   const [conv, setConv] = useState(null);
   const [msgs, setMsgs] = useState([]);
   const [draft, setDraft] = useState("");
+  const [custCtx, setCustCtx] = useState({});
   const [sending, setSending] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [autoAiBusy, setAutoAiBusy] = useState(false);
@@ -695,6 +701,11 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
     requestAnimationFrame(jump);
     requestAnimationFrame(() => requestAnimationFrame(jump));
   }, [msgs]);
+
+  useEffect(() => {
+    if (!conv?.customer_id) { setCustCtx({}); return; }
+    api.get(`/chat/assist/customer-context/${conv.customer_id}`).then(r => setCustCtx(r.data)).catch(() => setCustCtx({}));
+  }, [conv?.customer_id]);
 
   const send = async () => {
     const t = draft.trim();
@@ -1015,6 +1026,7 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
         <QuickTemplatesRail
           onPick={(t) => {
             const ctx = {
+              ...custCtx,
               customer_name:  conv.customer_name,
               customer_phone: conv.customer_phone,
               customer_email: conv.customer_email,
@@ -1026,6 +1038,8 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
             requestAnimationFrame(() => inputRef.current?.focus());
             api.post(`/reply-templates/${t.id}/use`).catch(() => {});
           }}/>
+        <LiveSuggestion draft={draft} conversationId={cid}
+                        onUse={(t) => { setDraft(t); requestAnimationFrame(() => inputRef.current?.focus()); }} />
         <div className="flex items-end gap-2">
           <textarea
             ref={inputRef}
@@ -1043,6 +1057,7 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
             // template so admins see which canned replies are earning
             // their keep.
             const ctx = {
+              ...custCtx,
               customer_name:  conv.customer_name,
               customer_phone: conv.customer_phone,
               customer_email: conv.customer_email,
@@ -1064,6 +1079,7 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
                        className={aiBusy ? "animate-pulse" : ""}/>
             </button>
           )}
+          <TranslateDraftButton draft={draft} setDraft={setDraft} />
           <MagicRewrite draft={draft}
                         onAccept={(t) => setDraft(t)}
                         testidPrefix="chat"
@@ -1198,6 +1214,7 @@ function StaffBubble({ m }) {
           {m.sender_name} · {m.sender}
         </div>
         <div className="whitespace-pre-wrap leading-snug">{linkify(m.text)}</div>
+        {m.sender === "customer" && m.text && <TranslateIncoming m={m} />}
         <div className={`text-[9px] mt-0.5 opacity-70 ${mineLike ? "text-white" : "text-[#5C5A55]"}`}>
           {new Date(m.created_at).toLocaleString()}
         </div>

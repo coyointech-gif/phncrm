@@ -138,6 +138,7 @@ from health_booking_payments import router as health_booking_pay_router  # noqa:
 from payment_reports_routes import router as payment_reports_router  # noqa: E402
 from invoice_analytics_routes import router as invoice_analytics_router  # noqa: E402
 from wallet_refund_routes import router as wallet_refund_router  # noqa: E402
+from chat_assist_routes import router as chat_assist_router  # noqa: E402
 from health_booking_routes import (  # noqa: E402
     partner_router as health_booking_partner_router,
     customer_router as health_booking_customer_router,
@@ -336,6 +337,7 @@ api_router.include_router(health_booking_pay_router)
 api_router.include_router(payment_reports_router)
 api_router.include_router(invoice_analytics_router)
 api_router.include_router(wallet_refund_router)
+api_router.include_router(chat_assist_router)
 api_router.include_router(health_services_router)
 api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)
@@ -463,6 +465,8 @@ async def startup_event():
     except Exception as e:
         logger.warning(f"Customer backfill skipped: {e}")
     await create_indexes()
+    from chat_assist_routes import seed_default_templates
+    await seed_default_templates()
     import asyncio as _asyncio
     from prepaid_sync import backfill_once as _ledger_backfill
     _asyncio.create_task(_ledger_backfill())

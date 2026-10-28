@@ -3,10 +3,13 @@ import { toast } from "sonner";
 import { ChatCircleText, MagnifyingGlass } from "@phosphor-icons/react";
 import { api, formatApiError } from "../../lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui/dialog";
+import { TemplatePicker } from "../TemplatePicker";
+import { substituteTokens } from "../../lib/templateTokens";
+import { LiveSuggestion, TranslateDraftButton } from "./ChatAssist";
 
 const inputCls = "w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white focus:outline-none focus:border-[#DC2626]";
 
-export const StartChatButton = ({ onStarted }) => {
+export const StartChatButton = ({ onStarted, initialCustomerId, onClearInitial }) => {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [results, setResults] = useState([]);
@@ -14,6 +17,20 @@ export const StartChatButton = ({ onStarted }) => {
   const [picked, setPicked] = useState(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ctx, setCtx] = useState({});
+
+  useEffect(() => {
+    if (!initialCustomerId) return;
+    api.get(`/customers/${initialCustomerId}`)
+      .then(r => { setPicked(r.data); setOpen(true); })
+      .catch(e => toast.error(formatApiError(e)))
+      .finally(() => onClearInitial?.());
+  }, [initialCustomerId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!picked) { setCtx({}); return; }
+    api.get(`/chat/assist/customer-context/${picked.id}`).then(r => setCtx(r.data)).catch(() => setCtx({}));
+  }, [picked]);
 
   useEffect(() => {
     const s = q.trim();
@@ -78,8 +95,19 @@ export const StartChatButton = ({ onStarted }) => {
               </div>
             </div>
           )}
-          <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="First message"
-                    className={`${inputCls} h-auto py-2`} data-testid="chat-start-text" />
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">First message</span>
+            <TemplatePicker onPick={(t) => {
+              setText(substituteTokens(t.body, ctx));
+              api.post(`/reply-templates/${t.id}/use`).catch(() => {});
+            }} />
+          </div>
+          <LiveSuggestion draft={text} onUse={setText} />
+          <div className="flex gap-2 items-start">
+            <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="First message"
+                      className={`${inputCls} h-auto py-2 flex-1`} data-testid="chat-start-text" />
+            <TranslateDraftButton draft={text} setDraft={setText} />
+          </div>
           <button onClick={start} disabled={!picked || !text.trim() || busy} data-testid="chat-start-send"
                   className="h-10 rounded-md bg-[#DC2626] text-white text-sm font-bold disabled:opacity-50">
             {busy ? "Starting…" : "Start chat"}

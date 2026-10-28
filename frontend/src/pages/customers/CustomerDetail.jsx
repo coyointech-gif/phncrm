@@ -13,6 +13,7 @@ import CustomerForm from "./CustomerForm";
 import { EditTicketModal } from "../crm/Tickets";
 import SmartDataTab from "./SmartDataTab";
 import { WalletRefunds } from "../../components/payments/WalletRefunds";
+import { ChatCircleText } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 
 const STATUS_ICON = { approved: CheckCircle, pending: Clock, rejected: XCircle };
@@ -108,6 +109,10 @@ export default function CustomerDetail() {
       subtitle="360° Customer profile"
       actions={
         <div className="flex gap-2">
+          <Link to={`/crm/chats?start=${c.id}`} data-testid="btn-message-customer"
+                className="h-10 px-3 rounded-md text-sm bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold inline-flex items-center gap-1.5">
+            <ChatCircleText size={14} weight="fill" />Message customer
+          </Link>
           <button data-testid="btn-edit-customer" onClick={() => setEditOpen(true)}
                   className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm inline-flex items-center gap-1.5 hover:bg-[#F7F6F2]">
             <PencilSimple size={12} />Edit
