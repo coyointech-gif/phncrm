@@ -1,106 +1,128 @@
-# Finance → Invoice Analytics
+# AI Service Analytics: Customer 360° Intelligence Tab
 
-A new report section in the Finance module. It shows, in one place, how many service requests are created and completed, how many invoices are generated and paid, and how much money is collected or still due, broken down by day, week or month.
-It also ranks customers by activity, payments and dues. Every customer opens a full statement, and the whole report can be exported as CSV or PDF.
+A new **AI Service Analytics** tab on Superadmin → Customer Management → Customer Details. It brings together one customer's service, billing, staff, complaint, health and app-usage history in one evidence-backed report.
+An AI summary explains the numbers and suggests how to keep the customer happy. Every figure links back to the records it came from, and the report still works if AI is unavailable.
 
 ## Who it's for
-- **Management and founders:** overall service and finance health at a glance.
-- **Finance team:** reconciliation, collections and follow-up on dues.
-- **Operations managers:** service volume and completion trends.
-- Access is limited to superadmin, admin, manager and finance roles.
+- **Superadmin and Admin:** can see every customer.
+- **Managers:** see only customers in their own zone or district. This is checked on the server for each request.
+- All three roles can view and export reports. Each view and export is recorded in the audit log.
 
 ## Core features and experience
 
-**1. Filters (apply to the whole page)**
-- Date range picker with quick presets: Today, Yesterday, This week, Last week, This month, Last month, This quarter, Custom.
-- Grouping: **Daily / Weekly / Monthly**.
-- Source filter: All · Service Requests (waste/hygiene) · Health Service Requests · Health Bookings (doctor / lab / ambulance).
-- Further filters: service category, SR status, payment state (Prepaid / Paid / Unpaid / Refunded), payment source (Wallet / Razorpay / UPI / Cash / Manual), and customer search.
+**1. AI Executive Summary (top of the tab)**
+- A short plain-English overview of the customer: health score (Happy / Watch / At risk), key wins, problems, and 3–5 "how to make them happy" actions.
+- Every statement shows the records behind it, for example "Last pickup 42 days ago (SR2600608)" with a link to that record.
+- Generated when staff open the tab and saved for 24 hours. A **Refresh** button rebuilds it. If AI is unavailable, the numbers and sections below still load and a notice is shown.
 
-**2. Summary cards (totals for the selected range)**
-- SRs created · SRs completed · completion rate.
-- Invoices generated (count and ₹) · invoices paid (count and ₹).
-- Total billed ₹ · total collected ₹ · total outstanding ₹ · prepaid ₹.
-- Health bookings created / completed and ₹ collected.
-- Average invoice value, and average days from invoice to payment.
-- Each card shows the change against the previous period of the same length (for example, this month vs last month).
+**2. Service History & Frequency (all modules)**
+- **One combined service list.** Service requests, field tasks, invoices, health bookings and orders are merged into one list without counting anything twice.
+- **Three labels for each service:**
+  - **Verified delivered:** there is proof it was done, such as a completed request, completed task or scanned bag.
+  - **Billed only:** an invoice exists but there is no service request or proof of completion. As you asked, these still count as a service provided, but carry a "Billed only" label.
+  - **Scheduled / Missed / Cancelled.**
+- **Numbers shown:** services per month and per module, last service date, last invoice date, days since each, average gap between services, delayed and missed services, average and longest delay, on-time %, and cancellation and reschedule rates.
+- **How delay is measured:** days from the scheduled date (or the zone's collection day) to completion. When there is no service request, it is days since the last invoice, as you asked.
 
-**3. Trend charts**
-- Daily, weekly or monthly lines/bars for SRs created vs completed.
-- Invoices generated vs paid (count and ₹).
-- Collected vs outstanding ₹.
-- Payment source split (wallet, Razorpay, UPI, cash, manual) as a donut chart.
+**3. Hygiene Collection Analytics**
+- Collection frequency against the zone's collection days.
+- Waste weights and types, QR bag scans, and bags requested vs delivered.
+- Package or subscription details, missed collections and collection proof.
+- Unusual gaps or sudden changes in volume are flagged.
 
-**4. Period table (one row per day, week or month)**
-- Columns: period, SRs created, SRs completed, invoices generated (# and ₹), invoices paid (# and ₹), collected ₹, outstanding ₹, health bookings and health ₹.
-- A totals row at the bottom.
-- Sort by any column; ascending or descending.
+**4. Health Service Analytics**
+- Pharmacy orders, lab bookings, doctor appointments, ambulance trips, and equipment rentals or sales.
+- Shows counts, dates, status and service names (e.g. doctor specialty, lab test names).
+- Never shows test results, prescriptions or clinical notes, in the screen, the AI summary or exports.
 
-**5. Customer analysis**
-- Ranked leaderboards (top 10 each) for:
-  - most SRs created
-  - most SRs completed
-  - most invoices generated
-  - highest paid ₹
-  - highest due ₹
-  - most prepaid ₹
-- Full customer table with search, sort on every column, and filters (paid only, has dues, prepaid customers, no activity).
-  - Columns: customer, code, phone, SRs created, SRs completed, invoices generated, invoices paid, unpaid invoices, billed ₹, paid ₹, due ₹, last payment date, oldest unpaid invoice age (days).
-- Paid vs unpaid split: number of fully paid customers, number with dues, and total due.
-- Dues ageing buckets: 0–30, 31–60, 61–90 and 90+ days. Each bucket shows its customer count and amount.
+**5. Daily Care Analytics**
+- Medicine reminders set vs taken, family members added, and Daily Care features used.
 
-**6. Customer statement (click any customer)**
-- Header: name, code, phone, wallet balance, and lifetime billed / paid / due.
-- Tabs: Service requests · Invoices · Payments · Health bookings.
-  - Each row shows its date, number, status, amount and payment details (date, payment ID, source).
-- Export this customer's statement as CSV or PDF.
+**6. Invoice, Wallet & Spending**
+- Lifetime spend, monthly spend chart, average invoice value, and spend per module.
+- Outstanding dues with ageing (0–30, 31–60, 61–90, 90+ days).
+- Payments by method, wallet top-ups, wallet use, refunds, discounts and prepaid amounts.
+- Totals are cross-checked so a wallet top-up and the payment made from it are not counted twice.
 
-**7. Exports**
-- **CSV**: separate downloads for the period table, the customer table and the raw rows behind the summary (SRs, invoices, payments, health bookings). All follow the current filters.
-- **PDF**: the user picks one of two styles at export time.
-  - **Branded management report:** Rescigo header, date range and filters used, summary cards, chart snapshots, period table, top-customer leaderboards and dues ageing.
-  - **Plain data table:** a printable version of the period table or customer table.
+**7. Staff Interaction**
+- Staff assigned vs staff who actually did the service, visits per staff member, reassignments, and punctuality (on-time visits).
+
+**8. Tickets, Complaints & Resolution**
+- Open and closed tickets, complaint reasons grouped by theme, time to resolve, reopened tickets and escalations.
+- Chat conversations count as contact points.
+
+**9. App Engagement & Customer Journey**
+- Days active, last opened, screens visited, time per screen and the most-used features.
+- Today the app only records partial usage data, such as logins and orders. From launch, the customer app records screen views and time on screen, so this section fills up from that day on.
+- Older periods are clearly marked "Not tracked before <date>".
+
+**10. Satisfaction & Retention**
+- Ratings and feedback where they exist, a churn-risk signal, and a loyalty or rewards summary.
+
+**11. Upcoming Services & Predictions**
+- Confirmed upcoming services (booked requests and the zone's next collection days).
+- A separate "Predicted next service" based on past gaps, always labelled "Predicted" and never shown as confirmed.
+
+**12. AI Recommendations & Action Tracking**
+- Suggested actions, for example "Call about 2 missed pickups" or "Offer a bag bundle".
+- Staff can mark each one Done or Dismissed, add a note and assign a staff member. The history is kept.
+
+**Across all sections**
+- Each section shows its main numbers, a trend over time, a "View records" list and a **data-quality badge** (how complete the data is, and what is missing).
+
+**Reports and exports**
+- Time periods: 30 days, 90 days, 1 year, lifetime, or a custom date range. These apply to every section.
+- **Download PDF** (full report) and **Download CSV/Excel** (the combined service list and each section's records).
+- Every report includes when it was generated, how fresh the data is, which sources it covers, what was left out, and how each number was calculated.
 
 ## User flow
-1. Finance → **Invoice Analytics** in the sidebar.
-2. The page opens on **This month, Daily** with all sources included.
-3. The user adjusts the date range, grouping and filters; cards, charts and tables update together.
-4. The user switches to the **Customers** tab to see leaderboards, dues ageing and the full customer table.
-5. Clicking a customer opens their statement.
-6. **Export** (top right) → CSV or PDF → for PDF, choose Branded report or Plain table → the file downloads.
+1. A Superadmin, Admin or Manager opens a customer → **AI Service Analytics** tab.
+2. The numbers load straight away. The AI summary appears from the 24-hour saved copy, or is generated with a short "Analysing…" state.
+3. Staff change the period (30d / 90d / 1y / lifetime / custom). All sections update.
+4. Staff open any figure's **View records** to see the underlying requests, invoices or tickets, and jump to them.
+5. Staff act on recommendations (assign, mark done) and export the report as PDF or CSV.
 
 ## UI/UX feel
-- Matches the existing Finance module: clean admin layout with white cards on the warm off-white background and the red/green/amber status colours already used for paid/unpaid.
-- Two tabs at the top: **Overview** (cards, charts, period table) and **Customers** (leaderboards, ageing, table, drill-down).
-- A sticky filter bar so filters stay visible while scrolling.
-- Positive/negative change arrows on cards; money always shown in ₹ with Indian number formatting.
-- Works on laptop and tablet; on phones the tables scroll sideways and the cards stack.
+- Matches the current Customer Details style: white cards, red accents, compact numbers in large type, small trend charts.
+- Summary card on top, then a sticky row of section links and period filter, then collapsible section cards.
+- "Verified", "Billed only", "Predicted" and "Data gap" each have a clear coloured badge so they are never confused.
+- Desktop-first, and still readable on a tablet.
 
 ## Implementation phases
-**Phase 1 — MVP (built now)**
-- Everything listed above: filters, daily/weekly/monthly grouping, summary cards, previous-period comparison, charts, sortable period table, customer leaderboards, dues ageing, full customer table, customer statement drill-down, and CSV + both PDF styles.
-- Covers waste/hygiene SRs and invoices, health service requests and health bookings.
+
+**Phase 1: MVP (built now)**
+- The new tab, with server-side access rules for Superadmin, Admin and Managers (zone- or district-scoped).
+- The combined service list: requests, tasks, invoices, health bookings and orders, with no double counting and Verified / Billed only / Scheduled / Missed labels.
+- These sections:
+  - Executive Summary (AI, evidence-linked, saved 24 hours, Refresh)
+  - Service History & Frequency
+  - Hygiene
+  - Health (service names, no clinical details)
+  - Invoice, Wallet & Spending
+  - Staff Interaction
+  - Tickets & Complaints
+  - Upcoming Services (confirmed vs predicted)
+  - AI Recommendations with Done / Dismiss tracking
+- App usage recording starts in the customer app. The Engagement section shows what has been collected so far and marks earlier gaps.
+- Period filters, "View records" lists, data-quality badges, PDF and CSV export, and audit logging of views and exports.
 
 **Phase 2**
-- Saved report views (for example "Monthly dues review").
-- Scheduled email/WhatsApp delivery of the branded PDF (daily or monthly) to chosen managers.
-- Zone, staff and service-category breakdowns.
+- Fuller Daily Care, Satisfaction and Retention analytics.
+- Customer journey charts: first screen → booking → payment.
+- Period-to-period comparisons, and merging linked or family accounts and multiple service addresses where those links exist.
 
 **Phase 3**
-- Collection forecasting and dues-risk scoring per customer.
-- One-click "send reminder / pay link" to customers with dues, straight from the report.
-- Year-over-year comparisons and GST summaries.
+- A management view of portfolio trends across all customers: at-risk lists, overdue customers and top spenders.
+- Scheduled report emails, and overnight pre-built summaries for active customers.
 
 ## Assumptions
-- All dates use India time (IST). Weeks run Monday to Sunday.
-- **SR created** is counted by the SR's creation date. **SR completed** is counted by the date the SR was marked completed.
-- **Invoice generated** is counted by the invoice issue date. **Invoice paid** is counted by its payment date. Prepaid SRs count as paid on the date they were paid.
-- **Outstanding/due** means invoices (and health bookings or HSRs with an amount) that are not paid. Cancelled, rejected and deleted records are excluded.
-- Refunded health bookings are shown separately and not counted as collected.
-- Health service requests and health bookings have no invoices. Their booking amount and recorded payment are treated as billed and paid.
-- Health records are matched to customers by customer account. If there is no account, they are matched by phone number.
-- Amounts are shown as invoiced, including GST.
-- Default view is This month, Daily, all sources. Leaderboards show the top 10.
-- The PDF style is chosen at the moment of export.
-- PDF charts are snapshots of what is on screen; PDFs are not editable.
-- No new external services are needed; the report uses data already in the system.
+- **Service counting:** an invoice with no service request counts as a service provided but is always labelled "Billed only". It never counts as verified.
+- **Delay:** scheduled date (or zone collection day) to completion. Billed-only services use days since the last invoice. Calendar days are used, because no business-day contracts are recorded.
+- **On-time:** a service done on or before its scheduled date (or zone collection day).
+- **Predictions:** the next expected service is based on the customer's average gap between services, and is always marked as a prediction.
+- **Health happiness score:** a 0–100 score from recency, missed or delayed services, unpaid dues, open complaints and app activity. The formula is shown in the report.
+- **AI:** the same AI already used for CRM chat suggestions, with no new account or key. It only sees summarised counts, dates and names, never phone numbers, addresses or clinical content.
+- **App engagement:** customer app usage is recorded from launch onwards. It isn't created for earlier dates.
+- **No changes to existing records:** no existing invoice, booking, payment or request logic or data is changed. Reporting only reads them.
+- **Exports:** exports are limited to the same roles and scope as viewing. Health exports carry service names only.
+- **Managers:** a manager's scope comes from their assigned zone or district. A manager with no scope set sees no customers in this tab.

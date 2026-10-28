@@ -90,6 +90,8 @@ class OfficeStaffIn(BaseModel):
     emergency_contact: Optional[str] = None
     date_of_joining: Optional[str] = None
     password: Optional[str] = None  # required on create
+    zone_id: Optional[str] = None
+    district_id: Optional[str] = None
 
 
 class OfficeStaffUpdate(BaseModel):
@@ -104,6 +106,8 @@ class OfficeStaffUpdate(BaseModel):
     date_of_joining: Optional[str] = None
     status: Optional[str] = None  # active | inactive
     password: Optional[str] = None  # optional reset
+    zone_id: Optional[str] = None
+    district_id: Optional[str] = None
 
 
 def _sanitize(u: dict) -> dict:
@@ -173,6 +177,8 @@ async def create_office_staff(body: OfficeStaffIn,
         "address": body.address,
         "emergency_contact": body.emergency_contact,
         "date_of_joining": body.date_of_joining,
+        "zone_id": body.zone_id or None,
+        "district_id": body.district_id or None,
         "status": "active",
         "two_factor_enabled": True,  # 2FA on by default for all admin-panel users
         "created_at": now_iso(),

@@ -139,6 +139,7 @@ from payment_reports_routes import router as payment_reports_router  # noqa: E40
 from invoice_analytics_routes import router as invoice_analytics_router  # noqa: E402
 from wallet_refund_routes import router as wallet_refund_router  # noqa: E402
 from chat_assist_routes import router as chat_assist_router  # noqa: E402
+from customer_ai_analytics_routes import router as customer_ai_analytics_router  # noqa: E402
 from health_booking_routes import (  # noqa: E402
     partner_router as health_booking_partner_router,
     customer_router as health_booking_customer_router,
@@ -338,6 +339,7 @@ api_router.include_router(payment_reports_router)
 api_router.include_router(invoice_analytics_router)
 api_router.include_router(wallet_refund_router)
 api_router.include_router(chat_assist_router)
+api_router.include_router(customer_ai_analytics_router)
 api_router.include_router(health_services_router)
 api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)

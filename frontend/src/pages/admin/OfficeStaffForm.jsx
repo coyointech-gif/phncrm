@@ -14,8 +14,10 @@ export default function OfficeStaffForm() {
     name: "", email: "", phone: "", role: "office",
     hourly_rate: 0, base_salary: 0, daily_hours: 8,
     address: "", emergency_contact: "", date_of_joining: "",
-    password: "",
+    password: "", zone_id: "", district_id: "",
   });
+  const [zones, setZones] = useState([]);
+  const [districts, setDistricts] = useState([]);
   const [busy, setBusy] = useState(false);
   const [roles, setRoles] = useState([]);   // [{key, label, builtin}]
 
@@ -34,6 +36,11 @@ export default function OfficeStaffForm() {
   }, []);
 
   useEffect(() => {
+    api.get("/zones").then(r => setZones(r.data || [])).catch(() => {});
+    api.get("/locations", { params: { type: "district" } }).then(r => setDistricts(r.data || [])).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (isEdit) {
       api.get(`/office-staff/${id}`).then(r => {
         setForm({
@@ -47,7 +54,7 @@ export default function OfficeStaffForm() {
           address: r.data.address || "",
           emergency_contact: r.data.emergency_contact || "",
           date_of_joining: r.data.date_of_joining || "",
-          password: "",
+          password: "", zone_id: r.data.zone_id || "", district_id: r.data.district_id || "",
         });
       }).catch(e => toast.error(formatApiError(e)));
     }
@@ -65,6 +72,7 @@ export default function OfficeStaffForm() {
         address: form.address || null,
         emergency_contact: form.emergency_contact || null,
         date_of_joining: form.date_of_joining || null,
+        zone_id: form.zone_id, district_id: form.district_id,
       };
       if (isEdit) {
         if (form.password) payload.password = form.password;
@@ -127,6 +135,23 @@ export default function OfficeStaffForm() {
         <F label="Daily Duty Hours" value={form.daily_hours} onChange={v => setForm(f => ({...f, daily_hours: v}))} testid="of-daily"/>
         <F label="Date of Joining" value={form.date_of_joining} onChange={v => setForm(f => ({...f, date_of_joining: v}))}/>
         <F label="Emergency Contact" value={form.emergency_contact} onChange={v => setForm(f => ({...f, emergency_contact: v}))}/>
+        {form.role === "manager" && <>
+          <div>
+            <L>Assigned Zone</L>
+            <select data-testid="of-zone" value={form.zone_id} onChange={e => setForm(f => ({...f, zone_id: e.target.value}))}
+                    className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+              <option value="">— None —</option>{zones.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <L>Assigned District</L>
+            <select data-testid="of-district" value={form.district_id} onChange={e => setForm(f => ({...f, district_id: e.target.value}))}
+                    className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md bg-white">
+              <option value="">— None —</option>{districts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </div>
+          <p className="col-span-2 text-[11px] text-[#5C5A55] -mt-2">Managers see customer AI analytics only for customers in this zone and district. With neither set, they see none.</p>
+        </>}
         <div className="col-span-2">
           <L>Address</L>
           <textarea value={form.address} onChange={e => setForm(f => ({...f, address: e.target.value}))} rows={2}

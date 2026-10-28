@@ -43,6 +43,17 @@ export default function MeLayout() {
   const [alertCount, setAlertCount] = useState(0);
   const nav = useNavigate();
   const location = useLocation();
+  // Iter 267 — record screen views + time on screen for AI Service Analytics.
+  useEffect(() => {
+    const screen = location.pathname;
+    const start = Date.now();
+    if (!localStorage.getItem("rescigo_cust_token")) return undefined;
+    custApi.post("/me/app-events", { type: "screen", screen }).catch(() => {});
+    return () => {
+      const ms = Date.now() - start;
+      if (ms > 1000) custApi.post("/me/app-events", { type: "action", screen, duration_ms: Math.min(ms, 3600000) }).catch(() => {});
+    };
+  }, [location.pathname]);
   const cms = useCustomerCms();
   // Iter 205 · auto-hide chat FAB while the customer is scrolling so
   // it never sits on top of price / action buttons on smaller screens.
