@@ -1027,7 +1027,7 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
           onPick={(t) => {
             const ctx = {
               ...custCtx,
-              customer_name:  conv.customer_name,
+              customer_name:  custCtx.customer_name || conv.customer_name,
               customer_phone: conv.customer_phone,
               customer_email: conv.customer_email,
               ticket_no:      tasks[0]?.ticket_no,
@@ -1058,7 +1058,7 @@ function ChatPane({ cid, aiGlobalEnabled = true, onClose, onDirty }) {
             // their keep.
             const ctx = {
               ...custCtx,
-              customer_name:  conv.customer_name,
+              customer_name:  custCtx.customer_name || conv.customer_name,
               customer_phone: conv.customer_phone,
               customer_email: conv.customer_email,
               ticket_no:      tasks[0]?.ticket_no,

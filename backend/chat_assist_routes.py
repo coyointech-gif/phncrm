@@ -113,11 +113,14 @@ async def customer_context(customer_id: str, user: dict = Depends(STAFF)):
         w = await db.locations.find_one({"id": c["ward_id"]}, {"_id": 0, "name": 1})
         zone_name = (w or {}).get("name")
     return {
-        "customer_name": c.get("name"), "customer_phone": c.get("phone"), "customer_email": c.get("email"),
+        "customer_name": " ".join((c.get("name") or "").split()), "customer_phone": c.get("phone"), "customer_email": c.get("email"),
         "customer_code": c.get("customer_code"), "zone": zone_name,
         "due_amount": f"₹{due:,.2f}", "wallet_balance": f"₹{float(c.get('wallet_balance') or 0):,.2f}",
         "next_pickup_date": (nxt or {}).get("scheduled_date"), "request_no": (nxt or {}).get("request_no"),
     }
+
+
+PUSH_TASKS: set = set()
 
 
 async def push_chat_to_customer(conv: dict, sender_name: str, text: str) -> None:

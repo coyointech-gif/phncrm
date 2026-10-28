@@ -13607,3 +13607,9 @@ automatically without operator intervention.
 - Customer chat download removed (MeChat) and GET /me/chat/export returns 403; staff CRM export unchanged.
 - CRM → Chats: "New chat" (StartChatButton.jsx) — search customers (name/phone/code), pick, first message → POST /api/chat/conversations/start (staff roles; reuses open conversation, sets human + assigned, audit chat.start); opens the conversation.
 - Verified via curl + mobile screenshots (sheets show Continue / Submit).
+
+## 2026-06 · Iter 266 — CRM chat assist + push + Message customer
+- chat_assist_routes.py: POST /chat/assist/translate (en↔ml, cached per message as translation_<lang>), POST /chat/assist/complete (live AI sentence suggestion), GET /chat/assist/customer-context/{id} (tokens: customer_code, due_amount, next_pickup_date, request_no, zone, wallet_balance); default reply templates (Pickup reminder, Payment due, Bag delivery, Welcome) seeded once per tenant at startup.
+- Push: every staff chat message → FCM to customer's devices (chat channel/tag, opens /me/chat). Fixed FCM bug: WebpushFCMOptions.link was relative → all pushes (incl. pill reminders) failed; now absolute via PUBLIC_APP_URL/PRODUCTION_BASE_URL; stale "unregistered" tokens cleaned.
+- UI: ChatAssist.jsx (LiveSuggestion, TranslateDraftButton മല + undo, TranslateIncoming on customer bubbles); StartChatButton gains templates/live suggestion/ML + preselect via /crm/chats?start=<customerId>; CustomerDetail "Message customer" button. Existing Magic Rewrite = Improve.
+- Tested: /app/test_reports/iteration_263.json (backend 10/10, UI all pass); push link bug + task ref + chat styling + name trim fixed after.

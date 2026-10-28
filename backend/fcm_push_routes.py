@@ -70,6 +70,14 @@ def _fcm_send(token: str, title: str, body: str, data: Optional[dict] = None) ->
         return False
     try:
         from firebase_admin import messaging
+        from public_urls import PRODUCTION_BASE_URL
+        is_chat = (data or {}).get("type") == "chat"
+        link = (data or {}).get("open_url") or (data or {}).get("url") or "/me/health/pills"
+        if not link.startswith("https://"):
+            base = (os.environ.get("PUBLIC_APP_URL") or PRODUCTION_BASE_URL).rstrip("/")
+            if not base.startswith("https://"):
+                base = PRODUCTION_BASE_URL.rstrip("/")
+            link = f"{base}{link if link.startswith('/') else '/' + link}"
         msg = messaging.Message(
             token=token,
             notification=messaging.Notification(title=title, body=body),
@@ -78,8 +86,8 @@ def _fcm_send(token: str, title: str, body: str, data: Optional[dict] = None) ->
                 priority="high",
                 notification=messaging.AndroidNotification(
                     sound="default",
-                    channel_id="rescigo_alarms",
-                    priority="max",
+                    channel_id="rescigo_chat" if is_chat else "rescigo_alarms",
+                    priority="high" if is_chat else "max",
                 ),
             ),
             apns=messaging.APNSConfig(
@@ -90,11 +98,13 @@ def _fcm_send(token: str, title: str, body: str, data: Optional[dict] = None) ->
                 headers={"Urgency": "high"},
                 notification=messaging.WebpushNotification(
                     title=title, body=body, icon="/brand/pwa-192.png",
-                    badge="/brand/favicon-32.png", tag="rescigo-alarm",
-                    require_interaction=True,
-                    vibrate=[200, 100, 200, 100, 400],
+                    badge="/brand/favicon-32.png",
+                    tag=f"rescigo-chat-{(data or {}).get('conversation_id', '')}" if is_chat else "rescigo-alarm",
+                    renotify=True if is_chat else None,
+                    require_interaction=not is_chat,
+                    vibrate=[150, 80, 150] if is_chat else [200, 100, 200, 100, 400],
                 ),
-                fcm_options=messaging.WebpushFCMOptions(link=(data or {}).get("open_url", "/me/health/pills")),
+                fcm_options=messaging.WebpushFCMOptions(link=link),
             ),
         )
         messaging.send(msg)
@@ -102,7 +112,7 @@ def _fcm_send(token: str, title: str, body: str, data: Optional[dict] = None) ->
     except Exception as e:
         # Token might be stale — cleanup deleted / not registered errors
         s = str(e).lower()
-        if "registration-token-not-registered" in s or "invalid-registration-token" in s:
+        if "registration-token-not-registered" in s or "invalid-registration-token" in s or "unregistered" in s:
             _STALE_TOKENS.append(token)
         log.warning("FCM send failed: %s", e)
         return False

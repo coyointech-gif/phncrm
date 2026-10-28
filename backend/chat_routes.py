@@ -238,8 +238,10 @@ async def _post_message(conv: dict, sender: str, sender_id: str,
             pass
     if sender == "staff":
         import asyncio as _aio
-        from chat_assist_routes import push_chat_to_customer
-        _aio.create_task(push_chat_to_customer(conv, sender_name, text))
+        from chat_assist_routes import push_chat_to_customer, PUSH_TASKS
+        _t = _aio.create_task(push_chat_to_customer(conv, sender_name, text))
+        PUSH_TASKS.add(_t)
+        _t.add_done_callback(PUSH_TASKS.discard)
     msg.pop("_id", None)
     return msg
 

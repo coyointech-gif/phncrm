@@ -1,0 +1,37 @@
+{
+  "summary": "Iter 266 chat assist tested end-to-end. Backend: 10/10 pytest pass (customer-context, translate ml/en + message cache, complete, auth guards 401/403, 422 validation, default templates exactly once, staff start/reply 200 with push hook non-blocking). UI: composer Malayalam translate + undo, live suggestion + Use, TemplatePicker with resolved tokens (₹11,153.08, no raw braces), incoming 'Translate to English' -> 'EN: ...', normal send, New chat dialog (template/ML/live suggestion/search/pick/start), Customer Details btn-message-customer -> preselected dialog + query param cleared, /me/chat has no download button. All pass. One CRITICAL finding: FCM push is never delivered - every chat push fails at Firebase with 'WebpushFCMOptions.link must be a HTTPS URL.'",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "push_chat_to_customer -> fcm_push_routes._fcm_send", "issue": "Firebase IS configured in preview (service account present, 1 fcm_token for test customer). Every staff chat message fails to send: backend log 'rescigo.fcm WARNING FCM send failed: WebpushFCMOptions.link must be a HTTPS URL.' Root cause: _fcm_send builds WebpushFCMOptions(link=data.get('open_url','/me/health/pills')). That is a relative path, so the whole messaging.send() call fails (android/apns too). push_chat_to_customer also passes 'url' rather than 'open_url', so even with a fix the tap would open /me/health/pills. The log has 39 of these failures, so pill-reminder pushes are probably broken the same way. The request still returns 200 and nothing crashes.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "chat_routes._post_message", "issue": "asyncio.create_task(push_chat_to_customer(...)) keeps no reference to the task, so the task can be garbage-collected before it finishes. Store it in a module-level set and discard it in a done-callback."},
+      {"endpoint": "push payload", "issue": "Chat pushes reuse the alarm styling (channel 'rescigo_alarms', priority max, tag 'rescigo-alarm', require_interaction, alarm vibrate). Chat messages will look and sound like pill alarms, and each message replaces the previous notification because they share a tag."},
+      {"endpoint": "startup", "issue": "Earlier the log showed a temporary NameError 'cid' in seed_default_templates while the file was being edited. The current code is fine and startup succeeds."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Chat composer vs New chat dialog", "issues": ["{customer_name} becomes conv.customer_name ('manju nath s') in the composer but the full customer name ('manju nath s  Pettah', with a double space) in the dialog. The two are inconsistent, and the raw name is not trimmed."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter266_chat_assist.py", "/app/test_reports/pytest/pytest_iter266.xml"],
+  "action_items": [
+    "Fix FCM link: make the webpush link absolute (PUBLIC_APP_URL + path), or leave fcm_options out when the path is relative. In push_chat_to_customer pass data {'open_url': '/me/chat', ...}. Then confirm the backend log shows no 'FCM send failed' after a staff reply.",
+    "Give chat pushes their own tag/channel (e.g. 'rescigo-chat-{conversation_id}') instead of the alarm config.",
+    "Keep a strong reference to the push task created with create_task."
+  ],
+  "critical_code_review_comments": [
+    "LiveSuggestion fires an LLM call for every inserted template and Malayalam draft of 12 or more characters, so each pick costs an extra LLM call. Consider skipping when the draft came from a template or translation.",
+    "Chats.jsx is 1640 lines and should be split. ChatPane composer, StaffBubble and QuickTemplatesRail are good candidates.",
+    "The template ctx-building block is duplicated in Chats.jsx (QuickTemplatesRail onPick and TemplatePicker onPick). Extract a helper."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter266_chat_assist.py"],
+  "success_rate": {"backend": "100% of API tests (push delivery itself fails at FCM)", "frontend": "100%"},
+  "seed_data_creation": "Temporarily inserted 1 customer chat message and sent 4 staff messages, all prefixed TEST_, in conversation 1265b27d-b627-4389-a43b-8b4dcfd0fb7e. All 5 were deleted from db.chat_messages and the conversation's last_message_preview was restored.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Mint superadmin JWT via core.create_access_token (PYTHONPATH=/app/backend). Run tests with env REACT_APP_BACKEND_URL and ADMIN_TOKEN: pytest tests/test_iter266_chat_assist.py. Test customer 8769131f... has conv 1265b27d... and a real fcm_token. After the FCM fix, check /var/log/supervisor/backend.err.log for 'FCM send failed' after a staff reply. Clean up TEST_ messages afterwards."
+}
