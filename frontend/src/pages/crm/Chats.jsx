@@ -6,6 +6,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
+import { StartChatButton } from "../../components/crm/StartChatButton";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
@@ -155,6 +156,7 @@ export default function Chats() {
           {filtered.length !== conversations.length && ` · ${filtered.length} shown`}
         </div>
         <div className="flex items-center gap-2">
+          <StartChatButton onStarted={(id) => { loadConvs(); setActiveId(id); }} />
           {/* Global AI badge — visible to every staff so they know the current state */}
           <span data-testid="chat-global-ai-badge"
                 title={aiGlobalEnabled

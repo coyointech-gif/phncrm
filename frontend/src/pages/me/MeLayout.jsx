@@ -192,7 +192,7 @@ export default function MeLayout() {
           </button>
         </header>
 
-        <main className="flex-1 pb-44 px-0 relative isolate overflow-x-hidden" data-testid="me-main">
+        <main className="flex-1 pb-44 px-0 overflow-x-hidden" data-testid="me-main">
           <div className="min-w-0">
             <Outlet />
           </div>

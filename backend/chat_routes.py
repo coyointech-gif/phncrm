@@ -825,6 +825,33 @@ async def staff_send_message(cid: str, body: StaffChatSend,
     return {"success": True, "message": msg}
 
 
+class StaffChatStart(BaseModel):
+    customer_id: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/chat/conversations/start")
+async def staff_start_conversation(body: StaffChatStart,
+                                   user: dict = Depends(require_roles(*_STAFF_ROLES))):
+    """Iter 265 — staff opens (or reuses) a customer's chat and sends the first message."""
+    tid = user["tenant_id"]
+    cust = await db.customers.find_one({"id": body.customer_id, "tenant_id": tid},
+                                       {"_id": 0, "id": 1, "name": 1, "phone": 1, "tenant_id": 1})
+    if not cust:
+        raise HTTPException(404, "Customer not found")
+    conv = await _get_or_create_conversation(tid, cust)
+    name = user.get("name") or user.get("email") or "Rescigo"
+    await db.chat_conversations.update_one(
+        {"id": conv["id"]},
+        {"$set": {"status": "human", "assigned_staff_id": user["id"], "assigned_staff_name": name,
+                  "started_by_staff": True}})
+    msg = await _post_message(conv, sender="staff", sender_id=user["id"], sender_name=name, text=body.text)
+    await audit(tid, user["id"], "chat.start", conv["id"], meta={"customer_id": cust["id"]})
+    conv = await db.chat_conversations.find_one({"id": conv["id"]}, {"_id": 0})
+    return {"success": True, "conversation": conv, "message": msg}
+
+
+
 @router.post("/chat/conversations/{cid}/close")
 async def close_conversation(cid: str,
                               user: dict = Depends(require_roles(*_STAFF_ROLES))):
@@ -2189,8 +2216,8 @@ def _csv_writer_for_msgs(w, msgs: list, conv_meta: bool = False, conv: Optional[
 @router.get("/me/chat/export")
 async def me_chat_export(format: str = Query("csv", pattern="^(csv|txt)$"),
                           customer: dict = Depends(get_current_customer)):
-    """Customer downloads their COMPLETE chat history (bot + staff + system,
-    interleaved chronologically)."""
+    """Customer chat download is disabled (staff/superadmin only via CRM export)."""
+    raise HTTPException(403, "Chat download is available to Rescigo staff only")
     conv = await _get_or_create_conversation(customer["tenant_id"], customer)
     msgs = await db.chat_messages.find(
         {"tenant_id": customer["tenant_id"], "conversation_id": conv["id"]},

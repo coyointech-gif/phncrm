@@ -13601,3 +13601,9 @@ automatically without operator intervention.
 - Backend: /me/partners + /me/partners/{id} attach road_distance_km/travel_min (routing_service road_route: Google if key else OSRM, cached 10 min, top 15) from GPS or customer lat/lng; partner fields home_delivery, delivery_time_text, offer_text, highlight_text (admin form); product fields product_category (Literal) + pack_info (partner portal form + image URL).
 - Health doctor/lab/ambulance cards restyled; MeLayout main `isolate` so Leaflet maps stay under bottom nav.
 - Tested: /app/test_reports/iteration_262.json (backend 7/7 after fix; frontend pass); follow-ups fixed (category validation, modal portal, card layout, IST time, fallback text).
+
+## 2026-06 · Iter 265 — Customer sheet buttons, chat download, CRM start chat
+- Bug: booking / Request New Bags sheets' Continue/Submit hidden under bottom nav — caused by Iter 264 `isolate` on MeLayout main (trapped z-50 modals below z-40 nav). Reverted; maps kept under nav via CSS `[data-testid="me-main"] .leaflet-container{z-index:0}`.
+- Customer chat download removed (MeChat) and GET /me/chat/export returns 403; staff CRM export unchanged.
+- CRM → Chats: "New chat" (StartChatButton.jsx) — search customers (name/phone/code), pick, first message → POST /api/chat/conversations/start (staff roles; reuses open conversation, sets human + assigned, audit chat.start); opens the conversation.
+- Verified via curl + mobile screenshots (sheets show Continue / Submit).
