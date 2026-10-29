@@ -11,6 +11,7 @@ import {
   Copy,
 } from "@phosphor-icons/react";
 import { custApi } from "../../lib/customerApi";
+import { TranslateDraftButton, TranslateMessage } from "../../components/crm/ChatAssist";
 import { RigoAvatar } from "../../components/rigo";
 import { linkify } from "../../lib/linkify";
 
@@ -225,6 +226,7 @@ export default function MeChat() {
           data-testid="me-chat-input"
           className="flex-1 min-h-[46px] max-h-[140px] px-3 py-2.5 border border-[#E5E2D9] rounded-2xl text-sm resize-none focus:border-[#DC2626] outline-none"
         />
+        <TranslateDraftButton draft={draft} setDraft={setDraft} client={custApi} path="/me/chat/translate" />
         <button onClick={send} disabled={sending || !draft.trim()}
                 data-testid="me-chat-send"
                 className="h-11 w-11 rounded-full bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60 text-white flex items-center justify-center shrink-0 shadow-md">
@@ -291,6 +293,8 @@ function Bubble({ m }) {
           </div>
         )}
         <div className="whitespace-pre-wrap leading-snug">{linkify(m.text)}</div>
+        {!mine && m.text && !String(m.id).startsWith("opt") && <TranslateMessage m={m} targets={["ml"]} client={custApi} path="/me/chat/translate"
+          tone={bot ? "text-[#7F1D1D]" : "text-[#1F3A57]"} />}
         <div className={`text-[9px] mt-0.5 opacity-60 ${mine ? "text-white/70" : "text-[#5C5A55]"}`}>
           {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
         </div>

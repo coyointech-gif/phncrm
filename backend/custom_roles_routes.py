@@ -145,6 +145,7 @@ MODULES_CATALOG = [
         {"key": "crm.leads",                "label": "Leads Pipeline"},
         {"key": "crm.contact_submissions",  "label": "Contact Submissions"},
         {"key": "crm.tickets",              "label": "Tickets"},
+        {"key": "crm.tasks",                "label": "Tasks"},
         {"key": "crm.chats",                "label": "Chats · Rigo"},
         {"key": "crm.followups",            "label": "Followups"},
     ]),

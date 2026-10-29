@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { StartChatButton } from "../../components/crm/StartChatButton";
-import { LiveSuggestion, TranslateDraftButton, TranslateIncoming } from "../../components/crm/ChatAssist";
+import { LiveSuggestion, TranslateDraftButton, TranslateMessage } from "../../components/crm/ChatAssist";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
@@ -1214,7 +1214,7 @@ function StaffBubble({ m }) {
           {m.sender_name} · {m.sender}
         </div>
         <div className="whitespace-pre-wrap leading-snug">{linkify(m.text)}</div>
-        {m.sender === "customer" && m.text && <TranslateIncoming m={m} />}
+        {m.text && m.sender !== "system" && <TranslateMessage m={m} tone={mineLike ? "text-white" : "text-[#0B2B66]"} />}
         <div className={`text-[9px] mt-0.5 opacity-70 ${mineLike ? "text-white" : "text-[#5C5A55]"}`}>
           {new Date(m.created_at).toLocaleString()}
         </div>

@@ -8,7 +8,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import db, require_roles
+from core import db, get_current_customer, require_roles
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["chat-assist"])
@@ -41,12 +41,13 @@ class TranslateIn(BaseModel):
     message_id: Optional[str] = None
 
 
-@router.post("/chat/assist/translate")
-async def translate(body: TranslateIn, user: dict = Depends(STAFF)):
-    if body.message_id:
-        m = await db.chat_messages.find_one({"id": body.message_id, "tenant_id": user["tenant_id"]},
-                                            {"_id": 0, f"translation_{body.target}": 1})
-        if m and m.get(f"translation_{body.target}"):
+async def _translate(tid: str, body: "TranslateIn", msg_filter: Optional[dict] = None) -> dict:
+    mq = {"id": body.message_id, "tenant_id": tid, **(msg_filter or {})} if body.message_id else None
+    if mq:
+        m = await db.chat_messages.find_one(mq, {"_id": 0, f"translation_{body.target}": 1})
+        if m is None:
+            raise HTTPException(404, "Message not found")
+        if m.get(f"translation_{body.target}"):
             return {"text": m[f"translation_{body.target}"], "cached": True}
     lang = "Malayalam" if body.target == "ml" else "English"
     out = await _llm(
@@ -55,10 +56,24 @@ async def translate(body: TranslateIn, user: dict = Depends(STAFF)):
         body.text)
     if not out:
         raise HTTPException(502, "Translation failed — please try again")
-    if body.message_id:
-        await db.chat_messages.update_one({"id": body.message_id, "tenant_id": user["tenant_id"]},
-                                          {"$set": {f"translation_{body.target}": out}})
+    if mq:
+        await db.chat_messages.update_one(mq, {"$set": {f"translation_{body.target}": out}})
     return {"text": out, "cached": False}
+
+
+@router.post("/chat/assist/translate")
+async def translate(body: TranslateIn, user: dict = Depends(STAFF)):
+    return await _translate(user["tenant_id"], body)
+
+
+@router.post("/me/chat/translate")
+async def customer_translate(body: TranslateIn, cust: dict = Depends(get_current_customer)):
+    if body.message_id:
+        m = await db.chat_messages.find_one({"id": body.message_id, "tenant_id": cust["tenant_id"]}, {"_id": 0, "conversation_id": 1})
+        if not m or not await db.chat_conversations.count_documents(
+                {"id": m["conversation_id"], "tenant_id": cust["tenant_id"], "customer_id": cust["id"]}):
+            raise HTTPException(404, "Message not found")
+    return await _translate(cust["tenant_id"], body)
 
 
 class SuggestIn(BaseModel):

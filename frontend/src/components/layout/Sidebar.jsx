@@ -104,6 +104,7 @@ const MODULES = [
       { to: "/crm/leads", label: "Leads Pipeline", icon: ChatsCircle, perm: "crm.leads" },
       { to: "/crm/contact-submissions", label: "Contact Submissions", icon: ChatsCircle, perm: "crm.contact_submissions" },
       { to: "/crm/tickets", label: "Tickets", icon: ChatsCircle, perm: "crm.tickets" },
+      { to: "/crm/tasks", label: "Tasks", icon: ChatsCircle, perm: "crm" },
       { to: "/crm/chats", label: "Chats · Rigo", icon: ChatsCircle, perm: "crm.chats" },
       { to: "/crm/handoff-queue", label: "AI Handoff Queue", icon: ChatsCircle, perm: "crm.chats", badgeApi: "/crm/handoff-queue/count", badgeTone: "danger" },
       { to: "/crm/phone", label: "Phone CRM", icon: Phone, perm: "crm.chats" },

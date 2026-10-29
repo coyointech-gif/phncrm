@@ -180,6 +180,8 @@ import Leads from "./pages/crm/Leads";
 import ContactSubmissions from "./pages/crm/ContactSubmissions";
 import Tickets from "./pages/crm/Tickets";
 import Chats from "./pages/crm/Chats";
+import CrmTasks from "./pages/crm/CrmTasks";
+import StaffTeamTasks from "./pages/staff-app/StaffTeamTasks";
 import HandoffQueue from "./pages/crm/HandoffQueue";
 import PhoneCRM from "./pages/crm/PhoneCRM";
 import PhoneReport from "./pages/crm/PhoneReport";
@@ -406,6 +408,7 @@ function App() {
                 <Route index element={<StaffDuty />} />
                 <Route path="tasks" element={<StaffTasks />} />
                 <Route path="tasks/:id" element={<StaffTaskDetail />} />
+                <Route path="team" element={<StaffTeamTasks />} />
                 <Route path="deliveries" element={<StaffDeliveries />} />
                 <Route path="pos" element={<StaffPOS />} />
                 <Route path="airq" element={<StaffAirq />} />
@@ -619,6 +622,7 @@ function App() {
             <Route path="/crm/leads" element={<P><Leads /></P>} />
             <Route path="/crm/contact-submissions" element={<P roles={["superadmin","admin","manager"]}><ContactSubmissions /></P>} />
             <Route path="/crm/tickets" element={<P><Tickets /></P>} />
+            <Route path="/crm/tasks" element={<P><CrmTasks /></P>} />
             <Route path="/crm/chats" element={<P><Chats /></P>} />
             <Route path="/crm/handoff-queue" element={<P><HandoffQueue /></P>} />
             <Route path="/crm/phone" element={<P><PhoneCRM /></P>} />

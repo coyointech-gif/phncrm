@@ -35,7 +35,7 @@ export const LiveSuggestion = ({ draft, conversationId, onUse }) => {
 };
 
 // English → Malayalam for the outgoing draft, with undo.
-export const TranslateDraftButton = ({ draft, setDraft }) => {
+export const TranslateDraftButton = ({ draft, setDraft, client = api, path = "/chat/assist/translate" }) => {
   const [busy, setBusy] = useState(false);
   const [prev, setPrev] = useState(null);
   if (prev !== null) {
@@ -50,7 +50,7 @@ export const TranslateDraftButton = ({ draft, setDraft }) => {
     if (!draft.trim()) return;
     setBusy(true);
     try {
-      const r = await api.post("/chat/assist/translate", { text: draft, target: "ml" });
+      const r = await client.post(path, { text: draft, target: "ml" });
       setPrev(draft); setDraft(r.data.text);
     } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
   };
@@ -62,22 +62,34 @@ export const TranslateDraftButton = ({ draft, setDraft }) => {
   );
 };
 
-// Malayalam (or any) incoming customer message → English, cached per message.
-export const TranslateIncoming = ({ m }) => {
-  const [text, setText] = useState(m.translation_en || "");
-  const [busy, setBusy] = useState(false);
-  const run = async () => {
-    setBusy(true);
+const LANG = { en: ["Translate to English", "EN"], ml: ["Translate to Malayalam", "മല"] };
+
+// Translate a chat bubble (cached per message + language on the server).
+export const TranslateMessage = ({ m, targets = ["en", "ml"], client = api, path = "/chat/assist/translate", tone = "text-[#0B2B66]" }) => {
+  const [out, setOut] = useState(() => Object.fromEntries(targets.filter(t => m[`translation_${t}`]).map(t => [t, m[`translation_${t}`]])));
+  const [busy, setBusy] = useState("");
+  const run = async (target) => {
+    setBusy(target);
     try {
-      const r = await api.post("/chat/assist/translate", { text: m.text, target: "en", message_id: m.id });
-      setText(r.data.text);
-    } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
+      const r = await client.post(path, { text: m.text, target, message_id: m.id });
+      setOut(o => ({ ...o, [target]: r.data.text }));
+    } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(""); }
   };
-  if (text) return <div className="mt-1 pt-1 border-t border-[#E5E2D9] text-[12px] italic text-[#0B2B66]" data-testid={`chat-translation-${m.id}`}>EN: {text}</div>;
   return (
-    <button type="button" onClick={run} disabled={busy} data-testid={`chat-translate-in-${m.id}`}
-            className="mt-1 text-[10px] font-semibold text-[#0B2B66] underline disabled:opacity-50">
-      {busy ? "Translating…" : "Translate to English"}
-    </button>
+    <div className="mt-1">
+      {targets.filter(t => out[t]).map(t => (
+        <div key={t} className={`pt-1 border-t border-current/20 text-[12px] italic ${tone}`} data-testid={`chat-translation-${t}-${m.id}`}>{LANG[t][1]}: {out[t]}</div>
+      ))}
+      <div className="flex gap-2">
+        {targets.filter(t => !out[t]).map(t => (
+          <button key={t} type="button" onClick={() => run(t)} disabled={!!busy} data-testid={`chat-translate-${t}-${m.id}`}
+                  className={`text-[10px] font-semibold underline disabled:opacity-50 ${tone}`}>
+            {busy === t ? "Translating…" : LANG[t][0]}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 };
+
+export const TranslateIncoming = ({ m }) => <TranslateMessage m={m} />;
