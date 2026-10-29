@@ -1,0 +1,34 @@
+{
+  "summary": "Iter 270 - Manager area scope (State/District/LSGD/Zone multi-select + All) in Staff Management add/edit, and AI Service Analytics manager scoping. Backend: 17/18 pytest pass (new 11 + iter267 7). Frontend: all requested flows work end-to-end (create form pickers, search, All checkbox, labels, district->LSGD narrowing, save+reopen persistence, manager mismatch error 'This customer is outside your assigned area', matching levels load, All loads, superadmin regression). One minor backend issue (partial PUT wipes other scope levels) and one minor UI issue (stale child selections after parent change).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/office-staff/{sid}", "issue": "If the body contains ANY scope_* key, all four scope lists are overwritten (missing keys -> []). e.g. PUT {scope_zone_ids:[z]} silently wipes scope_district_ids. Current UI always sends all four so not user-visible, but API callers lose data. Fix: only normalise keys present in payload (for k in SCOPE_KEYS: if k in payload: payload[k]=dedupe(payload[k]))."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "OfficeStaffForm area pickers (AreaMultiPick cascade)", "issue": "Child selections are not pruned when parent changes. Repro: District=Trivandrum, LSGD=Thiruvananthapuram Corporation, then untick Trivandrum and pick Ernakulam -> LSGD button shows '1 selected' (hidden orphan id) and would be saved, making the manager match no customers. Same for State->District. Fix: when scope_state_ids/scope_district_ids change, filter child lists to ids whose parent_id is in the new parent set.", "selector": "[data-testid='of-scope-lsgd'], [data-testid='of-scope-district']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Create/Edit Staff", "issues": ["Area block (of-area) is shown for every role (e.g. Office Staff, HR) though it only affects managers - consider showing only when role=manager or labelling it", "LSGD list unfiltered has 909 entries but only first 200 are rendered; user must search (acceptable, maybe show hint '+N more, type to search')"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter270_manager_area_scope.py", "/app/backend/tests/test_iter267_customer_ai_analytics.py", "/app/test_reports/pytest/pytest_iter270.xml"],
+  "action_items": [
+    "office_staff_routes.update_office_staff: only normalise/overwrite scope keys actually present in the payload (test_partial_scope_update_preserves_other_levels fails)",
+    "OfficeStaffForm: prune scope_district_ids / scope_lsgd_ids that no longer belong to selected parents when State/District selection changes"
+  ],
+  "critical_code_review_comments": [
+    "customer_ai_analytics_routes._scoped_customer: legacy detection uses any(k.startswith('scope_') for k in user) - works, but a user doc with scope keys set to None (never set) and legacy zone_id would bypass legacy; acceptable since PUT nulls zone_id/district_id when scope saved",
+    "Customers without state_id/lsgd_id/zone_id (~1/3 of 3144 customers lack these) are hidden from any manager who has that level set - expected per spec but worth noting to user",
+    "office_staff_routes.py is 1253 lines - should be split"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter270_manager_area_scope.py"],
+  "success_rate": {"backend": "94% (17/18)", "frontend": "100% of requested flows; 1 minor cascade bug"},
+  "seed_data_creation": "Temporary TEST managers (test_iter270_*@example.com, id test-iter270-ui-mgr) created and deleted. manager@rescigo.health untouched (zone_id/district_id None, no scope_* keys).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Mint JWTs via core.create_access_token; set localStorage rescigo_token/rescigo_user. Routes: /admin/staff-mgmt/new and /admin/staff-mgmt/:id/edit, save button data-testid=of-save. Zones come from health_zones (/api/zones). Test customer 8769131f... : state Kerala, district Trivandrum, LSGD Thiruvananthapuram Corporation, zone Pettah Zone. AI tab: tab-ai360, error ai360-error, sections ai360-section-*."
+}

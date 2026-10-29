@@ -345,9 +345,10 @@ async def update_office_staff(sid: str, body: OfficeStaffUpdate,
     if not existing:
         raise HTTPException(404, "Staff not found")
     payload = body.model_dump(exclude_none=True)
+    for k in SCOPE_KEYS:
+        if k in payload:
+            payload[k] = list(dict.fromkeys(payload[k] or []))
     if any(k in payload for k in SCOPE_KEYS):
-        for k in SCOPE_KEYS:
-            payload[k] = list(dict.fromkeys(payload.get(k) or []))
         payload["zone_id"] = payload["district_id"] = None  # superseded by scope lists
     if body.role:
         await _assert_assignable_role(body.role, user["tenant_id"])

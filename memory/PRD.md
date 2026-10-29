@@ -13640,3 +13640,9 @@ automatically without operator intervention.
 - AirQ tab removed from staff app; /staff-app/airq → redirect /staff-app.
 - Field staff: "All staff tasks" tab hidden (TaskBoard hideAll) and server 403 for scope=all (list + exports); field staff can comment only on tasks they're assigned to / created (else 404).
 - Tests: iteration_269.json — all pass (23 backend tests).
+
+## 2026-06 · Iter 271 — Staff area assignment (State/District/LSGD/Zone)
+- Office staff add/edit: 4 multi-select pickers with "All" (components/admin/AreaMultiPick.jsx); District narrows by State, LSGD by District; child picks pruned when parent changes. Stored on users as scope_state_ids/scope_district_ids/scope_lsgd_ids/scope_zone_ids ([] = All). Partial PUT only touches keys sent.
+- AI Service Analytics manager scope: customer must match every level that is set; unassigned = All (existing managers see all). Legacy zone_id/district_id honoured only when no scope_* keys exist. Applies to AI Service Analytics only.
+- Defaults chosen by agent (user didn't answer the questions): multi-select, match-all-levels, existing = All, analytics-only.
+- Tests: iter267 (7) + test_iter270_* (15) pass; /app/test_reports/iteration_270.json.

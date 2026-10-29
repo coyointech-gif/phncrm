@@ -144,10 +144,15 @@ export default function OfficeStaffForm() {
         <F label="Emergency Contact" value={form.emergency_contact} onChange={v => setForm(f => ({...f, emergency_contact: v}))}/>
         <div className="col-span-2 grid grid-cols-2 md:grid-cols-4 gap-4 p-3 rounded-lg bg-[#FAFAF7] border border-[#E5E2D9]" data-testid="of-area">
           <AreaMultiPick label="Assign State" testid="of-scope-state" options={locs.state} value={form.scope_state_ids}
-            onChange={v => setForm(f => ({...f, scope_state_ids: v}))} />
+            onChange={v => setForm(f => {
+              const ds = v.length ? f.scope_district_ids.filter(id => v.includes(locs.district.find(d => d.id === id)?.parent_id)) : f.scope_district_ids;
+              return { ...f, scope_state_ids: v, scope_district_ids: ds,
+                scope_lsgd_ids: ds.length ? f.scope_lsgd_ids.filter(id => ds.includes(locs.lsgd.find(l => l.id === id)?.parent_id)) : f.scope_lsgd_ids };
+            })} />
           <AreaMultiPick label="Assign District" testid="of-scope-district" value={form.scope_district_ids}
             options={form.scope_state_ids.length ? locs.district.filter(d => form.scope_state_ids.includes(d.parent_id)) : locs.district}
-            onChange={v => setForm(f => ({...f, scope_district_ids: v}))} />
+            onChange={v => setForm(f => ({...f, scope_district_ids: v,
+              scope_lsgd_ids: v.length ? f.scope_lsgd_ids.filter(id => v.includes(locs.lsgd.find(l => l.id === id)?.parent_id)) : f.scope_lsgd_ids}))} />
           <AreaMultiPick label="Assign LSGD" testid="of-scope-lsgd" value={form.scope_lsgd_ids}
             options={form.scope_district_ids.length ? locs.lsgd.filter(l => form.scope_district_ids.includes(l.parent_id)) : locs.lsgd}
             onChange={v => setForm(f => ({...f, scope_lsgd_ids: v}))} />

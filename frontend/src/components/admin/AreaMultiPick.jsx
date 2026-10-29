@@ -32,6 +32,7 @@ export default function AreaMultiPick({ label, options, value, onChange, testid 
                 <span className="truncate">{o.name}</span>
               </label>))}
             {!shown.length && <div className="text-xs italic text-[#8A8780] p-2">No matches</div>}
+            {options.length > shown.length && shown.length === 200 && <div className="text-[10px] text-[#8A8780] p-2">Showing 200 — type to search more</div>}
           </div>
         </PopoverContent>
       </Popover>
