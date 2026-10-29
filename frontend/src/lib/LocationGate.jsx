@@ -25,6 +25,29 @@ const BACKEND = process.env.REACT_APP_BACKEND_URL;
 
 const SESS_DISMISS_KEY = "rescigo_loc_prompt_dismissed";
 
+const LocationRequired = ({ perm, label, onAllow }) => (
+  <div className="min-h-screen bg-[#0F1F0C] text-white flex items-center justify-center p-6" data-testid="location-required">
+    <div className="max-w-sm w-full text-center space-y-5">
+      <div className="mx-auto w-16 h-16 rounded-full bg-[#2D5A27] flex items-center justify-center"><MapPin size={32} weight="fill" /></div>
+      <h1 className="text-xl font-semibold">{label} needs your location</h1>
+      {perm === "unknown" ? <p className="text-sm text-white/70" data-testid="location-required-checking">Checking location permission…</p> : <>
+        <p className="text-sm text-white/80">Location stays on while you use the app, for dispatch, route tracking and SOS.
+          When your phone asks, choose <b>Allow</b> (or <b>Allow while using the app</b>).</p>
+        {perm === "denied" && (
+          <div className="text-left text-xs bg-white/10 rounded-lg p-3 space-y-1" data-testid="location-required-denied-help">
+            <p className="font-semibold">Location is blocked for this app.</p>
+            <p>Tap the lock / ⓘ icon next to the web address → <b>Permissions</b> → <b>Location</b> → <b>Allow</b>, then tap the button below.</p>
+            <p>On iPhone: Settings → Safari → Location → Allow.</p>
+          </div>)}
+        {perm === "unavailable" && <p className="text-xs text-[#FCD34D]" data-testid="location-required-gps-off">We couldn't get a location. Please turn on GPS / Location in your phone settings.</p>}
+        <button onClick={perm === "denied" ? () => window.location.reload() : onAllow} data-testid="location-required-allow"
+          className="w-full h-12 rounded-full bg-white text-[#0F1F0C] font-semibold">
+          {perm === "denied" ? "I've allowed it — reload" : "Allow location"}</button>
+      </>}
+    </div>
+  </div>
+);
+
 function _getToken(key) {
   try { return localStorage.getItem(key) || ""; } catch { return ""; }
 }
@@ -38,6 +61,8 @@ export default function LocationGate({
   // Kept for API compatibility; no longer used for aggressive logouts.
   onRevoked,                                              // eslint-disable-line no-unused-vars
   label = "Rescigo",
+  // Field app: ask on open, no banner, block the UI until location is allowed.
+  required = false,
 }) {
   const [perm, setPerm] = useState("unknown");            // unknown | granted | prompt | denied | unavailable
   const [coords, setCoords] = useState(null);
@@ -64,7 +89,11 @@ export default function LocationGate({
           setBanner(false);
         },
         (err) => {
-          if (err?.code === 1) setPerm("denied");
+          if (err?.code === 1) {
+            setPerm("denied");
+            try { navigator.geolocation.clearWatch(watchIdRef.current); } catch { /* noop */ }
+            watchIdRef.current = null;
+          }
           else if (err?.code === 2) setPerm("unavailable");
           // code 3 (timeout) → leave perm as-is, keep retrying silently
         },
@@ -86,9 +115,11 @@ export default function LocationGate({
           const s = await navigator.permissions.query({ name: "geolocation" });
           if (cancelled) return;
           setPerm(s.state);
-          s.onchange = () => setPerm(s.state);
+          s.onchange = () => { setPerm(s.state); if (s.state === "granted") startWatch(); };
           if (s.state === "granted") {
             startWatch();
+          } else if (required && s.state === "prompt") {
+            startWatch();                                  // fires the browser prompt right away
           } else if (s.state === "prompt") {
             // Session-level dismiss honoured.
             try {
@@ -106,12 +137,13 @@ export default function LocationGate({
           if (cancelled) return;
           if (err?.code === 1) setPerm("denied");
           else setPerm("prompt");
+          if (required) return;
           try {
             const d = sessionStorage.getItem(SESS_DISMISS_KEY);
             if (err?.code !== 1 && !d) setBanner(true);
           } catch { /* noop */ }
         },
-        { timeout: 5_000, maximumAge: 60_000 },
+        { timeout: required ? 20_000 : 5_000, maximumAge: 60_000 },
       );
     };
     probe();
@@ -122,7 +154,7 @@ export default function LocationGate({
         watchIdRef.current = null;
       }
     };
-  }, [startWatch]);
+  }, [startWatch, required]);
 
   // ------------------------------------------------------------
   // 30-second ping ticker — only while granted.
@@ -180,11 +212,18 @@ export default function LocationGate({
       },
       (err) => {
         if (err?.code === 1) setPerm("denied");
-        dismiss();
+        else if (err?.code === 2) setPerm("unavailable");
+        if (!required) dismiss();
       },
       { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
     );
   };
+
+  if (required) {
+    const blocked = perm === "denied" || perm === "prompt" || perm === "unknown" || (perm === "unavailable" && !coords);
+    if (!blocked) return <>{children}</>;
+    return <LocationRequired perm={perm} label={label} onAllow={enable} />;
+  }
 
   return (
     <>

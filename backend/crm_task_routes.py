@@ -178,6 +178,8 @@ def _can_delete(t: dict, actor: dict) -> bool:
 
 def _query(actor: dict, scope: str, status: Optional[str], q: Optional[str], date_from: Optional[str], date_to: Optional[str]) -> dict:
     f: dict = {"tenant_id": actor["tenant_id"]}
+    if scope == "all" and actor["kind"] == "field_staff":
+        raise HTTPException(403, "Field staff can only see their own tasks")
     if scope == "mine":
         f["assignee_ids"] = actor["id"]
     elif scope == "created":
@@ -345,7 +347,7 @@ class CommentIn(BaseModel):
 async def add_comment(task_id: str, body: CommentIn, actor: dict = Depends(get_actor)):
     tid = actor["tenant_id"]
     t = await db.crm_tasks.find_one({"id": task_id, "tenant_id": tid}, {"_id": 0})
-    if not t:
+    if not t or (actor["kind"] == "field_staff" and actor["id"] not in t["assignee_ids"] and actor["id"] != t["created_by"]["id"]):
         raise HTTPException(404, "Task not found")
     if len(t.get("comments") or []) >= 500:
         raise HTTPException(400, "Comment limit reached for this task")

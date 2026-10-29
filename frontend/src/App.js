@@ -241,7 +241,6 @@ import StaffTasks from "./pages/staff-app/StaffTasks";
 import StaffTaskDetail from "./pages/staff-app/StaffTaskDetail";
 import StaffPOS from "./pages/staff-app/StaffPOS";
 import StaffDeliveries from "./pages/staff-app/StaffDeliveries";
-import StaffAirq from "./pages/staff-app/StaffAirq";
 import TrainingAcademy from "./pages/training/TrainingAcademy";
 import {
   TrainingLogin, RequiredHome, RequiredCourse, RequiredExam, TrainingVerify,
@@ -411,7 +410,7 @@ function App() {
                 <Route path="team" element={<StaffTeamTasks />} />
                 <Route path="deliveries" element={<StaffDeliveries />} />
                 <Route path="pos" element={<StaffPOS />} />
-                <Route path="airq" element={<StaffAirq />} />
+                <Route path="airq" element={<Navigate to="/staff-app" replace />} />
                 <Route path="printer" element={<PrinterSettings />} />
                 <Route path="scale" element={<ScaleSettings />} />
               </Route>

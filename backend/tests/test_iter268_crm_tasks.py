@@ -47,8 +47,10 @@ def test_create_assign_update_flow():
     mine = requests.get(f"{BASE}/crm-tasks", headers=SH, params={"scope": "mine"}, timeout=20).json()
     row = next(x for x in mine["tasks"] if x["id"] == t["id"])
     assert row["overdue"] and row["can_update"] and not row["can_delete"]
-    allv = requests.get(f"{BASE}/crm-tasks", headers=SH, params={"scope": "all", "q": "TEST_268"}, timeout=20).json()
+    allv = requests.get(f"{BASE}/crm-tasks", headers=H(SUPER), params={"scope": "all", "q": "TEST_268"}, timeout=20).json()
     assert any(x["id"] == t["id"] for x in allv["tasks"])
+    assert requests.get(f"{BASE}/crm-tasks", headers=SH, params={"scope": "all"}, timeout=20).status_code == 403
+    assert requests.get(f"{BASE}/crm-tasks/export.csv", headers=SH, params={"scope": "all"}, timeout=20).status_code == 403
     r = requests.patch(f"{BASE}/crm-tasks/{t['id']}", headers=SH, json={"status": "completed", "note": "done"}, timeout=20)
     assert r.status_code == 200 and r.json()["completed_at"]
     assert requests.patch(f"{BASE}/crm-tasks/{t['id']}", headers=SH, json={"status": "bogus"}, timeout=20).status_code == 422

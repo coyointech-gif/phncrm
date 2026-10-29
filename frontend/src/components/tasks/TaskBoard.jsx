@@ -143,7 +143,7 @@ function Tickets({ client, ticketLink }) {
     </div>))}</div>;
 }
 
-export default function TaskBoard({ client, ticketLink, onSave, prefill, clearPrefill, customerHref }) {
+export default function TaskBoard({ client, ticketLink, onSave, prefill, clearPrefill, customerHref, hideAll = false }) {
   const [tab, setTab] = useState("mine");
   const [f, setF] = useState({ status: "", q: "", date_from: "", date_to: "" });
   const [data, setData] = useState({ tasks: [], counts: {} });
@@ -165,7 +165,7 @@ export default function TaskBoard({ client, ticketLink, onSave, prefill, clearPr
     <div className="space-y-4" data-testid="task-board">
       <NewTask client={client} onDone={load} prefill={prefill} clearPrefill={clearPrefill} />
       <div className="flex flex-wrap items-center gap-2">
-        {TABS.map(([k, l]) => (
+        {TABS.filter(([k]) => !(hideAll && k === "all")).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} data-testid={`task-tab-${k}`}
             className={`h-8 px-3 rounded-full text-xs font-semibold border ${tab === k ? "bg-[#1A1A1A] text-white border-[#1A1A1A]" : "bg-white border-[#E5E2D9]"}`}>
             {l}{k === "mine" && data.counts.mine_open ? ` · ${data.counts.mine_open}` : ""}</button>))}

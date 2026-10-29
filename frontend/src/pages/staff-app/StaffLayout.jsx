@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { NavLink, Outlet, Navigate, useNavigate, useLocation } from "react-router-dom";
-import { Truck, List, SignOut, Leaf, ArrowLeft, Bell, Storefront, Gear, Package, X, Printer, Scales, AirplaneTilt, UsersThree } from "@phosphor-icons/react";
+import { Truck, List, SignOut, Leaf, ArrowLeft, Bell, Storefront, Gear, Package, X, Printer, Scales, UsersThree } from "@phosphor-icons/react";
 import { useStaffAuth } from "../../lib/staffAuth";
 import { staffApi, getGps } from "../../lib/staffApi";
 import StaffSecuritySettings from "./StaffSecuritySettings";
@@ -85,6 +85,7 @@ export default function StaffLayout() {
       bodyShape="staff"
       staffId={staff.id}
       label="Rescigo Field"
+      required
       onRevoked={() => { try { logout?.(); } catch { /* noop */ } }}
     >
     <div className="min-h-screen bg-[#F7F6F2]" data-testid="staff-shell">
@@ -190,13 +191,12 @@ export default function StaffLayout() {
       </main>
 
       <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#E5E2D9] z-20">
-        <div className="max-w-lg mx-auto grid grid-cols-6">
+        <div className="max-w-lg mx-auto grid grid-cols-5">
           <Tab to="/staff-app" end label="Duty" icon={Leaf} />
           <Tab to="/staff-app/tasks" label="Tasks" icon={List} />
           <Tab to="/staff-app/team" label="Team" icon={UsersThree} />
           <Tab to="/staff-app/deliveries" label="Deliveries" icon={Package} />
           <Tab to="/staff-app/pos" label="POS" icon={Storefront} />
-          <Tab to="/staff-app/airq" label="AirQ" icon={AirplaneTilt} />
         </div>
       </nav>
     </div>
