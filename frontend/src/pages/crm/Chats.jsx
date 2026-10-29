@@ -19,7 +19,7 @@ import {
   CaretUp, CaretDown, Sparkle, Robot,
 } from "@phosphor-icons/react";
 import { RigoAvatar } from "../../components/rigo";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
 import { TicketFormModal, emptyForm } from "./Tickets";
 import { linkify } from "../../lib/linkify";
@@ -1207,6 +1207,12 @@ function StaffBubble({ m }) {
                 }`}>
           <Copy size={12} weight="bold"/>
         </button>
+        {m.text && !String(m.id).startsWith("opt") && (
+          <Link to={`/crm/tasks?message=${m.id}`} data-testid={`chat-make-task-${m.id}`} title="Make a task from this message"
+                className={`absolute -top-2 ${mineLike ? "left-5" : "right-5"} opacity-0 group-hover:opacity-100 transition-opacity h-6 px-1.5 rounded-full border shadow-sm inline-flex items-center text-[10px] font-bold bg-white text-[#B91C1C] border-[#FEE2E2] hover:bg-[#FEF2F2]`}>
+            + Task
+          </Link>
+        )}
         <div className={`text-[10px] uppercase tracking-[0.12em] mb-0.5 ${
           bot ? "text-[#2D5A27]" : mineLike ? "text-white/80" : "text-[#5C5A55]"
         }`}>

@@ -676,6 +676,12 @@ function Row({ t, zebra, canEdit, onStatus, onEdit, now,
             <Robot size={11} weight="fill"/>Auto-assign
           </button>
         )}
+        <button data-testid={`tkt-make-task-${t.id}`} title="Make a task from this ticket"
+                onClick={(e) => { e.stopPropagation(); navigate(`/crm/tasks?ticket=${t.id}`); }}
+                className="mt-1 ml-1 inline-flex items-center gap-1 text-[10px] uppercase tracking-[0.16em] font-semibold px-2 py-0.5 rounded bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2]">
+          + Task
+        </button>
+
       </td>
       <td className="px-4 py-3">
         <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${PRI_COLOR[t.priority]}`}>

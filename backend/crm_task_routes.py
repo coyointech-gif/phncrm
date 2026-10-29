@@ -63,11 +63,48 @@ async def people(q: str = "", actor: dict = Depends(get_actor)):
     return rows[:50]
 
 
+class LinkIn(BaseModel):
+    kind: Literal["ticket", "chat"]
+    id: str
+
+
 class TaskIn(BaseModel):
     text: str = Field(min_length=2, max_length=2000)
     assignee_ids: List[str] = Field(default_factory=list, max_length=20)
     due_date: Optional[str] = None
     priority: Literal["low", "normal", "high", "urgent"] = "normal"
+    link: Optional[LinkIn] = None
+
+
+async def _resolve_link(tid: str, kind: str, rid: str) -> dict:
+    if kind == "ticket":
+        t = await db.tickets.find_one({"id": rid, "tenant_id": tid}, {"_id": 0, "id": 1, "ticket_no": 1, "issue": 1,
+                                                                     "customer_id": 1, "customer_name": 1, "priority": 1})
+        if not t:
+            raise HTTPException(404, "Ticket not found")
+        return {"kind": "ticket", "id": t["id"], "ref": t.get("ticket_no"), "customer_id": t.get("customer_id"),
+                "customer_name": t.get("customer_name"), "snippet": (t.get("issue") or "")[:300],
+                "priority": t.get("priority")}
+    m = await db.chat_messages.find_one({"id": rid, "tenant_id": tid}, {"_id": 0, "id": 1, "text": 1, "conversation_id": 1, "sender_name": 1})
+    if not m:
+        raise HTTPException(404, "Message not found")
+    conv = await db.chat_conversations.find_one({"id": m["conversation_id"], "tenant_id": tid},
+                                                {"_id": 0, "customer_id": 1, "customer_name": 1}) or {}
+    return {"kind": "chat", "id": m["id"], "ref": "Chat", "conversation_id": m["conversation_id"],
+            "customer_id": conv.get("customer_id"), "customer_name": conv.get("customer_name"),
+            "snippet": (m.get("text") or "")[:300], "sender_name": m.get("sender_name")}
+
+
+@router.get("/crm-tasks/prefill")
+async def prefill(ticket_id: Optional[str] = None, message_id: Optional[str] = None, actor: dict = Depends(get_actor)):
+    if not ticket_id and not message_id:
+        raise HTTPException(400, "ticket_id or message_id required")
+    link = await _resolve_link(actor["tenant_id"], "ticket" if ticket_id else "chat", ticket_id or message_id)
+    who = f" for {link['customer_name']}" if link.get("customer_name") else ""
+    text = (f"Follow up ticket {link['ref']}{who}: {link['snippet']}" if link["kind"] == "ticket"
+            else f"Follow up chat{who} — \"{link['snippet']}\"")
+    prio = {"high": "high", "urgent": "urgent"}.get(link.get("priority") or "", "normal")
+    return {"text": text[:1900], "priority": prio, "link": link}
 
 
 def _valid_date(s: Optional[str], name: str = "due_date") -> Optional[str]:
@@ -118,7 +155,8 @@ async def create_task(body: TaskIn, actor: dict = Depends(get_actor)):
             "assignees": assignees, "assignee_ids": ids, "due_date": _valid_date(body.due_date),
             "priority": body.priority, "status": "open",
             "created_by": {k: actor[k] for k in ("kind", "id", "name")}, "created_at": now, "updated_at": now,
-            "completed_at": None, "exported_at": None,
+            "completed_at": None, "exported_at": None, "comments": [],
+            "link": await _resolve_link(tid, body.link.kind, body.link.id) if body.link else None,
             "history": [{"at": now, "by": actor["name"], "action": "created"}]}
     await db.crm_tasks.insert_one(dict(task))
     for a in assignees:
@@ -128,7 +166,7 @@ async def create_task(body: TaskIn, actor: dict = Depends(get_actor)):
 
 
 def _overdue(t: dict) -> bool:
-    return bool(t.get("due_date")) and t["status"] in ("open", "in_progress") and t["due_date"] < date.today().isoformat()
+    return bool(t.get("due_date")) and t["status"] in ("open", "in_progress") and t["due_date"] < _ist_today()
 
 
 def _can_delete(t: dict, actor: dict) -> bool:
@@ -146,7 +184,7 @@ def _query(actor: dict, scope: str, status: Optional[str], q: Optional[str], dat
         f["created_by.id"] = actor["id"]
     if status == "overdue":
         f["status"] = {"$in": ["open", "in_progress"]}
-        f["due_date"] = {"$lt": date.today().isoformat(), "$ne": None}
+        f["due_date"] = {"$lt": _ist_today(), "$ne": None}
     elif status:
         f["status"] = status
     if q:
@@ -172,7 +210,7 @@ async def list_tasks(scope: Literal["mine", "all", "created"] = "mine", status: 
     base = {"tenant_id": actor["tenant_id"], "assignee_ids": actor["id"]}
     counts = {"mine_open": await db.crm_tasks.count_documents({**base, "status": {"$in": ["open", "in_progress"]}}),
               "mine_overdue": await db.crm_tasks.count_documents({**base, "status": {"$in": ["open", "in_progress"]},
-                                                                   "due_date": {"$lt": date.today().isoformat(), "$ne": None}})}
+                                                                   "due_date": {"$lt": _ist_today(), "$ne": None}})}
     for t in rows:
         t["overdue"] = _overdue(t)
         t["can_delete"] = _can_delete(t, actor)
@@ -296,3 +334,91 @@ async def delete_task(task_id: str, actor: dict = Depends(get_actor)):
     await db.notifications.delete_many({"tenant_id": actor["tenant_id"], "crm_task_id": task_id})
     await audit(actor["tenant_id"], actor["id"], "crm_task.delete", task_id, meta={"task_no": t["task_no"]})
     return {"ok": True}
+
+
+class CommentIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    mention_ids: List[str] = Field(default_factory=list, max_length=20)
+
+
+@router.post("/crm-tasks/{task_id}/comments")
+async def add_comment(task_id: str, body: CommentIn, actor: dict = Depends(get_actor)):
+    tid = actor["tenant_id"]
+    t = await db.crm_tasks.find_one({"id": task_id, "tenant_id": tid}, {"_id": 0})
+    if not t:
+        raise HTTPException(404, "Task not found")
+    if len(t.get("comments") or []) >= 500:
+        raise HTTPException(400, "Comment limit reached for this task")
+    directory = {p["id"]: p for p in await _people(tid)}
+    ids = list(dict.fromkeys(body.mention_ids))
+    if any(i not in directory for i in ids):
+        raise HTTPException(400, "One or more mentioned people are not active staff")
+    new = [{k: directory[i][k] for k in ("kind", "id", "name")} for i in ids if i not in t["assignee_ids"]]
+    now = now_iso()
+    c = {"id": new_id(), "at": now, "by": {k: actor[k] for k in ("kind", "id", "name")}, "text": body.text.strip(),
+         "mentions": [{k: directory[i][k] for k in ("kind", "id", "name")} for i in ids]}
+    upd = {"$push": {"comments": c}, "$set": {"updated_at": now}}
+    if new:
+        upd["$push"]["history"] = {"at": now, "by": actor["name"], "action": "added " + ", ".join(a["name"] for a in new)}
+        upd["$addToSet"] = {"assignees": {"$each": new}, "assignee_ids": {"$each": [a["id"] for a in new]}}
+    r = await db.crm_tasks.find_one_and_update({"id": task_id}, upd, return_document=True, projection={"_id": 0})
+    notified = set()
+    for a in new:
+        await _notify(tid, a, r, actor, "Added to task")
+        notified.add(a["id"])
+    for a in [*t["assignees"], t["created_by"]]:
+        if a["id"] not in notified:
+            notified.add(a["id"])
+            await _notify(tid, a, {**r, "text": f"{c['text']}"}, actor, "New comment on")
+    await audit(tid, actor["id"], "crm_task.comment", task_id, meta={"mentions": ids})
+    return r
+
+
+def _ist_today() -> str:
+    return datetime.now(IST).date().isoformat()
+
+
+async def send_due_reminders(run_key: str) -> int:
+    today = _ist_today()
+    sent = 0
+    for tid in await db.crm_tasks.distinct("tenant_id", {"status": {"$in": ["open", "in_progress"]}, "due_date": {"$lte": today}}):
+        if not (await db.cron_runs.update_one({"_id": f"task-reminders:{tid}:{today}"}, {"$setOnInsert": {"at": now_iso(), "run": run_key}},
+                                              upsert=True)).upserted_id:
+            continue
+        per: dict = {}
+        async for t in db.crm_tasks.find({"tenant_id": tid, "status": {"$in": ["open", "in_progress"]}, "due_date": {"$lte": today}},
+                                         {"_id": 0, "task_no": 1, "text": 1, "due_date": 1, "assignees": 1}):
+            for a in t["assignees"]:
+                per.setdefault((a["kind"], a["id"]), []).append(t)
+        for (kind, rid), ts in per.items():
+            due = [t for t in ts if t["due_date"] == today]
+            over = [t for t in ts if t["due_date"] < today]
+            lines = "; ".join(f"{t['task_no']} {t['text'][:50]}" for t in (over + due)[:5])
+            await db.notifications.insert_one({
+                "id": new_id(), "tenant_id": tid, "recipient_type": "user" if kind == "user" else "staff", "recipient_id": rid,
+                "kind": "crm_task_reminder", "subject": f"Today: {len(due)} task(s) due, {len(over)} overdue",
+                "body": lines + (" …" if len(ts) > 5 else ""), "link": "/crm/tasks",
+                "created_at": now_iso(), "read_at": None, "dismissed_at": None})
+            sent += 1
+    return sent
+
+
+@router.post("/cron/task-reminders")
+async def cron_task_reminders(request: Request):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    import asyncio
+    import hmac
+    import os
+    secret = os.environ.get("WEBHOOK_CRON_SECRET") or ""
+    hdr = request.headers.get("Authorization", "")
+    if not secret or not hdr.startswith("Bearer ") or not hmac.compare_digest(hdr[7:], secret):
+        raise HTTPException(401, "Unauthorized")
+    try:
+        env = await request.json()
+    except Exception:  # noqa: BLE001
+        env = None
+    if env is not None and not isinstance(env, dict):
+        raise HTTPException(400, "Invalid body")
+    run_key = request.headers.get("X-Webhook-Id") or (env or {}).get("run_id") or now_iso()
+    asyncio.create_task(send_due_reminders(run_key))
+    return {"accepted": True}

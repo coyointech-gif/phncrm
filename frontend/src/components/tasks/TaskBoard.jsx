@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Plus, DownloadSimple, Trash, CalendarBlank, Warning, Ticket } from "@phosphor-icons/react";
+import { Plus, DownloadSimple, Trash, CalendarBlank, Warning, Ticket, ChatCircleDots, X, LinkSimple } from "@phosphor-icons/react";
 import { formatApiError } from "../../lib/api";
 import MentionInput from "./MentionInput";
 
@@ -10,22 +10,34 @@ const PRIO = { low: "text-[#6B7280]", normal: "text-[#1F3A57]", high: "text-[#B4
 const TABS = [["mine", "My tasks"], ["all", "All staff tasks"], ["created", "Sent by me"], ["tickets", "My tickets"]];
 const field = "h-9 px-2 border border-[#E5E2D9] rounded-md text-xs bg-white";
 
-function NewTask({ client, onDone }) {
+const LinkChip = ({ link, customerHref }) => !link ? null : (
+  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EEF2FF] text-[#3730A3] text-[10px]" data-testid="task-link-chip">
+    <LinkSimple size={10} />{link.kind === "ticket" ? `Ticket ${link.ref}` : "Chat message"}
+    {link.customer_name && <> · {customerHref && link.customer_id
+      ? <a href={customerHref(link.customer_id)} className="underline" data-testid="task-link-customer">{link.customer_name}</a> : link.customer_name}</>}
+  </span>
+);
+
+function NewTask({ client, onDone, prefill, clearPrefill }) {
   const [text, setText] = useState("");
   const [picked, setPicked] = useState([]);
   const [due, setDue] = useState("");
   const [priority, setPriority] = useState("normal");
   const [busy, setBusy] = useState(false);
+  useEffect(() => { if (prefill) { setText(prefill.text); setPriority(prefill.priority || "normal"); } }, [prefill]);
   const submit = async () => {
     setBusy(true);
     try {
-      await client.post("/crm-tasks", { text, assignee_ids: picked.map(p => p.id), due_date: due || null, priority });
+      await client.post("/crm-tasks", { text, assignee_ids: picked.map(p => p.id), due_date: due || null, priority,
+        link: prefill?.link ? { kind: prefill.link.kind, id: prefill.link.id } : null });
       toast.success(picked.length ? `Task sent to ${picked.map(p => p.name).join(", ")}` : "Task added to your list");
-      setText(""); setPicked([]); setDue(""); setPriority("normal"); onDone();
+      setText(""); setPicked([]); setDue(""); setPriority("normal"); clearPrefill?.(); onDone();
     } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
   };
   return (
-    <div className="bg-white border border-[#E5E2D9] rounded-xl p-4 space-y-3" data-testid="task-new-form">
+    <div className={`bg-white border rounded-xl p-4 space-y-3 ${prefill ? "border-[#DC2626]" : "border-[#E5E2D9]"}`} data-testid="task-new-form">
+      {prefill?.link && <div className="flex items-center gap-2"><span className="text-[11px] text-[#5C5A55]">Linked to</span><LinkChip link={prefill.link} />
+        <button onClick={() => { clearPrefill(); setText(""); }} className="text-[#8A8780]" title="Remove link" data-testid="task-link-clear"><X size={12} /></button></div>}
       <MentionInput client={client} value={text} onChange={setText} picked={picked} setPicked={setPicked} />
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px] text-[#5C5A55]">Assign to:</span>
@@ -43,7 +55,37 @@ function NewTask({ client, onDone }) {
   );
 }
 
-function TaskRow({ t, client, onChange }) {
+function Comments({ t, client, onChange }) {
+  const [text, setText] = useState("");
+  const [picked, setPicked] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      await client.post(`/crm-tasks/${t.id}/comments`, { text, mention_ids: picked.map(p => p.id) });
+      if (picked.length) toast.success(`Added ${picked.map(p => p.name).join(", ")} to the task`);
+      setText(""); setPicked([]); onChange();
+    } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-2 pl-3 border-l-2 border-[#FEE2E2] space-y-2" data-testid={`task-comments-${t.id}`}>
+      {(t.comments || []).map(c => (
+        <div key={c.id} className="text-sm" data-testid={`task-comment-${c.id}`}>
+          <div className="text-[10px] text-[#8A8780]"><b className="text-[#1A1A1A]">{c.by.name}</b> · {new Date(c.at).toLocaleString()}</div>
+          <div className="whitespace-pre-wrap">{c.text}</div>
+        </div>))}
+      <div className="flex items-end gap-2">
+        <div className="flex-1"><MentionInput client={client} value={text} onChange={setText} picked={picked} setPicked={setPicked} rows={2}
+          testid={`task-comment-input-${t.id}`} placeholder="Reply… type @ to bring someone in (they're added to the task)" /></div>
+        <button onClick={send} disabled={busy || !text.trim()} data-testid={`task-comment-send-${t.id}`}
+          className="h-9 px-3 rounded-full bg-[#1A1A1A] text-white text-xs font-semibold disabled:opacity-50">{busy ? "…" : "Reply"}</button>
+      </div>
+    </div>
+  );
+}
+
+function TaskRow({ t, client, onChange, customerHref }) {
+  const [open, setOpen] = useState(false);
   const patch = async (body) => {
     try { await client.patch(`/crm-tasks/${t.id}`, body); onChange(); } catch (e) { toast.error(formatApiError(e)); }
   };
@@ -53,7 +95,7 @@ function TaskRow({ t, client, onChange }) {
   };
   const last = t.history?.at(-1);
   return (
-    <div className="py-3 flex flex-col md:flex-row md:items-center gap-2" data-testid={`task-row-${t.id}`}>
+    <div className="py-3 flex flex-col md:flex-row md:items-start gap-2" data-testid={`task-row-${t.id}`}>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 text-[11px] text-[#8A8780]">
           <span className="font-mono">{t.task_no}</span><span className={`font-semibold uppercase ${PRIO[t.priority]}`}>{t.priority}</span>
@@ -62,6 +104,13 @@ function TaskRow({ t, client, onChange }) {
         <div className={`text-sm mt-0.5 whitespace-pre-wrap ${t.status === "completed" ? "line-through text-[#8A8780]" : "text-[#1A1A1A]"}`}>{t.text}</div>
         <div className="mt-1 flex flex-wrap gap-1">{t.assignees.map(a => <span key={a.id} className="px-1.5 py-0.5 rounded bg-[#F7F6F2] text-[10px]">@{a.name}</span>)}
           {last && <span className="text-[10px] text-[#8A8780] ml-1">{last.action} by {last.by}{last.note ? ` · ${last.note}` : ""}</span>}</div>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <LinkChip link={t.link} customerHref={customerHref} />
+          <button onClick={() => setOpen(o => !o)} data-testid={`task-comments-toggle-${t.id}`}
+            className="inline-flex items-center gap-1 text-[11px] text-[#B91C1C] font-semibold"><ChatCircleDots size={13} />
+            {t.comments?.length ? `${t.comments.length} comment${t.comments.length > 1 ? "s" : ""}` : "Comment"}</button>
+        </div>
+        {open && <Comments t={t} client={client} onChange={onChange} />}
       </div>
       <div className="flex items-center gap-2 shrink-0">
         {t.overdue && <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#B91C1C]" data-testid={`task-overdue-${t.id}`}><Warning size={12} />Overdue</span>}
@@ -93,7 +142,7 @@ function Tickets({ client, ticketLink }) {
     </div>))}</div>;
 }
 
-export default function TaskBoard({ client, ticketLink, onSave }) {
+export default function TaskBoard({ client, ticketLink, onSave, prefill, clearPrefill, customerHref }) {
   const [tab, setTab] = useState("mine");
   const [f, setF] = useState({ status: "", q: "", date_from: "", date_to: "" });
   const [data, setData] = useState({ tasks: [], counts: {} });
@@ -113,7 +162,7 @@ export default function TaskBoard({ client, ticketLink, onSave }) {
   };
   return (
     <div className="space-y-4" data-testid="task-board">
-      <NewTask client={client} onDone={load} />
+      <NewTask client={client} onDone={load} prefill={prefill} clearPrefill={clearPrefill} />
       <div className="flex flex-wrap items-center gap-2">
         {TABS.map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} data-testid={`task-tab-${k}`}
@@ -137,7 +186,7 @@ export default function TaskBoard({ client, ticketLink, onSave }) {
         </div>
         <div className={`bg-white border border-[#E5E2D9] rounded-xl px-4 divide-y divide-[#F0EEE7] ${loading ? "opacity-60" : ""}`} data-testid="task-list">
           {!data.tasks.length ? <div className="py-8 text-center text-sm italic text-[#8A8780]">No tasks here yet.</div>
-            : data.tasks.map(t => <TaskRow key={t.id} t={t} client={client} onChange={load} />)}
+            : data.tasks.map(t => <TaskRow key={t.id} t={t} client={client} onChange={load} customerHref={customerHref} />)}
         </div>
         <p className="text-[10px] text-[#8A8780]">Completed tasks can be deleted by a superadmin 30 days after completion, once they have been included in a CSV or PDF download.</p>
       </>}

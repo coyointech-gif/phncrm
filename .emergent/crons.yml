@@ -1,0 +1,9 @@
+crons:
+  - name: task-due-reminders
+    description: "Sends each staff member a 9:10am IST bell alert of CRM tasks due today and overdue"
+    cron: "10 9 * * *"
+    timezone: "Asia/Kolkata"
+    endpoint: "{{BASE_URL}}/api/cron/task-reminders"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
