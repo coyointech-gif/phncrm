@@ -80,7 +80,7 @@ function Summary({ customerId, params, onDone }) {
       .catch(e => my === seq.current && setS({ unavailable: true, message: formatApiError(e) }))
       .finally(() => my === seq.current && setBusy(false));
   }, [customerId, params.period, params.date_from, params.date_to]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (params.period !== "custom" || (params.date_from && params.date_to)) load(false); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (params.period !== "custom") load(false); else setS(null); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
   const Ev = ({ ev }) => (ev || []).map(e => { const to = linkFor(e.source, e.id, e.ref);
     return to ? <Link key={e.ref} to={to} className="ml-1 text-[10px] underline text-[#DC2626]">{e.ref}</Link> : <span key={e.ref} className="ml-1 text-[10px] text-[#8A8780]">{e.ref}</span>; });
   const List = ({ title, items, tone }) => !items?.length ? null : (

@@ -1,0 +1,41 @@
+{
+  "summary": "Iter 272 retest of the production 'customer search empty / timeout of 20000ms' fix. Backend: 17/17 pytest pass (server-side customer search by name/phone/code/case-insensitive, limit<=30, no-match, regex-special chars; waste categories/charges/packages/autofill; AI analytics for 30d/90d/1y/all/custom + 400 for custom without start; parallel /api/zones during uncached analytics answers in <0.15s). Frontend: SR form search shows 'Searching…' then 11 options for 'manju' including cust-opt-8769131f…; phone 9019069059 and code TH26D0001 work; 'No matches' for garbage; selecting fills autofill panel; 9 waste categories render (no 'not configured' msg); 6 extra charges; package + bill preview (₹256) render; SR created end-to-end via UI (SR2601555) and Edit page shows the customer; SR soft-deleted afterwards. AI Service Analytics tab renders all 8 sections for 30d/90d/1y/all/custom, engagement populated. NEW CRITICAL FINDING: the LLM summary call (auto-fired by the AI tab) still blocks the whole event loop for ~8-12s — /api/zones took 8.4s in browser and 11.3s in a reproducible probe while POST /ai-analytics/summary ran. This is a remaining cause of the production 20s timeouts.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/customers/{id}/ai-analytics/summary (and every LLM call site)", "issue": "Event-loop stall: emergentintegrations LlmChat.send_message is declared async but internally calls the SYNC litellm.completion() (emergentintegrations/llm/chat.py line ~123). chat_assist_routes._llm awaits it directly in the loop, so every LLM call freezes ALL requests for the LLM's duration. Reproduced: /api/zones = 11.28s while summary refresh ran (normal 0.08s); backend log shows LiteLLM call 06:35:40→06:35:48 matching an 8.4s /api/zones in the browser. AiAnalyticsTab auto-calls summary on tab open and on every period change (new cache key per custom range) so viewing the AI tab stalls the server for other users.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/service-request-helpers/customer-last-service vs GET /api/service-requests-autofill/{id}", "issue": "Inconsistent 'days pending' for same customer: dropdown badge shows (7d pending) last_service_date 2026-10-22, autofill panel shows (71d pending) last_service_date 2026-08-19. Two different last-service computations."},
+      {"endpoint": "GET /api/customers/{id}/ai-analytics", "issue": "period=all engagement window is capped at last 365 days (since = now-365d when lo is None); SR/tasks/invoices silently truncated at 1500 rows for heavy customers; 5-min in-process cache is per-worker and not invalidated on new SR/invoice (acceptable but stale)."},
+      {"endpoint": "GET /api/service-request-helpers/packages", "issue": "Preview data: with service_category_type=home_service (form default) and any waste_category selected, 0 packages are returned ('No packages available for Agriculture'); only works when no waste category is selected. Likely package↔waste-category mapping data, not caused by this change — verify on production."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Customer Detail → AI Service Analytics", "issue": "Summary auto-load triggers a blocking LLM call (see backend critical) on each uncached period/custom-range change", "affected_selectors": ["[data-testid='ai360-period']", "[data-testid='ai360-from']", "[data-testid='ai360-summary']"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter272_sr_cust_search_ai_perf.py", "/app/backend/tests/stall_probe_iter272.py", "/app/backend/tests/stall_probe_llm_iter272.py", "/app/test_reports/pytest/iter272.xml"],
+  "action_items": [
+    "CRITICAL: make LLM calls non-blocking. In chat_assist_routes._llm (and the other 8 files calling LlmChat.send_message: chat_ai_service.py, chat_routes.py, crm_ai_service.py, daily_briefing_routes.py, emdispatch_routes.py, health_extras_routes.py, smart_profile_service.py, wave2_routes.py) run it off-loop, e.g. out = await asyncio.to_thread(lambda: asyncio.run(chat.send_message(UserMessage(text=prompt)))) — ideally one shared helper. Re-run tests/stall_probe_llm_iter272.py: /api/zones must stay <0.5s while summary runs.",
+    "Consider not auto-firing the AI summary on every period change (load on demand or debounce custom dates).",
+    "Unify days-pending computation between /service-request-helpers/customer-last-service and /service-requests-autofill/{id}.",
+    "Check package↔waste-category mapping for home_service packages (0 packages for every category in preview)."
+  ],
+  "critical_code_review_comments": [
+    "customer_ai_analytics_routes: _collect now uses asyncio.gather with bounded to_list + server-side $group for app events; _analytics in asyncio.to_thread — good. Cache key (tenant,cid,lo,hi) is checked after _scoped_customer so manager scope still enforced.",
+    "ai_summary and export_csv bypass the 5-min _CACHE and recompute _collect each time.",
+    "ServiceRequestForm: debounced (300ms) server search with stale-response guard is correct; custLoading stays true when the query is cleared, harmless because the list is hidden.",
+    "Indexes created at startup via _ensure_indexes inside try/except — fine."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter272_sr_cust_search_ai_perf.py", "/app/backend/tests/stall_probe_iter272.py", "/app/backend/tests/stall_probe_llm_iter272.py"],
+  "success_rate": {"backend": "100% of requested fixes (17/17); 1 new critical stall source found", "frontend": "100% of requested flows"},
+  "test_credentials": "Minted superadmin JWT /tmp/sa.tok injected into localStorage rescigo_token + rescigo_user",
+  "seed_data_creation": "Created SR2601555 (id c43298b2-338a-422b-bc2b-c5ffc6b05146) for manju nath s Pettah via UI; soft-deleted with reason 'TEST_iter272 cleanup'. Probe refreshed the 30d AI summary for that customer.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Customer 8769131f-db26-4a8c-b8e3-564634ef5e17 (TH26D0001, 9019069059). SR delete requires JSON body {reason}. Creating files under /app/backend triggers backend hot reload — wait ~8s before calling APIs. Use stall_probe_llm_iter272.py to verify the LLM-blocking fix.",
+  "rca of the issue": "Remaining stall: emergentintegrations LlmChat._execute_completion is 'async def' but returns litellm.completion(**params) (synchronous HTTP). Awaiting it in a FastAPI handler blocks the single event loop for the whole LLM latency (8-12s). Repro: POST /api/customers/{id}/ai-analytics/summary?period=30d&refresh=true and simultaneously GET /api/zones → 11.3s. Mitigation: run send_message in a worker thread (asyncio.to_thread + asyncio.run) via a shared helper for all LLM call sites."
+}

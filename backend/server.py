@@ -8,6 +8,9 @@ import logging  # noqa: E402
 from fastapi import FastAPI, APIRouter  # noqa: E402
 from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 
+import llm_offload  # noqa: E402
+llm_offload.install()
+
 from core import db  # noqa: E402
 from auth_routes import router as auth_router  # noqa: E402
 from master_routes import router as master_router  # noqa: E402

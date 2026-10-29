@@ -13646,3 +13646,9 @@ automatically without operator intervention.
 - AI Service Analytics manager scope: customer must match every level that is set; unassigned = All (existing managers see all). Legacy zone_id/district_id honoured only when no scope_* keys exist. Applies to AI Service Analytics only.
 - Defaults chosen by agent (user didn't answer the questions): multi-select, match-all-levels, existing = All, analytics-only.
 - Tests: iter267 (7) + test_iter270_* (15) pass; /app/test_reports/iteration_270.json.
+
+## 2026-06 · Iter 272 — Production timeouts (20000ms) + SR form customer search
+- RCA (deployer): single-worker event-loop stalls. Causes fixed: (1) AI analytics: parallel bounded queries (1500/2000 caps + projections), app events aggregated in Mongo, `_analytics` via asyncio.to_thread, 5-min in-process cache, indexes at startup; (2) ALL LLM calls: emergentintegrations LlmChat.send_message calls sync litellm inside async → patched globally in llm_offload.py (installed in server.py) to run in a thread with 90s timeout. Verified /api/zones stays ~14ms during an 8s summary call.
+- SR form: server-side debounced customer search (GET /customers?q=&limit=30) instead of loading 1000 customers; helper loads independent (one failure no longer blanks waste categories etc.). AI summary no longer auto-generates for custom ranges (Refresh button).
+- Known minor (pre-existing): "days pending" differs between SR dropdown badge (customer-last-service) and autofill panel.
+- Tests: iteration_271.json + iter267/268 pass.
