@@ -1,8 +1,10 @@
 """Iter 267 · AI Service Analytics — Customer 360° intelligence (read-only reporting)."""
+import asyncio
 import csv
 import io
 import json
 import logging
+import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
@@ -53,8 +55,9 @@ async def _ensure_indexes():
     if _IDX_DONE:
         return
     for coll in ("service_requests", "tasks", "invoices", "health_bookings", "partner_orders", "qr_bags",
-                 "tickets", "customer_wallet_txns", "chat_conversations", TRACKING_COLL, "customer_ai_actions"):
+                 "tickets", "customer_wallet_txns", "chat_conversations", "customer_ai_actions"):
         await db[coll].create_index([("tenant_id", 1), ("customer_id", 1)])
+    await db[TRACKING_COLL].create_index([("tenant_id", 1), ("customer_id", 1), ("at", -1)])
     await db.customer_ai_summaries.create_index([("tenant_id", 1), ("customer_id", 1), ("period", 1)])
     _IDX_DONE = True
 
@@ -76,19 +79,25 @@ def _in(dt: Optional[date], lo, hi) -> bool:
 async def _collect(c: dict, lo, hi) -> dict:
     tid, cid = c["tenant_id"], c["id"]
     q = {"tenant_id": tid, "customer_id": cid}
-    srs = await db.service_requests.find({**q, "status": {"$ne": "DELETED"}}, {"_id": 0, "items": 0}).to_list(3000)
-    tasks = await db.tasks.find(q, {"_id": 0}).to_list(3000)
-    invs = await db.invoices.find(q, {"_id": 0, "items": 0, "pre_edit_items": 0}).to_list(3000)
-    hb = await db.health_bookings.find(q, {"_id": 0, "result": 0, "results": 0, "report": 0, "prescription": 0,
-                                           "clinical_notes": 0, "notes": 0}).to_list(2000)
-    orders = await db.partner_orders.find(q, {"_id": 0}).to_list(2000)
-    bags = await db.qr_bags.find(q, {"_id": 0}).to_list(5000)
-    tickets = await db.tickets.find(q, {"_id": 0, "activity_log": 0}).to_list(2000)
-    wallet = await db.customer_wallet_txns.find(q, {"_id": 0}).to_list(5000)
-    chats = await db.chat_conversations.count_documents(q)
-    await _ensure_indexes()
-    ev_q = {**q, "at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=365)).isoformat()}} if lo is None else {**q, "at": {"$gte": str(lo)}}
-    events = await db[TRACKING_COLL].find(ev_q, {"_id": 0, "type": 1, "screen": 1, "duration_ms": 1, "at": 1}).sort("at", -1).to_list(10000)
+    since = str(lo) if lo else (datetime.now(timezone.utc) - timedelta(days=365)).isoformat()
+    ev_pipe = [{"$match": {**q, "at": {"$gte": since}}},
+               {"$group": {"_id": {"screen": "$screen", "type": "$type", "day": {"$substrCP": ["$at", 0, 10]}},
+                           "n": {"$sum": 1}, "ms": {"$sum": {"$ifNull": ["$duration_ms", 0]}}, "first": {"$min": "$at"}, "last": {"$max": "$at"}}}]
+    (srs, tasks, invs, hb, orders, bags, tickets, wallet, chats, ev_groups) = await asyncio.gather(
+        db.service_requests.find({**q, "status": {"$ne": "DELETED"}}, {"_id": 0, "items": 0, "activity_log": 0, "photos": 0})
+          .sort("created_at", -1).to_list(1500),
+        db.tasks.find(q, {"_id": 0, "photos": 0, "activity_log": 0}).sort("created_at", -1).to_list(1500),
+        db.invoices.find(q, {"_id": 0, "items": 0, "pre_edit_items": 0, "pdf": 0}).sort("created_at", -1).to_list(1500),
+        db.health_bookings.find(q, {"_id": 0, "result": 0, "results": 0, "report": 0, "prescription": 0,
+                                    "clinical_notes": 0, "notes": 0}).sort("created_at", -1).to_list(1000),
+        db.partner_orders.find(q, {"_id": 0}).sort("created_at", -1).to_list(1000),
+        db.qr_bags.find(q, {"_id": 0, "created_at": 1, "scanned_at": 1, "waste_type": 1, "color": 1, "weight_kg": 1})
+          .sort("created_at", -1).to_list(2000),
+        db.tickets.find(q, {"_id": 0, "activity_log": 0}).sort("created_at", -1).to_list(1000),
+        db.customer_wallet_txns.find(q, {"_id": 0, "created_at": 1, "amount": 1, "kind": 1, "type": 1, "direction": 1})
+          .sort("created_at", -1).to_list(2000),
+        db.chat_conversations.count_documents(q),
+        db[TRACKING_COLL].aggregate(ev_pipe).to_list(5000))
     today = date.today()
     sr_by_id = {s["id"]: s for s in srs}
     task_sr = {t.get("service_request_id") or t.get("sr_id") for t in tasks}
@@ -156,7 +165,7 @@ async def _collect(c: dict, lo, hi) -> dict:
     rows.sort(key=lambda r: r["date"], reverse=True)
     pkg = await db.packages.find_one({"id": c["package_id"], "tenant_id": tid}, {"_id": 0, "name": 1}) if c.get("package_id") else None
     return {"rows": rows, "package_name": (pkg or {}).get("name"), "srs": srs, "invs": [i for i in invs if lo is None or _in(_d(i.get("date") or i.get("created_at")), lo, hi)],
-            "all_invs": invs, "bags": bags, "tickets": tickets, "wallet": wallet, "chats": chats, "events": events,
+            "all_invs": invs, "bags": bags, "tickets": tickets, "wallet": wallet, "chats": chats, "ev_groups": ev_groups,
             "hb": hb, "orders": orders, "linked": linked, "task_sr": task_sr}
 
 
@@ -215,14 +224,17 @@ def _analytics(c: dict, data: dict, lo, hi) -> dict:
     for b in bags:
         by_waste[b.get("waste_type") or b.get("color") or "unknown"] += float(b.get("weight_kg") or 0)
     # Engagement
-    ev = data["events"]
-    first_ev = min((e.get("at") for e in ev), default=None)
-    screens = Counter(e.get("screen") for e in ev if e.get("type") == "screen")
+    eg = data["ev_groups"]
+    ev_total = sum(g["n"] for g in eg)
+    first_ev = min((g["first"] for g in eg if g.get("first")), default=None)
+    screens = Counter()
     time_on = defaultdict(float)
-    for e in ev:
-        if e.get("duration_ms"):
-            time_on[e.get("screen")] += e["duration_ms"] / 60000
-    active_days = len({(e.get("at") or "")[:10] for e in ev})
+    for g in eg:
+        if g["_id"].get("type") == "screen":
+            screens[g["_id"].get("screen")] += g["n"]
+        if g.get("ms"):
+            time_on[g["_id"].get("screen")] += g["ms"] / 60000
+    active_days = len({g["_id"].get("day") for g in eg})
     # Upcoming + predicted
     upcoming = [r for r in rows if r["label"] == "scheduled" and _d(r["date"]) and _d(r["date"]) >= today]
     predicted = str(last_service + timedelta(days=round(avg_gap))) if last_service and avg_gap else None
@@ -280,10 +292,10 @@ def _analytics(c: dict, data: dict, lo, hi) -> dict:
                     "items": [{"ref": t.get("ticket_no"), "id": t["id"], "status": t.get("status"), "date": str(_d(t.get("created_at")) or ""),
                                "issue": (t.get("issue") or "")[:120]} for t in tk[:50]],
                     "quality": _quality(len(tk), ["tickets", "chat_conversations"], [])},
-        "engagement": {"active_days": active_days, "last_opened": max((e.get("at") for e in ev), default=None),
+        "engagement": {"active_days": active_days, "last_opened": max((g["last"] for g in eg if g.get("last")), default=None),
                        "top_screens": dict(screens.most_common(8)), "minutes_by_screen": {k: round(v, 1) for k, v in sorted(time_on.items(), key=lambda x: -x[1])[:8]},
                        "tracked_since": first_ev, "note": f"Not tracked before {(first_ev or now_iso())[:10]}",
-                       "quality": _quality(len(ev), ["customer_app_events"], ["app usage only recorded from launch of tracking"])},
+                       "quality": _quality(ev_total, ["customer_app_events"], ["app usage only recorded from launch of tracking"])},
         "upcoming": {"confirmed": upcoming[:10], "predicted_next": predicted,
                      "predicted_note": "Predicted from the average gap between past services — not a booking."},
         "records": rows,
@@ -295,9 +307,21 @@ async def get_analytics(cid: str, period: str = "90d", date_from: Optional[str] 
                         user: dict = Depends(VIEWERS)):
     c = await _scoped_customer(cid, user)
     lo, hi = _period(period, date_from, date_to)
-    out = _analytics(c, await _collect(c, lo, hi), lo, hi)
+    key = (user["tenant_id"], cid, str(lo), str(hi))
+    hit = _CACHE.get(key)
+    if hit and time.monotonic() - hit[0] < _CACHE_TTL:
+        out = hit[1]
+    else:
+        out = await asyncio.to_thread(_analytics, c, await _collect(c, lo, hi), lo, hi)
+        if len(_CACHE) > 300:
+            _CACHE.clear()
+        _CACHE[key] = (time.monotonic(), out)
     await audit(user["tenant_id"], user["id"], "customer.ai_analytics.view", cid, meta={"period": period})
     return out
+
+
+_CACHE: dict = {}
+_CACHE_TTL = 300
 
 
 _SYS = ("You are a customer-success analyst for Rescigo Health (biomedical waste + health services, Kerala). "
@@ -325,7 +349,7 @@ async def ai_summary(cid: str, refresh: bool = False, period: str = "90d", date_
     if cached and not refresh and cached.get("expires_at", "") > now_iso():
         return {**cached["summary"], "cached": True, "generated_at": cached["generated_at"]}
     lo, hi = _period(period, date_from, date_to)
-    a = _analytics(c, await _collect(c, lo, hi), lo, hi)
+    a = await asyncio.to_thread(_analytics, c, await _collect(c, lo, hi), lo, hi)
     from chat_assist_routes import _llm
     raw = await _llm(_SYS, json.dumps(_ai_input(a), default=str)[:14000])
     if not raw:
@@ -402,7 +426,7 @@ async def export_csv(cid: str, period: str = "90d", date_from: Optional[str] = N
                      user: dict = Depends(VIEWERS)):
     c = await _scoped_customer(cid, user)
     lo, hi = _period(period, date_from, date_to)
-    a = _analytics(c, await _collect(c, lo, hi), lo, hi)
+    a = await asyncio.to_thread(_analytics, c, await _collect(c, lo, hi), lo, hi)
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow([f"Rescigo AI Service Analytics · {c.get('name')} ({c.get('customer_code')}) · period {a['period']['from'] or 'lifetime'} to {a['period']['to']} · generated {a['generated_at']}"])

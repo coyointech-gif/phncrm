@@ -424,6 +424,11 @@ logger = logging.getLogger("rescigo")
 async def startup_event():
     logger.info("Starting up — seeding, backfilling, indexing...")
     await seed()
+    try:
+        from customer_ai_analytics_routes import _ensure_indexes as _ai_idx
+        await _ai_idx()
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"AI analytics indexes not created: {e}")
     # Kick off the FCM reminder scheduler (safe no-op if service account is
     # missing).
     try:

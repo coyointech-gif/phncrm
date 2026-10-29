@@ -69,26 +69,14 @@ export default function ServiceRequestForm() {
   const isDrop = form.service_category_type === "drop";
   const isHighOrEmergency = !isDrop && (form.priority === "HIGH" || form.priority === "EMERGENCY");
 
-  // Initial loads
+  // Initial loads — each independent so one slow call can't blank the others.
   useEffect(() => {
-    (async () => {
-      try {
-        const [c, cat, ec, alt, ls] = await Promise.all([
-          api.get("/customers?limit=1000"),
-          api.get("/service-request-helpers/waste-categories"),
-          api.get("/charges"),
-          api.get("/service-request-helpers/alternate-locations?days=14&service_category_type=drop")
-            .catch(() => ({ data: { items: [] } })),
-          api.get("/service-request-helpers/customer-last-service")
-            .catch(() => ({ data: {} })),
-        ]);
-        setCustomers(c.data);
-        setCategories(cat.data || []);
-        setExtraCharges(ec.data || []);
-        setAltLocations(alt.data?.items || []);
-        setLastServiceMap(ls.data || {});
-      } catch (e) { toast.error(formatApiError(e)); }
-    })();
+    const load = (p, fn) => p.then(fn).catch(e => toast.error(formatApiError(e)));
+    load(api.get("/service-request-helpers/waste-categories"), r => setCategories(r.data || []));
+    load(api.get("/charges"), r => setExtraCharges(r.data || []));
+    api.get("/service-request-helpers/alternate-locations?days=14&service_category_type=drop")
+      .then(r => setAltLocations(r.data?.items || [])).catch(() => {});
+    api.get("/service-request-helpers/customer-last-service").then(r => setLastServiceMap(r.data || {})).catch(() => {});
     if (isEdit) {
       api.get(`/service-requests/${id}`).then(r => {
         const d = r.data;
@@ -156,15 +144,21 @@ export default function ServiceRequestForm() {
   }, [form.package_id, form.service_category_type, form.priority,
       form.extra_charge_ids, form.customer_id]);
 
-  const filteredCustomers = useMemo(() => {
-    const q = custSearch.toLowerCase();
-    if (!q) return customers.slice(0, 50);
-    return customers.filter(c =>
-      (c.name || "").toLowerCase().includes(q) ||
-      (c.customer_code || "").toLowerCase().includes(q) ||
-      (c.phone || "").includes(q)
-    ).slice(0, 50);
-  }, [custSearch, customers]);
+  const [custLoading, setCustLoading] = useState(false);
+  useEffect(() => {
+    const q = custSearch.trim();
+    if (!q) { setCustomers([]); return; }
+    let live = true;
+    setCustLoading(true);
+    const t = setTimeout(() => {
+      api.get("/customers", { params: { q, limit: 30, sort_by: "name" } })
+        .then(r => live && setCustomers(r.data || []))
+        .catch(e => live && toast.error(formatApiError(e)))
+        .finally(() => live && setCustLoading(false));
+    }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [custSearch]);
+  const filteredCustomers = customers;
 
   const isHighOrUrgent = isHighOrEmergency;
   const noSchedule = !!autofill && (autofill.next_5_dates?.length || 0) === 0;
@@ -227,7 +221,8 @@ export default function ServiceRequestForm() {
               </div>
               {custSearch && (
                 <div className="mt-2 max-h-56 overflow-y-auto border border-[#E5E2D9] rounded-md bg-white">
-                  {filteredCustomers.length === 0 && <div className="px-3 py-2 text-xs text-[#8A8780]">No matches</div>}
+                  {custLoading && <div className="px-3 py-2 text-xs text-[#8A8780]" data-testid="sr-cust-searching">Searching…</div>}
+                  {!custLoading && filteredCustomers.length === 0 && <div className="px-3 py-2 text-xs text-[#8A8780]">No matches</div>}
                   {filteredCustomers.map(c => {
                     const ls = lastServiceMap[c.id] || {};
                     const days = ls.days_since_last_service;
