@@ -150,7 +150,8 @@ def _query(actor: dict, scope: str, status: Optional[str], q: Optional[str], dat
         if date_from:
             f["created_at"]["$gte"] = date_from
         if date_to:
-            f["created_at"]["$lte"] = date_to + "T23:59:59"
+            nxt = (date.fromisoformat(_valid_date(date_to)) + timedelta(days=1)).isoformat()
+            f["created_at"]["$lt"] = nxt
     return f
 
 
@@ -285,5 +286,6 @@ async def delete_task(task_id: str, actor: dict = Depends(get_actor)):
     if not _can_delete(t, actor):
         raise HTTPException(400, f"Only completed tasks older than {PURGE_AFTER_DAYS} days that were downloaded (CSV/PDF) after completion can be deleted")
     await db.crm_tasks.delete_one({"id": task_id})
+    await db.notifications.delete_many({"tenant_id": actor["tenant_id"], "crm_task_id": task_id})
     await audit(actor["tenant_id"], actor["id"], "crm_task.delete", task_id, meta={"task_no": t["task_no"]})
     return {"ok": True}

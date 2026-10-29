@@ -126,8 +126,10 @@ export default function TaskBoard({ client, ticketLink, onSave }) {
           <input value={f.q} onChange={e => setF({ ...f, q: e.target.value })} placeholder="Search task, #, staff…" className={`${field} w-48`} data-testid="task-search" />
           <select value={f.status} onChange={e => setF({ ...f, status: e.target.value })} className={field} data-testid="task-status-filter">
             <option value="">All statuses</option>{Object.entries(STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}<option value="overdue">Overdue</option></select>
-          <input type="date" value={f.date_from} onChange={e => setF({ ...f, date_from: e.target.value })} className={field} data-testid="task-from" />
-          <input type="date" value={f.date_to} onChange={e => setF({ ...f, date_to: e.target.value })} className={field} data-testid="task-to" />
+          <label className="inline-flex items-center gap-1 text-[11px] text-[#5C5A55]">From
+            <input type="date" value={f.date_from} onChange={e => setF({ ...f, date_from: e.target.value })} className={field} data-testid="task-from" /></label>
+          <label className="inline-flex items-center gap-1 text-[11px] text-[#5C5A55]">To
+            <input type="date" value={f.date_to} onChange={e => setF({ ...f, date_to: e.target.value })} className={field} data-testid="task-to" /></label>
           <div className="ml-auto flex gap-2">
             <button onClick={() => exp("csv")} data-testid="task-export-csv" className="h-9 px-3 border border-[#1A1A1A] rounded-md text-xs inline-flex items-center gap-1"><DownloadSimple size={12} />CSV</button>
             <button onClick={() => exp("pdf")} data-testid="task-export-pdf" className="h-9 px-3 border border-[#1A1A1A] rounded-md text-xs inline-flex items-center gap-1"><DownloadSimple size={12} />PDF</button>

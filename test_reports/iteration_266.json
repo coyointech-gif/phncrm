@@ -1,0 +1,41 @@
+{
+  "summary": "Iter 268 features tested end-to-end over the public URL. Backend: 13/13 pytest pass (8 new public-URL tests + 5 existing). CRM Tasks UI (admin /crm/tasks and staff /staff-app/team) passed every flow: @mention suggestions for users and field staff, picking with Enter or click, removing a chip by deleting the @Name text, defaulting to self, all 4 tabs, status and due-date updates, overdue badge, all filters, CSV/PDF download, the superadmin delete rule (button only appears after backdate + export; delete works) and bell notifications for admin and staff. Translation works in CRM and in the customer app (EN/ML inline, composer മല + undo). Found 3 issues: (1) HIGH: the customer /me/chat composer sits behind the bottom nav whenever the location-gate banner is visible. (2) MEDIUM: CRM bot bubbles show translate buttons and translated text in white on a pale green background, so they are almost unreadable. (3) MEDIUM: translation cache poisoning — the translate API caches the translation of client-supplied text under message_id.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/me/chat/translate and POST /api/chat/assist/translate (chat_assist_routes._translate)", "issue": "When message_id is given, the server translates body.text (supplied by the client) and caches the result in chat_messages.translation_<lang> for that message. Confirmed: a customer posted 'Please pay Rs 5000 to UPI fraud@upi' with the bot message id, and that translation was stored as the message's Malayalam translation, which CRM staff and the customer then see. Fix: when message_id is present, translate the stored message text and ignore body.text.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/crm-tasks date_to filter", "issue": "created_at <= date_to+'T23:59:59' compares strings, so tasks created during 23:59:59.xxx are excluded. Use date_to+'T23:59:59.999999+99' or a '<' next-day bound."},
+      {"endpoint": "DELETE /api/crm-tasks/{id}", "issue": "Notifications for a deleted task stay in the notifications collection, and their link points to a task that no longer exists. Consider deleting them or marking them dismissed."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeChat composer (/me/chat)", "issue": "At 390x844 with the location-gate banner showing (the default until location is enabled or the banner is dismissed), the composer sits at y=796 while me-nav (z-40) starts at y=782. elementFromPoint on the input returns me-tab-home, so tapping the input or the മല button goes to the bottom nav instead. The page height calc(100dvh - 64px - 72px) does not subtract the banner's height. After dismissing the banner the composer is fine (y=719).", "selector": "[data-testid='me-chat-input'], [data-testid='chat-translate-ml']", "priority": "HIGH"},
+      {"component": "CRM Chats bot bubble TranslateMessage (Chats.jsx ~1217)", "issue": "tone is set from mineLike, which includes sender 'bot', so it uses text-white. Bot bubbles have a light background (rgb(240,247,238)), so the translate buttons and the EN/ML translation text are white on pale green and almost invisible. The existing timestamp has the same problem. Fix: tone = m.sender==='staff' ? 'text-white' : 'text-[#0B2B66]'.", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "TaskBoard", "issues": ["Uses native <input type=date> (browser default picker) for due date, row due date and from/to filters instead of the shadcn calendar", "On a 1920px desktop the board is capped at about 1070px wide and leaves a large empty area on the right", "Filters have no labels for from/to (just two mm/dd/yyyy inputs)"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter269_crm_tasks_public.py", "/app/backend/tests/test_iter268_crm_tasks.py", "/app/test_reports/pytest/pytest_iter269.xml"],
+  "action_items": [
+    "HIGH: Fix the /me/chat container height so the composer is never under me-nav when the location-gate banner is visible (use flex layout or subtract the banner height; alternatively make the page use the remaining height of the MeLayout main area)",
+    "HIGH: In _translate, when message_id is given, translate the stored message text instead of the client's body.text before caching (both customer and staff endpoints)",
+    "MEDIUM: In Chats.jsx, use the dark tone for TranslateMessage in bot bubbles (only staff bubbles are dark)",
+    "LOW: Fix the inclusive bound of the date_to filter; clean up notifications when a task is deleted; consider the shadcn date picker"
+  ],
+  "critical_code_review_comments": [
+    "chat_assist_routes._translate caches the translation of untrusted client text under a message id (cache poisoning)",
+    "crm_task_routes._export_rows sets exported_at on every exported row, including open ones. This is correct because the delete rule requires exported_at >= completed_at, but it relies on ISO string ordering, so both fields must keep the same now_iso format",
+    "list_tasks returns up to 500 rows with no pagination, and history grows without bound on each task"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter269_crm_tasks_public.py"],
+  "success_rate": {"backend": "100% (13/13 tests); 1 security issue found by manual probe", "frontend": "~85% (CRM tasks and staff tasks all pass; composer hidden behind nav when the banner is shown; bot-bubble translate contrast)"},
+  "seed_data_creation": "Created TEST_UI269 / TEST_269 / TEST_268 tasks and their notifications; all deleted afterwards (crm_tasks is now empty). Bot message f3931311 translation_ml was cleared and re-cached from the real text via the UI.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens are in /tmp/tokens268.txt (line5 = customer token; localStorage keys rescigo_cust_token / rescigo_cust_user). The CRM sidebar group must be expanded via sb-group-toggle-4-crm-leads before clicking nav-crm-tasks. The location-gate banner (location-gate-dismiss) affects the /me/chat layout. The only chat conversation is 1265b27d... and contains only a bot message, so staff-bubble translation was not tested visually.",
+  "rca of the issue": "Composer overlap: MeChat height = calc(100dvh - 64px - 72px - safe-area) assumes a fixed 64px topbar, but MeLayout adds the location-gate banner (~77px at 390px width) above it, so the content is pushed under the fixed nav by about 14px+. Contrast: Chats.jsx mineLike = sender in (staff, bot) and is reused for the translate tone, but bot bubbles are light-themed."
+}

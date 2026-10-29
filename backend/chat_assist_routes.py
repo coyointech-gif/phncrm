@@ -41,23 +41,26 @@ class TranslateIn(BaseModel):
     message_id: Optional[str] = None
 
 
-async def _translate(tid: str, body: "TranslateIn", msg_filter: Optional[dict] = None) -> dict:
-    mq = {"id": body.message_id, "tenant_id": tid, **(msg_filter or {})} if body.message_id else None
-    if mq:
-        m = await db.chat_messages.find_one(mq, {"_id": 0, f"translation_{body.target}": 1})
-        if m is None:
+async def _translate(tid: str, body: "TranslateIn") -> dict:
+    text = body.text
+    if body.message_id:
+        m = await db.chat_messages.find_one({"id": body.message_id, "tenant_id": tid},
+                                            {"_id": 0, "text": 1, f"translation_{body.target}": 1})
+        if m is None or not m.get("text"):
             raise HTTPException(404, "Message not found")
         if m.get(f"translation_{body.target}"):
             return {"text": m[f"translation_{body.target}"], "cached": True}
+        text = m["text"][:4000]
     lang = "Malayalam" if body.target == "ml" else "English"
     out = await _llm(
         f"You translate customer-support chat messages for Rescigo Health (Kerala) into natural, polite {lang}. "
         "Keep numbers, dates, codes, amounts and names exactly. Output only the translation.",
-        body.text)
+        text)
     if not out:
         raise HTTPException(502, "Translation failed — please try again")
-    if mq:
-        await db.chat_messages.update_one(mq, {"$set": {f"translation_{body.target}": out}})
+    if body.message_id:
+        await db.chat_messages.update_one({"id": body.message_id, "tenant_id": tid},
+                                          {"$set": {f"translation_{body.target}": out}})
     return {"text": out, "cached": False}
 
 

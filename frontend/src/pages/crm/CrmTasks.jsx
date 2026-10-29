@@ -7,7 +7,7 @@ import { saveBlob } from "../finance/invoice-analytics/iaUtils";
 export default function CrmTasks() {
   return (
     <AppShell title="Tasks" subtitle="CRM · team tasks & assigned tickets">
-      <div className="max-w-5xl"><TaskBoard client={api} ticketLink="/crm/tickets?tab=assigned" onSave={saveBlob} /></div>
+      <div className="max-w-7xl"><TaskBoard client={api} ticketLink="/crm/tickets?tab=assigned" onSave={saveBlob} /></div>
     </AppShell>
   );
 }

@@ -27,6 +27,16 @@ export default function MeChat() {
   const endRef = useRef(null);
   const lastAtRef = useRef(null);
   const inputRef = useRef(null);
+  const boxRef = useRef(null);
+  const [topPx, setTopPx] = useState(64);
+  useEffect(() => {
+    const fit = () => { if (boxRef.current) setTopPx(Math.max(0, Math.round(boxRef.current.getBoundingClientRect().top + window.scrollY))); };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(document.body);
+    window.addEventListener("resize", fit);
+    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
+  }, []);
 
   const loadInitial = useCallback(async () => {
     const [conv, m] = await Promise.all([
@@ -138,12 +148,11 @@ export default function MeChat() {
   };
 
   return (
-    <div className="flex flex-col bg-white overflow-hidden"
+    <div className="flex flex-col bg-white overflow-hidden" ref={boxRef}
          style={{
-           /* Iter 157 — subtract topbar (~64px) + fixed bottom nav
-              (~72px + safe-area) so the composer stays visible above
-              the on-screen keyboard AND the /me app's bottom tabs. */
-           height: "calc(100dvh - 64px - 72px - env(safe-area-inset-bottom))",
+           /* Subtract whatever sits above (topbar + optional location banner)
+              and the fixed bottom nav so the composer stays tappable. */
+           height: `calc(100dvh - ${topPx}px - 72px - env(safe-area-inset-bottom))`,
            minHeight: "300px",
          }}
          data-testid="me-chat">
