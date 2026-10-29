@@ -1,0 +1,30 @@
+{
+  "summary": "Tested the field-staff app changes: required location gate, AirQ removed, 'All staff tasks' hidden in the UI and blocked on the server. Backend: 23/23 pytest pass (new test_iter271 suite with 15 cases, plus the iter268 and iter269 regression suites). Frontend at 390x844: every requested flow works. No banner. The full-screen location-required blocker shows when permission is not granted. The browser prompt fires on open (watchPosition is called while in the prompt state). The 'Allow location' button calls getCurrentPosition and unblocks the app. Denied state shows denied-help and the reload button. Granting at runtime unblocks the app through permission onchange. With geolocation granted the app renders normally and pings fire on mount and then every 30s. The bottom nav has exactly 5 tabs: Duty, Tasks, Team, Deliveries, POS. /staff-app/airq redirects to /staff-app. Team shows only My tasks / Sent by me / My tickets, and no scope=all request is ever sent. Admin /crm/tasks still has the All staff tasks tab (200) and the old non-blocking banner. Only StaffLayout passes `required`.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/crm-tasks/export.csv|pdf", "issue": "The default scope is 'all', so a field-staff export with no scope param returns 403 (tested). The UI must always pass the scope. It does today, but consider defaulting to 'mine' for field staff."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter271_field_staff_scope.py", "/app/test_reports/pytest/pytest_iter271.xml"],
+  "action_items": [
+    "Optional: StaffLayout still runs its own 60s getGps + /staff-app/ping loop (lines 46-66) on top of the LocationGate 30s ticker, so pings are duplicated. Remove the legacy loop.",
+    "Optional: the LocationGate ping effect depends on `coords`, so every watchPosition update clears the interval and sends a ping right away. A moving staff member could ping every few seconds instead of every 30s. Keep coords in a ref and run the interval only on perm/pingPath."
+  ],
+  "critical_code_review_comments": [
+    "LocationGate.jsx:191 ping effect re-subscribes on every coords change, which causes ping bursts during GPS movement",
+    "StaffLayout.jsx:46-66 duplicate legacy 60s ping loop",
+    "LocationGate.jsx header comment still says 'NEVER blocks the UI', which is now wrong when required=true"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter271_field_staff_scope.py"],
+  "success_rate": {"backend": "100% (23/23)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "TEST_271 tasks are created by the pytest suite and cleaned up in module teardown.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Headless Chromium auto-denies geolocation prompts: Permissions API reports 'prompt' but watchPosition gets code 1, so the gate shows denied-help. To test the real prompt and Allow path, mock navigator.permissions.query and navigator.geolocation with add_init_script. For the granted path, use browser.new_context(permissions=['geolocation'], geolocation=...). Token mint script: /tmp/mint271.py. The field staff used was Arun Kumar (9000000001), because the 9447739059 doc was not found by phone."
+}

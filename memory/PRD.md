@@ -13634,3 +13634,9 @@ automatically without operator intervention.
 - Reminders: platform cron .emergent/crons.yml `task-due-reminders` 10 9 * * * Asia/Kolkata → POST /api/cron/task-reminders (Bearer WEBHOOK_CRON_SECRET in backend/.env, 401 otherwise, acks immediately, background). One bell per active assignee "Today: X task(s) due, Y overdue"; once per tenant per IST day via cron_runs lock (released on failure).
 - From tickets/chats: Tickets row "+ Task" (tkt-make-task-<id>), Chats bubble "+ Task" (chat-make-task-<msgId>) → /crm/tasks?ticket=|message= → GET /crm-tasks/prefill → pre-filled form; task stores `link` {kind, id, ref, customer_id, customer_name, snippet}; LinkChip links to customer.
 - Tests: backend/tests/test_iter269_task_comments_reminders.py (3 pass) + iter268 (5 pass); /app/test_reports/iteration_268.json (all flows pass; minor fixes applied after).
+
+## 2026-06 · Iter 270 — Field staff app: required location, no AirQ, own tasks only
+- LocationGate `required` prop (only StaffLayout uses it): no banner; browser prompt fires on open; full-screen `location-required` blocker until granted (denied → settings help + reload; GPS off → message). Tracking pings every 30s while app open. Admin/customer apps keep the non-blocking banner.
+- AirQ tab removed from staff app; /staff-app/airq → redirect /staff-app.
+- Field staff: "All staff tasks" tab hidden (TaskBoard hideAll) and server 403 for scope=all (list + exports); field staff can comment only on tasks they're assigned to / created (else 404).
+- Tests: iteration_269.json — all pass (23 backend tests).
