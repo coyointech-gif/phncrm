@@ -78,6 +78,9 @@ def _parse_iso(v: Optional[str]) -> Optional[datetime]:
 # CRUD — Office Staff (managed by superadmin / admin / HR)
 # ============================================================
 
+SCOPE_KEYS = ("scope_state_ids", "scope_district_ids", "scope_lsgd_ids", "scope_zone_ids")
+
+
 class OfficeStaffIn(BaseModel):
     name: str
     email: EmailStr
@@ -90,8 +93,10 @@ class OfficeStaffIn(BaseModel):
     emergency_contact: Optional[str] = None
     date_of_joining: Optional[str] = None
     password: Optional[str] = None  # required on create
-    zone_id: Optional[str] = None
-    district_id: Optional[str] = None
+    scope_state_ids: Optional[List[str]] = None
+    scope_district_ids: Optional[List[str]] = None
+    scope_lsgd_ids: Optional[List[str]] = None
+    scope_zone_ids: Optional[List[str]] = None
 
 
 class OfficeStaffUpdate(BaseModel):
@@ -106,8 +111,10 @@ class OfficeStaffUpdate(BaseModel):
     date_of_joining: Optional[str] = None
     status: Optional[str] = None  # active | inactive
     password: Optional[str] = None  # optional reset
-    zone_id: Optional[str] = None
-    district_id: Optional[str] = None
+    scope_state_ids: Optional[List[str]] = None
+    scope_district_ids: Optional[List[str]] = None
+    scope_lsgd_ids: Optional[List[str]] = None
+    scope_zone_ids: Optional[List[str]] = None
 
 
 def _sanitize(u: dict) -> dict:
@@ -177,8 +184,7 @@ async def create_office_staff(body: OfficeStaffIn,
         "address": body.address,
         "emergency_contact": body.emergency_contact,
         "date_of_joining": body.date_of_joining,
-        "zone_id": body.zone_id or None,
-        "district_id": body.district_id or None,
+        **{k: list(dict.fromkeys(getattr(body, k) or [])) for k in SCOPE_KEYS},
         "status": "active",
         "two_factor_enabled": True,  # 2FA on by default for all admin-panel users
         "created_at": now_iso(),
@@ -339,11 +345,10 @@ async def update_office_staff(sid: str, body: OfficeStaffUpdate,
     if not existing:
         raise HTTPException(404, "Staff not found")
     payload = body.model_dump(exclude_none=True)
-    for k in ("zone_id", "district_id"):
-        if k in payload and not payload[k]:
-            payload[k] = None
-    if (body.role or existing.get("role")) != "manager":
-        payload["zone_id"] = payload["district_id"] = None
+    if any(k in payload for k in SCOPE_KEYS):
+        for k in SCOPE_KEYS:
+            payload[k] = list(dict.fromkeys(payload.get(k) or []))
+        payload["zone_id"] = payload["district_id"] = None  # superseded by scope lists
     if body.role:
         await _assert_assignable_role(body.role, user["tenant_id"])
     if body.phone and body.phone != existing.get("phone"):

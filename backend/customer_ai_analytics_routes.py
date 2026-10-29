@@ -33,11 +33,15 @@ async def _scoped_customer(cid: str, user: dict) -> dict:
     if not c:
         raise HTTPException(404, "Customer not found")
     if user["role"] == "manager":
-        zone, dist = user.get("zone_id"), user.get("district_id")
-        if not zone and not dist:
-            raise HTTPException(403, "No zone or district is assigned to you yet — ask an admin to assign one")
-        if (zone and c.get("zone_id") != zone) or (dist and c.get("district_id") != dist):
-            raise HTTPException(403, "This customer is outside your assigned zone/district")
+        # empty / missing list = All for that level; customer must match every level that is set
+        dims = {"state_id": user.get("scope_state_ids"), "district_id": user.get("scope_district_ids"),
+                "lsgd_id": user.get("scope_lsgd_ids"), "zone_id": user.get("scope_zone_ids")}
+        if not any(k.startswith("scope_") for k in user):  # legacy single fields
+            dims["zone_id"] = [user["zone_id"]] if user.get("zone_id") else None
+            dims["district_id"] = [user["district_id"]] if user.get("district_id") else None
+        for field, allowed in dims.items():
+            if allowed and c.get(field) not in allowed:
+                raise HTTPException(403, "This customer is outside your assigned area")
     return c
 
 

@@ -62,14 +62,20 @@ def test_office_forbidden(ctx):
 
 def test_manager_scope(ctx):
     m, c = ctx["mgr"], ctx["cust"]
-    mdb.users.update_one({"id": m["id"]}, {"$set": {"zone_id": None, "district_id": None}})
-    assert _get(ctx, "mgr", "/ai-analytics").status_code == 403
-    mdb.users.update_one({"id": m["id"]}, {"$set": {"zone_id": c["zone_id"], "district_id": c["district_id"]}})
-    assert _get(ctx, "mgr", "/ai-analytics").status_code == 200
+    S = ("scope_state_ids", "scope_district_ids", "scope_lsgd_ids", "scope_zone_ids")
+    mdb.users.update_one({"id": m["id"]}, {"$set": {"zone_id": None, "district_id": None}, "$unset": {k: "" for k in S}})
+    assert _get(ctx, "mgr", "/ai-analytics").status_code == 200  # unassigned = All
     mdb.users.update_one({"id": m["id"]}, {"$set": {"zone_id": c["zone_id"], "district_id": "other-district"}})
-    assert _get(ctx, "mgr", "/ai-analytics").status_code == 403
-    mdb.users.update_one({"id": m["id"]}, {"$set": {"zone_id": None, "district_id": c["district_id"]}})
-    assert _get(ctx, "mgr", "/ai-analytics").status_code == 200
+    assert _get(ctx, "mgr", "/ai-analytics").status_code == 403  # legacy fields still honoured
+    base = {"zone_id": None, "district_id": None, **{k: [] for k in S}}
+    for upd, code in (({}, 200),
+                      ({"scope_district_ids": [c["district_id"], "x"]}, 200),
+                      ({"scope_district_ids": [c["district_id"]], "scope_zone_ids": ["other"]}, 403),
+                      ({"scope_state_ids": [c["state_id"]], "scope_lsgd_ids": [c["lsgd_id"]], "scope_zone_ids": [c["zone_id"]]}, 200),
+                      ({"scope_lsgd_ids": ["nope"]}, 403)):
+        mdb.users.update_one({"id": m["id"]}, {"$set": {**base, **upd}})
+        assert _get(ctx, "mgr", "/ai-analytics").status_code == code, upd
+    mdb.users.update_one({"id": m["id"]}, {"$unset": {k: "" for k in S}})
 
 
 def test_csv_export_and_audit(ctx):
