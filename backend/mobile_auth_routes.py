@@ -44,6 +44,7 @@ from webauthn.helpers.structs import (
 )
 
 from core import (
+    account_disabled,
     db, new_id, now_iso, audit, hash_password, verify_password,
     create_staff_token, create_customer_token, decode_token,
 )
@@ -99,6 +100,8 @@ def _issue_token_for(user_type: str, user: dict, device_id: str) -> str:
     helpers so the token surface stays identical to the OTP/password
     flows (client can just drop-in replace)."""
     tid = user["tenant_id"]
+    if account_disabled("customer" if user_type == "customer" else "staff", user):
+        raise HTTPException(403, "Account disabled — contact your administrator")
     if user_type == "staff":
         return create_staff_token(user["id"], user.get("phone", ""), tid, device_id)
     if user_type == "customer":

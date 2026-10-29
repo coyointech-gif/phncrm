@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request, Response, HTTPException, Depends
 from pydantic import BaseModel, EmailStr
 
 from core import (
+    account_disabled,
     db, hash_password, verify_password, create_access_token, create_refresh_token,
     decode_token, set_auth_cookies, clear_auth_cookies, get_current_user,
     audit, new_id, now_iso, ROLE_ADMIN, ALL_ROLES,
@@ -166,6 +167,8 @@ async def login(body: LoginIn, request: Request, response: Response):
         await _record_failed(identifier)
         raise HTTPException(status_code=401, detail="Invalid credentials")
     await _clear_attempts(identifier)
+    if account_disabled("user", user):
+        raise HTTPException(status_code=403, detail="Account disabled — contact your administrator")
 
     # 2-step verification gate
     if _user_requires_2fa(user):
@@ -226,6 +229,8 @@ async def verify_login_otp(body: VerifyOtpIn, request: Request, response: Respon
     user = await db.users.find_one({"id": challenge["user_id"]})
     if not user:
         raise HTTPException(404, "User not found")
+    if account_disabled("user", user):
+        raise HTTPException(403, "Account disabled — contact your administrator")
     await db.login_otps.update_one(
         {"id": body.challenge_id},
         {"$set": {"consumed": True, "verified_at": now_iso()}},
@@ -295,7 +300,7 @@ async def refresh_token(request: Request, response: Response):
         if payload.get("type") != "refresh":
             raise HTTPException(status_code=401, detail="Invalid token type")
         user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0})
-        if not user:
+        if not user or account_disabled("user", user):
             raise HTTPException(status_code=401, detail="User not found")
         access = create_access_token(user["id"], user["email"], user["role"], user["tenant_id"])
         refresh = create_refresh_token(user["id"], user["tenant_id"])

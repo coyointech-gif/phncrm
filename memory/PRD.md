@@ -13652,3 +13652,10 @@ automatically without operator intervention.
 - SR form: server-side debounced customer search (GET /customers?q=&limit=30) instead of loading 1000 customers; helper loads independent (one failure no longer blanks waste categories etc.). AI summary no longer auto-generates for custom ranges (Refresh button).
 - Known minor (pre-existing): "days pending" differs between SR dropdown badge (customer-last-service) and autofill panel.
 - Tests: iteration_271.json + iter267/268 pass.
+
+## 2026-06 · Iter 273 — Security audit fixes (SEC-001..003)
+- SEC-001: core.account_disabled(); enforced in get_current_user / get_current_staff / get_current_customer (401), auth login + 2FA verify (403), refresh (401), mobile_auth _issue_token_for (403).
+- SEC-002: only superadmin can create/assign/edit/deactivate/activate/restore/delete/change-email/resend-password for admin accounts (office_staff_routes _assert_can_assign + _manageable_role_query; available-roles hides admin for non-superadmin).
+- SEC-003: core.SafeCsvWriter/csv_safe_row neutralise = + - @ cells in CRM Tasks and AI analytics CSVs.
+- Tests: backend/tests/test_iter273_security_fixes.py (4) + iter267/268/269 regression = 19 pass.
+- Remaining hardening (not done): Secure cookies, regex escaping on some search endpoints, rate-limit /me/chat/translate, CORS "*", publications upload extension allowlist, CSV sanitising in other 27 csv.writer exports.

@@ -116,6 +116,19 @@ def create_staff_token(staff_id: str, phone: str, tenant_id: str, device_id: str
     return jwt.encode(payload, _secret(), algorithm=JWT_ALGORITHM)
 
 
+_CUSTOMER_OK = ("approved", "active", "pending", "pending_verification", "rejected")
+
+
+def account_disabled(kind: str, doc: dict) -> bool:
+    """True when a soft-deleted / deactivated account must lose access."""
+    if doc.get("deleted_at"):
+        return True
+    st = doc.get("status")
+    if kind == "customer":
+        return st is not None and st not in _CUSTOMER_OK
+    return st in ("inactive", "deleted", "suspended", "terminated")
+
+
 async def get_current_staff(request: Request) -> dict:
     auth_header = request.headers.get("Authorization", "")
     token = auth_header[7:] if auth_header.startswith("Bearer ") else None
@@ -128,6 +141,8 @@ async def get_current_staff(request: Request) -> dict:
         staff = await db.field_staff.find_one({"id": payload["sub"]}, {"_id": 0})
         if not staff:
             raise HTTPException(status_code=401, detail="Staff not found")
+        if account_disabled("staff", staff):
+            raise HTTPException(status_code=401, detail="Account disabled")
         return staff
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
@@ -147,6 +162,8 @@ async def get_current_customer(request: Request) -> dict:
         cust = await db.customers.find_one({"id": payload["sub"]}, {"_id": 0})
         if not cust:
             raise HTTPException(status_code=401, detail="Customer not found")
+        if account_disabled("customer", cust):
+            raise HTTPException(status_code=401, detail="Account disabled")
         return cust
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
@@ -196,6 +213,8 @@ async def get_current_user(request: Request) -> dict:
         user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
+        if account_disabled("user", user):
+            raise HTTPException(status_code=401, detail="Account disabled")
         return user
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
@@ -232,3 +251,21 @@ async def audit(tenant_id: str, user_id: str, action: str, target: str = "",
         "timestamp": now_iso(),
     }
     await db.audit_logs.insert_one(doc)
+
+
+def csv_safe_row(row):
+    """Neutralise spreadsheet formulas in user-supplied CSV cells (CWE-1236)."""
+    return [("'" + v) if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v for v in row]
+
+
+class SafeCsvWriter:
+    def __init__(self, f):
+        import csv as _csv
+        self._w = _csv.writer(f)
+
+    def writerow(self, row):
+        self._w.writerow(csv_safe_row(row))
+
+    def writerows(self, rows):
+        for r in rows:
+            self.writerow(r)

@@ -1,6 +1,5 @@
 """Iter 268 · CRM Tasks — staff-to-staff tasks with @mention assignment, due dates,
 status updates, CSV/PDF export, and superadmin-only purge of exported completed tasks."""
-import csv
 import io
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -10,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from core import audit, db, decode_token, get_current_staff, get_current_user, new_id, now_iso
+from core import SafeCsvWriter, audit, db, decode_token, get_current_staff, get_current_user, new_id, now_iso
 
 router = APIRouter(tags=["crm-tasks"])
 STATUSES = ("open", "in_progress", "completed", "cancelled")
@@ -285,7 +284,7 @@ async def export_csv(scope: Literal["mine", "all", "created"] = "all", status: O
                      date_from: Optional[str] = None, date_to: Optional[str] = None, actor: dict = Depends(get_actor)):
     rows = await _export_rows(actor, scope, status, q, date_from, date_to)
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow([f"Rescigo CRM Tasks · {scope} · {status or 'all statuses'} · generated {now_iso()[:16]} by {actor['name']}"])
     w.writerow(HEAD)
     for t in rows:

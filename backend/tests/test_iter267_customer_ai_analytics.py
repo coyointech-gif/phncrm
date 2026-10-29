@@ -22,11 +22,13 @@ def _tok(u):
 
 @pytest.fixture(scope="module")
 def ctx():
-    admin = mdb.users.find_one({"tenant_id": TID, "role": "admin"}, {"_id": 0})
+    act = {"tenant_id": TID, "deleted_at": None, "status": {"$ne": "inactive"}}
+    admin = mdb.users.find_one({**act, "role": "admin"}, {"_id": 0}) or mdb.users.find_one({**act, "role": "superadmin"}, {"_id": 0})
     mgr = mdb.users.find_one({"email": "manager@rescigo.health"}, {"_id": 0})
-    office = mdb.users.find_one({"tenant_id": TID, "role": {"$in": ["office", "office_staff"]}}, {"_id": 0})
+    office = mdb.users.find_one({**act, "role": {"$in": ["office", "office_staff"]}}, {"_id": 0})
     cust = mdb.customers.find_one({"tenant_id": TID, "zone_id": {"$ne": None}, "district_id": {"$ne": None}}, {"_id": 0})
-    orig = {k: mgr.get(k) for k in ("zone_id", "district_id")}
+    orig = {k: mgr.get(k) for k in ("zone_id", "district_id", "deleted_at", "status")}
+    mdb.users.update_one({"id": mgr["id"]}, {"$set": {"deleted_at": None, "status": "active"}})
     yield {"admin": admin, "mgr": mgr, "office": office, "cust": cust}
     mdb.users.update_one({"id": mgr["id"]}, {"$set": orig})
 

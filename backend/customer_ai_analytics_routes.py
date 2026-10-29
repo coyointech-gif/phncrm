@@ -1,6 +1,5 @@
 """Iter 267 · AI Service Analytics — Customer 360° intelligence (read-only reporting)."""
 import asyncio
-import csv
 import io
 import json
 import logging
@@ -13,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from core import audit, db, get_current_customer, new_id, now_iso, require_roles
+from core import SafeCsvWriter, audit, db, get_current_customer, new_id, now_iso, require_roles
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["customer-ai-analytics"])
@@ -428,7 +427,7 @@ async def export_csv(cid: str, period: str = "90d", date_from: Optional[str] = N
     lo, hi = _period(period, date_from, date_to)
     a = await asyncio.to_thread(_analytics, c, await _collect(c, lo, hi), lo, hi)
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow([f"Rescigo AI Service Analytics · {c.get('name')} ({c.get('customer_code')}) · period {a['period']['from'] or 'lifetime'} to {a['period']['to']} · generated {a['generated_at']}"])
     w.writerow(["Labels: verified = proof of completion; billed_only = invoice without service request; health rows carry service names only"])
     w.writerow(["Sources: service_requests, tasks, invoices, health_bookings, partner_orders, qr_bags, tickets, wallet, app events. Excluded: clinical results, prescriptions, notes, phone numbers, addresses."])

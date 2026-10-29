@@ -146,6 +146,22 @@ async def _office_role_query(tid: str) -> dict:
     return {"$in": keys}
 
 
+PRIVILEGED_ROLES = {"admin"}
+
+
+async def _manageable_role_query(user: dict) -> dict:
+    """Office roles the actor may modify — only superadmin can touch admin accounts."""
+    q = await _office_role_query(user["tenant_id"])
+    if user.get("role") != ROLE_SUPERADMIN:
+        q = {"$in": [r for r in q["$in"] if r not in PRIVILEGED_ROLES]}
+    return q
+
+
+def _assert_can_assign(user: dict, role: Optional[str]):
+    if role in PRIVILEGED_ROLES and user.get("role") != ROLE_SUPERADMIN:
+        raise HTTPException(403, "Only superadmin can create or assign admin accounts")
+
+
 def _assert_role(role: str):
     """Legacy sync guard — kept for backwards compatibility on paths that
     only need to check the historical write set."""
@@ -157,6 +173,7 @@ def _assert_role(role: str):
 async def create_office_staff(body: OfficeStaffIn,
                                request: Request,
                                user: dict = Depends(require_roles(*_MANAGE_ROLES))):
+    _assert_can_assign(user, body.role)
     await _assert_assignable_role(body.role, user["tenant_id"])
     if not body.password:
         raise HTTPException(400, "password is required on create")
@@ -298,6 +315,8 @@ async def office_staff_available_roles(user: dict = Depends(require_roles(*_MANA
     office-staff record.  Includes the shipped built-ins (except
     superadmin) plus any active custom roles for this tenant."""
     keys = await _assignable_office_roles(user["tenant_id"])
+    if user.get("role") != ROLE_SUPERADMIN:
+        keys = [k for k in keys if k not in PRIVILEGED_ROLES]
     # Build presentation labels — friendly names + a `builtin` flag so the
     # UI can group the two lists visually.
     builtin_labels = {
@@ -339,7 +358,7 @@ async def get_office_staff(sid: str,
 async def update_office_staff(sid: str, body: OfficeStaffUpdate,
                                user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     existing = await db.users.find_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _manageable_role_query(user)},
         {"_id": 0},
     )
     if not existing:
@@ -351,6 +370,7 @@ async def update_office_staff(sid: str, body: OfficeStaffUpdate,
     if any(k in payload for k in SCOPE_KEYS):
         payload["zone_id"] = payload["district_id"] = None  # superseded by scope lists
     if body.role:
+        _assert_can_assign(user, body.role)
         await _assert_assignable_role(body.role, user["tenant_id"])
     if body.phone and body.phone != existing.get("phone"):
         clash = await db.users.find_one(
@@ -378,7 +398,7 @@ async def delete_office_staff(sid: str, hard: bool = False,
     status inactive, keeping audit / attendance / payroll history intact).
     Super-admin can pass `?hard=true` to purge the row entirely."""
     existing = await db.users.find_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _manageable_role_query(user)},
         {"_id": 0},
     )
     if not existing:
@@ -407,7 +427,7 @@ async def restore_office_staff(sid: str,
                                  user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
     """Undo a soft-delete on an office-staff record."""
     res = await db.users.update_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _manageable_role_query(user)},
         {"$set": {"deleted_at": None, "deleted_by": None,
                     "status": "active", "updated_at": now_iso()}},
     )
@@ -421,7 +441,7 @@ async def restore_office_staff(sid: str,
 async def deactivate(sid: str,
                       user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     res = await db.users.update_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _manageable_role_query(user)},
         {"$set": {"status": "inactive", "updated_at": now_iso()}},
     )
     if res.matched_count == 0:
@@ -436,7 +456,7 @@ async def deactivate(sid: str,
 async def activate(sid: str,
                     user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     res = await db.users.update_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _manageable_role_query(user)},
         {"$set": {"status": "active", "updated_at": now_iso()}},
     )
     if res.matched_count == 0:
@@ -568,7 +588,7 @@ async def change_office_staff_email(sid: str, body: ChangeEmailIn,
                                       user: dict = Depends(require_roles(*_MANAGE_ROLES))):
     new_email = body.email.lower().strip()
     existing = await db.users.find_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _manageable_role_query(user)},
         {"_id": 0},
     )
     if not existing:
@@ -603,7 +623,7 @@ async def resend_password(sid: str, request: Request,
     the staff member's registered address. Login URL always resolves to
     the production domain."""
     existing = await db.users.find_one(
-        {"id": sid, "tenant_id": user["tenant_id"], "role": await _office_role_query(user["tenant_id"])},
+        {"id": sid, "tenant_id": user["tenant_id"], "role": await _manageable_role_query(user)},
         {"_id": 0},
     )
     if not existing:
