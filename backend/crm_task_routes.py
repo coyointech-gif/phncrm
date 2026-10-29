@@ -70,13 +70,20 @@ class TaskIn(BaseModel):
     priority: Literal["low", "normal", "high", "urgent"] = "normal"
 
 
-def _valid_date(s: Optional[str]) -> Optional[str]:
+def _valid_date(s: Optional[str], name: str = "due_date") -> Optional[str]:
     if not s:
         return None
     try:
         return date.fromisoformat(s[:10]).isoformat()
     except ValueError:
-        raise HTTPException(422, "due_date must be YYYY-MM-DD")
+        raise HTTPException(422, f"{name} must be YYYY-MM-DD")
+
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _ist_start_utc(d: str) -> str:
+    return datetime.combine(date.fromisoformat(d), datetime.min.time(), IST).astimezone(timezone.utc).isoformat()
 
 
 async def _next_no(tid: str) -> str:
@@ -148,10 +155,10 @@ def _query(actor: dict, scope: str, status: Optional[str], q: Optional[str], dat
     if date_from or date_to:
         f["created_at"] = {}
         if date_from:
-            f["created_at"]["$gte"] = date_from
+            f["created_at"]["$gte"] = _ist_start_utc(_valid_date(date_from, "date_from"))
         if date_to:
-            nxt = (date.fromisoformat(_valid_date(date_to)) + timedelta(days=1)).isoformat()
-            f["created_at"]["$lt"] = nxt
+            nxt = (date.fromisoformat(_valid_date(date_to, "date_to")) + timedelta(days=1)).isoformat()
+            f["created_at"]["$lt"] = _ist_start_utc(nxt)
     return f
 
 

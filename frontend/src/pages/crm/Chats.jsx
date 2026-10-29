@@ -1215,7 +1215,7 @@ function StaffBubble({ m }) {
         </div>
         <div className="whitespace-pre-wrap leading-snug">{linkify(m.text)}</div>
         {m.text && m.sender !== "system" && <TranslateMessage m={m} tone={m.sender === "staff" ? "text-white" : "text-[#0B2B66]"} />}
-        <div className={`text-[9px] mt-0.5 opacity-70 ${mineLike ? "text-white" : "text-[#5C5A55]"}`}>
+        <div className={`text-[9px] mt-0.5 opacity-70 ${m.sender === "staff" ? "text-white" : "text-[#5C5A55]"}`}>
           {new Date(m.created_at).toLocaleString()}
         </div>
       </div>

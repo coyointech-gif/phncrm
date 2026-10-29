@@ -1,0 +1,36 @@
+{
+  "summary": "Retest of the iteration_266 fixes. Backend: 8/8 new tests pass against the public URL, and the 5 iter268 CRM-task regression tests pass. Translate with message_id now translates the stored text and ignores body.text on both the customer and staff endpoints. A POISON payload never reached the cache. The second call returns the cached result, an unknown message gives 404, and a customer cannot translate another customer's message (404). date_to now includes the whole day, including 23:59:59.999. An invalid date_to returns 422 on the list and CSV endpoints. Deleting a task removes its notifications. UI: at 390x844 with the location-gate banner visible, the /me/chat composer (input, ml button, send) sits fully above me-nav and elementFromPoint confirms all three can be tapped. Typing works. The same holds after dismissing the banner. On /crm/chats, bot-bubble translations are dark (#0B2B66) on light green and staff-bubble translations and buttons are white on dark green. The TaskBoard From/To labels show. Create with @mention, due date and priority; status change to in_progress; CSV and PDF downloads; and the superadmin delete flow all work. The delete button appears only after export once the task is completed and 30+ days old. One new minor UI bug: the bot-bubble timestamp is invisible.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/crm-tasks?date_to=bad", "issue": "The 422 detail says 'due_date must be YYYY-MM-DD' because it reuses _valid_date. It should name date_to."},
+      {"endpoint": "GET /api/crm-tasks?date_from=bad", "issue": "date_from is not validated. Any string is compared lexically against created_at instead of returning 422."},
+      {"endpoint": "GET /api/crm-tasks date filters", "issue": "Dates are compared against UTC created_at, but the UI sends the browser's local (IST) date. Tasks created between 00:00 and 05:30 IST fall on the previous day. This is low impact."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Chats.jsx MessageBubble timestamp", "issue": "Bot bubbles get the timestamp class text-white because mineLike includes bot, but their background is light green (#F0F7EE), so the timestamp is invisible. Use the dark colour for bot timestamps.", "selector": "bot bubble .text-[9px]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/me/chat (390x844)", "issues": ["The document scrollHeight is 948 against a viewport of 844, so the page scrolls about 104px even though the chat box is sized to fit. This is harmless but slightly sloppy."]},
+      {"screen": "TaskBoard", "issues": ["The due, from and to fields still use the native date input rather than the shadcn date picker."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter269_retest_fixes.py", "/app/test_reports/pytest/pytest_iter269.xml"],
+  "action_items": [
+    "LOW: Chats.jsx: give bot-bubble timestamps a dark colour (currently text-white on #F0F7EE).",
+    "LOW: Validate date_from with _valid_date and use a date_from/date_to-specific error message."
+  ],
+  "critical_code_review_comments": [
+    "In _translate, when message_id is given, a stored translation is returned before any check that it matches the current text. Fine, because messages are immutable.",
+    "The MeChat ResizeObserver watches document.body. It works in practice, since the banner dismiss was verified, but observing the banner container or the parent would be more targeted."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter269_retest_fixes.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% of requested fixes (1 new minor contrast bug)"},
+  "seed_data_creation": "Temporary TEST_ chat messages and TEST_269 tasks were created and all cleaned up, along with their notifications. No poisoned translations remain (POISON regex count = 0).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens are in /tmp/tokens268.txt. The customer conversation is 1265b27d-b627-4389-a43b-8b4dcfd0fb7e. The public URL returns 403 to Python urllib (Cloudflare), so fetch from inside the page instead; requests works. There are no staff messages in the DB, so tests insert a TEST_ staff message temporarily."
+}
