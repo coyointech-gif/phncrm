@@ -64,6 +64,7 @@ function Comments({ t, client, onChange }) {
     try {
       await client.post(`/crm-tasks/${t.id}/comments`, { text, mention_ids: picked.map(p => p.id) });
       if (picked.length) toast.success(`Added ${picked.map(p => p.name).join(", ")} to the task`);
+      else toast.success("Reply posted");
       setText(""); setPicked([]); onChange();
     } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
   };

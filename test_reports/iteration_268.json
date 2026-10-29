@@ -1,0 +1,40 @@
+{
+  "summary": "Tested iter269 features: CRM task comments with @mention (mentioned person added as assignee + toast), notifications (Added to task / New comment on), tasks prefilled from Tickets and Chats with link chip + customer link, staff-app comments, and the 9:10 IST due-reminder cron endpoint. Backend 12/12 pytest pass (new public-URL suite + iter268/269 suites). Frontend: every requested flow works end to end on desktop (/crm/tasks, /crm/tickets, /crm/chats) and mobile (/staff-app/team). No critical bugs. Only minor and code-review items were found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/cron/task-reminders", "issue": "asyncio.create_task(send_due_reminders(...)) keeps no reference to the task, so it can be garbage-collected before it finishes. The cron_runs lock is also written BEFORE any notifications go out, so if the run crashes partway, that tenant gets no reminders that day and nothing retries."},
+      {"endpoint": "send_due_reminders", "issue": "Assignees who are now inactive or deleted still get reminders (no check against the active staff list). The reminder doc also lacks title/message/crm_task_id, unlike _notify docs. The bell uses subject, so the UI works."},
+      {"endpoint": "POST /api/crm-tasks/{id}/comments", "issue": "No permission check. Any staff member in the tenant can comment on any task, and can add themselves or others as assignees by mentioning them. Confirm this is intended."},
+      {"endpoint": "GET /api/crm-tasks/prefill", "issue": "customer_name is not trimmed, so the text gets a double space (e.g. 'Follow up chat for manju nath s  — ...')."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/crm/chats bubble hover", "issues": ["The '+ Task' pill (chat-make-task-*) partly overlaps the 'RIGO · BOT' sender label at the top of the bubble."]},
+      {"screen": "Task comments", "issues": ["A reply with no @mentions shows no success feedback (no toast). Only the counter changes.", "A chat-linked task chip links to the customer but not back to the source conversation."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter270_task_comments_public.py", "/app/backend/tests/test_iter269_task_comments_reminders.py", "/app/backend/tests/test_iter268_crm_tasks.py", "/app/test_reports/pytest/pytest_iter270.xml"],
+  "action_items": [
+    "Keep a strong reference to the background reminder task (module-level set plus add_done_callback discard). Consider writing the cron_runs lock after the send succeeds, or marking it done/failed.",
+    "Skip reminder recipients who are no longer active staff.",
+    "Decide whether commenting/mentioning should require can_update (assignee, creator or manager).",
+    "Strip customer_name in _resolve_link.",
+    "Move the chat '+ Task' pill so it doesn't overlap the sender label.",
+    "test_iter269_task_comments_reminders.py deletes ALL crm_task_reminder notifications and today's cron_runs. Scope the cleanup to test-created docs."
+  ],
+  "critical_code_review_comments": [
+    "crm_task_routes.py:423 fire-and-forget create_task without a reference",
+    "crm_task_routes.py:385 cron lock is written before the work runs, so a failed run is never retried",
+    "add_comment has no authorization beyond tenant membership"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter270_task_comments_public.py"],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created TEST_270 tasks, their notifications and cron_runs docs. All cleaned up (verified 0 left over).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens are in /tmp/tokens268.txt. Ticket TKT-000002 (db9dc7b5...) has a customer_id; TKT-000007/8 are walk-ins with no customer link. Only one chat conversation exists (manju nath s). Most chat_messages are orphans with no conversation, so prefill for them gives no customer. TEST Office (b0ec3a2d...) is a good mention target. The env clock is Oct 2026."
+}

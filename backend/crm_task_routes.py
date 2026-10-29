@@ -100,7 +100,7 @@ async def prefill(ticket_id: Optional[str] = None, message_id: Optional[str] = N
     if not ticket_id and not message_id:
         raise HTTPException(400, "ticket_id or message_id required")
     link = await _resolve_link(actor["tenant_id"], "ticket" if ticket_id else "chat", ticket_id or message_id)
-    who = f" for {link['customer_name']}" if link.get("customer_name") else ""
+    who = f" for {' '.join(link['customer_name'].split())}" if link.get("customer_name") else ""
     text = (f"Follow up ticket {link['ref']}{who}: {link['snippet']}" if link["kind"] == "ticket"
             else f"Follow up chat{who} — \"{link['snippet']}\"")
     prio = {"high": "high", "urgent": "urgent"}.get(link.get("priority") or "", "normal")
@@ -382,24 +382,38 @@ async def send_due_reminders(run_key: str) -> int:
     today = _ist_today()
     sent = 0
     for tid in await db.crm_tasks.distinct("tenant_id", {"status": {"$in": ["open", "in_progress"]}, "due_date": {"$lte": today}}):
-        if not (await db.cron_runs.update_one({"_id": f"task-reminders:{tid}:{today}"}, {"$setOnInsert": {"at": now_iso(), "run": run_key}},
+        lock = f"task-reminders:{tid}:{today}"
+        if not (await db.cron_runs.update_one({"_id": lock}, {"$setOnInsert": {"at": now_iso(), "run": run_key}},
                                               upsert=True)).upserted_id:
             continue
-        per: dict = {}
-        async for t in db.crm_tasks.find({"tenant_id": tid, "status": {"$in": ["open", "in_progress"]}, "due_date": {"$lte": today}},
-                                         {"_id": 0, "task_no": 1, "text": 1, "due_date": 1, "assignees": 1}):
-            for a in t["assignees"]:
+        try:
+            sent += await _remind_tenant(tid, today)
+        except Exception:  # noqa: BLE001
+            await db.cron_runs.delete_one({"_id": lock})
+            raise
+    return sent
+
+
+async def _remind_tenant(tid: str, today: str) -> int:
+    sent = 0
+    active = {p["id"] for p in await _people(tid)}
+    per: dict = {}
+    async for t in db.crm_tasks.find({"tenant_id": tid, "status": {"$in": ["open", "in_progress"]}, "due_date": {"$lte": today}},
+                                     {"_id": 0, "task_no": 1, "text": 1, "due_date": 1, "assignees": 1}):
+        for a in t["assignees"]:
+            if a["id"] in active:
                 per.setdefault((a["kind"], a["id"]), []).append(t)
-        for (kind, rid), ts in per.items():
-            due = [t for t in ts if t["due_date"] == today]
-            over = [t for t in ts if t["due_date"] < today]
-            lines = "; ".join(f"{t['task_no']} {t['text'][:50]}" for t in (over + due)[:5])
-            await db.notifications.insert_one({
-                "id": new_id(), "tenant_id": tid, "recipient_type": "user" if kind == "user" else "staff", "recipient_id": rid,
-                "kind": "crm_task_reminder", "subject": f"Today: {len(due)} task(s) due, {len(over)} overdue",
-                "body": lines + (" …" if len(ts) > 5 else ""), "link": "/crm/tasks",
-                "created_at": now_iso(), "read_at": None, "dismissed_at": None})
-            sent += 1
+    for (kind, rid), ts in per.items():
+        due = [t for t in ts if t["due_date"] == today]
+        over = [t for t in ts if t["due_date"] < today]
+        lines = "; ".join(f"{t['task_no']} {t['text'][:50]}" for t in (over + due)[:5])
+        subject = f"Today: {len(due)} task(s) due, {len(over)} overdue"
+        await db.notifications.insert_one({
+            "id": new_id(), "tenant_id": tid, "recipient_type": "user" if kind == "user" else "staff", "recipient_id": rid,
+            "kind": "crm_task_reminder", "subject": subject, "title": subject,
+            "body": lines + (" …" if len(ts) > 5 else ""), "message": lines, "link": "/crm/tasks",
+            "created_at": now_iso(), "read_at": None, "dismissed_at": None})
+        sent += 1
     return sent
 
 
@@ -420,5 +434,10 @@ async def cron_task_reminders(request: Request):
     if env is not None and not isinstance(env, dict):
         raise HTTPException(400, "Invalid body")
     run_key = request.headers.get("X-Webhook-Id") or (env or {}).get("run_id") or now_iso()
-    asyncio.create_task(send_due_reminders(run_key))
+    task = asyncio.create_task(send_due_reminders(run_key))
+    _BG.add(task)
+    task.add_done_callback(_BG.discard)
     return {"accepted": True}
+
+
+_BG: set = set()

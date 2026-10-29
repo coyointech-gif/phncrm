@@ -1209,7 +1209,7 @@ function StaffBubble({ m }) {
         </button>
         {m.text && !String(m.id).startsWith("opt") && (
           <Link to={`/crm/tasks?message=${m.id}`} data-testid={`chat-make-task-${m.id}`} title="Make a task from this message"
-                className={`absolute -top-2 ${mineLike ? "left-5" : "right-5"} opacity-0 group-hover:opacity-100 transition-opacity h-6 px-1.5 rounded-full border shadow-sm inline-flex items-center text-[10px] font-bold bg-white text-[#B91C1C] border-[#FEE2E2] hover:bg-[#FEF2F2]`}>
+                className={`absolute -bottom-2 ${mineLike ? "-left-2" : "-right-2"} opacity-0 group-hover:opacity-100 transition-opacity h-6 px-1.5 rounded-full border shadow-sm inline-flex items-center text-[10px] font-bold bg-white text-[#B91C1C] border-[#FEE2E2] hover:bg-[#FEF2F2]`}>
             + Task
           </Link>
         )}
