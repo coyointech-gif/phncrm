@@ -1,0 +1,29 @@
+{
+  "summary": "Iter 272: I tested the superadmin customer-chat translation switch and the shared cached location lookups (lib/locations.js) used by the master/pricing/assignments pages. Backend: 14/14 pytest pass (9 new tests plus 5 in test_iter268). Frontend: everything worked. Translation is OFF by default. Only superadmin can flip it (toast shows, value persists after reload); admin sees the switch disabled; manager is blocked from /settings/chat-bot by the role matrix. With the switch OFF, /me/chat shows no translate links, no cached translations and no മല button, and POST /me/chat/translate returns 403. With it ON, both buttons work and produce real Malayalam via the LLM. District/LSGD/Ward/Zone dropdowns are filled for admin and superadmin on zones, schedules, drop-locations, special-dates (modal), packages (LSGD scope) and assignments. Manager: assignments dropdowns are filled; the master/pricing pages show 'Access revoked' because of the role matrix, as expected. With /api/special-health-zones and /api/zones aborted and /api/office-staff returning 403, the district/LSGD lists stayed filled. Adding, renaming and deleting a location in /master/locations showed up immediately on /master/zones within the same SPA session, so the cache is invalidated. Staff CRM translate works whatever the switch state. I fixed one small UI bug: the toggle knob rendered outside the track.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CustomerTranslationToggle", "issue": "Knob span was absolute with no left offset. It took its static position centred by the button's text-align, so translate-x-6 pushed it outside the green track when ON. FIXED by adding left-0.", "selector": "[data-testid='cust-translation-toggle']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Packages LSGD scope / Special dates", "issues": ["Duplicate-looking LSGDs in the data: 'Kochi Municipal Corp' and 'Kochi Corporation' under Ernakulam. This is a data-quality issue, not a code issue."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter272_cust_translation_locations.py", "/app/backend/tests/test_iter268_crm_tasks.py", "/app/test_reports/pytest/pytest_iter272.xml"],
+  "action_items": [
+    "Optional: the manager role gets 403 on /api/office-staff, so the Assignments 'Office staff' filter shows only '— any —' for managers. Grant read access if managers should filter by office staff.",
+    "Optional: the 5-minute locations cache lives in memory per tab. Edits made in another tab or by another user show up after the TTL or a reload. Acceptable, but worth knowing.",
+    "Data: admin reactdms@gmail.com is soft-deleted (deleted_at set) in this preview DB, so its token gets 401 'Account disabled'. test_credentials.md still lists it as the active admin."
+  ],
+  "critical_code_review_comments": [
+    "Locations.jsx still loads the unfiltered /api/locations, which the backend caps at to_list(5000). Today there are 1063 locations, so this is fine; with more wards the tree/form lists would silently truncate.",
+    "SpecialCollectionDates: when /special-health-zones fails, the scd-special-zones section disappears silently with no error state. Acceptable because it is wrapped in safe()."
+  ],
+  "updated_files": ["/app/frontend/src/components/crm/CustomerTranslationToggle.jsx", "/app/backend/tests/test_iter272_cust_translation_locations.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% (after 1 minor UI fix)"},
+  "seed_data_creation": "A temporary admin, test-iter272-admin, was created for testing and then deleted. The TEST_272 District was created, edited and deleted. I unset the cached translation_ml on the Rigo greeting in customer 8769131f's conversation so the link would appear; it was regenerated during the test. The customer translation setting is restored to OFF.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Tokens are minted via /tmp/mint.py-style scripts that need the backend .env exported (set -a; . ./.env). create_customer_token(customer_id, phone, tenant_id). The test file reads /tmp/toks.json with keys super/admin/manager/cust; regenerate it before rerunning. Customer localStorage keys are rescigo_cust_token and rescigo_cust_user. The manager role sees 'Access revoked' on /master/* and /pricing/packages and on /settings/chat-bot."
+}

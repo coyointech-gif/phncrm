@@ -13659,3 +13659,9 @@ automatically without operator intervention.
 - SEC-003: core.SafeCsvWriter/csv_safe_row neutralise = + - @ cells in CRM Tasks and AI analytics CSVs.
 - Tests: backend/tests/test_iter273_security_fixes.py (4) + iter267/268/269 regression = 19 pass.
 - Remaining hardening (not done): Secure cookies, regex escaping on some search endpoints, rate-limit /me/chat/translate, CORS "*", publications upload extension allowlist, CSV sanitising in other 27 csv.writer exports.
+
+## 2026-06 · Iter 274 — Customer chat translation switch + location dropdown resilience
+- Superadmin switch (Settings → Chat bot, CustomerTranslationToggle): tenant_settings key customer_chat_translation, default OFF. GET/PUT /chat/assist/customer-translation (PUT superadmin only), GET /me/chat/translation-enabled; /me/chat/translate 403 when off. MeChat hides translate links + മല button when off. Staff CRM translate unaffected.
+- Empty District/LSGD lists for staff: prod /locations fine for all roles (deployer RCA); code cause = locations loaded inside Promise.all with other calls (Assignments: inside slow matrix call) so any slow/403 sibling blanked dropdowns. New lib/locations.js (cached typed loads, safe() wrapper, invalidateLocations on master Locations load). Applied to Assignments, Zones, Schedules, DropLocations, SpecialCollectionDates, Packages.
+- Note: manager role is blocked from Master pages / chat-bot settings by the role permission matrix (expected, "Access revoked").
+- Tests: iteration_272.json — 14 backend pass, frontend all pass.

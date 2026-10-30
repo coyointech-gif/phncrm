@@ -30,7 +30,7 @@ export default function CustomerTranslationToggle() {
       </div>
       <button onClick={flip} disabled={!canEdit || busy} role="switch" aria-checked={s.enabled} data-testid="cust-translation-toggle"
         className={`relative w-12 h-7 rounded-full transition-colors disabled:opacity-50 ${s.enabled ? "bg-[#15803D]" : "bg-[#D6D3CB]"}`}>
-        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-transform ${s.enabled ? "translate-x-6" : "translate-x-1"}`} />
+        <span className={`absolute left-0 top-1 h-5 w-5 rounded-full bg-white shadow transition-transform ${s.enabled ? "translate-x-6" : "translate-x-1"}`} />
       </button>
     </div>
   );
