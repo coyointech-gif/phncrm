@@ -14,6 +14,7 @@ import {
   UploadSimple, PencilSimple, File as FileIcon, ArrowClockwise,
 } from "@phosphor-icons/react";
 import { RigoAvatar } from "../../components/rigo";
+import CustomerTranslationToggle from "../../components/crm/CustomerTranslationToggle";
 
 export default function ChatBotSettings() {
   const [cfg, setCfg] = useState(null);
@@ -205,6 +206,8 @@ export default function ChatBotSettings() {
           </div>
         </div>
       </div>
+
+      <CustomerTranslationToggle />
 
       {/* Identity */}
       <Card>

@@ -8,7 +8,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import db, get_current_customer, require_roles
+from core import audit, db, get_current_customer, now_iso, require_roles
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["chat-assist"])
@@ -69,8 +69,44 @@ async def translate(body: TranslateIn, user: dict = Depends(STAFF)):
     return await _translate(user["tenant_id"], body)
 
 
+TRANSLATION_KEY = "customer_chat_translation"
+
+
+async def _cust_translation_on(tid: str) -> bool:
+    row = await db.tenant_settings.find_one({"tenant_id": tid, "key": TRANSLATION_KEY}, {"_id": 0, "value": 1})
+    return bool(row and row.get("value") is True)
+
+
+class ToggleIn(BaseModel):
+    enabled: bool
+
+
+@router.get("/chat/assist/customer-translation")
+async def get_cust_translation(user: dict = Depends(STAFF)):
+    row = await db.tenant_settings.find_one({"tenant_id": user["tenant_id"], "key": TRANSLATION_KEY},
+                                            {"_id": 0, "value": 1, "updated_at": 1, "updated_by_name": 1}) or {}
+    return {"enabled": row.get("value") is True, "updated_at": row.get("updated_at"), "updated_by_name": row.get("updated_by_name")}
+
+
+@router.put("/chat/assist/customer-translation")
+async def put_cust_translation(body: ToggleIn, user: dict = Depends(require_roles("superadmin"))):
+    await db.tenant_settings.update_one(
+        {"tenant_id": user["tenant_id"], "key": TRANSLATION_KEY},
+        {"$set": {"value": body.enabled, "updated_at": now_iso(), "updated_by": user["id"],
+                  "updated_by_name": user.get("name") or user.get("email")}}, upsert=True)
+    await audit(user["tenant_id"], user["id"], "settings.customer_chat_translation", "", meta={"enabled": body.enabled})
+    return {"enabled": body.enabled}
+
+
+@router.get("/me/chat/translation-enabled")
+async def me_translation_enabled(cust: dict = Depends(get_current_customer)):
+    return {"enabled": await _cust_translation_on(cust["tenant_id"])}
+
+
 @router.post("/me/chat/translate")
 async def customer_translate(body: TranslateIn, cust: dict = Depends(get_current_customer)):
+    if not await _cust_translation_on(cust["tenant_id"]):
+        raise HTTPException(403, "Chat translation is turned off")
     if body.message_id:
         m = await db.chat_messages.find_one({"id": body.message_id, "tenant_id": cust["tenant_id"]}, {"_id": 0, "conversation_id": 1})
         if not m or not await db.chat_conversations.count_documents(

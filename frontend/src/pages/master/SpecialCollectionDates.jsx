@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
+import { locationsRes, safe } from "../../lib/locations";
 import { toast } from "sonner";
 import {
   Plus, Trash, Calendar, X, PencilSimple, MapPin, Info,
@@ -48,10 +49,10 @@ export default function SpecialCollectionDates() {
   const load = async () => {
     try {
       const [s, z, l, sz] = await Promise.all([
-        api.get("/special-collection-dates"),
-        api.get("/zones"),
-        api.get("/locations"),
-        api.get("/special-health-zones"),
+        safe(api.get("/special-collection-dates")),
+        safe(api.get("/zones")),
+        locationsRes(),
+        safe(api.get("/special-health-zones")),
       ]);
       setItems(s.data); setZones(z.data); setLocations(l.data); setSpecialZones(sz.data);
     } catch (e) { toast.error(formatApiError(e)); }

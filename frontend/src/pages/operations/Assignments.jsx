@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { Link } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
+import { locationsRes, safe } from "../../lib/locations";
 import { toast } from "sonner";
 import {
   Users, UserPlus, ArrowsClockwise, Path, CheckCircle,
@@ -39,6 +40,24 @@ export default function Assignments() {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [historyFor, setHistoryFor] = useState(null);
 
+  // Reference lists load once, independently of the (slow) matrix call.
+  useEffect(() => {
+    const arrayify = (d) => Array.isArray(d) ? d : (d?.items || []);
+    safe(api.get("/staff")).then(r => setStaff(arrayify(r.data)));
+    safe(api.get("/office-staff")).then(r => setOfficeUsers(arrayify(r.data)));
+    safe(api.get("/vehicles")).then(r => setVehicles(arrayify(r.data)));
+    safe(api.get("/drop-locations")).then(r => setDropLocations(arrayify(r.data)));
+    Promise.all([locationsRes(), safe(api.get("/zones"))]).then(([loc, zones]) => {
+      const locs = arrayify(loc.data);
+      setLocations({
+        districts: locs.filter(l => l.type === "district"),
+        lsgds:     locs.filter(l => l.type === "lsgd"),
+        wards:     locs.filter(l => l.type === "ward"),
+        zones:     arrayify(zones.data),
+      });
+    });
+  }, []);
+
   const loadAll = async (signal) => {
     setLoading(true);
     try {
@@ -52,30 +71,9 @@ export default function Assignments() {
         )}`,
         { signal }
       );
-      const [c, s, fs, u, v, loc, zones, drops] = await Promise.all([
-        matrixP,
-        api.get("/operations/assignments/summary"),
-        api.get("/staff"),
-        api.get("/office-staff").catch(() => ({ data: [] })),
-        api.get("/vehicles").catch(() => ({ data: [] })),
-        api.get("/locations").catch(() => ({ data: [] })),
-        api.get("/zones").catch(() => ({ data: [] })),
-        api.get("/drop-locations").catch(() => ({ data: [] })),
-      ]);
+      const [c, s] = await Promise.all([matrixP, api.get("/operations/assignments/summary")]);
       setCustomers(c.data.customers || []);
       setSummary(s.data);
-      const arrayify = (d) => Array.isArray(d) ? d : (d.items || []);
-      setStaff(arrayify(fs.data));
-      setOfficeUsers(arrayify(u.data));
-      setVehicles(arrayify(v.data));
-      setDropLocations(arrayify(drops.data));
-      const locs = arrayify(loc.data);
-      setLocations({
-        districts: locs.filter(l => l.type === "district"),
-        lsgds:     locs.filter(l => l.type === "lsgd"),
-        wards:     locs.filter(l => l.type === "ward"),
-        zones:     arrayify(zones.data),
-      });
     } catch (e) {
       // Silently swallow AbortError from typeahead cancel.
       if (e?.code === "ERR_CANCELED" || e?.name === "CanceledError"

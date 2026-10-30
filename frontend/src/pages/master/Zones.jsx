@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
+import { locationsRes, safe } from "../../lib/locations";
 import { toast } from "sonner";
 import {
   Plus, Trash, PencilSimple, Path, CheckCircle, MagnifyingGlass,
@@ -28,8 +29,8 @@ export default function Zones() {
   const load = async () => {
     try {
       const [z, l] = await Promise.all([
-        api.get("/zones"),
-        api.get("/locations"),
+        safe(api.get("/zones")),
+        locationsRes(),
       ]);
       setZones(z.data);
       setLocations(l.data);

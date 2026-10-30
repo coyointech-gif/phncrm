@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
+import { locationsRes, safe } from "../../lib/locations";
 import { toast } from "sonner";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
 import L from "leaflet";
@@ -52,7 +53,7 @@ export default function DropLocations() {
   const load = async () => {
     try {
       const [d, z, l] = await Promise.all([
-        api.get("/drop-locations"), api.get("/zones"), api.get("/locations"),
+        safe(api.get("/drop-locations")), safe(api.get("/zones")), locationsRes(),
       ]);
       setItems(d.data); setZones(z.data); setLocations(l.data);
     } catch (e) { toast.error(formatApiError(e)); }

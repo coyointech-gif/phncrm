@@ -83,7 +83,26 @@ def test_my_tickets_and_auth():
 
 
 def test_customer_translate_scope():
+    key = {"tenant_id": TID, "key": "customer_chat_translation"}
+    prev = mdb.tenant_settings.find_one(key)
     conv = mdb.chat_conversations.find_one({"tenant_id": TID})
+    from core import create_customer_token as _cct
+    c0 = mdb.customers.find_one({"id": conv["customer_id"]})
+    ch0 = {"Authorization": f"Bearer {_cct(c0['id'], c0.get('phone', ''), TID)}"}
+    mdb.tenant_settings.update_one(key, {"$set": {"value": False}}, upsert=True)
+    assert requests.get(f"{BASE}/me/chat/translation-enabled", headers=ch0, timeout=10).json()["enabled"] is False
+    assert requests.post(f"{BASE}/me/chat/translate", headers=ch0, json={"text": "hi", "target": "ml"}, timeout=10).status_code == 403
+    assert requests.put(f"{BASE}/chat/assist/customer-translation", headers=H(OTHER), json={"enabled": True}, timeout=10).status_code == 403
+    assert requests.put(f"{BASE}/chat/assist/customer-translation", headers=H(SUPER), json={"enabled": True}, timeout=10).status_code == 200
+    assert requests.get(f"{BASE}/me/chat/translation-enabled", headers=ch0, timeout=10).json()["enabled"] is True
+    _run_translate_checks(conv)
+    if prev:
+        mdb.tenant_settings.replace_one(key, prev)
+    else:
+        mdb.tenant_settings.delete_one(key)
+
+
+def _run_translate_checks(conv):
     msg = mdb.chat_messages.find_one({"conversation_id": conv["id"], "text": {"$nin": [None, ""]}})
     other = mdb.chat_messages.find_one({"conversation_id": {"$ne": conv["id"]}, "text": {"$nin": [None, ""]}})
     from core import create_customer_token

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
+import { invalidateLocations } from "../../lib/locations";
 import { toast } from "sonner";
 import {
   Plus, Trash, PencilSimple, CaretRight, CaretDown, MapTrifold, Buildings,
@@ -44,6 +45,7 @@ export default function Locations() {
 
   const load = async () => {
     try {
+      invalidateLocations();
       const [t, all] = await Promise.all([
         api.get("/locations/tree"),
         api.get("/locations"),

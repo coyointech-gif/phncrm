@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
+import { locationsRes, safe } from "../../lib/locations";
 import { toast } from "sonner";
 import { Plus, Trash, Clock, Calendar, X } from "@phosphor-icons/react";
 
@@ -33,8 +34,8 @@ export default function Schedules() {
   const load = async () => {
     try {
       const [s, z, l, h] = await Promise.all([
-        api.get("/schedules"), api.get("/zones"),
-        api.get("/locations"), api.get("/holidays"),
+        safe(api.get("/schedules")), safe(api.get("/zones")),
+        locationsRes(), safe(api.get("/holidays")),
       ]);
       setItems(s.data); setZones(z.data); setLocations(l.data);
       setHolidays(h.data);

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
+import { locationsRes, safe } from "../../lib/locations";
 import { toast } from "sonner";
 import {
   Plus, Trash, PencilSimple, X, Package, CurrencyInr, Receipt,
@@ -47,7 +48,7 @@ export default function Packages() {
         api.get("/packages"), api.get("/products"),
         api.get("/waste-types"), api.get("/services"),
         api.get("/service-categories"),
-        api.get("/locations"),
+        locationsRes(),
       ]);
       setItems(pkgs.data);
       setCatalog({ product: prd.data, waste: wt.data, service: svc.data });
