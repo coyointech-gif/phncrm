@@ -32,6 +32,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 import csv, io
+from core import SafeCsvWriter
 import jwt as _jwt
 
 from core import (
@@ -1263,7 +1264,7 @@ async def export_conversation(cid: str, format: str = Query("csv", pattern="^(cs
             headers={"Content-Disposition": f'attachment; filename="{fname}.txt"'})
     # CSV
     csv_buf = io.StringIO()
-    w = csv.writer(csv_buf)
+    w = SafeCsvWriter(csv_buf)
     w.writerow(["Timestamp", "Sender", "Sender Type", "Message"])
     for m in msgs:
         w.writerow([m["created_at"][:19], m["sender_name"], m["sender"], m["text"]])
@@ -1285,7 +1286,7 @@ async def chat_report(date_from: Optional[str] = None, date_to: Optional[str] = 
         q["created_at"] = rng
     convs = await db.chat_conversations.find(q, {"_id": 0}).sort("created_at", -1).to_list(5000)
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["Conversation ID", "Customer", "Phone", "Status", "Assigned Staff",
                 "Started", "Last Msg", "Msgs (customer)", "Msgs (bot)", "Msgs (staff)"])
     for c in convs:
@@ -2237,7 +2238,7 @@ async def me_chat_export(format: str = Query("csv", pattern="^(csv|txt)$"),
             headers={"Content-Disposition": f'attachment; filename="{fname}.txt"'},
         )
     csv_buf = io.StringIO()
-    w = csv.writer(csv_buf)
+    w = SafeCsvWriter(csv_buf)
     w.writerow(["Timestamp", "Sender", "Sender Type", "Message"])
     _csv_writer_for_msgs(w, msgs)
     return StreamingResponse(
@@ -2285,7 +2286,7 @@ async def chat_export_bulk(
 
     if format == "csv":
         buf = io.StringIO()
-        w = csv.writer(buf)
+        w = SafeCsvWriter(buf)
         w.writerow(["Customer Name", "Phone", "Conversation ID",
                      "Timestamp", "Sender", "Sender Type", "Message"])
         for c in convs:
@@ -2317,7 +2318,7 @@ async def chat_export_bulk(
     with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
         # Top-level report.csv (one row per conversation)
         rep_buf = io.StringIO()
-        rw = csv.writer(rep_buf)
+        rw = SafeCsvWriter(rep_buf)
         rw.writerow(["Conversation ID", "Customer", "Phone", "Status",
                       "Assigned Staff", "Started", "Last Msg",
                       "Msgs (customer)", "Msgs (bot)", "Msgs (staff)",

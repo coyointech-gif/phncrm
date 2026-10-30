@@ -1,6 +1,7 @@
 """Service & Pricing Engine: service types, waste types, distance, charges, products, calculator."""
 import io
 import csv
+from core import SafeCsvWriter
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -210,7 +211,7 @@ async def waste_types_template(
     user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER)),
 ):
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow([
         "category", "subcategory", "transaction_type", "waste_name",
         "customer_rate", "vendor_rate", "type", "profit_per_kg",
@@ -482,7 +483,7 @@ async def waste_types_report_csv(
 ):
     data = await _build_waste_report(user["tenant_id"], period, from_, to)
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["Waste Report (from invoices)",
                 f"{data['from']} to {data['to']}", f"period={period}"])
     w.writerow([])

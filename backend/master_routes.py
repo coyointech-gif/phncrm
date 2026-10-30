@@ -1,5 +1,6 @@
 """Master Control: Locations, Health Zones, Collection Schedules, Drop Locations."""
 import csv
+from core import SafeCsvWriter
 import io
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
 from fastapi.responses import StreamingResponse
@@ -184,7 +185,7 @@ async def location_template(type: str,
     if type not in _LOC_TEMPLATES:
         raise HTTPException(400, f"type must be one of {list(_LOC_TEMPLATES.keys())}")
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(_LOC_TEMPLATES[type])
     for row in _LOC_SAMPLE[type]:
         w.writerow(row)
@@ -427,7 +428,7 @@ async def delete_zone(zone_id: str,
 @router.get("/zones/template")
 async def zones_template(user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["zone_name", "state_name", "district_name", "lsgd_name", "lsgd_type", "ward_names"])
     w.writerow(["North Zone", "Kerala", "Ernakulam", "Kochi Corporation", "corporation", "Fort Kochi|Mattancherry"])
     w.writerow(["South Zone", "Kerala", "Ernakulam", "Kochi Corporation", "corporation", "Willingdon Island"])
@@ -587,7 +588,7 @@ async def zones_export_csv(
     """Download all zones with their wards as a flat CSV — one row per ward."""
     rows = await _zones_export_rows(user["tenant_id"])
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["zone_name", "district_name", "lsgd_name", "lsgd_type",
                 "ward_no", "ward_name"])
     for r in rows:

@@ -14,6 +14,7 @@ Rules enforced server-side (no manual edits, auto idle mandatory, one session pe
 from __future__ import annotations
 
 from datetime import datetime, timezone, timedelta
+import re
 import secrets
 import string
 from typing import Optional, List
@@ -520,9 +521,9 @@ async def lookup_office_staff(
         "tenant_id": tid,
         "$or": [
             {"id": needle},
-            {"email": {"$regex": needle, "$options": "i"}},
-            {"phone": {"$regex": needle, "$options": "i"}},
-            {"name": {"$regex": needle, "$options": "i"}},
+            {"email": {"$regex": re.escape(needle), "$options": "i"}},
+            {"phone": {"$regex": re.escape(needle), "$options": "i"}},
+            {"name": {"$regex": re.escape(needle), "$options": "i"}},
         ],
     }
     rows = await db.users.find(cond, {"_id": 0, "password_hash": 0}).to_list(50)

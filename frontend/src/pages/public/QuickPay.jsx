@@ -49,7 +49,7 @@ export default function QuickPay() {
   const search = async (e) => {
     e?.preventDefault?.();
     const query = q.trim();
-    if (query.length < 4) { toast.error("Enter at least 4 characters"); return; }
+    if (query.length < 6) { toast.error("Enter your full 10-digit phone number or full customer code"); return; }
     setSearching(true);
     setPicked(null);
     setMatches([]);

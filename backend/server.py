@@ -391,7 +391,18 @@ app.include_router(api_router)
 
 # Serve uploaded / AI-generated media files as static (no auth)
 from fastapi.staticfiles import StaticFiles  # noqa: E402
-app.mount("/api/media", StaticFiles(directory=str(PUB_MEDIA_DIR)), name="media")
+class _SafeMedia(StaticFiles):
+    _INLINE = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf")
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        if not str(path).lower().endswith(self._INLINE):
+            resp.headers["Content-Disposition"] = "attachment"
+        return resp
+
+
+app.mount("/api/media", _SafeMedia(directory=str(PUB_MEDIA_DIR)), name="media")
 
 # Iter 147 · Companion-app thin-shell — serve the Rescigo Phone JS bundle
 # from disk at /api/companion/ (under the /api/* prefix so it goes to
@@ -405,9 +416,10 @@ app.mount(
     name="companion",
 )
 
+_cors = [o.strip() for o in (__import__("os").environ.get("CORS_ORIGINS") or "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors or ["*"],
     allow_credentials=False,  # using Bearer token primarily; set False to allow wildcard
     allow_methods=["*"],
     allow_headers=["*"],
@@ -430,6 +442,7 @@ async def startup_event():
     try:
         from customer_ai_analytics_routes import _ensure_indexes as _ai_idx
         await _ai_idx()
+        await db.rate_limits.create_index("at", expireAfterSeconds=3600)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"AI analytics indexes not created: {e}")
     # Kick off the FCM reminder scheduler (safe no-op if service account is

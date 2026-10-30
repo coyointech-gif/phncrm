@@ -12,6 +12,7 @@ Exports: CSV, PDF.
 """
 from __future__ import annotations
 import csv
+from core import SafeCsvWriter
 import io
 from datetime import datetime, timezone
 from typing import Optional
@@ -256,7 +257,7 @@ async def operations_timing_export(
 
     # CSV default.
     out = io.StringIO()
-    w = csv.writer(out)
+    w = SafeCsvWriter(out)
     w.writerow(header)
     for r in rows:
         w.writerow(_row(r))

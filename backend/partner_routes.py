@@ -16,6 +16,7 @@ welcome link with a `magic_token` that activates their account.
 from __future__ import annotations
 
 import csv
+from core import SafeCsvWriter
 import io
 import json
 import os
@@ -676,7 +677,7 @@ async def upload_partner_users_csv(pid: str,
 @admin_router.get("/{pid}/users/template.csv")
 async def partner_csv_template(pid: str, user: dict = Depends(ADMIN_DEP)):
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["name", "email", "phone", "department", "role"])
     w.writerow(["Dr. Asha K.", "asha.k@example.com", "9876543210",
                  "Pathology", "partner_learner"])
@@ -1120,7 +1121,7 @@ async def _partner_compliance_rows(pu: dict) -> list[dict]:
 def _csv_response(rows: list[dict], headers: list[tuple[str, str]],
                    filename: str) -> StreamingResponse:
     buf = io.StringIO()
-    writer = csv.writer(buf)
+    writer = SafeCsvWriter(buf)
     writer.writerow([label for _, label in headers])
     for r in rows:
         writer.writerow([r.get(key, "") for key, _ in headers])

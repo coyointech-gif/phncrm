@@ -22,6 +22,7 @@ location gate already enforces GPS permission once the partner is in
 the app shell.
 """
 from __future__ import annotations
+from core import SafeCsvWriter
 
 import os
 import secrets
@@ -1271,7 +1272,7 @@ async def payouts_export(user: dict = Depends(ADMIN_DEP)):
                                           {"_id": 0}).sort(
                                             "created_at", -1).to_list(50000)
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["created_at", "partner_name", "sr_id", "distance_km",
                  "estimated_earning", "status", "paid_at", "paid_reference"])
     for r in rows:

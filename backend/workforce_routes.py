@@ -17,6 +17,7 @@ Collection `staff_duty_sessions`:
 from __future__ import annotations
 
 import csv
+from core import SafeCsvWriter
 import io
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
@@ -594,7 +595,7 @@ async def checkout(body: CheckinIn, staff: dict = Depends(get_current_staff)):
 @router.get("/workforce/staff/template")
 async def staff_template(user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["name", "phone", "email", "role", "hourly_rate", "base_salary", "daily_hours"])
     w.writerow(["Ravi Kumar", "9876500001", "ravi@example.com", "field_staff", 40, 0, 8])
     w.writerow(["Manju S", "9876500002", "manju@example.com", "field_staff", 50, 0, 8])
@@ -957,7 +958,7 @@ async def workforce_activity_report(
 
     if format == "csv":
         buf = io.StringIO()
-        w = csv.writer(buf)
+        w = SafeCsvWriter(buf)
         w.writerow(["Timestamp", "User", "Action", "Target", "Meta"])
         umap = {r["user_id"]: r["name"] for r in activity["rows"]}
         for l in logs:

@@ -13665,3 +13665,13 @@ automatically without operator intervention.
 - Empty District/LSGD lists for staff: prod /locations fine for all roles (deployer RCA); code cause = locations loaded inside Promise.all with other calls (Assignments: inside slow matrix call) so any slow/403 sibling blanked dropdowns. New lib/locations.js (cached typed loads, safe() wrapper, invalidateLocations on master Locations load). Applied to Assignments, Zones, Schedules, DropLocations, SpecialCollectionDates, Packages.
 - Note: manager role is blocked from Master pages / chat-bot settings by the role permission matrix (expected, "Access revoked").
 - Tests: iteration_272.json — 14 backend pass, frontend all pass.
+
+## 2026-06 · Iter 275 — Security audit round 2 fixes
+- /auth/register: only superadmin may create admin/superadmin (403 otherwise).
+- Public QuickPay lookup: exact phone(10)/customer_code only, max 3, name/phone masked, no address, deleted excluded, 20 lookups/10min per IP (rate_limits coll, TTL 1h). QuickPay page asks for full phone/code.
+- Media upload: MIME allowlist (jpg/png/webp/gif/pdf) + magic-byte check; /api/media served with nosniff, non-image/pdf as attachment.
+- Session cookies Secure=True. CORS reads CORS_ORIGINS (comma list; currently "*" — set to https://rescigo.in in prod secrets to restrict).
+- 45 user-input $regex sites wrapped in re.escape (pre-escaped qe/pat left alone). All csv.writer → core.SafeCsvWriter (18 files).
+- /me/chat/translate: 40/hour per customer.
+- Firebase: fcm_push_routes reads FIREBASE_SERVICE_ACCOUNT_JSON (preferred) then file path; firebase-service-account.json added to .gitignore. PENDING USER: rotate key in Firebase console, provide new JSON via secrets card; then delete old file.
+- Tests: backend/tests/test_iter275_security_round2.py (4) + iter273/268 pass.

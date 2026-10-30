@@ -13,7 +13,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, EmailStr
 from typing import Optional, List, Literal
+import re
 import csv
+from core import SafeCsvWriter
 import io
 import logging
 import secrets
@@ -719,7 +721,7 @@ async def customer_template(
                                          ROLE_OFFICE, ROLE_COORDINATOR)),
 ):
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(_CSV_COLUMNS)
     for row in _CSV_SAMPLE:
         w.writerow(row)

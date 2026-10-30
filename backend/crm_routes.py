@@ -1,5 +1,7 @@
 """Module 4: CRM & Lead Management — leads pipeline, follow-ups, tickets."""
+import re
 import csv
+from core import SafeCsvWriter
 import io
 import logging
 from datetime import datetime, timezone, timedelta
@@ -259,8 +261,8 @@ async def ticket_customer_search(
         filters.append({"phone": {"$regex": f"{digits}", "$options": ""}})
         filters.append({"phone_normalized": {"$regex": f"{digits}"}})
     if len(q.strip()) >= 3 and not q.strip().isdigit():
-        filters.append({"name": {"$regex": q.strip(), "$options": "i"}})
-        filters.append({"customer_code": {"$regex": q.strip(), "$options": "i"}})
+        filters.append({"name": {"$regex": re.escape(q.strip()), "$options": "i"}})
+        filters.append({"customer_code": {"$regex": re.escape(q.strip()), "$options": "i"}})
     if not filters:
         return []
     cur = db.customers.find(
@@ -918,7 +920,7 @@ async def export_tickets(
     fname_range = f"{date_from or 'all'}_{date_to or 'all'}"
     if format == "csv":
         buf = io.StringIO()
-        w = csv.writer(buf)
+        w = SafeCsvWriter(buf)
         w.writerow(["Ticket", "Created", "Customer", "Phone", "Email",
                     "Source", "Mood", "Priority", "Status", "Walk-in",
                     "Issue", "Resolution", "Created by"])

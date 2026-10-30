@@ -32,6 +32,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 import csv, io
+from core import SafeCsvWriter
 
 from core import (
     db, get_current_user, now_iso, require_roles,
@@ -394,7 +395,7 @@ async def export_csv(
     """Export the current filtered FindGPS view as CSV."""
     data = await overview(role=role, online=online, q=q, user=user)
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["kind", "id", "name", "role", "phone", "activity",
                 "lat", "lng", "last_ts", "online"])
     for e in data["entities"]:

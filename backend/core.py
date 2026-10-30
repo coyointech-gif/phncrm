@@ -186,9 +186,9 @@ def decode_token(token: str) -> dict:
 
 
 def set_auth_cookies(response, access: str, refresh: str):
-    response.set_cookie("access_token", access, httponly=True, secure=False,
+    response.set_cookie("access_token", access, httponly=True, secure=True,
                         samesite="lax", max_age=ACCESS_TOKEN_MINUTES * 60, path="/")
-    response.set_cookie("refresh_token", refresh, httponly=True, secure=False,
+    response.set_cookie("refresh_token", refresh, httponly=True, secure=True,
                         samesite="lax", max_age=REFRESH_TOKEN_DAYS * 86400, path="/")
 
 

@@ -23,6 +23,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 
 from core import db, get_current_user, require_roles, ROLE_SUPERADMIN, ROLE_ADMIN
+from core import SafeCsvWriter
 
 
 router = APIRouter(tags=["eagleeye"])

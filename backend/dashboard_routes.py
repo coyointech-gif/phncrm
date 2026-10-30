@@ -1,7 +1,9 @@
 """Dashboard KPIs + Audit Logs viewer / analytics / exports."""
 from __future__ import annotations
 
+import re
 import csv
+from core import SafeCsvWriter
 import io
 from datetime import datetime, timezone
 from typing import Optional
@@ -89,7 +91,7 @@ async def _build_query(
 ) -> dict:
     q: dict = {"tenant_id": tenant_id}
     if action:
-        q["action"] = {"$regex": action, "$options": "i"}
+        q["action"] = {"$regex": re.escape(action), "$options": "i"}
     if user_id:
         q["user_id"] = user_id
     ts: dict = {}
@@ -412,7 +414,7 @@ async def export_audit_csv(
     rows = await _enrich_actors(rows)
 
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(["Timestamp", "Action", "Actor", "Actor Email",
                  "Target", "IP", "Meta"])
     for r in rows:

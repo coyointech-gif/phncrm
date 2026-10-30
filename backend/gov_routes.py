@@ -17,6 +17,7 @@ action, params, ip, user_agent, timestamp} — tamper-evident read log.
 from __future__ import annotations
 
 import csv
+from core import SafeCsvWriter
 import io
 import os
 from datetime import datetime, timezone, timedelta
@@ -1018,7 +1019,7 @@ async def waste_report(period: str = "monthly", format: str = "json",
                                {"period": period, "format": format})
     if format == "csv":
         buf = io.StringIO()
-        w = csv.writer(buf)
+        w = SafeCsvWriter(buf)
         w.writerow(["Waste Type", "Category", "Bags", "Kg", "CO2 kg"])
         for r in out:
             w.writerow([r["waste_name"], r.get("category", ""),

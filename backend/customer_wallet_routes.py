@@ -13,6 +13,7 @@ Storage:
 """
 from datetime import datetime, timezone
 from typing import Optional, List
+import re
 import asyncio
 import logging
 
@@ -474,9 +475,9 @@ async def crm_wallet_customers(
 
     if q:
         query.setdefault("$and", []).append({"$or": [
-            {"name": {"$regex": q, "$options": "i"}},
-            {"phone": {"$regex": q, "$options": "i"}},
-            {"customer_code": {"$regex": q, "$options": "i"}},
+            {"name": {"$regex": re.escape(q), "$options": "i"}},
+            {"phone": {"$regex": re.escape(q), "$options": "i"}},
+            {"customer_code": {"$regex": re.escape(q), "$options": "i"}},
         ]})
 
     projection = {

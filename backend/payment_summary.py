@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from core import db, new_id, now_iso
+from core import SafeCsvWriter
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -41,7 +42,7 @@ def period_range(period: str) -> tuple:
 
 def csv_response(filename: str, header: list, rows: list) -> StreamingResponse:
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(header)
     for r in rows:
         w.writerow(["" if v is None else v for v in r])

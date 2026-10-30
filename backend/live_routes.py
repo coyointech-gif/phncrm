@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime, timezone, timedelta
 import csv, io
+from core import SafeCsvWriter
 from core import (
     db, get_current_user, audit, new_id, now_iso, require_roles,
     ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER,
@@ -283,7 +284,7 @@ async def export_alerts_csv(
             name_map[u["id"]] = u.get("name") or ""
 
     buf = io.StringIO()
-    writer = csv.writer(buf)
+    writer = SafeCsvWriter(buf)
     writer.writerow([
         "created_at", "severity", "type", "message", "status",
         "handled_by", "handled_at", "staff_id", "subject_id",

@@ -107,6 +107,12 @@ async def me_translation_enabled(cust: dict = Depends(get_current_customer)):
 async def customer_translate(body: TranslateIn, cust: dict = Depends(get_current_customer)):
     if not await _cust_translation_on(cust["tenant_id"]):
         raise HTTPException(403, "Chat translation is turned off")
+    from datetime import datetime, timezone
+    bucket = f"me-translate:{cust['id']}:{datetime.now(timezone.utc).strftime('%Y%m%d%H')}"
+    hit = await db.rate_limits.find_one_and_update({"_id": bucket}, {"$inc": {"n": 1}, "$setOnInsert": {"at": datetime.now(timezone.utc)}},
+                                                   upsert=True, return_document=True)
+    if hit["n"] > 40:
+        raise HTTPException(429, "Translation limit reached — please try again later")
     if body.message_id:
         m = await db.chat_messages.find_one({"id": body.message_id, "tenant_id": cust["tenant_id"]}, {"_id": 0, "conversation_id": 1})
         if not m or not await db.chat_conversations.count_documents(

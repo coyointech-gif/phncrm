@@ -19,6 +19,7 @@ Deliberately compact plumbing layer, deeper flows land in later
 iterations (DGCA API, real ABDM Gateway signatures, Karunya claim
 XMLs).
 """
+import re
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -2578,7 +2579,7 @@ async def airq_locations(type: Literal["state", "district", "lsgd", "ward"],
     Enables the admin Pad Approval modal to render dependent dropdowns."""
     filt = {"tenant_id": user["tenant_id"], "type": type}
     if parent_id: filt["parent_id"] = parent_id
-    if q: filt["name"] = {"$regex": q, "$options": "i"}
+    if q: filt["name"] = {"$regex": re.escape(q), "$options": "i"}
     rows = await db.locations.find(
         filt, {"_id": 0, "id": 1, "name": 1, "parent_id": 1}).sort(
         "name", 1).to_list(500)

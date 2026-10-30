@@ -21,6 +21,7 @@ Design choices:
     fine; large files should live behind the existing `/api/media` mount,
     but we keep the v1 simple).
 """
+import re
 import base64
 import logging
 from datetime import datetime, timezone, timedelta, date as date_cls
@@ -615,8 +616,8 @@ async def cust_list_doctors(specialty: Optional[str] = None,
              "subcategory": "doctor"}
     if q:
         qdoc["$or"] = [
-            {"name": {"$regex": q, "$options": "i"}},
-            {"business_name": {"$regex": q, "$options": "i"}},
+            {"name": {"$regex": re.escape(q), "$options": "i"}},
+            {"business_name": {"$regex": re.escape(q), "$options": "i"}},
         ]
     partners = await db.service_partners.find(qdoc, {"_id": 0}).to_list(500)
     out = []
@@ -794,8 +795,8 @@ async def cust_list_lab_partners(q: Optional[str] = None,
              "subcategory": "lab"}
     if q:
         qdoc["$or"] = [
-            {"name": {"$regex": q, "$options": "i"}},
-            {"business_name": {"$regex": q, "$options": "i"}},
+            {"name": {"$regex": re.escape(q), "$options": "i"}},
+            {"business_name": {"$regex": re.escape(q), "$options": "i"}},
         ]
     partners = await db.service_partners.find(qdoc, {"_id": 0}).to_list(500)
     out = []
@@ -821,7 +822,7 @@ async def cust_list_lab_tests(pid: str,
     await _get_partner_or_404(pid, cust["tenant_id"], {"lab"})
     qdoc = {"partner_id": pid, "is_active": True}
     if q:
-        qdoc["name"] = {"$regex": q, "$options": "i"}
+        qdoc["name"] = {"$regex": re.escape(q), "$options": "i"}
     tests = await db.lab_tests.find(qdoc, {"_id": 0}).sort("name", 1).to_list(2000)
     return {"tests": tests}
 

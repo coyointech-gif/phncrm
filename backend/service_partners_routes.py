@@ -14,6 +14,7 @@ Auth model mirrors the existing admin pattern:
   POST /api/service-partners/login/verify    → returns JWT
 JWT `type` is "service_partner" so it can't be confused with admin tokens.
 """
+import re
 import logging
 import secrets
 from datetime import datetime, timezone, timedelta
@@ -249,10 +250,10 @@ async def admin_list_partners(category: Optional[str] = None,
         q_doc["is_active"] = is_active
     if q:
         q_doc["$or"] = [
-            {"name": {"$regex": q, "$options": "i"}},
-            {"business_name": {"$regex": q, "$options": "i"}},
-            {"email": {"$regex": q, "$options": "i"}},
-            {"phone": {"$regex": q, "$options": "i"}},
+            {"name": {"$regex": re.escape(q), "$options": "i"}},
+            {"business_name": {"$regex": re.escape(q), "$options": "i"}},
+            {"email": {"$regex": re.escape(q), "$options": "i"}},
+            {"phone": {"$regex": re.escape(q), "$options": "i"}},
         ]
     rows = await db.service_partners.find(
         q_doc, {"_id": 0}).sort("created_at", -1).to_list(2000)

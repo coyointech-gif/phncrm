@@ -13,6 +13,8 @@ A daily 00:05 sweep marks past overrides as expired.
 Every change lands in `assignment_history` for the audit trail.
 """
 from __future__ import annotations
+from core import SafeCsvWriter
+import re
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
@@ -1274,7 +1276,7 @@ async def my_responsible_customers(
         match["service_days"] = day.lower()
     if q:
         ql = q.strip()
-        rex = {"$regex": ql, "$options": "i"}
+        rex = {"$regex": re.escape(ql), "$options": "i"}
         match["$or"] = [{"name": rex}, {"phone": rex},
                         {"customer_code": rex}, {"alternate_phone": rex}]
 

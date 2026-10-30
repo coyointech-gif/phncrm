@@ -120,9 +120,9 @@ async def list_admin(
         q["status"] = status
     if search:
         q["$or"] = [
-            {"title": {"$regex": search, "$options": "i"}},
-            {"summary": {"$regex": search, "$options": "i"}},
-            {"category": {"$regex": search, "$options": "i"}},
+            {"title": {"$regex": re.escape(search), "$options": "i"}},
+            {"summary": {"$regex": re.escape(search), "$options": "i"}},
+            {"category": {"$regex": re.escape(search), "$options": "i"}},
         ]
     rows = await db.publications.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
     return rows
@@ -330,10 +330,15 @@ async def upload_media(file: UploadFile = File(...),
     ext_map = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
                "image/gif": "gif", "application/pdf": "pdf"}
     mime = file.content_type or "application/octet-stream"
-    ext = ext_map.get(mime, (file.filename or "bin").rsplit(".", 1)[-1].lower()[:5] or "bin")
+    ext = ext_map.get(mime)
+    if not ext:
+        raise HTTPException(400, "Only JPG, PNG, WEBP, GIF images or PDF files are allowed")
     data = await file.read()
     if len(data) > 10 * 1024 * 1024:
         raise HTTPException(400, "File exceeds 10MB limit")
+    magic = {"jpg": (b"\xff\xd8",), "png": (b"\x89PNG",), "gif": (b"GIF8",), "pdf": (b"%PDF",), "webp": (b"RIFF",)}
+    if not data.startswith(magic[ext]):
+        raise HTTPException(400, "File content does not match its type")
     fname = f"{new_id()}.{ext}"
     (MEDIA_DIR / fname).write_bytes(data)
     url = f"/api/media/{fname}"

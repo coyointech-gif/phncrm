@@ -8,6 +8,7 @@ Endpoints:
   /admin/hospitals/lookup        Search dropdown for the service-partner form
   /me/hospitals/attached         Customer — attached to a given ambulance partner
 """
+import re
 import io
 import csv
 import uuid
@@ -19,6 +20,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from core import db, new_id, now_iso, require_roles, audit, get_current_customer
+from core import SafeCsvWriter
 
 ADMIN_DEP = require_roles("superadmin", "admin")
 CUST_DEP = Depends(get_current_customer)
@@ -84,9 +86,9 @@ async def list_hospitals(
     query = _scope(user)
     if q:
         query["$or"] = [
-            {"name": {"$regex": q, "$options": "i"}},
-            {"speciality": {"$regex": q, "$options": "i"}},
-            {"district": {"$regex": q, "$options": "i"}},
+            {"name": {"$regex": re.escape(q), "$options": "i"}},
+            {"speciality": {"$regex": re.escape(q), "$options": "i"}},
+            {"district": {"$regex": re.escape(q), "$options": "i"}},
         ]
     if state: query["state"] = state
     if district: query["district"] = district
@@ -101,7 +103,7 @@ async def hospital_lookup(q: Optional[str] = None, limit: int = 30,
     """Lightweight search — used by the ambulance-partner attach-hospital picker."""
     query = {**_scope(user), "is_active": True}
     if q:
-        query["name"] = {"$regex": q, "$options": "i"}
+        query["name"] = {"$regex": re.escape(q), "$options": "i"}
     docs = await db.hospitals.find(
         query,
         {"_id": 0, "id": 1, "name": 1, "district": 1, "state": 1,
@@ -118,7 +120,7 @@ async def hospital_lookup(q: Optional[str] = None, limit: int = 30,
 async def download_csv_template(user: dict = Depends(ADMIN_DEP)):
     """Blank CSV template with all supported columns + 2 sample rows."""
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = SafeCsvWriter(buf)
     w.writerow(CSV_COLUMNS)
     for row in _SAMPLE_ROWS:
         w.writerow(row)

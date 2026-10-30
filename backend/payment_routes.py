@@ -932,8 +932,18 @@ def _normalise_phone10(s: str) -> Optional[str]:
     return None
 
 
+def _mask_name(n):
+    parts = (n or "").split()
+    return " ".join(p[0] + "*" * max(1, len(p) - 2) + (p[-1] if len(p) > 2 else "") for p in parts) or None
+
+
+def _mask_phone(p):
+    d = "".join(ch for ch in (p or "") if ch.isdigit())
+    return ("•" * 6 + d[-4:]) if len(d) >= 4 else None
+
+
 @router.get("/public/quickpay/lookup")
-async def quickpay_lookup(q: str):
+async def quickpay_lookup(q: str, request: Request):
     """Search customers globally by phone number OR customer_code and
     return every match with their outstanding balance. Cross-tenant on
     purpose — QuickPay is a walk-up flow, we don't know which tenant
@@ -942,19 +952,25 @@ async def quickpay_lookup(q: str):
     if len(q) < 4:
         raise HTTPException(400, "Enter at least 4 characters")
 
+    # per-IP throttle: 20 lookups / 10 min (anti-enumeration)
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0].strip()
+    bucket = f"quickpay:{ip}:{datetime.now(timezone.utc).strftime('%Y%m%d%H')}{datetime.now(timezone.utc).minute // 10}"
+    hit = await db.rate_limits.find_one_and_update({"_id": bucket}, {"$inc": {"n": 1}, "$setOnInsert": {"at": datetime.now(timezone.utc)}},
+                                                   upsert=True, return_document=True)
+    if hit["n"] > 20:
+        raise HTTPException(429, "Too many lookups — please try again in a few minutes")
+
+    # exact matches only: full 10-digit phone or full customer code
     phone10 = _normalise_phone10(q)
-    conds: list = []
-    if phone10:
+    conds: list = [{"customer_code": q.upper()}]
+    if phone10 and len(phone10) == 10:
         conds.append({"phone_normalized": phone10})
-        conds.append({"phone": {"$regex": phone10 + "$"}})
-    conds.append({"customer_code": q.upper()})
-    conds.append({"customer_code": {"$regex": _re.escape(q), "$options": "i"}})
+        conds.append({"phone": {"$regex": "^(\\+?91)?" + phone10 + "$"}})
 
     matches = await db.customers.find(
-        {"$or": conds, "status": {"$ne": "archived"}},
-        {"_id": 0, "id": 1, "name": 1, "phone": 1, "phone_normalized": 1,
-          "customer_code": 1, "tenant_id": 1, "address": 1},
-    ).limit(10).to_list(10)
+        {"$or": conds, "status": {"$ne": "archived"}, "deleted_at": None},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "customer_code": 1, "tenant_id": 1},
+    ).limit(3).to_list(3)
 
     out = []
     for c in matches:
@@ -971,8 +987,8 @@ async def quickpay_lookup(q: str):
         ) if hasattr(db, "tenants") else None
         out.append({
             "customer_id":   c["id"],
-            "name":          c.get("name"),
-            "phone":         c.get("phone"),
+            "name":          _mask_name(c.get("name")),
+            "phone":         _mask_phone(c.get("phone")),
             "customer_code": c.get("customer_code"),
             "tenant_id":     c["tenant_id"],
             "tenant_name":   (tenant or {}).get("name"),

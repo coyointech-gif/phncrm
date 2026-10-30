@@ -318,6 +318,8 @@ async def register(body: RegisterIn, request: Request, response: Response,
         raise HTTPException(status_code=403, detail="Only admin can register users")
     if body.role not in ALL_ROLES:
         raise HTTPException(status_code=400, detail="Invalid role")
+    if body.role in ("superadmin", "admin") and actor["role"] != "superadmin":
+        raise HTTPException(status_code=403, detail="Only superadmin can create admin or superadmin accounts")
     email = body.email.lower().strip()
     if await db.users.find_one({"email": email}):
         raise HTTPException(status_code=400, detail="Email already registered")

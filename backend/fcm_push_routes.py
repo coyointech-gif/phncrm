@@ -45,12 +45,17 @@ def _init_firebase():
     try:
         import firebase_admin
         from firebase_admin import credentials
+        sa_json = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
         sa_path = os.environ.get("FIREBASE_SERVICE_ACCOUNT")
-        if not sa_path or not os.path.exists(sa_path):
+        if sa_json:
+            import json as _json
+            cred = credentials.Certificate(_json.loads(sa_json))
+        elif sa_path and os.path.exists(sa_path):
+            cred = credentials.Certificate(sa_path)
+        else:
             log.warning("Firebase service account not found; FCM disabled")
             _firebase_ready = True
             return None
-        cred = credentials.Certificate(sa_path)
         _firebase_app = firebase_admin.initialize_app(cred)
         _firebase_ready = True
         log.info("Firebase Admin initialised for project %s",
@@ -172,7 +177,7 @@ async def unregister_token(body: TokenBody,
 async def get_config(cust: dict = Depends(get_current_customer)):
     """Public FCM SDK config for the customer app (safe to expose)."""
     return {
-        "enabled": bool(os.environ.get("FIREBASE_SERVICE_ACCOUNT")),
+        "enabled": bool(os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON") or os.environ.get("FIREBASE_SERVICE_ACCOUNT")),
         "vapid_public_key": os.environ.get("FCM_VAPID_PUBLIC_KEY") or None,
         "project_id":       os.environ.get("FIREBASE_PROJECT_ID") or None,
         "api_key":          os.environ.get("FIREBASE_WEB_API_KEY") or None,

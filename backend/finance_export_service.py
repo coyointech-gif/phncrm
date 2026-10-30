@@ -8,6 +8,7 @@ totals, and the tenant UPI QR image).
 from __future__ import annotations
 import io
 import csv
+from core import SafeCsvWriter
 import base64
 from datetime import datetime, timezone
 from typing import Optional
@@ -76,7 +77,7 @@ def _draw_upi_asset(c, upi_qr_image: str, x: float, y: float, size: float):
 
 def build_invoices_csv(rows: list[dict]) -> bytes:
     buf = io.StringIO()
-    writer = csv.writer(buf)
+    writer = SafeCsvWriter(buf)
     writer.writerow([
         "Invoice No", "Date", "Customer", "Phone", "Items",
         "Subtotal", "GST", "Total", "Status", "Payment Method",

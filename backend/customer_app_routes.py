@@ -1,4 +1,5 @@
 """Customer-side Mobile Dashboard APIs: OTP login, profile, bookings, tracking, dues, certificates."""
+import re
 import io
 import asyncio
 import os
@@ -1007,8 +1008,8 @@ async def list_partners_for_customer(
         qdoc["subcategory"] = subcategory
     if q:
         qdoc["$or"] = [
-            {"name": {"$regex": q, "$options": "i"}},
-            {"business_name": {"$regex": q, "$options": "i"}},
+            {"name": {"$regex": re.escape(q), "$options": "i"}},
+            {"business_name": {"$regex": re.escape(q), "$options": "i"}},
         ]
     rows = await db.service_partners.find(qdoc, {"_id": 0}).to_list(2000)
     if near_lat is None or near_lng is None:

@@ -20,6 +20,7 @@ Ships three primitives so every later Health-arm feature has a home:
 Everything is superadmin/admin gated for now; customer-app endpoints
 will be layered on in Wave 2.
 """
+import re
 import logging
 from datetime import datetime, timezone
 from typing import Optional, List, Literal
@@ -320,9 +321,9 @@ async def list_health_partners(subcategory: Optional[str] = None,
         qdoc["is_active"] = active
     if q:
         qdoc["$and"] = [{"$or": [
-            {"name": {"$regex": q, "$options": "i"}},
-            {"business_name": {"$regex": q, "$options": "i"}},
-            {"email": {"$regex": q, "$options": "i"}},
+            {"name": {"$regex": re.escape(q), "$options": "i"}},
+            {"business_name": {"$regex": re.escape(q), "$options": "i"}},
+            {"email": {"$regex": re.escape(q), "$options": "i"}},
         ]}]
     rows = await db.service_partners.find(qdoc, {"_id": 0}).sort(
         "created_at", -1).to_list(2000)
@@ -369,9 +370,9 @@ async def list_hsr(status: Optional[str] = None,
         qdoc["service_code"] = service_code
     if q:
         qdoc["$or"] = [
-            {"customer_name": {"$regex": q, "$options": "i"}},
-            {"customer_phone": {"$regex": q, "$options": "i"}},
-            {"hsr_no": {"$regex": q, "$options": "i"}},
+            {"customer_name": {"$regex": re.escape(q), "$options": "i"}},
+            {"customer_phone": {"$regex": re.escape(q), "$options": "i"}},
+            {"hsr_no": {"$regex": re.escape(q), "$options": "i"}},
         ]
     rows = await db.health_service_requests.find(qdoc, {"_id": 0}).sort(
         "created_at", -1).limit(limit).to_list(limit)
@@ -496,10 +497,10 @@ async def list_health_bookings(type: Optional[str] = None,
     elif payment == "unpaid":
         qdoc["payment_status"] = {"$ne": "paid"}
     if q:
-        qdoc["$or"] = [{"no": {"$regex": q, "$options": "i"}},
-                       {"customer_phone": {"$regex": q, "$options": "i"}},
-                       {"partner_name": {"$regex": q, "$options": "i"}},
-                       {"details.patient_name": {"$regex": q, "$options": "i"}}]
+        qdoc["$or"] = [{"no": {"$regex": re.escape(q), "$options": "i"}},
+                       {"customer_phone": {"$regex": re.escape(q), "$options": "i"}},
+                       {"partner_name": {"$regex": re.escape(q), "$options": "i"}},
+                       {"details.patient_name": {"$regex": re.escape(q), "$options": "i"}}]
     rows = await db.health_bookings.find(qdoc, {"_id": 0, "timeline": 0}).sort(
         "created_at", -1).limit(limit).to_list(limit)
     for r in rows:
