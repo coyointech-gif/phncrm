@@ -747,7 +747,6 @@ async def _resolve_lsgd_by_name(tid: str, name: str) -> Optional[dict]:
     if exact:
         return exact
     # Fallback: case-insensitive regex match (anchored, escaped)
-    import re
     pat = re.compile(f"^{re.escape(name)}$", re.IGNORECASE)
     return await db.locations.find_one(
         {"tenant_id": tid, "type": "lsgd", "name": {"$regex": pat}},
@@ -777,7 +776,6 @@ async def _resolve_ward_in_lsgd(tid: str, lsgd_id: str, ward_ref: str) -> Option
     if w:
         return w
     # Case-insensitive fallback
-    import re
     pat = re.compile(f"^{re.escape(ref)}$", re.IGNORECASE)
     return await db.locations.find_one(
         {"tenant_id": tid, "type": "ward", "parent_id": lsgd_id,

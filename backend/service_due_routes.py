@@ -32,9 +32,9 @@ def _age(d: Optional[str], today: date) -> Optional[int]:
         return None
 
 
-async def _base(tid: str) -> List[dict]:
+async def _base(tid: str, fresh: bool = False) -> List[dict]:
     hit = _CACHE.get(tid)
-    if hit and time.monotonic() - hit[0] < 120:
+    if hit and not fresh and time.monotonic() - hit[0] < 60:
         return hit[1]
     custs, srs, invs = await asyncio.gather(
         db.customers.find({"tenant_id": tid, "deleted_at": None, "status": {"$in": ["active", "approved"]}},
@@ -46,15 +46,16 @@ async def _base(tid: str) -> List[dict]:
             {"$sort": {"created_at": -1}},
             {"$group": {"_id": "$customer_id", "last_created": {"$max": "$created_at"},
                         "last_completed": {"$max": {"$cond": [{"$eq": ["$status", "COMPLETED"]},
-                                                              {"$ifNull": ["$completed_at", "$updated_at"]}, None]}},
+                                                              {"$ifNull": ["$completed_at", "$updated_at", "$scheduled_date", "$created_at"]}, None]}},
                         "open": {"$push": {"$cond": [{"$in": ["$status", list(OPEN)]},
                                                      {"id": "$id", "no": "$request_no", "at": "$created_at", "status": "$status",
                                                       "priority": "$priority", "source": "$source",
                                                       "staff": "$assigned_staff_name"}, "$$REMOVE"]}},
                         "cat": {"$first": "$service_category"}, "wcat": {"$first": "$waste_category"}}}]).to_list(20000),
         db.invoices.aggregate([
-            {"$match": {"tenant_id": tid, "status": {"$nin": ["cancelled", "void", "deleted"]}}},
+            {"$match": {"tenant_id": tid, "status": {"$nin": ["cancelled", "void", "deleted", "draft"]}}},
             {"$group": {"_id": "$customer_id", "last": {"$max": {"$ifNull": ["$date", "$created_at"]}}}}]).to_list(20000))
+    pk_names = {p["id"]: p.get("name") for p in await db.packages.find({"tenant_id": tid}, {"_id": 0, "id": 1, "name": 1}).to_list(2000)}
     sr_by = {s["_id"]: s for s in srs}
     inv_by = {i["_id"]: i["last"] for i in invs}
     rows = []
@@ -62,6 +63,7 @@ async def _base(tid: str) -> List[dict]:
         s = sr_by.get(c["id"], {})
         done, inv = _day(s.get("last_completed")), _day(inv_by.get(c["id"]))
         opn = sorted(s.get("open") or [], key=lambda o: (PRIO.get(o.get("priority") or "NORMAL", 3), o.get("at") or ""))
+        c["package_name"] = pk_names.get(c.get("package_id")) or c.get("package_name")
         rows.append({**c, "last_sr_created": _day(s.get("last_created")), "last_sr_completed": done, "last_invoice": inv,
                      "last_service": max([d for d in (done, inv) if d], default=None),
                      "open_sr": opn[0] if opn else None, "open_count": len(opn),
@@ -104,7 +106,7 @@ def _analysis(all_rows, matched, today):
     for r in all_rows:
         d = _age(r["last_service"], today)
         b["Never" if d is None else next(k for k, lim in BUCKETS if d <= lim)] += 1
-    opens = [r["open_sr"] for r in all_rows if r["open_sr"]]
+    opens = [r["open_sr"] for r in matched if r["open_sr"]]
     return {"total_customers": len(all_rows), "matched": len(matched),
             "buckets": [{"label": k, "count": b.get(k, 0)} for k, _ in BUCKETS] + [{"label": "Never", "count": b.get("Never", 0)}],
             "open_by_priority": dict(Counter(o.get("priority") or "NORMAL" for o in opens)),
@@ -119,8 +121,9 @@ def _analysis(all_rows, matched, today):
 async def service_due(mode: Literal["due", "open_delayed", "customer_requested"] = "due", days: int = 30, open_days: int = 3,
                       staff_id: Optional[str] = None, district_id: Optional[str] = None, lsgd_id: Optional[str] = None,
                       zone_id: Optional[str] = None, package_id: Optional[str] = None,
-                      has_open: Literal["any", "yes", "no"] = "any", limit: int = 300, user: dict = Depends(VIEW)):
-    rows = await _base(user["tenant_id"])
+                      has_open: Literal["any", "yes", "no"] = "any", limit: int = 300, fresh: bool = False,
+                      user: dict = Depends(VIEW)):
+    rows = await _base(user["tenant_id"], fresh)
     today = datetime.now(timezone.utc).date()
     matched = await asyncio.to_thread(_shape, rows, today, mode, max(0, days), max(0, open_days), staff_id,
                                       district_id, lsgd_id, zone_id, package_id, has_open)
@@ -154,18 +157,23 @@ async def bulk_create(body: BulkIn, user: dict = Depends(require_roles("superadm
         if not r.get("package_id"):
             failed.append({"customer_id": cid, "name": r["name"], "error": "No package on customer"})
             continue
+        sid = None
         try:
             sr = await create_request(ServiceRequestIn(
                 customer_id=cid, service_category=r.get("usual_category") or "bulk_pickup", waste_category=r.get("usual_waste"),
                 preferred_date=body.date, override_date=True, priority=body.priority, package_id=r["package_id"],
                 description=body.note or "Created from Service Due list", source="service_due"), user)
-            sid = sr["id"] if isinstance(sr, dict) else sr.id
+            sid = sr["id"]
+            entry = {"customer_id": cid, "name": r["name"], "sr_id": sid, "request_no": sr.get("request_no")}
             staff = body.staff_id or r.get("responsible_field_staff_id")
             if staff:
-                await schedule_request(sid, ScheduleIn(scheduled_date=body.date, assigned_staff_id=staff), user)
-            created.append({"customer_id": cid, "name": r["name"], "sr_id": sid, "request_no": sr.get("request_no") if isinstance(sr, dict) else None})
-        except HTTPException as e:
-            failed.append({"customer_id": cid, "name": r["name"], "error": str(e.detail)})
+                try:
+                    await schedule_request(sid, ScheduleIn(scheduled_date=body.date, assigned_staff_id=staff), user)
+                except HTTPException as e:
+                    entry["warning"] = f"Created but not scheduled: {e.detail}"
+            created.append(entry)
+        except Exception as e:  # noqa: BLE001 — keep the batch going
+            failed.append({"customer_id": cid, "name": r["name"], "error": str(getattr(e, "detail", e))[:200]})
     _CACHE.pop(tid, None)
     await audit(tid, user["id"], "service_due.bulk_create", "", meta={"created": len(created), "failed": len(failed)})
     return {"created": created, "failed": failed}

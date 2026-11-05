@@ -1,0 +1,43 @@
+{
+  "summary": "Iter 276 test of Service Due / Delayed (Operations > Assign Field & Office Staff > assign-tab-service-due). Backend: 13/13 pytest pass in test_iter276_service_due.py. Covered: modes, the days and open_days params, all filters, has_open, analysis buckets summing to the total, the last_service rule, customer_requested sort order, 422 for an invalid mode or date, office can view, office gets 403 on bulk create, and mixed bulk create (1 created SCHEDULED with the chosen staff/date/priority and source=service_due; skipped 'No package on customer', 'Package not found', 'Customer not found or inactive'). Frontend: the tab, the 3 mode buttons, the due-days and due-open-days inputs, the district filter narrowing the LSGD list (910 to 85), the zone/package/has-open filters, the analysis panel, select-all, the bulk bar, the skip toast and a UI bulk create (SR2601558 URGENT, Meera Nair, 2026-11-10, SCHEDULED) all work. Two real defects: (1) completed SRs without completed_at/updated_at (247 of 252) are ignored, so 2035 of 2042 customers show 'Never' serviced; (2) the Package column shows 'None' for every customer because customers.package_name is never set.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/operations/service-due (_base aggregation)", "issue": "last_completed uses $ifNull(completed_at, updated_at). In this DB 247 of 252 COMPLETED SRs are sync-imported and have neither field (only scheduled_date/created_at/sync_imported_at), so their customers get last_sr_completed=null. Result: the 'Never' bucket is 2035 of 2042 and the due list is mostly false 'Never'. Fix: fall back through completed_at -> updated_at -> scheduled_date -> created_at.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/operations/service-due/create-srs", "issue": "If create_request succeeds but schedule_request raises HTTPException, the SR still exists (and the WhatsApp has gone out) but the customer is reported under 'failed'. Non-HTTP exceptions (e.g. a pydantic ValidationError from ServiceRequestIn) are not caught, so they 500 the whole batch after earlier SRs were already created."},
+      {"endpoint": "GET /api/operations/service-due", "issue": "Invoice aggregation only excludes cancelled/void/deleted, so 'draft' invoices count as service evidence. Consider counting only issued/active invoices."},
+      {"endpoint": "GET /api/operations/service-due", "issue": "Analysis open_by_priority and customer_requested_open are computed over all customers, but the UI shows them under the 'This list' card. Either compute them from matched or relabel."},
+      {"endpoint": "_CACHE (120s, per worker)", "issue": "SRs created or completed through other flows don't show for up to 2 minutes, and the cache is only cleared on the worker that handled the bulk create."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ServiceDueView table, Package column", "issue": "Shows red 'None' for every row, including customers with a valid package_id (e.g. manju nath, whose package is RED STAR). 0 of 1860 customers have package_name set. Resolve the name from package_id (the packages list is already fetched) or join it in the backend.", "selector": "[data-testid^='due-row-'] td:nth-child(4)", "priority": "MEDIUM"},
+      {"component": "BulkBar", "issue": "The bulk bar and create button are shown to office/office_staff roles, but the API returns 403 for them. Hide or disable it for non-permitted roles.", "selector": "[data-testid='due-bulk-bar']", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Staff filter", "issue": "The only staff with responsible customers ('sam', 7a11c9d5) is not in /api/staff and not in field_staff/users (stale reference), so due-staff can't filter them. This is a data issue; consider also listing staff names taken from the rows.", "affected_selectors": ["[data-testid='due-staff']"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter276_service_due.py", "/app/test_reports/pytest/iter276.xml"],
+  "action_items": [
+    "HIGH: In service_due_routes._base, change last_completed to $ifNull [completed_at, updated_at, scheduled_date, created_at] so imported COMPLETED SRs count",
+    "Show the package name in the Package column (map package_id to a name from /packages or join it in the backend)",
+    "In bulk_create, record created SRs even if scheduling fails (report e.g. 'created, schedule failed'), and catch generic exceptions per customer",
+    "Optional: exclude draft invoices; compute open_by_priority from matched rows; hide the bulk bar for office roles"
+  ],
+  "critical_code_review_comments": [
+    "The last_completed fallback misses scheduled_date/created_at, so the main metric is wrong for imported data",
+    "package_name is projected from customers, but the field is null tenant-wide",
+    "Bulk create runs sequentially and can partially commit; a non-HTTP error 500s mid-batch",
+    "Module-level cache isn't shared across workers"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter276_service_due.py"],
+  "success_rate": {"backend": "100% (13/13 tests); 1 data-correctness bug found in review", "frontend": "~90% (all flows work; Package column wrong)"},
+  "seed_data_creation": "Created 2 SRs via service_due: SR2601557 (API test, id 3f500094-532c-4aa1-8574-ac85d7a0d32e) and SR2601558 (UI, id 407067a1-6a17-4451-a141-e023f99f42d1), both for customer 8769131f (2 WhatsApps sent). Both set to status DELETED in Mongo afterwards.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens: run `set -a; . /app/backend/.env; set +a; python /tmp/mint276.py`, which writes /tmp/toks276.json with keys super/office (office user b0ec3a2d test_office_adf4b1f8@example.com role office). WARNING: test_bulk_create_mixed creates a real SR plus a WhatsApp each run; afterwards set source='service_due' SRs to DELETED. Server date is Nov 2026. Customers: no-package 89b3ec47 (Mael Jewels); bad package 81e1d715 (Praveen MVD). In customer_requested mode the valid customer appears (EMERGENCY SR2600193). Sonner toasts disappear after about 4s, so read them within that window."
+}

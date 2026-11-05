@@ -13675,3 +13675,18 @@ automatically without operator intervention.
 - /me/chat/translate: 40/hour per customer.
 - Firebase: fcm_push_routes reads FIREBASE_SERVICE_ACCOUNT_JSON (preferred) then file path; firebase-service-account.json added to .gitignore. PENDING USER: rotate key in Firebase console, provide new JSON via secrets card; then delete old file.
 - Tests: backend/tests/test_iter275_security_round2.py (4) + iter273/268 pass.
+
+## 2026-06 · Iter 276 — Service Due / Delayed tab (Operations → Assign Field & Office Staff)
+- backend/service_due_routes.py: GET /operations/service-due (modes due | open_delayed | customer_requested; days, open_days, staff_id, district/lsgd/zone, package, has_open, fresh). Last service = later of last COMPLETED SR (completed_at→updated_at→scheduled_date→created_at) and last non-draft invoice. Open SR = most urgent open (EMERGENCY>URGENT>HIGH>NORMAL). Analysis: day buckets (all customers), open-by-priority + customer-requested (filtered list), top zones/staff, avg days. 60s per-tenant cache, "Refresh now" bypasses.
+- POST /operations/service-due/create-srs (superadmin/admin/manager/coordinator): one staff (blank = customer's responsible staff) + one date + priority for all; reuses create_request + schedule_request; source "service_due"; skips customers with no/invalid package; "created but not scheduled" warnings; batch never 500s.
+- UI: ServiceDueView.jsx tab "Service due / delayed"; checkboxes + bulk bar only for permitted roles.
+- Tests: backend/tests/test_iter276_service_due.py (13 pass); iteration_273.json; follow-up fixes self-verified.
+- Data notes: ~1979 customers have no completed SR/invoice at all (imported); responsible staff "sam" is a stale reference not in staff list.
+
+## 2026-06 — Operations → Assign Field & Office Staff → "Services Due / Delayed" tab
+- Backend: `backend/service_due_routes.py` (GET /api/operations/service-due, POST /api/operations/service-due/create-srs), SR source `service_due`.
+- Frontend: `frontend/src/pages/operations/ServiceDueView.jsx` wired in `Assignments.jsx`.
+- Last service = later of last completed SR / last invoice. Filters: staff, area, package, no-service N days, open SR N days, priority. Analysis buckets.
+- Bulk: select customers → pick staff + date (user choice: SRs use the exact picked date) + priority → create SRs; customers without a package are skipped with reason.
+- Tests: backend/tests/test_iter276_service_due.py 13/13 pass; testing agent iteration_273 issues fixed. Lint F811 in customer_routes.py fixed.
+- Pending (separate): Firebase key rotation + FIREBASE_SERVICE_ACCOUNT_JSON secret (user skipped).

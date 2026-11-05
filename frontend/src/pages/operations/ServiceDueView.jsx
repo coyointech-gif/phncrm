@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api, formatApiError } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 
 const MODES = [["due", "No service for N days"], ["open_delayed", "Open SR delayed"], ["customer_requested", "Customer-requested SRs"]];
 const PRIO_CLS = { EMERGENCY: "bg-[#7F1D1D] text-white", URGENT: "bg-[#DC2626] text-white", HIGH: "bg-[#F59E0B] text-white", NORMAL: "bg-[#E5E7EB] text-[#374151]" };
@@ -22,7 +23,7 @@ function Analysis({ a, zoneName }) {
           </div>))}
       </div>
       <div className="bg-white border border-[#E5E2D9] rounded-lg p-3 text-xs space-y-1">
-        <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-1">This list</div>
+        <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-1">This list (filters applied)</div>
         <div><b className="text-lg" data-testid="due-matched">{a.matched}</b> customers · avg {a.avg_days_since} days since service</div>
         <div>Open SRs by priority: {Object.entries(a.open_by_priority).map(([k, v]) => <span key={k} className={`ml-1 px-1.5 rounded ${PRIO_CLS[k] || ""}`}>{k} {v}</span>)}</div>
         <div>Customer-requested open: <b>{a.customer_requested_open}</b></div>
@@ -46,6 +47,8 @@ function BulkBar({ ids, staff, onDone }) {
     try {
       const r = await api.post("/operations/service-due/create-srs", { customer_ids: ids, ...f, staff_id: f.staff_id || null }, { timeout: 120000 });
       toast.success(`${r.data.created.length} SR(s) created`);
+      const warn = r.data.created.filter(x => x.warning);
+      if (warn.length) toast.warning(`${warn.length} created but not scheduled — open them to schedule`);
       if (r.data.failed.length) toast.error(`${r.data.failed.length} skipped: ${r.data.failed.slice(0, 3).map(x => `${x.name || x.customer_id} (${x.error})`).join("; ")}`, { duration: 9000 });
       onDone();
     } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
@@ -71,10 +74,12 @@ export default function ServiceDueView({ staff, locations }) {
   const [picked, setPicked] = useState(new Set());
   const [packages, setPackages] = useState([]);
   const [tick, setTick] = useState(0);
+  const { user } = useAuth();
+  const canCreate = ["superadmin", "admin", "manager", "service_coordinator"].includes(user?.role);
   useEffect(() => { api.get("/packages").then(r => setPackages(r.data || [])).catch(() => {}); }, []);
   useEffect(() => {
     let live = true; setLoading(true);
-    const params = Object.fromEntries(Object.entries(f).filter(([, v]) => v !== ""));
+    const params = { ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== "")), ...(tick ? { fresh: true } : {}) };
     const t = setTimeout(() => api.get("/operations/service-due", { params, timeout: 60000 })
       .then(r => { if (live) { setData(r.data); setPicked(new Set()); } }).catch(e => live && toast.error(formatApiError(e)))
       .finally(() => live && setLoading(false)), 300);
@@ -83,6 +88,12 @@ export default function ServiceDueView({ staff, locations }) {
   const zoneName = useMemo(() => { const m = Object.fromEntries((locations.zones || []).map(z => [z.id, z.name])); return id => m[id] || (id === "none" ? "No zone" : "—"); }, [locations.zones]);
   const lsgds = f.district_id ? locations.lsgds.filter(l => l.parent_id === f.district_id) : locations.lsgds;
   const rows = data?.rows || [];
+  const staffOpts = useMemo(() => {
+    const m = new Map(staff.map(s => [s.id, s.name]));
+    rows.forEach(r => r.responsible_field_staff_id && !m.has(r.responsible_field_staff_id) && m.set(r.responsible_field_staff_id, r.responsible_field_staff_name || "Unknown staff"));
+    if (f.staff_id && !m.has(f.staff_id)) m.set(f.staff_id, "Selected staff");
+    return [...m].map(([id, name]) => ({ id, name }));
+  }, [staff, rows, f.staff_id]);
   const toggle = id => setPicked(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value, ...(k === "district_id" ? { lsgd_id: "" } : {}) });
   return (
@@ -94,7 +105,7 @@ export default function ServiceDueView({ staff, locations }) {
       <div className="flex flex-wrap items-center gap-2">
         {f.mode === "due" && <label className="text-xs">No service for ≥ <input type="number" min="0" value={f.days} onChange={set("days")} className={`${sel} w-16`} data-testid="due-days" /> days</label>}
         {f.mode === "open_delayed" && <label className="text-xs">Open SR older than ≥ <input type="number" min="0" value={f.open_days} onChange={set("open_days")} className={`${sel} w-16`} data-testid="due-open-days" /> days</label>}
-        <select value={f.staff_id} onChange={set("staff_id")} className={sel} data-testid="due-staff"><option value="">All staff</option>{staff.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+        <select value={f.staff_id} onChange={set("staff_id")} className={sel} data-testid="due-staff"><option value="">All staff</option>{staffOpts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         <select value={f.district_id} onChange={set("district_id")} className={sel} data-testid="due-district"><option value="">All districts</option>{locations.districts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
         <select value={f.lsgd_id} onChange={set("lsgd_id")} className={`${sel} max-w-[180px]`} data-testid="due-lsgd"><option value="">All LSGDs</option>{lsgds.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
         <select value={f.zone_id} onChange={set("zone_id")} className={sel} data-testid="due-zone"><option value="">All zones</option>{(locations.zones || []).map(z => <option key={z.id} value={z.id}>{z.name}</option>)}</select>
@@ -105,17 +116,18 @@ export default function ServiceDueView({ staff, locations }) {
       </div>
       {data && <Analysis a={data.analysis} zoneName={zoneName} />}
       <p className="text-[10px] text-[#8A8780]">{data?.rule}. Showing up to 300.</p>
-      {picked.size > 0 && <BulkBar ids={[...picked]} staff={staff} onDone={() => setTick(t => t + 1)} />}
+      <button onClick={() => setTick(t => t + 1)} className="text-[11px] underline text-[#2D5A27]" data-testid="due-refresh">Refresh now</button>
+      {canCreate && picked.size > 0 && <BulkBar ids={[...picked]} staff={staff} onDone={() => setTick(t => t + 1)} />}
       <div className="bg-white border border-[#E5E2D9] rounded-lg overflow-x-auto">
         <table className="w-full text-xs" data-testid="due-table">
           <thead className="bg-[#FAFAF7] text-[10px] uppercase tracking-wider text-[#5C5A55]"><tr>
-            <th className="p-2"><input type="checkbox" data-testid="due-select-all" checked={rows.length > 0 && picked.size === rows.length}
-              onChange={e => setPicked(e.target.checked ? new Set(rows.map(r => r.id)) : new Set())} /></th>
+            <th className="p-2">{canCreate && <input type="checkbox" data-testid="due-select-all" checked={rows.length > 0 && picked.size === rows.length}
+              onChange={e => setPicked(e.target.checked ? new Set(rows.map(r => r.id)) : new Set())} />}</th>
             {["Customer", "Zone", "Package", "Staff", "Last SR created", "Last SR completed", "Last invoice", "Days no service", "Open SR"].map(h => <th key={h} className="p-2 text-left">{h}</th>)}
           </tr></thead>
           <tbody>{rows.map(r => (
             <tr key={r.id} className="border-t border-[#F0EEE7] hover:bg-[#FAFAF7]" data-testid={`due-row-${r.id}`}>
-              <td className="p-2"><input type="checkbox" checked={picked.has(r.id)} onChange={() => toggle(r.id)} data-testid={`due-check-${r.id}`} /></td>
+              <td className="p-2">{canCreate && <input type="checkbox" checked={picked.has(r.id)} onChange={() => toggle(r.id)} data-testid={`due-check-${r.id}`} />}</td>
               <td className="p-2"><Link to={`/customers/${r.id}`} className="font-medium hover:underline">{r.name}</Link><div className="text-[10px] text-[#8A8780]">{r.customer_code} · {r.phone}</div></td>
               <td className="p-2">{zoneName(r.zone_id)}</td>
               <td className="p-2">{r.package_name || <span className="text-[#B91C1C]">None</span>}</td>
