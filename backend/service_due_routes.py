@@ -40,7 +40,7 @@ async def _base(tid: str, fresh: bool = False) -> List[dict]:
         db.customers.find({"tenant_id": tid, "deleted_at": None, "status": {"$in": ["active", "approved"]}},
                           {"_id": 0, "id": 1, "name": 1, "customer_code": 1, "phone": 1, "district_id": 1, "lsgd_id": 1,
                            "zone_id": 1, "package_id": 1, "package_name": 1, "responsible_field_staff_id": 1,
-                           "responsible_field_staff_name": 1}).to_list(20000),
+                           "responsible_field_staff_name": 1, "priority_tier": 1}).to_list(20000),
         db.service_requests.aggregate([
             {"$match": {"tenant_id": tid, "status": {"$ne": "DELETED"}}},
             {"$sort": {"created_at": -1}},
@@ -50,12 +50,13 @@ async def _base(tid: str, fresh: bool = False) -> List[dict]:
                         "open": {"$push": {"$cond": [{"$in": ["$status", list(OPEN)]},
                                                      {"id": "$id", "no": "$request_no", "at": "$created_at", "status": "$status",
                                                       "priority": "$priority", "source": "$source",
-                                                      "staff": "$assigned_staff_name"}, "$$REMOVE"]}},
+                                                      "staff": "$assigned_staff_name", "sched": "$scheduled_date"}, "$$REMOVE"]}},
                         "cat": {"$first": "$service_category"}, "wcat": {"$first": "$waste_category"}}}]).to_list(20000),
         db.invoices.aggregate([
             {"$match": {"tenant_id": tid, "status": {"$nin": ["cancelled", "void", "deleted", "draft"]}}},
             {"$group": {"_id": "$customer_id", "last": {"$max": {"$ifNull": ["$date", "$created_at"]}}}}]).to_list(20000))
     pk_names = {p["id"]: p.get("name") for p in await db.packages.find({"tenant_id": tid}, {"_id": 0, "id": 1, "name": 1}).to_list(2000)}
+    z_names = {z["id"]: z.get("name") for z in await db.health_zones.find({"tenant_id": tid}, {"_id": 0, "id": 1, "name": 1}).to_list(5000)}
     sr_by = {s["_id"]: s for s in srs}
     inv_by = {i["_id"]: i["last"] for i in invs}
     rows = []
@@ -64,15 +65,18 @@ async def _base(tid: str, fresh: bool = False) -> List[dict]:
         done, inv = _day(s.get("last_completed")), _day(inv_by.get(c["id"]))
         opn = sorted(s.get("open") or [], key=lambda o: (PRIO.get(o.get("priority") or "NORMAL", 3), o.get("at") or ""))
         c["package_name"] = pk_names.get(c.get("package_id")) or c.get("package_name")
+        c["zone_name"] = z_names.get(c.get("zone_id"))
+        missed = [o for o in opn if o.get("sched")]
         rows.append({**c, "last_sr_created": _day(s.get("last_created")), "last_sr_completed": done, "last_invoice": inv,
                      "last_service": max([d for d in (done, inv) if d], default=None),
+                     "missed_sr": min(missed, key=lambda o: str(o["sched"])) if missed else None,
                      "open_sr": opn[0] if opn else None, "open_count": len(opn),
                      "usual_category": s.get("cat"), "usual_waste": s.get("wcat")})
     _CACHE[tid] = (time.monotonic(), rows)
     return rows
 
 
-def _shape(rows, today, mode, days, open_days, staff_id, district_id, lsgd_id, zone_id, package_id, has_open):
+def _shape(rows, today, mode, days, open_days, staff_id, district_id, lsgd_id, zone_id, package_id, has_open, sort=None):
     out = []
     for r in rows:
         if staff_id and r.get("responsible_field_staff_id") != staff_id:
@@ -91,14 +95,48 @@ def _shape(rows, today, mode, days, open_days, staff_id, district_id, lsgd_id, z
             continue
         if mode == "customer_requested" and not (o and o.get("source") == "customer_app"):
             continue
-        out.append({**r, "days_since_service": since, "open_age": open_age})
-    if mode == "customer_requested":
-        out.sort(key=lambda r: (PRIO.get(r["open_sr"].get("priority") or "NORMAL", 3), -(r["open_age"] or 0)))
-    elif mode == "open_delayed":
-        out.sort(key=lambda r: -(r["open_age"] or 0))
-    else:
-        out.sort(key=lambda r: -(r["days_since_service"] if r["days_since_service"] is not None else 10 ** 6))
+        m = r.get("missed_sr")
+        missed_days = _age(str(m["sched"]), today) if m else None
+        if mode == "missed" and not (missed_days is not None and missed_days > 0):
+            continue
+        out.append({**r, "days_since_service": since, "open_age": open_age,
+                    "missed_days": missed_days if missed_days and missed_days > 0 else None})
+    out.sort(key=_sort_key(sort or DEFAULT_SORT[mode]))
     return out
+
+
+DEFAULT_SORT = {"due": "days_desc", "open_delayed": "open_desc", "customer_requested": "prio_high", "missed": "missed_desc"}
+_BIG = 10 ** 6
+
+
+def _num(v, desc):
+    return (-v if desc else v) if v is not None else _BIG
+
+
+def _txt(v):
+    return (0, v.strip().lower()) if v else (1, "")
+
+
+def _sort_key(sort):
+    desc = sort.endswith("_desc") or sort == "prio_high"
+    def prio(r):
+        o = r["open_sr"]
+        p = PRIO.get(o.get("priority") or "NORMAL", 3) if o else 4
+        return p if desc else (-p if o else _BIG)
+    dates = {"last_service": "last_service", "last_created": "last_sr_created", "last_invoice": "last_invoice"}
+    base = sort.rsplit("_", 1)[0]
+    if base in dates:
+        f = dates[base]
+        return lambda r: (_BIG, 0) if not r.get(f) else (0, -date.fromisoformat(r[f]).toordinal() if desc else date.fromisoformat(r[f]).toordinal())
+    return {
+        "days": lambda r: -_BIG if desc and r["days_since_service"] is None else _num(r["days_since_service"], desc),
+        "open": lambda r: _num(r["open_age"], desc),
+        "missed": lambda r: _num(r["missed_days"], desc),
+        "prio": lambda r: (prio(r), -(r["open_age"] or 0)),
+        "name": lambda r: _txt(r.get("name")),
+        "zone": lambda r: _txt(r.get("zone_name")),
+        "staff": lambda r: _txt(r.get("responsible_field_staff_name")),
+    }.get(base, lambda r: 0)
 
 
 def _analysis(all_rows, matched, today):
@@ -107,7 +145,9 @@ def _analysis(all_rows, matched, today):
         d = _age(r["last_service"], today)
         b["Never" if d is None else next(k for k, lim in BUCKETS if d <= lim)] += 1
     opens = [r["open_sr"] for r in matched if r["open_sr"]]
-    return {"total_customers": len(all_rows), "matched": len(matched),
+    missed = sum(1 for r in all_rows if r.get("missed_sr") and (_age(str(r["missed_sr"]["sched"]), today) or 0) > 0)
+    return {"total_customers": len(all_rows), "matched": len(matched), "missed_visits": missed,
+            "sr_created": len(opens), "sr_not_created": len(matched) - len(opens),
             "buckets": [{"label": k, "count": b.get(k, 0)} for k, _ in BUCKETS] + [{"label": "Never", "count": b.get("Never", 0)}],
             "open_by_priority": dict(Counter(o.get("priority") or "NORMAL" for o in opens)),
             "customer_requested_open": sum(1 for o in opens if o.get("source") == "customer_app"),
@@ -118,16 +158,20 @@ def _analysis(all_rows, matched, today):
 
 
 @router.get("/operations/service-due")
-async def service_due(mode: Literal["due", "open_delayed", "customer_requested"] = "due", days: int = 30, open_days: int = 3,
+async def service_due(mode: Literal["due", "open_delayed", "customer_requested", "missed"] = "due", days: int = 30, open_days: int = 3,
                       staff_id: Optional[str] = None, district_id: Optional[str] = None, lsgd_id: Optional[str] = None,
                       zone_id: Optional[str] = None, package_id: Optional[str] = None,
-                      has_open: Literal["any", "yes", "no"] = "any", limit: int = 300, fresh: bool = False,
+                      has_open: Literal["any", "yes", "no"] = "any", sort: Optional[str] = None,
+                      page: int = 1, limit: int = 100, fresh: bool = False,
                       user: dict = Depends(VIEW)):
     rows = await _base(user["tenant_id"], fresh)
     today = datetime.now(timezone.utc).date()
     matched = await asyncio.to_thread(_shape, rows, today, mode, max(0, days), max(0, open_days), staff_id,
-                                      district_id, lsgd_id, zone_id, package_id, has_open)
-    return {"rows": matched[:max(1, min(limit, 1000))], "analysis": await asyncio.to_thread(_analysis, rows, matched, today),
+                                      district_id, lsgd_id, zone_id, package_id, has_open, sort)
+    limit, page = max(1, min(limit, 500)), max(1, page)
+    return {"rows": matched[(page - 1) * limit: page * limit], "total": len(matched), "page": page, "limit": limit,
+            "all_ids": [r["id"] for r in matched],
+            "analysis": await asyncio.to_thread(_analysis, rows, matched, today),
             "rule": "Last service = later of last completed SR and last invoice date"}
 
 
