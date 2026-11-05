@@ -13697,3 +13697,8 @@ automatically without operator intervention.
 - Sort dropdown on all sub-tabs (days, open SR age, missed, priority, last service/SR/invoice dates, name/zone/staff A–Z/Z–A); unknown sort → tab default.
 - New "Missed visits" sub-tab: open SR scheduled for a past date and still not completed; tap-to-call customer phone.
 - Tests: test_iter276 + test_iter277 = 31 pass; testing agent iteration_277 bugs (Z–A sorts, has_open leak) fixed.
+
+## 2026-06 — "All customers service dues" (iter 278)
+- "No service for N days" sub-tab renamed "All customers service dues"; N-days box removed, every active customer listed (with or without SR).
+- Each row: days since last service + due date (last service + weekly 7 / bi-weekly 14 / monthly 30; on-demand = no due date; missing = weekly) + overdue / due today / due in Nd.
+- Sorts added: days overdue largest↔smallest (tab default), due date earliest/latest. Never-serviced customers sort last on due sorts.

@@ -4,8 +4,10 @@ import { toast } from "sonner";
 import { api, formatApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 
-const MODES = [["due", "No service for N days"], ["missed", "Missed visits"], ["open_delayed", "Open SR delayed"], ["customer_requested", "Customer-requested SRs"]];
-const SORTS = [["", "Default for this tab"], ["days_desc", "Most days without service"], ["days_asc", "Fewest days without service"],
+const MODES = [["due", "All customers service dues"], ["missed", "Missed visits"], ["open_delayed", "Open SR delayed"], ["customer_requested", "Customer-requested SRs"]];
+const SORTS = [["", "Default for this tab"], ["overdue_desc", "Days overdue: largest to smallest"], ["overdue_asc", "Days overdue: smallest to largest"],
+  ["due_date_asc", "Due date: earliest first"], ["due_date_desc", "Due date: latest first"],
+  ["days_desc", "Days since service: largest to smallest"], ["days_asc", "Days since service: smallest to largest"],
   ["missed_desc", "Longest missed visit"], ["missed_asc", "Most recent missed visit"],
   ["open_desc", "Oldest open SR"], ["open_asc", "Newest open SR"], ["prio_high", "Highest priority first"], ["prio_low", "Lowest priority first"],
   ["last_service_asc", "Last service: oldest first"], ["last_service_desc", "Last service: newest first"],
@@ -97,7 +99,7 @@ function BulkBar({ ids, staff, onDone }) {
 }
 
 export default function ServiceDueView({ staff, locations }) {
-  const [f, setF] = useState({ mode: "due", days: 30, open_days: 3, staff_id: "", district_id: "", lsgd_id: "", zone_id: "", package_id: "", has_open: "any", sort: "" });
+  const [f, setF] = useState({ mode: "due", open_days: 3, staff_id: "", district_id: "", lsgd_id: "", zone_id: "", package_id: "", has_open: "any", sort: "" });
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -134,7 +136,6 @@ export default function ServiceDueView({ staff, locations }) {
           className={`h-8 px-3 rounded-full text-xs font-semibold border ${f.mode === k ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9]"}`}>{l}</button>))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {f.mode === "due" && <label className="text-xs">No service for ≥ <input type="number" min="0" value={f.days} onChange={set("days")} className={`${sel} w-16`} data-testid="due-days" /> days</label>}
         {f.mode === "open_delayed" && <label className="text-xs">Open SR older than ≥ <input type="number" min="0" value={f.open_days} onChange={set("open_days")} className={`${sel} w-16`} data-testid="due-open-days" /> days</label>}
         <select value={f.staff_id} onChange={set("staff_id")} className={sel} data-testid="due-staff"><option value="">All staff</option>{staffOpts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         <select value={f.district_id} onChange={set("district_id")} className={sel} data-testid="due-district"><option value="">All districts</option>{locations.districts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
@@ -160,7 +161,7 @@ export default function ServiceDueView({ staff, locations }) {
           <thead className="bg-[#FAFAF7] text-[10px] uppercase tracking-wider text-[#5C5A55]"><tr>
             <th className="p-2">{canCreate && <input type="checkbox" data-testid="due-select-all" checked={rows.length > 0 && rows.every(r => picked.has(r.id))}
               onChange={e => setPicked(p => { const n = new Set(p); rows.forEach(r => e.target.checked ? n.add(r.id) : n.delete(r.id)); return n; })} />}</th>
-            {["Customer", "Zone", "Package", "Staff", "Last SR created", "Last SR completed", "Last invoice", "Days no service", "SR status", "Missed visit"].map(h => <th key={h} className="p-2 text-left">{h}</th>)}
+            {["Customer", "Zone", "Package", "Staff", "Last SR created", "Last SR completed", "Last invoice", "Days since service", "Due date", "Overdue", "SR status", "Missed visit"].map(h => <th key={h} className="p-2 text-left">{h}</th>)}
           </tr></thead>
           <tbody>{rows.map(r => (
             <tr key={r.id} className="border-t border-[#F0EEE7] hover:bg-[#FAFAF7]" data-testid={`due-row-${r.id}`}>
@@ -173,12 +174,16 @@ export default function ServiceDueView({ staff, locations }) {
               <td className="p-2">{r.last_sr_completed || "—"}</td>
               <td className="p-2">{r.last_invoice || "—"}</td>
               <td className="p-2 font-mono font-bold" data-testid={`due-days-${r.id}`}>{r.days_since_service ?? "Never"}</td>
+              <td className="p-2" data-testid={`due-date-${r.id}`}>{r.next_due || (r.last_service ? "On demand" : "—")}<div className="text-[10px] text-[#8A8780]">{r.service_frequency || "weekly"}</div></td>
+              <td className="p-2 font-mono" data-testid={`due-overdue-${r.id}`}>{r.overdue_days == null ? "—" : r.overdue_days > 0
+                ? <b className="text-[#B91C1C]">{r.overdue_days}d overdue</b> : r.overdue_days === 0 ? <b className="text-[#F59E0B]">Due today</b>
+                  : <span className="text-[#2D5A27]">Due in {-r.overdue_days}d</span>}</td>
               <td className="p-2">{r.open_sr ? <Link to={`/operations/service-requests/${r.open_sr.id}`} className="inline-flex items-center gap-1 hover:underline">
                 <span className={`px-1.5 rounded text-[10px] ${PRIO_CLS[r.open_sr.priority] || PRIO_CLS.NORMAL}`}>{r.open_sr.priority || "NORMAL"}</span>
                 {r.open_sr.no} · {r.open_age}d{r.open_sr.source === "customer_app" ? " · by customer" : ""}</Link> : <span className="px-1.5 rounded bg-[#FEE2E2] text-[#B91C1C] text-[10px] font-semibold" data-testid={`due-nosr-${r.id}`}>No SR created</span>}</td>
               <td className="p-2" data-testid={`due-missed-${r.id}`}>{r.missed_days ? <span className="text-[#B91C1C] font-semibold">{String(r.missed_sr.sched).slice(0, 10)} · {r.missed_days}d late</span> : "—"}</td>
             </tr>))}
-            {!rows.length && !loading && <tr><td colSpan={11} className="p-6 text-center italic text-[#8A8780]">No customers match.</td></tr>}
+            {!rows.length && !loading && <tr><td colSpan={13} className="p-6 text-center italic text-[#8A8780]">No customers match.</td></tr>}
           </tbody>
         </table>
       </div>
