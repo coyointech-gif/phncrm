@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { locationsRes, safe } from "../../lib/locations";
+import ServiceDueView from "./ServiceDueView";
 import { toast } from "sonner";
 import {
   Users, UserPlus, ArrowsClockwise, Path, CheckCircle,
@@ -136,7 +137,7 @@ export default function Assignments() {
 
         {/* Tabs */}
         <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden mb-4 flex-wrap">
-          {["matrix", "calendar", "map", "route", "roster", "duty", "my-customers"].map(t => (
+          {["matrix", "calendar", "map", "route", "roster", "duty", "my-customers", "service-due"].map(t => (
             <button key={t} onClick={() => setTab(t)}
                     data-testid={`assign-tab-${t}`}
                     className={`px-3 h-9 text-xs font-medium capitalize ${
@@ -148,6 +149,7 @@ export default function Assignments() {
                 : t === "route" ? "Daily route"
                 : t === "roster" ? "Customer roster"
                 : t === "duty" ? "Duty roster"
+                : t === "service-due" ? "Service due / delayed"
                 : "My Responsible Customers"}
             </button>
           ))}
@@ -179,6 +181,7 @@ export default function Assignments() {
         {tab === "my-customers" && (
           <MyResponsibleCustomers officeUsers={officeUsers} locations={locations}/>
         )}
+        {tab === "service-due" && <ServiceDueView staff={staff} locations={locations}/>}
 
         {showAssignModal && (
           <AssignModal selectedIds={[...selected]}

@@ -32,7 +32,7 @@ _MANAGE = (ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_COORDINATOR,
 STATES = ["NEW", "QUOTED", "APPROVED", "REJECTED", "SCHEDULED",
            "IN_PROGRESS", "COMPLETED", "CANCELLED"]
 PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"]
-SOURCES = ["admin", "customer_app", "phone", "walkin", "email", "complaint"]
+SOURCES = ["admin", "customer_app", "phone", "walkin", "email", "complaint", "service_due"]
 DEFAULT_RESPONSE_SLA_H = 4
 DEFAULT_COMPLETION_SLA_H = 48
 
