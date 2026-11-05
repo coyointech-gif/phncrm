@@ -13690,3 +13690,10 @@ automatically without operator intervention.
 - Bulk: select customers → pick staff + date (user choice: SRs use the exact picked date) + priority → create SRs; customers without a package are skipped with reason.
 - Tests: backend/tests/test_iter276_service_due.py 13/13 pass; testing agent iteration_273 issues fixed. Lint F811 in customer_routes.py fixed.
 - Pending (separate): Firebase key rotation + FIREBASE_SERVICE_ACCOUNT_JSON secret (user skipped).
+
+## 2026-06 — Service Due tab v2 (iter 277)
+- Pages instead of 300 cap (100/page, `page`/`limit`, `total`, `all_ids` for "select all matching"); bulk create sends batches of 100.
+- "SR created or not created" filter + "No SR created" badge; SR created / not created split in analysis.
+- Sort dropdown on all sub-tabs (days, open SR age, missed, priority, last service/SR/invoice dates, name/zone/staff A–Z/Z–A); unknown sort → tab default.
+- New "Missed visits" sub-tab: open SR scheduled for a past date and still not completed; tap-to-call customer phone.
+- Tests: test_iter276 + test_iter277 = 31 pass; testing agent iteration_277 bugs (Z–A sorts, has_open leak) fixed.

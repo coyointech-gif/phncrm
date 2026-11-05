@@ -87,7 +87,7 @@ def _shape(rows, today, mode, days, open_days, staff_id, district_id, lsgd_id, z
         since = _age(r["last_service"], today)
         o = r["open_sr"]
         open_age = _age(o["at"], today) if o else None
-        if has_open == "yes" and not o or has_open == "no" and o:
+        if mode == "due" and (has_open == "yes" and not o or has_open == "no" and o):
             continue
         if mode == "due" and not (since is None or since >= days):
             continue
@@ -101,8 +101,19 @@ def _shape(rows, today, mode, days, open_days, staff_id, district_id, lsgd_id, z
             continue
         out.append({**r, "days_since_service": since, "open_age": open_age,
                     "missed_days": missed_days if missed_days and missed_days > 0 else None})
-    out.sort(key=_sort_key(sort or DEFAULT_SORT[mode]))
+    sort = sort if sort in SORTS else DEFAULT_SORT[mode]
+    base, desc = sort.rsplit("_", 1)[0], sort.endswith("_desc")
+    if base in TEXT_SORT:
+        f = TEXT_SORT[base]
+        filled = sorted((r for r in out if (r.get(f) or "").strip()), key=lambda r: r[f].strip().lower(), reverse=desc)
+        return filled + [r for r in out if not (r.get(f) or "").strip()]
+    out.sort(key=_sort_key(sort))
     return out
+
+
+TEXT_SORT = {"name": "name", "zone": "zone_name", "staff": "responsible_field_staff_name"}
+SORTS = {f"{b}_{d}" for b in ("days", "open", "missed", "last_service", "last_created", "last_invoice", *TEXT_SORT)
+         for d in ("asc", "desc")} | {"prio_high", "prio_low"}
 
 
 DEFAULT_SORT = {"due": "days_desc", "open_delayed": "open_desc", "customer_requested": "prio_high", "missed": "missed_desc"}
@@ -151,7 +162,7 @@ def _analysis(all_rows, matched, today):
             "buckets": [{"label": k, "count": b.get(k, 0)} for k, _ in BUCKETS] + [{"label": "Never", "count": b.get("Never", 0)}],
             "open_by_priority": dict(Counter(o.get("priority") or "NORMAL" for o in opens)),
             "customer_requested_open": sum(1 for o in opens if o.get("source") == "customer_app"),
-            "by_zone": Counter(r.get("zone_id") or "none" for r in matched).most_common(8),
+            "by_zone": Counter(r.get("zone_name") or "No zone" for r in matched).most_common(8),
             "by_staff": Counter(r.get("responsible_field_staff_name") or "Unassigned" for r in matched).most_common(8),
             "avg_days_since": round(sum(x["days_since_service"] for x in matched if x["days_since_service"] is not None)
                                     / max(1, sum(1 for x in matched if x["days_since_service"] is not None)), 1)}

@@ -1,0 +1,42 @@
+{
+  "summary": "Iter 277 tested Service Due / Delayed: pagination, the 'SR created or not created' filter, sort options in all sub-tabs, and the new Missed visits sub-tab. Backend: 17 of 18 new pytest tests pass (test_iter277_service_due_paging_sort.py), and the old test_iter276 suite still passes (12 of 12, bulk-create test skipped on purpose). Working: page/limit (default 100, max 500, page 0 or a negative limit is clamped), page 2 rows are disjoint from page 1 and match all_ids, total >300 (2034 to 2042) so the old 300 cap is gone, has_open any = no + yes and matches analysis sr_created/sr_not_created, every sort in every mode returns 200, days/open/prio/missed/date sorts order correctly in both directions with empty values last, missed mode total equals analysis.missed_visits (233), and every missed row has a past scheduled date and missed_days > 0. UI: all 4 sub-tab buttons, the pager ('1–100 of 2034', Next shows 101–200 with 0 overlap, Page 2/21), has_open no (100 'No SR created' badges) and yes (100 SR links), the sort dropdown in all 4 tabs, Missed cells ('2026-07-31 · 97d late'), tap-to-call links, select-all (100), select every matching (2042), and selection kept across pages. Changing a filter resets to page 1 and clears the selection. The bulk date input accepts a picked date. 2 bugs found.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/operations/service-due?sort=name_desc|zone_desc|staff_desc", "issue": "All Z–A text sorts return A–Z order. In _sort_key, the name/zone/staff lambdas use _txt(...) and ignore `desc`. Fix: for text sorts, sort ascending with _txt and then reverse the list while keeping empty values last, e.g. `out.sort(key=..., reverse=desc)` for text sorts with empties split out first.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/operations/service-due", "issue": "has_open is applied in every mode, but the UI only shows the control in the 'due' tab (see the frontend issue). In missed/open_delayed/customer_requested, has_open=no always returns 0 rows. Either ignore has_open when mode != 'due', or reset it in the UI."},
+      {"endpoint": "GET /api/operations/service-due", "issue": "An unknown sort value (e.g. 'bogus') is silently accepted and gives unsorted output. Consider using a Literal for validation."},
+      {"endpoint": "GET /api/operations/service-due", "issue": "analysis.missed_visits is counted over all customers and ignores filters. The label says '(all customers)', so this is OK, but in the Missed tab with staff/zone filters the count will not match the total."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ServiceDueView sort", "issue": "'Customer name Z–A', 'Zone Z–A' and 'Staff Z–A' show the same order as A–Z (backend bug).", "selector": "[data-testid='due-sort']", "priority": "HIGH"},
+      {"component": "ServiceDueView has_open state leak", "issue": "Set 'No SR created yet' in the 'No service for N days' tab, then click Missed visits: the list shows 0 rows ('0'). The has_open dropdown is hidden in that tab, so the user cannot see or clear the filter. The same happens in Open SR delayed and Customer-requested. Fix: send has_open only when mode==='due', or reset it to 'any' when the mode changes.", "selector": "[data-testid='due-mode-missed'], [data-testid='due-has-open']", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Service Due analysis 'Top zones'", "issues": ["Some zone ids show as '—' (zone missing from locations.zones). The analysis could return zone names instead (by_zone uses zone_id)."]},
+      {"screen": "Bulk bar", "issues": ["The date uses the browser's native date picker (input type=date), not the shadcn calendar.", "After a successful bulk create, the selection is not cleared (picked stays), so the user could submit the same SRs twice."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter277_service_due_paging_sort.py", "/app/backend/tests/test_iter276_service_due.py", "/app/test_reports/pytest/iter277.xml"],
+  "action_items": [
+    "Fix name_desc/zone_desc/staff_desc in service_due_routes._sort_key: they currently ignore desc.",
+    "Fix the has_open leak: reset f.has_open to 'any' when switching mode, or only send it when mode==='due' (and/or ignore it in the backend for other modes).",
+    "Optional: clear picked after a bulk create succeeds; return zone names in analysis.by_zone; validate the sort param."
+  ],
+  "critical_code_review_comments": [
+    "_sort_key text sorts do not handle desc (confirmed bug).",
+    "BulkBar onDone does not clear the selection, so a double submit can create duplicate SRs.",
+    "all_ids returns every matched id (about 2k) on every page request. That is fine at this size but grows with tenant size.",
+    "Missed visits uses an SR's scheduled date; scheduled yesterday = '1d late'. This seems intended."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter277_service_due_paging_sort.py"],
+  "success_rate": {"backend": "94% (17/18)", "frontend": "~88% (2 bugs; everything else works)"},
+  "seed_data_creation": "None. Bulk create was NOT run (we only checked the date input and the selection counts).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Tokens: /tmp/toks276.json (key super). UI auth: localStorage.setItem('rescigo_token', token), then go to /operations/assignments and click assign-tab-service-due. Server date is 2026-11-05. Current totals: due(days=30) about 2034, has_open no about 1648 / yes about 386, missed 233, customer_requested 2. The failing test is TestSorts::test_name_zone_staff (name_desc). Rerun it after the fix, plus the UI has_open leak repro: due-has-open=no, then click due-mode-missed and expect 233 rows, not 0."
+}

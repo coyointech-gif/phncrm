@@ -41,7 +41,7 @@ function Analysis({ a, zoneName }) {
       </div>
       <div className="bg-white border border-[#E5E2D9] rounded-lg p-3 text-xs">
         <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] mb-1">Top zones / staff in list</div>
-        {a.by_zone.slice(0, 4).map(([z, n]) => <div key={z} className="flex justify-between"><span className="truncate">{zoneName(z)}</span><b>{n}</b></div>)}
+        {a.by_zone.slice(0, 4).map(([z, n]) => <div key={z} className="flex justify-between"><span className="truncate">{z}</span><b>{n}</b></div>)}
         <div className="border-t border-[#F0EEE7] my-1" />
         {a.by_staff.slice(0, 4).map(([s, n]) => <div key={s} className="flex justify-between"><span className="truncate">{s}</span><b>{n}</b></div>)}
       </div>
@@ -130,7 +130,7 @@ export default function ServiceDueView({ staff, locations }) {
   return (
     <div className="space-y-4" data-testid="service-due-view">
       <div className="flex flex-wrap gap-2">{MODES.map(([k, l]) => (
-        <button key={k} onClick={() => setF({ ...f, mode: k })} data-testid={`due-mode-${k}`}
+        <button key={k} onClick={() => setF({ ...f, mode: k, has_open: "any", sort: "" })} data-testid={`due-mode-${k}`}
           className={`h-8 px-3 rounded-full text-xs font-semibold border ${f.mode === k ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white border-[#E5E2D9]"}`}>{l}</button>))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -154,7 +154,7 @@ export default function ServiceDueView({ staff, locations }) {
           Select all {data.total} matching</button>}
         <Pager page={page} total={data?.total || 0} setPage={setPage} />
       </div>
-      {canCreate && picked.size > 0 && <BulkBar ids={[...picked]} staff={staff} onDone={() => setTick(t => t + 1)} />}
+      {canCreate && picked.size > 0 && <BulkBar ids={[...picked]} staff={staff} onDone={() => { setPicked(new Set()); setTick(t => t + 1); }} />}
       <div className="bg-white border border-[#E5E2D9] rounded-lg overflow-x-auto">
         <table className="w-full text-xs" data-testid="due-table">
           <thead className="bg-[#FAFAF7] text-[10px] uppercase tracking-wider text-[#5C5A55]"><tr>
