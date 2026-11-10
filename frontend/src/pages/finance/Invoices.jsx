@@ -366,12 +366,15 @@ export default function Invoices() {
 
       {/* Iter 139 — Summary strip */}
       {summary && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-3" data-testid="inv-summary-strip">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-3" data-testid="inv-summary-strip">
           <SummaryChip label="Total bills" value={summary.total} testid="sum-total"/>
           <SummaryChip label="Paid" value={summary.paid_count} tone="green" testid="sum-paid-count"/>
           <SummaryChip label="Unpaid" value={summary.unpaid_count} tone="amber" testid="sum-unpaid-count"/>
           <SummaryChip label="Paid ₹" value={`₹${(summary.paid_amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`} tone="green" testid="sum-paid-amt"/>
           <SummaryChip label="Unpaid ₹" value={`₹${(summary.unpaid_amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`} tone="amber" testid="sum-unpaid-amt"/>
+          <SummaryChip label="Total billed amount" tone="dark" testid="sum-total-billed"
+            value={`₹${(summary.grand_amount ?? ((summary.paid_amount || 0) + (summary.unpaid_amount || 0))).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`}
+            sub={`Paid ₹${(summary.paid_amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })} / Unpaid ₹${(summary.unpaid_amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}${summary.other_amount ? ` / Other ₹${summary.other_amount.toLocaleString("en-IN", { maximumFractionDigits: 0 })}` : ""}`}/>
         </div>
       )}
 
@@ -581,15 +584,17 @@ export default function Invoices() {
   );
 }
 
-function SummaryChip({ label, value, tone = "default", testid }) {
+function SummaryChip({ label, value, tone = "default", testid, sub }) {
   const bg = tone === "green" ? "bg-[#E8F0E6] text-[#1A3317]"
           : tone === "amber" ? "bg-[#F9E4B7] text-[#7A5A11]"
+          : tone === "dark" ? "bg-[#1A3317] text-white"
           : "bg-[#F7F6F2] text-[#3A3A38]";
   return (
     <div data-testid={testid}
          className={`${bg} border border-[#E5E2D9] rounded-md px-3 py-2`}>
       <div className="text-[9px] uppercase tracking-[0.2em] opacity-70">{label}</div>
       <div className="font-heading text-lg font-semibold mt-0.5">{value ?? "—"}</div>
+      {sub && <div className="text-[10px] opacity-80 mt-0.5" data-testid={`${testid}-sub`}>{sub}</div>}
     </div>
   );
 }
