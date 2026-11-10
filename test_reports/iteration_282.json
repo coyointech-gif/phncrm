@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the new Invoice Analytics 'Staff-wise billing' tab (API + UI) as superadmin for 2026-01-01 to 2026-12-31. 15/15 backend pytest checks pass. Totals match the expected numbers exactly: billed ₹12,018.30, collected ₹449.22, due ₹11,569.08, 4 customers, 16 invoices. All 4 group_by modes add up to the same totals. The staff filters, min_due, due_only and Reset work in both the API and the UI. Both CSVs download and match the API data. RBAC: superadmin, admin and manager get 200; office_staff and unauthenticated requests are rejected. Columns are correct and sorting works. All 4 download buttons produce files. The Overview and Customers tabs still work, with no page errors. Bug found: totals has no collection_pct, so the staff-table TOTAL row has an empty Collected % cell and the staff PDF prints 'TOTAL ... undefined%'.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/finance/invoice-analytics/staff-billing", "issue": "totals has no collection_pct field. The frontend footer {staff:'TOTAL', ...d.totals} reads r.collection_pct, so the UI shows an empty cell and the staff PDF prints 'undefined%'. Fix: in _staff_billing, add tot['collection_pct'] = round(100*tot['collected']/tot['billed'],1) if tot['billed'] else 0.0"},
+      {"endpoint": "GET /api/finance/invoice-analytics/staff-billing/{customers|staff}.csv", "issue": "The CSVs have no TOTAL row, unlike the UI and PDF footers. Optional: add one for parity."},
+      {"endpoint": "_staff_billing staff grouping", "issue": "Staff summary rows are keyed by display name (r[key]), not by staff id. Two staff with the same name would be merged, and the frontend rowKey=r.staff would collide. The role comes from the first invoice only."},
+      {"endpoint": "_staff_billing customers", "issue": "An invoice with no customer_id is grouped into a customer row shown as '—' (seen in preview: a ₹0 invoice created by Super Administrator). Consider labelling it 'Unlinked customer' or excluding ₹0 invoices."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffBillingTab staff table footer / staff PDF", "issue": "The Collected % cell in the TOTAL row is blank in the UI and shows 'undefined%' in the PDF (root cause: the backend totals lacks collection_pct)", "selector": "[data-testid=sb-staff-table] tfoot", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Staff-wise billing · Customer list", "issues": ["At 1920px with the sidebar open, the 11-column customer table overflows and the Due ₹ column is cut off at the right edge; you have to scroll horizontally to see it. Consider wrapping or narrowing the 'Bill created by' and 'Field staff on bill' columns.", "Customers tab 'total due' (₹41,317.33) and the Staff tab due (₹11,569.08) differ for the same range because they use different rules. The note under the staff table explains this, but users may be confused."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter282_staff_billing_api.py", "/app/test_reports/pytest/iter282.xml"],
+  "action_items": [
+    "Add collection_pct to totals in _staff_billing so the TOTAL row and the staff PDF show it instead of blank / 'undefined%'",
+    "(Optional) Add a TOTAL row to the staff-billing CSVs",
+    "(Optional) Group the staff summary by id rather than by name, and handle the customer-less invoice row ('—')",
+    "(Optional) Fix the customer-table overflow so the Due column is visible at 1920px"
+  ],
+  "critical_code_review_comments": [
+    "_staff_billing re-queries db.invoices and db.customers after _ctx has already loaded the dataset. This is acceptable, but invoice meta fields could be added to the _dataset projection instead.",
+    "Filter options are built before the filters are applied (good: dropdowns don't shrink). There is no way to filter by 'Not recorded' / 'Not assigned'.",
+    "office_staff gets 401 (not 403) on the endpoint, probably from token/session validation. It is still denied."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter282_staff_billing_api.py"],
+  "success_rate": {"backend": "100% (15/15)", "frontend": "~95% (all flows work; TOTAL Collected % missing)"},
+  "seed_data_creation": "Temporary TEST_iter281_admin user created by iter281_tokens.py and deleted afterwards with --cleanup. No other data was changed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Auth: run python /app/test_reports/iter281_tokens.py (writes /tmp/toks281.json), then pytest tests/test_iter282_staff_billing_api.py -p no:xdist from /app/backend, then run the tokens script with --cleanup. UI: localStorage.setItem('rescigo_token', super), open /finance/invoice-analytics, fill both date inputs with 2026-01-01 / 2026-12-31, then click ia-tab-staff. The pytest asserts the exact preview totals (12018.3/449.22/11569.08), which will change if invoice data changes."
+}

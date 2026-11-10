@@ -13722,3 +13722,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Waste charges (per-kg lines) ≠ invoice revenue (package fees separate) — shown separately by design.
 - Not available in data: credit notes, leave records, pickup targets, trainee/confirmed staff status → marked "unavailable" in reports.
 - PENDING: 7 consecutive days production comparison vs Superadmin Analytics (needs production runs; cannot be done from preview).
+
+## 2026-06 — Invoices "Total billed amount" card + Invoice Analytics "Staff-wise billing" tab (iter 282)
+- Invoices summary strip: 6th card "Total billed amount" = summary.grand_amount with "Paid / Unpaid (/ Other)" split.
+- Invoice Analytics → new tab "Staff-wise billing" (`StaffBillingTab.jsx`; API `GET /api/finance/invoice-analytics/staff-billing` + `/staff-billing/{customers|staff}.csv`). Same invoice-date rule + filters as Invoice Analytics. Staff summary grouped (by id) by field staff on bill / bill creator / responsible field staff / responsible office staff: customers, invoices, billed, collected, due, collected %. Customer list with resp. office/field staff, bill creators, field staff on bill, billed/collected/due; filters for all 4 staff types, due ≥ ₹, dues-only; CSV (with TOTAL row) + PDF for both tables.
+- Tested: testing agent iteration_282 backend 15/15, frontend pass; TOTAL collected % bug + optional items fixed afterwards.

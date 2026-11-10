@@ -460,7 +460,8 @@ async def _staff_billing(user, p, created_by_id, field_staff_id, resp_office_id,
     acc = {}
     for r in rows:
         i, cid = r["inv"], r["inv"]["customer_id"] or "—"
-        a = acc.setdefault(cid, {"customer_id": cid, "customer_code": r["c"].get("customer_code"), "customer_name": r["c"].get("name"),
+        a = acc.setdefault(cid, {"customer_id": cid, "customer_code": r["c"].get("customer_code"),
+                                 "customer_name": r["c"].get("name") or ("No customer linked" if cid == "—" else "Customer not found"),
                                  "phone": r["c"].get("phone"), "resp_office_staff": r["ro"], "resp_field_staff": r["rf"],
                                  "bill_creators": set(), "bill_field_staff": set(), "invoices": 0, "billed": 0.0, "collected": 0.0, "due": 0.0})
         a["bill_creators"].add(r["creator"])
@@ -477,13 +478,14 @@ async def _staff_billing(user, p, created_by_id, field_staff_id, resp_office_id,
         custs.append({**a, "bill_creators": ", ".join(sorted(a["bill_creators"])), "bill_field_staff": ", ".join(sorted(a["bill_field_staff"])),
                       **{k: round(a[k], 2) for k in ("billed", "collected", "due")}})
     keep = {c["customer_id"] for c in custs}
-    key = {"bill_field_staff": "fs", "bill_creator": "creator", "resp_field_staff": "rf", "resp_office_staff": "ro"}[group_by]
+    key, kid = {"bill_field_staff": ("fs", "fs_id"), "bill_creator": ("creator", "creator_id"),
+                "resp_field_staff": ("rf", "rf_id"), "resp_office_staff": ("ro", "ro_id")}[group_by]
     st = {}
     for r in rows:
         if (r["inv"]["customer_id"] or "—") not in keep:
             continue
         i = r["inv"]
-        s = st.setdefault(r[key], {"staff": r[key], "role": r["creator_role"] if key == "creator" else "", "customers": set(),
+        s = st.setdefault(r[kid] or r[key], {"staff": r[key], "role": r["creator_role"] if key == "creator" else "", "customers": set(),
                                    "invoices": 0, "billed": 0.0, "collected": 0.0, "due": 0.0})
         d = 0.0 if i["paid"] else i["due"]
         s["customers"].add(i["customer_id"])
@@ -496,7 +498,8 @@ async def _staff_billing(user, p, created_by_id, field_staff_id, resp_office_id,
     staff.sort(key=lambda s: -s["billed"])
     custs.sort(key=lambda c: -c["due"])
     tot = {k: round(sum(c[k] for c in custs), 2) for k in ("billed", "collected", "due")}
-    tot.update(customers=len(custs), invoices=sum(c["invoices"] for c in custs))
+    tot.update(customers=len(custs), invoices=sum(c["invoices"] for c in custs),
+               collection_pct=round(100 * tot["collected"] / tot["billed"], 1) if tot["billed"] else 0.0)
     return {"from_date": lo, "to_date": hi, "group_by": group_by, "customers": custs, "staff": staff, "totals": tot,
             "options": {k: sorted([{"id": i, "name": n} for i, n in v.items()], key=lambda x: (x["name"] or "").lower()) for k, v in opts.items()}}
 
@@ -522,7 +525,11 @@ async def staff_billing_csv(kind: Literal["customers", "staff"], p: dict = Depen
                   "Field staff on bill", "Invoices", "Billed", "Collected", "Due"]
         data = [[c["customer_code"], c["customer_name"], c["phone"], c["resp_office_staff"], c["resp_field_staff"], c["bill_creators"],
                  c["bill_field_staff"], c["invoices"], c["billed"], c["collected"], c["due"]] for c in d["customers"]]
+        t = d["totals"]
+        data.append(["TOTAL", f"{t['customers']} customers", "", "", "", "", "", t["invoices"], t["billed"], t["collected"], t["due"]])
     else:
         header = ["Staff", "Role", "Customers", "Invoices", "Billed", "Collected", "Due", "Collection %"]
         data = [[x["staff"], x["role"], x["customers"], x["invoices"], x["billed"], x["collected"], x["due"], x["collection_pct"]] for x in d["staff"]]
+        t = d["totals"]
+        data.append(["TOTAL", "", t["customers"], t["invoices"], t["billed"], t["collected"], t["due"], t["collection_pct"]])
     return csv_response(f"staff-billing_{kind}_{s['group_by']}_{d['from_date']}_to_{d['to_date']}.csv", header, data)

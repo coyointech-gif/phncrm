@@ -91,7 +91,7 @@ function Block({ title, note, onCsv, onPdf, btn, id, children }) {
         </div>
       </div>
       {note && <p className="text-[11px] text-[#8A8780]">{note}</p>}
-      {children}
+      <div className="overflow-x-auto max-w-full">{children}</div>
     </div>
   );
 }
