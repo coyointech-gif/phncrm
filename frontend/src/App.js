@@ -13,6 +13,7 @@ import PartnerHygieneLanding from "./pages/marketing/PartnerHygieneLanding";
 import PartnerBmwLanding from "./pages/marketing/PartnerBmwLanding";
 import PageImagesCms from "./pages/admin/PageImagesCms";
 import InvoiceAnalytics from "./pages/finance/invoice-analytics/InvoiceAnalytics";
+import MgmtReports from "./pages/reports/management/MgmtReports";
 import HealthLanding from "./pages/marketing/HealthLanding";
 import HygieneLanding from "./pages/marketing/HygieneLanding";
 import GovernmentPortal from "./pages/marketing/GovernmentPortal";
@@ -589,6 +590,7 @@ function App() {
             <Route path="/finance/invoices" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><Invoices /></P>} />
             <Route path="/finance/thermal/:id" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><InvoiceThermal /></P>} />
             <Route path="/finance/invoice-analytics" element={<P roles={["superadmin","admin","manager","finance","accountant"]}><InvoiceAnalytics /></P>} />
+            <Route path="/reports/management" element={<P roles={["superadmin","admin"]}><MgmtReports /></P>} />
             <Route path="/finance/invoices-pending" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><InvoicesPending /></P>} />
             <Route path="/finance/transactions" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><Transactions /></P>} />
             <Route path="/finance/payments" element={<P roles={["superadmin","admin","manager","office_staff","office"]}><RazorpayPayments /></P>} />

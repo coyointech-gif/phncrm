@@ -191,6 +191,8 @@ const MODULES = [
       { to: "/finance/invoices-pending", label: "Invoice Pending", icon: CurrencyInr, perm: "finance.invoices_pending" },
       { to: "/finance/invoice-analytics", label: "Invoice Analytics", icon: ChartLineUp, perm: "finance",
         roles: ["superadmin", "admin", "manager", "finance", "accountant"] },
+      { to: "/reports/management", label: "Automated Management Reports", icon: ChartLineUp, perm: "finance",
+        roles: ["superadmin", "admin"] },
       { to: "/finance/transactions", label: "Transactions", icon: CurrencyInr, perm: "finance.transactions" },
       { to: "/finance/payments", label: "Razorpay Payments", icon: CurrencyInr, perm: "finance.razorpay" },
       { to: "/finance/wallet-txns", label: "Wallet Transactions", icon: Wallet, perm: "finance.razorpay" },

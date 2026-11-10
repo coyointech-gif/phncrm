@@ -7,3 +7,10 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: mgmt-reports-tick
+    description: "Every 15 min: sends due 8 AM / 6 PM IST management reports once, retries failed emails"
+    cron: "*/15 * * * *"
+    endpoint: "{{BASE_URL}}/api/cron/mgmt-reports"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

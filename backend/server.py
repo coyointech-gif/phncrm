@@ -145,6 +145,7 @@ from chat_assist_routes import router as chat_assist_router  # noqa: E402
 from customer_ai_analytics_routes import router as customer_ai_analytics_router  # noqa: E402
 from crm_task_routes import router as crm_task_router  # noqa: E402
 from service_due_routes import router as service_due_router  # noqa: E402
+from mgmt_report_routes import router as mgmt_report_router, cron_router as mgmt_report_cron_router  # noqa: E402
 from health_booking_routes import (  # noqa: E402
     partner_router as health_booking_partner_router,
     customer_router as health_booking_customer_router,
@@ -347,6 +348,8 @@ api_router.include_router(chat_assist_router)
 api_router.include_router(customer_ai_analytics_router)
 api_router.include_router(crm_task_router)
 api_router.include_router(service_due_router)
+api_router.include_router(mgmt_report_router)
+api_router.include_router(mgmt_report_cron_router)
 api_router.include_router(health_services_router)
 api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)
@@ -447,6 +450,11 @@ async def startup_event():
         await db.rate_limits.create_index("at", expireAfterSeconds=3600)
     except Exception as e:  # noqa: BLE001
         logger.warning(f"AI analytics indexes not created: {e}")
+    try:
+        from mgmt_report_routes import ensure_indexes as _mr_idx
+        await _mr_idx()
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Management report indexes not created: {e}")
     # Kick off the FCM reminder scheduler (safe no-op if service account is
     # missing).
     try:
