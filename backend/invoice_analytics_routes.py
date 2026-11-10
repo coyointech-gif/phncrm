@@ -422,3 +422,107 @@ async def export_csv(kind: EXPORTS, group: Group = "day", p: dict = Depends(_com
                  h["created"], h["amount"], h["pay"]["state"], h["pay"].get("paid_at"), h["pay"].get("payment_id"),
                  h["pay"].get("source")] for h in fd["health"] if inr(h["created"])]
     return csv_response(f"invoice-analytics_{kind}_{lo}_to_{hi}.csv", header, data)
+
+
+# ───────────── Staff-wise billing (customer list + staff summary) ─────────────
+GroupBy = Literal["bill_field_staff", "bill_creator", "resp_field_staff", "resp_office_staff"]
+
+
+async def _staff_billing(user, p, created_by_id, field_staff_id, resp_office_id, resp_field_id, min_due, due_only, group_by):
+    ds, fd, lo, hi, _, _ = await _ctx(user, **p)
+    tid = user["tenant_id"]
+    invs = [i for i in fd["invoices"] if i["date"] and lo <= i["date"] <= hi]
+    meta = {m["id"]: m for m in await db.invoices.find(
+        {"tenant_id": tid, "id": {"$in": [i["id"] for i in invs]}},
+        {"_id": 0, "id": 1, "created_by_id": 1, "created_by": 1, "created_by_name": 1, "created_by_role": 1,
+         "field_staff_id": 1, "field_staff_name": 1, "service_assigned_staff_name": 1}).to_list(200000)}
+    cust = {c["id"]: c for c in await db.customers.find(
+        {"tenant_id": tid, "id": {"$in": list({i["customer_id"] for i in invs if i["customer_id"]})}},
+        {"_id": 0, "id": 1, "name": 1, "customer_code": 1, "phone": 1, "responsible_office_staff_id": 1,
+         "responsible_office_staff_name": 1, "responsible_field_staff_id": 1, "responsible_field_staff_name": 1}).to_list(200000)}
+    rows, opts = [], {"bill_creator": {}, "bill_field_staff": {}, "resp_office_staff": {}, "resp_field_staff": {}}
+    for i in invs:
+        m, c = meta.get(i["id"], {}), cust.get(i["customer_id"]) or {}
+        r = {"inv": i, "c": c,
+             "creator_id": m.get("created_by_id") or m.get("created_by"), "creator": m.get("created_by_name") or "Not recorded",
+             "creator_role": m.get("created_by_role") or "", "fs_id": m.get("field_staff_id"),
+             "fs": m.get("field_staff_name") or m.get("service_assigned_staff_name") or "Not recorded",
+             "ro_id": c.get("responsible_office_staff_id"), "ro": c.get("responsible_office_staff_name") or "Not assigned",
+             "rf_id": c.get("responsible_field_staff_id"), "rf": c.get("responsible_field_staff_name") or "Not assigned"}
+        for k, (ik, nk) in {"bill_creator": ("creator_id", "creator"), "bill_field_staff": ("fs_id", "fs"),
+                            "resp_office_staff": ("ro_id", "ro"), "resp_field_staff": ("rf_id", "rf")}.items():
+            if r[ik]:
+                opts[k][r[ik]] = r[nk]
+        if (created_by_id and r["creator_id"] != created_by_id) or (field_staff_id and r["fs_id"] != field_staff_id) \
+                or (resp_office_id and r["ro_id"] != resp_office_id) or (resp_field_id and r["rf_id"] != resp_field_id):
+            continue
+        rows.append(r)
+    acc = {}
+    for r in rows:
+        i, cid = r["inv"], r["inv"]["customer_id"] or "—"
+        a = acc.setdefault(cid, {"customer_id": cid, "customer_code": r["c"].get("customer_code"), "customer_name": r["c"].get("name"),
+                                 "phone": r["c"].get("phone"), "resp_office_staff": r["ro"], "resp_field_staff": r["rf"],
+                                 "bill_creators": set(), "bill_field_staff": set(), "invoices": 0, "billed": 0.0, "collected": 0.0, "due": 0.0})
+        a["bill_creators"].add(r["creator"])
+        a["bill_field_staff"].add(r["fs"])
+        a["invoices"] += 1
+        a["billed"] += i["amount"]
+        d = 0.0 if i["paid"] else i["due"]
+        a["due"] += d
+        a["collected"] += i["amount"] - d
+    custs = []
+    for a in acc.values():
+        if (due_only and a["due"] <= 0) or (min_due and a["due"] < min_due):
+            continue
+        custs.append({**a, "bill_creators": ", ".join(sorted(a["bill_creators"])), "bill_field_staff": ", ".join(sorted(a["bill_field_staff"])),
+                      **{k: round(a[k], 2) for k in ("billed", "collected", "due")}})
+    keep = {c["customer_id"] for c in custs}
+    key = {"bill_field_staff": "fs", "bill_creator": "creator", "resp_field_staff": "rf", "resp_office_staff": "ro"}[group_by]
+    st = {}
+    for r in rows:
+        if (r["inv"]["customer_id"] or "—") not in keep:
+            continue
+        i = r["inv"]
+        s = st.setdefault(r[key], {"staff": r[key], "role": r["creator_role"] if key == "creator" else "", "customers": set(),
+                                   "invoices": 0, "billed": 0.0, "collected": 0.0, "due": 0.0})
+        d = 0.0 if i["paid"] else i["due"]
+        s["customers"].add(i["customer_id"])
+        s["invoices"] += 1
+        s["billed"] += i["amount"]
+        s["due"] += d
+        s["collected"] += i["amount"] - d
+    staff = [{**s, "customers": len(s["customers"]), **{k: round(s[k], 2) for k in ("billed", "collected", "due")},
+              "collection_pct": round(100 * s["collected"] / s["billed"], 1) if s["billed"] else 0.0} for s in st.values()]
+    staff.sort(key=lambda s: -s["billed"])
+    custs.sort(key=lambda c: -c["due"])
+    tot = {k: round(sum(c[k] for c in custs), 2) for k in ("billed", "collected", "due")}
+    tot.update(customers=len(custs), invoices=sum(c["invoices"] for c in custs))
+    return {"from_date": lo, "to_date": hi, "group_by": group_by, "customers": custs, "staff": staff, "totals": tot,
+            "options": {k: sorted([{"id": i, "name": n} for i, n in v.items()], key=lambda x: (x["name"] or "").lower()) for k, v in opts.items()}}
+
+
+def _sb_params(created_by_id: Optional[str] = None, field_staff_id: Optional[str] = None, resp_office_id: Optional[str] = None,
+               resp_field_id: Optional[str] = None, min_due: float = 0, due_only: bool = False,
+               group_by: GroupBy = "bill_field_staff"):
+    return dict(created_by_id=created_by_id, field_staff_id=field_staff_id, resp_office_id=resp_office_id,
+                resp_field_id=resp_field_id, min_due=min_due, due_only=due_only, group_by=group_by)
+
+
+@router.get("/staff-billing")
+async def staff_billing(p: dict = Depends(_common), s: dict = Depends(_sb_params), user: dict = Depends(ROLES)):
+    return await _staff_billing(user, p, **s)
+
+
+@router.get("/staff-billing/{kind}.csv")
+async def staff_billing_csv(kind: Literal["customers", "staff"], p: dict = Depends(_common), s: dict = Depends(_sb_params),
+                            user: dict = Depends(ROLES)):
+    d = await _staff_billing(user, p, **s)
+    if kind == "customers":
+        header = ["Customer code", "Customer", "Phone", "Responsible office staff", "Responsible field staff", "Bill created by",
+                  "Field staff on bill", "Invoices", "Billed", "Collected", "Due"]
+        data = [[c["customer_code"], c["customer_name"], c["phone"], c["resp_office_staff"], c["resp_field_staff"], c["bill_creators"],
+                 c["bill_field_staff"], c["invoices"], c["billed"], c["collected"], c["due"]] for c in d["customers"]]
+    else:
+        header = ["Staff", "Role", "Customers", "Invoices", "Billed", "Collected", "Due", "Collection %"]
+        data = [[x["staff"], x["role"], x["customers"], x["invoices"], x["billed"], x["collected"], x["due"], x["collection_pct"]] for x in d["staff"]]
+    return csv_response(f"staff-billing_{kind}_{s['group_by']}_{d['from_date']}_to_{d['to_date']}.csv", header, data)

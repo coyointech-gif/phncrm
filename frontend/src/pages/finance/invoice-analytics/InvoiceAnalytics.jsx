@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ChartLineUp, Users } from "@phosphor-icons/react";
+import { ChartLineUp, Users, IdentificationBadge } from "@phosphor-icons/react";
+import { StaffBillingTab } from "./StaffBillingTab";
 import AppShell from "../../../components/layout/AppShell";
 import { api, formatApiError } from "../../../lib/api";
 import { FiltersBar } from "./FiltersBar";
@@ -57,7 +58,7 @@ export default function InvoiceAnalytics() {
       <div className="space-y-4" data-testid="invoice-analytics">
         <FiltersBar f={f} setF={setF} group={group} setGroup={setGroup} categories={ov?.categories}/>
         <div className="flex items-center gap-2 border-b border-[#E5E2D9]">
-          {[["overview", "Overview", ChartLineUp], ["customers", "Customers", Users]].map(([k, l, I]) => (
+          {[["overview", "Overview", ChartLineUp], ["customers", "Customers", Users], ["staff", "Staff-wise billing", IdentificationBadge]].map(([k, l, I]) => (
             <button key={k} onClick={() => setTab(k)} data-testid={`ia-tab-${k}`}
                     className={`px-4 py-2.5 text-sm font-medium border-b-2 inline-flex items-center gap-1.5 ${tab === k ? "border-[#D23247] text-[#D23247]" : "border-transparent text-[#5C5A55]"}`}>
               <I size={15}/>{l}
@@ -73,7 +74,7 @@ export default function InvoiceAnalytics() {
             <SortableTable testid="ia-period-table" columns={pCols} rows={ov.periods} rowKey={r => r.period}
                            footer={{ ...ov.totals, period: "TOTAL" }}/>
           </div>
-        ) : <CustomersTab data={cust} onPick={(r) => setPick(r.customer_id)}/>}
+        ) : tab === "staff" ? <StaffBillingTab f={f}/> : <CustomersTab data={cust} onPick={(r) => setPick(r.customer_id)}/>}
       </div>
       {pick && <CustomerStatement customerId={pick} onClose={() => setPick(null)}/>}
     </AppShell>
