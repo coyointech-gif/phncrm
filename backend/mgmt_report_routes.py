@@ -124,6 +124,8 @@ async def generate(tid, kind, trigger, actor=None, preview=False, now=None, sett
     rep.update(revision=(prev["revision"] + 1) if prev else 1, revised=bool(prev), supersedes=(prev or {}).get("id"), changes=changes)
     rep["ai"] = await analyse(rep, s.get("ai_focus", "")) if s.get("ai_enabled") else {"status": "disabled", "reason": "AI insights are switched off"}
     rep["generated_at"] = _now().isoformat()
+    if preview:
+        rep["expire_at"] = datetime.now(timezone.utc) + timedelta(days=7)
     rep["html"] = render_html(rep)
     for _ in range(3):
         try:
@@ -264,7 +266,7 @@ async def cron_mgmt_reports(request: Request):
         raise HTTPException(400, "Invalid body")
     run_id = request.headers.get("X-Webhook-Id") or (env or {}).get("run_id") or _iso()
     try:
-        await db.mgmt_report_ticks.insert_one({"_id": run_id, "at": _iso()})
+        await db.mgmt_report_ticks.insert_one({"_id": run_id, "at": _iso(), "exp": datetime.now(timezone.utc) + timedelta(days=3)})
     except DuplicateKeyError:
         return {"accepted": True, "duplicate": True}
     if (request.headers.get("host") or request.url.hostname or "").endswith(".preview.emergentagent.com"):
@@ -300,7 +302,7 @@ class GenIn(BaseModel):
 @router.post("/generate")
 async def generate_now(body: GenIn, user: dict = Depends(ADMIN)):
     job = {"id": new_id(), "tenant_id": user["tenant_id"], "status": "running", "kind": body.kind, "created_at": _iso()}
-    await db.mgmt_report_jobs.insert_one({**job})
+    await db.mgmt_report_jobs.insert_one({**job, "expire_at": datetime.now(timezone.utc) + timedelta(days=7)})
 
     async def work():
         try:
@@ -398,3 +400,6 @@ async def ensure_indexes():
     await db.mgmt_reports.create_index([("tenant_id", 1), ("generated_at", -1)])
     await db.mgmt_report_deliveries.create_index([("status", 1), ("next_at", 1)])
     await db.mgmt_report_deliveries.create_index([("report_id", 1)])
+    await db.mgmt_reports.create_index("expire_at", expireAfterSeconds=0)
+    await db.mgmt_report_jobs.create_index("expire_at", expireAfterSeconds=0)
+    await db.mgmt_report_ticks.create_index("exp", expireAfterSeconds=0)

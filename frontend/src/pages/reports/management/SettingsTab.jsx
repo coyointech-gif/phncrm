@@ -18,10 +18,15 @@ export default function SettingsTab({ isSuper }) {
   if (!s) return <p className="text-sm text-[#717782]">Loading…</p>;
   const set = (k, v) => setS(p => ({ ...p, [k]: v }));
   const save = async () => {
+    const list = emails.split(/[\s,;]+/).filter(Boolean);
+    const bad = list.filter(x => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+    if (!list.length || bad.length) { toast.error(bad.length ? `Not a valid email: ${bad.join(", ")}` : "Add at least one recipient"); return; }
+    if (list.length > 10) { toast.error("Up to 10 recipients"); return; }
+    if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/?$/.test(s.base_url)) { toast.error("Dashboard link must start with https:// and be a plain domain, e.g. https://www.rescigo.in"); return; }
     setSaving(true);
     try {
       const { modules_registry, tenant_id, ...body } = s;
-      const r = await api.put("/mgmt-reports/settings", { ...body, recipients: emails.split(/[\s,;]+/).filter(Boolean) });
+      const r = await api.put("/mgmt-reports/settings", { ...body, recipients: list });
       setS(p => ({ ...p, ...r.data })); setEmails(r.data.recipients.join(", ")); toast.success("Settings saved");
     } catch (e) { toast.error(formatApiError(e)); } finally { setSaving(false); }
   };

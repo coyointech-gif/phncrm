@@ -1,0 +1,42 @@
+{
+  "summary": "E2E test of Automated Management Reports (/reports/management). Backend: new pytest suite 22/22 passing (access control superadmin/admin/manager/no-auth, settings read/PUT roundtrip+restore, 4 invalid-settings 422 cases, evening preview generate->job poll->report (8 sections, AI status ok, branded HTML), history include_previews filter, PDF (%PDF, application/pdf), CSV, resend on preview -> 400 guard, 404s, definitions, bad kind 422, cron no/wrong bearer 401). Frontend: sidebar '8. Risk & Finance' -> 'Automated Management Reports' navigates correctly; Preview morning builds (~35s) and opens viewer with meta, iframe showing red 'Morning Management Report' header, executive summary, AI insights; PDF/CSV downloads work; Close and backdrop close work; Show previews filter shows Preview badge rows, no Resend for previews; kind filter works; Settings tab all controls present, recipients contain both required emails, invalid http base_url shows error toast, valid save shows 'Settings saved' and persists after reload, original values restored (verified in DB); Definitions tab lists 12 definitions + reconciliation status; admin role sees view-only (no generate/save buttons, inputs disabled). Found + FIXED one bug: page rendered without AppShell (no sidebar/topbar, content flush at x=0). No send/resend was triggered; mgmt_report_deliveries count stayed 0.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/mgmt-reports/settings", "issue": "Validation error for base_url surfaces raw regex to the user (\"String should match pattern '^https://[A-Za-z0-9.-]+(:\\d+)?/?$'\"). Use a friendly message e.g. 'Dashboard link must start with https://'."},
+      {"endpoint": "GET /api/mgmt-reports/definitions", "issue": "Reconciliation status ignores previews, so it shows 'no reports yet' until the first real scheduled/sent report exists, even after previews with warnings were generated. Acceptable but could confuse users."},
+      {"endpoint": "mgmt_reports / mgmt_report_jobs collections", "issue": "Preview reports and job docs are never pruned (no TTL); every Preview click stores a full snapshot incl. HTML."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MgmtReports.jsx", "issue": "Page was not wrapped in AppShell -> no sidebar/topbar, content flush to the left edge. FIXED by testing agent (wrapped in <AppShell title='Management Reports' ...>).", "selector": "[data-testid='mgmt-reports-page']", "priority": "HIGH (fixed)"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Management Reports header", "issues": ["Now that AppShell is in place, the title 'Management Reports' shows twice (Topbar title + in-page h1 with 'AUTOMATED MANAGEMENT INTELLIGENCE' eyebrow). Remove the in-page h1/eyebrow or change the AppShell title."]},
+      {"screen": "Report viewer", "issues": ["Sonner 'Report ready' toast (top-right) sits over the viewer's PDF/CSV/Close buttons for a few seconds after a preview opens."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter281_mgmt_reports_api.py", "/app/test_reports/pytest/iter281.xml", "/app/test_reports/iter281_tokens.py"],
+  "action_items": [
+    "Remove the duplicate in-page title in MgmtReports.jsx (AppShell Topbar already shows 'Management Reports')",
+    "Show a friendly validation message for invalid base_url / recipients instead of the pydantic regex text",
+    "Optional: move/offset the success toast or close it when the viewer opens so it doesn't cover the viewer buttons",
+    "Optional: TTL/cleanup for preview reports and mgmt_report_jobs"
+  ],
+  "critical_code_review_comments": [
+    "mgmt_report_routes.py: tick() uses hm >= morning_time so any cron after the configured time triggers the run (deduped by run key) - correct; but changing morning_time to later after the day's run doesn't re-send (expected).",
+    "generate(): preview reports bypass revision logic (always revision 1) and partial unique index excludes previews - correct.",
+    "_deliver(): if the report doc is missing, rep['kind'] raises TypeError and the delivery retries 4 times before failing - harmless but could fail fast.",
+    "reactdms@gmail.com admin account is soft-deleted (deleted_at 2026-08-15) so it gets 401 'Account disabled'; admin-role checks were done with a temporary TEST_ admin user (deleted afterwards). Update /app/memory/test_credentials.md."
+  ],
+  "updated_files": ["/app/frontend/src/pages/reports/management/MgmtReports.jsx", "/app/backend/tests/test_iter281_mgmt_reports_api.py", "/app/test_reports/iter281_tokens.py"],
+  "success_rate": {"backend": "100% (22/22)", "frontend": "95% (all flows pass; layout bug fixed; duplicate title remains)"},
+  "test_credentials": "Superadmin token minted via core.create_access_token (scripts: /app/test_reports/iter281_tokens.py -> /tmp/toks281.json). Admin reactdms@gmail.com is soft-deleted -> 401.",
+  "seed_data_creation": "Temporary TEST_iter281_admin user (deleted) and 3 preview reports + jobs (deleted by id). Settings restored to original values (verified in DB). No emails sent.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `python /app/test_reports/iter281_tokens.py` then `pytest tests/test_iter281_mgmt_reports_api.py -p no:xdist` from /app/backend (creates one evening preview; clean it up afterwards; run tokens script with --cleanup to remove TEST_ admin). UI auth: localStorage.setItem('rescigo_token', super token) then open /reports/management. Never click mr-send-* or resend on real reports.",
+  "rca of the issue": "Layout missing: admin pages in this app self-wrap in components/layout/AppShell (App.js routes use only <P> ProtectedRoute, no shared layout route). MgmtReports.jsx returned a bare div, so no sidebar/topbar. Fix: wrap the page in AppShell."
+}

@@ -23,7 +23,7 @@ function Generate({ isSuper, onDone }) {
       for (let i = 0; i < 90; i++) {
         await new Promise(r => setTimeout(r, 2000));
         const j = (await api.get(`/mgmt-reports/jobs/${data.job_id}`)).data;
-        if (j.status === "done") { toast.success(mode === "send" ? "Report generated and queued for email" : "Report ready"); onDone(j.report_id); return; }
+        if (j.status === "done") { toast.dismiss(); onDone(j.report_id); return; }
         if (j.status === "failed") { toast.error(`Generation failed: ${j.error}`); return; }
       }
       toast.error("Still generating — check history in a minute");

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useAuth } from "../../../lib/auth";
+import AppShell from "../../../components/layout/AppShell";
 import HistoryTab from "./HistoryTab";
 import SettingsTab from "./SettingsTab";
 import DefinitionsTab from "./DefinitionsTab";
@@ -11,11 +12,10 @@ export default function MgmtReports() {
   const [tab, setTab] = useState("history");
   const isSuper = user?.role === "superadmin";
   return (
+    <AppShell title="Management Reports" subtitle="Risk & Finance · Automated management intelligence">
     <div className="space-y-5" data-testid="mgmt-reports-page">
       <div>
-        <div className="text-[11px] uppercase tracking-[0.2em] text-[#D71920] font-bold">Automated management intelligence</div>
-        <h1 className="font-heading text-3xl sm:text-4xl text-[#171A21]">Management Reports</h1>
-        <p className="text-sm text-[#717782] mt-1 max-w-2xl">Morning report (yesterday, full day) and evening debrief (today so far, provisional) are emailed automatically in IST.
+        <p className="text-sm text-[#717782] max-w-2xl">Morning report (yesterday, full day) and evening debrief (today so far, provisional) are emailed automatically in IST.
           Each report is a fixed snapshot; later corrections create a new revision.</p>
       </div>
       <div className="flex gap-2 flex-wrap">
@@ -28,5 +28,6 @@ export default function MgmtReports() {
       {tab === "settings" && <SettingsTab isSuper={isSuper} />}
       {tab === "definitions" && <DefinitionsTab />}
     </div>
+    </AppShell>
   );
 }
