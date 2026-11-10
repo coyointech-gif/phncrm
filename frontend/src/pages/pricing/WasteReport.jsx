@@ -44,8 +44,8 @@ export default function WasteReport() {
   const params = useMemo(() => {
     const p = { period };
     if (period === "custom" && fromDate && toDate) {
-      p.from_ = new Date(fromDate).toISOString();
-      p.to = new Date(toDate + "T23:59:59").toISOString();
+      p.from_ = fromDate;
+      p.to = toDate;
     }
     return p;
   }, [period, fromDate, toDate]);
@@ -142,8 +142,10 @@ export default function WasteReport() {
           </div>
         </div>
         {data?.from && (
-          <div className="text-[11px] text-[#8A8780] mt-3">
-            {(data.from || "").slice(0, 10)} → {(data.to || "").slice(0, 10)}
+          <div className="text-[11px] text-[#8A8780] mt-3" data-testid="waste-report-basis">
+            {(data.from || "").slice(0, 10)} → {(data.to || "").slice(0, 10)} · by invoice date (IST), drafts excluded ·
+            {" "}{totals.all_invoices ?? 0} invoices worth {money(totals.invoiced_amount)} in this period.
+            Revenue below counts only per-kg waste lines; package fees and covered waste (₹0 lines) are in the invoice total, not here.
           </div>
         )}
       </div>
@@ -151,7 +153,7 @@ export default function WasteReport() {
       {/* Summary cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <StatCard icon={Receipt} label="Billed" value={kg(totals.billed_kg ?? totals.incoming_kg)} />
-        <StatCard icon={Receipt} label="Invoices" value={`${totals.invoices ?? 0}`} />
+        <StatCard icon={Receipt} label="Invoices with waste" value={`${totals.invoices ?? 0} of ${totals.all_invoices ?? 0}`} />
         <StatCard icon={Coin} label="Revenue" value={money(totals.revenue)} />
         <StatCard icon={TrendUp} label="Profit" value={money(totals.profit)}
                   tone={totals.profit >= 0 ? "positive" : "negative"} />

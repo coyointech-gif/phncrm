@@ -321,24 +321,31 @@ async def import_waste_types(
 
 
 # ---- Waste Types Report ----
-from datetime import datetime, timedelta, timezone  # noqa: E402
+from datetime import datetime, timedelta  # noqa: E402
 
 
 def _date_bounds(period: str, from_s: Optional[str], to_s: Optional[str]) -> tuple:
-    """Return (from_iso, to_iso) based on period or explicit range. Period is used
-    when from/to not provided."""
-    now = datetime.now(timezone.utc)
+    """(from_day, to_day) as IST YYYY-MM-DD — matched against the invoice date, like Invoice Analytics."""
+    from payment_summary import IST, ist_date
     if from_s and to_s:
-        return from_s, to_s
+        return (ist_date(from_s) if "T" in from_s else from_s[:10]), (ist_date(to_s) if "T" in to_s else to_s[:10])
+    today = datetime.now(IST).date()
     if period == "daily":
-        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        start = today
     elif period == "weekly":
-        start = (now - timedelta(days=7)).replace(hour=0, minute=0, second=0, microsecond=0)
+        start = today - timedelta(days=7)
     elif period == "yearly":
-        start = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+        start = today.replace(month=1, day=1)
     else:  # monthly default
-        start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    return start.isoformat(), now.isoformat()
+        start = today.replace(day=1)
+    return start.isoformat(), today.isoformat()
+
+
+_INV_DAY = {"$let": {"vars": {"v": {"$toString": {"$ifNull": ["$date", "$created_at"]}}}, "in": {"$cond": [
+    {"$gt": [{"$indexOfCP": ["$$v", "T"]}, 0]},
+    {"$dateToString": {"format": "%Y-%m-%d", "timezone": "+05:30",
+                       "date": {"$dateFromString": {"dateString": "$$v", "onError": None}}}},
+    {"$substrCP": ["$$v", 0, 10]}]}}}
 
 
 async def _build_waste_report(tid: str, period: str,
@@ -349,9 +356,12 @@ async def _build_waste_report(tid: str, period: str,
     master `vendor_rate` for the disposal/resale side.
     """
     f, t = _date_bounds(period, from_s, to_s)
-
-    pipeline = [
-        {"$match": {"tenant_id": tid, "created_at": {"$gte": f, "$lte": t}}},
+    inv_match = [
+        {"$match": {"tenant_id": tid, "payment_status": {"$ne": "draft"}, "status": {"$ne": "draft"}}},
+        {"$addFields": {"_day": _INV_DAY}},
+        {"$match": {"_day": {"$gte": f, "$lte": t}}},
+    ]
+    pipeline = inv_match + [
         {"$unwind": "$items"},
         {"$match": {"items.waste_type_id": {"$ne": None}}},
         {"$group": {
@@ -365,6 +375,9 @@ async def _build_waste_report(tid: str, period: str,
         }},
     ]
     agg = await db.invoices.aggregate(pipeline).to_list(1000)
+    inv_tot = (await db.invoices.aggregate(inv_match + [{"$group": {
+        "_id": None, "n": {"$sum": 1}, "amount": {"$sum": {"$ifNull": ["$total", 0]}}}}]).to_list(1)) or [{}]
+    waste_inv_ids: set = set()
 
     # Regroup per waste_type_id with charge/pay split
     by_wt: dict = {}
@@ -387,6 +400,7 @@ async def _build_waste_report(tid: str, period: str,
         for iid in (row.get("invoices") or []):
             if iid:
                 b["invoice_ids"].add(iid)
+                waste_inv_ids.add(iid)
 
     # Load every waste type for labels + master rates (so zero-movement types
     # still show up in the catalogue snapshot)
@@ -450,7 +464,9 @@ async def _build_waste_report(tid: str, period: str,
         totals["cost"] += cost
         totals["profit"] += profit
         totals["co2_saved_kg"] += co2_saved
-        totals["invoices"] += len(b["invoice_ids"])
+    totals["invoices"] = len(waste_inv_ids)
+    totals["all_invoices"] = inv_tot[0].get("n", 0)
+    totals["invoiced_amount"] = float(inv_tot[0].get("amount") or 0)
     # Also expose legacy totals for back-compat
     totals["incoming_kg"] = totals["billed_kg"]
     totals["outgoing_kg"] = totals["billed_kg"]
@@ -458,7 +474,7 @@ async def _build_waste_report(tid: str, period: str,
         totals[k] = round(totals[k], 2) if isinstance(totals[k], float) else totals[k]
     rows.sort(key=lambda r: (-r["profit"], r["waste_name"]))
     return {"from": f, "to": t, "period": period,
-            "source": "invoices",
+            "source": "invoices", "date_basis": "invoice date (IST), drafts excluded",
             "rows": rows, "totals": totals}
 
 

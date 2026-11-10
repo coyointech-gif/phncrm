@@ -13702,3 +13702,8 @@ automatically without operator intervention.
 - "No service for N days" sub-tab renamed "All customers service dues"; N-days box removed, every active customer listed (with or without SR).
 - Each row: days since last service + due date (last service + weekly 7 / bi-weekly 14 / monthly 30; on-demand = no due date; missing = weekly) + overdue / due today / due in Nd.
 - Sorts added: days overdue largest↔smallest (tab default), due date earliest/latest. Never-serviced customers sort last on due sorts.
+
+## 2026-06 — Waste Reports date/count fix (iter 279)
+- `pricing_routes._build_waste_report` now filters by invoice `date` (fallback: created_at converted to IST day), drafts excluded — same basis as Invoice Analytics. Previously used raw UTC `created_at` + mixed UTC/local bounds.
+- Invoice count is now distinct invoices (was summed per waste type → double counting). Added totals.all_invoices + totals.invoiced_amount; UI card "Invoices with waste: X of Y" + basis note (revenue = per-kg waste lines only; package fees not included).
+- Frontend sends plain YYYY-MM-DD; backend still accepts old ISO bounds. Verified with seeded scenario script (/tmp/wr_test.py) + CSV/PDF 200.
