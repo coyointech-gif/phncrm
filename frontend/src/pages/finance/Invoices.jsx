@@ -13,6 +13,7 @@ import {
   Funnel, FileCsv, FilePdf, Users, MagnifyingGlass, CaretDown,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
+import { DueReminderDialog } from "./DueReminderDialog";
 
 const STATUS_STYLE = {
   unpaid: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -32,6 +33,8 @@ export default function Invoices() {
   const [dzBusy, setDzBusy] = useState(false);
   const { user } = useAuth();
   const isSuper = user?.role === "superadmin";
+  const canSelect = ["superadmin", "admin", "manager", "office_staff", "office"].includes(user?.role);
+  const [remindOpen, setRemindOpen] = useState(false);
 
   // Iter 238 · Auto-open the Manual Invoice builder pre-filled from an
   // SR when the URL carries ?prefill=<base64-json>.
@@ -54,6 +57,7 @@ export default function Invoices() {
     date_from: "", date_to: "",
     district_id: "", lsgd_id: "", ward_id: "",
     payment_status: "", search: new URLSearchParams(window.location.search).get("search") || "",
+    service_from: "", service_to: "",
   });
   const [summary, setSummary] = useState(null);
   const [districts, setDistricts] = useState([]);
@@ -73,7 +77,7 @@ export default function Invoices() {
     Object.entries({ ...filters, search: debouncedSearch }).forEach(([k, v]) => { if (v) p.set(k, v); });
     return p.toString();
   }, [filters.district_id, filters.lsgd_id, filters.ward_id, filters.payment_status,
-      filters.date_from, filters.date_to, debouncedSearch]); // eslint-disable-line react-hooks/exhaustive-deps
+      filters.date_from, filters.date_to, filters.service_from, filters.service_to, debouncedSearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [sortBy, setSortBy] = useState("newest");
   const load = async () => {
@@ -130,7 +134,7 @@ export default function Invoices() {
   };
   const resetFilters = () => setFilters({
     date_from: "", date_to: "", district_id: "", lsgd_id: "", ward_id: "",
-    payment_status: "", search: "",
+    payment_status: "", search: "", service_from: "", service_to: "",
   });
 
   const downloadAuthed = async (path, filename, errLabel) => {
@@ -257,6 +261,12 @@ export default function Invoices() {
     <AppShell title="Invoices" subtitle="Module 12 · Finance"
       actions={
         <div className="flex gap-2">
+          {canSelect && (
+            <button data-testid="btn-due-reminders" disabled={selected.size === 0} onClick={() => setRemindOpen([...selected])}
+                    className="inline-flex items-center gap-2 h-10 px-3 border border-[#1A3317] text-[#1A3317] rounded-md text-xs hover:bg-[#E8F0E6] disabled:opacity-40 disabled:cursor-not-allowed">
+              Send due reminders ({selected.size})
+            </button>
+          )}
           {isSuper && (
             <>
               <button data-testid="btn-delete-selected-invoices"
@@ -324,6 +334,14 @@ export default function Invoices() {
           <span className="text-[11px] text-[#8A8780]">→</span>
           <input type="date" data-testid="fltr-date-to" value={filters.date_to}
                  onChange={(e) => setFilters(f => ({ ...f, date_to: e.target.value }))}
+                 className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded"/>
+          <span className="text-[11px] text-[#8A8780] font-semibold" data-testid="fltr-service-label">Service date</span>
+          <input type="date" data-testid="fltr-service-from" value={filters.service_from}
+                 onChange={(e) => setFilters(f => ({ ...f, service_from: e.target.value }))}
+                 className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded"/>
+          <span className="text-[11px] text-[#8A8780]">→</span>
+          <input type="date" data-testid="fltr-service-to" value={filters.service_to}
+                 onChange={(e) => setFilters(f => ({ ...f, service_to: e.target.value }))}
                  className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded"/>
           {/* Location cascade */}
           <select data-testid="fltr-district" value={filters.district_id}
@@ -398,7 +416,7 @@ export default function Invoices() {
           <table className="w-full text-sm" data-testid="invoices-table">
             <thead>
               <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
-                {isSuper && (
+                {canSelect && (
                   <th className="pl-6 pr-2 py-3 w-10">
                     <input type="checkbox" data-testid="inv-select-all"
                            checked={items.length > 0 && items.every(i => selected.has(i.id))}
@@ -418,10 +436,10 @@ export default function Invoices() {
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 && <tr><td colSpan={isSuper ? 11 : 10} className="px-6 py-16 text-center text-[#8A8780]"><ReceiptX size={28} className="inline-block mb-3 opacity-50"/><br/>No invoices yet.</td></tr>}
+              {items.length === 0 && <tr><td colSpan={canSelect ? 11 : 10} className="px-6 py-16 text-center text-[#8A8780]"><ReceiptX size={28} className="inline-block mb-3 opacity-50"/><br/>No invoices yet.</td></tr>}
               {items.map((inv, i) => (
                 <tr key={inv.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
-                  {isSuper && (
+                  {canSelect && (
                     <td className="pl-6 pr-2 py-3">
                       <input type="checkbox" data-testid={`inv-select-${inv.id}`}
                              checked={selected.has(inv.id)}
@@ -555,6 +573,7 @@ export default function Invoices() {
           onExport={exportConsolidated}
         />
       )}
+      {remindOpen && <DueReminderDialog ids={remindOpen} onClose={() => setRemindOpen(false)} onDone={() => { setSelected(new Set()); load(); }} />}
       {deleteOpen && (
         <InvoiceBulkDeleteModal
           mode={deleteOpen.mode}

@@ -9,6 +9,7 @@ import {
 import { useCustAuth } from "../../lib/customerAuth";
 import { useCustomerCms } from "../../lib/useCustomerCms";
 import MeReminderAlarm from "./MeReminderAlarm";
+import PaymentDuePopup from "./PaymentDuePopup";
 import LocationUpdatePrompt from "./LocationUpdatePrompt";
 import LocationGate from "../../lib/LocationGate";
 
@@ -211,6 +212,7 @@ export default function MeLayout() {
 
         {/* Global reminder alarm engine */}
         <MeReminderAlarm/>
+        <PaymentDuePopup/>
 
         {/* Iter 177 — location update prompt (shows once per session
             if the customer's saved coords are missing / (0,0) / off-country) */}

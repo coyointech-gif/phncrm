@@ -921,6 +921,8 @@ def _build_invoice_filter_query(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     search: Optional[str] = None,
+    service_from: Optional[str] = None,
+    service_to: Optional[str] = None,
     customer_ids_scope: Optional[list[str]] = None,
 ) -> dict:
     """Central Mongo query builder for the Invoices list / summary /
@@ -960,6 +962,12 @@ def _build_invoice_filter_query(
             pass  # already scoped
         else:
             q["customer_id"] = {"$in": customer_ids_scope}
+    if service_from or service_to:
+        # Service date = invoice.service_date (YYYY-MM-DD) or, when blank, service_completed_at (ISO).
+        day = {**({"$gte": service_from} if service_from else {}), **({"$lte": service_to} if service_to else {})}
+        ts = {**({"$gte": service_from} if service_from else {}), **({"$lte": service_to + "T23:59:59.999999~"} if service_to else {})}
+        q.setdefault("$and", []).append({"$or": [{"service_date": day},
+                                                 {"service_date": {"$in": [None, ""]}, "service_completed_at": ts}]})
     return q
 
 
@@ -975,6 +983,8 @@ async def list_invoices(
     lsgd_id: Optional[str] = None,
     ward_id: Optional[str] = None,
     search: Optional[str] = None,
+    service_from: Optional[str] = None,
+    service_to: Optional[str] = None,
     sort: str = "newest",
     limit: int = 2000,
     user: dict = Depends(get_current_user),
@@ -988,6 +998,7 @@ async def list_invoices(
         tid, payment_status=payment_status, customer_id=customer_id,
         include_drafts=include_drafts,
         date_from=date_from, date_to=date_to, search=search,
+        service_from=service_from, service_to=service_to,
         customer_ids_scope=geo_scope,
     )
     sorts = {"newest": {"created_at": -1}, "invoice_no_asc": {"invoice_no": 1}, "invoice_no_desc": {"invoice_no": -1},
@@ -1017,6 +1028,8 @@ async def invoice_summary(
     lsgd_id: Optional[str] = None,
     ward_id: Optional[str] = None,
     search: Optional[str] = None,
+    service_from: Optional[str] = None,
+    service_to: Optional[str] = None,
     user: dict = Depends(get_current_user),
 ):
     """Aggregated counts + amounts for the Invoices table strip.
@@ -1029,6 +1042,7 @@ async def invoice_summary(
         tid, payment_status=payment_status, customer_id=customer_id,
         include_drafts=include_drafts,
         date_from=date_from, date_to=date_to, search=search,
+        service_from=service_from, service_to=service_to,
         customer_ids_scope=geo_scope,
     )
     pipeline = [
@@ -1085,6 +1099,8 @@ async def _fetch_invoices_for_export(
     lsgd_id: Optional[str],
     ward_id: Optional[str],
     search: Optional[str],
+    service_from: Optional[str] = None,
+    service_to: Optional[str] = None,
 ) -> tuple[list[dict], dict]:
     """Fetch invoices + resolve a customer lookup keyed by customer_id.
     The lookup contains {id, name, phone, address, ward_id, ward_name,
@@ -1097,6 +1113,7 @@ async def _fetch_invoices_for_export(
         tid, payment_status=payment_status, customer_id=customer_id,
         include_drafts=include_drafts,
         date_from=date_from, date_to=date_to, search=search,
+        service_from=service_from, service_to=service_to,
         customer_ids_scope=geo_scope,
     )
     rows = await db.invoices.find(q, _INVOICE_LIST_PROJECTION).sort("date", -1).limit(5000).to_list(5000)
@@ -1169,11 +1186,14 @@ async def export_invoices_csv(
     lsgd_id: Optional[str] = None,
     ward_id: Optional[str] = None,
     search: Optional[str] = None,
+    service_from: Optional[str] = None,
+    service_to: Optional[str] = None,
     user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
 ):
     rows, _ = await _fetch_invoices_for_export(
         user["tenant_id"], payment_status, customer_id, include_drafts,
         date_from, date_to, district_id, lsgd_id, ward_id, search,
+        service_from, service_to,
     )
     data = build_invoices_csv(rows)
     filename = f"invoices_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
@@ -1195,12 +1215,15 @@ async def export_invoices_pdf(
     lsgd_id: Optional[str] = None,
     ward_id: Optional[str] = None,
     search: Optional[str] = None,
+    service_from: Optional[str] = None,
+    service_to: Optional[str] = None,
     user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
 ):
     tid = user["tenant_id"]
     rows, _ = await _fetch_invoices_for_export(
         tid, payment_status, customer_id, include_drafts,
         date_from, date_to, district_id, lsgd_id, ward_id, search,
+        service_from, service_to,
     )
     # Summary
     total = len(rows)
@@ -1244,6 +1267,8 @@ async def consolidated_invoices_pdf(
     lsgd_id: Optional[str] = None,
     ward_id: Optional[str] = None,
     search: Optional[str] = None,
+    service_from: Optional[str] = None,
+    service_to: Optional[str] = None,
     group_by: str = "customer",  # customer | lsgd | ward
     user: dict = Depends(require_roles(*FINANCE_OPERATORS)),
 ):
@@ -1253,6 +1278,7 @@ async def consolidated_invoices_pdf(
     rows, cust_lookup = await _fetch_invoices_for_export(
         tid, payment_status, customer_id, include_drafts,
         date_from, date_to, district_id, lsgd_id, ward_id, search,
+        service_from, service_to,
     )
     if not rows:
         raise HTTPException(404, "No invoices match these filters")
