@@ -301,7 +301,7 @@ export default function ServiceRequestDetail() {
               {(r.latitude || r.longitude) && (
                 <Row k="GPS" v={<a href={r.map_url} target="_blank" rel="noreferrer" className="text-[#2D5A27] underline inline-flex items-center gap-1"><MapPin size={10}/>Open map</a>}/>
               )}
-              {r.computed_collection_date && <Row k="System date" v={r.computed_collection_date}/>}
+              {r.computed_collection_date && <Row k="System date" v={dmy(r.computed_collection_date)}/>}
               {r.date_override && <Row k="Override" v={<span className="text-[#C25D38]">⚠ admin</span>}/>}
               {r.last_reassign_reason && <Row k="Last reassign" v={r.last_reassign_reason}/>}
               {r.estimated_weight_kg && <Row k="Est. Weight" v={`${r.estimated_weight_kg} kg`}/>}

@@ -15,6 +15,7 @@ import {
 import { useAuth } from "../../lib/auth";
 import { DueReminderDialog } from "./DueReminderDialog";
 import { dmy } from "../../lib/dates";
+import { gstLabel } from "../../lib/utils";
 
 const STATUS_STYLE = {
   unpaid: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -460,7 +461,7 @@ export default function Invoices() {
                   </td>
                   <td className="px-6 py-3 text-xs text-[#5C5A55]">{inv.items?.length || 0} line{inv.items?.length !== 1 ? "s" : ""}</td>
                   <td className="px-6 py-3 font-mono text-right">₹{inv.subtotal?.toFixed(2)}</td>
-                  <td className="px-6 py-3 font-mono text-right text-[#5C5A55]">₹{inv.gst_amount?.toFixed(2)} <span className="text-[10px]">({inv.gst_rate}%)</span></td>
+                  <td className="px-6 py-3 font-mono text-right text-[#5C5A55]">₹{inv.gst_amount?.toFixed(2)} <span className="text-[10px]" data-testid={`inv-gst-rate-${inv.id}`}>({gstLabel(inv)})</span></td>
                   <td className="px-6 py-3 font-mono text-right font-semibold">₹{inv.total?.toFixed(2)}</td>
                   <td className="px-6 py-3">
                     <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${STATUS_STYLE[inv.payment_status]}`}>{inv.payment_status}</span>
@@ -1425,16 +1426,16 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
             <div className="border border-[#E5E2D9] rounded-md p-4">
               <div className="flex items-center justify-between mb-3">
                 <div className="text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">Products</div>
-                <button type="button" onClick={addProduct} className="h-8 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1"><Plus size={10}/>Add</button>
+                <button type="button" onClick={addProduct} data-testid="inv-add-product" className="h-8 px-3 border border-[#E5E2D9] rounded-md text-xs inline-flex items-center gap-1"><Plus size={10}/>Add</button>
               </div>
               {productLines.map((l, i) => (
                 <div key={i} className="flex gap-2 mb-2">
-                  <select value={l.product_id}
+                  <select value={l.product_id} data-testid={`inv-product-select-${i}`}
                           onChange={e => setProductLines(p => p.map((x, idx) => idx === i ? { ...x, product_id: e.target.value } : x))}
                           className="flex-1 h-9 px-2 border border-[#E5E2D9] rounded-md bg-white text-sm">
-                    {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    {products.map(p => <option key={p.id} value={p.id}>{p.name} · ₹{Number(p.price).toFixed(0)}{p.gst_enabled && p.gst_percent > 0 ? ` · ${p.gst_percent}% ${p.gst_inclusive !== false ? "incl" : "excl"}` : ""}</option>)}
                   </select>
-                  <input type="number" placeholder="qty" value={l.quantity}
+                  <input type="number" placeholder="qty" value={l.quantity} data-testid={`inv-product-qty-${i}`}
                          onChange={e => setProductLines(p => p.map((x, idx) => idx === i ? { ...x, quantity: e.target.value } : x))}
                          className="w-20 h-9 px-2 border border-[#E5E2D9] rounded-md font-mono text-sm"/>
                   <button type="button" onClick={() => setProductLines(p => p.filter((_, idx) => idx !== i))}

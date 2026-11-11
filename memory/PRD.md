@@ -13737,3 +13737,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Invoices: checkboxes for superadmin/admin/manager/office roles; "Send due reminders (n)" → `DueReminderDialog.jsx` → `POST /api/finance/invoices/due-reminders` (`due_reminder_routes.py`). Channels (user choice): WhatsApp = pre-filled wa.me chats opened one by one from a queue (no WhatsApp API); Email = Emergent managed email (mgmt_email.send_email) with e-bill pay links; Customer app popup = `customer_popups` → `GET /api/me/popups` + `POST /api/me/popups/{id}/dismiss`, `PaymentDuePopup.jsx` in MeLayout (z-90, above location prompt). Bills grouped per customer; paid/draft/unknown skipped; partial uses balance_due; popups auto-drop bills paid since; invoices log due_reminders/due_reminder_count.
 - Service-date filter `service_from/service_to` (invoice.service_date, else service_completed_at) on list, summary, CSV/PDF export, consolidated PDF; UI inputs next to Invoice date.
 - Tests: tests/test_iter284_due_reminders.py 4/4 (real email to delivered@resend.dev); testing agent iteration_285 backend 13/13, frontend pass after popup z-index fix.
+
+## 2026-11-11 · GST fixes + DD-MM-YYYY dates (iter 286)
+- Products with "GST applicable" + "Price is GST inclusive" now extract GST from price (₹18 @18% incl → ₹2.75 GST, total ₹18); exclusive adds on top; GST-disabled products keep legacy tenant-default behaviour. Applies to new bills only; old bills untouched.
+- GST now rounded per line (statutory sum of lines). Invoice A4 PDF shows a GST SUMMARY table (rate, taxable, CGST, SGST, total) + "GST (total)" label for mixed rates; e-bill shows GST per rate with CGST/SGST; invoice list shows real rates (e.g. "5% + 18%").
+- DD-MM-YYYY display via `lib/dates.js` dmy()/dmyhm() across invoices, e-bill, dues, receipts, pending invoices, SR list/detail, reminder emails.
+- Backlog: GST table on A5/thermal PDFs; native date inputs still show browser locale format.

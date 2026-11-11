@@ -7,6 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
 import { dmy, dmyhm } from "../../lib/dates";
+import { gstRates } from "../../lib/utils";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -149,7 +150,7 @@ export default function PublicEbill() {
         {/* Service & issuance details */}
         <div className="px-8 py-4 grid grid-cols-2 sm:grid-cols-4 gap-4 border-b border-[#E5E2D9] bg-[#FAFAF7]"
               data-testid="ebill-attribution">
-          <Meta label="Service Date" v={bill.service_date || bill.date}/>
+          <Meta label="Service Date" v={dmy(bill.service_date || bill.date)}/>
           <Meta label="Payment Due" v={dmy(bill.due_date)}/>
           <Meta label="Field Staff"
                  v={bill.field_staff_name || (bill.field_staff_id ? "—" : "Unassigned")}
@@ -179,9 +180,10 @@ export default function PublicEbill() {
                 const sd = it.service_date || (it.label || "").replace(/^━\s*/, "").split(" · ")[0] || "";
                 const fsName = it.field_staff_name
                   || ((it.label || "").includes(" · by ") ? (it.label || "").split(" · by ").pop() : "");
+                const sdd = dmy(sd);
                 const text = fsName
-                  ? `${sd}  ·  Field staff: ${fsName}`
-                  : (it.field_staff_id ? `${sd}  ·  Field staff: —` : sd);
+                  ? `${sdd}  ·  Field staff: ${fsName}`
+                  : (it.field_staff_id ? `${sdd}  ·  Field staff: —` : sdd);
                 return (
                   <tr key={i} className="border-t-2 border-[#2D5A27]/20 bg-[#F4F8F2]"
                       data-testid={`ebill-segment-header-${i}`}>
@@ -210,7 +212,11 @@ export default function PublicEbill() {
         <div className="px-8 py-5 border-t border-[#E5E2D9]">
           <div className="ml-auto max-w-xs space-y-2 text-sm">
             <Row k="Subtotal" v={bill.subtotal}/>
-            <Row k={`GST @ ${bill.gst_rate}%`} v={bill.gst_amount}/>
+            {bill.gst_breakdown?.length ? gstRates(bill).map(r => {
+              const g = bill.gst_breakdown.filter(b => Number(b.gst_percent) === r).reduce((a, b) => a + Number(b.gst || 0), 0);
+              return <Row key={r} k={`GST @ ${r}% (CGST ${r / 2}% + SGST ${r / 2}%)`} v={Math.round(g * 100) / 100}/>;
+            }) : <Row k={`GST @ ${bill.gst_rate}%`} v={bill.gst_amount}/>}
+            {gstRates(bill).length > 1 && <Row k="GST total" v={bill.gst_amount}/>}
             <div className="border-t border-[#E5E2D9] pt-2"/>
             <Row k="Total" v={bill.total} bold/>
             {bill.prepaid_amount > 0 && <Row k={`Prepaid at booking${bill.prepaid_payment_id ? ` (${bill.prepaid_payment_id})` : ""}`} v={-bill.prepaid_amount}/>}

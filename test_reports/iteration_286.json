@@ -1,0 +1,43 @@
+{
+  "summary": "Iter 286: tested GST-inclusive products, line-level GST rounding, the PDF GST SUMMARY table and DD-MM-YYYY dates. Backend: 10/10 pytest pass. Inclusive 18% product at Rs18 gives subtotal 18, gst_added 0, gst_embedded 2.75, total 18. The exclusive version gives 3.24 / 21.24. A product with gst_enabled=false falls back to the tenant 18% exclusive rate (100 -> 118). Package 380 (5% incl) + 18% inclusive product gives total 398 and GST 20.85, with breakdown rows for 5% and 18%. A4 PDF (normal and detailed) has GST SUMMARY with 5% and 18% rows plus CGST/SGST, labelled 'GST (total)'. Single-rate labels are 'GST (18%)' and 'GST (5%)'. The table does not overlap the bottom section. A5 and thermal PDFs return 200. A mixed invoice with a 10% discount stays consistent (taxable 339.43 + GST 18.77 = 358.20). Rendering an old invoice's PDF did not change its DB record. Frontend: the Live total preview is correct for inclusive (GST already included 2.75 / Total due 18.00), exclusive (+3.24 / 21.24), mixed (20.85 / 398) and no-GST (+18 / 118) products. Saving from the UI created an invoice with total 18. DD-MM-YYYY is correct in the Invoices list (Invoice date and Service date columns), SR detail, Pending invoices, the customer /me/dues page, PDFs, and the e-bill header and Payment Due. Some places still show YYYY-MM-DD or the wrong GST label (see issues).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/finance/invoices/{id}/draft-edit catalog (finance_routes.py ~L2572)", "issue": "The draft-editor product catalog only returns id/name/price/sku/unit, with no gst_enabled/gst_percent/gst_inclusive. Any client-side preview in the draft editor will treat inclusive products as exclusive. The server recalculates correctly on save."},
+      {"endpoint": "invoice_pdf_v2.gst_groups", "issue": "CGST/SGST split is inconsistent: 2.75 becomes 1.38/1.37 (extra paisa to CGST) but 16.29 becomes 8.14/8.15 (extra paisa to SGST), because of float rounding of gst/2. Cosmetic."},
+      {"endpoint": "PDF A5 / thermal", "issue": "Only the A4 layout gets the GST SUMMARY table. A5 shows 'GST (total)' without the per-rate table, and thermal just shows 'GST'. Check whether the user also wants the table on A5/thermal."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PublicEbill.jsx L152", "issue": "Service Date shows raw YYYY-MM-DD (e.g. '2019-04-02') because it is not wrapped in dmy(). Segment header dates at L179 are also raw.", "selector": "Meta label='Service Date'", "priority": "MEDIUM"},
+      {"component": "PublicEbill.jsx L213", "issue": "The totals row is hard-coded `GST @ ${bill.gst_rate}%`, so a mixed 5% + 18% bill shows 'GST @ 18%  Rs20.85' and a 5%-only package bill would also say 18%. Use the same logic as the PDF gst_label, or show a GST table.", "selector": "Row k='GST @ ...'", "priority": "MEDIUM"},
+      {"component": "Invoices.jsx L463 list GST column", "issue": "Shows `(inv.gst_rate%)`, the tenant default, so the 5% package invoice shows 'Rs18.10 (18%)' and mixed invoices show '(18%)'. Derive the label from gst_breakdown ('5%', 'mixed').", "selector": "td GST column", "priority": "LOW"},
+      {"component": "ServiceRequestList.jsx L833", "issue": "The inbox header still shows raw dates: '3 incoming · 0 agents live · 2026-11-09 → 2026-11-15'. A date-range label '2026-11-11 to' is also raw in the SR page header.", "selector": "SR inbox header", "priority": "LOW"},
+      {"component": "ServiceRequestDetail.jsx L304", "issue": "'System date' row shows computed_collection_date raw, not through dmy().", "selector": "Row k='System date'", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Invoices filters + Manual invoice builder", "issues": ["Native <input type=date> fields (Invoice date, Service date filters, Service date, Payment due date) show the browser's locale format (mm/dd/yyyy in en-US browsers), not DD-MM-YYYY. Consider a shadcn date picker that displays DD-MM-YYYY if the user expects this format everywhere.", "The product dropdown in the builder shows only the product name. Unlike the package dropdown, it gives no '18% incl/excl' hint."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter286_gst_inclusive_products.py", "/app/test_reports/iter286_seed.py", "/app/test_reports/pytest/iter286.xml"],
+  "action_items": [
+    "PublicEbill.jsx: wrap the Service Date (L152) and segment header dates (L179) in dmy()",
+    "PublicEbill.jsx L213: replace 'GST @ {gst_rate}%' with a multi-rate label/table built from bill.gst_breakdown",
+    "Invoices.jsx L463: derive the GST % label from gst_breakdown instead of the tenant gst_rate",
+    "ServiceRequestList.jsx L833 and the header range label, ServiceRequestDetail.jsx L304: format with dmy()",
+    "Optional: add gst fields to the draft-edit product catalog (finance_routes ~L2572); make the CGST/SGST split deterministic; decide on a GST table for A5/thermal"
+  ],
+  "critical_code_review_comments": [
+    "The frontend product meta (Invoices.jsx L957) and the backend (finance_routes L424) agree: gst_inclusive defaults to true when the key is missing. But the dropdown label at L1301/2086 shows 'excl' when gst_inclusive is undefined, which contradicts that default.",
+    "finance_routes.py is 3000+ lines and Invoices.jsx is 2300 lines. Both should be split.",
+    "Old invoices without gst_breakdown fall back to the 'GST (x%)' label and get no table. Invoices that already had gst_breakdown before this change will now show the table, but only in rendering. No recalculation happens, as required."
+  ],
+  "updated_files": ["/app/frontend/src/pages/finance/Invoices.jsx (added data-testids only: inv-add-product, inv-product-select-{i}, inv-product-qty-{i})", "/app/backend/tests/test_iter286_gst_inclusive_products.py", "/app/test_reports/iter286_seed.py"],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "~80% (core GST preview/save flows pass; e-bill service date and GST label and a few SR dates not converted)"},
+  "seed_data_creation": "Temporary TEST_gst286_* products (incl/excl/no-GST), package TEST_gst286_pkg (380, 5% incl), customer TEST_gst286_c1, and 9 TEST_GST286 invoices (RSG-INV-2026-000286..294). All were deleted by id afterwards. Side effect: the invoice_sequence counter went up by 9 (numbers 286-294 are consumed). No existing invoices were modified.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run python /app/test_reports/iter286_seed.py (writes /tmp/toks286.json with super + c1 tokens and tracks created invoice ids in /tmp/iter286_invoices.json). Then from /app/backend run pytest tests/test_iter286_gst_inclusive_products.py -p no:xdist, then iter286_seed.py --cleanup (deletes the tracked invoices by id). For the admin UI, set localStorage rescigo_token. The builder product selects are inv-product-select-{i}, the add button is inv-add-product, and the preview total is preview-total. For the customer app, set rescigo_cust_token and rescigo_cust_user."
+}

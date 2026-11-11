@@ -830,7 +830,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
             </div>
             <div className="font-heading text-base text-[#1A1A1A]">
               {data
-                ? `${data.total_requests} incoming · ${data.active_agents} agents live · ${data.from_date}${data.from_date !== data.to_date ? " → " + data.to_date : ""}`
+                ? `${data.total_requests} incoming · ${data.active_agents} agents live · ${dmy(data.from_date)}${data.from_date !== data.to_date ? " → " + dmy(data.to_date) : ""}`
                 : "Loading…"}
               {loading && <span className="ml-2 text-[10px] text-[#8A8780] font-normal italic">refreshing…</span>}
             </div>

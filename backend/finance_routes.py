@@ -1784,6 +1784,7 @@ async def public_ebill(invoice_no: str, request: Request, response: Response):
         "subtotal": inv.get("subtotal"),
         "gst_rate": inv.get("gst_rate"),
         "gst_amount": inv.get("gst_amount"),
+        "gst_breakdown": inv.get("gst_breakdown") or [],
         "total": inv.get("total"),
         "total_in_words": amount_in_words(inv.get("total") or 0),
         "payment_status": inv.get("payment_status"),
@@ -2571,7 +2572,8 @@ async def get_draft_invoice_for_edit(
     all_products: list[dict] = []
     async for p in db.products.find(
         {"tenant_id": tid, "status": {"$ne": "inactive"}},
-        {"_id": 0, "id": 1, "name": 1, "price": 1, "sku": 1, "unit": 1},
+        {"_id": 0, "id": 1, "name": 1, "price": 1, "sku": 1, "unit": 1,
+         "gst_enabled": 1, "gst_percent": 1, "gst_inclusive": 1},
     ):
         all_products.append({
             "id": p["id"],
@@ -2579,6 +2581,9 @@ async def get_draft_invoice_for_edit(
             "price": float(p.get("price") or 0),
             "sku": p.get("sku"),
             "unit": p.get("unit"),
+            "gst_enabled": bool(p.get("gst_enabled")),
+            "gst_percent": float(p.get("gst_percent") or 0),
+            "gst_inclusive": p.get("gst_inclusive", True) is not False,
         })
 
     # Enrich customer with primary waste tag names (e.g. Baby Diaper,

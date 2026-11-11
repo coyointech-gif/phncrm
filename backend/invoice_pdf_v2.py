@@ -327,10 +327,10 @@ def gst_groups(invoice: dict) -> list:
         g = groups[pct]
         if round(g["taxable"], 2) == 0 and round(g["gst"], 2) == 0:
             continue
-        gst = round(g["gst"], 2)
-        cgst = round(gst / 2, 2)
-        out.append({"rate": pct, "taxable": round(g["taxable"], 2), "cgst": cgst,
-                    "sgst": round(gst - cgst, 2), "gst": gst, "modes": g["modes"]})
+        paise = round(g["gst"] * 100)
+        cgst = (paise + 1) // 2
+        out.append({"rate": pct, "taxable": round(g["taxable"], 2), "cgst": cgst / 100,
+                    "sgst": (paise - cgst) / 100, "gst": paise / 100, "modes": g["modes"]})
     return out
 
 
