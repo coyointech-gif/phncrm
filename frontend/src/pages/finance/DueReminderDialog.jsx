@@ -21,7 +21,7 @@ export function DueReminderDialog({ ids, onClose, onDone }) {
   const next = wa.find(r => !done.has(r.customer_name + r.invoices[0]));
   const openWa = (r) => { window.open(r.whatsapp_url, "_blank", "noopener"); setDone(d => new Set(d).add(r.customer_name + r.invoices[0])); };
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose} data-testid="due-reminder-dialog">
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => { if (!res && !busy) onClose(); }} data-testid="due-reminder-dialog">
       <div className="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 space-y-4" onClick={e => e.stopPropagation()}>
         <div className="font-heading text-lg font-semibold">Send due reminders · {ids.length} bill(s)</div>
         {!res ? (
@@ -45,7 +45,7 @@ export function DueReminderDialog({ ids, onClose, onDone }) {
         ) : (
           <>
             <div className="text-sm" data-testid="due-rem-summary">
-              {res.customers} customer(s), {res.invoices} bill(s).{" "}
+              <span className="mr-3">{res.customers} customer(s), {res.invoices} bill(s).</span>
               {Object.entries(res.summary).map(([k, n]) => <span key={k} className="mr-3"><b>{n}</b> {k === "whatsapp" ? "WhatsApp ready" : k === "email" ? "emails sent" : "app popups queued"}</span>)}
               {res.skipped.length > 0 && <div className="text-[11px] text-[#8A8780]">Skipped: {res.skipped.map(s => `${s.invoice_no} (${s.reason})`).join(", ")}</div>}
             </div>

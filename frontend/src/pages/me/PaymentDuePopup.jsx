@@ -10,7 +10,7 @@ export default function PaymentDuePopup() {
   const close = (action) => { custApi.post(`/me/popups/${p.id}/dismiss`, { action }).catch(() => {}); setP(null); };
   const first = p.invoices?.[0];
   return (
-    <div className="fixed inset-0 z-[70] bg-black/50 flex items-end sm:items-center justify-center p-4" data-testid="me-payment-popup">
+    <div className="fixed inset-0 z-[90] bg-black/50 flex items-end sm:items-center justify-center p-4" data-testid="me-payment-popup">
       <div className="bg-white rounded-3xl w-full max-w-sm p-6 space-y-4 shadow-2xl">
         <div className="text-[11px] uppercase tracking-[0.2em] font-bold text-[#D71920]">{p.title}</div>
         <div className="text-3xl font-extrabold text-[#171A21]" data-testid="me-payment-popup-amount">₹{Number(p.amount || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</div>

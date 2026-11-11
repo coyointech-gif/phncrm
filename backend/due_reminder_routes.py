@@ -63,6 +63,8 @@ async def send_due_reminders(body: ReminderIn, request: Request, user: dict = De
                                    "status": 1, "customer_id": 1, "customer": 1}).to_list(200)
     skipped = [{"invoice_no": i["invoice_no"], "reason": "paid" if i.get("payment_status") == "paid" else "draft"}
                for i in invs if _due(i) <= 0 or "draft" in (i.get("status"), i.get("payment_status"))]
+    found = {i["id"] for i in invs}
+    skipped += [{"invoice_no": x, "reason": "not found"} for x in body.invoice_ids if x not in found]
     invs = [i for i in invs if _due(i) > 0 and "draft" not in (i.get("status"), i.get("payment_status"))]
     base = await _public_base_url_for_tenant(request, tid)
     brand = ((await db.tenants.find_one({"id": tid}, {"_id": 0, "name": 1})) or {}).get("name") or "Rescigo Health"
@@ -125,6 +127,22 @@ async def send_due_reminders(body: ReminderIn, request: Request, user: dict = De
 async def my_popups(c: dict = Depends(get_current_customer)):
     rows = await db.customer_popups.find({"tenant_id": c["tenant_id"], "customer_id": c["id"], "dismissed_at": None},
                                          {"_id": 0, "created_by": 0}).sort("created_at", -1).to_list(5)
+    nos = [i["invoice_no"] for r in rows for i in r.get("invoices") or []]
+    live = {i["invoice_no"]: _due(i) for i in await db.invoices.find(
+        {"tenant_id": c["tenant_id"], "invoice_no": {"$in": nos}}, {"_id": 0, "invoice_no": 1, "payment_status": 1, "balance_due": 1, "total": 1}).to_list(100)}
+    out, gone = [], []
+    for r in rows:
+        r["invoices"] = [{**i, "due": live[i["invoice_no"]]} for i in r.get("invoices") or [] if live.get(i["invoice_no"], 0) > 0]
+        if not r["invoices"]:
+            gone.append(r["id"])
+            continue
+        amt = round(sum(i["due"] for i in r["invoices"]), 2)
+        if amt != r.get("amount"):
+            r["amount"], r["body"] = amt, f"₹{amt:,.2f} is pending on {len(r['invoices'])} bill(s)."
+        out.append(r)
+    if gone:
+        await db.customer_popups.update_many({"id": {"$in": gone}}, {"$set": {"dismissed_at": now_iso(), "action": "auto_paid"}})
+    rows = out
     if rows:
         await db.customer_popups.update_many({"id": {"$in": [r["id"] for r in rows]}, "seen_at": None}, {"$set": {"seen_at": now_iso()}})
     return {"popups": rows}

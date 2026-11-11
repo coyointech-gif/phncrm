@@ -71,9 +71,18 @@ def test_customer_popup_flow(H):
     assert requests.get(f"{API}/me/popups", headers=C, timeout=20).json()["popups"] == []
     C2 = {"Authorization": "Bearer " + create_customer_token("dr-c2", "", T)}
     assert requests.post(f"{API}/me/popups/{p[0]['id']}/dismiss", headers=C2, json={}, timeout=20).status_code == 404
+    requests.post(f"{API}/finance/invoices/due-reminders", headers=H, timeout=60, json={"invoice_ids": ["dr-i1", "dr-i2"], "channels": ["popup"]})
+    run(db.invoices.update_one({"id": "dr-i1"}, {"$set": {"payment_status": "paid"}}))
+    p = requests.get(f"{API}/me/popups", headers=C, timeout=20).json()["popups"]
+    assert len(p) == 1 and p[0]["amount"] == 120 and [i["invoice_no"] for i in p[0]["invoices"]] == ["DR-INV-2"]
+    run(db.invoices.update_one({"id": "dr-i2"}, {"$set": {"payment_status": "paid"}}))
+    assert requests.get(f"{API}/me/popups", headers=C, timeout=20).json()["popups"] == []
+    run(db.invoices.update_many({"id": {"$in": ["dr-i1", "dr-i2"]}}, {"$set": {"payment_status": "unpaid"}}))
 
 
 def test_reminder_access_and_validation(H):
+    d = requests.post(f"{API}/finance/invoices/due-reminders", headers=H, json={"invoice_ids": ["nope-1"], "channels": ["popup"]}, timeout=20).json()
+    assert d["skipped"] == [{"invoice_no": "nope-1", "reason": "not found"}] and d["customers"] == 0
     assert requests.post(f"{API}/finance/invoices/due-reminders", json={"invoice_ids": ["x"], "channels": ["email"]}, timeout=20).status_code == 401
     assert requests.post(f"{API}/finance/invoices/due-reminders", headers=H, json={"invoice_ids": [], "channels": ["email"]}, timeout=20).status_code == 422
     assert requests.post(f"{API}/finance/invoices/due-reminders", headers=H, json={"invoice_ids": ["dr-i1"], "channels": ["sms"]}, timeout=20).status_code == 422

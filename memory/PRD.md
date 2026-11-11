@@ -13732,3 +13732,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - New "Service date" column (service_date → service_completed_at → field_completed_at); "Date" header renamed "Invoice date"; date range labelled "Invoice date" (filters on invoice `date`).
 - Sort dropdown (fltr-sort): newest created (default), invoice no asc/desc, invoice date newest/oldest, highest/lowest billed amount, highest due. Backend `GET /api/finance/invoices?sort=` sorts in Mongo before the limit (due = 0 if paid else balance_due or total).
 - Verified via curl for each sort + screenshot.
+
+## 2026-06 — Bulk due reminders + service-date filter (iter 284–285)
+- Invoices: checkboxes for superadmin/admin/manager/office roles; "Send due reminders (n)" → `DueReminderDialog.jsx` → `POST /api/finance/invoices/due-reminders` (`due_reminder_routes.py`). Channels (user choice): WhatsApp = pre-filled wa.me chats opened one by one from a queue (no WhatsApp API); Email = Emergent managed email (mgmt_email.send_email) with e-bill pay links; Customer app popup = `customer_popups` → `GET /api/me/popups` + `POST /api/me/popups/{id}/dismiss`, `PaymentDuePopup.jsx` in MeLayout (z-90, above location prompt). Bills grouped per customer; paid/draft/unknown skipped; partial uses balance_due; popups auto-drop bills paid since; invoices log due_reminders/due_reminder_count.
+- Service-date filter `service_from/service_to` (invoice.service_date, else service_completed_at) on list, summary, CSV/PDF export, consolidated PDF; UI inputs next to Invoice date.
+- Tests: tests/test_iter284_due_reminders.py 4/4 (real email to delivered@resend.dev); testing agent iteration_285 backend 13/13, frontend pass after popup z-index fix.

@@ -263,7 +263,7 @@ export default function Invoices() {
         <div className="flex gap-2">
           {canSelect && (
             <button data-testid="btn-due-reminders" disabled={selected.size === 0} onClick={() => setRemindOpen([...selected])}
-                    className="inline-flex items-center gap-2 h-10 px-3 border border-[#1A3317] text-[#1A3317] rounded-md text-xs hover:bg-[#E8F0E6] disabled:opacity-40 disabled:cursor-not-allowed">
+                    className="inline-flex items-center gap-2 h-10 px-3 whitespace-nowrap border border-[#1A3317] text-[#1A3317] rounded-md text-xs hover:bg-[#E8F0E6] disabled:opacity-40 disabled:cursor-not-allowed">
               Send due reminders ({selected.size})
             </button>
           )}

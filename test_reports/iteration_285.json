@@ -1,0 +1,40 @@
+{
+  "summary": "Tested Bulk Due Reminders (API + admin UI + customer-app popup) and the Invoices Service Date filter, using my own TEST_ seed data (2 customers and 5 invoices with service dates in March 2019). Backend: 13/13 new pytest checks pass against the public URL, and the main agent's 4 existing tests also pass. UI: everything requested works. Bug found: on /me the Location prompt is drawn on top of the payment popup, so the popup cannot be clicked until the prompt is skipped. A few minor UX points are listed below. No emails were sent to real customers: the email channel was unticked in the UI and left out of my API tests.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/finance/invoices/due-reminders", "issue": "Invoice ids that are not found (wrong id or another tenant) are dropped silently and never appear in 'skipped'. The response reads 0/0 with no explanation."},
+      {"endpoint": "GET /api/me/popups", "issue": "A payment_due popup is not re-checked against the live invoice state. If the customer pays before opening the app, the popup still shows the old due amount. Fix: filter out bills that are now paid when listing popups, or auto-dismiss popups when the invoice is paid."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MeLayout: PaymentDuePopup vs LocationUpdatePrompt", "issue": "Both use fixed z-[70], and LocationUpdatePrompt is rendered after the popup, so it sits on top. For a customer with no saved location, the payment popup is covered and its Later and Pay now buttons cannot be clicked (Playwright: 'me-loc-prompt subtree intercepts pointer events'). It only works after 'Skip for now'. Fix: give the payment popup a higher z-index, or show the two one after the other (for example, hide the location prompt while the payment popup is open).", "selector": "[data-testid=me-payment-popup] / [data-testid=me-loc-prompt]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Invoices header (1920px, sidebar open)", "issues": ["The 'Send due reminders (n)' and 'Delete Selected (n)' buttons wrap onto 3 lines in tiny text. The header action bar is overcrowded. Add whitespace-nowrap, or move the bulk actions into a selection bar above the table."]},
+      {"screen": "DueReminderDialog result", "issues": ["The summary text is missing a space: '3 bill(s).2 WhatsApp ready'.", "Clicking the backdrop closes the dialog even after sending, which loses the WhatsApp queue progress. Consider disabling backdrop-close when res is set.", "onDone clears the selection as soon as the send succeeds, so the header button shows (0) while the dialog is still open. This is harmless but differs from 'clears on close'."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter285_due_reminders_api.py", "/app/test_reports/iter285_seed.py", "/app/test_reports/pytest/iter285.xml"],
+  "action_items": [
+    "Fix the overlay stacking on /me so me-payment-popup is clickable when the LocationUpdatePrompt is also shown (z-index or sequencing)",
+    "Add whitespace-nowrap or relayout the 'Send due reminders (n)' header button",
+    "Fix the missing space in the due-rem-summary text",
+    "(Optional) Report unknown invoice ids in 'skipped', and drop now-paid bills from customer popups",
+    "(Optional) Prevent backdrop-click closing the dialog once results are shown"
+  ],
+  "critical_code_review_comments": [
+    "Invoices.jsx: the selection is not cleared when filters change, so bills that are hidden but still selected get sent reminders. Clear 'selected' on filter change, or show the hidden selected count.",
+    "due_reminder_routes: the skip rule covers only paid and draft bills. If invoices can ever be 'cancelled' (other code checks status != cancelled), those would also get reminders.",
+    "Invoices.jsx is about 2300 lines and should be split into smaller files.",
+    "The WhatsApp text and e-bill links use the tenant public base URL (https://www.rescigo.in/ebill/<no>). This is correct for production, but the preview links point to the production domain."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter285_due_reminders_api.py", "/app/test_reports/iter285_seed.py"],
+  "success_rate": {"backend": "100% (13/13 new + 4/4 existing)", "frontend": "~92% (all flows work; payment popup blocked by the location prompt for customers without a location)"},
+  "seed_data_creation": "TEST_dr285_c1/c2 customers, TEST_dr285_i1..i5 invoices, their customer_popups, and the TEST_iter285_office / TEST_iter285_hr users. All were removed by running iter285_seed.py --cleanup. No real customers were contacted. The existing test_iter284 test sends one email to delivered@resend.dev (a Resend test address).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run python /app/test_reports/iter285_seed.py to seed data and write tokens to /tmp/toks285.json (keys: super, office_staff, hr, c1, c2). Then from /app/backend run pytest tests/test_iter285_due_reminders_api.py -p no:xdist, then iter285_seed.py --cleanup. For the admin UI, set localStorage rescigo_token to the super token and use service dates 2019-03-10 to 2019-03-13 to isolate the TEST bills. For the customer app, set localStorage rescigo_cust_token and rescigo_cust_user ({id,name,phone,tenant_id}); dismiss me-loc-prompt with 'Skip for now' before clicking the popup buttons."
+}
