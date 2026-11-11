@@ -4,6 +4,7 @@ import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Plus, Path, Lock, LockOpen, CheckCircle, Truck } from "@phosphor-icons/react";
+import { dmy } from "../../lib/dates";
 
 const STATUS_STYLE = {
   draft: "bg-[#E5E2D9] text-[#5C5A55]",
@@ -98,7 +99,7 @@ export default function RouteJobsList() {
                 <tr key={j.id} className="border-t border-[#F0ECE3] hover:bg-[#FAF8F2]" data-testid={`route-job-${j.id}`}>
                   <td className="p-3 font-mono text-xs">{j.job_no}</td>
                   <td className="p-3">{j.name}</td>
-                  <td className="p-3 text-[#5C5A55]">{j.scheduled_date}</td>
+                  <td className="p-3 text-[#5C5A55]">{dmy(j.scheduled_date)}</td>
                   <td className="p-3">{j.stop_count}</td>
                   <td className="p-3 text-[#5C5A55]">{j.distance_km?.toFixed?.(1) || "—"} km</td>
                   <td className="p-3 text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">{j.engine}</td>

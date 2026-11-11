@@ -310,6 +310,86 @@ def _draw_pay_row(c: canvas.Canvas, item: dict, row_no: int, y: float) -> float:
     return y - 0.55 * cm
 
 
+
+def gst_groups(invoice: dict) -> list:
+    """Group stored per-line GST breakdown by rate → taxable, CGST, SGST, total."""
+    groups: dict = {}
+    for b in invoice.get("gst_breakdown") or []:
+        pct = float(b.get("gst_percent") or 0)
+        if pct <= 0:
+            continue
+        g = groups.setdefault(pct, {"rate": pct, "taxable": 0.0, "gst": 0.0, "modes": set()})
+        g["taxable"] += float(b.get("base") or 0)
+        g["gst"] += float(b.get("gst") or 0)
+        g["modes"].add(b.get("mode") or "exclusive")
+    out = []
+    for pct in sorted(groups):
+        g = groups[pct]
+        if round(g["taxable"], 2) == 0 and round(g["gst"], 2) == 0:
+            continue
+        gst = round(g["gst"], 2)
+        cgst = round(gst / 2, 2)
+        out.append({"rate": pct, "taxable": round(g["taxable"], 2), "cgst": cgst,
+                    "sgst": round(gst - cgst, 2), "gst": gst, "modes": g["modes"]})
+    return out
+
+
+def gst_label(invoice: dict) -> str:
+    groups = gst_groups(invoice)
+    if not invoice.get("gst_breakdown"):
+        return f"GST ({invoice.get('gst_rate', 0)}%)"
+    if len(groups) == 1:
+        return f"GST ({groups[0]['rate']:g}%)"
+    return "GST (total)"
+
+
+def _gst_table_height(groups: list) -> float:
+    return (1.85 + 0.42 * len(groups)) * cm if groups else 0
+
+
+def _draw_gst_table(c: canvas.Canvas, groups: list, y: float) -> float:
+    W = _W
+    x0, x1 = 1.6 * cm, W - 1.6 * cm
+    cols = [x1 - 9.6 * cm, x1 - 6.6 * cm, x1 - 3.6 * cm, x1]  # right edges: taxable, cgst, sgst, total
+    y -= 0.45 * cm
+    c.setFillColor(RED); c.setFont("Helvetica-Bold", 8)
+    c.drawString(x0, y, "GST SUMMARY")
+    y -= 0.2 * cm
+    c.setFillColor(BG_SOFT)
+    c.rect(x0, y - 0.5 * cm, x1 - x0, 0.5 * cm, fill=1, stroke=0)
+    c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 7.5)
+    hy = y - 0.33 * cm
+    c.drawString(x0 + 0.2 * cm, hy, "GST RATE")
+    for x, t in zip(cols, ("TAXABLE VALUE (Rs)", "CGST (Rs)", "SGST (Rs)", "TOTAL GST (Rs)")):
+        c.drawRightString(x - 0.1 * cm, hy, t)
+    y -= 0.5 * cm
+    tot = {"taxable": 0.0, "cgst": 0.0, "sgst": 0.0, "gst": 0.0}
+    for g in groups:
+        ry = y - 0.3 * cm
+        half = g["rate"] / 2
+        mode = "incl." if g["modes"] == {"inclusive"} else ("excl." if g["modes"] == {"exclusive"} else "incl./excl.")
+        c.setFillColor(INK); c.setFont("Helvetica-Bold", 8.5)
+        c.drawString(x0 + 0.2 * cm, ry, f"{g['rate']:g}%")
+        c.setFillColor(MUTED); c.setFont("Helvetica", 7)
+        c.drawString(x0 + 1.3 * cm, ry, f"({half:g}% + {half:g}%, {mode})")
+        c.setFillColor(INK); c.setFont("Helvetica", 8.5)
+        for x, k in zip(cols, ("taxable", "cgst", "sgst", "gst")):
+            c.drawRightString(x - 0.1 * cm, ry, _rupee(g[k]))
+            tot[k] += g[k]
+        y -= 0.42 * cm
+        c.setStrokeColor(DIVIDER); c.setLineWidth(0.3)
+        c.line(x0, y, x1, y)
+    ry = y - 0.33 * cm
+    c.setFillColor(INK); c.setFont("Helvetica-Bold", 8.5)
+    c.drawString(x0 + 0.2 * cm, ry, "Total")
+    for x, k in zip(cols, ("taxable", "cgst", "sgst", "gst")):
+        c.drawRightString(x - 0.1 * cm, ry, _rupee(tot[k]))
+    y -= 0.5 * cm
+    c.setFillColor(MUTED); c.setFont("Helvetica-Oblique", 6.5)
+    c.drawString(x0, y - 0.15 * cm, "incl. = GST already included in the item price  ·  excl. = GST added on top")
+    return y - 0.3 * cm
+
+
 def _draw_segment_header(c: canvas.Canvas, item: dict, y: float) -> float:
     W = _W
     band_h = 0.55 * cm
@@ -429,7 +509,7 @@ def _draw_bottom_section(c: canvas.Canvas, invoice: dict, customer: dict,
         _row("Refund", -pay_total, val_color=GREEN_OK)
     if prepaid_amt > 0:
         # Iter 258 · prepaid (Pay & Book) settlement
-        _row(f"GST ({invoice.get('gst_rate', 0)}%)", invoice.get("gst_amount", 0))
+        _row(gst_label(invoice), invoice.get("gst_amount", 0))
         _row("Invoice total", net_total)
         _row("Prepaid at booking", -prepaid_amt, val_color=GREEN_OK, sep=False)
         c.setFillColor(MUTED); c.setFont("Helvetica", 6.5)
@@ -446,7 +526,7 @@ def _draw_bottom_section(c: canvas.Canvas, invoice: dict, customer: dict,
         c.setFillColor(RED if bal > 0 else GREEN_OK); c.setFont("Helvetica-Bold", 15)
         c.drawRightString(tot_x + tot_w - 0.4 * cm, ty[0], f"Rs {_rupee(bal)}")
     else:
-        _row(f"GST ({invoice.get('gst_rate', 0)}%)",
+        _row(gst_label(invoice),
               invoice.get("gst_amount", 0), sep=False)
         ty[0] -= 0.15 * cm
         c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 8)
@@ -580,7 +660,9 @@ def draw_invoice_v2(c: canvas.Canvas,
     # If the current page can't fit the bottom section, push it to a
     # fresh page — but suppress the compact-meta + table-header chrome
     # so we don't render an empty table on this tail page.
-    if y < BOTTOM_LIMIT:
+    groups = gst_groups(invoice)
+    gst_h = _gst_table_height(groups)
+    if y < BOTTOM_LIMIT or (groups and y - gst_h < 8.0 * cm):
         c.showPage()
         # Just the left stripe + header, no meta list / table header.
         W_, H_ = A4
@@ -608,6 +690,9 @@ def draw_invoice_v2(c: canvas.Canvas,
         c.setFillColor(MUTED); c.setFont("Helvetica", 8.5)
         c.drawRightString(W_ - 1.6 * cm, H_ - 3.2 * cm,
                            f"Invoice No.:  {invoice.get('invoice_no', '-')}")
+        y = H_ - 3.8 * cm
+    if groups:
+        _draw_gst_table(c, groups, y)
     _draw_bottom_section(c, invoice, customer, verify_url, settings, pdf_cfg)
 
 

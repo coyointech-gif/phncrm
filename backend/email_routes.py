@@ -105,7 +105,7 @@ async def email_invoice(
     user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW)),
 ):
     from finance_routes import _public_base_url_for_tenant, _build_ebill_url, _get_settings
-    from pdf_service import generate_invoice_pdf
+    from pdf_service import generate_invoice_pdf, fmt_dmy
 
     tid = user["tenant_id"]
     inv = await db.invoices.find_one({"id": iid, "tenant_id": tid}, {"_id": 0})
@@ -133,7 +133,7 @@ async def email_invoice(
     html = render_invoice_html(
         customer_name=customer.get("name") or "Customer",
         invoice_no=inv["invoice_no"],
-        invoice_date=inv.get("date") or "",
+        invoice_date=fmt_dmy(inv.get("date")) if inv.get("date") else "",
         total=float(inv.get("total") or 0),
         ebill_url=ebill_url,
         brand_name=brand_name,

@@ -8,6 +8,7 @@ import {
   XCircle, Clock, SkipForward, PencilSimple, Trash, WhatsappLogo,
 } from "@phosphor-icons/react";
 import RouteMap from "../../components/routes/RouteMap";
+import { dmy } from "../../lib/dates";
 
 const STOP_STYLE = {
   pending: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -103,7 +104,7 @@ export default function RouteJobDetail() {
             <span className="font-mono text-xs text-[#5C5A55]">{job.job_no}</span>
           </div>
           <div className="space-y-2 text-sm">
-            <KV k="Scheduled" v={job.scheduled_date}/>
+            <KV k="Scheduled" v={dmy(job.scheduled_date)}/>
             <KV k="Start" v={job.start?.label || `${job.start?.lat}, ${job.start?.lng}`}/>
             <KV k="End" v={job.end?.label || `${job.end?.lat}, ${job.end?.lng}`}/>
             <KV k="Engine" v={job.engine}/>

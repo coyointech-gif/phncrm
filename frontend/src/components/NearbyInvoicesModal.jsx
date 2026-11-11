@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api, formatApiError } from "../lib/api";
 import { toast } from "sonner";
 import { X, Warning, Receipt, User, CalendarBlank } from "@phosphor-icons/react";
+import { dmy } from "../lib/dates";
 
 /**
  * Iter 238 · Duplicate-bill guardrail modal.
@@ -143,7 +144,7 @@ function NearbyRow({ r }) {
               <CalendarBlank size={12} className="text-[#8A8780]"/>
               <span>Service:</span>
               <span className="font-mono text-[#1A1A1A]">
-                {r.service_date || (r.created_at || "").slice(0, 10)}
+                {dmy(r.service_date || r.created_at)}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -180,7 +181,7 @@ function NearbyRow({ r }) {
           {paid && r.payment_method && (
             <div className="text-[10px] text-[#1A3317] mt-1">
               via {r.payment_method}
-              {r.paid_at && ` · ${r.paid_at.slice(0, 10)}`}
+              {r.paid_at && ` · ${dmy(r.paid_at)}`}
             </div>
           )}
         </div>

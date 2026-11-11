@@ -11,6 +11,7 @@ import {
   Receipt,
 } from "@phosphor-icons/react";
 import NearbyInvoicesModal from "../../components/NearbyInvoicesModal";
+import { dmy } from "../../lib/dates";
 
 const STATE_STYLE = {
   NEW: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -291,9 +292,9 @@ export default function ServiceRequestDetail() {
             <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
               <Row k="Service" v={r.service_category}/>
               <Row k="Package" v={r.package_name || r.package_id}/>
-              <Row k="Preferred" v={r.preferred_date ? `${r.preferred_date}${r.preferred_slot ? " " + r.preferred_slot : ""}` : "—"}/>
+              <Row k="Preferred" v={r.preferred_date ? `${dmy(r.preferred_date)}${r.preferred_slot ? " " + r.preferred_slot : ""}` : "—"}/>
               <Row k="Phone" v={r.customer_phone || "—"}/>
-              {r.scheduled_date && <Row k="Scheduled" v={`${r.scheduled_date} ${r.scheduled_slot || ""}`}/>}
+              {r.scheduled_date && <Row k="Scheduled" v={`${dmy(r.scheduled_date)} ${r.scheduled_slot || ""}`}/>}
               {r.assigned_staff_name && <Row k="Assigned" v={r.assigned_staff_name}/>}
               {r.assigned_vehicle_no && <Row k="Vehicle" v={<span className="inline-flex items-center gap-1"><Truck size={10}/>{r.assigned_vehicle_no}</span>}/>}
               {r.vehicle_access != null && <Row k="Vehicle access" v={r.vehicle_access ? "Yes" : "No"}/>}
@@ -470,7 +471,7 @@ export default function ServiceRequestDetail() {
                   <Row k="Vehicle" v={r.assigned_vehicle_no}/>
                 )}
                 {r.scheduled_date && (
-                  <Row k="Scheduled" v={`${r.scheduled_date}${r.scheduled_slot ? " · " + r.scheduled_slot : ""}`}/>
+                  <Row k="Scheduled" v={`${dmy(r.scheduled_date)}${r.scheduled_slot ? " · " + r.scheduled_slot : ""}`}/>
                 )}
                 {r.task?.sequence != null && (
                   <Row k="Route order" v={`#${r.task.sequence}`}/>

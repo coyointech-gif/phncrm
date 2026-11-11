@@ -6,6 +6,7 @@ import {
   Money,
 } from "@phosphor-icons/react";
 import { toast } from "sonner";
+import { dmy, dmyhm } from "../../lib/dates";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -113,7 +114,7 @@ export default function PublicEbill() {
           <div>
             <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Tax Invoice / e-Bill</div>
             <div className="font-mono text-2xl font-medium mt-1">{bill.invoice_no}</div>
-            <div className="text-xs text-[#5C5A55] mt-1">{bill.date}</div>
+            <div className="text-xs text-[#5C5A55] mt-1">{dmy(bill.date)}</div>
           </div>
           <div className="text-right">
             <div className="font-heading text-xl text-[#2D5A27]">{bill.tenant?.name || "Rescigo Health"}</div>
@@ -149,7 +150,7 @@ export default function PublicEbill() {
         <div className="px-8 py-4 grid grid-cols-2 sm:grid-cols-4 gap-4 border-b border-[#E5E2D9] bg-[#FAFAF7]"
               data-testid="ebill-attribution">
           <Meta label="Service Date" v={bill.service_date || bill.date}/>
-          <Meta label="Payment Due" v={bill.due_date}/>
+          <Meta label="Payment Due" v={dmy(bill.due_date)}/>
           <Meta label="Field Staff"
                  v={bill.field_staff_name || (bill.field_staff_id ? "—" : "Unassigned")}
                  testid="ebill-field-staff"/>
@@ -232,10 +233,10 @@ export default function PublicEbill() {
             <div className="grid grid-cols-2 gap-3 text-xs">
               <KV k="Method" v={(bill.payment_method || "—").toUpperCase()}/>
               <KV k="Txn No" v={bill.payment_txn_no || "—"} mono/>
-              <KV k="Txn Date" v={bill.payment_txn_date || bill.paid_at?.slice(0,10) || "—"}/>
+              <KV k="Txn Date" v={dmy(bill.payment_txn_date || bill.paid_at)}/>
               <KV k="Staff in-charge" v={bill.payment_staff_in_charge_name || "—"}/>
               <KV k="Verified by" v={bill.payment_verified_by || "—"}/>
-              <KV k="Verified at" v={bill.payment_verified_at?.replace("T", " ").slice(0,16) || "—"}/>
+              <KV k="Verified at" v={dmyhm(bill.payment_verified_at)}/>
             </div>
           </div>
         )}

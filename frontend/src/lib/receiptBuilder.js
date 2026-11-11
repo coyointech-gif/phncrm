@@ -12,6 +12,7 @@
  */
 
 const money = (v) => `Rs.${Number(v || 0).toFixed(2)}`;
+import { dmy } from "./dates";
 const today = () => new Date().toLocaleString();
 
 /** POS receipt printed on the staff phone after a walk-up sale. */
@@ -97,7 +98,7 @@ export function buildSrReceipt(sr) {
     { row: ["SR No", sr.request_no || sr.id || "-"] },
     { row: ["Priority", (sr.priority || "NORMAL").toUpperCase()] },
     { row: ["Status", (sr.status || "").toUpperCase()] },
-    { row: ["Date", sr.preferred_date || today().slice(0, 10)] },
+    { row: ["Date", dmy(sr.preferred_date || today().slice(0, 10))] },
     ...(sr.time_slot ? [{ row: ["Slot", sr.time_slot] }] : []),
     { divider: true },
     { text: c.name || sr.customer_name || "Customer", bold: true },
@@ -124,8 +125,8 @@ export function buildInvoiceReceipt(inv) {
     { text: "Tax Invoice", align: "center" },
     { divider: true },
     { row: ["Invoice", inv.invoice_no || "-"] },
-    { row: ["Date", (inv.date || (inv.created_at || "").slice(0, 10) || today().slice(0, 10))] },
-    ...(inv.due_date ? [{ row: ["Due", inv.due_date] }] : []),
+    { row: ["Date", dmy(inv.date || inv.created_at || today().slice(0, 10))] },
+    ...(inv.due_date ? [{ row: ["Due", dmy(inv.due_date)] }] : []),
     { divider: true },
     { text: c.name || "Customer", bold: true },
     ...(c.phone ? [{ text: c.phone }] : []),

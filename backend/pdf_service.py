@@ -307,7 +307,8 @@ def _generate_invoice_pdf_legacy(invoice: dict, tenant: dict, customer: dict,
         c.drawRightString(W - 2.3 * cm, cy, f"Rs {invoice['subtotal']:.2f}")
     cy -= 0.55 * cm
     c.setFillColor(MUTED)
-    c.drawString(W - 8.7 * cm, cy, f"GST ({invoice.get('gst_rate', 0)}%)")
+    from invoice_pdf_v2 import gst_label
+    c.drawString(W - 8.7 * cm, cy, gst_label(invoice))
     c.setFillColor(black)
     c.drawRightString(W - 2.3 * cm, cy, f"Rs {invoice['gst_amount']:.2f}")
     cy -= 0.3 * cm
@@ -755,7 +756,9 @@ def _draw_detailed_page(c, invoice: dict, tenant: dict, customer: dict,
     y = _section("Financial summary", y)
     lc_y = rc_y = y
     lc_y = _kv("Subtotal", f"Rs.{float(invoice.get('subtotal') or 0):.2f}", lc_y)
-    lc_y = _kv("GST rate", f"{invoice.get('gst_rate', 0)}%", lc_y)
+    from invoice_pdf_v2 import gst_groups
+    _gg = gst_groups(invoice)
+    lc_y = _kv("GST rate", (" / ".join(f"{g['rate']:g}%" for g in _gg) if _gg else f"{invoice.get('gst_rate', 0)}%"), lc_y)
     lc_y = _kv("GST amount", f"Rs.{float(invoice.get('gst_amount') or 0):.2f}", lc_y)
     rc_y = _kv("Total", f"Rs.{float(invoice.get('total') or 0):.2f}", rc_y, x_col=right_col)
     if float(invoice.get("prepaid_amount") or 0) > 0:

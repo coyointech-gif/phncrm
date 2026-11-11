@@ -416,10 +416,15 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
             raise HTTPException(400, f"Invalid product_id {pl.product_id}")
         rate = float(p["price"])
         amt = rate * pl.quantity
-        items.append({
+        pline = {
             "label": p["name"], "qty": pl.quantity, "rate": rate, "amount": amt,
             "product_id": p["id"],
-        })
+        }
+        p_pct = float(p.get("gst_percent") or 0)
+        if p.get("gst_enabled") and p_pct > 0:
+            pline["line_gst_percent"] = p_pct
+            pline["line_gst_inclusive"] = bool(p.get("gst_inclusive", True))
+        items.append(pline)
         subtotal += amt
 
     return {"items": items, "subtotal": round(subtotal, 2),
@@ -475,7 +480,7 @@ def _aggregate_gst(items: list, default_gst_rate: float) -> dict:
             continue
 
         if incl:
-            embedded = amt - (amt * 100.0 / (100.0 + pct))
+            embedded = round(amt - (amt * 100.0 / (100.0 + pct)), 2)
             gst_embedded += embedded
             inclusive_gross += amt
             breakdown.append({
@@ -487,7 +492,7 @@ def _aggregate_gst(items: list, default_gst_rate: float) -> dict:
                 "line_total": round(amt, 2),
             })
         else:
-            added = amt * pct / 100.0
+            added = round(amt * pct / 100.0, 2)
             gst_added += added
             taxable_excl += amt
             breakdown.append({

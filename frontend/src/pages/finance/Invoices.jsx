@@ -14,6 +14,7 @@ import {
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { DueReminderDialog } from "./DueReminderDialog";
+import { dmy } from "../../lib/dates";
 
 const STATUS_STYLE = {
   unpaid: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -451,8 +452,8 @@ export default function Invoices() {
                     </td>
                   )}
                   <td className="px-6 py-3 font-mono font-medium">{inv.invoice_no}</td>
-                  <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{inv.date}</td>
-                  <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]" data-testid={`inv-service-date-${inv.id}`}>{serviceDate(inv) || "—"}</td>
+                  <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{dmy(inv.date)}</td>
+                  <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]" data-testid={`inv-service-date-${inv.id}`}>{dmy(serviceDate(inv))}</td>
                   <td className="px-6 py-3">
                     <div className="font-medium">{inv.customer?.name}</div>
                     {inv.customer?.phone && <div className="text-xs text-[#5C5A55]">{inv.customer.phone}</div>}
@@ -952,7 +953,10 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
       const p = products.find(x => x.id === l.product_id);
       if (!p) return;
       const amt = Number(p.price) * Number(l.quantity || 0);
-      out.items.push({ label: p.name, qty: l.quantity, rate: p.price, amount: amt });
+      const pPct = Number(p.gst_percent) || 0;
+      const gstMeta = p.gst_enabled && pPct > 0
+        ? { line_gst_percent: pPct, line_gst_inclusive: p.gst_inclusive !== false } : {};
+      out.items.push({ label: p.name, qty: l.quantity, rate: p.price, amount: amt, ...gstMeta });
       out.sub += amt;
     });
     exIds.forEach(id => {
@@ -982,8 +986,8 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
       if (c.items.length > 0 || c.sub !== 0) {
         const staffName = fieldStaff.find(s => s.id === seg.field_staff_id)?.name;
         const header = staffName
-          ? `━ ${seg.service_date} · by ${staffName}`
-          : `━ ${seg.service_date}`;
+          ? `━ ${dmy(seg.service_date)} · by ${staffName}`
+          : `━ ${dmy(seg.service_date)}`;
         items.push({
           label: header, qty: "", rate: 0, amount: 0,
           is_segment_header: true, transaction_type: "CHARGE",
@@ -1006,9 +1010,9 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
       const incl = hasMeta ? !!it.line_gst_inclusive : false;
       if (pct <= 0) return;
       if (incl) {
-        gstEmbedded += amt - (amt * 100) / (100 + pct);
+        gstEmbedded += Math.round((amt - (amt * 100) / (100 + pct)) * 100) / 100;
       } else {
-        gstAdded += (amt * pct) / 100;
+        gstAdded += Math.round(amt * pct) / 100;
       }
     });
     // Iter 257 · discount before GST — scales taxable base (and its GST) proportionally
@@ -1607,7 +1611,7 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
                         onChange={e => { setPrepaidSrId(e.target.value); setSrPrepaid(prepaidOpts.find(o => o.sr_id === e.target.value) || null); }}
                         className="mt-1 h-9 w-full px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
                   <option value="">Don't apply</option>
-                  {prepaidOpts.map(o => <option key={o.sr_id} value={o.sr_id}>{o.request_no} · ₹{o.amount} · {(o.paid_at || "").slice(0, 10)}</option>)}
+                  {prepaidOpts.map(o => <option key={o.sr_id} value={o.sr_id}>{o.request_no} · ₹{o.amount} · {dmy(o.paid_at)}</option>)}
                 </select>
               </div>
             )}
@@ -1630,7 +1634,7 @@ function InvoicePrepaidCell({ inv, onApplied }) {
     return (
       <div className="mt-1 text-[10px] leading-tight" data-testid={`inv-prepaid-${inv.id}`}>
         <div className="text-[#2D5A27] font-semibold">Prepaid ₹{pre.toFixed(2)}</div>
-        <div className="text-[#8A8780] font-mono">{(inv.prepaid_paid_at || "").slice(0, 10)} · {inv.prepaid_payment_id || "—"}</div>
+        <div className="text-[#8A8780] font-mono">{dmy(inv.prepaid_paid_at)} · {inv.prepaid_payment_id || "—"}</div>
         <div className={due > 0 ? "text-[#B42828] font-semibold" : "text-[#2D5A27]"} data-testid={`inv-balance-${inv.id}`}>
           {due > 0 ? `Balance due ₹${due.toFixed(2)}` : "Fully paid"}
         </div>
@@ -1660,7 +1664,7 @@ function InvoicePrepaidCell({ inv, onApplied }) {
       ) : opts.map(o => (
         <button key={o.sr_id} onClick={() => apply(o)} data-testid={`inv-apply-prepaid-${inv.id}-${o.request_no}`}
                 className="block text-[10px] text-left text-[#2D5A27] hover:underline">
-          Use {o.request_no} · ₹{o.amount} ({(o.paid_at || "").slice(0, 10)})
+          Use {o.request_no} · ₹{o.amount} ({dmy(o.paid_at)})
         </button>
       ))}
     </div>

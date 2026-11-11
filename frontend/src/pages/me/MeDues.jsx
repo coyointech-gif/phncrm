@@ -7,6 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import { custApi, CUST_API_BASE, CUST_TOKEN_KEY, formatErr } from "../../lib/customerApi";
 import { MePageTitle, MeCard, MeSection, MeEmpty, MeStagger } from "./MeUI";
+import { dmy } from "../../lib/dates";
 
 const STATUS_STYLE = {
   paid: "bg-[#FEE2E2] text-[#7F1D1D]",
@@ -290,7 +291,7 @@ export default function MeDues() {
                     {STATUS_LABEL[inv.payment_status] || inv.payment_status}
                   </span>
                 </div>
-                <div className="text-xs text-[#5C5A55] mt-0.5">{inv.date}</div>
+                <div className="text-xs text-[#5C5A55] mt-0.5">{dmy(inv.date)}</div>
                 <div className="flex items-center gap-3 mt-2">
                   <div className="font-heading text-lg text-[#1A1A1A]">₹{(inv.total || 0).toFixed(2)}</div>
                   <span className="text-[10px] text-[#8A8780]">incl. GST</span>

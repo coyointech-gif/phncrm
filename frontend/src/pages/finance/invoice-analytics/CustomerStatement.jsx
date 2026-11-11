@@ -6,6 +6,7 @@ import { SortableTable } from "./SortableTable";
 import { inr, rowsToCsv, saveBlob } from "./iaUtils";
 import { cellText } from "./columns";
 import { plainPdf } from "./pdf";
+import { dmy } from "../../../lib/dates";
 
 const pay = (p) => (p ? { pay_state: p.state, pay_date: (p.paid_at || "").slice(0, 10), pay_id: p.payment_id, pay_source: p.source } : {});
 const payCols = [
@@ -37,6 +38,7 @@ export function CustomerStatement({ customerId, onClose }) {
   if (!d) return null;
   const t = TABS[tab];
   const rows = (d[tab] || []).map(t.map);
+  const cols = t.cols.map(c => (c.key === "date" || c.key === "pay_date") ? { ...c, render: r => dmy(r[c.key]) } : c);
   const fname = `statement_${(d.customer.code || d.customer.name || "customer").replace(/\s+/g, "-")}_${tab}`;
   const csv = () => saveBlob(rowsToCsv(t.cols.map(c => c.label), rows.map(r => t.cols.map(c => cellText(c, r)))), `${fname}.csv`);
   const pdf = () => plainPdf({ title: `Statement ${d.customer.name} - ${t.label}`, columns: t.cols, rows,
@@ -73,7 +75,7 @@ export function CustomerStatement({ customerId, onClose }) {
             <button onClick={pdf} data-testid="ia-statement-pdf" className="h-8 px-3 rounded-md border border-[#E5E2D9] bg-white text-xs inline-flex items-center gap-1"><FilePdf size={13}/>PDF</button>
           </div>
         </div>
-        <SortableTable testid={`ia-statement-${tab}`} columns={t.cols} rows={rows} rowKey={r => r.id || `${r.no}-${r.date}`}
+        <SortableTable testid={`ia-statement-${tab}`} columns={cols} rows={rows} rowKey={r => r.id || `${r.no}-${r.date}`}
                        initialSort={{ key: "date", dir: "desc" }}/>
       </div>
     </div>

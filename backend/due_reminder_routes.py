@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from core import audit, db, get_current_customer, new_id, now_iso, require_roles
 from finance_routes import FINANCE_OPERATORS, _build_ebill_url, _public_base_url_for_tenant
 from mgmt_email import EmailError, send_email
+from pdf_service import fmt_dmy
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["due-reminders"])
@@ -77,7 +78,7 @@ async def send_due_reminders(body: ReminderIn, request: Request, user: dict = De
     for cid, its in groups.items():
         c = {**(its[0].get("customer") or {}), **{k: v for k, v in (custs.get(cid) or {}).items() if v}}
         name = c.get("name") or "Customer"
-        lines = [(i["invoice_no"], i.get("date") or "", _due(i)) for i in its]
+        lines = [(i["invoice_no"], fmt_dmy(i.get("date")) if i.get("date") else "", _due(i)) for i in its]
         links = [_build_ebill_url(base, i["invoice_no"]) for i in its]
         total = round(sum(x[2] for x in lines), 2)
         r = {"customer_id": None if cid.startswith("inv:") else cid, "customer_name": name, "customer_code": c.get("customer_code"),

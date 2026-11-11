@@ -14,6 +14,7 @@ import {
   SmileyMeh, SmileyAngry, SmileyXEyes, User, Truck, PencilSimple,
   Microphone, Warning, Trash, Robot, Sparkle, CircleNotch, CaretDown, CaretUp,
 } from "@phosphor-icons/react";
+import { dmy } from "../../lib/dates";
 
 const STATUS_ALL = ["open", "in_progress", "resolved", "closed"];
 const PRI_COLOR = {
@@ -1975,7 +1976,7 @@ function SrRow({ sr }) {
         )}
         {(sr.scheduled_date || sr.completed_at) && (
           <div className="col-span-2 text-[10px] text-[#8A8780]">
-            {sr.scheduled_date && <>Scheduled {sr.scheduled_date}</>}
+            {sr.scheduled_date && <>Scheduled {dmy(sr.scheduled_date)}</>}
             {sr.completed_at && <> · Completed {fmt(new Date(sr.completed_at))}</>}
           </div>
         )}

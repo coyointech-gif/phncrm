@@ -15,6 +15,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { Printer, X } from "@phosphor-icons/react";
+import { dmy } from "../../lib/dates";
 
 const CSS = `
 @page { margin: 4mm 3mm; size: 80mm auto; }
@@ -78,7 +79,7 @@ export default function InvoiceThermal() {
   // so hand-crafted test invoices still render.
   const nameOf = (it) => it.label || it.description || it.name || it.item_name || "Item";
   const qtyOf = (it) => it.qty !== undefined ? it.qty : (it.quantity !== undefined ? it.quantity : "");
-  const dt = inv.date || (inv.created_at || "").slice(0, 10);
+  const dt = dmy(inv.date || inv.created_at);
   const items = inv.items || [];
   const totalWaste = items
     .filter(i => (i.category || "").includes("BMW") || (i.category || "").includes("bio") || i.qty_kg)

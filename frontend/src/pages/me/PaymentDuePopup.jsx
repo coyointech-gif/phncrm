@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { custApi } from "../../lib/customerApi";
+import { dmy } from "../../lib/dates";
 
 export default function PaymentDuePopup() {
   const [p, setP] = useState(null);
@@ -18,7 +19,7 @@ export default function PaymentDuePopup() {
         <div className="divide-y divide-[#F1F1F1] text-sm">
           {(p.invoices || []).map(i => (
             <a key={i.invoice_no} href={i.ebill_url} target="_blank" rel="noreferrer" className="flex justify-between py-2" data-testid={`me-payment-popup-bill-${i.invoice_no}`}>
-              <span>{i.invoice_no}<span className="block text-[11px] text-[#8A8780]">{i.date}</span></span><b>₹{Number(i.due).toLocaleString("en-IN")}</b>
+              <span>{i.invoice_no}<span className="block text-[11px] text-[#8A8780]">{dmy(i.date)}</span></span><b>₹{Number(i.due).toLocaleString("en-IN")}</b>
             </a>))}
         </div>
         <div className="flex gap-2">

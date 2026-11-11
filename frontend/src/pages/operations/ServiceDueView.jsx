@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api, formatApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { dmy } from "../../lib/dates";
 
 const MODES = [["due", "All customers service dues"], ["missed", "Missed visits"], ["open_delayed", "Open SR delayed"], ["customer_requested", "Customer-requested SRs"]];
 const SORTS = [["", "Default for this tab"], ["overdue_desc", "Days overdue: largest to smallest"], ["overdue_asc", "Days overdue: smallest to largest"],
@@ -181,7 +182,7 @@ export default function ServiceDueView({ staff, locations }) {
               <td className="p-2">{r.open_sr ? <Link to={`/operations/service-requests/${r.open_sr.id}`} className="inline-flex items-center gap-1 hover:underline">
                 <span className={`px-1.5 rounded text-[10px] ${PRIO_CLS[r.open_sr.priority] || PRIO_CLS.NORMAL}`}>{r.open_sr.priority || "NORMAL"}</span>
                 {r.open_sr.no} · {r.open_age}d{r.open_sr.source === "customer_app" ? " · by customer" : ""}</Link> : <span className="px-1.5 rounded bg-[#FEE2E2] text-[#B91C1C] text-[10px] font-semibold" data-testid={`due-nosr-${r.id}`}>No SR created</span>}</td>
-              <td className="p-2" data-testid={`due-missed-${r.id}`}>{r.missed_days ? <span className="text-[#B91C1C] font-semibold">{String(r.missed_sr.sched).slice(0, 10)} · {r.missed_days}d late</span> : "—"}</td>
+              <td className="p-2" data-testid={`due-missed-${r.id}`}>{r.missed_days ? <span className="text-[#B91C1C] font-semibold">{dmy(r.missed_sr.sched)} · {r.missed_days}d late</span> : "—"}</td>
             </tr>))}
             {!rows.length && !loading && <tr><td colSpan={13} className="p-6 text-center italic text-[#8A8780]">No customers match.</td></tr>}
           </tbody>

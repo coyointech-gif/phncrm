@@ -13,6 +13,7 @@ import {
   Path, Timer, ThermometerSimple, X as XIcon, UserPlus, Calendar, Bell,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
+import { dmy } from "../../lib/dates";
 
 const STATE_STYLE = {
   NEW: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -527,7 +528,7 @@ export default function ServiceRequestList() {
                 <td className="px-4 py-3">
                   <span className={`px-2 py-0.5 text-[10px] uppercase tracking-[0.18em] rounded ${STATE_STYLE[r.status]}`}>{r.status}</span>
                 </td>
-                <td className="px-4 py-3 font-mono text-xs">{r.preferred_date}<div className="text-[10px] text-[#8A8780]">{r.preferred_slot || ""}</div></td>
+                <td className="px-4 py-3 font-mono text-xs">{dmy(r.preferred_date)}<div className="text-[10px] text-[#8A8780]">{r.preferred_slot || ""}</div></td>
                 <td className="px-4 py-3 font-mono text-xs">{r.quote_amount != null ? `₹${r.quote_amount}` : "—"}</td>
                 <td className="px-4 py-3"><PaymentCell payment={r.payment} testid={`sr-payment-${r.id}`}/></td>
                 <td className="px-4 py-3 font-mono text-xs">
@@ -1502,7 +1503,7 @@ function SrAssignModal({ sr, onClose, onDone }) {
           <div className="font-heading text-lg mt-1">{sr.customer_name}</div>
           <div className="text-[11px] text-[#5C5A55]">
             {sr.request_no} · {sr.service_category}
-            {sr.preferred_date && <> · asked for {sr.preferred_date}</>}
+            {sr.preferred_date && <> · asked for {dmy(sr.preferred_date)}</>}
           </div>
         </div>
 

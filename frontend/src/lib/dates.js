@@ -65,3 +65,16 @@ Date.prototype.toLocaleString = function patchedToLocaleString(locale, opts) {
   }
   return fmtDateTime(this);
 };
+
+// String-safe DD-MM-YYYY for API date strings ("2026-11-11" or ISO timestamps).
+export function dmy(s) {
+  if (!s) return "—";
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s).slice(0, 10));
+  if (m && String(s).length <= 10) return `${m[3]}-${m[2]}-${m[1]}`;
+  return m ? fmtDate(s) : String(s);
+}
+
+export function dmyhm(s) {
+  if (!s) return "—";
+  return String(s).length > 10 ? fmtDateTime(s) : dmy(s);
+}

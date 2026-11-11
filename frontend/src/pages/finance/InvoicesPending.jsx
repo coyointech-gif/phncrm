@@ -8,6 +8,7 @@ import {
   Calendar, User, ArrowSquareOut, Clock, MapPin, PencilSimple, ClockCounterClockwise,
 } from "@phosphor-icons/react";
 import DraftInvoiceEditor from "./DraftInvoiceEditor";
+import { dmy, dmyhm } from "../../lib/dates";
 
 const PRIORITY_STYLE = {
   NORMAL: "bg-[#D4E0D1] text-[#2D5A27]",
@@ -221,7 +222,7 @@ export default function InvoicesPending() {
                           ) : "—"}
                         </td>
                         <td className="px-3 py-3 text-right text-[11px] text-[#8A8780]">
-                          <div className="inline-flex items-center gap-1"><Calendar size={10}/>{(r.completed_at || r.scheduled_date || r.preferred_date || "").slice(0, 10)}</div>
+                          <div className="inline-flex items-center gap-1"><Calendar size={10}/>{dmy(r.completed_at || r.scheduled_date || r.preferred_date)}</div>
                         </td>
                         <td className="px-5 py-3 text-right whitespace-nowrap">
                           <Link to={`/operations/service-requests/${r.id}`}
@@ -285,7 +286,7 @@ export default function InvoicesPending() {
               <div key={i} className="border-l-2 border-[#E5E2D9] pl-3 pb-4 relative" data-testid={`ip-trail-row-${i}`}>
                 <div className="absolute -left-[5px] top-0 w-2 h-2 rounded-full bg-[#2D5A27]"/>
                 <div className="text-[10px] uppercase tracking-[0.16em] text-[#8A8780]">
-                  {(row.at || "").replace("T", " ").slice(0, 19)}
+                  {dmyhm(row.at)}
                 </div>
                 <div className="text-sm font-medium">
                   {row.action.replace(/^(finance\.|staff\.|invoice\.)/, "").replace(/_/g, " ")}
@@ -392,7 +393,7 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit }) =>
                 </td>
                 <td className="px-3 py-3 text-right font-mono text-[12px] font-semibold">₹{Number(d.total || 0).toFixed(2)}</td>
                 <td className="px-3 py-3 text-right text-[11px] text-[#8A8780]">
-                  <div className="inline-flex items-center gap-1"><Calendar size={10}/>{(d.created_at || "").slice(0, 16).replace("T", " ")}</div>
+                  <div className="inline-flex items-center gap-1"><Calendar size={10}/>{dmyhm(d.created_at)}</div>
                 </td>
                 <td className="px-5 py-3 text-right whitespace-nowrap">
                   <Link to={`/finance/invoices?id=${d.id}`}

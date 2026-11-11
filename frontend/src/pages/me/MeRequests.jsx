@@ -8,6 +8,7 @@ import {
   WarningCircle, Calendar, CaretDown, CaretUp, ShoppingBag,
   Copy, Check, ArrowsClockwise, ShieldCheck,
 } from "@phosphor-icons/react";
+import { dmy } from "../../lib/dates";
 
 const STATE_STYLE = {
   NEW: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -283,7 +284,7 @@ const SrRow = ({ r }) => {
               : "Date pending"}
             {r.preferred_slot && <span> · {r.preferred_slot}</span>}
             {r.scheduled_date && r.scheduled_date !== r.preferred_date && (
-              <span> · <strong>{r.scheduled_date}</strong></span>
+              <span> · <strong>{dmy(r.scheduled_date)}</strong></span>
             )}
           </div>
         </div>
