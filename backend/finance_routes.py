@@ -944,7 +944,6 @@ def _build_invoice_filter_query(
         q["date"] = rng
     if search:
         # Match by invoice_no OR customer name/phone (case-insensitive).
-        import re
         pat = re.escape(search.strip())
         if pat:
             q["$or"] = [
@@ -976,6 +975,7 @@ async def list_invoices(
     lsgd_id: Optional[str] = None,
     ward_id: Optional[str] = None,
     search: Optional[str] = None,
+    sort: str = "newest",
     limit: int = 2000,
     user: dict = Depends(get_current_user),
 ):
@@ -990,7 +990,15 @@ async def list_invoices(
         date_from=date_from, date_to=date_to, search=search,
         customer_ids_scope=geo_scope,
     )
-    rows = await db.invoices.find(q, _INVOICE_LIST_PROJECTION).sort("created_at", -1).limit(limit).to_list(limit)
+    sorts = {"newest": {"created_at": -1}, "invoice_no_asc": {"invoice_no": 1}, "invoice_no_desc": {"invoice_no": -1},
+             "amount_desc": {"total": -1}, "amount_asc": {"total": 1}, "due_desc": {"_due": -1}, "date_desc": {"date": -1},
+             "date_asc": {"date": 1}}
+    order = {**sorts.get(sort, sorts["newest"]), **({} if sort == "newest" else {"created_at": -1})}
+    rows = await db.invoices.aggregate([
+        {"$match": q},
+        {"$addFields": {"_due": {"$cond": [{"$eq": ["$payment_status", "paid"]}, 0, {"$ifNull": ["$balance_due", "$total"]}]}}},
+        {"$sort": order}, {"$limit": limit}, {"$project": {**_INVOICE_LIST_PROJECTION, "_due": 0}},
+    ]).to_list(limit)
     base = await _public_base_url_for_tenant(request, user["tenant_id"])
     for r in rows:
         # Always recompute on read so a tenant domain change reflects everywhere.

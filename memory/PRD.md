@@ -13727,3 +13727,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Invoices summary strip: 6th card "Total billed amount" = summary.grand_amount with "Paid / Unpaid (/ Other)" split.
 - Invoice Analytics → new tab "Staff-wise billing" (`StaffBillingTab.jsx`; API `GET /api/finance/invoice-analytics/staff-billing` + `/staff-billing/{customers|staff}.csv`). Same invoice-date rule + filters as Invoice Analytics. Staff summary grouped (by id) by field staff on bill / bill creator / responsible field staff / responsible office staff: customers, invoices, billed, collected, due, collected %. Customer list with resp. office/field staff, bill creators, field staff on bill, billed/collected/due; filters for all 4 staff types, due ≥ ₹, dues-only; CSV (with TOTAL row) + PDF for both tables.
 - Tested: testing agent iteration_282 backend 15/15, frontend pass; TOTAL collected % bug + optional items fixed afterwards.
+
+## 2026-06 — Invoices list: service date, invoice-date filter label, sort (iter 283)
+- New "Service date" column (service_date → service_completed_at → field_completed_at); "Date" header renamed "Invoice date"; date range labelled "Invoice date" (filters on invoice `date`).
+- Sort dropdown (fltr-sort): newest created (default), invoice no asc/desc, invoice date newest/oldest, highest/lowest billed amount, highest due. Backend `GET /api/finance/invoices?sort=` sorts in Mongo before the limit (due = 0 if paid else balance_due or total).
+- Verified via curl for each sort + screenshot.

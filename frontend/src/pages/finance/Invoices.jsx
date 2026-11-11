@@ -75,9 +75,11 @@ export default function Invoices() {
   }, [filters.district_id, filters.lsgd_id, filters.ward_id, filters.payment_status,
       filters.date_from, filters.date_to, debouncedSearch]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [sortBy, setSortBy] = useState("newest");
   const load = async () => {
     try {
-      const url = filterQs ? `/finance/invoices?${filterQs}` : "/finance/invoices";
+      const qs = [filterQs, sortBy !== "newest" ? `sort=${sortBy}` : ""].filter(Boolean).join("&");
+      const url = qs ? `/finance/invoices?${qs}` : "/finance/invoices";
       const r = await api.get(url);
       setItems(r.data);
     } catch (e) { toast.error(formatApiError(e)); }
@@ -89,7 +91,8 @@ export default function Invoices() {
       setSummary(r.data);
     } catch (e) { /* silent */ }
   };
-  useEffect(() => { load(); loadSummary(); }, [filterQs]);
+  useEffect(() => { loadSummary(); }, [filterQs]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [filterQs, sortBy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cascading location dropdowns
   useEffect(() => {
@@ -314,6 +317,7 @@ export default function Invoices() {
                   className="h-8 px-2.5 text-[11px] border border-[#E5E2D9] rounded hover:bg-[#F7F6F2]">This month</button>
           <button data-testid="fltr-preset-lastmonth" onClick={() => applyPreset("lastmonth")}
                   className="h-8 px-2.5 text-[11px] border border-[#E5E2D9] rounded hover:bg-[#F7F6F2]">Last month</button>
+          <span className="text-[11px] text-[#8A8780] font-semibold" data-testid="fltr-date-label">Invoice date</span>
           <input type="date" data-testid="fltr-date-from" value={filters.date_from}
                  onChange={(e) => setFilters(f => ({ ...f, date_from: e.target.value }))}
                  className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded"/>
@@ -357,7 +361,18 @@ export default function Invoices() {
                    placeholder="Invoice / customer / phone"
                    className="h-8 pl-6 pr-2 text-[11px] border border-[#E5E2D9] rounded w-52"/>
           </div>
-          <button data-testid="fltr-reset" onClick={resetFilters}
+          <select data-testid="fltr-sort" value={sortBy} onChange={(e) => setSortBy(e.target.value)}
+                  className="h-8 px-2 text-[11px] border border-[#E5E2D9] rounded bg-white">
+            <option value="newest">Sort: Newest created</option>
+            <option value="invoice_no_asc">Invoice number (ascending)</option>
+            <option value="invoice_no_desc">Invoice number (descending)</option>
+            <option value="date_desc">Invoice date (newest)</option>
+            <option value="date_asc">Invoice date (oldest)</option>
+            <option value="amount_desc">Highest billed amount</option>
+            <option value="amount_asc">Lowest billed amount</option>
+            <option value="due_desc">Highest due</option>
+          </select>
+          <button data-testid="fltr-reset" onClick={() => { resetFilters(); setSortBy("newest"); }}
                   className="h-8 px-2.5 text-[11px] text-[#8A8780] hover:text-[#3A3A38]">
             Reset
           </button>
@@ -391,7 +406,8 @@ export default function Invoices() {
                   </th>
                 )}
                 <th className="px-6 py-3">Invoice No</th>
-                <th className="px-6 py-3">Date</th>
+                <th className="px-6 py-3">Invoice date</th>
+                <th className="px-6 py-3">Service date</th>
                 <th className="px-6 py-3">Customer</th>
                 <th className="px-6 py-3">Items</th>
                 <th className="px-6 py-3 text-right">Subtotal</th>
@@ -402,7 +418,7 @@ export default function Invoices() {
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 && <tr><td colSpan={isSuper ? 10 : 9} className="px-6 py-16 text-center text-[#8A8780]"><ReceiptX size={28} className="inline-block mb-3 opacity-50"/><br/>No invoices yet.</td></tr>}
+              {items.length === 0 && <tr><td colSpan={isSuper ? 11 : 10} className="px-6 py-16 text-center text-[#8A8780]"><ReceiptX size={28} className="inline-block mb-3 opacity-50"/><br/>No invoices yet.</td></tr>}
               {items.map((inv, i) => (
                 <tr key={inv.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
                   {isSuper && (
@@ -418,6 +434,7 @@ export default function Invoices() {
                   )}
                   <td className="px-6 py-3 font-mono font-medium">{inv.invoice_no}</td>
                   <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]">{inv.date}</td>
+                  <td className="px-6 py-3 font-mono text-xs text-[#5C5A55]" data-testid={`inv-service-date-${inv.id}`}>{serviceDate(inv) || "—"}</td>
                   <td className="px-6 py-3">
                     <div className="font-medium">{inv.customer?.name}</div>
                     {inv.customer?.phone && <div className="text-xs text-[#5C5A55]">{inv.customer.phone}</div>}
@@ -583,6 +600,8 @@ export default function Invoices() {
     </AppShell>
   );
 }
+
+const serviceDate = (inv) => (inv.service_date || inv.service_completed_at || inv.field_completed_at || "").slice(0, 10);
 
 function SummaryChip({ label, value, tone = "default", testid, sub }) {
   const bg = tone === "green" ? "bg-[#E8F0E6] text-[#1A3317]"
