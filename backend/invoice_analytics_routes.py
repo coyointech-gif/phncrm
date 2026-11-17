@@ -172,7 +172,7 @@ def _buckets(lo: str, hi: str, group: str) -> list:
 
 METRICS = ["sr_created", "sr_completed", "inv_generated", "inv_generated_amt", "inv_paid", "inv_paid_amt",
            "collected", "prepaid", "outstanding", "billed", "health_created", "health_completed",
-           "health_collected", "refunded"]
+           "health_collected", "refunded", "bills_paid", "bills_paid_amt", "bills_unpaid", "bills_unpaid_amt"]
 
 
 def _aggregate(fd: dict, lo: str, hi: str, group: str) -> tuple:
@@ -190,8 +190,13 @@ def _aggregate(fd: dict, lo: str, hi: str, group: str) -> tuple:
             r["inv_generated"] += 1
             r["inv_generated_amt"] += i["amount"]
             r["billed"] += i["amount"]
-            if not i["paid"]:
+            if i["paid"]:
+                r["bills_paid"] += 1
+                r["bills_paid_amt"] += i["amount"]
+            else:
                 r["outstanding"] += i["due"]
+                r["bills_unpaid"] += 1
+                r["bills_unpaid_amt"] += i["amount"]
         if i["paid"] and inr(i["paid_on"]):
             r = rows[_bucket(i["paid_on"], group)]
             r["inv_paid"] += 1

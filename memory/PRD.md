@@ -13757,3 +13757,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 ## 2026-11-17 · Field-staff GST bug (iter 289)
 - ROOT CAUSE: staff_app_routes (task draft invoice + POS) used old flat formula `18% × (subtotal − package)` instead of per-line `_aggregate_gst`, so excess waste at 5% incl. got +18% on top (RSG-INV-2026-004680: 1033.72 vs correct 943.72). Fixed; new field bills store gst_breakdown.
 - Invoice Pending > "GST check" tab (admin): recalc all pending field drafts (items unchanged, gst_recalc_history + audit) and a read-only list of issued/paid field bills with old vs correct totals (latest 5000 scanned; discounted bills skipped and counted).
+
+## 2026-11-17 · Invoices vs Analytics reconciliation (iter 291)
+- Analysis: billed totals match exactly; differences are by definition — "Invoices paid" = paid in period (any bill date), "Collected" = all money incl. SR advances, "Outstanding" = balance_due after advances vs Invoices page full unpaid value.
+- Added Analytics cards "Paid of these bills" / "Unpaid of these bills" (bills_paid*, bills_unpaid* metrics) that match the Invoices page summary; sub-labels clarify collected/outstanding.
+- Production read-only data audit requested via deployer (duplicates, total≠subtotal+GST, cancelled, invoices on deleted SRs, orphan customers, old field-staff GST) — awaiting results.
