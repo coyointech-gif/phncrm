@@ -1,0 +1,36 @@
+{
+  "summary": "Tested the Invoice Analytics date switch (Invoice date / Service date) on the backend and the frontend. Backend: 18 of 20 pytest cases pass. date_basis=invoice (the default) matches the Invoices summary filtered by date_from/date_to, and date_basis=service matches the summary filtered by service_from/service_to. Both were checked for 2025-11-01 (single day), Nov 2025, Dec 2025 and Jan 2026, plus the seeded TEST invoice (invoice date 2026-01-20, service date 2026-01-12), which moves to the right day. The collected amount does not change with the switch. An invalid date_basis returns 422 on overview, customers, staff-billing, export CSVs and staff-billing CSV. The staff-billing totals and the invoices CSV follow the switch. The 2 failing cases are a timezone edge case: no real data is affected today. Frontend: Invoice date is active by default. Clicking Service date resends overview and customers (and staff-billing on that tab) with date_basis=service. On 12 Jan the Invoices generated, Billed, Outstanding and Avg invoice cards went from 0 to 1 / ₹4,321, and Collected stayed ₹0. The Staff-wise billing totals switch between 1/₹4,321 and 0/₹0. The Customers tab shows the invoice under Service date.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/finance/invoice-analytics/* with date_basis=service vs /api/finance/invoices?service_from=", "issue": "Timezone mismatch for invoices that have no service_date but do have service_completed_at. Analytics turns the ISO timestamp into an IST day (_d -> ist_date). The Invoices list compares the raw UTC ISO string (finance_routes._build_invoice_filter_query). Reproduced with service_completed_at=2026-01-14T20:00:00+00:00: Analytics counts it on 15 Jan, the Invoices list counts it on 14 Jan. No current tenant data has this shape (0 invoices without service_date that have service_completed_at), so this cannot happen today. Fix: make the list filter use the IST day boundary (service_from = IST midnight, converted to UTC), or have both use the same helper."},
+      {"endpoint": "/api/finance/invoice-analytics/overview", "issue": "totals.inv_generated comes back as a float (0.0 / 1.0) instead of an int. Cosmetic."},
+      {"endpoint": "/api/finance/invoice-analytics (service basis)", "issue": "Under service basis, avg_days_to_pay and the dues-ageing / oldest_unpaid_days numbers are counted from the service date, because i['date'] is overwritten in _ctx. That may be intended, but it is not mentioned in the UI tooltip."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Staff-wise billing tab", "issue": "staff-billing is requested twice with the same params when the tab opens (pre-existing double fetch, minor).", "affected_selectors": ["[data-testid='ia-tab-staff']"]}
+    ],
+    "design_issues": [
+      {"screen": "Invoice Analytics filters", "issues": ["The date-basis toggle buttons have no aria-pressed. The from/to fields are still native <input type=date> (pre-existing)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter290_ia_date_basis.py", "/app/test_reports/pytest/pytest_iter290.xml"],
+  "action_items": [
+    "Optional: make the service-date day boundary use IST in both finance_routes._build_invoice_filter_query and the analytics _d(), so a timestamp-only service date is counted on the same day in both places",
+    "Optional: cast inv_generated to int in totals",
+    "Optional: dedupe the double staff-billing fetch and add aria-pressed to the ia-date-basis buttons"
+  ],
+  "critical_code_review_comments": [
+    "invoice_analytics_routes._dataset falls back to created_at for the invoice date (date or created_at), but the Invoices list filters on `date` only. The two can differ for invoices that have no `date`. All real ranges tested still reconciled.",
+    "_ctx overwrites i['date'] with service_date, which also changes the days_to_pay and ageing calculations. Consider keeping a separate key for these."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter290_ia_date_basis.py"],
+  "success_rate": {"backend": "90% (18/20; the 2 failures are the latent timezone edge case)", "frontend": "100%"},
+  "seed_data_creation": "Pytest fixture inserted TEST_ia290_a and TEST_ia290_b, and the UI run inserted TEST_ia290_ui (tenant_rescigo_default). All three were deleted by id and the deletion was verified (count 0).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter290_ia_date_basis.py -p no:xdist. It mints a superadmin JWT from JWT_SECRET (2FA login is bypassed), seeds and cleans its own TEST_ invoices. For the UI, put the token in localStorage rescigo_token / rescigo_user. The tz_edge tests fail until the IST/UTC service-date boundary is unified."
+}
