@@ -5,10 +5,12 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Receipt, ArrowsClockwise, Lightning, Truck, House, FileText, CheckCircle,
-  Calendar, User, ArrowSquareOut, Clock, MapPin, PencilSimple, ClockCounterClockwise, Trash,
+  Calendar, User, ArrowSquareOut, Clock, MapPin, PencilSimple, ClockCounterClockwise, Trash, ChartBar,
 } from "@phosphor-icons/react";
 import DraftInvoiceEditor from "./DraftInvoiceEditor";
 import PendingBulkDeleteDialog from "./PendingBulkDeleteDialog";
+import RecentlyDeletedTab from "./RecentlyDeletedTab";
+import DeletionReportTab from "./DeletionReportTab";
 import { useAuth } from "../../lib/auth";
 import { dmy, dmyhm } from "../../lib/dates";
 
@@ -149,8 +151,18 @@ export default function InvoicesPending() {
                 count={rows.length} testid="ip-tab-sr-pending" Icon={Receipt}>
           SR-pending invoices
         </TabBtn>
+        {canDelete && <>
+          <TabBtn active={tab === "deleted"} onClick={() => setTab("deleted")} testid="ip-tab-deleted" Icon={Trash}>
+            Recently deleted
+          </TabBtn>
+          <TabBtn active={tab === "report"} onClick={() => setTab("report")} testid="ip-tab-report" Icon={ChartBar}>
+            Deletion report
+          </TabBtn>
+        </>}
       </div>
 
+      {tab === "deleted" && <RecentlyDeletedTab onChanged={load}/>}
+      {tab === "report" && <DeletionReportTab/>}
       {tab === "drafts" && (
         <>
           {canDelete && <BulkBar kind="drafts" count={sel.drafts.length} onDelete={() => setDelKind("drafts")} onClear={() => setSel(s => ({ ...s, drafts: [] }))}/>}
@@ -343,7 +355,7 @@ const TabBtn = ({ active, onClick, count, children, testid, Icon }) => (
   >
     <Icon size={12} />
     {children}
-    <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${active ? "bg-[#2D5A27] text-white" : "bg-[#E5E2D9] text-[#5C5A55]"}`}>{count}</span>
+    {count !== undefined && <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${active ? "bg-[#2D5A27] text-white" : "bg-[#E5E2D9] text-[#5C5A55]"}`}>{count}</span>}
   </button>
 );
 
