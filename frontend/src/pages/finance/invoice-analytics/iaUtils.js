@@ -26,7 +26,7 @@ export const inr = (n) => `₹${Number(n || 0).toLocaleString("en-IN", { maximum
 export const num = (n) => Number(n || 0).toLocaleString("en-IN");
 
 export function toParams(f, extra = {}) {
-  const p = { from_date: f.from, to_date: f.to, source: f.source, ...extra };
+  const p = { from_date: f.from, to_date: f.to, source: f.source, date_basis: f.date_basis || "invoice", ...extra };
   ["category", "sr_status", "pay_state", "pay_source", "q"].forEach(k => { if (f[k]) p[k] = f[k]; });
   return p;
 }

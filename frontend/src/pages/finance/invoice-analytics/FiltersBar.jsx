@@ -25,6 +25,13 @@ export function FiltersBar({ f, setF, group, setGroup, categories }) {
             {l}
           </button>
         ))}
+        <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden ml-1" data-testid="ia-date-basis"
+             title="Which date puts a bill in a day: the invoice date, or the service date. Payments always count on the day they were received.">
+          {[["invoice", "Invoice date"], ["service", "Service date"]].map(([k, l]) => (
+            <button key={k} onClick={() => setF(p => ({ ...p, date_basis: k }))} data-testid={`ia-date-basis-${k}`}
+                    className={`h-8 px-3 text-xs font-medium ${(f.date_basis || "invoice") === k ? "bg-[#2D5A27] text-white" : "bg-white text-[#5C5A55]"}`}>{l}</button>
+          ))}
+        </div>
         <input type="date" value={f.from} onChange={e => setF(p => ({ ...p, preset: "custom", from: e.target.value }))}
                className={SEL} data-testid="ia-from"/>
         <span className="text-xs text-[#8A8780]">to</span>

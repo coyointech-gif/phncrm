@@ -15,7 +15,7 @@ import { periodColumns, customerColumns } from "./columns";
 import { brandedPdf, plainPdf } from "./pdf";
 import { presetRange, toParams, inr, num } from "./iaUtils";
 
-const initial = () => { const [from, to] = presetRange("this_month"); return { preset: "this_month", from, to, source: "all" }; };
+const initial = () => { const [from, to] = presetRange("this_month"); return { preset: "this_month", from, to, source: "all", date_basis: "invoice" }; };
 const CARD_PDF = [["sr_created", "SRs created", num], ["sr_completed", "SRs completed", num], ["inv_generated", "Invoices", num],
   ["inv_paid", "Invoices paid", num], ["billed", "Billed", inr], ["collected", "Collected", inr], ["outstanding", "Outstanding", inr],
   ["prepaid", "Prepaid", inr], ["health_created", "Health bookings", num], ["health_collected", "Health collected", inr],

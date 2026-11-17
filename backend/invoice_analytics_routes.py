@@ -53,7 +53,8 @@ async def _dataset(tid: str) -> dict:
         {"_id": 0, "id": 1, "invoice_no": 1, "customer_id": 1, "service_request_id": 1, "date": 1,
          "created_at": 1, "total": 1, "payment_status": 1, "paid_at": 1, "payment_method": 1,
          "razorpay_payment_id": 1, "upi_txn_id": 1, "payment_txn_no": 1, "wallet_txn_id": 1,
-         "paid_txn_id": 1, "prepaid_amount": 1, "balance_due": 1, "payment_source": 1}).to_list(200000)
+         "paid_txn_id": 1, "prepaid_amount": 1, "balance_due": 1, "payment_source": 1,
+         "service_date": 1, "service_completed_at": 1}).to_list(200000)
     inv_rows = []
     for i in invs:
         paid = i.get("payment_status") == "paid"
@@ -61,6 +62,7 @@ async def _dataset(tid: str) -> dict:
             "kind": "invoice", "id": i["id"], "no": i.get("invoice_no"), "customer_id": i.get("customer_id"),
             "sr_id": i.get("service_request_id"), "category": sr_cat.get(i.get("service_request_id")),
             "date": _d(i.get("date") or i.get("created_at")), "amount": float(i.get("total") or 0),
+            "service_date": _d(i.get("service_date") or i.get("service_completed_at")),
             "due": float(i["balance_due"]) if i.get("balance_due") is not None else float(i.get("total") or 0),
             "cash": (0.0 if (i.get("payment_method") == "prepaid" or i.get("payment_source") == "prepaid_pay_and_book")
                      and not i.get("prepaid_amount") else
@@ -249,20 +251,24 @@ def _cust_ids(ds, q: Optional[str]):
             or ql in (c.get("customer_code") or c.get("code") or "").lower()}
 
 
-async def _ctx(user, from_date, to_date, source, category, sr_status, pay_state, pay_source, q):
+async def _ctx(user, from_date, to_date, source, category, sr_status, pay_state, pay_source, q,
+               date_basis="invoice"):
     lo, hi, plo, phi = _range(from_date, to_date)
     ds = await _dataset(user["tenant_id"])
     f = F(source, category, sr_status, pay_state, pay_source, _cust_ids(ds, q))
-    return ds, _filtered(ds, f), lo, hi, plo, phi
+    fd = _filtered(ds, f)
+    if date_basis == "service":  # bill invoices on their service date (matches Invoices page "Service date" filter)
+        fd["invoices"] = [{**i, "date": i["service_date"]} for i in fd["invoices"]]
+    return ds, fd, lo, hi, plo, phi
 
 
 def _common(from_date: str = Query(...), to_date: str = Query(...), source: Source = "all",
             category: Optional[str] = None, sr_status: Optional[str] = None,
             pay_state: Optional[Literal["prepaid", "paid", "unpaid", "refunded"]] = None,
             pay_source: Optional[Literal["wallet", "razorpay", "upi", "cash", "card", "bank_transfer", "manual"]] = None,
-            q: Optional[str] = None):
+            q: Optional[str] = None, date_basis: Literal["invoice", "service"] = "invoice"):
     return dict(from_date=from_date, to_date=to_date, source=source, category=category,
-                sr_status=sr_status, pay_state=pay_state, pay_source=pay_source, q=q)
+                sr_status=sr_status, pay_state=pay_state, pay_source=pay_source, q=q, date_basis=date_basis)
 
 
 @router.get("/overview")
