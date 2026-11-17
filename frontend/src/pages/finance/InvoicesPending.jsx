@@ -5,9 +5,11 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Receipt, ArrowsClockwise, Lightning, Truck, House, FileText, CheckCircle,
-  Calendar, User, ArrowSquareOut, Clock, MapPin, PencilSimple, ClockCounterClockwise,
+  Calendar, User, ArrowSquareOut, Clock, MapPin, PencilSimple, ClockCounterClockwise, Trash,
 } from "@phosphor-icons/react";
 import DraftInvoiceEditor from "./DraftInvoiceEditor";
+import PendingBulkDeleteDialog from "./PendingBulkDeleteDialog";
+import { useAuth } from "../../lib/auth";
 import { dmy, dmyhm } from "../../lib/dates";
 
 const PRIORITY_STYLE = {
@@ -27,6 +29,12 @@ export default function InvoicesPending() {
   const [trailFor, setTrailFor] = useState(null); // invoice id
   const [trail, setTrail] = useState(null);
   const [editFor, setEditFor] = useState(null); // draft invoice id opened in editor
+  const { user } = useAuth();
+  const canDelete = ["superadmin", "admin"].includes(user?.role);
+  const [sel, setSel] = useState({ drafts: [], sr_pending: [] });
+  const [delKind, setDelKind] = useState(null);
+  const toggle = (kind, id) => setSel(s => ({ ...s, [kind]: s[kind].includes(id) ? s[kind].filter(x => x !== id) : [...s[kind], id] }));
+  const toggleAll = (kind, list) => setSel(s => ({ ...s, [kind]: s[kind].length === list.length ? [] : list.map(x => x.id) }));
 
   const load = async () => {
     try {
@@ -36,6 +44,7 @@ export default function InvoicesPending() {
       ]);
       setRows(r.data || []);
       setDrafts(d.data || []);
+      setSel({ drafts: [], sr_pending: [] });
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); }, []);
@@ -142,8 +151,12 @@ export default function InvoicesPending() {
       </div>
 
       {tab === "drafts" && (
-        <DraftsTable drafts={drafts} busy={busy} onFinalize={finalize} onReject={reject}
-                     onTrail={openTrail} onEdit={(id) => setEditFor(id)} />
+        <>
+          {canDelete && <BulkBar kind="drafts" count={sel.drafts.length} onDelete={() => setDelKind("drafts")} onClear={() => setSel(s => ({ ...s, drafts: [] }))}/>}
+          <DraftsTable drafts={drafts} busy={busy} onFinalize={finalize} onReject={reject}
+                       onTrail={openTrail} onEdit={(id) => setEditFor(id)}
+                       sel={canDelete ? sel.drafts : null} onToggle={id => toggle("drafts", id)} onToggleAll={() => toggleAll("drafts", drafts)} />
+        </>
       )}
 
       {tab === "pending" && (
@@ -166,6 +179,7 @@ export default function InvoicesPending() {
             ))}
           </div>
 
+          {canDelete && <BulkBar kind="sr_pending" count={sel.sr_pending.length} onDelete={() => setDelKind("sr_pending")} onClear={() => setSel(s => ({ ...s, sr_pending: [] }))}/>}
           <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
             <div className="px-5 py-3 border-b border-[#E5E2D9] flex items-center gap-2">
               <Receipt size={14}/>
@@ -185,6 +199,9 @@ export default function InvoicesPending() {
                 <table className="w-full text-sm" data-testid="ip-table">
                   <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
                     <tr>
+                      {canDelete && <th className="pl-5 py-2.5 w-8"><input type="checkbox" data-testid="ip-sr-select-all"
+                        checked={filtered.length > 0 && filtered.every(r => sel.sr_pending.includes(r.id))}
+                        onChange={() => setSel(s => ({ ...s, sr_pending: filtered.every(r => s.sr_pending.includes(r.id)) ? [] : filtered.map(r => r.id) }))}/></th>}
                       <th className="text-left px-5 py-2.5">Request</th>
                       <th className="text-left px-3 py-2.5">Customer</th>
                       <th className="text-left px-3 py-2.5">Service</th>
@@ -197,7 +214,9 @@ export default function InvoicesPending() {
                   </thead>
                   <tbody>
                     {filtered.map(r => (
-                      <tr key={r.id} className="border-t border-[#F0ECE3]" data-testid={`ip-row-${r.id}`}>
+                      <tr key={r.id} className={`border-t border-[#F0ECE3] ${sel.sr_pending.includes(r.id) ? "bg-[#FBEFEA]" : ""}`} data-testid={`ip-row-${r.id}`}>
+                        {canDelete && <td className="pl-5 py-3"><input type="checkbox" data-testid={`ip-sr-select-${r.id}`}
+                          checked={sel.sr_pending.includes(r.id)} onChange={() => toggle("sr_pending", r.id)}/></td>}
                         <td className="px-5 py-3 font-mono text-[11px] text-[#2D5A27]">{r.request_no}</td>
                         <td className="px-3 py-3">
                           <Link to={`/customers/${r.customer_id}`} className="hover:underline inline-flex items-center gap-1">
@@ -252,6 +271,10 @@ export default function InvoicesPending() {
             )}
           </div>
         </>
+      )}
+      {delKind && (
+        <PendingBulkDeleteDialog kind={delKind} ids={sel[delKind]} onClose={() => setDelKind(null)}
+                                 onDone={() => { setDelKind(null); load(); }}/>
       )}
       {editFor && (
         <DraftInvoiceEditor
@@ -323,7 +346,18 @@ const TabBtn = ({ active, onClick, count, children, testid, Icon }) => (
   </button>
 );
 
-const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit }) => {
+const BulkBar = ({ kind, count, onDelete, onClear }) => (
+  <div className="mb-3 flex items-center gap-3 text-[12px]" data-testid={`ip-bulk-bar-${kind}`}>
+    <span className="text-[#5C5A55]">{count ? `${count} selected` : "Tick rows to select them for deletion"}</span>
+    {count > 0 && <button onClick={onClear} className="underline text-[#8A8780]" data-testid={`ip-bulk-clear-${kind}`}>clear</button>}
+    <button onClick={onDelete} disabled={!count} data-testid={`ip-bulk-delete-${kind}`}
+            className="ml-auto h-9 px-3 inline-flex items-center gap-1.5 border border-[#C25D38] text-[#C25D38] hover:bg-[#C25D38]/10 disabled:opacity-40 rounded-md font-medium">
+      <Trash size={13}/>Delete selected
+    </button>
+  </div>
+);
+
+const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit, sel, onToggle, onToggleAll }) => {
   if (drafts.length === 0) {
     return (
       <div className="bg-white border border-[#E5E2D9] rounded-md p-12 text-center" data-testid="ip-no-drafts">
@@ -346,6 +380,8 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit }) =>
         <table className="w-full text-sm" data-testid="ip-drafts-table">
           <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">
             <tr>
+              {sel && <th className="pl-5 py-2.5 w-8"><input type="checkbox" data-testid="ip-draft-select-all"
+                checked={drafts.length > 0 && sel.length === drafts.length} onChange={onToggleAll}/></th>}
               <th className="text-left px-5 py-2.5">Invoice #</th>
               <th className="text-left px-3 py-2.5">Customer</th>
               <th className="text-left px-3 py-2.5">Field staff</th>
@@ -357,7 +393,9 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit }) =>
           </thead>
           <tbody>
             {drafts.map((d) => (
-              <tr key={d.id} className="border-t border-[#F0ECE3]" data-testid={`ip-draft-${d.id}`}>
+              <tr key={d.id} className={`border-t border-[#F0ECE3] ${sel?.includes(d.id) ? "bg-[#FBEFEA]" : ""}`} data-testid={`ip-draft-${d.id}`}>
+                {sel && <td className="pl-5 py-3"><input type="checkbox" data-testid={`ip-draft-select-${d.id}`}
+                  checked={sel.includes(d.id)} onChange={() => onToggle(d.id)}/></td>}
                 <td className="px-5 py-3 font-mono text-[11px] text-[#2D5A27]">
                   {d.invoice_no}
                   {d.service_request_no && (

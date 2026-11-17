@@ -147,6 +147,7 @@ from crm_task_routes import router as crm_task_router  # noqa: E402
 from service_due_routes import router as service_due_router  # noqa: E402
 from mgmt_report_routes import router as mgmt_report_router, cron_router as mgmt_report_cron_router  # noqa: E402
 from due_reminder_routes import router as due_reminder_router  # noqa: E402
+from pending_bulk_delete_routes import router as pending_bulk_delete_router  # noqa: E402
 from health_booking_routes import (  # noqa: E402
     partner_router as health_booking_partner_router,
     customer_router as health_booking_customer_router,
@@ -352,6 +353,7 @@ api_router.include_router(service_due_router)
 api_router.include_router(mgmt_report_router)
 api_router.include_router(mgmt_report_cron_router)
 api_router.include_router(due_reminder_router)
+api_router.include_router(pending_bulk_delete_router)
 api_router.include_router(health_services_router)
 api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)
