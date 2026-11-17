@@ -48,6 +48,7 @@ export default function InvoicesPending() {
     } catch (e) { toast.error(formatApiError(e)); }
   };
   useEffect(() => { load(); }, []);
+  useEffect(() => { setSel(s => ({ ...s, sr_pending: [] })); }, [filter]);
 
   const filtered = rows.filter(r => {
     if (filter === "URGENT" || filter === "HIGH" || filter === "NORMAL") return r.priority === filter;

@@ -62,6 +62,11 @@ async def request_code(body: OtpRequestIn, user: dict = Depends(_admin)):
     tid = user["tenant_id"]
     if not user.get("email"):
         raise HTTPException(400, "Your account has no email address to receive the code")
+    recent = await db.bulk_delete_otps.find_one(
+        {"tenant_id": tid, "user_id": user["id"],
+         "created_at": {"$gt": (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat()}}, {"_id": 0, "id": 1})
+    if recent:
+        raise HTTPException(429, "A code was just sent. Please wait a minute before requesting another.")
     targets = await _targets(tid, body.kind, list(dict.fromkeys(body.ids)))
     if not targets:
         raise HTTPException(404, "None of the selected items can be deleted (already handled?)")

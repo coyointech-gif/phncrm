@@ -1,0 +1,26 @@
+{
+  "summary": "Tested Invoice Pending bulk delete (Field-staff drafts + SR-pending) with 2-step emailed OTP, backend and frontend. Backend: 15/15 pytest pass (RBAC 403 for office_staff/office/manager/hr/service_coordinator/govt/onboarding_manager on both endpoints, 401 unauthenticated, 404 for non-pending ids, 422 validation, correct-code SR soft delete -> DELETED and removed from pending list, drafts archived to deleted_invoices + SR billing_closed + event pushed and SR not returning to SR-pending, single-use code, wrong-code counter, 429 lockout at 5 attempts, expiry, another admin cannot use someone else's otp, items handled meanwhile are skipped). Frontend as superadmin: checkboxes + select-all in both tables, bulk bar count/clear, Delete disabled at 0, step 1 reason gating (<3 chars disabled), step 2 masked email h***@gmail.com + item list, code input digits-only, wrong code toast 'Wrong code. 4 attempt(s) left.' with nothing deleted, correct code (hash swapped in DB) -> 'Deleted 2' toast, modal closes, rows gone, counts refresh. Done for both tabs. 2 real emails were sent to the superadmin (one per tab).",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "POST /api/finance/pending/bulk-delete/request-code", "issue": "No rate limit/cooldown on code requests. An admin (or a stolen admin token) can trigger unlimited emails, and each request creates a new OTP with 5 fresh attempts."}
+  ]},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": [
+    {"screen": "Invoice Pending SR tab", "issues": ["Selections stay in place when the KPI filter changes. Rows hidden by the filter stay selected and still count toward 'N selected' and the delete, so the user can delete rows they can't see. Consider clearing or intersecting the selection when the filter changes."]}
+  ]},
+  "test_report_links": ["/app/backend/tests/test_iter287_pending_bulk_delete.py", "/app/backend/tests/seed_iter287_ui.py", "/app/test_reports/pytest/iter287.xml"],
+  "action_items": [
+    "Optional: add a cooldown on request-code (e.g. max 1 per 30-60s per user, or a cap per 10 min)",
+    "Optional: clear sel.sr_pending when the SR-pending KPI filter changes"
+  ],
+  "critical_code_review_comments": [
+    "_delete_drafts loops per invoice (insert, delete, update_many, audit). Fine for 200 items, but there is no transaction: if it crashes halfway, some drafts are archived and others are not. The OTP is already marked used, so the admin has to request a new code to finish. Acceptable.",
+    "The SR-pending _targets query does not exclude billing_closed SRs, and neither does the pending list. They stay consistent because draft_invoice_id stays set on the SR after a draft is deleted. If any future code clears draft_invoice_id (e.g. from-request when the draft is missing, finance_routes ~L2932), billing-closed SRs would reappear in SR-pending. Consider adding billing_closed != True to both queries.",
+    "The expiry check compares ISO strings. This works because both sides use the UTC isoformat produced by Python."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter287_pending_bulk_delete.py", "/app/backend/tests/seed_iter287_ui.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "TEST_SR-UI0/1, TEST_SR-DR0/1, TEST_DRAFT-UI0/1 plus pytest-seeded TEST_ SRs/drafts/otps/users. All removed by id afterwards (including the deleted_invoices archive rows and the 2 UI-created otp docs).",
+  "test_credentials": "Login needs email OTP, so tests mint JWTs via core.create_access_token for the active superadmin hello.reactdm@gmail.com. Pytest creates temporary TEST_ users for non-admin roles (most legacy role accounts are soft-deleted). The 'office' role currently has no permission for /finance/invoices-pending ('Access revoked' page), so non-admin UI hiding was checked by code review (canDelete) and the API 403s.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "For the UI correct-code path, run seed_iter287_ui.py seed, then use 'latest' + 'setcode <otp_id>' to set code 654321 after the UI sends the code, then run cleanup. Every UI send emails the real superadmin."
+}

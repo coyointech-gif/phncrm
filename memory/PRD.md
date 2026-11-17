@@ -13743,3 +13743,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - GST now rounded per line (statutory sum of lines). Invoice A4 PDF shows a GST SUMMARY table (rate, taxable, CGST, SGST, total) + "GST (total)" label for mixed rates; e-bill shows GST per rate with CGST/SGST; invoice list shows real rates (e.g. "5% + 18%").
 - DD-MM-YYYY display via `lib/dates.js` dmy()/dmyhm() across invoices, e-bill, dues, receipts, pending invoices, SR list/detail, reminder emails.
 - Backlog: GST table on A5/thermal PDFs; native date inputs still show browser locale format.
+
+## 2026-11-17 · Invoice Pending bulk delete (iter 287)
+- Superadmin/admin can tick rows in Field-staff drafts and SR-pending tabs → Delete selected → reason → 6-digit code emailed to their own address (10 min, 5 attempts, single-use, 60s resend cooldown) → delete.
+- Drafts: archived to `deleted_invoices`, removed from invoices; linked SRs flagged `billing_closed` (don't return to SR-pending). SR-pending: SR soft-deleted (status DELETED) via existing delete flow. All audited.
+- Files: backend/pending_bulk_delete_routes.py, frontend/src/pages/finance/InvoicesPending.jsx, PendingBulkDeleteDialog.jsx.
