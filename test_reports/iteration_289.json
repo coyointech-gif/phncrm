@@ -1,0 +1,32 @@
+{
+  "summary": "Tested the field-staff GST fix (backend + UI). Backend: 9/9 pytest pass in an isolated TEST_ tenant. Setup: package 380 at 5% inclusive, excess 10kg x 50 = 500 at 5% inclusive, extra Bag 54 with no meta (tenant rate 18%, exclusive). POST /staff-app/pos/create-invoice (pos_field) and POST /staff-app/tasks/{id}/draft-invoice (staff_field) both store total 943.72, GST 51.63 (gst_added 9.72, gst_embedded 41.91) and a 3-line gst_breakdown. POST /finance/draft-invoices/{id}/preview with the same inputs returns delta_total 0 for both. GET /finance/gst-fix/drafts lists only the seeded old-formula draft (1033.72 -> 943.72, delta -90, no _agg leak) and skips the correct ones. issued-check lists the issued and paid copies (paid_count 1, total_delta -180). Apply fixed 1: items unchanged, status still draft, 1 gst_recalc_history entry (old/new total, by), 1 invoice.gst_recalc audit log. Issued and paid copies were not touched. Running apply again fixed 0. Superadmin gets 200; manager, office_staff and hr get 403 on all 3 endpoints; no token gets 401. UI (superadmin, default tenant, 1 TEST_ draft and 1 TEST_ issued bill seeded; the tenant had 0 real mismatches before): ip-tab-gst is visible. gst-drafts-table row shows 99.72/51.63/1033.72/943.72/-90. gst-issued-table shows 1 row. Dismissing the confirm leaves the row; accepting shows the toast '1 draft(s) corrected', the drafts list shows 'No mismatches found', the button is gone, the issued list stays the same, and the Field-staff drafts tab shows 943.72. The tab is hidden for non-admins because it is inside the canDelete (superadmin/admin) block; checked in code.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/finance/gst-fix/drafts & issued-check", "issue": "_diff skips any invoice that has a discount. Field-staff drafts or bills with a discount that were made with the old formula will never be listed or fixed, and no count of skipped bills is shown."},
+      {"endpoint": "GET /api/finance/gst-fix/issued-check", "issue": "Scans up to 20000 invoices in one request and recalculates each one, with no paging. 413 is an odd status for 'too many mismatches'. Fine now (2 issued field bills), but it can get slow."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Invoice Pending > GST check", "issues": ["Negative differences show as '₹-90.00'. '-₹90.00' reads better.", "The issued table is not shown until issued-check finishes (only the 'Checking…' text shows). Fine, but there is no loading indicator for a slow scan."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter289_field_gst_fix.py", "/app/backend/tests/seed_iter289_ui.py", "/app/test_reports/pytest/pytest_iter289.xml"],
+  "action_items": [
+    "Optional: handle or report discounted field-staff invoices in gst-fix (they are skipped without notice now).",
+    "Optional: format negative money as -₹X in GstCheckTab."
+  ],
+  "critical_code_review_comments": [
+    "staff_app_routes.py lines ~1587 and ~3125 now use _aggregate_gst, so they match the office preview. The stored subtotal still comes from the calc subtotal (same value).",
+    "gst_fix_routes apply: the update filter repeats the draft condition, which stops races with an approval in the same moment. apply_prepaid does nothing on drafts, so that call is harmless."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter289_field_gst_fix.py", "/app/backend/tests/seed_iter289_ui.py"],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100%"},
+  "seed_data_creation": "Backend: everything was in tenant TEST_iter289_<run> and was deleted by that tenant_id in teardown. UI: invoices TEST_ui289_draft and TEST_ui289_issued in tenant_rescigo_default, plus 1 invoice.gst_recalc audit log. All were deleted by id (clean command). After cleanup the default tenant drafts check shows 0 mismatches and issued-check shows 0 rows, the same as before.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: cd /app/backend && REACT_APP_BACKEND_URL=<url> pytest tests/test_iter289_field_gst_fix.py -p no:xdist (the test loads .env itself; sourcing .env in bash fails because line 40 has text that is not valid shell). For the UI: python tests/seed_iter289_ui.py check|seed|token|clean. The token goes into localStorage rescigo_token/rescigo_user. Run check first: apply in the default tenant would also fix any real wrong drafts."
+}

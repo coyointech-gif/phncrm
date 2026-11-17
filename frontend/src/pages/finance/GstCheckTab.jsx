@@ -4,7 +4,7 @@ import { Wrench } from "@phosphor-icons/react";
 import { api, formatApiError } from "../../lib/api";
 import { dmy } from "../../lib/dates";
 
-const money = (v) => `₹${Number(v || 0).toFixed(2)}`;
+const money = (v) => `${Number(v) < 0 ? "-" : ""}₹${Math.abs(Number(v || 0)).toFixed(2)}`;
 
 const Table = ({ rows, testid }) => (
   <div className="bg-white border border-[#E5E2D9] rounded-md overflow-x-auto">
@@ -69,12 +69,13 @@ export default function GstCheckTab({ onChanged }) {
             </button>
           )}
         </div>
-        {!drafts ? <div className="text-sm text-[#8A8780]">Checking…</div> : <Table rows={drafts.rows} testid="gst-drafts-table"/>}
+        {drafts?.skipped_discount > 0 && <div className="text-[11px] text-[#C25D38] mb-2" data-testid="gst-drafts-skipped">{drafts.skipped_discount} draft(s) with a discount were not checked — open and save them in the editor.</div>}
+        {!drafts ? <div className="text-sm text-[#8A8780] animate-pulse">Checking…</div> : <Table rows={drafts.rows} testid="gst-drafts-table"/>}
       </section>
       <section>
         <div className="font-heading text-lg">Approved / paid field-staff bills (check only)</div>
         <div className="text-[12px] text-[#5C5A55] mb-3">
-          {issued ? `${issued.scanned} bills checked · ${issued.rows.length} differ (${issued.paid_count} already paid) · total difference ${money(issued.total_delta)}. Nothing is changed here.` : "Checking…"}
+          {issued ? `Latest ${issued.scanned} bills checked · ${issued.rows.length} differ (${issued.paid_count} already paid) · total difference ${money(issued.total_delta)}${issued.skipped_discount ? ` · ${issued.skipped_discount} with discount not checked` : ""}. Nothing is changed here.` : <span className="animate-pulse">Checking… this can take a few seconds</span>}
         </div>
         {issued && <Table rows={issued.rows} testid="gst-issued-table"/>}
       </section>

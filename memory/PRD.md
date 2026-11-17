@@ -13753,3 +13753,7 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Invoice Pending (admin/superadmin only): "Recently deleted" tab lists drafts + SRs deleted in last 30 days; one confirm click restores (draft → drafts tab, SR re-linked; SR → SR-pending, notifications un-dismissed). Invoiced SRs excluded.
 - "Deletion report" tab: month picker, KPIs, table (when, type, ref, customer, amount, reason, deleted by, restored status) built from audit_logs; SR/draft delete audits now store request_no/customer_name.
 - Fixed repeat delete→restore cycles (restore by archive _id; report pairs each delete with the first later restore). Tests: backend/tests/test_iter288_pending_restore_report.py 18/18.
+
+## 2026-11-17 · Field-staff GST bug (iter 289)
+- ROOT CAUSE: staff_app_routes (task draft invoice + POS) used old flat formula `18% × (subtotal − package)` instead of per-line `_aggregate_gst`, so excess waste at 5% incl. got +18% on top (RSG-INV-2026-004680: 1033.72 vs correct 943.72). Fixed; new field bills store gst_breakdown.
+- Invoice Pending > "GST check" tab (admin): recalc all pending field drafts (items unchanged, gst_recalc_history + audit) and a read-only list of issued/paid field bills with old vs correct totals (latest 5000 scanned; discounted bills skipped and counted).
