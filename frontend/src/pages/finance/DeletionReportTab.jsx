@@ -36,7 +36,7 @@ export default function DeletionReportTab() {
           <div className="grid grid-cols-3 gap-3 mb-5">
             <Kpi label="Drafts deleted" v={data.totals.drafts} testid="ip-report-drafts"/>
             <Kpi label="Service requests deleted" v={data.totals.service_requests} testid="ip-report-srs"/>
-            <Kpi label="Restored since" v={data.totals.restored} testid="ip-report-restored"/>
+            <Kpi label="Restored" v={data.totals.restored} testid="ip-report-restored"/>
           </div>
           <div className="bg-white border border-[#E5E2D9] rounded-md overflow-x-auto">
             {data.rows.length === 0 ? <div className="p-10 text-center text-sm text-[#8A8780]">No deletions in this month.</div> : (

@@ -13748,3 +13748,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Superadmin/admin can tick rows in Field-staff drafts and SR-pending tabs → Delete selected → reason → 6-digit code emailed to their own address (10 min, 5 attempts, single-use, 60s resend cooldown) → delete.
 - Drafts: archived to `deleted_invoices`, removed from invoices; linked SRs flagged `billing_closed` (don't return to SR-pending). SR-pending: SR soft-deleted (status DELETED) via existing delete flow. All audited.
 - Files: backend/pending_bulk_delete_routes.py, frontend/src/pages/finance/InvoicesPending.jsx, PendingBulkDeleteDialog.jsx.
+
+## 2026-11-17 · Recently deleted + Deletion report (iter 288)
+- Invoice Pending (admin/superadmin only): "Recently deleted" tab lists drafts + SRs deleted in last 30 days; one confirm click restores (draft → drafts tab, SR re-linked; SR → SR-pending, notifications un-dismissed). Invoiced SRs excluded.
+- "Deletion report" tab: month picker, KPIs, table (when, type, ref, customer, amount, reason, deleted by, restored status) built from audit_logs; SR/draft delete audits now store request_no/customer_name.
+- Fixed repeat delete→restore cycles (restore by archive _id; report pairs each delete with the first later restore). Tests: backend/tests/test_iter288_pending_restore_report.py 18/18.

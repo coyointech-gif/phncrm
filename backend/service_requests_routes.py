@@ -799,7 +799,8 @@ async def delete_request(rid: str, body: DeleteIn, hard: bool = False,
             {"tenant_id": user["tenant_id"], "service_request_id": rid},
         )
         await audit(user["tenant_id"], user["id"], "sr.hard_delete", rid,
-                    meta={"reason": body.reason})
+                    meta={"reason": body.reason, "request_no": sr.get("request_no"),
+                          "customer_name": sr.get("customer_name")})
         return {"success": True, "hard_deleted": True}
 
     # Soft-delete + detach linked tasks so downstream dashboards don't
@@ -832,7 +833,8 @@ async def delete_request(rid: str, body: DeleteIn, hard: bool = False,
         {"$set": {"dismissed_at": now, "dismissed_reason": "sr_deleted"}},
     )
     await audit(user["tenant_id"], user["id"], "sr.soft_delete", rid,
-                meta={"reason": body.reason})
+                meta={"reason": body.reason, "request_no": sr.get("request_no"),
+                      "customer_name": sr.get("customer_name")})
     return {"success": True, "soft_deleted": True}
 
 

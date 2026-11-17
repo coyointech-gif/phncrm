@@ -119,7 +119,8 @@ async def _delete_drafts(tid: str, ids: list[str], reason: str, user: dict) -> i
                                  "invoice_no": inv.get("invoice_no")}},
         })
         await audit(tid, user["id"], "invoice.draft_bulk_delete", inv.get("invoice_no") or inv["id"],
-                    meta={"reason": reason, "total": inv.get("total")})
+                    meta={"reason": reason, "total": inv.get("total"),
+                          "customer_name": (inv.get("customer") or {}).get("name") or inv.get("customer_name")})
         n += 1
     return n
 
@@ -175,6 +176,7 @@ async def recently_deleted(user: dict = Depends(_admin)):
     ).sort("deleted_at", -1).to_list(500)
     srs = await db.service_requests.find(
         {"tenant_id": tid, "status": "DELETED", "deleted_at": {"$gte": since},
+         "invoice_id": {"$in": [None]},
          "$or": [{"status_before_delete": {"$ne": None}}, {"completed_at": {"$ne": None}}]},
         {"_id": 0, "id": 1, "request_no": 1, "customer_name": 1, "customer_code": 1, "assigned_staff_name": 1,
          "completed_at": 1, "deleted_at": 1, "deleted_by_name": 1, "delete_reason": 1},
@@ -187,16 +189,18 @@ async def recently_deleted(user: dict = Depends(_admin)):
 @router.post("/finance/pending/deleted/drafts/{iid}/restore")
 async def restore_draft(iid: str, user: dict = Depends(_admin)):
     tid = user["tenant_id"]
-    doc = await db.deleted_invoices.find_one({"tenant_id": tid, "id": iid, "restored_at": None}, {"_id": 0})
+    doc = await db.deleted_invoices.find_one({"tenant_id": tid, "id": iid, "restored_at": None},
+                                             sort=[("deleted_at", -1)])
     if not doc or doc.get("deleted_at", "") < _since(RESTORE_DAYS):
         raise HTTPException(404, f"Not found or older than {RESTORE_DAYS} days")
     if await db.invoices.find_one({"tenant_id": tid, "$or": [{"id": iid}, {"invoice_no": doc.get("invoice_no")}]}, {"_id": 1}):
         raise HTTPException(409, "An invoice with this id / number already exists")
     reason = doc.get("delete_reason")
-    inv = {k: v for k, v in doc.items() if k not in ("deleted_at", "deleted_by", "deleted_by_name", "delete_reason")}
+    inv = {k: v for k, v in doc.items()
+           if k not in ("_id", "deleted_at", "deleted_by", "deleted_by_name", "delete_reason")}
     await db.invoices.insert_one(inv)
     now = now_iso()
-    await db.deleted_invoices.update_one({"tenant_id": tid, "id": iid},
+    await db.deleted_invoices.update_one({"_id": doc["_id"]},
                                          {"$set": {"restored_at": now, "restored_by": user["id"],
                                                    "restored_by_name": user.get("name")}})
     sr_q = {"tenant_id": tid, "billing_closed": True, "$or": [{"draft_invoice_id": iid}]}
@@ -215,7 +219,8 @@ async def restore_draft(iid: str, user: dict = Depends(_admin)):
 @router.post("/finance/pending/deleted/service-requests/{rid}/restore")
 async def restore_sr(rid: str, user: dict = Depends(_admin)):
     tid = user["tenant_id"]
-    sr = await db.service_requests.find_one({"tenant_id": tid, "id": rid, "status": "DELETED"}, {"_id": 0})
+    sr = await db.service_requests.find_one({"tenant_id": tid, "id": rid, "status": "DELETED",
+                                             "invoice_id": {"$in": [None]}}, {"_id": 0})
     if not sr or (sr.get("deleted_at") or "") < _since(RESTORE_DAYS):
         raise HTTPException(404, f"Not found or older than {RESTORE_DAYS} days")
     status = sr.get("status_before_delete") or ("COMPLETED" if sr.get("completed_at") else None)
@@ -230,6 +235,9 @@ async def restore_sr(rid: str, user: dict = Depends(_admin)):
     })
     await db.tasks.update_many({"tenant_id": tid, "service_request_id": rid, "sr_deleted": True},
                                {"$unset": {"sr_deleted": "", "sr_detached_at": ""}})
+    await db.notifications.update_many(
+        {"tenant_id": tid, "service_request_id": rid, "dismissed_reason": "sr_deleted"},
+        {"$set": {"dismissed_at": None, "dismissed_reason": None}})
     await audit(tid, user["id"], "sr.restore", rid, meta={"deleted_reason": sr.get("delete_reason")})
     return {"restored": True, "request_no": sr.get("request_no"), "status": status}
 
@@ -250,11 +258,11 @@ async def deletion_report(month: str, user: dict = Depends(_admin)):
         {"tenant_id": tid, "action": {"$in": list(_DELETE_ACTIONS)}, "timestamp": rng}, {"_id": 0},
     ).sort("timestamp", -1).to_list(5000)
     targets = list({lg["target"] for lg in logs})
-    restores = {}
+    restores: dict = {}
     async for r in db.audit_logs.find({"tenant_id": tid, "action": {"$in": list(_RESTORE_ACTIONS)},
                                        "target": {"$in": targets}}, {"_id": 0}).sort("timestamp", 1):
-        restores[(r["action"].split(".")[0], r["target"])] = r
-    uids = {lg["user_id"] for lg in logs} | {r["user_id"] for r in restores.values()}
+        restores.setdefault((r["action"].split(".")[0], r["target"]), []).append(r)
+    uids = {lg["user_id"] for lg in logs} | {r["user_id"] for rs in restores.values() for r in rs}
     names = {u["id"]: u.get("name") or u.get("email") async for u in
              db.users.find({"id": {"$in": list(uids)}}, {"_id": 0, "id": 1, "name": 1, "email": 1})}
     sr_ids = [lg["target"] for lg in logs if _DELETE_ACTIONS[lg["action"]] == "sr"]
@@ -270,13 +278,12 @@ async def deletion_report(month: str, user: dict = Depends(_admin)):
         kind = _DELETE_ACTIONS[lg["action"]]
         meta = lg.get("meta") or {}
         sr = srs.get(lg["target"]) or {}
-        rs = restores.get(("invoice" if kind == "draft" else "sr", lg["target"]))
-        if rs and rs["timestamp"] < lg["timestamp"]:
-            rs = None
+        rs = next((r for r in restores.get(("invoice" if kind == "draft" else "sr", lg["target"]), [])
+                   if r["timestamp"] > lg["timestamp"]), None)
         rows.append({
             "id": lg["id"], "at": lg["timestamp"], "kind": kind,
-            "ref": lg["target"] if kind == "draft" else (sr.get("request_no") or lg["target"]),
-            "customer_name": invs.get(lg["target"]) if kind == "draft" else sr.get("customer_name"),
+            "ref": lg["target"] if kind == "draft" else (sr.get("request_no") or meta.get("request_no") or lg["target"]),
+            "customer_name": (invs.get(lg["target"]) if kind == "draft" else sr.get("customer_name")) or meta.get("customer_name"),
             "amount": meta.get("total"), "reason": meta.get("reason"),
             "permanent": lg["action"] == "sr.hard_delete",
             "deleted_by": names.get(lg["user_id"]) or lg["user_id"],

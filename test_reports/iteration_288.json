@@ -1,0 +1,36 @@
+{
+  "summary": "Tested Invoice Pending 'Recently deleted' and 'Deletion report' (backend + UI). Backend: 17/18 pytest pass. RBAC (403 for office_staff/manager/hr/coordinator/govt, 401 when not logged in, 200 for admin and superadmin), draft restore (back in draft-invoices, SR re-linked, billing_closed removed, restored_draft event), 409 on invoice_no clash, 404 for items older than 30 days, missing items and second restores, SR restore (status back to COMPLETED, shows in pending-invoices), deletion report (rows, totals, restored info, user names, month filter, 400 for bad month) all work. One real bug: a draft that is deleted, restored, deleted again and restored again stays in Recently deleted. UI: everything passed. Tabs show for superadmin and are hidden for manager. Office_staff is blocked from the whole module by the module RBAC ('Access revoked'), so tab hiding for that role was only checked through code and the backend 403. Delete and restore lists, dialog, cancel and confirm, toast, row removal, draft back in Field-staff drafts tab, SR back in SR-pending tab, report KPIs and table, and month-change refetch with the empty state all work.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/finance/pending/deleted/drafts/{id}/restore", "issue": "After delete → restore → delete again, deleted_invoices holds 2 docs with the same id. restore_draft finds the unrestored doc, but update_one({tenant_id,id}) sets restored_at on the FIRST matching doc (the old, already-restored one). The new archive doc keeps restored_at=None, so the invoice stays in GET /finance/pending/deleted after the 2nd restore, and clicking Restore again returns 409. Reproduced by test_draft_delete_restore_twice. Fix: update by the doc's _id, or filter {tenant_id,id,restored_at:None}.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/finance/pending/deletion-report", "issue": "The restores map keeps only the latest restore per target. With delete1 → restore1 → delete2 → restore2, the delete1 row shows restore2's time. Better to pair each delete with the first restore after it."},
+      {"endpoint": "GET /api/finance/pending/deletion-report", "issue": "If the SR or deleted_invoices doc is gone (hard delete or purge), Reference falls back to the raw UUID and Customer shows '—'. Storing request_no/customer_name in the audit meta at delete time would keep the report readable."},
+      {"endpoint": "POST /api/finance/pending/deleted/service-requests/{id}/restore", "issue": "Does not un-dismiss the notifications that soft-delete marked dismissed_reason='sr_deleted'. Also, the Recently deleted list includes any deleted SR with completed_at, even ones that already had an invoice. Restoring those sets them to COMPLETED but they never appear in SR-pending, which conflicts with the dialog text."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Deletion report", "issues": ["KPI label 'Restored since' is unclear. Suggest 'Restored'.", "No paging or limit on the table (backend returns up to 5000 rows)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter288_pending_restore_report.py", "/app/backend/tests/seed_iter288_ui.py", "/app/test_reports/pytest/pytest_iter288.xml"],
+  "action_items": [
+    "Fix restore_draft so it marks the exact archive doc as restored (update by _id or add restored_at:None to the update filter).",
+    "Optional: in the deletion report, pair each delete with the next restore after it; store ref and customer in the audit meta.",
+    "Optional: restore_sr should clear dismissed notifications; exclude SRs that already have an invoice_id from the Recently deleted SR list, or reword the dialog."
+  ],
+  "critical_code_review_comments": [
+    "pending_bulk_delete_routes.py restore_draft line ~199: update_one({'tenant_id','id'}) is ambiguous when an id has been archived more than once.",
+    "13 leftover audit_logs from earlier runs (iter287 tests and the main agent's TEST_ui runs; meta.reason starts with TEST_) still show in the Deletion report for the current month. Earlier cleanups didn't remove audit_logs. The main agent may want to delete them by their ids."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter288_pending_restore_report.py", "/app/backend/tests/seed_iter288_ui.py"],
+  "success_rate": {"backend": "94% (17/18)", "frontend": "100%"},
+  "seed_data_creation": "TEST_SR-*, TEST_DRAFT-*, TEST_OLD-*, OTP docs, TEST_ users and their audit_logs were created and then deleted by id. Nothing else was touched.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Auth bypass: create_access_token from core (load /app/backend/.env for JWT_SECRET), and set localStorage rescigo_token/rescigo_user for the UI. Seed deletions with _delete() in test_iter288 (inserts a known OTP and calls confirm). Run: cd /app/backend && REACT_APP_BACKEND_URL=... MONGO_URL=... DB_NAME=... pytest tests/test_iter288_pending_restore_report.py -p no:xdist. Office_staff gets 'Access revoked' on /finance/invoices-pending from the module RBAC, so use manager for the non-admin UI check."
+}
