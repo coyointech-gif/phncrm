@@ -1385,7 +1385,7 @@ async def staff_draft_invoice(
     and complete the task in one transaction. Mirrors `_calc_items` from
     finance_routes (imported lazily to avoid circular)."""
     from finance_routes import (
-        ManualInvoiceIn, WasteItem, _calc_items, _next_invoice_no,
+        ManualInvoiceIn, WasteItem, _calc_items, _next_invoice_no, _aggregate_gst,
         _get_settings, _public_base_url, _build_ebill_url,
     )
 
@@ -1584,9 +1584,9 @@ async def staff_draft_invoice(
 
     settings = await _get_settings(tid)
     gst_rate = float(settings["gst_rate"])
-    taxable = max(0.0, subtotal - inclusive_total)
-    gst_amount = round(taxable * gst_rate / 100, 2)
-    total = round(subtotal + gst_amount, 2)
+    _agg = _aggregate_gst(items, gst_rate)  # per-line GST, same as office/manual invoices
+    gst_amount = _agg["gst_amount"]
+    total = _agg["total"]
 
     # Tenant-wide toggle (iter 39): if verification is OFF the staff-created
     # invoice is issued immediately (skips the office review queue).
@@ -1606,6 +1606,9 @@ async def staff_draft_invoice(
         "subtotal": round(subtotal, 2),
         "gst_rate": gst_rate,
         "gst_amount": gst_amount,
+        "gst_added": _agg["gst_added"],
+        "gst_embedded": _agg["gst_embedded"],
+        "gst_breakdown": _agg["breakdown"],
         "total": total,
         "payment_status": initial_payment,  # iter 39: driven by tenant toggle
         "status": initial_status,
@@ -2983,7 +2986,7 @@ async def pos_create_invoice(
     - Creates a DRAFT (or issued, per tenant setting) invoice.
     """
     from finance_routes import (
-        ManualInvoiceIn, WasteItem, _calc_items, _next_invoice_no,
+        ManualInvoiceIn, WasteItem, _calc_items, _next_invoice_no, _aggregate_gst,
         _get_settings, _build_ebill_url,
     )
 
@@ -3119,10 +3122,9 @@ async def pos_create_invoice(
     settings = await _get_settings(tid)
     gst_rate = float(settings["gst_rate"])
     subtotal = float(calc["subtotal"])
-    inclusive_total = float(calc.get("inclusive_total", 0.0))
-    taxable = max(0.0, subtotal - inclusive_total)
-    gst_amount = round(taxable * gst_rate / 100, 2)
-    total = round(subtotal + gst_amount, 2)
+    _agg = _aggregate_gst(calc["items"], gst_rate)  # per-line GST, same as office/manual invoices
+    gst_amount = _agg["gst_amount"]
+    total = _agg["total"]
 
     verify_required = bool(settings.get("invoice_verification_required", True))
     initial_status = "draft" if verify_required else "issued"
@@ -3140,6 +3142,8 @@ async def pos_create_invoice(
         "items": calc["items"],
         "subtotal": round(subtotal, 2),
         "gst_rate": gst_rate, "gst_amount": gst_amount, "total": total,
+        "gst_added": _agg["gst_added"], "gst_embedded": _agg["gst_embedded"],
+        "gst_breakdown": _agg["breakdown"],
         "payment_status": initial_payment, "status": initial_status,
         "manual_flag": False, "source": "pos_field",
         "created_by": staff["id"], "created_by_id": staff["id"],

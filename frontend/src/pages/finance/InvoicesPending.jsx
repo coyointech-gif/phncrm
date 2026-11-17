@@ -5,12 +5,13 @@ import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import {
   Receipt, ArrowsClockwise, Lightning, Truck, House, FileText, CheckCircle,
-  Calendar, User, ArrowSquareOut, Clock, MapPin, PencilSimple, ClockCounterClockwise, Trash, ChartBar,
+  Calendar, User, ArrowSquareOut, Clock, MapPin, PencilSimple, ClockCounterClockwise, Trash, ChartBar, Wrench,
 } from "@phosphor-icons/react";
 import DraftInvoiceEditor from "./DraftInvoiceEditor";
 import PendingBulkDeleteDialog from "./PendingBulkDeleteDialog";
 import RecentlyDeletedTab from "./RecentlyDeletedTab";
 import DeletionReportTab from "./DeletionReportTab";
+import GstCheckTab from "./GstCheckTab";
 import { useAuth } from "../../lib/auth";
 import { dmy, dmyhm } from "../../lib/dates";
 
@@ -158,11 +159,15 @@ export default function InvoicesPending() {
           <TabBtn active={tab === "report"} onClick={() => setTab("report")} testid="ip-tab-report" Icon={ChartBar}>
             Deletion report
           </TabBtn>
+          <TabBtn active={tab === "gst"} onClick={() => setTab("gst")} testid="ip-tab-gst" Icon={Wrench}>
+            GST check
+          </TabBtn>
         </>}
       </div>
 
       {tab === "deleted" && <RecentlyDeletedTab onChanged={load}/>}
       {tab === "report" && <DeletionReportTab/>}
+      {tab === "gst" && <GstCheckTab onChanged={load}/>}
       {tab === "drafts" && (
         <>
           {canDelete && <BulkBar kind="drafts" count={sel.drafts.length} onDelete={() => setDelKind("drafts")} onClear={() => setSel(s => ({ ...s, drafts: [] }))}/>}
