@@ -13777,3 +13777,6 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 ## 2026-11-17 · Analytics customers: wallet + verify (iter 293)
 - Invoice Analytics > Customers: "Wallet ₹" column + "Verify payment" action (due>0) → CustomerBillsDialog lists unpaid bills (due = balance_due) → existing PaymentModal (cash/UPI/cheque/bank/wallet). Table refreshes after payments; dialog header wallet refreshes.
 - manual-payment now sets balance_due 0. Open: server CSV customers export lacks Wallet column.
+
+## 2026-11-19 · Staff-wise collection sheet (iter 294)
+- Invoice Analytics > Staff-wise: click a staff row's Due → collection list (customers with phone, LSGD, ward, address, Maps link, wallet, total due, unpaid bills with dates); sort LSGD/ward, highest due, oldest, name; PDF/Print collection sheet with summary on top and a pay-QR (e-bill) per bill. Endpoint GET /finance/invoice-analytics/staff-billing/dues (respects min_due/due_only). qrcode npm added.

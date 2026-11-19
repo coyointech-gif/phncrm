@@ -557,6 +557,9 @@ async def staff_dues(staff_key: str, p: dict = Depends(_common), s: dict = Depen
     rows, lo, hi = await _staff_billing(user, p, **s, only_staff=staff_key)
     tid = user["tenant_id"]
     unpaid = [r for r in rows if not r["inv"]["paid"] and r["inv"]["due"] > 0.009]
+    if s.get("min_due") or s.get("due_only"):  # same customer-level filter as the staff table
+        keep = {c["customer_id"] for c in (await _staff_billing(user, p, **s))["customers"]}
+        unpaid = [r for r in unpaid if (r["inv"]["customer_id"] or "—") in keep]
     cids = list({r["inv"]["customer_id"] for r in unpaid if r["inv"]["customer_id"]})
     cust = {c["id"]: c for c in await db.customers.find(
         {"tenant_id": tid, "id": {"$in": cids}},

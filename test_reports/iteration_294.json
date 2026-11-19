@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the Staff-wise collection list end to end on existing data from 2026-01-01 to 2026-12-31, read-only, with no seeding. Logged in as superadmin using a JWT minted from JWT_SECRET. Backend: 11 of 12 tests passed. totals.due matched the due of every staff row with due > 0 under all 4 group_by values. Customer and bill fields were present, paid bills were excluded, the default sort was correct, and both CSVs still download. The one failure: totals stop matching when the min_due filter is set. Frontend: everything requested works. The due cell opens the dialog with the staff name and summary; all 4 sort options work (Highest due is in descending order); dates show as dd-mm-yyyy; the tel link and Maps link are present. The PDF collection-sheet_Not-recorded_2026-01-01_to_2026-12-31.pdf has 3 customer blocks, 3 QR images and 3 Google Maps link annotations. Print opened a new tab, and Close works. No page errors.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/finance/invoice-analytics/staff-billing/dues", "issue": "Ignores min_due and due_only. With min_due=1000, the staff row 'Not recorded' shows due 8318.08 but the popup totals 8734.08. The staff row drops customers whose overall due is below min_due (the `keep` set in _staff_billing), but the dues endpoint returns all unpaid bills. Fix: apply the same customer-level filter, i.e. customer total due across all staff >= min_due."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffBillingTab staff table", "issue": "rowKey={r => r.staff} gives duplicate React keys. Real data has 2 rows named 'sam': one keyed by id 7a11c9d5… and one by the name 'sam' (old bills with no field_staff_id). Use r.staff_key as the row key. Users also see two identical 'sam' rows with no way to tell them apart.", "selector": "[data-testid=sb-staff-table]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Collection sheet PDF QR", "issue": "There is one QR per customer, encoded with the e-bill URL of the oldest bill only (c.bills[0]). For a customer with 8 bills (manju nath, due 8318.08), the QR pays only RSG-INV-2026-000115 (5162.08). The collector cannot take the full due from that QR. Use a customer-level pay link, or one QR per bill, or state 'QR = oldest bill' on the sheet.", "affected_selectors": ["[data-testid=sb-dues-pdf]", "[data-testid=sb-dues-print]"]},
+      {"flow": "Print", "issue": "window.open runs after the async QR generation, outside the click gesture. It worked in Playwright, but real Chrome or Safari popup blockers may block the tab. Consider opening the window synchronously first and then setting its location, or adding a fallback to download the file.", "affected_selectors": ["[data-testid=sb-dues-print]"]}
+    ],
+    "design_issues": [
+      {"screen": "Staff dues dialog, sort 'LSGD, then ward'", "issues": ["Customers with no LSGD or ward (shown as '— · Ward —') sort first, because the empty string sorts before names. Put them last."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter294_staff_dues.py", "/app/test_reports/pytest/iter294.xml"],
+  "action_items": [
+    "Make /staff-billing/dues apply the min_due filter the same way /staff-billing does, so the popup total equals the clicked staff row",
+    "Decide on QR scope: the current QR covers only the oldest bill, not the customer's total due",
+    "Use staff_key as the rowKey in the staff table",
+    "Optional: open the print window synchronously to avoid popup blockers; sort customers with no area last"
+  ],
+  "critical_code_review_comments": [
+    "_staff_billing with only_staff returns early, before the due_only/min_due customer filter, so the two endpoints disagree when filters are set",
+    "Rows keyed by name (staff_key = name when there is no id) split one person into two rows when only some bills have an id",
+    "The fallback ebill URL uses window.location.origin, so on preview it points to the preview domain. 1 of 4 sampled bills had ebill_url = null."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter294_staff_dues.py"],
+  "success_rate": {"backend": "92% (11/12)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "None. Only existing data was read.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Auth: python3 /tmp/tok294.py > /tmp/ui294.json writes a superadmin JWT; put it in localStorage as rescigo_token and rescigo_user. The container date is Nov 2026. Use dates 2026-01-01 to 2026-12-31. Group bill_field_staff has the staff rows 'Not recorded' (8734.08), sam/id (1780), sam/name (675) and Arun Kumar (380). To set the dates, fill ia-from and ia-to, then click ia-tab-staff."
+}

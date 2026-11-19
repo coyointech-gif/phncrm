@@ -23,8 +23,10 @@ export function StaffDuesDialog({ staffRow, params, f, onClose }) {
   }, [staffRow.staff_key]); // eslint-disable-line react-hooks/exhaustive-deps
   const list = useMemo(() => (d ? [...d.customers].sort(SORTS[sort][1]) : []), [d, sort]);
   const pdf = async (print) => {
+    const win = print ? window.open("", "_blank") : false;
+    if (win) win.document.write("<p style='font-family:sans-serif'>Preparing collection sheet…</p>");
     setBusy(true);
-    try { await collectionSheetPdf(d, list, f, print); } catch (e) { toast.error(String(e)); } finally { setBusy(false); }
+    try { await collectionSheetPdf(d, list, f, win); } catch (e) { win?.close(); toast.error(String(e)); } finally { setBusy(false); }
   };
   const btn = "h-8 px-3 inline-flex items-center gap-1.5 rounded-md text-xs font-medium disabled:opacity-50";
 
