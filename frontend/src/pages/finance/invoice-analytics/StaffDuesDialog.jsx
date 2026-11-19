@@ -26,7 +26,11 @@ export function StaffDuesDialog({ staffRow, params, f, onClose }) {
     const win = print ? window.open("", "_blank") : false;
     if (win) win.document.write("<p style='font-family:sans-serif'>Preparing collection sheet…</p>");
     setBusy(true);
-    try { await collectionSheetPdf(d, list, f, win); } catch (e) { win?.close(); toast.error(String(e)); } finally { setBusy(false); }
+    try { await collectionSheetPdf(d, list, f, win); } catch (e) {
+      console.error("collection sheet", e); // eslint-disable-line no-console
+      if (win) win.close();
+      toast.error(`Could not create the PDF: ${e?.message || e}`);
+    } finally { setBusy(false); }
   };
   const btn = "h-8 px-3 inline-flex items-center gap-1.5 rounded-md text-xs font-medium disabled:opacity-50";
 

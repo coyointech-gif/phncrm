@@ -40,13 +40,14 @@ export async function collectionSheetPdf(d, customers, f, print = false) {
     doc.text(`Bills: ${c.bills.length}`, W - 14, y + 18, { align: "right" });
     autoTable(doc, {
       startY: y + 31, head: [["Invoice", "Invoice date", "Service date", "Bill total", "Due", "Scan to pay"]],
-      body: c.bills.map(b => [b.invoice_no, dmy(b.date), dmy(b.service_date), rs(b.total), rs(b.due), ""]),
+      body: c.bills.map((b, i) => [b.invoice_no, dmy(b.date), dmy(b.service_date), rs(b.total), rs(b.due), { content: "", qr: qrs[i] }]),
       styles: { fontSize: 8, cellPadding: 1.2, valign: "middle" }, headStyles: { fillColor: [92, 90, 85] },
       bodyStyles: { minCellHeight: 20 },
       columnStyles: { 3: { halign: "right" }, 4: { halign: "right", fontStyle: "bold" }, 5: { cellWidth: 22 } },
       margin: { left: 10, right: 10 },
       didDrawCell: (h) => {
-        if (h.section === "body" && h.column.index === 5) doc.addImage(qrs[h.row.index], "PNG", h.cell.x + 2.5, h.cell.y + 1.5, 17, 17);
+        const img = h.section === "body" && h.column.index === 5 && h.cell.raw && h.cell.raw.qr;
+        if (img) doc.addImage(img, "PNG", h.cell.x + 2.5, h.cell.y + 1.5, 17, 17);
       },
     });
     y = doc.lastAutoTable.finalY + 6;
