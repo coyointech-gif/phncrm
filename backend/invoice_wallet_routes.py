@@ -95,6 +95,19 @@ async def wallet_deduct(iid: str, body: DeductIn, request: Request,
     if amount > due + 0.001:
         raise HTTPException(400, f"Amount is more than the amount due (₹{due:,.2f})")
     now = now_iso()
+    lock = await db.invoices.update_one(
+        {"id": iid, "tenant_id": tid, "payment_status": {"$ne": "paid"}, "wallet_lock": {"$in": [None, False]},
+         "updated_at": inv.get("updated_at")},
+        {"$set": {"wallet_lock": True}})
+    if not lock.modified_count:
+        raise HTTPException(409, "This bill was just updated by someone else — reopen it and try again")
+    try:
+        return await _do_deduct(request, tid, iid, inv, user, body, due, amount, now)
+    finally:
+        await db.invoices.update_one({"id": iid, "tenant_id": tid}, {"$unset": {"wallet_lock": ""}})
+
+
+async def _do_deduct(request, tid, iid, inv, user, body, due, amount, now):
     scope = {"tenant_id": tid, "customer_id": inv["customer_id"]}
     wtx = await _credit(scope, -amount, "debit_service", {
         "invoice_ids": [iid], "invoice_nos": [inv["invoice_no"]], "source": "invoice_staff_deduct",

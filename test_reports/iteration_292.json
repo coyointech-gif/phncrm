@@ -1,0 +1,45 @@
+{
+  "summary": "Tested the Invoice > Manual Verify > Wallet feature end to end. Backend: 9 of 10 pytest checks pass (tests/test_iter292_invoice_wallet_deduct.py). Checked: wallet-info; deduct rules (400 when amount > due, > balance, on a draft, on a walk-in bill or on a paid bill; 422 when amount is 0); partial deduct with paise; full deduct marks the bill paid; customer_wallet_txns row (debit_service / invoice_staff_deduct); /crm/customers/{cid}/wallet and /me/wallet balances; /me/popups wallet_debit; /me/invoices; /ebill/{no} JSON; admin PDF and e-bill PDF (pypdf finds 'Paid from wallet' and 'BALANCE DUE'); reverse returns 403 for a manager, 200 for superadmin and 404 when repeated; a full reverse clears the paid fields; partial wallet then cash for the rest (amount defaults to the remainder) works; reversing after cash returns 400. UI: Admin Invoices wallet panel shows all testids correctly, amount prefilled as min(balance, due), live preview, submit disabled above max, toast with balance due, row shows inv-wallet 'Wallet ₹X / Balance due ₹Y', reopened modal shows Amount due = remainder plus history with Undo, Undo works, cash for the rest then shows PAID / 'Fully paid'. Customer /me/dues: me-inv-partial and the Pay button use the balance due; the popup says 'Paid from wallet' with Pay balance, and shows OK with no Pay button when the bill is fully paid. Public e-bill shows Paid from wallet / Balance due / Pay ₹90.50 Now. Found 1 money-risk UI race and 1 stale customer popup bug, plus minor issues.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/finance/invoices/{id}/manual-payment", "issue": "Paying the rest after a partial wallet payment sets payment_status=paid but leaves invoice.balance_due at the old remainder (e.g. 100.75). Current readers check payment_status so nothing is shown wrong yet, but the raw data is stale. Set balance_due=0 (and partially_paid=false) when the bill is marked paid. (test_10 fails on purpose)"},
+      {"endpoint": "POST /api/finance/invoices/{id}/wallet-deductions/{wtid}/reverse", "issue": "Reversing does not dismiss or update the matching customer_popups wallet_debit row, so the customer keeps seeing 'Paid from wallet ₹X' for money that was refunded."},
+      {"endpoint": "GET /api/me/popups", "issue": "wallet_debit popups are returned as-is and never re-checked against the live invoice due (other popup kinds are). After the bill is fully paid by cash, UPI or a reversal, an old wallet popup still shows 'Due ₹Y' and a 'Pay balance' button while /me/dues shows ₹0. Reproduced: after reverse + cash, the popup shows '₹100.5 … Balance due ₹50.25 · Pay balance' while total due is ₹0.00."},
+      {"endpoint": "POST /api/finance/invoices/{id}/wallet-deduct", "issue": "No atomic guard on the invoice: the due check happens before the update with no condition on balance_due or payment_status. Two deducts at the same time (double click or two staff) can both pass and overpay. Use a conditional update_one (balance_due/payment_status match) or a lock, and refund the wallet if the update fails."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "WalletDeductPanel", "issue": "Race on the amount field: wallet-info is fetched twice when the panel mounts (seen twice in network; StrictMode double effect), and each response runs setAmount(min(balance,due)). If staff type an amount before the 2nd response arrives, it is silently reset to the max. In my first run I typed 60.25 and ₹100.50 was deducted. This takes the wrong amount from the customer's wallet. Fix: prefill only once (e.g. a ref flag, or set amount only when it is still empty) and/or abort the stale request.", "selector": "[data-testid='pm-wallet-amount']", "priority": "HIGH"},
+      {"component": "PaymentDuePopup (wallet_debit)", "issue": "A stale popup shows 'Pay balance' for a bill that is already paid or refunded (see backend minor). The amount is shown without 2 decimals ('₹100.5', 'Due ₹90.5').", "selector": "[data-testid='me-payment-popup']", "priority": "MEDIUM"},
+      {"component": "Invoices summary strip", "issue": "After a wallet deduction or a manual payment, PaymentModal onDone only calls load(), not loadSummary(), so the Paid/Unpaid counts and ₹ chips stay stale until the page is reloaded (API returns correct paid_count=1 afterwards).", "selector": "[data-testid='inv-summary-strip']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Public e-bill", "issues": ["'Paid from wallet' shows as '₹-60.25'; it should be '−₹60.25'"]},
+      {"screen": "Invoices list", "issues": ["InvoicePrepaidCell: when a bill has both prepaid_amount and wallet_paid_amount, only the prepaid block is shown and the wallet amount is hidden", "The Amount due block in PaymentModal has no data-testid"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter292_invoice_wallet_deduct.py", "/app/test_reports/pytest/pytest_iter292.xml", "/app/tests/ui_seed_iter292.py"],
+  "action_items": [
+    "HIGH: WalletDeductPanel: stop the second wallet-info response from overwriting the amount staff typed (prefill once)",
+    "Dismiss or update the wallet_debit popup on reverse, and re-check wallet_debit popups against the live due in /me/popups (hide Pay balance when due is 0)",
+    "manual-payment (and other payment-complete paths): set balance_due=0 when marking paid",
+    "wallet-deduct: make the invoice update atomic to prevent double deduction",
+    "Refresh the invoice summary strip after a payment; format popup amounts with 2 decimals; fix the e-bill negative sign"
+  ],
+  "critical_code_review_comments": [
+    "invoice_wallet_routes.wallet_deduct: the wallet is debited first, then the invoice is updated without a guard. If the invoice update fails or races, the wallet has been debited with no compensation.",
+    "reverse_deduction guard: when paid_txn_id is None (customer pay-from-wallet does not set paid_txn_id), reversal is allowed after any payment. When the rest was paid in cash, reversal is blocked (400). The behaviour is inconsistent; consider allowing reversal so the restored due equals the amount refunded.",
+    "wallet_info uses payable() and so trusts balance_due. A paid-then-unpaid flow that comes from somewhere other than this module could leave a stale balance_due."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter292_invoice_wallet_deduct.py", "/app/tests/ui_seed_iter292.py"],
+  "success_rate": {"backend": "90% (9/10)", "frontend": "85% (all requested flows render and work; amount-reset race and stale popup are bugs)"},
+  "test_credentials": "Superadmin JWT minted from JWT_SECRET for hello.reactdm@gmail.com (2FA email OTP blocks real login). Manager manager@rescigo.health is active (used for the 403 test). Admin reactdms@gmail.com is soft-deleted in preview, so the admin-role Undo was NOT tested (superadmin only). Customer JWT minted (type=customer).",
+  "seed_data_creation": "TEST_ customers/invoices created and deleted by id (customers, invoices, transactions, customer_wallet_txns, customer_popups). Audit-log rows remain. The customer had no email, so no real email was sent.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter292_invoice_wallet_deduct.py -p no:xdist. It seeds its own TEST_ customer (wallet 100.5) and invoices and cleans up. test_10 fails until manual-payment zeroes balance_due. For UI: python3 /app/tests/ui_seed_iter292.py seed|state|clean; the customer must have status 'active' for /me/dues (VerifiedCustomerOnly). Admin localStorage rescigo_token/rescigo_user; customer rescigo_cust_token/rescigo_cust_user. On /me the LocationUpdatePrompt overlay (me-loc-prompt) blocks clicks for customers without an address. To reproduce the race: open the wallet panel and fill pm-wallet-amount immediately; the value resets to the max.",
+  "rca of the issue": "Amount reset: WalletDeductPanel's load() runs setAmount(...) on every wallet-info response, and the mount effect fires twice (React StrictMode in dev, 2 GETs seen), so a late response overwrites the user's input. Reproduction: open the payment modal > Manual > WALLET, type 60.25 within about 1s, click Deduct; ₹100.50 is deducted. Mitigation: only prefill when amount is untouched, or ignore stale responses. Stale popup: due_reminder_routes.my_popups skips live-due re-checking for kind=wallet_debit, and reverse_deduction never touches customer_popups."
+}

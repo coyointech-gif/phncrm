@@ -13767,3 +13767,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - New SR form: picking a customer pre-fills service type, waste category and package from customer.package_id (badge "Customer's package"); choosing another package requires a reason (stored package_changed/package_change_reason/assigned_package_id, shown on SR detail). Admin-form source only; bulk Service Due unaffected.
 - Customers whose package_id points to a deleted package (615/1941 in preview) are treated as having no package.
 - Production data audit (deployer): no duplicates, no arithmetic drift, no invoices on deleted SRs; 110 paid invoices have empty service_date; Analytics prepaid ₹11,680 vs invoices.prepaid_amount ₹7,335 (different ledgers) — open.
+
+## 2026-11-17 · Wallet deduction on invoices (iter 292)
+- Invoices > payment modal > Manual Verify > "Wallet": shows balance + due, deduct any amount ≤ min(balance, due) (paise OK). Partial → invoice keeps balance_due, partially_paid, wallet_paid_amount, wallet_deductions[]; full → paid (method wallet). Ledger row debit_service/invoice_staff_deduct + transactions row. Customer gets popup (kind wallet_debit, live due) + email with e-bill link. Admin/superadmin Undo (refund to wallet, due restored).
+- Balance due shown in invoice list, e-bill, A4 PDF ("Paid from wallet"/BALANCE DUE), customer dues (Pay button = balance due); online/UPI/wallet payments already use payable(). Wallet balances now 2-dp floats (was int).
+- Guards: per-invoice lock against double deduct; amount prefill no longer overwrites typed value.
+- Open (minor): manual-payment leaves stale balance_due after paid; reverse doesn't dismiss popup; summary strip refresh; e-bill "₹-x" sign format; list hides wallet when prepaid also present.

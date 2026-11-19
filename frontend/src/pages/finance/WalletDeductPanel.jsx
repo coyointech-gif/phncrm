@@ -15,7 +15,7 @@ export default function WalletDeductPanel({ invoice, onDone }) {
   const [busy, setBusy] = useState(false);
   const load = () => api.get(`/finance/invoices/${invoice.id}/wallet-info`).then(r => {
     setInfo(r.data);
-    setAmount(String(Math.min(r.data.balance, r.data.due).toFixed(2)));
+    setAmount(a => (a === "" ? String(Math.min(r.data.balance, r.data.due).toFixed(2)) : a));
   }).catch(e => toast.error(formatApiError(e)));
   useEffect(() => { load(); }, [invoice.id]); // eslint-disable-line react-hooks/exhaustive-deps
 

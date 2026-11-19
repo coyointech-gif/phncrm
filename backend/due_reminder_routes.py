@@ -134,6 +134,9 @@ async def my_popups(c: dict = Depends(get_current_customer)):
     out, gone = [], []
     for r in rows:
         if r.get("kind") == "wallet_debit":
+            due = round(sum(live.get(i["invoice_no"], 0) for i in r.get("invoices") or []), 2)
+            r["balance_due"] = due
+            r["invoices"] = [{**i, "due": live.get(i["invoice_no"], 0)} for i in r.get("invoices") or []]
             out.append(r)
             continue
         r["invoices"] = [{**i, "due": live[i["invoice_no"]]} for i in r.get("invoices") or [] if live.get(i["invoice_no"], 0) > 0]
