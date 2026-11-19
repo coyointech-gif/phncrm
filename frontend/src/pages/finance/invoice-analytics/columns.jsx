@@ -26,6 +26,7 @@ export const customerColumns = [
   { key: "billed", label: "Billed ₹", align: "right", render: (r) => inr(r.billed) },
   { key: "paid", label: "Paid ₹", align: "right", render: (r) => inr(r.paid) },
   { key: "due", label: "Due ₹", align: "right", render: (r) => <span className={r.due > 0 ? "text-[#B42828] font-semibold" : ""}>{inr(r.due)}</span>, text: (r) => inr(r.due) },
+  { key: "wallet_balance", label: "Wallet ₹", align: "right", render: (r) => <span className={r.wallet_balance > 0 ? "text-[#2D5A27] font-semibold" : "text-[#8A8780]"}>{inr(r.wallet_balance || 0)}</span>, text: (r) => inr(r.wallet_balance || 0) },
   { key: "last_payment", label: "Last payment" },
   { key: "oldest_unpaid_days", label: "Oldest unpaid (d)", align: "right", sortValue: (r) => r.oldest_unpaid_days ?? -1 },
 ];

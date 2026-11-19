@@ -1709,7 +1709,7 @@ function DiscountBox({ type, setType, value, setValue, reason, setReason, discou
   );
 }
 
-function PaymentModal({ invoice, onClose, onDone }) {
+export function PaymentModal({ invoice, onClose, onDone }) {
   const [providers, setProviders] = useState([]);
   const [provider, setProvider] = useState("");
   const [order, setOrder] = useState(null);

@@ -335,7 +335,8 @@ def _customer_table(ds, fd, lo, hi) -> list:
     for cid, a in acc.items():
         c = ds["custs"].get(cid) or {}
         out.append({"customer_id": cid, "name": c.get("name") or names.get(cid) or "—", "code": c.get("customer_code") or c.get("code"),
-                    "phone": c.get("phone"), **{k: (round(v, 2) if isinstance(v, float) else v) for k, v in a.items()}})
+                    "phone": c.get("phone"), "wallet_balance": round(float(c.get("wallet_balance") or 0), 2),
+                    **{k: (round(v, 2) if isinstance(v, float) else v) for k, v in a.items()}})
     return out
 
 

@@ -3,6 +3,7 @@ import { Trophy, Users, Warning } from "@phosphor-icons/react";
 import { SortableTable } from "./SortableTable";
 import { customerColumns } from "./columns";
 import { inr, num } from "./iaUtils";
+import { CustomerBillsDialog } from "./CustomerBillsDialog";
 
 const BOARDS = [
   ["sr_created", "Most SRs created", num], ["sr_completed", "Most SRs completed", num],
@@ -32,8 +33,18 @@ function Leaderboard({ k, title, fmt, rows, onPick }) {
   );
 }
 
-export function CustomersTab({ data, onPick }) {
+export function CustomersTab({ data, onPick, onPaid }) {
   const [seg, setSeg] = useState("all");
+  const [billsFor, setBillsFor] = useState(null);
+  const cols = useMemo(() => [...customerColumns, {
+    key: "_verify", label: "Action", sortValue: (r) => r.due,
+    render: (r) => r.due > 0 ? (
+      <button onClick={(e) => { e.stopPropagation(); setBillsFor(r); }} data-testid={`ia-cust-verify-${r.customer_id}`}
+              className="h-7 px-2.5 rounded border border-[#2D5A27] text-[#2D5A27] hover:bg-[#2D5A27]/10 text-[11px] font-medium whitespace-nowrap">
+        Verify payment
+      </button>) : <span className="text-[10px] text-[#8A8780]">—</span>,
+    text: () => "",
+  }], []);
   const [q, setQ] = useState("");
   const rows = useMemo(() => {
     const base = seg === "inactive" ? data.inactive.map(c => ({ ...c, sr_created: 0, sr_completed: 0, inv_generated: 0,
@@ -81,8 +92,9 @@ export function CustomersTab({ data, onPick }) {
                className="ml-auto h-8 px-3 border border-[#E5E2D9] rounded-md text-xs w-56"/>
         <span className="text-[11px] text-[#8A8780]" data-testid="ia-cust-count">{rows.length} customers</span>
       </div>
-      <SortableTable testid="ia-cust-table" columns={customerColumns} rows={rows} rowKey={r => r.customer_id}
+      <SortableTable testid="ia-cust-table" columns={cols} rows={rows} rowKey={r => r.customer_id}
                      onRowClick={onPick} initialSort={{ key: "billed", dir: "desc" }}/>
+      {billsFor && <CustomerBillsDialog customer={billsFor} onClose={() => setBillsFor(null)} onPaid={onPaid}/>}
     </div>
   );
 }

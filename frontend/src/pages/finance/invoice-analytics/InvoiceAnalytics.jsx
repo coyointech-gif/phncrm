@@ -27,6 +27,7 @@ export default function InvoiceAnalytics() {
   const [tab, setTab] = useState("overview");
   const [ov, setOv] = useState(null);
   const [cust, setCust] = useState(null);
+  const [tick, setTick] = useState(0);
   const [pick, setPick] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -39,7 +40,7 @@ export default function InvoiceAnalytics() {
       api.get("/finance/invoice-analytics/customers", { params }),
     ]).then(([o, c]) => { setOv(o.data); setCust(c.data); })
       .catch(e => toast.error(formatApiError(e))).finally(() => setLoading(false));
-  }, [f, group]);
+  }, [f, group, tick]);
 
   const pCols = periodColumns(group);
   const onBranded = () => brandedPdf({
@@ -74,7 +75,7 @@ export default function InvoiceAnalytics() {
             <SortableTable testid="ia-period-table" columns={pCols} rows={ov.periods} rowKey={r => r.period}
                            footer={{ ...ov.totals, period: "TOTAL" }}/>
           </div>
-        ) : tab === "staff" ? <StaffBillingTab f={f}/> : <CustomersTab data={cust} onPick={(r) => setPick(r.customer_id)}/>}
+        ) : tab === "staff" ? <StaffBillingTab f={f}/> : <CustomersTab data={cust} onPick={(r) => setPick(r.customer_id)} onPaid={() => setTick(t => t + 1)}/>}
       </div>
       {pick && <CustomerStatement customerId={pick} onClose={() => setPick(null)}/>}
     </AppShell>
