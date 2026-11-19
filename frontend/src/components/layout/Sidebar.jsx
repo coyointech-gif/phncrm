@@ -89,6 +89,7 @@ const MODULES = [
     items: [
       { to: "/customers", label: "Customer List", icon: Users, perm: "customers.list" },
       { to: "/customers/verify", label: "Verification Queue", icon: ShieldCheck, perm: "customers.verify" },
+      { to: "/customers/fix-locations", label: "Fix Locations", icon: MapPin, perm: "customers.list" },
       { to: "/customers/referrals/affiliate", label: "Referral · Affiliate", icon: Handshake, perm: "customers.referrals_affiliate" },
       { to: "/customers/referrals/partners", label: "Referral · Partners", icon: Handshake, perm: "customers.referrals_partners" },
       { to: "/customers/referrals/performance", label: "Referral · Performance", icon: ChartLine, perm: "customers.referrals_performance" },

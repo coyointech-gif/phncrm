@@ -150,6 +150,7 @@ from due_reminder_routes import router as due_reminder_router  # noqa: E402
 from pending_bulk_delete_routes import router as pending_bulk_delete_router  # noqa: E402
 from gst_fix_routes import router as gst_fix_router  # noqa: E402
 from invoice_wallet_routes import router as invoice_wallet_router  # noqa: E402
+from customer_location_fix_routes import router as customer_location_fix_router  # noqa: E402
 from health_booking_routes import (  # noqa: E402
     partner_router as health_booking_partner_router,
     customer_router as health_booking_customer_router,
@@ -358,6 +359,7 @@ api_router.include_router(due_reminder_router)
 api_router.include_router(pending_bulk_delete_router)
 api_router.include_router(gst_fix_router)
 api_router.include_router(invoice_wallet_router)
+api_router.include_router(customer_location_fix_router)
 api_router.include_router(health_services_router)
 api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)

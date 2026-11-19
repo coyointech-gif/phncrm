@@ -564,6 +564,7 @@ async def staff_dues(staff_key: str, p: dict = Depends(_common), s: dict = Depen
     cust = {c["id"]: c for c in await db.customers.find(
         {"tenant_id": tid, "id": {"$in": cids}},
         {"_id": 0, "id": 1, "name": 1, "customer_code": 1, "phone": 1, "alt_phone": 1, "address": 1, "landmark": 1,
+         "house_name": 1,
          "latitude": 1, "longitude": 1, "lsgd_id": 1, "ward_id": 1, "wallet_balance": 1}).to_list(len(cids) + 1)}
     loc_ids = list({x for c in cust.values() for x in (c.get("lsgd_id"), c.get("ward_id")) if x})
     locs = {x["id"]: x.get("name") for x in await db.locations.find(
@@ -578,7 +579,8 @@ async def staff_dues(staff_key: str, p: dict = Depends(_common), s: dict = Depen
         c = cust.get(cid) or {}
         a = acc.setdefault(cid, {
             "customer_id": cid, "customer_code": c.get("customer_code"), "name": c.get("name") or "No customer linked",
-            "phone": c.get("phone"), "alt_phone": c.get("alt_phone"), "address": c.get("address"),
+            "phone": c.get("phone"), "alt_phone": c.get("alt_phone"),
+            "address": c.get("address") or c.get("house_name") or None,
             "landmark": c.get("landmark"), "lsgd": locs.get(c.get("lsgd_id")) or "", "ward": locs.get(c.get("ward_id")) or "",
             "lat": c.get("latitude") or None, "lng": c.get("longitude") or None,
             "wallet_balance": round(float(c.get("wallet_balance") or 0), 2), "due": 0.0, "bills": []})

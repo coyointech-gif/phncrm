@@ -34,6 +34,7 @@ import DistancePricing from "./pages/pricing/DistancePricing";
 import Calculator from "./pages/pricing/Calculator";
 import WasteReport from "./pages/pricing/WasteReport";
 import CustomerList from "./pages/customers/CustomerList";
+import CustomerLocationFix from "./pages/customers/CustomerLocationFix";
 import CustomerDetail from "./pages/customers/CustomerDetail";
 import PublicRegister from "./pages/customers/PublicRegister";
 import AuditLogs from "./pages/AuditLogs";
@@ -452,6 +453,7 @@ function App() {
             {/* Customers */}
             <Route path="/customers" element={<P><CustomerList /></P>} />
             <Route path="/customers/verify" element={<P><CustomerList filterStatus="pending_verification" /></P>} />
+            <Route path="/customers/fix-locations" element={<P><CustomerLocationFix /></P>} />
             <Route path="/customers/referrals/affiliate" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><ReferralAffiliate /></P>} />
             <Route path="/customers/referrals/partners" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><PartnersList /></P>} />
             <Route path="/customers/referrals/partners/:id" element={<P roles={["superadmin","admin","manager","office_staff","office","service_coordinator"]}><PartnerProfile /></P>} />

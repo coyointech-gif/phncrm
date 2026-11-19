@@ -49,6 +49,7 @@ function _scopeFromPath(pathname) {
   // Customers
   if (pathname === "/customers")                  return "customers.list";
   if (pathname === "/customers/verify")           return "customers.verify";
+  if (pathname === "/customers/fix-locations")    return "customers.list";
   if (pathname === "/customers/referrals/affiliate")    return "customers.referrals_affiliate";
   if (pathname.startsWith("/customers/referrals/partners")) return "customers.referrals_partners";
   if (pathname === "/customers/referrals/performance")  return "customers.referrals_performance";

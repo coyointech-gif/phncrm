@@ -391,6 +391,7 @@ async def list_customers(status: Optional[str] = None,
             {"name": {"$regex": qe, "$options": "i"}},
             {"phone": {"$regex": qe, "$options": "i"}},
             {"customer_code": {"$regex": qe, "$options": "i"}},
+            {"legacy_codes": {"$regex": qe, "$options": "i"}},
             {"id": q.strip()},
         ]
         _digits = _re.sub(r"\D", "", q)
