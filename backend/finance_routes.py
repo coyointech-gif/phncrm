@@ -1789,6 +1789,7 @@ async def public_ebill(invoice_no: str, request: Request, response: Response):
         "total_in_words": amount_in_words(inv.get("total") or 0),
         "payment_status": inv.get("payment_status"),
         "prepaid_amount": inv.get("prepaid_amount"),
+        "wallet_paid_amount": inv.get("wallet_paid_amount"),
         "prepaid_paid_at": inv.get("prepaid_paid_at"),
         "prepaid_payment_id": inv.get("prepaid_payment_id"),
         "balance_due": inv.get("balance_due"),

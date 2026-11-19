@@ -133,6 +133,9 @@ async def my_popups(c: dict = Depends(get_current_customer)):
         {"tenant_id": c["tenant_id"], "invoice_no": {"$in": nos}}, {"_id": 0, "invoice_no": 1, "payment_status": 1, "balance_due": 1, "total": 1}).to_list(100)}
     out, gone = [], []
     for r in rows:
+        if r.get("kind") == "wallet_debit":
+            out.append(r)
+            continue
         r["invoices"] = [{**i, "due": live[i["invoice_no"]]} for i in r.get("invoices") or [] if live.get(i["invoice_no"], 0) > 0]
         if not r["invoices"]:
             gone.append(r["id"])

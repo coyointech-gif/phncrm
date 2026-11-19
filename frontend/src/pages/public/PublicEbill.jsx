@@ -220,7 +220,8 @@ export default function PublicEbill() {
             <div className="border-t border-[#E5E2D9] pt-2"/>
             <Row k="Total" v={bill.total} bold/>
             {bill.prepaid_amount > 0 && <Row k={`Prepaid at booking${bill.prepaid_payment_id ? ` (${bill.prepaid_payment_id})` : ""}`} v={-bill.prepaid_amount}/>}
-            {bill.prepaid_amount > 0 && <Row k="Balance due" v={bill.balance_due ?? 0} bold/>}
+            {bill.wallet_paid_amount > 0 && <Row k="Paid from wallet" v={-bill.wallet_paid_amount}/>}
+            {(bill.prepaid_amount > 0 || bill.wallet_paid_amount > 0) && <Row k="Balance due" v={bill.payment_status === "paid" ? 0 : (bill.balance_due ?? 0)} bold/>}
           </div>
           {bill.total_in_words && (
             <div className="mt-3 pt-3 border-t border-[#F0ECE3] text-xs text-[#5C5A55] italic" data-testid="ebill-total-words">

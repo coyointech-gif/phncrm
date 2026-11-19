@@ -57,7 +57,7 @@ async def me_create(body: CustomerRequestIn,
     cust_wallet = await db.customers.find_one(
         {"id": c["id"], "tenant_id": tid}, {"wallet_balance": 1},
     )
-    _bal = int((cust_wallet or {}).get("wallet_balance") or 0)
+    _bal = round(float((cust_wallet or {}).get("wallet_balance") or 0), 2)
     if _bal < 1000:
         raise HTTPException(
             402,

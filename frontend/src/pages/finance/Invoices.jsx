@@ -16,6 +16,7 @@ import { useAuth } from "../../lib/auth";
 import { DueReminderDialog } from "./DueReminderDialog";
 import { dmy } from "../../lib/dates";
 import { gstLabel } from "../../lib/utils";
+import WalletDeductPanel from "./WalletDeductPanel";
 
 const STATUS_STYLE = {
   unpaid: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -1630,6 +1631,18 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
 function InvoicePrepaidCell({ inv, onApplied }) {
   const [opts, setOpts] = useState(null);
   const pre = Number(inv.prepaid_amount || 0);
+  const wal = Number(inv.wallet_paid_amount || 0);
+  if (wal > 0 && pre <= 0) {
+    const due = inv.payment_status === "paid" ? 0 : Number(inv.balance_due ?? 0);
+    return (
+      <div className="mt-1 text-[10px] leading-tight" data-testid={`inv-wallet-${inv.id}`}>
+        <div className="text-[#2D5A27] font-semibold">Wallet ₹{wal.toFixed(2)}</div>
+        <div className={due > 0 ? "text-[#B42828] font-semibold" : "text-[#2D5A27]"} data-testid={`inv-balance-${inv.id}`}>
+          {due > 0 ? `Balance due ₹${due.toFixed(2)}` : "Fully paid"}
+        </div>
+      </div>
+    );
+  }
   if (pre > 0) {
     const due = inv.payment_status === "paid" ? 0 : Number(inv.balance_due ?? 0);
     return (
@@ -1742,7 +1755,7 @@ function PaymentModal({ invoice, onClose, onDone }) {
   const payItems = (invoice.items || []).filter((it) => it.transaction_type === "PAY");
   const chargeTotal = chargeItems.reduce((s, it) => s + Number(it.amount || 0), 0);
   const payTotal = payItems.reduce((s, it) => s + Math.abs(Number(it.amount || 0)), 0);
-  const netDue = Number(invoice.total || 0);
+  const netDue = invoice.payment_status !== "paid" && invoice.balance_due != null ? Number(invoice.balance_due) : Number(invoice.total || 0);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
@@ -1811,7 +1824,7 @@ function PaymentModal({ invoice, onClose, onDone }) {
           </button>
           <button onClick={() => setTab("manual")} data-testid="pm-tab-manual"
                   className={`flex-1 h-10 text-xs font-medium border-l border-[#E5E2D9] ${tab === "manual" ? "bg-[#2D5A27] text-white" : "bg-white text-[#5C5A55]"}`}>
-            Manual Verify (Cash / UPI / Cheque)
+            Manual Verify (Cash / UPI / Wallet)
           </button>
         </div>
 
@@ -1838,8 +1851,8 @@ function PaymentModal({ invoice, onClose, onDone }) {
           <div className="space-y-3" data-testid="pm-manual-form">
             <div>
               <ML>Method *</ML>
-              <div className="grid grid-cols-4 gap-2">
-                {["cash", "upi", "cheque", "bank_transfer"].map(m => (
+              <div className="grid grid-cols-5 gap-2">
+                {["cash", "upi", "cheque", "bank_transfer", "wallet"].map(m => (
                   <button key={m} onClick={() => setMMethod(m)}
                           data-testid={`pm-manual-method-${m}`}
                           className={`h-10 rounded-md border text-xs font-medium ${mMethod === m ? "bg-[#2D5A27] border-[#2D5A27] text-white" : "bg-white border-[#E5E2D9] text-[#5C5A55]"}`}>
@@ -1848,6 +1861,7 @@ function PaymentModal({ invoice, onClose, onDone }) {
                 ))}
               </div>
             </div>
+            {mMethod === "wallet" ? <WalletDeductPanel invoice={invoice} onDone={() => { onDone?.(); onClose?.(); }}/> : <>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <ML>{mMethod === "cheque" ? "Cheque #" : mMethod === "upi" ? "UPI Ref / RRN" : "Reference / Txn #"}</ML>
@@ -1872,7 +1886,7 @@ function PaymentModal({ invoice, onClose, onDone }) {
               <div>
                 <ML>Amount</ML>
                 <input type="number" value={mAmount} onChange={e => setMAmount(e.target.value)}
-                       placeholder={`Default ₹${Number(invoice.total || 0).toFixed(2)}`}
+                       placeholder={`Default ₹${netDue.toFixed(2)}`}
                        data-testid="pm-manual-amount"
                        className="w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm font-mono"/>
               </div>
@@ -1910,6 +1924,7 @@ function PaymentModal({ invoice, onClose, onDone }) {
                     className="w-full h-11 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-60 text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
               <CheckCircle size={14} weight="bold"/>{mBusy ? "Verifying…" : "Verify & Mark Paid"}
             </button>
+            </>}
           </div>
         )}
 

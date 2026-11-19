@@ -67,8 +67,9 @@ export default function MeDues() {
   }, []);
 
   const unpaidItems = items.filter((i) => i.payment_status === "unpaid");
+  const dueOf = (i) => Number(i.payment_status !== "paid" && i.balance_due != null ? i.balance_due : i.total || 0);
   const pendingItems = items.filter((i) => i.payment_status === "pending_verification");
-  const totalDue = unpaidItems.reduce((s, i) => s + (i.total || 0), 0);
+  const totalDue = unpaidItems.reduce((s, i) => s + dueOf(i), 0);
   const pendingTotal = pendingItems.reduce((s, i) => s + (i.total || 0), 0);
 
   const downloadPdf = async (inv) => {
@@ -296,6 +297,13 @@ export default function MeDues() {
                   <div className="font-heading text-lg text-[#1A1A1A]">₹{(inv.total || 0).toFixed(2)}</div>
                   <span className="text-[10px] text-[#8A8780]">incl. GST</span>
                 </div>
+                {inv.payment_status !== "paid" && (Number(inv.wallet_paid_amount) > 0 || Number(inv.prepaid_amount) > 0) && (
+                  <div className="text-[11px] mt-1" data-testid={`me-inv-partial-${inv.id}`}>
+                    {Number(inv.prepaid_amount) > 0 && <span className="text-[#2D5A27]">Prepaid ₹{Number(inv.prepaid_amount).toFixed(2)} · </span>}
+                    {Number(inv.wallet_paid_amount) > 0 && <span className="text-[#2D5A27]">Paid from wallet ₹{Number(inv.wallet_paid_amount).toFixed(2)} · </span>}
+                    <b className="text-[#DC2626]">Balance due ₹{dueOf(inv).toFixed(2)}</b>
+                  </div>
+                )}
                 {inv.payment_status === "unpaid" && (
                   <button
                     data-testid={`me-inv-pay-${inv.id}`}
@@ -304,7 +312,7 @@ export default function MeDues() {
                     className="mt-3 inline-flex items-center gap-2 h-9 px-4 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-medium disabled:opacity-60"
                   >
                     <CreditCard size={14} weight="bold" />
-                    {payingId === inv.id ? "Opening…" : `Pay ₹${(inv.total || 0).toFixed(2)}`}
+                    {payingId === inv.id ? "Opening…" : `Pay ₹${dueOf(inv).toFixed(2)}`}
                   </button>
                 )}
                 {inv.payment_status === "pending_verification" && (
@@ -384,7 +392,7 @@ export default function MeDues() {
 // ═════════════════════════════════════════════════════════════
 function PaymentMethodChooser({ target, totalDue, unpaidItems, wallet, walletBusy, onClose, onRazorpay, onWalletPay, onRecharge }) {
   const isBundle = target === "all";
-  const amount = isBundle ? totalDue : (target.total || 0);
+  const amount = isBundle ? totalDue : Number(target.balance_due != null ? target.balance_due : target.total || 0);
   const invoiceLabel = isBundle
     ? `${unpaidItems.length} invoices`
     : target.invoice_no;

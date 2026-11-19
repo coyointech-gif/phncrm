@@ -505,7 +505,7 @@ async def summary(cust: dict = Depends(get_current_customer)):
         {"id": cust["id"], "tenant_id": tid},
         {"_id": 0, "wallet_balance": 1, "reward_wallet": 1},
     ) or {}
-    wallet_balance = int(cust_doc.get("wallet_balance") or 0)
+    wallet_balance = round(float(cust_doc.get("wallet_balance") or 0), 2)
     rw = cust_doc.get("reward_wallet") or {}
     reward_available = float(rw.get("available") or 0)
 

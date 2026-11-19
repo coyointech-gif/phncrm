@@ -470,7 +470,8 @@ def _draw_bottom_section(c: canvas.Canvas, invoice: dict, customer: dict,
     c.drawString(lb_x, qr_card_y + qr_card_h - 1.75 * cm, "PAYMENT STATUS")
     is_paid = (invoice.get("payment_status") or "").lower() == "paid"
     prepaid_amt = float(invoice.get("prepaid_amount") or 0)
-    pill_txt = "PAID" if is_paid else ("PARTIALLY PAID" if prepaid_amt > 0 else "UNPAID")
+    wallet_amt = float(invoice.get("wallet_paid_amount") or 0)
+    pill_txt = "PAID" if is_paid else ("PARTIALLY PAID" if prepaid_amt > 0 or wallet_amt > 0 else "UNPAID")
     pill_w = c.stringWidth(pill_txt, "Helvetica-Bold", 8) + 0.6 * cm
     pill_bg = HexColor("#DCEEDC") if is_paid else RED_SOFT
     pill_ink = GREEN_OK if is_paid else RED_INK
@@ -490,8 +491,8 @@ def _draw_bottom_section(c: canvas.Canvas, invoice: dict, customer: dict,
     tot_w = 6.4 * cm; tot_h = card_h
     c.setStrokeColor(BORDER); c.setFillColor(BG_SOFT)
     c.roundRect(tot_x, tot_y, tot_w, tot_h, 0.25 * cm, fill=1, stroke=1)
-    prepaid_mode = float(invoice.get("prepaid_amount") or 0) > 0
-    step = 0.4 * cm if prepaid_mode else 0.5 * cm
+    prepaid_mode = prepaid_amt > 0 or wallet_amt > 0
+    step = (0.34 if prepaid_amt > 0 and wallet_amt > 0 else 0.4) * cm if prepaid_mode else 0.5 * cm
     ty = [tot_y + tot_h - (0.5 if prepaid_mode else 0.7) * cm]
     def _row(label, value, val_color=INK, sep=True):
         c.setFillColor(MUTED); c.setFont("Helvetica", 9)
@@ -507,19 +508,22 @@ def _draw_bottom_section(c: canvas.Canvas, invoice: dict, customer: dict,
     _row("Subtotal", invoice.get("subtotal", 0))
     if pay_total > 0:
         _row("Refund", -pay_total, val_color=GREEN_OK)
-    if prepaid_amt > 0:
-        # Iter 258 · prepaid (Pay & Book) settlement
+    if prepaid_mode:
+        # Iter 258 · prepaid (Pay & Book) settlement · wallet part-payments
         _row(gst_label(invoice), invoice.get("gst_amount", 0))
         _row("Invoice total", net_total)
-        _row("Prepaid at booking", -prepaid_amt, val_color=GREEN_OK, sep=False)
-        c.setFillColor(MUTED); c.setFont("Helvetica", 6.5)
-        pid = invoice.get("prepaid_payment_id") or "-"
-        c.drawString(tot_x + 0.4 * cm, ty[0] + 0.05 * cm,
-                     f"{_dmy(invoice.get('prepaid_paid_at'))} · {pid}"[:48])
-        ty[0] -= 0.25 * cm
+        if prepaid_amt > 0:
+            _row("Prepaid at booking", -prepaid_amt, val_color=GREEN_OK, sep=False)
+            c.setFillColor(MUTED); c.setFont("Helvetica", 6.5)
+            pid = invoice.get("prepaid_payment_id") or "-"
+            c.drawString(tot_x + 0.4 * cm, ty[0] + 0.05 * cm,
+                         f"{_dmy(invoice.get('prepaid_paid_at'))} · {pid}"[:48])
+            ty[0] -= 0.25 * cm
+        if wallet_amt > 0:
+            _row("Paid from wallet", -wallet_amt, val_color=GREEN_OK, sep=False)
         bal = 0.0 if is_paid else float(invoice.get("balance_due")
                                         if invoice.get("balance_due") is not None
-                                        else max(net_total - prepaid_amt, 0))
+                                        else max(net_total - prepaid_amt - wallet_amt, 0))
         c.setFillColor(MUTED); c.setFont("Helvetica-Bold", 8)
         c.drawString(tot_x + 0.4 * cm, ty[0], "BALANCE DUE" if bal > 0 else "FULLY PAID")
         ty[0] -= 0.5 * cm

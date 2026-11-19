@@ -66,7 +66,7 @@ async def create_refund(cid: str, body: RefundIn, user: dict = Depends(INITIATOR
         raise HTTPException(422, "Invalid payment date")
     if body.refund_mode in ("pg", "upi") and not body.transaction_id.strip():
         raise HTTPException(422, "Transaction ID is required for gateway / UPI refunds")
-    available = int(cust.get("wallet_balance") or 0) - await _pending_total(tid, cid)
+    available = round(float(cust.get("wallet_balance") or 0), 2) - await _pending_total(tid, cid)
     if body.amount > available:
         raise HTTPException(400, f"Refund exceeds available wallet balance (₹{max(available, 0)})")
     doc = {

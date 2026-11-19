@@ -70,7 +70,7 @@ async def _debit(cust_scope: dict, amount: int, kind: str, doc_extra: dict) -> d
         {"id": cust_scope["customer_id"], "tenant_id": cust_scope["tenant_id"]},
         {"wallet_balance": 1},
     )
-    bal = int((r or {}).get("wallet_balance") or 0)
+    bal = round(float((r or {}).get("wallet_balance") or 0), 2)
     if bal < amount:
         raise HTTPException(400, f"Insufficient wallet balance. Have ₹{bal}, need ₹{amount}")
     return await _credit(cust_scope, -amount, kind, doc_extra)
@@ -84,7 +84,7 @@ async def wallet_home(cust: dict = Depends(get_current_customer)):
     row = await db.customers.find_one(
         {"id": cust["id"]}, {"wallet_balance": 1, "reward_wallet": 1},
     )
-    bal = int((row or {}).get("wallet_balance") or 0)
+    bal = round(float((row or {}).get("wallet_balance") or 0), 2)
     # Grandfather legacy reward_wallet — one-time merge if positive.
     legacy = int(((row or {}).get("reward_wallet") or {}).get("available") or 0)
     if legacy > 0:
@@ -206,7 +206,7 @@ async def pay_invoices_from_wallet(body: InvoiceWalletPayIn,
     if len(invs) != len(body.invoice_ids):
         raise HTTPException(400, "Some invoices are already paid or not yours")
 
-    total = sum(int(round(payable(i))) for i in invs)
+    total = round(sum(payable(i) for i in invs), 2)
     if total <= 0:
         raise HTTPException(400, "Invoice total is zero — nothing to pay")
 
@@ -215,7 +215,7 @@ async def pay_invoices_from_wallet(body: InvoiceWalletPayIn,
     )
     if (row or {}).get("wallet_closed"):
         raise HTTPException(400, "Wallet is closed")
-    bal = int((row or {}).get("wallet_balance") or 0)
+    bal = round(float((row or {}).get("wallet_balance") or 0), 2)
     if bal < total:
         raise HTTPException(
             402,
@@ -238,6 +238,7 @@ async def pay_invoices_from_wallet(body: InvoiceWalletPayIn,
             {"id": inv["id"], "tenant_id": cust["tenant_id"]},
             {"$set": {
                 "payment_status": "paid",
+                "balance_due": 0.0,
                 "payment_method": "wallet",
                 "paid_at": now_iso(),
                 "wallet_txn_id": txn["id"],
@@ -388,7 +389,7 @@ async def crm_customer_wallet(cid: str,
     txns = await db.customer_wallet_txns.find(
         {"tenant_id": user["tenant_id"], "customer_id": cid}, {"_id": 0},
     ).sort("created_at", -1).to_list(length=100)
-    return {"customer": cust, "balance": int(cust.get("wallet_balance") or 0), "txns": txns}
+    return {"customer": cust, "balance": round(float(cust.get("wallet_balance") or 0), 2), "txns": txns}
 
 
 @router.post("/crm/customers/{cid}/wallet/refund-cancel")
@@ -401,7 +402,7 @@ async def refund_on_cancel(cid: str,
     )
     if not cust:
         raise HTTPException(404, "Customer not found")
-    bal = int(cust.get("wallet_balance") or 0)
+    bal = round(float(cust.get("wallet_balance") or 0), 2)
     if bal <= 0:
         return {"refunded": 0, "balance": 0}
     scope = {"tenant_id": user["tenant_id"], "customer_id": cid}
@@ -514,7 +515,7 @@ async def crm_wallet_customers(
             loc_names[l["id"]] = l.get("name")
 
     for r in rows:
-        r["wallet_balance"] = int(r.get("wallet_balance") or 0)
+        r["wallet_balance"] = round(float(r.get("wallet_balance") or 0), 2)
         r["wallet_closed"] = bool(r.get("wallet_closed") or False)
         r["district_name"] = loc_names.get(r.get("district_id")) or ""
         r["lsgd_name"] = loc_names.get(r.get("lsgd_id")) or ""
@@ -629,7 +630,7 @@ async def crm_wallet_monthly_report(
         r["customer_name"] = c.get("name") or r["customer_id"]
         r["customer_code"] = c.get("customer_code") or ""
         r["phone"] = c.get("phone") or ""
-        r["ending_balance"] = int(c.get("wallet_balance") or 0)
+        r["ending_balance"] = round(float(c.get("wallet_balance") or 0), 2)
 
     return {
         "year": year,
@@ -665,7 +666,7 @@ async def close_customer_wallet(cid: str,
         raise HTTPException(404, "Customer not found")
     if cust.get("wallet_closed"):
         raise HTTPException(400, "Wallet already closed")
-    if int(cust.get("wallet_balance") or 0) != 0:
+    if round(float(cust.get("wallet_balance") or 0), 2) != 0:
         raise HTTPException(400, "Refund the balance to zero before closing")
     await db.customers.update_one(
         {"id": cid, "tenant_id": user["tenant_id"]},

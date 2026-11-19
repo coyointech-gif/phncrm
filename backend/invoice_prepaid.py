@@ -41,7 +41,7 @@ async def apply_prepaid(tid: str, invoice_id: str) -> Optional[dict]:
     info = await sr_prepaid_info(tid, inv.get("prepaid_sr_id") or inv.get("service_request_id") or inv.get("source_sr_id"))
     if not info:
         return None
-    s = settle(float(inv.get("total") or 0), info)
+    s = settle(float(inv.get("total") or 0) - float(inv.get("wallet_paid_amount") or 0), info)
     upd = {"prepaid": True, "prepaid_amount": s["prepaid_amount"], "prepaid_paid_at": info["paid_at"],
            "prepaid_payment_id": info["payment_id"], "prepaid_source": info["source"],
            "balance_due": s["balance_due"], "updated_at": now_iso()}
