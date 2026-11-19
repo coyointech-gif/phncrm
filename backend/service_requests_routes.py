@@ -445,6 +445,8 @@ async def create_request(body: ServiceRequestIn,
     tid = user["tenant_id"]
     c, pkg = await _validate_request(tid, body)
     assigned_pkg = c.get("package_id") or None
+    if assigned_pkg and not await db.packages.find_one({"id": assigned_pkg, "tenant_id": tid}, {"_id": 1}):
+        assigned_pkg = None  # dangling reference to a deleted package
     pkg_changed = bool(assigned_pkg and body.package_id != assigned_pkg)
     change_reason = (body.package_change_reason or "").strip() or None
     if pkg_changed and body.source == "admin" and not (change_reason and len(change_reason) >= 3):

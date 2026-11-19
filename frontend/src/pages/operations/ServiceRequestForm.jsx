@@ -114,7 +114,7 @@ export default function ServiceRequestForm() {
             waste_category: ap.waste_category || f.waste_category,
             package_id: ap.id,
             package_change_reason: "",
-          } : {}),
+          } : !isEdit ? { package_id: "", package_change_reason: "" } : {}),
         }));
       }).catch(e => toast.error(formatApiError(e)));
     // Fetch any upcoming special-collection dates for this customer's zone

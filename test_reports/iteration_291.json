@@ -1,0 +1,38 @@
+{
+  "summary": "Tested the customer's assigned package in the SR form (backend and frontend). Backend: 8 of 9 pytest cases pass. Autofill returns assigned_package {id,name,price,status,service_category_type,waste_category}. A different package with no reason, or a reason under 3 characters, returns 400 and nothing is created. With a reason the request returns 200 and stores package_changed, package_change_reason and assigned_package_id. A customer with no package needs no reason. source=service_due is not affected. Frontend: for Vignesh Petta (RED STAR) the info line, On-Premises, D-BMW, the selected package and the badge are all correct. Clicking RED 500 shows the reason input. Saving with no reason shows a toast and sends no POST. Saving with a reason creates the SR, and the detail page shows the 'Package changed' row. Edit mode keeps the SR's own package (RED 500) and asks for no reason. A customer with no package (Pranav Padman) shows 'This customer has no assigned package.' and saves without a reason. FAILURE: 615 of 1941 customers have a package_id that points to a deleted package (e.g. Raju TV, PA26K0005). Autofill returns assigned_package=null, so the UI shows 'no assigned package' and no reason field. The backend still compares against the raw customer.package_id and returns 400 'Give a reason...'. These customers cannot get an SR from the form.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/service-requests", "issue": "create_request uses the raw c.package_id as assigned_pkg even when that package no longer exists (_assigned_package returns None). Any package then counts as changed and needs a reason, but the UI hides the reason field because autofill.assigned_package is null. The form is a dead end for 615 of 1941 customers with a package_id that points to no package (e.g. 95297490-3122-4a80-add6-83371ac44bb1 Raju TV).", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/service-requests", "issue": "The reason is only enforced when source=='admin'. Other sources (phone/walkin/email/complaint) skip it. The form sends no source today, so it falls back to admin, but any future source picker would bypass the rule."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "New SR for a customer whose package_id points to a missing package", "issue": "The UI shows 'This customer has no assigned package.' with no reason input, and saving returns 400 'Give a reason for choosing a different package than the customer's assigned one'. The user cannot recover.", "affected_selectors": ["sr-assigned-pkg-info", "sr-pkg-change-reason", "sr-save"]}
+    ],
+    "design_issues": [
+      {"screen": "SR detail · Request details", "issues": ["The 'Package changed' row value is cut off with an ellipsis ('Not the customer's assigned package — TES…'), so a longer reason can't be read. Wrap it or add a title tooltip."]},
+      {"screen": "SR form", "issues": ["Clicking a waste-category pill (even the one already selected) clears package_id, so the preselected assigned package is lost.", "Switching from a customer with a package to one without leaves the previous customer's package selected.", "The date inputs use the browser's native date picker, not the shadcn calendar."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter291_sr_assigned_package.py", "/app/test_reports/pytest/pytest_iter291.xml"],
+  "action_items": [
+    "In create_request, set assigned_pkg from the resolved package, e.g. ap = await _assigned_package(tid, c.get('package_id')); assigned_pkg = ap['id'] if ap else None. Then autofill and the reason check agree. Also decide how an inactive assigned package should be handled: today the UI does not preselect it but still asks for a reason.",
+    "Optionally enforce the reason for every staff-entered source, not only 'admin'.",
+    "Wrap the 'Package changed' reason text on the SR detail page."
+  ],
+  "critical_code_review_comments": [
+    "service_requests_routes.py is over 2000 lines. Consider splitting it.",
+    "Data hygiene: 615 customers have a package_id that points to no package. Service Due bulk creation will also fail for them with 'Package not found'."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter291_sr_assigned_package.py"],
+  "success_rate": {"backend": "89% (8/9)", "frontend": "~90% (all requested flows pass; dangling-package customers blocked)"},
+  "seed_data_creation": "None. Six SRs were created (four by pytest, two from the UI), all with a TEST_iter291 description. All were deleted by id.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter291_sr_assigned_package.py -p no:xdist. It mints a superadmin JWT from JWT_SECRET. For the UI, set localStorage rescigo_token / rescigo_user. Customers: Vignesh Petta TH26K0074 (RED STAR 30072fe4...), Pranav Padman TH26F0023 (no package), Raju TV PA26K0005 (package_id points to a missing package). These zones have no schedule, so fill sr-date. The test_dangling_package_id_consistency case fails until the bug is fixed.",
+  "rca of the issue": "Steps: open the New SR form, pick PA26K0005, choose any package, set a date, save. You get a 400. Root cause: autofill builds assigned_package from _assigned_package(), which returns None for a missing package. create_request instead uses c.get('package_id') directly, so the two disagree. Fix: use the resolved package id in create_request."
+}

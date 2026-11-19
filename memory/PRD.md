@@ -13762,3 +13762,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Analysis: billed totals match exactly; differences are by definition — "Invoices paid" = paid in period (any bill date), "Collected" = all money incl. SR advances, "Outstanding" = balance_due after advances vs Invoices page full unpaid value.
 - Added Analytics cards "Paid of these bills" / "Unpaid of these bills" (bills_paid*, bills_unpaid* metrics) that match the Invoices page summary; sub-labels clarify collected/outstanding.
 - Production read-only data audit requested via deployer (duplicates, total≠subtotal+GST, cancelled, invoices on deleted SRs, orphan customers, old field-staff GST) — awaiting results.
+
+## 2026-11-17 · SR form assigned package (iter 291)
+- New SR form: picking a customer pre-fills service type, waste category and package from customer.package_id (badge "Customer's package"); choosing another package requires a reason (stored package_changed/package_change_reason/assigned_package_id, shown on SR detail). Admin-form source only; bulk Service Due unaffected.
+- Customers whose package_id points to a deleted package (615/1941 in preview) are treated as having no package.
+- Production data audit (deployer): no duplicates, no arithmetic drift, no invoices on deleted SRs; 110 paid invoices have empty service_date; Analytics prepaid ₹11,680 vs invoices.prepaid_amount ₹7,335 (different ledgers) — open.
