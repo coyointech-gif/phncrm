@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { StaffDuesDialog } from "./StaffDuesDialog";
 import { toast } from "sonner";
 import { FileCsv, FilePdf } from "@phosphor-icons/react";
 import { api, formatApiError } from "../../../lib/api";
@@ -29,6 +30,14 @@ const sel = "h-9 px-2 rounded-md border border-[#E5E2D9] bg-white text-xs";
 export function StaffBillingTab({ f }) {
   const [x, setX] = useState({ group_by: "bill_field_staff", due_only: false, min_due: "" });
   const [d, setD] = useState(null);
+  const [duesFor, setDuesFor] = useState(null);
+  const sCols = useMemo(() => staffCols.map(c => c.key !== "due" ? c : {
+    ...c, render: (r) => r.due > 0 ? (
+      <button onClick={(e) => { e.stopPropagation(); setDuesFor(r); }} data-testid={`sb-staff-due-${r.staff_key}`}
+              className="text-[#B42828] font-semibold underline decoration-dotted hover:decoration-solid" title="Open collection list">
+        {inr(r.due)}
+      </button>) : inr(r.due),
+  }), []);
   const params = { ...toParams(f), ...Object.fromEntries(Object.entries(x).filter(([, v]) => v !== "" && v !== false)) };
   useEffect(() => {
     api.get("/finance/invoice-analytics/staff-billing", { params, timeout: 60000 }).then(r => setD(r.data)).catch(e => toast.error(formatApiError(e)));
@@ -47,6 +56,7 @@ export function StaffBillingTab({ f }) {
   const btn = "h-9 px-3 rounded-md border border-[#E5E2D9] bg-white text-xs inline-flex items-center gap-1 hover:border-[#1A1A1A]";
   return (
     <div className="space-y-4" data-testid="ia-staff-billing">
+      {duesFor && <StaffDuesDialog staffRow={duesFor} params={params} f={f} onClose={() => setDuesFor(null)}/>}
       <div className="bg-white border border-[#E5E2D9] rounded-md p-3 flex flex-wrap gap-2 items-center">
         <select value={x.group_by} onChange={set("group_by")} className={sel} data-testid="sb-group-by">
           {GROUPS.map(([k, l]) => <option key={k} value={k}>Group by: {l}</option>)}</select>
@@ -67,7 +77,7 @@ export function StaffBillingTab({ f }) {
           </div>
           <Block title={`Billed vs collected · ${gLabel}`} note="Collected = paid amount on bills dated in the selected range (Invoice Analytics invoice-date rule, drafts excluded)."
                  onCsv={() => csv("staff")} onPdf={() => pdf("staff")} btn={btn} id="staff">
-            <SortableTable testid="sb-staff-table" columns={staffCols} rows={d.staff} rowKey={r => r.staff} footer={{ staff: "TOTAL", ...d.totals }}
+            <SortableTable testid="sb-staff-table" columns={sCols} rows={d.staff} rowKey={r => r.staff} footer={{ staff: "TOTAL", ...d.totals }}
                            initialSort={{ key: "billed", dir: "desc" }} />
           </Block>
           <Block title="Customer list · dues" onCsv={() => csv("customers")} onPdf={() => pdf("customers")} btn={btn} id="customers">

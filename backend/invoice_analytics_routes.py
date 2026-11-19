@@ -440,7 +440,8 @@ async def export_csv(kind: EXPORTS, group: Group = "day", p: dict = Depends(_com
 GroupBy = Literal["bill_field_staff", "bill_creator", "resp_field_staff", "resp_office_staff"]
 
 
-async def _staff_billing(user, p, created_by_id, field_staff_id, resp_office_id, resp_field_id, min_due, due_only, group_by):
+async def _staff_billing(user, p, created_by_id, field_staff_id, resp_office_id, resp_field_id, min_due, due_only, group_by,
+                         only_staff: Optional[str] = None):
     ds, fd, lo, hi, _, _ = await _ctx(user, **p)
     tid = user["tenant_id"]
     invs = [i for i in fd["invoices"] if i["date"] and lo <= i["date"] <= hi]
@@ -469,6 +470,10 @@ async def _staff_billing(user, p, created_by_id, field_staff_id, resp_office_id,
                 or (resp_office_id and r["ro_id"] != resp_office_id) or (resp_field_id and r["rf_id"] != resp_field_id):
             continue
         rows.append(r)
+    key, kid = {"bill_field_staff": ("fs", "fs_id"), "bill_creator": ("creator", "creator_id"),
+                "resp_field_staff": ("rf", "rf_id"), "resp_office_staff": ("ro", "ro_id")}[group_by]
+    if only_staff is not None:
+        return [r for r in rows if (r[kid] or r[key]) == only_staff], lo, hi
     acc = {}
     for r in rows:
         i, cid = r["inv"], r["inv"]["customer_id"] or "—"
@@ -490,14 +495,12 @@ async def _staff_billing(user, p, created_by_id, field_staff_id, resp_office_id,
         custs.append({**a, "bill_creators": ", ".join(sorted(a["bill_creators"])), "bill_field_staff": ", ".join(sorted(a["bill_field_staff"])),
                       **{k: round(a[k], 2) for k in ("billed", "collected", "due")}})
     keep = {c["customer_id"] for c in custs}
-    key, kid = {"bill_field_staff": ("fs", "fs_id"), "bill_creator": ("creator", "creator_id"),
-                "resp_field_staff": ("rf", "rf_id"), "resp_office_staff": ("ro", "ro_id")}[group_by]
     st = {}
     for r in rows:
         if (r["inv"]["customer_id"] or "—") not in keep:
             continue
         i = r["inv"]
-        s = st.setdefault(r[kid] or r[key], {"staff": r[key], "role": r["creator_role"] if key == "creator" else "", "customers": set(),
+        s = st.setdefault(r[kid] or r[key], {"staff": r[key], "staff_key": r[kid] or r[key], "role": r["creator_role"] if key == "creator" else "", "customers": set(),
                                    "invoices": 0, "billed": 0.0, "collected": 0.0, "due": 0.0})
         d = 0.0 if i["paid"] else i["due"]
         s["customers"].add(i["customer_id"])
@@ -545,3 +548,52 @@ async def staff_billing_csv(kind: Literal["customers", "staff"], p: dict = Depen
         t = d["totals"]
         data.append(["TOTAL", "", t["customers"], t["invoices"], t["billed"], t["collected"], t["due"], t["collection_pct"]])
     return csv_response(f"staff-billing_{kind}_{s['group_by']}_{d['from_date']}_to_{d['to_date']}.csv", header, data)
+
+
+@router.get("/staff-billing/dues")
+async def staff_dues(staff_key: str, p: dict = Depends(_common), s: dict = Depends(_sb_params),
+                     user: dict = Depends(ROLES)):
+    """Collection sheet: unpaid bills of one staff row, grouped by customer with contact + location."""
+    rows, lo, hi = await _staff_billing(user, p, **s, only_staff=staff_key)
+    tid = user["tenant_id"]
+    unpaid = [r for r in rows if not r["inv"]["paid"] and r["inv"]["due"] > 0.009]
+    cids = list({r["inv"]["customer_id"] for r in unpaid if r["inv"]["customer_id"]})
+    cust = {c["id"]: c for c in await db.customers.find(
+        {"tenant_id": tid, "id": {"$in": cids}},
+        {"_id": 0, "id": 1, "name": 1, "customer_code": 1, "phone": 1, "alt_phone": 1, "address": 1, "landmark": 1,
+         "latitude": 1, "longitude": 1, "lsgd_id": 1, "ward_id": 1, "wallet_balance": 1}).to_list(len(cids) + 1)}
+    loc_ids = list({x for c in cust.values() for x in (c.get("lsgd_id"), c.get("ward_id")) if x})
+    locs = {x["id"]: x.get("name") for x in await db.locations.find(
+        {"tenant_id": tid, "id": {"$in": loc_ids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(loc_ids) + 1)}
+    nos = {m["id"]: m for m in await db.invoices.find(
+        {"tenant_id": tid, "id": {"$in": [r["inv"]["id"] for r in unpaid]}},
+        {"_id": 0, "id": 1, "ebill_url": 1, "invoice_no": 1}).to_list(len(unpaid) + 1)}
+    acc: dict = {}
+    for r in unpaid:
+        i = r["inv"]
+        cid = i["customer_id"] or "—"
+        c = cust.get(cid) or {}
+        a = acc.setdefault(cid, {
+            "customer_id": cid, "customer_code": c.get("customer_code"), "name": c.get("name") or "No customer linked",
+            "phone": c.get("phone"), "alt_phone": c.get("alt_phone"), "address": c.get("address"),
+            "landmark": c.get("landmark"), "lsgd": locs.get(c.get("lsgd_id")) or "", "ward": locs.get(c.get("ward_id")) or "",
+            "lat": c.get("latitude") or None, "lng": c.get("longitude") or None,
+            "wallet_balance": round(float(c.get("wallet_balance") or 0), 2), "due": 0.0, "bills": []})
+        m = nos.get(i["id"]) or {}
+        a["bills"].append({"id": i["id"], "invoice_no": i["no"], "date": i["date"], "service_date": i["service_date"],
+                           "total": round(i["amount"], 2), "due": round(i["due"], 2), "ebill_url": m.get("ebill_url")})
+        a["due"] += i["due"]
+    custs = []
+    for a in acc.values():
+        a["due"] = round(a["due"], 2)
+        a["bills"].sort(key=lambda b: b["date"] or "")
+        a["oldest"] = a["bills"][0]["date"] if a["bills"] else None
+        a["service_dates"] = sorted({b["service_date"] for b in a["bills"] if b["service_date"]})
+        custs.append(a)
+    custs.sort(key=lambda c: (c["lsgd"].lower(), c["ward"].lower(), -c["due"]))
+    staff_name = rows[0][{"bill_field_staff": "fs", "bill_creator": "creator", "resp_field_staff": "rf",
+                          "resp_office_staff": "ro"}[s["group_by"]]] if rows else staff_key
+    return {"from_date": lo, "to_date": hi, "staff": staff_name, "group_by": s["group_by"], "customers": custs,
+            "totals": {"customers": len(custs), "bills": sum(len(c["bills"]) for c in custs),
+                       "due": round(sum(c["due"] for c in custs), 2),
+                       "wallet": round(sum(c["wallet_balance"] for c in custs), 2)}}
