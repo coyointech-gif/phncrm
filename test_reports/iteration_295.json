@@ -1,0 +1,36 @@
+{
+  "summary": "Tested the Customer Location Fix feature. Backend: GET/PATCH /api/customers-location-fix work. Checked listing, stats, search, paging, ward-outside-LSGD 400, unknown id 404, missing ward 422, XX code renewed from the LSGD name with old_customer_code and legacy_codes saved, non-XX code kept, blank address keeps the old address, and /api/customers?q=<old XX code> still finds the customer. Roles: govt and office get 403, no token gets 401. The staff dues address falls back to house_name (4 real rows checked against the DB). Frontend: the sidebar 'Fix Locations' link opens /customers/fix-locations. Stats, search, Prev/Next paging (43 pages) and the District->LSGD->Ward selects work. Save stays disabled until LSGD and ward are both picked. The toast shows the new ID (TH26K0004, old XX26K9U0), the row disappears and the total drops by 1. The Customer List search for the old XX code finds the customer under its new code. The Due popup UI itself was not opened; only the API was checked.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/customers-location-fix", "issue": "stats.xx_codes and stats.no_lsgd_or_ward do not filter deleted_at, but the list total does. Today the counts are the same (0 deleted XX customers), but they will drift."},
+      {"endpoint": "/api/customers-location-fix (roles)", "issue": "Only superadmin/admin/manager/office_staff/service_coordinator are allowed. The newer 'office' role (ROLE_OFFICE_NEW) and custom roles with the customers.list permission get 403, but the sidebar and route are gated on customers.list, so these users see the page and get an error toast. Either add ROLE_OFFICE_NEW or gate the page by role."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CustomerLocationFix stats", "issue": "After Save only the total changes. The 'N with XX ID' and 'missing LSGD / ward' pills keep their old numbers until reload.", "selector": "[data-testid='locfix-stats']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Sidebar on /customers/fix-locations", "issues": ["'Customer List' and 'Fix Locations' are both highlighted as active because of a prefix match on /customers."]},
+      {"screen": "Fix Locations table", "issues": ["The LSGD select is about 170px wide, so long names like 'Thiruvananthapuram Corporation' are cut off."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter295_location_fix.py", "/app/test_reports/pytest/iter295.xml"],
+  "action_items": [
+    "Decide if the 'office' role (and custom roles with customers.list) should use Fix Locations. Then add ROLE_OFFICE_NEW to _staff, or hide the sidebar link for these users.",
+    "Add the deleted_at filter to the stats counts",
+    "Optional: update the stats pills after a save; un-highlight Customer List on the fix-locations route; make the LSGD select wider"
+  ],
+  "critical_code_review_comments": [
+    "Each PATCH of an XX customer uses up a value from the customer_id_sequences counter. That is fine, but if the update_one fails after generate_customer_code, a sequence number is skipped (harmless gap).",
+    "The fix-list search q does not search legacy_codes. This is fine because fixed customers leave the list."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter295_location_fix.py"],
+  "success_rate": {"backend": "100% (9 passed, 1 skipped: no active hr user)", "frontend": "100% of flows tested"},
+  "seed_data_creation": "Created TEST_locfix_* (4) and TEST_ui295_* (2) customers (codes XX26K9*). All deleted by id, along with their audit_logs. The tests used up a few customer_id_sequences numbers (TH26K000x), so there will be gaps in the codes.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Auth: forge a superadmin JWT with JWT_SECRET (see tok_for in test_iter295_location_fix.py), then put rescigo_token and rescigo_user in localStorage. The legacy hr/office_staff accounts in test_credentials are status=inactive, so use active users of that role for role tests. LSGD 'Thiruvananthapuram Corporation' d7d0bee6... has ward KAZHAKKUTTOM f1c871a7... and district 77cdf278..."
+}

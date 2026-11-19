@@ -13780,3 +13780,7 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 
 ## 2026-11-19 · Staff-wise collection sheet (iter 294)
 - Invoice Analytics > Staff-wise: click a staff row's Due → collection list (customers with phone, LSGD, ward, address, Maps link, wallet, total due, unpaid bills with dates); sort LSGD/ward, highest due, oldest, name; PDF/Print collection sheet with summary on top and a pay-QR (e-bill) per bill. Endpoint GET /finance/invoice-analytics/staff-billing/dues (respects min_due/due_only). qrcode npm added.
+
+## 2026-11-19 · Fix customer locations (iter 295)
+- Prod audit: 2,001 XX-code customers (CSV import), 963 with no lsgd/ward, 1,823 no address; all stored ids resolve. No ward polygons exist.
+- New page Customer Mgmt > Fix Locations (/customers/fix-locations): list customers missing LSGD/ward or with XX code; District→LSGD→Ward + address; Save validates ward∈LSGD, regenerates XX code from LSGD (old in old_customer_code/legacy_codes, searchable in customer list). Staff dues popup/PDF falls back to house_name for address.

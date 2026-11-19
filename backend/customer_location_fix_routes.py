@@ -7,12 +7,12 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from core import (ROLE_ADMIN, ROLE_COORDINATOR, ROLE_MANAGER, ROLE_OFFICE, ROLE_SUPERADMIN,
+from core import (ROLE_ADMIN, ROLE_COORDINATOR, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW, ROLE_SUPERADMIN,
                   audit, db, now_iso, require_roles)
 from customer_id_service import generate_customer_code
 
 router = APIRouter(tags=["customer-location-fix"])
-_staff = require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_COORDINATOR)
+_staff = require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW, ROLE_COORDINATOR)
 _MISSING = {"$or": [{"lsgd_id": {"$in": [None, ""]}}, {"ward_id": {"$in": [None, ""]}},
                     {"customer_code": {"$regex": "^XX"}}]}
 _PROJ = {"_id": 0, "id": 1, "name": 1, "customer_code": 1, "phone": 1, "address": 1, "house_name": 1,
