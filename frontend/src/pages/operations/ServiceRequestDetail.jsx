@@ -292,6 +292,7 @@ export default function ServiceRequestDetail() {
             <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
               <Row k="Service" v={r.service_category}/>
               <Row k="Package" v={r.package_name || r.package_id}/>
+              {r.package_changed && <Row k="Package changed" v={`Not the customer's assigned package — ${r.package_change_reason || "no reason"}`}/>}
               <Row k="Preferred" v={r.preferred_date ? `${dmy(r.preferred_date)}${r.preferred_slot ? " " + r.preferred_slot : ""}` : "—"}/>
               <Row k="Phone" v={r.customer_phone || "—"}/>
               {r.scheduled_date && <Row k="Scheduled" v={`${dmy(r.scheduled_date)} ${r.scheduled_slot || ""}`}/>}

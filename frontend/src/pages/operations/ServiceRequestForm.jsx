@@ -63,6 +63,7 @@ export default function ServiceRequestForm() {
     source_chat_id:   initialQuery.source_chat_id || null,
     allow_partners: null,   // null = use tenant default
     is_urgent: false,
+    package_change_reason: "",
   });
   const [busy, setBusy] = useState(false);
 
@@ -104,9 +105,16 @@ export default function ServiceRequestForm() {
     api.get(`/service-requests-autofill/${form.customer_id}`)
       .then(r => {
         setAutofill(r.data);
+        const ap = r.data.assigned_package;
         setForm(f => ({
           ...f,
           preferred_date: f.preferred_date || r.data.next_collection_date || "",
+          ...(!isEdit && ap && ap.status !== "inactive" ? {
+            service_category_type: ap.service_category_type || f.service_category_type,
+            waste_category: ap.waste_category || f.waste_category,
+            package_id: ap.id,
+            package_change_reason: "",
+          } : {}),
         }));
       }).catch(e => toast.error(formatApiError(e)));
     // Fetch any upcoming special-collection dates for this customer's zone
@@ -161,6 +169,8 @@ export default function ServiceRequestForm() {
   const filteredCustomers = customers;
 
   const isHighOrUrgent = isHighOrEmergency;
+  const assignedPkgId = autofill?.assigned_package?.id || null;
+  const pkgChanged = !isEdit && !!assignedPkgId && !!form.package_id && form.package_id !== assignedPkgId;
   const noSchedule = !!autofill && (autofill.next_5_dates?.length || 0) === 0;
   const missingZone = !!autofill && !autofill.zone_name;
 
@@ -168,6 +178,9 @@ export default function ServiceRequestForm() {
     e.preventDefault();
     if (!form.customer_id) { toast.error("Select a customer"); return; }
     if (!form.package_id) { toast.error("Pick a package"); return; }
+    if (pkgChanged && form.package_change_reason.trim().length < 3) {
+      toast.error("Give a reason for choosing a different package"); return;
+    }
     if (!isHighOrUrgent && !form.preferred_date) {
       toast.error("Pick a collection date"); return;
     }
@@ -189,6 +202,7 @@ export default function ServiceRequestForm() {
         override_date: !!form.override_date,
         allow_partners: form.allow_partners,
         is_urgent: !!form.is_urgent,
+        package_change_reason: pkgChanged ? form.package_change_reason.trim() : null,
       };
       if (isEdit) await api.put(`/service-requests/${id}`, payload);
       else await api.post("/service-requests", payload);
@@ -403,6 +417,13 @@ export default function ServiceRequestForm() {
         {/* STEP 5 — PACKAGE */}
         <Step n={5} title="Package" done={!!form.package_id}
               disabled={!form.customer_id || !form.waste_category}>
+          {autofill && (
+            <div className="text-[11px] mb-2 text-[#5C5A55]" data-testid="sr-assigned-pkg-info">
+              {autofill.assigned_package
+                ? <>Customer's assigned package: <strong>{autofill.assigned_package.name}</strong> · ₹{autofill.assigned_package.price}{autofill.assigned_package.waste_category ? ` · ${autofill.assigned_package.waste_category}` : ""}{autofill.assigned_package.status === "inactive" ? " (inactive)" : ""}</>
+                : "This customer has no assigned package."}
+            </div>
+          )}
           {packages.length === 0
             ? <div className="text-xs text-[#8A8780]">No packages available{form.waste_category ? ` for ${form.waste_category}` : ""}.</div>
             : (
@@ -411,6 +432,9 @@ export default function ServiceRequestForm() {
                   <button key={p.id} type="button" data-testid={`sr-pkg-${p.id}`}
                           onClick={() => setForm(f => ({...f, package_id: p.id}))}
                           className={`text-left border-2 rounded-md p-3 transition-all ${form.package_id === p.id ? "border-[#2D5A27] bg-[#D4E0D1]/30" : "border-[#E5E2D9] bg-white hover:bg-[#FAFAF7]"}`}>
+                    {p.id === assignedPkgId && (
+                      <span className="inline-block mb-1 text-[9px] uppercase tracking-[0.15em] px-1.5 py-0.5 rounded bg-[#2D5A27] text-white" data-testid={`sr-pkg-assigned-badge-${p.id}`}>Customer's package</span>
+                    )}
                     <div className="flex items-start justify-between gap-2">
                       <div className="font-medium text-sm flex items-center gap-1.5"><PackageIcon size={12}/>{p.name}</div>
                       <div className="text-sm font-mono font-semibold text-[#2D5A27]">₹{p.price}</div>
@@ -422,6 +446,14 @@ export default function ServiceRequestForm() {
                 ))}
               </div>
             )}
+          {pkgChanged && (
+            <div className="mt-3" data-testid="sr-pkg-change-reason-wrap">
+              <label className="text-[10px] uppercase tracking-[0.2em] text-[#C25D38]">Reason for a different package (required)</label>
+              <input value={form.package_change_reason} onChange={e => setForm(f => ({ ...f, package_change_reason: e.target.value }))}
+                     data-testid="sr-pkg-change-reason" placeholder="e.g. extra waste this month, customer asked for upgrade"
+                     className="w-full mt-1 h-10 px-3 border border-[#C25D38]/50 rounded-md text-sm"/>
+            </div>
+          )}
         </Step>
 
         {/* STEP 6 — DATE */}

@@ -202,6 +202,7 @@ class ServiceRequestIn(BaseModel):
     # Iter 243 · Gig-partner marketplace
     allow_partners: Optional[bool] = None   # None → use tenant default
     is_urgent: bool = False                  # medical / urgent (gig dispatch)
+    package_change_reason: Optional[str] = None  # required when office picks a non-assigned package
 
 
 class QuoteIn(BaseModel):
@@ -443,6 +444,11 @@ async def create_request(body: ServiceRequestIn,
                           user: dict = Depends(require_roles(*_MANAGE))):
     tid = user["tenant_id"]
     c, pkg = await _validate_request(tid, body)
+    assigned_pkg = c.get("package_id") or None
+    pkg_changed = bool(assigned_pkg and body.package_id != assigned_pkg)
+    change_reason = (body.package_change_reason or "").strip() or None
+    if pkg_changed and body.source == "admin" and not (change_reason and len(change_reason) >= 3):
+        raise HTTPException(400, "Give a reason for choosing a different package than the customer's assigned one")
 
     # ---- Business rules ---------------------------------------------------
     # DROP service has no priority → coerce to NORMAL.
@@ -562,6 +568,9 @@ async def create_request(body: ServiceRequestIn,
         "description": body.description,
         "photos": body.photos,
         "estimated_weight_kg": body.estimated_weight_kg,
+        "assigned_package_id": assigned_pkg,
+        "package_changed": pkg_changed,
+        "package_change_reason": change_reason if pkg_changed else None,
         "source": body.source if body.source in SOURCES else "admin",
         "status": "NEW",
         "quote_amount": None, "quote_notes": None,
@@ -1668,6 +1677,18 @@ async def _send_whatsapp(tid: str, sr: dict, *, actor: dict,
             "trigger": trigger}
 
 
+async def _assigned_package(tid: str, pid: Optional[str]) -> Optional[dict]:
+    if not pid:
+        return None
+    p = await db.packages.find_one({"id": pid, "tenant_id": tid}, {"_id": 0, "id": 1, "name": 1, "price": 1,
+                                                                   "service_category_type": 1, "items": 1, "status": 1})
+    if not p:
+        return None
+    cat = next((it.get("category") for it in p.get("items") or [] if it.get("kind") == "waste" and it.get("category")), None)
+    return {"id": p["id"], "name": p.get("name"), "price": p.get("price"), "status": p.get("status"),
+            "service_category_type": p.get("service_category_type") or "home_service", "waste_category": cat}
+
+
 @router.get("/service-requests-autofill/{cid}")
 async def autofill(cid: str, user: dict = Depends(get_current_user)):
     """Preview the data that will be auto-filled into a new service request.
@@ -1809,6 +1830,7 @@ async def autofill(cid: str, user: dict = Depends(get_current_user)):
         "collection_days": sorted(sched_days),
         "holidays": sorted(holidays),
         "package_id": c.get("package_id"),
+        "assigned_package": await _assigned_package(tid, c.get("package_id")),
         "status": c.get("status"),
         "last_service_date": last_service_date,
         "last_invoice_date": last_invoice_date,
