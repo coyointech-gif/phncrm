@@ -1871,6 +1871,7 @@ async def manual_payment(iid: str, body: ManualPaymentIn, request: Request,
         {"id": iid, "tenant_id": tid},
         {"$set": {
             "payment_status": "paid",
+            "balance_due": 0.0,
             "paid_at": now,
             "paid_txn_id": txn_id,
             "payment_method": body.method,

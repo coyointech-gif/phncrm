@@ -12,6 +12,7 @@ export function CustomerBillsDialog({ customer, onClose, onPaid }) {
   const [bills, setBills] = useState(null);
   const [payFor, setPayFor] = useState(null);
   const [changed, setChanged] = useState(false);
+  const [wallet, setWallet] = useState(customer.wallet_balance || 0);
   const load = () => api.get("/finance/invoices", { params: { customer_id: customer.customer_id, payment_status: "unpaid", sort: "invoice_no_asc", limit: 500 } })
     .then(r => setBills(Array.isArray(r.data) ? r.data : r.data.items || []))
     .catch(e => toast.error(formatApiError(e)));
@@ -27,7 +28,7 @@ export function CustomerBillsDialog({ customer, onClose, onPaid }) {
             <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Unpaid bills</div>
             <div className="font-heading text-lg">{customer.name}</div>
             <div className="text-[11px] text-[#5C5A55] mt-0.5">
-              {customer.code || ""} · <Wallet size={11} className="inline"/> Wallet <b className="text-[#2D5A27]" data-testid="ia-bills-wallet">{inr(customer.wallet_balance || 0)}</b>
+              {customer.code || ""} · <Wallet size={11} className="inline"/> Wallet <b className="text-[#2D5A27]" data-testid="ia-bills-wallet">{inr(wallet)}</b>
               {bills && <> · Total due <b className="text-[#B42828]" data-testid="ia-bills-total">{inr(total)}</b></>}
             </div>
           </div>
@@ -61,7 +62,11 @@ export function CustomerBillsDialog({ customer, onClose, onPaid }) {
         </div>
       </div>
       {payFor && <div onClick={e => e.stopPropagation()}>
-        <PaymentModal invoice={payFor} onClose={() => setPayFor(null)} onDone={() => { setChanged(true); setPayFor(null); load(); }}/>
+        <PaymentModal invoice={payFor} onClose={() => setPayFor(null)} onDone={() => {
+          const id = payFor.id;
+          setChanged(true); setPayFor(null); load();
+          api.get(`/finance/invoices/${id}/wallet-info`).then(r => setWallet(r.data.balance)).catch(() => {});
+        }}/>
       </div>}
     </div>
   );

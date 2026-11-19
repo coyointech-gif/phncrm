@@ -13773,3 +13773,7 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Balance due shown in invoice list, e-bill, A4 PDF ("Paid from wallet"/BALANCE DUE), customer dues (Pay button = balance due); online/UPI/wallet payments already use payable(). Wallet balances now 2-dp floats (was int).
 - Guards: per-invoice lock against double deduct; amount prefill no longer overwrites typed value.
 - Open (minor): manual-payment leaves stale balance_due after paid; reverse doesn't dismiss popup; summary strip refresh; e-bill "₹-x" sign format; list hides wallet when prepaid also present.
+
+## 2026-11-17 · Analytics customers: wallet + verify (iter 293)
+- Invoice Analytics > Customers: "Wallet ₹" column + "Verify payment" action (due>0) → CustomerBillsDialog lists unpaid bills (due = balance_due) → existing PaymentModal (cash/UPI/cheque/bank/wallet). Table refreshes after payments; dialog header wallet refreshes.
+- manual-payment now sets balance_due 0. Open: server CSV customers export lacks Wallet column.
