@@ -1,4 +1,5 @@
 import axios from "axios";
+import { recordApiTiming } from "./perfMonitor";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 export const API_BASE = `${BACKEND_URL}/api`;
@@ -11,8 +12,11 @@ export const api = axios.create({
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("rescigo_token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  config.metadata = { start: performance.now() };
   return config;
 });
+
+const elapsed = (cfg) => (cfg?.metadata ? performance.now() - cfg.metadata.start : 0);
 
 // Resolve the correct login page for the current URL on a 401.
 // Strict rule: only auto-redirect to /adentry when the user is *inside the
@@ -47,8 +51,14 @@ function resolveLoginUrlForCurrentPath(path) {
 }
 
 api.interceptors.response.use(
-  (r) => r,
+  (r) => { recordApiTiming(r.config, elapsed(r.config)); return r; },
   (err) => {
+    if (err?.config) {
+      recordApiTiming(err.config, elapsed(err.config), {
+        timedOut: err.code === "ECONNABORTED" || /timeout/i.test(err.message || ""),
+        error: !err.response || err.response.status >= 500,
+      });
+    }
     if (err?.response?.status === 401) {
       const target = resolveLoginUrlForCurrentPath(window.location.pathname);
       if (target) {

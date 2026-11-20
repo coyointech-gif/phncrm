@@ -636,6 +636,61 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
     rows = await db.tickets.find(q, {"_id": 0, "activity_log": 0}) \
         .sort("created_at", -1).to_list(TICKET_LIST_CAP)
     asyncio.create_task(_sla_escalate_bg(user["tenant_id"], user["id"]))
+    return _attach_hours(rows)
+
+
+AGE_FILTERS = {"today": ("newer", 0), "newer_2d": ("newer", 2), "newer_7d": ("newer", 7),
+               "older_2d": ("older", 2), "older_7d": ("older", 7), "older_30d": ("older", 30)}
+
+
+@router.get("/tickets/page")
+async def list_tickets_page(page: int = Query(1, ge=1), page_size: int = Query(50, ge=10, le=100),
+                            status: Optional[str] = None, source: Optional[str] = None,
+                            mood: Optional[str] = None, tag: Optional[str] = None,
+                            age: Optional[str] = None, q: Optional[str] = None,
+                            mine: bool = False, user: dict = Depends(get_current_user)):
+    """Server-side paged ticket list with filters + search (ticket no, customer, phone, issue)."""
+    tid = user["tenant_id"]
+    f: dict = {"tenant_id": tid}
+    if mine:
+        f["assigned_to"] = user["id"]
+    if status == "active":
+        f["status"] = {"$in": ["open", "in_progress"]}
+    elif status:
+        f["status"] = status
+    if source:
+        f["source"] = source
+    if mood:
+        f["mood"] = mood
+    ands = []
+    if tag:
+        ands.append({"$or": [{"tags": tag}, {"issue": {"$regex": re.escape(tag), "$options": "i"}}]})
+    term = (q or "").strip()[:80]
+    if term:
+        rx = {"$regex": re.escape(term), "$options": "i"}
+        ors = [{"ticket_no": rx}, {"customer_name": rx}, {"phone": rx}, {"issue": rx}]
+        digits = re.sub(r"\D", "", term)
+        if len(digits) >= 4 and digits != term:
+            ors.append({"phone": {"$regex": re.escape(digits)}})
+        ands.append({"$or": ors})
+    if age in AGE_FILTERS:
+        kind, days = AGE_FILTERS[age]
+        ist = timezone(timedelta(hours=5, minutes=30))
+        start_today = datetime.now(ist).replace(hour=0, minute=0, second=0, microsecond=0)
+        cut = (start_today - timedelta(days=days)).astimezone(timezone.utc).isoformat()
+        f["created_at"] = {"$gte": cut} if kind == "newer" else {"$lt": cut}
+    if ands:
+        f["$and"] = ands
+    total = await db.tickets.count_documents(f)
+    rows = await db.tickets.find(f, {"_id": 0, "activity_log": 0}).sort("created_at", -1) \
+        .skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+    asyncio.create_task(_sla_escalate_bg(tid, user["id"]))
+    return {"items": _attach_hours(rows), "total": total, "page": page, "page_size": page_size,
+            "pages": max(1, -(-total // page_size))}
+
+
+def _attach_hours(rows: list) -> list:
+    """Derived `hours_since_activity` (max of updated_at/created_at) for the 24h stagnation blink."""
     now = datetime.now(timezone.utc)
     for r in rows:
         latest = None

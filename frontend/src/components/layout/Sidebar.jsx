@@ -275,6 +275,7 @@ const MODULES = [
     perm: "settings",
     items: [
       { to: "/audit-logs", label: "Audit Logs", icon: ShieldCheck, perm: "settings.audit_logs" },
+      { to: "/admin/speed-monitor", label: "Speed Monitor", icon: ChartLine, roles: ["superadmin"] },
     ],
   },
 ];

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -17,6 +17,8 @@ import {
 import { dmy } from "../../lib/dates";
 
 const STATUS_ALL = ["open", "in_progress", "resolved", "closed"];
+const AGE_OPTIONS = [["", "Any age"], ["today", "Today"], ["newer_2d", "Last 2 days"], ["newer_7d", "Last 7 days"],
+                     ["older_2d", "Older than 2 days"], ["older_7d", "Older than 7 days"], ["older_30d", "Older than 30 days"]];
 const PRI_COLOR = {
   low:    "bg-[#E5E2D9] text-[#5C5A55]",
   medium: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -67,7 +69,7 @@ export default function Tickets() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [lookup, setLookup] = useState({ state: "idle", customer: null });
-  const [filter, setFilter] = useState({ status: "", source: "", mood: "", tag: "", q: "" });
+  const [filter, setFilter] = useState({ status: "", source: "", mood: "", tag: "", q: "", age: "" });
   const [exportPreset, setExportPreset] = useState("month");
   const [exporting, setExporting] = useState(false);
   // Iter 99 — allow ?tab=assigned deep link (used by the TicketBell toast)
@@ -91,16 +93,34 @@ export default function Tickets() {
     return () => clearInterval(t);
   }, []);
 
+  const [page, setPage] = useState(1);
+  const [pageInfo, setPageInfo] = useState({ total: 0, pages: 1 });
+  const [loadingList, setLoadingList] = useState(false);
+  const [debQ, setDebQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebQ(filter.q.trim()), 400);
+    return () => clearTimeout(t);
+  }, [filter.q]);
+  useEffect(() => { setPage(1); }, [tab, debQ, filter.status, filter.source, filter.mood, filter.tag, filter.age]);
+
+  const reqSeq = useRef(0);
   const load = async () => {
-    if (tab === "assigned") {
-      const t = await api.get("/tickets/assigned");
-      setItems(t.data);
-    } else {
-      const t = await api.get("/tickets");
-      setItems(t.data);
-    }
+    const seq = ++reqSeq.current;
+    setLoadingList(true);
+    try {
+      const qs = new URLSearchParams({ page: String(page), page_size: "50" });
+      if (tab === "assigned") qs.set("mine", "true");
+      for (const k of ["status", "source", "mood", "tag", "age"]) if (filter[k]) qs.set(k, filter[k]);
+      if (debQ) qs.set("q", debQ);
+      const t = await api.get(`/tickets/page?${qs.toString()}`);
+      if (seq !== reqSeq.current) return;
+      setItems(t.data.items);
+      setPageInfo({ total: t.data.total, pages: t.data.pages });
+    } catch (e) { if (seq === reqSeq.current) toast.error(formatApiError(e)); }
+    finally { if (seq === reqSeq.current) setLoadingList(false); }
   };
-  useEffect(() => { load(); }, [tab]);   // reload when switching tabs
+  useEffect(() => { load(); },   // eslint-disable-line react-hooks/exhaustive-deps
+    [tab, page, debQ, filter.status, filter.source, filter.mood, filter.tag, filter.age]);
 
   // Iter 98 · updated Iter 100 — cache assignable staff. Excludes
   // superadmin (never assigned tickets) and any user marked inactive
@@ -254,27 +274,7 @@ export default function Tickets() {
     finally { setExporting(false); }
   };
 
-  const filtered = useMemo(() => {
-    const q = filter.q.trim().toLowerCase();
-    return items.filter(t => {
-      if (filter.status && t.status !== filter.status) return false;
-      if (filter.source && t.source !== filter.source) return false;
-      if (filter.mood   && t.mood   !== filter.mood)   return false;
-      // Iter 118 — issue-tag filter. Tags are stored on the ticket as
-      // `tags: string[]`; grievance-app submissions populate this list.
-      // As a graceful fallback for older tickets that don't have tags,
-      // do a substring match against the issue text.
-      if (filter.tag) {
-        const tagLower = filter.tag.toLowerCase();
-        const tagArr = (t.tags || []).map(x => String(x).toLowerCase());
-        const inIssue = (t.issue || "").toLowerCase().includes(tagLower);
-        if (!tagArr.includes(tagLower) && !inIssue) return false;
-      }
-      if (!q) return true;
-      const hay = `${t.ticket_no} ${t.customer_name} ${t.phone} ${t.issue}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }, [items, filter]);
+  const filtered = items;
 
   return (
     <AppShell title="Complaint Tickets" subtitle="Module 4 · CRM"
@@ -323,7 +323,9 @@ export default function Tickets() {
           </div>
         </div>
         <Sel label="Status" value={filter.status} onChange={v => setFilter(f => ({...f, status: v}))}
-             options={[["", "All"], ...STATUS_ALL.map(s => [s, s])]}/>
+             options={[["", "All"], ["active", "Open + in progress"], ...STATUS_ALL.map(s => [s, s])]}/>
+        <Sel label="Age" value={filter.age} onChange={v => setFilter(f => ({...f, age: v}))}
+             options={AGE_OPTIONS}/>
         <Sel label="Source" value={filter.source} onChange={v => setFilter(f => ({...f, source: v}))}
              options={[["", "All"], ...SOURCES.map(s => [s.key, s.label])]}/>
         <Sel label="Mood" value={filter.mood} onChange={v => setFilter(f => ({...f, mood: v}))}
@@ -466,6 +468,8 @@ export default function Tickets() {
           </tbody>
         </table>
       </div>
+      <TicketPager page={page} pages={pageInfo.pages} total={pageInfo.total}
+                   count={items.length} loading={loadingList} onPage={setPage}/>
 
       {open && (
         <TicketFormModal
@@ -494,6 +498,25 @@ export default function Tickets() {
         />
       )}
     </AppShell>
+  );
+}
+
+function TicketPager({ page, pages, total, count, loading, onPage }) {
+  const from = total ? (page - 1) * 50 + 1 : 0;
+  const btn = "h-8 px-3 rounded-md border border-[#E5E2D9] text-xs font-medium hover:bg-[#F7F6F2] disabled:opacity-40 disabled:cursor-not-allowed";
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#5C5A55]" data-testid="tkt-pager">
+      <span data-testid="tkt-pager-summary">
+        {loading ? "Loading…" : `Showing ${from}–${from ? from + count - 1 : 0} of ${total} tickets`}
+      </span>
+      <div className="flex items-center gap-1.5">
+        <button className={btn} disabled={page <= 1 || loading} onClick={() => onPage(1)} data-testid="tkt-pager-first">First</button>
+        <button className={btn} disabled={page <= 1 || loading} onClick={() => onPage(page - 1)} data-testid="tkt-pager-prev">Previous</button>
+        <span className="px-2 font-semibold text-[#1A1A1A]" data-testid="tkt-pager-page">Page {page} of {pages}</span>
+        <button className={btn} disabled={page >= pages || loading} onClick={() => onPage(page + 1)} data-testid="tkt-pager-next">Next</button>
+        <button className={btn} disabled={page >= pages || loading} onClick={() => onPage(pages)} data-testid="tkt-pager-last">Last</button>
+      </div>
+    </div>
   );
 }
 
@@ -790,6 +813,7 @@ function Sel({ label, value, onChange, options }) {
     <div>
       <label className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] block mb-1">{label}</label>
       <select value={value} onChange={e => onChange(e.target.value)}
+              data-testid={`tkt-filter-${label.toLowerCase()}`}
               className="h-9 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>

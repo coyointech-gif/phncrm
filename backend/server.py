@@ -152,6 +152,7 @@ from gst_fix_routes import router as gst_fix_router  # noqa: E402
 from invoice_wallet_routes import router as invoice_wallet_router  # noqa: E402
 from customer_location_fix_routes import router as customer_location_fix_router  # noqa: E402
 from pay_all_routes import router as pay_all_router  # noqa: E402
+from perf_monitor_routes import router as perf_router, ensure_perf_indexes  # noqa: E402
 from health_booking_routes import (  # noqa: E402
     partner_router as health_booking_partner_router,
     customer_router as health_booking_customer_router,
@@ -362,6 +363,7 @@ api_router.include_router(gst_fix_router)
 api_router.include_router(invoice_wallet_router)
 api_router.include_router(customer_location_fix_router)
 api_router.include_router(pay_all_router)
+api_router.include_router(perf_router)
 api_router.include_router(health_services_router)
 api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)
@@ -521,6 +523,10 @@ async def startup_event():
     _asyncio.create_task(_ledger_backfill())
     await ensure_chat_indexes()   # Iter 90 — chat TTL + secondary indexes
     await ensure_voice_indexes()  # Iter 115 — voice_notes TTL (7-day auto-delete)
+    try:
+        await ensure_perf_indexes()
+    except Exception:
+        pass
     await ensure_archive_indexes()  # Iter 121 — tickets_archive TTL (30-day)
     from gps_pings_service import ensure_index as ensure_gps_index  # Iter 153
     await ensure_gps_index()
