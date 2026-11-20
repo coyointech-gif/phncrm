@@ -473,7 +473,7 @@ async def _staff_billing(user, p, created_by_id, field_staff_id, resp_office_id,
     key, kid = {"bill_field_staff": ("fs", "fs_id"), "bill_creator": ("creator", "creator_id"),
                 "resp_field_staff": ("rf", "rf_id"), "resp_office_staff": ("ro", "ro_id")}[group_by]
     if only_staff is not None:
-        return [r for r in rows if (r[kid] or r[key]) == only_staff], lo, hi
+        return [r for r in rows if only_staff == "__all__" or (r[kid] or r[key]) == only_staff], lo, hi
     acc = {}
     for r in rows:
         i, cid = r["inv"], r["inv"]["customer_id"] or "—"
@@ -586,6 +586,7 @@ async def staff_dues(staff_key: str, p: dict = Depends(_common), s: dict = Depen
             "wallet_balance": round(float(c.get("wallet_balance") or 0), 2), "due": 0.0, "bills": []})
         m = nos.get(i["id"]) or {}
         a["bills"].append({"id": i["id"], "invoice_no": i["no"], "date": i["date"], "service_date": i["service_date"],
+                           "field_staff": r["fs"],
                            "total": round(i["amount"], 2), "due": round(i["due"], 2), "ebill_url": m.get("ebill_url")})
         a["due"] += i["due"]
     custs = []
@@ -594,9 +595,14 @@ async def staff_dues(staff_key: str, p: dict = Depends(_common), s: dict = Depen
         a["bills"].sort(key=lambda b: b["date"] or "")
         a["oldest"] = a["bills"][0]["date"] if a["bills"] else None
         a["service_dates"] = sorted({b["service_date"] for b in a["bills"] if b["service_date"]})
+        a["field_staff_names"] = sorted({b["field_staff"] for b in a["bills"] if b["field_staff"] and b["field_staff"] != "Not recorded"})
         custs.append(a)
+    from pay_all_routes import ensure_pay_tokens
+    toks = await ensure_pay_tokens(tid, [a["customer_id"] for a in custs if a["customer_id"] != "—"])
+    for a in custs:
+        a["pay_token"] = toks.get(a["customer_id"])
     custs.sort(key=lambda c: (c["lsgd"].lower(), c["ward"].lower(), -c["due"]))
-    staff_name = rows[0][{"bill_field_staff": "fs", "bill_creator": "creator", "resp_field_staff": "rf",
+    staff_name = "All staff" if staff_key == "__all__" else rows[0][{"bill_field_staff": "fs", "bill_creator": "creator", "resp_field_staff": "rf",
                           "resp_office_staff": "ro"}[s["group_by"]]] if rows else staff_key
     return {"from_date": lo, "to_date": hi, "staff": staff_name, "group_by": s["group_by"], "customers": custs,
             "totals": {"customers": len(custs), "bills": sum(len(c["bills"]) for c in custs),

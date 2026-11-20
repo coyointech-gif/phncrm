@@ -35,6 +35,7 @@ import Calculator from "./pages/pricing/Calculator";
 import WasteReport from "./pages/pricing/WasteReport";
 import CustomerList from "./pages/customers/CustomerList";
 import CustomerLocationFix from "./pages/customers/CustomerLocationFix";
+import PublicPayAll from "./pages/public/PublicPayAll";
 import CustomerDetail from "./pages/customers/CustomerDetail";
 import PublicRegister from "./pages/customers/PublicRegister";
 import AuditLogs from "./pages/AuditLogs";
@@ -346,6 +347,7 @@ function App() {
 
               {/* Public e-bill (no auth) */}
               <Route path="/ebill/:invoiceNo" element={<PublicEbill />} />
+              <Route path="/pay/:token" element={<PublicPayAll />} />
               <Route path="/quickpay" element={<QuickPay />} />
 
               {/* Public partner profile (no auth) */}

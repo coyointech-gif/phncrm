@@ -72,12 +72,14 @@ export function StaffBillingTab({ f }) {
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="sb-totals">
             {[["Customers", num(d.totals.customers)], ["Invoices", num(d.totals.invoices)], ["Billed", inr(d.totals.billed)],
               ["Collected", inr(d.totals.collected)], ["Due", inr(d.totals.due)]].map(([l, v]) => (
-              <div key={l} className="bg-white border border-[#E5E2D9] rounded-md px-3 py-2" data-testid={`sb-total-${l.toLowerCase()}`}>
+              <div key={l} data-testid={`sb-total-${l.toLowerCase()}`}
+                   onClick={l === "Due" && d.totals.due > 0 ? () => setDuesFor({ staff: "All staff", staff_key: "__all__" }) : undefined}
+                   className={`bg-white border border-[#E5E2D9] rounded-md px-3 py-2 ${l === "Due" && d.totals.due > 0 ? "cursor-pointer hover:border-[#B42828]" : ""}`}>
                 <div className="text-[9px] uppercase tracking-[0.2em] text-[#8A8780]">{l}</div><div className="font-heading text-lg font-semibold">{v}</div></div>))}
           </div>
           <Block title={`Billed vs collected · ${gLabel}`} note="Collected = paid amount on bills dated in the selected range (Invoice Analytics invoice-date rule, drafts excluded)."
                  onCsv={() => csv("staff")} onPdf={() => pdf("staff")} btn={btn} id="staff">
-            <SortableTable testid="sb-staff-table" columns={sCols} rows={d.staff} rowKey={r => r.staff} footer={{ staff: "TOTAL", ...d.totals }}
+            <SortableTable testid="sb-staff-table" columns={sCols} rows={d.staff} rowKey={r => r.staff_key || r.staff} footer={{ staff: "TOTAL", staff_key: "__all__", ...d.totals }}
                            initialSort={{ key: "billed", dir: "desc" }} />
           </Block>
           <Block title="Customer list · dues" onCsv={() => csv("customers")} onPdf={() => pdf("customers")} btn={btn} id="customers">

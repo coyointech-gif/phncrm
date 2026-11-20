@@ -619,7 +619,8 @@ async def public_verify(body: VerifyIn):
         }, "$push": {"events": {"event": "verify.success", "at": now_iso(),
                                 "via": "ebill_public"}}},
     )
-    await _mark_invoice_paid(pay["tenant_id"], pay["invoice_id"], pay)
+    for iid in pay.get("invoice_ids") or [pay["invoice_id"]]:
+        await _mark_invoice_paid(pay["tenant_id"], iid, pay)
     await audit(pay["tenant_id"], "public", "razorpay.public.captured",
                 pay["invoice_id"],
                 meta={"order_id": body.razorpay_order_id,
@@ -843,7 +844,8 @@ async def razorpay_webhook(request: Request):
         # is actually linked to an invoice. Pay-and-book SR rows are
         # already handled by `_handle_sr_payment_webhook` above.
         if pay.get("invoice_id"):
-            await _mark_invoice_paid(pay["tenant_id"], pay["invoice_id"], pay)
+            for iid in pay.get("invoice_ids") or [pay["invoice_id"]]:
+                await _mark_invoice_paid(pay["tenant_id"], iid, pay)
 
     return {"received": True, "event": event, "status": new_status}
 
@@ -854,10 +856,13 @@ async def _mark_invoice_paid(tenant_id: str, invoice_id: str, pay: dict):
     inv = await db.invoices.find_one({"id": invoice_id, "tenant_id": tenant_id}, {"_id": 0})
     if not inv or inv.get("payment_status") == "paid":
         return
+    bundle = len(pay.get("invoice_ids") or []) > 1
+    inv_amount = round(payable(inv), 2) if bundle else float(pay.get("amount") or 0)
     await db.invoices.update_one(
         {"id": invoice_id, "tenant_id": tenant_id},
         {"$set": {
             "payment_status": "paid",
+            "balance_due": 0.0,
             "payment_method": "razorpay",
             "paid_at": now_iso(),
             "razorpay_order_id": pay.get("razorpay_order_id"),
@@ -873,7 +878,8 @@ async def _mark_invoice_paid(tenant_id: str, invoice_id: str, pay: dict):
         "invoice_id": invoice_id,
         "invoice_no": inv.get("invoice_no"),
         "customer_id": pay.get("customer_id"),
-        "amount": float(pay.get("amount") or 0),
+        "amount": inv_amount,
+        "bundle_order": bundle or None,
         "method": "razorpay",
         "razorpay_order_id": pay.get("razorpay_order_id"),
         "razorpay_payment_id": pay.get("razorpay_payment_id"),

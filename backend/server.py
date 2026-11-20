@@ -151,6 +151,7 @@ from pending_bulk_delete_routes import router as pending_bulk_delete_router  # n
 from gst_fix_routes import router as gst_fix_router  # noqa: E402
 from invoice_wallet_routes import router as invoice_wallet_router  # noqa: E402
 from customer_location_fix_routes import router as customer_location_fix_router  # noqa: E402
+from pay_all_routes import router as pay_all_router  # noqa: E402
 from health_booking_routes import (  # noqa: E402
     partner_router as health_booking_partner_router,
     customer_router as health_booking_customer_router,
@@ -360,6 +361,7 @@ api_router.include_router(pending_bulk_delete_router)
 api_router.include_router(gst_fix_router)
 api_router.include_router(invoice_wallet_router)
 api_router.include_router(customer_location_fix_router)
+api_router.include_router(pay_all_router)
 api_router.include_router(health_services_router)
 api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)
@@ -458,6 +460,8 @@ async def startup_event():
         from customer_ai_analytics_routes import _ensure_indexes as _ai_idx
         await _ai_idx()
         await db.rate_limits.create_index("at", expireAfterSeconds=3600)
+        await db.customer_pay_links.create_index("token", unique=True)
+        await db.customer_pay_links.create_index([("tenant_id", 1), ("customer_id", 1)])
     except Exception as e:  # noqa: BLE001
         logger.warning(f"AI analytics indexes not created: {e}")
     try:

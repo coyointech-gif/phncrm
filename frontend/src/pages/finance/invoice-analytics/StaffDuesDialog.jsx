@@ -4,7 +4,7 @@ import { X, FilePdf, Printer, MapPin, Phone } from "@phosphor-icons/react";
 import { api, formatApiError } from "../../../lib/api";
 import { dmy } from "../../../lib/dates";
 import { inr } from "./iaUtils";
-import { collectionSheetPdf, mapUrl } from "./collectionPdf";
+import { collectionSheetPdf, mapUrl, payAllUrl, collectionCsv } from "./collectionPdf";
 
 const SORTS = {
   area: ["LSGD, then ward", (a, b) => a.lsgd.localeCompare(b.lsgd) || a.ward.localeCompare(b.ward) || b.due - a.due],
@@ -49,6 +49,7 @@ export function StaffDuesDialog({ staffRow, params, f, onClose }) {
             {Object.entries(SORTS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
           </select>
           <button onClick={() => pdf(false)} disabled={!d || busy || !list.length} className={`${btn} bg-[#D23247] text-white`} data-testid="sb-dues-pdf"><FilePdf size={13}/>PDF</button>
+          <button onClick={() => collectionCsv(d, list, f)} disabled={!d || !list.length} className={`${btn} border border-[#2D5A27] text-[#2D5A27]`} data-testid="sb-dues-csv">CSV</button>
           <button onClick={() => pdf(true)} disabled={!d || busy || !list.length} className={`${btn} border border-[#1A1A1A]`} data-testid="sb-dues-print"><Printer size={13}/>Print</button>
           <button onClick={onClose} className="p-1.5 rounded hover:bg-[#F7F6F2]" data-testid="sb-dues-close"><X size={14}/></button>
         </div>
@@ -62,6 +63,7 @@ export function StaffDuesDialog({ staffRow, params, f, onClose }) {
                   <div className="font-medium text-sm">{c.name} <span className="text-[10px] text-[#8A8780] font-mono">{c.customer_code}</span></div>
                   <div className="text-[11px] text-[#5C5A55] flex items-center gap-1"><Phone size={10}/>{c.phone ? <a href={`tel:${c.phone}`} className="underline">{c.phone}</a> : "—"}{c.alt_phone ? ` / ${c.alt_phone}` : ""}</div>
                   <div className="text-[11px] text-[#5C5A55]">{c.lsgd || "—"} · Ward {c.ward || "—"}</div>
+                  {c.field_staff_names?.length > 0 && <div className="text-[11px] text-[#5C5A55]">Field staff: {c.field_staff_names.join(", ")}</div>}
                   <div className="text-[11px] text-[#5C5A55]">{[c.address, c.landmark].filter(Boolean).join(", ") || "—"}</div>
                   <a href={mapUrl(c)} target="_blank" rel="noreferrer" className="text-[11px] text-[#1A73E8] inline-flex items-center gap-1" data-testid={`sb-dues-map-${c.customer_id}`}><MapPin size={10}/>Open in Maps</a>
                 </div>
@@ -69,17 +71,19 @@ export function StaffDuesDialog({ staffRow, params, f, onClose }) {
                   <div>Total due <b className="text-[#B42828]" data-testid={`sb-dues-due-${c.customer_id}`}>{inr(c.due)}</b></div>
                   <div>Wallet <b className="text-[#2D5A27]">{inr(c.wallet_balance)}</b></div>
                   <div className="text-[#8A8780]">{c.bills.length} bill{c.bills.length === 1 ? "" : "s"}</div>
+                  {c.pay_token && <a href={payAllUrl(c)} target="_blank" rel="noreferrer" className="text-[11px] text-[#1A73E8] underline" data-testid={`sb-dues-payall-${c.customer_id}`}>Pay-all link</a>}
                 </div>
               </div>
               <table className="w-full text-[12px]">
                 <thead className="text-[10px] uppercase tracking-[0.15em] text-[#5C5A55]">
-                  <tr><th className="text-left px-4 py-1.5">Invoice</th><th className="text-left px-4">Invoice date</th><th className="text-left px-4">Service date</th><th className="text-right px-4">Bill total</th><th className="text-right px-4">Due</th></tr>
+                  <tr><th className="text-left px-4 py-1.5">Invoice</th><th className="text-left px-4">Invoice date</th><th className="text-left px-4">Service date</th><th className="text-left px-4">Field staff</th><th className="text-right px-4">Bill total</th><th className="text-right px-4">Due</th></tr>
                 </thead>
                 <tbody>
                   {c.bills.map(b => (
                     <tr key={b.id} className="border-t border-[#F0ECE3]">
                       <td className="px-4 py-1.5 font-mono text-[11px] text-[#2D5A27]">{b.invoice_no}</td>
                       <td className="px-4">{dmy(b.date)}</td><td className="px-4">{dmy(b.service_date)}</td>
+                      <td className="px-4 text-[11px]">{b.field_staff || "—"}</td>
                       <td className="px-4 text-right font-mono">{inr(b.total)}</td>
                       <td className="px-4 text-right font-mono font-semibold text-[#B42828]">{inr(b.due)}</td>
                     </tr>
