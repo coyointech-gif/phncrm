@@ -147,6 +147,8 @@ def _extract_customer_location(cust: dict) -> Optional[dict]:
     # 3. Flat top-level lat/lng
     if lat is None or lng is None:
         lat = cust.get("lat"); lng = cust.get("lng")
+    if lat is None or lng is None:
+        lat = cust.get("latitude"); lng = cust.get("longitude")
     # 4. Legacy home_location / pickup_location
     if lat is None or lng is None:
         for k in ("home_location", "pickup_location", "gps"):
@@ -449,7 +451,8 @@ async def sr_inbox(
         async for c in db.customers.find(
             {"tenant_id": tid, "id": {"$in": cust_ids}},
             {"_id": 0, "id": 1, "name": 1, "phone": 1, "priority_tier": 1,
-              "location": 1, "lat": 1, "lng": 1, "code": 1, "customer_code": 1,
+              "location": 1, "lat": 1, "lng": 1, "latitude": 1, "longitude": 1,
+              "code": 1, "customer_code": 1,
               # Iter 162 — production customers store their live GPS
               # here (Iter 153 pings); include legacy fallbacks too.
               "last_location": 1, "home_location": 1, "pickup_location": 1,

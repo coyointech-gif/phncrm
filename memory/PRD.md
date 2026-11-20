@@ -13800,3 +13800,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - GET /api/tickets/page: 50/page, filters status (incl. "active"), source, mood, tag, age (today/newer_2d/newer_7d/older_2d/older_7d/older_30d), search q (ticket no, customer, phone, issue), mine. Tickets.jsx uses it with numbered pager.
 - Speed Monitor: frontend lib/perfMonitor.js batches axios timings per page → POST /api/perf/beacon each 60s; GET /api/admin/speed-monitor (superadmin) 7-day rollup; page /admin/speed-monitor (System menu, superadmin only). perf_stats TTL 8 days.
 - Open findings: /auth/me returns phone_crm_passcode_hash (pre-existing, should be stripped).
+
+## 2026-06 · Customer-made SR Map & Route planner (iteration_298: 13/13 backend, UI flows pass)
+- Button "Map & route" in Customer-made SR requests → SrRoutePlanner.jsx overlay: date range, multi-select (list + map markers), staff + date + start time, start point (saved locations / staff live location / pick on map + save), OSRM trip optimization (open path, no return; NN+2-opt fallback), route polyline + numbered stops + ETAs.
+- Backend sr_route_plan_routes.py: /operations/route-depots (soft delete), /operations/sr-route/staff-location/{id}, /optimize, /schedule (schedules NEW/APPROVED; reschedules+reassigns SCHEDULED with mandatory reason; task sequence; creates task if missing; plan saved in sr_route_plans; customer popup kind sr_scheduled = app popup only).
+- sr_inbox customer location now also reads flat latitude/longitude.
+- Open: stacked markers for multiple SRs of same customer; native date pickers.

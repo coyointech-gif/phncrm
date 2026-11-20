@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the SR Route Planner end to end: backend with pytest (13/13 passing after one wrong test assertion was fixed) and UI with Playwright (planner overlay, filters, select all, marker toggle, all 3 start modes, saving and deleting a start point, optimize, reschedule with reason, schedule, close) plus the customer app SR-scheduled popup. All test data was TEST_ data and was deleted afterwards. The core flows work. Main bug: the planner list and map show 'no location' for customers whose GPS is stored only as flat latitude/longitude, which is most customers in this DB, while optimize still routes them.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/operations/sr-inbox?lite=true (sr_inbox_routes._extract_customer_location)", "issue": "Does not read flat customer.latitude / customer.longitude. It only checks last_location, location.*, lat/lng, home_location, pickup_location and gps. In this DB 3291 of 3305 customers store GPS only as latitude/longitude, so their SRs come back with customer_location=null. The planner then shows 'no location', puts no marker on the map and the marker can't be clicked, yet optimize includes them (sr_route_plan_routes._cust_loc falls back to latitude/longitude). The two views disagree. Fix: in step 3 also check cust.get('latitude')/cust.get('longitude'), and make sure the inbox customers projection includes those fields."},
+      {"endpoint": "POST /api/operations/sr-route/schedule", "issue": "An SR that is already SCHEDULED but has no task (e.g. scheduled earlier without auto_create_task) gets rescheduled and reassigned, but no task is created for the new staff. The stop is missing from that staff's task list and has no task sequence. Suggest creating a task (with sequence) when no pending/in_progress task exists."},
+      {"endpoint": "POST /api/operations/sr-route/schedule", "issue": "The SR lookup does not filter on deleted_at (optimize does). Low impact because status checks catch most cases, but it is inconsistent."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "SrRoutePlanner list/map", "issue": "Customers with only flat latitude/longitude show 'no location' and get no map marker (root cause is in the backend, see backend minor #1).", "selector": "[data-testid^=srp-row-]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "SR Route Planner sidebar", "issues": ["'Optimize route' (srp-optimize) is not full width (inline-flex, no w-full), unlike the full-width Schedule button. It looks cramped.", "Several SRs from the same customer stack on identical coordinates, so only the top marker can be clicked. Consider grouping them or showing a count badge.", "Date inputs (srp-from, srp-to, srp-date) use the browser's native date picker, not the shadcn calendar."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_sr_route_planner.py", "/app/backend/tests/srp_seed_helper.py", "/app/test_reports/pytest/srp_results.xml"],
+  "action_items": [
+    "Make sr_inbox _extract_customer_location read flat latitude/longitude so the planner list and map agree with optimize",
+    "In the schedule plan, create a task for already-SCHEDULED SRs that have no open task, so the new staff sees the stop",
+    "Optional: deleted_at filter in the schedule_plan SR lookup; make srp-optimize full width"
+  ],
+  "critical_code_review_comments": [
+    "Partial-failure handling works: missing SR -> failed[] with 'Request not found' and the other SRs still go through. reason_required is checked before any write, and a 400 leaves nothing changed (verified).",
+    "Popup dedupe works: rescheduling dismisses the older undismissed sr_scheduled popup, and exactly 1 stays live per SR with title 'Pickup rescheduled'.",
+    "Reschedule history (reason) and reassign history rows are written; notify_customer=False, so the customer only gets the App popup, as the user chose.",
+    "Duplicate sr_ids in a schedule body would fail on the second pass with a status error from the stale map. Harmless, but the ids could be deduped.",
+    "The OSRM trip order is correct for an open path; the farthest stop came last."
+  ],
+  "updated_files": ["/app/backend/tests/test_sr_route_planner.py", "/app/backend/tests/srp_seed_helper.py"],
+  "success_rate": {"backend": "100% (13/13)", "frontend": "~90% (all flows work; location display bug)"},
+  "seed_data_creation": "srp_seed_helper.py seed created TEST_SRP customers (4 with GPS, 1 without), 2 TEST field staff, 1 staff_tracking row and 5 TEST_SRP SRs. cleanup deleted them by id together with the tasks, popups, reschedule/reassign history, notifications, sr_route_plans and TEST depots created during the run. Audit log rows were left in place (append-only).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python3 tests/srp_seed_helper.py seed && python3 -m pytest tests/test_sr_route_planner.py -p no:xdist -v ; then python3 tests/srp_seed_helper.py cleanup. For the UI, /tmp/srp_seed.json holds admin_token/admin_user (localStorage rescigo_token/rescigo_user) and cust_token (rescigo_cust_token). The seed SRs use preferred_date 2026-11-23 (preview clock is 2026-11-20/21). OSRM road routing worked (source=road).",
+  "rca of the issue": "The planner's 'no location' comes from sr_inbox_routes._extract_customer_location, which skips customer.latitude/longitude. The planner's optimize uses _cust_loc, which does read them, so the list says 'no location' while the route includes the customer."
+}

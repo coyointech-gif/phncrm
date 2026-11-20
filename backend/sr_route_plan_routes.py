@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from core import db, require_roles, audit, new_id, now_iso
 from routing_service import OSRM_BASE
 from service_requests_routes import (
-    _MANAGE, ScheduleIn, RescheduleIn, ReassignIn,
+    _MANAGE, ScheduleIn, RescheduleIn, ReassignIn, _create_task_for_request,
     schedule_request, reschedule_request, reassign_request,
 )
 from sr_inbox_routes import _extract_customer_location, _hydrate_missing_gps
@@ -244,7 +244,8 @@ async def schedule_plan(body: PlanScheduleIn, user: dict = Depends(MANAGE)):
     if not staff:
         raise HTTPException(404, "Field staff not found")
     srs = {s["id"]: s for s in await db.service_requests.find(
-        {"tenant_id": tid, "id": {"$in": body.sr_ids}}, {"_id": 0}).to_list(len(body.sr_ids))}
+        {"tenant_id": tid, "id": {"$in": body.sr_ids}, "deleted_at": {"$in": [None, ""]}},
+        {"_id": 0}).to_list(len(body.sr_ids))}
     needs_reason = [s for s in srs.values() if s.get("status") in SCHEDULED_STATES]
     reason = (body.reason or "").strip()
     if needs_reason and len(reason) < 3:
@@ -268,6 +269,13 @@ async def schedule_plan(body: PlanScheduleIn, user: dict = Depends(MANAGE)):
                                                            notify_customer=False, notify_staff=True), user)
                 if sr.get("assigned_staff_id") != body.staff_id:
                     await reassign_request(rid, ReassignIn(assigned_staff_id=body.staff_id, reason=reason), user)
+                if not await db.tasks.count_documents({"tenant_id": tid, "service_request_id": rid,
+                                                        "status": {"$in": ["pending", "in_progress"]}}):
+                    fresh = await db.service_requests.find_one({"id": rid}, {"_id": 0})
+                    task_id = await _create_task_for_request(tid, fresh, ScheduleIn(
+                        scheduled_date=body.date, scheduled_slot=eta, assigned_staff_id=body.staff_id,
+                        auto_create_task=True), user)
+                    await db.service_requests.update_one({"id": rid}, {"$set": {"task_id": task_id}})
                 res["action"] = "rescheduled"
             else:
                 raise HTTPException(400, f"Cannot schedule a {st} request")

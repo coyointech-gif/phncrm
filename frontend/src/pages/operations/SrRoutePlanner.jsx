@@ -281,7 +281,7 @@ export function SrRoutePlanner({ onClose, onDone }) {
             <StartPicker mode={mode} setMode={setMode} depots={depots} depotId={depotId} setDepotId={setDepotId}
                          staffId={staffId} pickPt={pickPt} onSaveDepot={saveDepot} onDeleteDepot={deleteDepot}/>
             <button onClick={optimize} disabled={busy} data-testid="srp-optimize"
-                    className="h-10 rounded-md bg-[#7A2E18] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
+                    className="w-full h-10 rounded-md bg-[#7A2E18] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50">
               <Path size={16}/>{busy && !plan ? "Optimizing…" : "Optimize route"}</button>
             {plan && <PlanResult plan={plan} needsReason={needsReason} reason={reason} setReason={setReason} busy={busy} onSchedule={schedule}/>}
           </aside>
