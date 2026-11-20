@@ -18,7 +18,7 @@ import { SirenIcon } from "./SirenIcon";
 import { toast } from "sonner";
 
 const API = process.env.REACT_APP_BACKEND_URL + "/api";
-const POLL_MS = 10000;
+const POLL_MS = 20000;
 const MUTE_KEY = "rescigo.ticket_bell.muted";
 
 function getToken() {

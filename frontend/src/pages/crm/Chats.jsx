@@ -28,6 +28,7 @@ import { TemplatePicker } from "../../components/TemplatePicker";
 import { MagicRewrite } from "../../components/MagicRewrite";
 
 const POLL_MS = 2500;   // Iter 138 — faster live-refresh (was 5000)
+const CONV_LIST_POLL_MS = 6000;
 const STATUS_TABS = [
   { key: "",        label: "All" },
   { key: "pending", label: "Pending" },
@@ -76,14 +77,18 @@ export default function Chats() {
     const url = status
       ? `/chat/conversations?group_by_phone=true&status=${status}`
       : "/chat/conversations?group_by_phone=true";
-    const [c, s] = await Promise.all([api.get(url), api.get("/chat/stats")]);
-    setConversations(c.data); setStats(s.data);
+    const c = await api.get(url);
+    setConversations(c.data);
   }, [status]);
-  useEffect(() => { loadConvs(); }, [loadConvs]);
+  const loadStats = useCallback(() => {
+    api.get("/chat/stats").then(s => setStats(s.data)).catch(() => {});
+  }, []);
+  useEffect(() => { loadConvs(); loadStats(); }, [loadConvs, loadStats]);
   useEffect(() => {
-    const t = setInterval(loadConvs, POLL_MS);
-    return () => clearInterval(t);
-  }, [loadConvs]);
+    const t = setInterval(() => { if (!document.hidden) loadConvs().catch(() => {}); }, CONV_LIST_POLL_MS);
+    const st = setInterval(() => { if (!document.hidden) loadStats(); }, 30000);
+    return () => { clearInterval(t); clearInterval(st); };
+  }, [loadConvs, loadStats]);
 
   // Iter 157 — load & poll tenant-wide AI switch.
   useEffect(() => {

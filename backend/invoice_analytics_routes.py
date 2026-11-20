@@ -7,6 +7,8 @@ customer statements and CSV exports.
 """
 from __future__ import annotations
 
+import asyncio
+import time
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Literal, Optional
@@ -28,7 +30,26 @@ def _d(v) -> Optional[str]:
     return ist_date(v) if v and "T" in str(v) else (str(v)[:10] if v else None)
 
 
+_DS_TTL = 30
+_DS_CACHE: dict = {}
+_DS_LOCKS: dict = {}
+
+
 async def _dataset(tid: str) -> dict:
+    """Tenant-wide dataset, cached 30s and shared by concurrent requests (read-only)."""
+    hit = _DS_CACHE.get(tid)
+    if hit and time.monotonic() - hit[0] < _DS_TTL:
+        return hit[1]
+    async with _DS_LOCKS.setdefault(tid, asyncio.Lock()):
+        hit = _DS_CACHE.get(tid)
+        if hit and time.monotonic() - hit[0] < _DS_TTL:
+            return hit[1]
+        ds = await _load_dataset(tid)
+        _DS_CACHE[tid] = (time.monotonic(), ds)
+        return ds
+
+
+async def _load_dataset(tid: str) -> dict:
     custs = {c["id"]: c async for c in db.customers.find(
         {"tenant_id": tid}, {"_id": 0, "id": 1, "name": 1, "customer_code": 1, "code": 1,
                              "phone": 1, "wallet_balance": 1})}

@@ -13789,3 +13789,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Staff-wise TOTAL due / Due card → collection list for all staff (staff_key "__all__"); field staff per bill + per customer; CSV (one row/customer, invoices joined); PDF has per-bill e-bill QR + "Pay all N bills" QR.
 - Public /pay/{token} (db.customer_pay_links, stable random token per customer) lists all unpaid bills (payable) → POST /payments/razorpay/public-pay-all-order (bundle) → public-verify/webhook mark every invoice paid, per-invoice transaction amount = its due, balance_due 0; payment_id now saved on public verify.
 - Open: chatbot widget overlaps /pay page on mobile; duplicate 'sam' staff rows (id vs name keys).
+
+## 2026-06 · Production slowness fix (20000ms timeouts, office staff Tickets not opening)
+- Production RCA: single worker event loop saturated (unbounded reads + constant polling) on a small 500m CPU tier; Tickets list loaded up to 100k full tickets and ran SLA escalation writes on every load.
+- Fixes: GET /tickets & /tickets/assigned now skip activity_log, cap 3000 newest; SLA escalation moved to throttled background job (5 min/tenant); new indexes on tickets/chat; Invoice Analytics dataset cached 30s + shared between concurrent requests; chat list capped 1000.
+- Frontend polling reduced: Chats list 2.5s→6s (paused in hidden tabs), chat stats 30s, Ticket bells 10s→20s, Chat bell 8s→15s.
+- Backlog: raise production resource tier; paginate Tickets list UI; audit-log analytics/export 20000 caps.

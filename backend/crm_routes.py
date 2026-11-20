@@ -1,5 +1,6 @@
 """Module 4: CRM & Lead Management — leads pipeline, follow-ups, tickets."""
 import re
+import asyncio
 import csv
 from core import SafeCsvWriter
 import io
@@ -400,7 +401,7 @@ async def tickets_assigned(assignee_id: Optional[str] = None,
     q = {"tenant_id": tid, "assigned_to": target}
     if status:
         q["status"] = status
-    tickets = await db.tickets.find(q, {"_id": 0}) \
+    tickets = await db.tickets.find(q, {"_id": 0, "activity_log": 0}) \
         .sort("created_at", -1).to_list(1000)
     return tickets
 
@@ -632,18 +633,10 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
         if date_from: date_q["$gte"] = date_from
         if date_to:   date_q["$lte"] = f"{date_to}T23:59:59.999+00:00"
         q["created_at"] = date_q
-    rows = await db.tickets.find(q, {"_id": 0}).sort("created_at", -1).to_list(100000)
-    # Attach a derived `hours_since_activity` — how long since the ticket
-    # last moved (max of updated_at and created_at, in case one is stale or
-    # was written out-of-order). The CRM list uses this to blink tickets
-    # that haven't seen action in >24h and aren't closed yet.
+    rows = await db.tickets.find(q, {"_id": 0, "activity_log": 0}) \
+        .sort("created_at", -1).to_list(TICKET_LIST_CAP)
+    asyncio.create_task(_sla_escalate_bg(user["tenant_id"], user["id"]))
     now = datetime.now(timezone.utc)
-    # Iter 108 — Grievance SLA: auto-escalate priority to "high" when a
-    # grievance ticket (source=other) has been unactioned for 48h. We do
-    # NOT touch `updated_at` — that would reset the blink-red timer and
-    # hide the SLA breach from CRM agents. A separate `sla_escalated_at`
-    # marker keeps the escalation idempotent across list refreshes.
-    escalate_ids: list[str] = []
     for r in rows:
         latest = None
         for key in ("updated_at", "created_at"):
@@ -658,44 +651,48 @@ async def list_tickets(status: Optional[str] = None, priority: Optional[str] = N
                 continue
         if latest:
             delta = (now - latest).total_seconds()
-            hrs = round(delta / 3600, 1)
-            r["hours_since_activity"] = hrs
-            if (
-                r.get("source") == "other"
-                and r.get("status") in ("open", "in_progress")
-                and r.get("priority") != "high"
-                and not r.get("sla_escalated_at")
-                and hrs >= 48
-            ):
-                r["priority"] = "high"
-                r["sla_escalated_at"] = now.isoformat()
-                escalate_ids.append(r["id"])
+            r["hours_since_activity"] = round(delta / 3600, 1)
         else:
             r["hours_since_activity"] = None
-    if escalate_ids:
-        await db.tickets.update_many(
-            {"tenant_id": user["tenant_id"], "id": {"$in": escalate_ids}},
-            {
-                "$set": {"priority": "high", "sla_escalated_at": now.isoformat()},
-                "$push": {"activity_log": {
-                    "at": now.isoformat(),
-                    "by": "system",
-                    "by_name": "SLA auto-escalation",
-                    "kind": "sla_escalate",
-                    "from": "medium",
-                    "to": "high",
-                    "note": "Grievance unactioned for 48h+",
-                }},
-            },
-        )
-        try:
-            await audit(
-                user["tenant_id"], user["id"], "crm.ticket.sla_escalate",
-                ",".join(escalate_ids[:20]),
-            )
-        except Exception:
-            pass
     return rows
+
+
+TICKET_LIST_CAP = 3000
+_SLA_LAST_RUN: dict = {}
+
+
+async def _sla_escalate_bg(tenant_id: str, user_id: str):
+    """Grievance SLA: escalate open source=other tickets idle 48h+ to high.
+    Throttled to once per 5 min per tenant, runs off the request path."""
+    now = datetime.now(timezone.utc)
+    last = _SLA_LAST_RUN.get(tenant_id)
+    if last and (now - last).total_seconds() < 300:
+        return
+    _SLA_LAST_RUN[tenant_id] = now
+    try:
+        cutoff = (now - timedelta(hours=48)).isoformat()[:19]
+        q = {"tenant_id": tenant_id, "source": "other",
+             "status": {"$in": ["open", "in_progress"]},
+             "priority": {"$ne": "high"},
+             "sla_escalated_at": {"$in": [None, ""]},
+             "created_at": {"$lt": cutoff},
+             "$or": [{"updated_at": {"$in": [None, ""]}},
+                     {"updated_at": {"$lt": cutoff}}]}
+        ids = [d["id"] async for d in db.tickets.find(q, {"_id": 0, "id": 1}).limit(500)]
+        if not ids:
+            return
+        await db.tickets.update_many(
+            {"tenant_id": tenant_id, "id": {"$in": ids}},
+            {"$set": {"priority": "high", "sla_escalated_at": now.isoformat()},
+             "$push": {"activity_log": {
+                 "at": now.isoformat(), "by": "system",
+                 "by_name": "SLA auto-escalation", "kind": "sla_escalate",
+                 "from": "medium", "to": "high",
+                 "note": "Grievance unactioned for 48h+"}}},
+        )
+        await audit(tenant_id, user_id, "crm.ticket.sla_escalate", ",".join(ids[:20]))
+    except Exception:
+        logging.getLogger(__name__).exception("SLA escalation failed")
 
 
 # ============= CUSTOMER-APP GRIEVANCE (source=other) =============
@@ -1409,6 +1406,15 @@ async def bulk_delete_closed_tickets(body: BulkDeleteTicketsIn,
 
 async def ensure_archive_indexes():
     """Idempotent index setup — safe to call every startup."""
+    try:
+        await db.tickets.create_index([("tenant_id", 1), ("created_at", -1)])
+        await db.tickets.create_index([("tenant_id", 1), ("assigned_to", 1), ("status", 1)])
+        await db.tickets.create_index([("tenant_id", 1), ("source", 1), ("status", 1), ("created_at", -1)])
+        await db.tickets.create_index([("tenant_id", 1), ("id", 1)])
+        await db.chat_messages.create_index([("tenant_id", 1), ("created_at", -1)])
+        await db.chat_conversations.create_index([("tenant_id", 1), ("status", 1)])
+    except Exception:
+        pass
     try:
         await db.tickets_archive.create_index("id", unique=True)
         await db.tickets_archive.create_index("tenant_id")

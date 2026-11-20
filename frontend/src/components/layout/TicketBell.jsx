@@ -13,7 +13,7 @@ import { ClipboardText, BellSlash, Bell } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 const API = process.env.REACT_APP_BACKEND_URL + "/api";
-const POLL_MS = 10000;
+const POLL_MS = 20000;
 const TASK_MP3 =
   "https://customer-assets-7cd3h4nn.emergentagent.net/job_rescigo-master-panel/artifacts/h7rxl6dz_new%20task.mp3";
 const MUTE_KEY = "rescigo.ticket_bell.muted";

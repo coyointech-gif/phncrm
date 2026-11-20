@@ -463,7 +463,7 @@ async def list_conversations(status: Optional[str] = None,
     if status:
         q["status"] = status
     convs = await db.chat_conversations.find(q, {"_id": 0}) \
-        .sort("last_message_at", -1).to_list(2000)
+        .sort("last_message_at", -1).to_list(1000)
     # Iter 138 — enrich each conversation with the customer's live
     # presence (are they on the /me app right now, and what page?).
     convs = await _enrich_with_presence(convs, user["tenant_id"])

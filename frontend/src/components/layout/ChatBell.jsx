@@ -12,7 +12,7 @@ import { Link } from "react-router-dom";
 import { Bell, BellSlash, ChatCircleDots } from "@phosphor-icons/react";
 
 const API = process.env.REACT_APP_BACKEND_URL + "/api";
-const POLL_MS = 8000;
+const POLL_MS = 15000;
 const BELL_MP3 =
   "https://customer-assets-7cd3h4nn.emergentagent.net/job_rescigo-master-panel/artifacts/tdn0zi55_floraphonic-servant-bell-ring-2-211683.mp3";
 const MUTE_KEY = "rescigo.chat_bell.muted";
