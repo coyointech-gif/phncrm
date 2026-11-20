@@ -153,6 +153,7 @@ from invoice_wallet_routes import router as invoice_wallet_router  # noqa: E402
 from customer_location_fix_routes import router as customer_location_fix_router  # noqa: E402
 from pay_all_routes import router as pay_all_router  # noqa: E402
 from perf_monitor_routes import router as perf_router, ensure_perf_indexes  # noqa: E402
+from sr_route_plan_routes import router as sr_route_plan_router  # noqa: E402
 from health_booking_routes import (  # noqa: E402
     partner_router as health_booking_partner_router,
     customer_router as health_booking_customer_router,
@@ -364,6 +365,7 @@ api_router.include_router(invoice_wallet_router)
 api_router.include_router(customer_location_fix_router)
 api_router.include_router(pay_all_router)
 api_router.include_router(perf_router)
+api_router.include_router(sr_route_plan_router)
 api_router.include_router(health_services_router)
 api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)

@@ -14,6 +14,7 @@ import {
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { dmy } from "../../lib/dates";
+import { SrRoutePlanner } from "./SrRoutePlanner";
 
 const STATE_STYLE = {
   NEW: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -710,6 +711,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
   const [loading, setLoading] = useState(false);
   const [assignFor, setAssignFor] = useState(null);
   const [rescheduleFor, setRescheduleFor] = useState(null);
+  const [plannerOpen, setPlannerOpen] = useState(false);
   // Iter 162 — sort + date filter + audible ping
   const [sortBy, setSortBy] = useState("date");   // date | tier | nature
   const [pickedDate, setPickedDate] = useState("");
@@ -837,6 +839,10 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={() => setPlannerOpen(true)} data-testid="sr-inbox-map-route"
+                  className="h-9 px-3 rounded-md bg-[#7A2E18] text-white text-xs font-semibold hover:bg-[#5F2312]">
+            Map &amp; route
+          </button>
           <button onClick={() => setAudioOn(v => !v)}
                   data-testid="sr-inbox-audio-toggle"
                   title={audioOn ? "Turn OFF new-SR chime" : "Turn ON new-SR chime"}
@@ -915,6 +921,10 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
         <SrAssignModal sr={assignFor}
                        onClose={() => setAssignFor(null)}
                        onDone={() => { setAssignFor(null); load(); onAssign?.(); }}/>
+      )}
+      {plannerOpen && (
+        <SrRoutePlanner onClose={() => setPlannerOpen(false)}
+                        onDone={() => { load(); onAssign?.(); }}/>
       )}
       {rescheduleFor && (
         <SrRescheduleModal sr={rescheduleFor}
