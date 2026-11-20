@@ -13795,3 +13795,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Fixes: GET /tickets & /tickets/assigned now skip activity_log, cap 3000 newest; SLA escalation moved to throttled background job (5 min/tenant); new indexes on tickets/chat; Invoice Analytics dataset cached 30s + shared between concurrent requests; chat list capped 1000.
 - Frontend polling reduced: Chats list 2.5s→6s (paused in hidden tabs), chat stats 30s, Ticket bells 10s→20s, Chat bell 8s→15s.
 - Backlog: raise production resource tier; paginate Tickets list UI; audit-log analytics/export 20000 caps.
+
+## 2026-06 · Tickets paging + Speed Monitor (iteration_297, 14/14 backend, frontend flows pass)
+- GET /api/tickets/page: 50/page, filters status (incl. "active"), source, mood, tag, age (today/newer_2d/newer_7d/older_2d/older_7d/older_30d), search q (ticket no, customer, phone, issue), mine. Tickets.jsx uses it with numbered pager.
+- Speed Monitor: frontend lib/perfMonitor.js batches axios timings per page → POST /api/perf/beacon each 60s; GET /api/admin/speed-monitor (superadmin) 7-day rollup; page /admin/speed-monitor (System menu, superadmin only). perf_stats TTL 8 days.
+- Open findings: /auth/me returns phone_crm_passcode_hash (pre-existing, should be stripped).

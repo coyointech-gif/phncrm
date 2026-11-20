@@ -101,7 +101,8 @@ export default function Tickets() {
     const t = setTimeout(() => setDebQ(filter.q.trim()), 400);
     return () => clearTimeout(t);
   }, [filter.q]);
-  useEffect(() => { setPage(1); }, [tab, debQ, filter.status, filter.source, filter.mood, filter.tag, filter.age]);
+  const filterKey = [tab, debQ, filter.status, filter.source, filter.mood, filter.tag, filter.age].join("|");
+  const lastFilterKey = useRef(filterKey);
 
   const reqSeq = useRef(0);
   const load = async () => {
@@ -119,8 +120,13 @@ export default function Tickets() {
     } catch (e) { if (seq === reqSeq.current) toast.error(formatApiError(e)); }
     finally { if (seq === reqSeq.current) setLoadingList(false); }
   };
-  useEffect(() => { load(); },   // eslint-disable-line react-hooks/exhaustive-deps
-    [tab, page, debQ, filter.status, filter.source, filter.mood, filter.tag, filter.age]);
+  useEffect(() => {
+    if (lastFilterKey.current !== filterKey) {
+      lastFilterKey.current = filterKey;
+      if (page !== 1) { setPage(1); return; }
+    }
+    load();
+  }, [filterKey, page]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Iter 98 · updated Iter 100 — cache assignable staff. Excludes
   // superadmin (never assigned tickets) and any user marked inactive
@@ -323,7 +329,7 @@ export default function Tickets() {
           </div>
         </div>
         <Sel label="Status" value={filter.status} onChange={v => setFilter(f => ({...f, status: v}))}
-             options={[["", "All"], ["active", "Open + in progress"], ...STATUS_ALL.map(s => [s, s])]}/>
+             options={[["", "All"], ["active", "Open + in progress"], ...STATUS_ALL.map(s => [s, s.replace("_", " ").replace(/^./, c => c.toUpperCase())])]}/>
         <Sel label="Age" value={filter.age} onChange={v => setFilter(f => ({...f, age: v}))}
              options={AGE_OPTIONS}/>
         <Sel label="Source" value={filter.source} onChange={v => setFilter(f => ({...f, source: v}))}
@@ -501,6 +507,12 @@ export default function Tickets() {
   );
 }
 
+function pageNumbers(page, pages) {
+  const set = new Set([1, pages, page - 1, page, page + 1].filter(n => n >= 1 && n <= pages));
+  const nums = [...set].sort((a, b) => a - b);
+  return nums.flatMap((n, i) => (i && n - nums[i - 1] > 1 ? ["…", n] : [n]));
+}
+
 function TicketPager({ page, pages, total, count, loading, onPage }) {
   const from = total ? (page - 1) * 50 + 1 : 0;
   const btn = "h-8 px-3 rounded-md border border-[#E5E2D9] text-xs font-medium hover:bg-[#F7F6F2] disabled:opacity-40 disabled:cursor-not-allowed";
@@ -512,7 +524,12 @@ function TicketPager({ page, pages, total, count, loading, onPage }) {
       <div className="flex items-center gap-1.5">
         <button className={btn} disabled={page <= 1 || loading} onClick={() => onPage(1)} data-testid="tkt-pager-first">First</button>
         <button className={btn} disabled={page <= 1 || loading} onClick={() => onPage(page - 1)} data-testid="tkt-pager-prev">Previous</button>
-        <span className="px-2 font-semibold text-[#1A1A1A]" data-testid="tkt-pager-page">Page {page} of {pages}</span>
+        {pageNumbers(page, pages).map((n, i) => n === "…"
+          ? <span key={`gap-${i}`} className="px-1 text-[#8A8780]">…</span>
+          : <button key={n} onClick={() => onPage(n)} disabled={loading}
+                    data-testid={`tkt-pager-num-${n}`}
+                    className={`${btn} min-w-[32px] ${n === page ? "bg-[#2D5A27] text-white border-[#2D5A27] hover:bg-[#2D5A27]" : ""}`}>{n}</button>)}
+        <span className="px-2 text-[#8A8780]" data-testid="tkt-pager-page">of {pages}</span>
         <button className={btn} disabled={page >= pages || loading} onClick={() => onPage(page + 1)} data-testid="tkt-pager-next">Next</button>
         <button className={btn} disabled={page >= pages || loading} onClick={() => onPage(pages)} data-testid="tkt-pager-last">Last</button>
       </div>
