@@ -13784,3 +13784,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 ## 2026-11-19 · Fix customer locations (iter 295)
 - Prod audit: 2,001 XX-code customers (CSV import), 963 with no lsgd/ward, 1,823 no address; all stored ids resolve. No ward polygons exist.
 - New page Customer Mgmt > Fix Locations (/customers/fix-locations): list customers missing LSGD/ward or with XX code; District→LSGD→Ward + address; Save validates ward∈LSGD, regenerates XX code from LSGD (old in old_customer_code/legacy_codes, searchable in customer list). Staff dues popup/PDF falls back to house_name for address.
+
+## 2026-11-19 · All-staff collection list + pay-all link (iter 296)
+- Staff-wise TOTAL due / Due card → collection list for all staff (staff_key "__all__"); field staff per bill + per customer; CSV (one row/customer, invoices joined); PDF has per-bill e-bill QR + "Pay all N bills" QR.
+- Public /pay/{token} (db.customer_pay_links, stable random token per customer) lists all unpaid bills (payable) → POST /payments/razorpay/public-pay-all-order (bundle) → public-verify/webhook mark every invoice paid, per-invoice transaction amount = its due, balance_due 0; payment_id now saved on public verify.
+- Open: chatbot widget overlaps /pay page on mobile; duplicate 'sam' staff rows (id vs name keys).

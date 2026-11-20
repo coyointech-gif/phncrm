@@ -619,6 +619,7 @@ async def public_verify(body: VerifyIn):
         }, "$push": {"events": {"event": "verify.success", "at": now_iso(),
                                 "via": "ebill_public"}}},
     )
+    pay = {**pay, "razorpay_payment_id": body.razorpay_payment_id, "razorpay_signature": body.razorpay_signature}
     for iid in pay.get("invoice_ids") or [pay["invoice_id"]]:
         await _mark_invoice_paid(pay["tenant_id"], iid, pay)
     await audit(pay["tenant_id"], "public", "razorpay.public.captured",

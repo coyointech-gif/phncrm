@@ -40,7 +40,7 @@ export function StaffDuesDialog({ staffRow, params, f, onClose }) {
         <div className="px-5 py-4 border-b border-[#E5E2D9] flex flex-wrap items-center gap-3">
           <div className="flex-1 min-w-[200px]">
             <div className="text-[10px] uppercase tracking-[0.2em] text-[#5C5A55]">Payment collection list</div>
-            <div className="font-heading text-lg" data-testid="sb-dues-staff">{staffRow.staff}</div>
+            <div className="font-heading text-lg" data-testid="sb-dues-staff">{staffRow.staff_key === "__all__" ? "All staff" : staffRow.staff}</div>
             {d && <div className="text-[11px] text-[#5C5A55]" data-testid="sb-dues-summary">
               {d.totals.customers} customers · {d.totals.bills} bills · due <b className="text-[#B42828]">{inr(d.totals.due)}</b> · wallets <b className="text-[#2D5A27]">{inr(d.totals.wallet)}</b>
             </div>}

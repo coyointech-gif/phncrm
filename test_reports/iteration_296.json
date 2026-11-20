@@ -1,0 +1,37 @@
+{
+  "summary": "Tested the Staff-wise 'All staff' collection list, the public pay-all link (/pay/{token}) and paying many bills in one Razorpay order (backend pytest with 10 tests + Playwright UI, date range 2026-01-01..2026-12-31). Most of it works: dues for __all__ match the TOTAL due (₹11,569.08, 3 customers, 13 bills); pay_token stays the same across calls; field_staff_names never includes 'Not recorded'; the per-bill field_staff value is present; public pay-all info and total_due are correct; an invalid token gives 404 and shows payall-error. Pay-all-order creates a db.payments row with kind=bundle, the right invoice_ids and the right amount in paise. public-verify with a valid HMAC marks ALL invoices paid with balance_due 0, and each transaction row carries that bill's own due (60 / 250.5 / 40), not the bundle total. Replaying the verify is safe and creates no new transactions, and afterwards order creation returns 400. UI: the dialog opens from both the TOTAL footer and the Due card, with the Field staff line, Pay-all links and the Field staff column. The CSV has one row per customer with invoice numbers joined by ' | ' plus Pay-all link and Map columns. The PDF has 2 pages with a 'Pay this bill' QR column and a 'Pay all 11 bills' QR. The pay page opens Razorpay checkout; live keys, so no payment was completed. Two bugs found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/payments/razorpay/public-verify", "issue": "_mark_invoice_paid is called with the stale `pay` dict read BEFORE the update, so invoices.razorpay_payment_id and transactions.razorpay_payment_id are saved as None. This affects bundle and single e-bill verify alike; the webhook path re-reads the row and is correct. Fix: re-fetch the payments row after update_one (as the webhook does), or merge body.razorpay_payment_id into pay before the loop. Without the payment id the payment cannot be reconciled and Invoice Analytics shows no payment_id."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffDuesDialog title", "issue": "When opened from the TOTAL footer due (sb-staff-due-__all__), the title shows 'TOTAL' instead of 'All staff', because it renders staffRow.staff from the footer row. The Due card shows 'All staff' correctly. Fix: render {d?.staff || staffRow.staff}.", "selector": "[data-testid='sb-dues-staff']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/pay/{token} public page", "issues": ["The floating chatbot/mascot widget appears on the public pay page and overlaps the corner on mobile. Consider hiding it on /pay and /ebill."]},
+      {"screen": "Staff-wise table", "issues": ["Two separate 'sam' rows appear, because the staff key comes from the id on some rows and the name on others. This was there before this change, but it is confusing."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter296_pay_all.py", "/app/test_reports/pytest/iter296.xml"],
+  "action_items": [
+    "public_verify: pass the updated payments row (with razorpay_payment_id) to _mark_invoice_paid",
+    "StaffDuesDialog: show d.staff ('All staff') rather than footer label 'TOTAL'"
+  ],
+  "critical_code_review_comments": [
+    "pay_all _resolve covers all unpaid bills of the customer regardless of date, so the pay-all total can be larger than the customer due on a date-filtered sheet (e.g. a sheet for one month shows ₹X, but the QR asks for more). Consider stating 'all outstanding bills' on the sheet, or encode the scope.",
+    "_resolve does not exclude invoices with status='draft' when payment_status is 'unpaid', while analytics excludes them. The pay-all link could charge for a draft bill. Add 'status': {'$ne': 'draft'}.",
+    "A per-bill e-bill payment and a pay-all bundle can both be open for the same invoice, so the customer could pay twice. _mark_invoice_paid skips already-paid invoices but the money is still captured. Consider checking at verify time or locking invoices.",
+    "ensure_pay_tokens: concurrent first calls can insert duplicate links per customer, because there is no unique index on (tenant_id, customer_id). The tokens would then not be stable. Make that index unique or use upsert.",
+    "Bundle with 1 invoice uses pay.amount, and with more than 1 uses payable(inv) at verify time. If a bill is partly paid between order and verify, the per-invoice amounts will not add up to the captured amount."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter296_pay_all.py"],
+  "success_rate": {"backend": "90% (9/10; the 1 failure is the payment_id bug — all other verify checks passed)", "frontend": "92%"},
+  "seed_data_creation": "Temporary TEST_PAYALL_* customers/invoices/pay links/payments were created and then deleted by id. One live-mode Razorpay order of ₹350.50 and one of ₹200.50 were created at Razorpay (unpaid, harmless); their db.payments rows were deleted. customer_pay_links rows for the 3 real customers were created by the dues endpoint, which is the feature working as designed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Auth: forge a superadmin JWT with JWT_SECRET (tok_for in test_iter296_pay_all.py) and set rescigo_token/rescigo_user in localStorage. RAZORPAY_MODE=live, so never complete checkout. Test bundle verify by inserting a payments doc and an HMAC signature (see TestBundle). Real unpaid data for 2026: 3 customers, 13 bills, ₹11,569.08. The Print button opens a blob URL in a new tab, which headless Chromium cannot show; no error toast appeared, but the print preview itself was not verified."
+}
