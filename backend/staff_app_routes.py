@@ -980,7 +980,7 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
                 category_allowances.append(meta)
         if cat_meta:
             async for w in db.waste_types.find(
-                {"tenant_id": tid, "category": {"$in": list(cat_meta.keys())}},
+                {"status": {"$ne": "inactive"}, "tenant_id": tid, "category": {"$in": list(cat_meta.keys())}},
                 {"_id": 0, "id": 1, "category": 1, "subcategory": 1,
                  "waste_name": 1, "customer_rate": 1, "rate_per_kg": 1,
                  "transaction_type": 1},
@@ -1239,7 +1239,7 @@ async def staff_lookups(staff: dict = Depends(get_current_staff)):
         {"_id": 0},
     ).sort("price", 1).to_list(500)
     wts = await db.waste_types.find(
-        {"tenant_id": tid},
+        {"status": {"$ne": "inactive"}, "tenant_id": tid},
         {"_id": 0, "id": 1, "category": 1, "subcategory": 1,
          "waste_name": 1, "name": 1, "rate_per_kg": 1, "customer_rate": 1},
     ).to_list(2000)
@@ -1945,7 +1945,7 @@ async def collect_bulk_bags(tid_: str, body: BulkCollectIn,
                      if it.get("kind") == "waste" and it.get("category")]
         if pkg_cats:
             async for w in db.waste_types.find(
-                {"tenant_id": tid, "category": {"$in": pkg_cats}},
+                {"status": {"$ne": "inactive"}, "tenant_id": tid, "category": {"$in": pkg_cats}},
                 {"_id": 0, "id": 1, "category": 1, "waste_name": 1},
             ):
                 wid = w["id"]; cat = w.get("category")
@@ -2318,7 +2318,7 @@ async def my_deliveries(staff: dict = Depends(get_current_staff)):
         pw_names = {}
         if all_pw_ids:
             async for wt in db.waste_types.find(
-                {"tenant_id": tid, "id": {"$in": list(all_pw_ids)}},
+                {"status": {"$ne": "inactive"}, "tenant_id": tid, "id": {"$in": list(all_pw_ids)}},
                 {"_id": 0, "id": 1, "waste_name": 1, "name": 1, "subcategory": 1},
             ):
                 pw_names[wt["id"]] = (wt.get("waste_name") or wt.get("name")
@@ -2921,7 +2921,7 @@ async def pos_customer_context(cid: str, staff: dict = Depends(get_current_staff
                 category_allowances.append(meta)
         if cat_meta:
             async for w in db.waste_types.find(
-                {"tenant_id": tid, "category": {"$in": list(cat_meta.keys())}},
+                {"status": {"$ne": "inactive"}, "tenant_id": tid, "category": {"$in": list(cat_meta.keys())}},
                 {"_id": 0, "id": 1, "category": 1, "subcategory": 1,
                   "waste_name": 1, "customer_rate": 1, "rate_per_kg": 1,
                   "transaction_type": 1},

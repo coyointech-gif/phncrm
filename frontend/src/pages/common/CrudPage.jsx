@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
-import { Plus, Trash, PencilSimple, X, Download, UploadSimple, FileCsv } from "@phosphor-icons/react";
+import { Plus, Trash, PencilSimple, X, Download, UploadSimple, FileCsv, ToggleLeft, ToggleRight } from "@phosphor-icons/react";
 
 /**
  * Generic CRUD page component.
@@ -77,6 +77,18 @@ export default function CrudPage({ schema }) {
       setOpen(false); load();
     } catch (e) { toast.error(formatApiError(e)); }
   };
+
+  const toggleStatus = async (it) => {
+    const next = it.status === "inactive" ? "active" : "inactive";
+    try {
+      await api.patch(`${schema.path}/${it.id}/status`, { status: next });
+      toast.success(`${it.waste_name || it.name || "Item"} is now ${next}`);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+  };
+  const rows = schema.statusToggle
+    ? [...items].sort((a, b) => (a.status === "inactive") - (b.status === "inactive"))
+    : items;
 
   const del = async (id) => {
     if (!window.confirm("Delete this item?")) return;
@@ -154,18 +166,31 @@ export default function CrudPage({ schema }) {
           <table className="w-full text-sm" data-testid={`crud-table-${schema.path.replace(/\//g, "-")}`}>
             <thead>
               <tr className="bg-[#F7F6F2] text-left text-[11px] uppercase tracking-[0.2em] text-[#5C5A55]">
+                {schema.statusToggle && <th className="px-4 py-3">Active</th>}
                 {schema.columns.map(c => <th key={c.key} className="px-6 py-3">{c.label}</th>)}
                 <th className="px-6 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
               {items.length === 0 && (
-                <tr><td colSpan={schema.columns.length + 1} className="px-6 py-12 text-center text-[#8A8780]">
+                <tr><td colSpan={schema.columns.length + 2} className="px-6 py-12 text-center text-[#8A8780]">
                   No records yet.
                 </td></tr>
               )}
-              {items.map((it, i) => (
-                <tr key={it.id} className={i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}>
+              {rows.map((it, i) => (
+                <tr key={it.id} data-testid={`crud-row-${it.id}`}
+                    className={`${it.status === "inactive" && schema.statusToggle ? "opacity-50 bg-[#F3F1EA]" : i % 2 === 0 ? "bg-white" : "bg-[#FAFAF7]"}`}>
+                  {schema.statusToggle && (
+                    <td className="px-4 py-3">
+                      <button onClick={() => toggleStatus(it)} data-testid={`crud-status-${it.id}`}
+                              title={it.status === "inactive" ? "Inactive — click to activate" : "Active — click to deactivate"}
+                              className="inline-flex items-center gap-1 text-[10px] uppercase tracking-[0.14em] font-semibold">
+                        {it.status === "inactive"
+                          ? <><ToggleLeft size={26} color="#8A8780" weight="fill"/><span className="text-[#8A8780]">Inactive</span></>
+                          : <><ToggleRight size={26} color="#2D5A27" weight="fill"/><span className="text-[#2D5A27]">Active</span></>}
+                      </button>
+                    </td>
+                  )}
                   {schema.columns.map(c => (
                     <td key={c.key} className="px-6 py-3">{c.render ? c.render(it) : (it[c.key] ?? "—")}</td>
                   ))}

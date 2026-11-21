@@ -46,7 +46,7 @@ export default function Packages() {
     try {
       const [pkgs, prd, wt, svc, cats, locs] = await Promise.all([
         api.get("/packages"), api.get("/products"),
-        api.get("/waste-types"), api.get("/services"),
+        api.get("/waste-types?active_only=true"), api.get("/services"),
         api.get("/service-categories"),
         locationsRes(),
       ]);

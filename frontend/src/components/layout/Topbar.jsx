@@ -2,6 +2,7 @@ import React from "react";
 import { useAuth } from "../../lib/auth";
 import { SignOut, User as UserIcon } from "@phosphor-icons/react";
 import DutyWidget from "./DutyWidget";
+import StaffBriefingPopup from "./StaffBriefingPopup";
 import ChatBell from "./ChatBell";
 import TicketBell from "./TicketBell";
 import CustomerTicketAlarm from "./CustomerTicketAlarm";
@@ -27,6 +28,7 @@ export default function Topbar({ title, subtitle, actions }) {
         {user && <ArmSwitcher />}
         {actions}
         <DutyWidget user={user}/>
+        <StaffBriefingPopup user={user}/>
         {user && <ChatBell />}
         {user && <TicketBell />}
         {user && <CustomerTicketAlarm />}

@@ -289,7 +289,7 @@ async def me_waste_categories(c: dict = Depends(get_current_customer)):
     Returns: [{category, types: [{id, name}]}, …]"""
     tid = c["tenant_id"]
     rows = await db.waste_types.find(
-        {"tenant_id": tid}, {"_id": 0, "id": 1, "category": 1,
+        {"status": {"$ne": "inactive"}, "tenant_id": tid}, {"_id": 0, "id": 1, "category": 1,
                               "subcategory": 1, "waste_name": 1, "name": 1},
     ).to_list(2000)
     out: dict = {}

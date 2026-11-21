@@ -834,7 +834,7 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
 
   useEffect(() => {
     const sources = [
-      ["/services", setServices], ["/waste-types", setWasteTypes],
+      ["/services", setServices], ["/waste-types?active_only=true", setWasteTypes],
       ["/charges", setCharges], ["/products", setProducts], ["/packages", setPackages],
       ["/finance/settings", setSettings], ["/service-categories", setServiceCategories],
       ["/staff", setFieldStaff],

@@ -44,6 +44,7 @@ class WasteTypeIn(BaseModel):
     # Legacy — kept as alias of customer_rate for backward compat with older data & invoices
     rate_per_kg: Optional[float] = Field(ge=0, default=None)
     co2_factor: float = Field(ge=0, default=0)
+    status: Literal["active", "inactive"] = "active"
 
     @staticmethod
     def compute_profit(transaction_type: str, customer_rate: float, vendor_rate: float) -> float:
@@ -158,6 +159,13 @@ class PriceRequest(BaseModel):
     distance_km: float = 0
 
 
+ACTIVE_ONLY = {"status": {"$ne": "inactive"}}
+
+
+class StatusIn(BaseModel):
+    status: Literal["active", "inactive"]
+
+
 def _crud_router(collection_name: str, model_cls, audit_prefix: str):
     """Creates a small CRUD for a pricing table."""
     sub = APIRouter()
@@ -173,8 +181,22 @@ def _crud_router(collection_name: str, model_cls, audit_prefix: str):
         return doc
 
     @sub.get("")
-    async def list_all(user: dict = Depends(get_current_user)):
-        return await db[collection_name].find({"tenant_id": user["tenant_id"]}, {"_id": 0}).to_list(1000)
+    async def list_all(active_only: bool = False, user: dict = Depends(get_current_user)):
+        q = {"tenant_id": user["tenant_id"]}
+        if active_only:
+            q.update(ACTIVE_ONLY)
+        return await db[collection_name].find(q, {"_id": 0}).to_list(1000)
+
+    @sub.patch("/{item_id}/status")
+    async def set_status(item_id: str, body: StatusIn,
+                         user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+        res = await db[collection_name].update_one(
+            {"id": item_id, "tenant_id": user["tenant_id"]},
+            {"$set": {"status": body.status, "status_changed_at": now_iso(), "status_changed_by": user["id"]}})
+        if res.matched_count == 0:
+            raise HTTPException(404, "Not found")
+        await audit(user["tenant_id"], user["id"], f"{audit_prefix}.status.{body.status}", item_id)
+        return {"success": True, "status": body.status}
 
     @sub.put("/{item_id}")
     async def update(item_id: str, body: model_cls,

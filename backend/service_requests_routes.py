@@ -715,7 +715,7 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
         pw_names = {}
         if all_pw_ids:
             async for wt in db.waste_types.find(
-                {"tenant_id": tid, "id": {"$in": list(all_pw_ids)}},
+                {"status": {"$ne": "inactive"}, "tenant_id": tid, "id": {"$in": list(all_pw_ids)}},
                 {"_id": 0, "id": 1, "waste_name": 1, "name": 1, "subcategory": 1},
             ):
                 pw_names[wt["id"]] = (wt.get("waste_name") or wt.get("name")
@@ -1905,7 +1905,7 @@ async def admin_waste_categories(user: dict = Depends(get_current_user)):
     drives the 'Waste Category' chip picker in the admin SR form."""
     tid = user["tenant_id"]
     rows = await db.waste_types.find(
-        {"tenant_id": tid}, {"_id": 0, "id": 1, "category": 1,
+        {"status": {"$ne": "inactive"}, "tenant_id": tid}, {"_id": 0, "id": 1, "category": 1,
                               "subcategory": 1, "waste_name": 1, "name": 1},
     ).to_list(2000)
     out: dict = {}

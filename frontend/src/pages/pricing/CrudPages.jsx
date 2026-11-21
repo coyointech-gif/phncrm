@@ -59,6 +59,7 @@ export const ServicesPage = () => (
 export const WasteTypesPage = () => (
   <CrudPage schema={{
     title: "Waste Types", subtitle: "Service & Pricing", path: "/waste-types",
+    statusToggle: true,
     csv: {
       path: "/waste-types",
       templateFile: "waste_types_template.csv",
@@ -92,6 +93,9 @@ export const WasteTypesPage = () => (
     ],
     fields: [
       { key: "waste_name", label: "Waste name", type: "text", required: true },
+      { key: "status", label: "Status", type: "select", default: "active",
+        helper: "Inactive types are hidden from packages, bills, the field staff app and the customer app.",
+        options: [{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }] },
       { key: "category", label: "Category", type: "text", required: true },
       { key: "subcategory", label: "Subcategory", type: "text" },
       { key: "type", label: "Type", type: "select", default: "recyclable",

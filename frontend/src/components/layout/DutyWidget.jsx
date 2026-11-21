@@ -35,7 +35,9 @@ export default function DutyWidget({ user }) {
         load();
       } catch { /* ignore */ }
     }, 30000);
-    return () => { if (hbRef.current) clearInterval(hbRef.current); };
+    const onChange = () => load();
+    window.addEventListener("duty-changed", onChange);
+    return () => { if (hbRef.current) clearInterval(hbRef.current); window.removeEventListener("duty-changed", onChange); };
     // eslint-disable-next-line
   }, [tracked]);
 

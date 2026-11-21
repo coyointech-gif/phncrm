@@ -18,7 +18,7 @@ export default function Calculator() {
 
   useEffect(() => {
     Promise.all([
-      api.get("/services"), api.get("/waste-types"),
+      api.get("/services"), api.get("/waste-types?active_only=true"),
       api.get("/charges"), api.get("/products"),
     ]).then(([s, w, c, p]) => {
       setServices(s.data); setWasteTypes(w.data);

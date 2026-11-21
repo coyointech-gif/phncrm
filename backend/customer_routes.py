@@ -453,7 +453,7 @@ async def list_customers(status: Optional[str] = None,
     pw_names: dict = {}
     if all_pw_ids:
         async for wt in db.waste_types.find(
-            {"tenant_id": tid, "id": {"$in": list(all_pw_ids)}},
+            {"status": {"$ne": "inactive"}, "tenant_id": tid, "id": {"$in": list(all_pw_ids)}},
             {"_id": 0, "id": 1, "waste_name": 1, "name": 1, "subcategory": 1},
         ):
             pw_names[wt["id"]] = (wt.get("waste_name") or wt.get("name")
@@ -1047,7 +1047,7 @@ async def get_customer(cid: str, user: dict = Depends(get_current_user)):
     pw_ids = c.get("primary_waste_types") or []
     if pw_ids:
         wt_rows = await db.waste_types.find(
-            {"tenant_id": user["tenant_id"], "id": {"$in": pw_ids}},
+            {"status": {"$ne": "inactive"}, "tenant_id": user["tenant_id"], "id": {"$in": pw_ids}},
             {"_id": 0, "id": 1, "waste_name": 1, "name": 1, "subcategory": 1},
         ).to_list(50)
         c["primary_waste_names"] = [
@@ -1666,7 +1666,7 @@ async def public_waste_types(request: Request, category: str = "D-BMW"):
         "DEFAULT_TENANT_ID", "tenant_rescigo_default",
     )
     rows = await db.waste_types.find(
-        {"tenant_id": tenant_id, "category": category},
+        {"status": {"$ne": "inactive"}, "tenant_id": tenant_id, "category": category},
         {"_id": 0, "id": 1, "waste_name": 1, "name": 1, "subcategory": 1},
     ).sort("waste_name", 1).to_list(500)
     return [

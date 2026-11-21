@@ -2536,7 +2536,7 @@ async def get_draft_invoice_for_edit(
                             if it.get("kind") == "waste" and it.get("category")})
             if covered_categories:
                 async for w in db.waste_types.find(
-                    {"tenant_id": tid, "category": {"$in": covered_categories}},
+                    {"status": {"$ne": "inactive"}, "tenant_id": tid, "category": {"$in": covered_categories}},
                     {"_id": 0, "id": 1, "category": 1, "waste_name": 1,
                      "customer_rate": 1, "transaction_type": 1},
                 ):
@@ -2557,7 +2557,7 @@ async def get_draft_invoice_for_edit(
     # allowance). Only lightweight fields are projected.
     all_waste_types: list[dict] = []
     async for w in db.waste_types.find(
-        {"tenant_id": tid},
+        {"status": {"$ne": "inactive"}, "tenant_id": tid},
         {"_id": 0, "id": 1, "category": 1, "waste_name": 1,
          "customer_rate": 1, "transaction_type": 1},
     ):

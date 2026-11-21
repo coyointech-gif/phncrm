@@ -65,7 +65,7 @@ async def public_catalog(request: Request):
     """Public lightweight catalog for customer app (waste types for pickup form)."""
     tid = _default_tenant(request)
     waste_types = await db.waste_types.find(
-        {"tenant_id": tid}, {"_id": 0, "id": 1, "waste_name": 1, "category": 1, "co2_factor": 1}
+        {"status": {"$ne": "inactive"}, "tenant_id": tid}, {"_id": 0, "id": 1, "waste_name": 1, "category": 1, "co2_factor": 1}
     ).to_list(100)
     # normalise to `name` for the customer app
     for w in waste_types:
