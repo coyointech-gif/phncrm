@@ -712,6 +712,8 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
   const [assignFor, setAssignFor] = useState(null);
   const [rescheduleFor, setRescheduleFor] = useState(null);
   const [plannerOpen, setPlannerOpen] = useState(false);
+  const [picked, setPicked] = useState(() => new Set());
+  const togglePick = (id) => setPicked(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
   // Iter 162 — sort + date filter + audible ping
   const [sortBy, setSortBy] = useState("date");   // date | tier | nature
   const [pickedDate, setPickedDate] = useState("");
@@ -839,9 +841,13 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {picked.size > 0 && (
+            <button onClick={() => setPicked(new Set())} data-testid="sr-inbox-clear-picked"
+                    className="h-9 px-2 rounded-md border border-[#E5E2D9] text-xs hover:bg-[#F7F6F2]">Clear</button>
+          )}
           <button onClick={() => setPlannerOpen(true)} data-testid="sr-inbox-map-route"
                   className="h-9 px-3 rounded-md bg-[#7A2E18] text-white text-xs font-semibold hover:bg-[#5F2312]">
-            Map &amp; route
+            {picked.size ? `Map & route · ${picked.size} selected` : "Map & route"}
           </button>
           <button onClick={() => setAudioOn(v => !v)}
                   data-testid="sr-inbox-audio-toggle"
@@ -908,7 +914,8 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
         {data && data.total_requests > 0 && (
           <div className="space-y-3">
             {sortedDays.filter(d => d.total_count > 0).map(day => (
-              <SrInboxDay key={day.date} day={day}
+              <SrInboxDay key={day.date} day={day} picked={picked} onPick={togglePick}
+                          onSelectDay={(ids, on) => setPicked(p => { const n = new Set(p); ids.forEach(i => (on ? n.add(i) : n.delete(i))); return n; })}
                           onAssign={setAssignFor}
                           onQuickAssign={quickAssign}
                           onReschedule={setRescheduleFor}/>
@@ -923,8 +930,9 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
                        onDone={() => { setAssignFor(null); load(); onAssign?.(); }}/>
       )}
       {plannerOpen && (
-        <SrRoutePlanner onClose={() => setPlannerOpen(false)}
-                        onDone={() => { load(); onAssign?.(); }}/>
+        <SrRoutePlanner onClose={() => setPlannerOpen(false)} initialSelected={picked}
+                        initialRange={data ? { from: data.from_date, to: data.to_date } : null}
+                        onDone={() => { setPicked(new Set()); load(); onAssign?.(); }}/>
       )}
       {rescheduleFor && (
         <SrRescheduleModal sr={rescheduleFor}
@@ -935,12 +943,16 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
   );
 }
 
-function SrInboxDay({ day, onAssign, onReschedule, onQuickAssign }) {
+function SrInboxDay({ day, onAssign, onReschedule, onQuickAssign, picked, onPick, onSelectDay }) {
   const isFlat = !!day._flat;
+  const ids = day.requests.map(r => r.id);
+  const allOn = ids.length > 0 && ids.every(i => picked.has(i));
   return (
     <div className="rounded border border-[#F0ECE3] overflow-hidden"
          data-testid={`sr-inbox-day-${day.date}`}>
       <div className="flex items-center gap-2 px-3 py-1.5 bg-[#F7F6F2] border-b border-[#F0ECE3]">
+        <input type="checkbox" checked={allOn} onChange={() => onSelectDay(ids, !allOn)}
+               title="Select all requests of this day" data-testid={`sr-inbox-day-check-${day.date}`}/>
         <div className="text-[10px] uppercase tracking-[0.18em] font-semibold text-[#5C5A55]">
           {isFlat ? day.date : new Date(day.date).toDateString()}
         </div>
@@ -956,6 +968,7 @@ function SrInboxDay({ day, onAssign, onReschedule, onQuickAssign }) {
       <div className="divide-y divide-[#F0ECE3]">
         {day.requests.map(r => (
           <SrInboxRow key={r.id} r={r} showDate={isFlat}
+                      picked={picked.has(r.id)} onPick={() => onPick(r.id)}
                       onAssign={onAssign} onReschedule={onReschedule}
                       onQuickAssign={onQuickAssign}/>
         ))}
@@ -1131,7 +1144,7 @@ function LiveAgentsRadar() {
   );
 }
 
-function SrInboxRow({ r, onAssign, onReschedule, onQuickAssign, showDate }) {
+function SrInboxRow({ r, onAssign, onReschedule, onQuickAssign, showDate, picked, onPick }) {
   const nav = useNavigate();
   const urgent = r.is_urgent;
   const delayTier = r.delay?.tier || "none";
@@ -1166,6 +1179,8 @@ function SrInboxRow({ r, onAssign, onReschedule, onQuickAssign, showDate }) {
       {/* Left — customer + SR meta */}
       <div className="md:col-span-4 min-w-0">
         <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+          <input type="checkbox" checked={picked} onChange={onPick} className="h-4 w-4 accent-[#2D5A27]"
+                 title="Select for route planning" data-testid={`sr-inbox-check-${r.id}`}/>
           <span className="font-mono text-[10px] text-[#8A8780]">{r.request_no}</span>
           {r.prepaid && (
             <span data-testid={`sr-prepaid-${r.id}`}

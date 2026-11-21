@@ -172,10 +172,10 @@ function PlanResult({ plan, needsReason, reason, setReason, busy, onSchedule }) 
   );
 }
 
-export function SrRoutePlanner({ onClose, onDone }) {
-  const [range, setRange] = useState({ from: todayIso(), to: weekEnd() });
+export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange }) {
+  const [range, setRange] = useState(initialRange?.from ? initialRange : { from: todayIso(), to: weekEnd() });
   const [reqs, setReqs] = useState([]);
-  const [selected, setSelected] = useState(new Set());
+  const [selected, setSelected] = useState(() => new Set(initialSelected || []));
   const [filter, setFilter] = useState("all");
   const [depots, setDepots] = useState([]);
   const [staff, setStaff] = useState([]);
