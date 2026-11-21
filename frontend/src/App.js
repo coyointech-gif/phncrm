@@ -2,6 +2,7 @@ import React from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { HelmetProvider, Helmet } from "react-helmet-async";
 import { AuthProvider } from "./lib/auth";
 import ProtectedRoute from "./lib/ProtectedRoute";
@@ -300,6 +301,7 @@ function App() {
           <CustomerAuthProvider>
           <StaffAuthProvider>
             <Toaster position="top-right" richColors />
+            <UpdateBanner />
             {/* Iter 92 — Public "Rigo" chat widget for guest visitors.
                 Reads /public/chat/config and hides itself when the
                 super-admin flips public_chat_enabled off. */}

@@ -13806,3 +13806,7 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Backend sr_route_plan_routes.py: /operations/route-depots (soft delete), /operations/sr-route/staff-location/{id}, /optimize, /schedule (schedules NEW/APPROVED; reschedules+reassigns SCHEDULED with mandatory reason; task sequence; creates task if missing; plan saved in sr_route_plans; customer popup kind sr_scheduled = app popup only).
 - sr_inbox customer location now also reads flat latitude/longitude.
 - Open: stacked markers for multiple SRs of same customer; native date pickers.
+
+## 2026-06 · SR planner visibility + multi-select on cards
+- Prod RCA: feature was live; user's browser ran an old cached bundle. Added components/UpdateBanner.jsx (checks index.html main.*.js every 5 min / on tab focus, shows "Update now"). Active only in production builds.
+- Customer-made SR list: checkbox per card (sr-inbox-check-{id}) + per-day select-all (sr-inbox-day-check-{date}); "Map & route · N selected" opens planner preselected (initialSelected/initialRange).
