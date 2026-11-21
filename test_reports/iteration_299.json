@@ -1,0 +1,42 @@
+{
+  "summary": "Tested Waste Reports filters + click-through customer list (backend + UI). Backend: 12/12 pytest pass. filter-options returns all 6 lists. date_basis invoice|service works (Baby Diapers 21.83 vs 7.18 kg); a bad date_basis gives 400 on report/csv/pdf/customers. All location filters (states/districts/lsgds/zones/wards, comma lists) and field_staff narrow the totals correctly. csv/pdf accept the filters. The customers list gives one row per customer, all fields present, Part paid (1/4) is right, and the rows add up to the report for all/charge/pay on both date bases and for every waste type that has quantity. UI on /pricing/waste-report (route is waste-report, singular): basis toggle, MultiPick search/select-all/clear, cascading options (district->76 LSGDs->101 wards/20 zones, matches the API), wr-f-clear, quantity drill dialog, column toggles, CSV with only the chosen columns + TOTAL row, print window and close all work. Found 2 medium issues: (1) selections from a parent you switch away from stay active but hidden, so the report goes empty; (2) the field-staff filter list misses staff who are on bills, so 'Select all' is not the same as 'All'.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/waste-types/report/filter-options (field_staff)", "issue": "The list comes only from active db.field_staff rows. Bills whose field_staff_id is orphaned or deleted (e.g. 'sam' 7a11c9d5..., which has a 14 kg Baby Diapers bill) can never be picked. Bills with field_staff_id=None but service_assigned_staff_name set also can't be filtered, even though the drill shows that name in 'Field staff'. Result: with all 9 staff selected the report shows 0.65 kg, while 'All' shows 21.83 kg. Fix: build the options from the distinct invoice field_staff_id/field_staff_name (plus service_assigned_staff_id), and let the filter match either field."},
+      {"endpoint": "GET /api/waste-types/report/customers", "issue": "Quantity uses float(it.qty_kg or it.qty or 0). items.qty is often a string like '2.0 kg', so a line with qty_kg null/0 and qty='2.0 kg' raises ValueError (500). The report only sums items.qty_kg, so quantities can also differ between the two. Use qty_kg only, or parse the number safely."},
+      {"endpoint": "GET /api/waste-types/report/customers txn filter", "issue": "The PAY match is the exact string 'PAY', but the report upper-cases transaction_type and treats null as CHARGE. Data only has 'CHARGE'/null today, but a lowercase 'pay' line would land in pay in the report and in charge in the drill."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "WasteFilterBar cascading", "issue": "Child selections are not removed when the parent changes. Repro: pick District=Trivandrum, LSGD=Thiruvananthapuram Corporation, then switch the district to Alappuzha. The LSGD trigger still says '1 selected', that option is no longer in the list (it can't be unticked there), and the report quietly goes empty. Same for wards/zones under LSGD. Fix: in setFlt, intersect child arrays with the currently allowed option ids.", "selector": "[data-testid=wr-f-lsgds]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Field staff 'Select all'", "issue": "'Select all' (9 selected) shows a different total than 'All' because of the backend field_staff option gap above.", "affected_selectors": ["wr-f-staff-all"]}
+    ],
+    "design_issues": [
+      {"screen": "Waste Reports filter bar", "issues": ["Field staff trigger label 'FIELD STAFF ON BILL' wraps onto 2 lines and the value is cut to '9 select...' (max-w-[220px])", "Custom range uses the browser's native date input, not the shadcn calendar"]},
+      {"screen": "WasteCustomersDialog", "issues": ["Totals row says 'TOTAL · 1 customers' (should be singular for 1)", "Field staff/billed by columns can list the same person twice (staff who also created the bill) - acceptable"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_waste_report_filters_drill.py", "/app/test_reports/pytest/waste_drill.xml"],
+  "action_items": [
+    "Remove hidden child filter selections (districts/lsgds/zones/wards) when parent filters change",
+    "Build field_staff filter options from the field staff on invoices (include orphaned/deleted ids and service_assigned_staff) so 'Select all' matches 'All'; match field_staff_id OR service_assigned_staff_id",
+    "customers drill: don't call float() on items.qty strings; use qty_kg like the report does",
+    "Make the PAY match case-insensitive and treat null as CHARGE, same as _build_waste_report",
+    "Minor: widen or shorten the field-staff trigger label; use singular 'customer' when there is 1"
+  ],
+  "critical_code_review_comments": [
+    "pricing_routes.py is 708 lines (over 700); waste report helpers could move to their own module",
+    "waste_scope_match loads every matching customer id into a $in list; this is fine now but large states/districts (thousands of customers) make heavy queries. Consider $lookup or storing location ids on the invoice",
+    "_csv_ids caps a filter at 500 ids, so selecting all 909 LSGDs quietly drops 409 of them. 'Select all' on LSGD with no parent filter will give wrong totals"
+  ],
+  "updated_files": ["/app/backend/tests/test_waste_report_filters_drill.py"],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "~90% (all listed testids work; cascading stale-selection bug)"},
+  "seed_data_creation": "None. Read-only testing.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Route is /pricing/waste-report. Use custom range 2026-01-01..2026-12-31. Baby Diapers b92d8b4f... 21.83 kg invoice / 7.18 kg service, 1 customer TH26D0001, 4 bills, Part paid (1/4), bill_amount 7391.3. Arun Kumar (475612d3...) filter gives 0.65 kg; orphan staff id 7a11c9d5 ('sam') gives 14 kg but is not in filter-options. urllib calls to the preview URL get 403 (Cloudflare UA); use page.request in Playwright or curl/requests."
+}

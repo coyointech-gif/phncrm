@@ -50,6 +50,10 @@ const under = (list, parents) => (parents.length ? list.filter(o => parents.incl
 
 function WasteFilterBar({ opts, flt, setFlt, basis, setBasis }) {
   if (!opts) return null;
+  return <WasteFilterBarInner opts={opts} flt={flt} setFlt={setFlt} basis={basis} setBasis={setBasis}/>;
+}
+
+function WasteFilterBarInner({ opts, flt, setFlt, basis, setBasis }) {
   const set = (k) => (v) => setFlt(f => ({ ...f, [k]: v }));
   const districts = under(opts.districts, flt.states);
   const lsgds = under(opts.lsgds, flt.districts.length ? flt.districts : districts.map(d => d.id).filter(() => flt.states.length));
@@ -57,6 +61,16 @@ function WasteFilterBar({ opts, flt, setFlt, basis, setBasis }) {
   const wards = under(opts.wards, lsgdScope);
   const zones = under(opts.zones, lsgdScope);
   const any = Object.values(flt).some(v => v.length);
+  const allowed = { districts, lsgds, wards, zones };
+  const stale = Object.entries(allowed).some(([k, list]) => flt[k].some(id => !list.find(o => o.id === id)));
+  useEffect(() => {
+    if (!stale) return;
+    setFlt(f => {
+      const n = { ...f };
+      Object.entries(allowed).forEach(([k, list]) => { n[k] = f[k].filter(id => list.find(o => o.id === id)); });
+      return n;
+    });
+  }, [stale]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-[#F0ECE3]" data-testid="wr-filters">
       <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden text-xs mr-1">

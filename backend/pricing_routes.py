@@ -520,7 +520,23 @@ async def waste_scope_match(tid: str, flt: dict) -> dict:
         ids = [c["id"] async for c in db.customers.find({"tenant_id": tid, **cq}, {"_id": 0, "id": 1})]
         m["customer_id"] = {"$in": ids}
     if flt["field_staff"]:
-        m["field_staff_id"] = {"$in": flt["field_staff"]}
+        ids = [x for x in flt["field_staff"] if x != "__none__" and not x.startswith("name:")]
+        names = [x[5:] for x in flt["field_staff"] if x.startswith("name:")]
+        ors: list = []
+        if ids:
+            ors.append({"field_staff_id": {"$in": ids}})
+        no_id = {"field_staff_id": {"$in": [None, ""]}}
+        if names:
+            ors.append({**no_id, "$or": [{"field_staff_name": {"$in": names}},
+                                         {"service_assigned_staff_name": {"$in": names}}]})
+        if names:
+            ors[-1] = {**no_id, "$or": [{"field_staff_name": {"$in": names}},
+                                        {"field_staff_name": {"$in": [None, ""]},
+                                         "service_assigned_staff_name": {"$in": names}}]}
+        if "__none__" in flt["field_staff"]:
+            ors.append({**no_id, "field_staff_name": {"$in": [None, ""]},
+                        "service_assigned_staff_name": {"$in": [None, ""]}})
+        m["$or"] = ors
     return m
 
 

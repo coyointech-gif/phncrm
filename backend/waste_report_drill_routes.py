@@ -25,9 +25,22 @@ async def waste_filter_options(user: dict = Depends(get_current_user)):
         out[loc["type"] + "s"].append({"id": loc["id"], "name": name, "parent_id": loc.get("parent_id")})
     out["zones"] = [{"id": z["id"], "name": z.get("name"), "parent_id": z.get("lsgd_id")} async for z in
                     db.health_zones.find({"tenant_id": tid}, {"_id": 0, "id": 1, "name": 1, "lsgd_id": 1}).sort("name", 1)]
-    out["field_staff"] = [{"id": f["id"], "name": f.get("name") or "—"} async for f in
-                          db.field_staff.find({"tenant_id": tid, "deleted_at": {"$in": [None, ""]}},
-                                              {"_id": 0, "id": 1, "name": 1}).sort("name", 1)]
+    staff = {f["id"]: f.get("name") or "—" async for f in
+             db.field_staff.find({"tenant_id": tid, "deleted_at": {"$in": [None, ""]}}, {"_id": 0, "id": 1, "name": 1})}
+    extra: dict = {}
+    async for g in db.invoices.aggregate([
+        {"$match": {"tenant_id": tid, "items": {"$elemMatch": {"waste_type_id": {"$nin": [None, ""]}}}}},
+        {"$group": {"_id": {"id": "$field_staff_id", "n": {"$cond": [
+            {"$gt": [{"$strLenCP": {"$ifNull": ["$field_staff_name", ""]}}, 0]},
+            "$field_staff_name", {"$ifNull": ["$service_assigned_staff_name", ""]}]}}}},
+    ]):
+        fid, nm = g["_id"].get("id"), (g["_id"].get("n") or "").strip()
+        if fid and fid not in staff:
+            staff[fid] = nm or "Removed staff"
+        elif not fid:
+            extra["__none__" if not nm else f"name:{nm}"] = nm or "Not recorded"
+    out["field_staff"] = sorted([{"id": k, "name": v} for k, v in {**staff, **extra}.items()],
+                                key=lambda x: (x["id"] == "__none__", x["name"].lower()))
     return out
 
 
@@ -68,7 +81,7 @@ async def waste_report_customers(waste_type_id: str, txn: str = "all", period: s
         cid = ln.get("customer_id") or f"walkin:{ln.get('customer_name') or '—'}"
         a = acc.setdefault(cid, {"customer_id": ln.get("customer_id"), "customer_name": ln.get("customer_name"),
                                  "qty_kg": 0.0, "amount": 0.0, "bills": {}, "field_staff": set(), "billed_by": set()})
-        a["qty_kg"] += float(it.get("qty_kg") or it.get("qty") or 0)
+        a["qty_kg"] += float(it.get("qty_kg") or 0)
         a["amount"] += abs(float(it.get("amount") or 0))
         a["bills"][ln["id"]] = ln
         fs = ln.get("field_staff_name") or ln.get("service_assigned_staff_name")

@@ -13815,3 +13815,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Cause: _staff_time_totals read non-existent workforce_sessions; names resolved only from users (18 customers + "public"/"system" showed as Unknown user); my_duty.end not counted as logout.
 - Fix (workforce_routes.py): time from user_duty_sessions + staff_duty_sessions (open sessions recalculated); field staff names; customers merged into "Customers (self-service)" row, others into "System / online payments" row (bottom, is_summary); Last logout = sign-out/End duty, else last activity of the day (shown with "~", last_logout_inferred); my_duty.start/end counted.
 - Self-tested via curl + screenshot (not testing agent).
+
+## 2026-06 · Waste Reports filters + customer drill-down (iteration_299: backend 12/12)
+- pricing_routes.py: waste_filters (date_basis invoice|service, states, districts, lsgds, zones, wards, field_staff CSV ids), waste_scope_match (customer location → customer_id $in; field staff by id / "name:<n>" / "__none__"); report/csv/pdf all honour filters.
+- waste_report_drill_routes.py: /waste-types/report/filter-options, /waste-types/report/customers (one row per customer, totals).
+- Frontend: MultiPick.jsx (search/select all), WasteReport.jsx filter bar with cascading + stale-child pruning, clickable quantities → WasteCustomersDialog.jsx (column chooser, Print/PDF, CSV, totals row).
+- Open: two "sam" staff entries (id vs name-only history); label wrap on field-staff trigger; native date inputs; "1 customers" plural.
