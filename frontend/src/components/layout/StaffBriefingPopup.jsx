@@ -108,7 +108,7 @@ export default function StaffBriefingPopup({ user }) {
     if (!on) return undefined;
     const tick = () => {
       if (mode) return;
-      if (istHour() >= 17 && !localStorage.getItem(key("evening"))) open("evening");
+      if (istHour() >= 17) { if (!localStorage.getItem(key("evening"))) open("evening"); }
       else if (!localStorage.getItem(key("morning"))) open("morning");
     };
     tick();
@@ -121,7 +121,7 @@ export default function StaffBriefingPopup({ user }) {
   const go = (path) => { close(); nav(path); };
   const startDuty = async () => {
     setBusy(true);
-    try { await api.post("/my-duty/start"); toast.success("Duty started"); window.dispatchEvent(new Event("duty-changed")); setB(x => ({ ...x, duty: { status: "ON_DUTY_ACTIVE" } })); }
+    try { await api.post("/my-duty/start", {}); toast.success("Duty started"); window.dispatchEvent(new Event("duty-changed")); setB(x => ({ ...x, duty: { status: "ON_DUTY_ACTIVE" } })); }
     catch (e) { toast.error(formatApiError(e)); }
     setBusy(false);
   };

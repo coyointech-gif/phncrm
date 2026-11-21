@@ -13821,3 +13821,10 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - waste_report_drill_routes.py: /waste-types/report/filter-options, /waste-types/report/customers (one row per customer, totals).
 - Frontend: MultiPick.jsx (search/select all), WasteReport.jsx filter bar with cascading + stale-child pruning, clickable quantities → WasteCustomersDialog.jsx (column chooser, Print/PDF, CSV, totals row).
 - Open: two "sam" staff entries (id vs name-only history); label wrap on field-staff trigger; native date inputs; "1 customers" plural.
+
+## 2026-06 · Waste type Active/Inactive + Office staff daily briefing popup (iteration_300: backend 12/12)
+- Waste types: status field, PATCH /{collection}/{id}/status on pricing CRUD, ?active_only=true; inactive filtered from all picker queries (customer app catalog, public, me/admin categories, staff app, finance package coverage, package waste lists). CrudPage statusToggle (toggle icon, greyed, sorted last).
+- office_briefing_routes.py: GET /my-duty/briefing (tasks = open SRs of customers with responsible_office_staff_id=me, tickets, due incl. payment dues, todo, last_duty proper-close check), POST /my-duty/day-summary (office_day_summaries, ticket status updates, validated first).
+- StaffBriefingPopup.jsx (office/office_staff): morning once/day, evening from 17:00 IST until summary saved; security warning; duty guidance.
+- Fixed: /my-duty/start body now optional (topbar Start duty was failing 422).
+- Open: resolved_at not set from day-summary; PUT without status reactivates; duty_date UTC; popup Start button stale if duty auto-started.

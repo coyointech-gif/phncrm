@@ -1,0 +1,45 @@
+{
+  "summary": "Tested (A) Waste Type Active/Inactive and (B) office staff daily briefing popup, backend and UI. Backend: 12/12 pytest pass. Waste PATCH status works; active_only, public, admin waste-categories filters work; PUT keeps the status; 422/404/403 cases correct. Briefing GET returns the right tasks, tickets, due, payments, todo and counts. last_duty is false for auto-idle and for manual end without logout, and true for manual end with logout. Day-summary upsert, the foreign-ticket 404 and activity_log all work. UI: Waste Types has the Active column and toggle, inactive rows are greyed and sorted last, and the edit form shows the status; reverted to active. The morning popup shows the warning, duty guide and all sections, appears once per day and does not appear for superadmin. Evening mode (clock mocked to 17:30 IST) shows ticket status selects and the summary box, and saving works end to end. TWO BUGS: (1) CRITICAL: 'Start duty now' in the popup returns 422 'Field required', and so does the topbar DutyWidget Start (an existing bug). (2) After 17:00, closing or saving the evening popup immediately opens the morning popup.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/my-duty/start", "issue": "start_duty(body: GpsIn) needs a JSON body. StaffBriefingPopup.startDuty calls api.post('/my-duty/start') with no body, so it gets 422 'Field required' and duty does not start. The topbar DutyWidget (act -> api.post(path)) and pages/admin/MyDuty.jsx fail the same way. Only PresenceWidget, which sends {}, works. Fix: give the body a default in office_staff_routes.py (body: GpsIn = Body(default_factory=GpsIn) or Optional[GpsIn] = None), or send {} from the frontend.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/my-duty/day-summary", "issue": "Setting a ticket to resolved does not set resolved_at, unlike crm_routes ticket update (update[f'{status}_at']=now). SLA, reopen-window and reports that use resolved_at fall back to updated_at."},
+      {"endpoint": "POST /api/my-duty/day-summary", "issue": "Updates are not atomic. If ticket #2 in ticket_updates is not assigned (404), ticket #1 has already been changed and the summary is not saved. Validate all tickets first, then update."},
+      {"endpoint": "PUT /api/waste-types/{id}", "issue": "WasteTypeIn.status defaults to 'active', so a PUT without status (an older client or script) silently reactivates an inactive type. The UI sends status, so this is OK today."},
+      {"endpoint": "GET /api/my-duty/briefing", "issue": "last_duty.duty_date is start_time[:10] in UTC. A duty that starts before 05:30 IST shows the previous date. Use the IST date."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffBriefingPopup", "issue": "Start duty now gives a 'Field required' toast, the duty does not start and DutyWidget stays Off duty (backend root cause above).", "selector": "[data-testid='brief-start-duty']", "priority": "CRITICAL"},
+      {"component": "StaffBriefingPopup tick()", "issue": "After 17:00 IST, when the evening popup is closed or saved (or skipped because a summary is already saved), the else-branch opens the MORNING popup ('Good afternoon ...') if the morning key is not set. Seen right after brief-save, and within 60s of loading when the summary was already saved. Fix: from 17:00 on, do not fall through to morning (or set the morning key when evening opens).", "selector": "[data-testid='staff-briefing-popup']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Topbar DutyWidget Start (existing bug)", "issue": "Same 422 'Field required'. Office staff cannot start duty from the topbar. Only the Dashboard PresenceWidget, which auto-starts with {}, works.", "affected_selectors": ["[data-testid='duty-widget'] button"]}
+    ],
+    "design_issues": [
+      {"screen": "Briefing popup", "issues": ["The popup's Start button is still shown when PresenceWidget on /dashboard has already auto-started duty at load, because the briefing was fetched before the auto-start. Topbar DutyWidget also showed 'Off duty' while the session was active (not refreshed after PresenceWidget started it)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_waste_status_office_briefing.py", "/app/backend/tests/briefing_fixture.py", "/app/test_reports/pytest/iter300.xml"],
+  "action_items": [
+    "CRITICAL: make POST /my-duty/start accept an empty body (body default), or send {} from StaffBriefingPopup, DutyWidget and MyDuty.jsx",
+    "Fix StaffBriefingPopup tick so the morning popup does not open after the evening popup is closed or saved after 17:00",
+    "day-summary: set resolved_at when resolving, and check all tickets before changing any",
+    "Optional: refresh briefing.duty and DutyWidget after PresenceWidget auto-starts duty"
+  ],
+  "critical_code_review_comments": [
+    "office_staff_routes.start_duty requires a body, but 3 of 4 frontend callers send none",
+    "StaffBriefingPopup useEffect depends on mode, so closing re-runs tick and can open the other mode at once",
+    "Inactive filtering checked by code review in staff_app, finance, customer_app, me_service_requests, service_requests and customer_routes. Name-resolution lookups (crm, finance:2612, staff_app:708) leave inactive types in on purpose, for existing records."
+  ],
+  "updated_files": ["/app/backend/tests/test_waste_status_office_briefing.py", "/app/backend/tests/briefing_fixture.py"],
+  "success_rate": {"backend": "100% (12/12) for the new endpoints; my-duty/start with an empty body fails", "frontend": "~80% (start duty broken, evening->morning re-open bug)"},
+  "seed_data_creation": "briefing_fixture.py setup creates a TEST_ office user and a second one, 2 customers, 3 SRs, 3 tickets, 1 invoice and a past auto-idle duty session (ids saved in /tmp/briefing_fixture.json). Cleanup ran and removed everything by id. Baby Diapers waste type was restored to active.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python3 tests/briefing_fixture.py setup && pytest tests/test_waste_status_office_briefing.py -p no:xdist -o addopts='' ; then python3 tests/briefing_fixture.py cleanup. UI: inject rescigo_token/rescigo_user via add_init_script and open /operations/service-requests (avoid /dashboard, because PresenceWidget auto-starts duty). Use page.clock.install(...04:30Z) for morning and (...12:00Z) for evening. /work is the login page.",
+  "rca of the issue": "Start duty 422: FastAPI treats a non-default Pydantic body param (GpsIn) as required; axios post(path) with no data sends no body, so it fails with missing body. Evening->morning: close() sets mode=null, the effect re-runs tick(), the evening key is now set, so the else-if opens morning."
+}

@@ -115,10 +115,14 @@ class DaySummaryIn(BaseModel):
 async def save_day_summary(body: DaySummaryIn, user: dict = Depends(get_current_user)):
     tid, uid, today, now = user["tenant_id"], user["id"], _today(), now_iso()
     changed = 0
+    ids = [u.id for u in body.ticket_updates]
+    mine = {t["id"]: t async for t in db.tickets.find(
+        {"tenant_id": tid, "id": {"$in": ids}, "assigned_to": uid}, {"_id": 0, "id": 1, "status": 1})}
+    missing = [i for i in ids if i not in mine]
+    if missing:
+        raise HTTPException(404, f"Ticket {missing[0]} not assigned to you")
     for u in body.ticket_updates:
-        t = await db.tickets.find_one({"tenant_id": tid, "id": u.id, "assigned_to": uid}, {"_id": 0, "status": 1})
-        if not t:
-            raise HTTPException(404, f"Ticket {u.id} not assigned to you")
+        t = mine[u.id]
         if t["status"] == u.status:
             continue
         await db.tickets.update_one({"tenant_id": tid, "id": u.id}, {

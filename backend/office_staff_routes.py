@@ -774,7 +774,7 @@ def _assert_tracked(user: dict):
 
 
 @router.post("/my-duty/start")
-async def start_duty(body: GpsIn, request: Request,
+async def start_duty(request: Request, body: Optional[GpsIn] = None,
                       user: dict = Depends(get_current_user)):
     _assert_tracked(user)
     # Rule: ONE session per user
@@ -786,7 +786,7 @@ async def start_duty(body: GpsIn, request: Request,
         "id": new_id(), "tenant_id": user["tenant_id"], "user_id": user["id"],
         "start_time": now, "end_time": None,
         "events": [{"ts": now, "type": "start_duty", "ip": ip,
-                     "gps": body.model_dump(exclude_none=True) or None}],
+                     "gps": (body.model_dump(exclude_none=True) if body else None) or None}],
         "last_activity_ts": now,
         "status": "ON_DUTY_ACTIVE",
         "break_ms": 0, "inactive_ms": 0, "active_ms": 0, "total_ms": 0,
