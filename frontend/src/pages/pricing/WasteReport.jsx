@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
+import { MultiPick } from "../../components/admin/MultiPick";
+import { WasteCustomersDialog } from "./WasteCustomersDialog";
 import { toast } from "sonner";
 import {
   FilePdf, FileCsv, Receipt, Coin, Leaf, TrendUp,
@@ -33,6 +35,47 @@ const StatCard = ({ icon: Icon, label, value, tone = "neutral" }) => (
   </div>
 );
 
+const EMPTY_FLT = { states: [], districts: [], lsgds: [], zones: [], wards: [], field_staff: [] };
+
+function QtyCell({ v, cls = "", onClick, testid }) {
+  const n = Number(v || 0);
+  return (
+    <td className={`px-5 py-3 text-right font-mono ${cls}`}>
+      {n > 0 ? <button onClick={onClick} data-testid={testid} className="underline decoration-dotted underline-offset-4 hover:bg-[#F0F7EE] rounded px-1">{n.toFixed(1)}</button> : n.toFixed(1)}
+    </td>
+  );
+}
+
+const under = (list, parents) => (parents.length ? list.filter(o => parents.includes(o.parent_id)) : list);
+
+function WasteFilterBar({ opts, flt, setFlt, basis, setBasis }) {
+  if (!opts) return null;
+  const set = (k) => (v) => setFlt(f => ({ ...f, [k]: v }));
+  const districts = under(opts.districts, flt.states);
+  const lsgds = under(opts.lsgds, flt.districts.length ? flt.districts : districts.map(d => d.id).filter(() => flt.states.length));
+  const lsgdScope = flt.lsgds.length ? flt.lsgds : (flt.states.length || flt.districts.length ? lsgds.map(l => l.id) : []);
+  const wards = under(opts.wards, lsgdScope);
+  const zones = under(opts.zones, lsgdScope);
+  const any = Object.values(flt).some(v => v.length);
+  return (
+    <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-[#F0ECE3]" data-testid="wr-filters">
+      <div className="inline-flex rounded-md border border-[#E5E2D9] overflow-hidden text-xs mr-1">
+        {[["invoice", "Invoice date"], ["service", "Service date"]].map(([k, l]) => (
+          <button key={k} onClick={() => setBasis(k)} data-testid={`wr-basis-${k}`}
+                  className={`h-9 px-3 ${basis === k ? "bg-[#2D5A27] text-white" : "bg-white text-[#5C5A55]"}`}>{l}</button>
+        ))}
+      </div>
+      <MultiPick label="State" options={opts.states} value={flt.states} onChange={set("states")} testid="wr-f-states"/>
+      <MultiPick label="District" options={districts} value={flt.districts} onChange={set("districts")} testid="wr-f-districts"/>
+      <MultiPick label="LSGD" options={lsgds} value={flt.lsgds} onChange={set("lsgds")} testid="wr-f-lsgds"/>
+      <MultiPick label="Health zone" options={zones} value={flt.zones} onChange={set("zones")} testid="wr-f-zones"/>
+      <MultiPick label="Ward" options={wards} value={flt.wards} onChange={set("wards")} testid="wr-f-wards"/>
+      <MultiPick label="Field staff on bill" options={opts.field_staff} value={flt.field_staff} onChange={set("field_staff")} testid="wr-f-staff"/>
+      {any && <button onClick={() => setFlt(EMPTY_FLT)} data-testid="wr-f-clear" className="h-9 px-3 text-xs text-[#7A2E18] hover:underline">Clear filters</button>}
+    </div>
+  );
+}
+
 export default function WasteReport() {
   const [period, setPeriod] = useState("monthly");
   const [fromDate, setFromDate] = useState("");
@@ -40,15 +83,21 @@ export default function WasteReport() {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [direction, setDirection] = useState("all"); // all | incoming | outgoing
+  const [basis, setBasis] = useState("invoice");
+  const [opts, setOpts] = useState(null);
+  const [flt, setFlt] = useState(EMPTY_FLT);
+  const [drill, setDrill] = useState(null);
+  useEffect(() => { api.get("/waste-types/report/filter-options").then(r => setOpts(r.data)).catch(() => {}); }, []);
 
   const params = useMemo(() => {
-    const p = { period };
+    const p = { period, date_basis: basis };
     if (period === "custom" && fromDate && toDate) {
       p.from_ = fromDate;
       p.to = toDate;
     }
+    Object.entries(flt).forEach(([k, v]) => { if (v.length) p[k] = v.join(","); });
     return p;
-  }, [period, fromDate, toDate]);
+  }, [period, fromDate, toDate, basis, flt]);
 
   const load = async () => {
     setBusy(true);
@@ -141,9 +190,10 @@ export default function WasteReport() {
             ))}
           </div>
         </div>
+        <WasteFilterBar opts={opts} flt={flt} setFlt={setFlt} basis={basis} setBasis={setBasis}/>
         {data?.from && (
           <div className="text-[11px] text-[#8A8780] mt-3" data-testid="waste-report-basis">
-            {(data.from || "").slice(0, 10)} → {(data.to || "").slice(0, 10)} · by invoice date (IST), drafts excluded ·
+            {(data.from || "").slice(0, 10)} → {(data.to || "").slice(0, 10)} · by {data.date_basis} ·
             {" "}{totals.all_invoices ?? 0} invoices worth {money(totals.invoiced_amount)} in this period.
             Revenue below counts only per-kg waste lines; package fees and covered waste (₹0 lines) are in the invoice total, not here.
           </div>
@@ -197,6 +247,8 @@ export default function WasteReport() {
         </div>
       </div>
 
+      {drill && <WasteCustomersDialog target={drill} params={params} onClose={() => setDrill(null)}/>}
+      <div className="text-[11px] text-[#8A8780] mb-2">Click any quantity to see the billed customers behind it.</div>
       {/* Rows table */}
       <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
         <div className="overflow-x-auto">
@@ -231,9 +283,9 @@ export default function WasteReport() {
                       {r.transaction_type}
                     </span>
                   </td>
-                  <td className="px-5 py-3 text-right font-mono">{(r.billed_kg ?? 0).toFixed(1)}</td>
-                  <td className="px-5 py-3 text-right font-mono text-[#2D5A27]">{(r.charge_kg ?? 0).toFixed(1)}</td>
-                  <td className="px-5 py-3 text-right font-mono text-[#7A2E18]">{(r.pay_kg ?? 0).toFixed(1)}</td>
+                  <QtyCell v={r.billed_kg} onClick={() => setDrill({ id: r.waste_type_id, txn: "all" })} testid={`wr-qty-all-${r.waste_type_id}`}/>
+                  <QtyCell v={r.charge_kg} cls="text-[#2D5A27]" onClick={() => setDrill({ id: r.waste_type_id, txn: "charge" })} testid={`wr-qty-charge-${r.waste_type_id}`}/>
+                  <QtyCell v={r.pay_kg} cls="text-[#7A2E18]" onClick={() => setDrill({ id: r.waste_type_id, txn: "pay" })} testid={`wr-qty-pay-${r.waste_type_id}`}/>
                   <td className="px-5 py-3 text-right font-mono">{r.invoice_count ?? 0}</td>
                   <td className="px-5 py-3 text-right font-mono">{money(r.revenue)}</td>
                   <td className="px-5 py-3 text-right font-mono">{money(r.cost)}</td>

@@ -15,6 +15,7 @@ from core import db  # noqa: E402
 from auth_routes import router as auth_router  # noqa: E402
 from master_routes import router as master_router  # noqa: E402
 from pricing_routes import router as pricing_router  # noqa: E402
+from waste_report_drill_routes import router as waste_drill_router  # noqa: E402
 from customer_routes import router as customer_router  # noqa: E402
 from dashboard_routes import router as dashboard_router  # noqa: E402
 from staff_routes import router as staff_router  # noqa: E402
@@ -257,6 +258,7 @@ async def health():
 # Mount sub-routers under /api
 api_router.include_router(auth_router)
 api_router.include_router(master_router)
+api_router.include_router(waste_drill_router)
 api_router.include_router(pricing_router)
 api_router.include_router(customer_router)
 api_router.include_router(dashboard_router)

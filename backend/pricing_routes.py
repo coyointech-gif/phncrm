@@ -348,19 +348,31 @@ _INV_DAY = {"$let": {"vars": {"v": {"$toString": {"$ifNull": ["$date", "$created
     {"$substrCP": ["$$v", 0, 10]}]}}}
 
 
+_SVC_DAY = {"$let": {"vars": {"v": {"$toString": {"$ifNull": ["$service_date", "$service_completed_at"]}}}, "in": {"$cond": [
+    {"$gt": [{"$indexOfCP": ["$$v", "T"]}, 0]},
+    {"$dateToString": {"format": "%Y-%m-%d", "timezone": "+05:30",
+                       "date": {"$dateFromString": {"dateString": "$$v", "onError": None}}}},
+    {"$substrCP": ["$$v", 0, 10]}]}}}
+
+
+def waste_inv_match(tid: str, f: str, t: str, date_basis: str = "invoice", extra: Optional[dict] = None) -> list:
+    return [
+        {"$match": {"tenant_id": tid, "payment_status": {"$ne": "draft"}, "status": {"$ne": "draft"}, **(extra or {})}},
+        {"$addFields": {"_day": _SVC_DAY if date_basis == "service" else _INV_DAY}},
+        {"$match": {"_day": {"$gte": f, "$lte": t}}},
+    ]
+
+
 async def _build_waste_report(tid: str, period: str,
-                                from_s: Optional[str], to_s: Optional[str]) -> dict:
+                                from_s: Optional[str], to_s: Optional[str],
+                                date_basis: str = "invoice", extra: Optional[dict] = None) -> dict:
     """Aggregate waste movement from invoices.items (the source of truth for
     what's been billed — covers manual invoices, staff app, office/admin).
     Revenue/cost/profit derive from actual billed amounts combined with
     master `vendor_rate` for the disposal/resale side.
     """
     f, t = _date_bounds(period, from_s, to_s)
-    inv_match = [
-        {"$match": {"tenant_id": tid, "payment_status": {"$ne": "draft"}, "status": {"$ne": "draft"}}},
-        {"$addFields": {"_day": _INV_DAY}},
-        {"$match": {"_day": {"$gte": f, "$lte": t}}},
-    ]
+    inv_match = waste_inv_match(tid, f, t, date_basis, extra)
     pipeline = inv_match + [
         {"$unwind": "$items"},
         {"$match": {"items.waste_type_id": {"$ne": None}}},
@@ -474,8 +486,42 @@ async def _build_waste_report(tid: str, period: str,
         totals[k] = round(totals[k], 2) if isinstance(totals[k], float) else totals[k]
     rows.sort(key=lambda r: (-r["profit"], r["waste_name"]))
     return {"from": f, "to": t, "period": period,
-            "source": "invoices", "date_basis": "invoice date (IST), drafts excluded",
+            "source": "invoices",
+            "date_basis": f"{'service' if date_basis == 'service' else 'invoice'} date (IST), drafts excluded",
             "rows": rows, "totals": totals}
+
+
+def _csv_ids(v: Optional[str]) -> list:
+    return [x for x in (v or "").split(",") if x.strip()][:500]
+
+
+def waste_filters(date_basis: str = "invoice", states: Optional[str] = None, districts: Optional[str] = None,
+                  lsgds: Optional[str] = None, zones: Optional[str] = None, wards: Optional[str] = None,
+                  field_staff: Optional[str] = None) -> dict:
+    if date_basis not in ("invoice", "service"):
+        raise HTTPException(400, "invalid date_basis")
+    return {"date_basis": date_basis, "states": _csv_ids(states), "districts": _csv_ids(districts),
+            "lsgds": _csv_ids(lsgds), "zones": _csv_ids(zones), "wards": _csv_ids(wards),
+            "field_staff": _csv_ids(field_staff)}
+
+
+async def waste_scope_match(tid: str, flt: dict) -> dict:
+    """Invoice match for location (via customer) + bill field-staff filters."""
+    m: dict = {}
+    cq: dict = {}
+    for k, fld in (("states", "state_id"), ("districts", "district_id"), ("lsgds", "lsgd_id"), ("wards", "ward_id")):
+        if flt[k]:
+            cq[fld] = {"$in": flt[k]}
+    if flt["zones"]:
+        zw = [z["ward_id"] async for z in db.health_zone_wards.find(
+            {"tenant_id": tid, "zone_id": {"$in": flt["zones"]}}, {"_id": 0, "ward_id": 1})]
+        cq["$or"] = [{"zone_id": {"$in": flt["zones"]}}, {"ward_id": {"$in": zw}}]
+    if cq:
+        ids = [c["id"] async for c in db.customers.find({"tenant_id": tid, **cq}, {"_id": 0, "id": 1})]
+        m["customer_id"] = {"$in": ids}
+    if flt["field_staff"]:
+        m["field_staff_id"] = {"$in": flt["field_staff"]}
+    return m
 
 
 @router.get("/waste-types/report")
@@ -483,11 +529,13 @@ async def waste_types_report(
     period: str = "monthly",
     from_: Optional[str] = None,
     to: Optional[str] = None,
+    flt: dict = Depends(waste_filters),
     user: dict = Depends(get_current_user),
 ):
     if period not in ("daily", "weekly", "monthly", "yearly", "custom"):
         raise HTTPException(400, "invalid period")
-    return await _build_waste_report(user["tenant_id"], period, from_, to)
+    return await _build_waste_report(user["tenant_id"], period, from_, to, flt["date_basis"],
+                                     await waste_scope_match(user["tenant_id"], flt))
 
 
 @router.get("/waste-types/report.csv")
@@ -495,9 +543,11 @@ async def waste_types_report_csv(
     period: str = "monthly",
     from_: Optional[str] = None,
     to: Optional[str] = None,
+    flt: dict = Depends(waste_filters),
     user: dict = Depends(get_current_user),
 ):
-    data = await _build_waste_report(user["tenant_id"], period, from_, to)
+    data = await _build_waste_report(user["tenant_id"], period, from_, to, flt["date_basis"],
+                                     await waste_scope_match(user["tenant_id"], flt))
     buf = io.StringIO()
     w = SafeCsvWriter(buf)
     w.writerow(["Waste Report (from invoices)",
@@ -540,9 +590,11 @@ async def waste_types_report_pdf(
     period: str = "monthly",
     from_: Optional[str] = None,
     to: Optional[str] = None,
+    flt: dict = Depends(waste_filters),
     user: dict = Depends(get_current_user),
 ):
-    data = await _build_waste_report(user["tenant_id"], period, from_, to)
+    data = await _build_waste_report(user["tenant_id"], period, from_, to, flt["date_basis"],
+                                     await waste_scope_match(user["tenant_id"], flt))
     tenant = await db.tenants.find_one({"id": user["tenant_id"]}, {"_id": 0}) or {}
     from pdf_service import generate_waste_report_pdf  # lazy import
     pdf = generate_waste_report_pdf(data, tenant, period)
