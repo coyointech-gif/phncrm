@@ -697,11 +697,13 @@ def _month_bounds(month: str) -> tuple:
 # terminates the day (logout endpoints or duty end) is treated as a logout.
 _LOGIN_ACTIONS = {
     "auth.login", "auth.login.otp_verified",
-    "staff.login", "workforce.duty.start",
+    "staff.login", "workforce.duty.start", "my_duty.start",
 }
 _LOGOUT_ACTIONS = {
-    "auth.logout", "staff.logout", "workforce.duty.end",
+    "auth.logout", "staff.logout", "workforce.duty.end", "my_duty.end",
 }
+SUMMARY_CUSTOMERS = "__customers__"
+SUMMARY_SYSTEM = "__system__"
 
 
 def _is_login_action(a: str) -> bool:
@@ -872,47 +874,90 @@ async def _aggregate_activity(tid: str, start: datetime, end: datetime,
             if matcher(action):
                 cell["buckets"][label] += r["n"]
 
-    # Hydrate user names + roles
-    user_ids = [u for u in per_user.keys() if u and u != "unknown"]
-    users = await db.users.find(
-        {"tenant_id": tid, "id": {"$in": user_ids}},
-        {"_id": 0, "id": 1, "name": 1, "role": 1, "email": 1},
-    ).to_list(1000)
-    umap = {u["id"]: u for u in users}
+    # Hydrate names: office users → field staff; customers / system merge into summary rows.
+    ids = [u for u in per_user.keys() if u and u != "unknown"]
+    umap = {u["id"]: u async for u in db.users.find(
+        {"tenant_id": tid, "id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "role": 1, "email": 1})}
+    rest = [u for u in ids if u not in umap]
+    if rest:
+        async for f in db.field_staff.find({"tenant_id": tid, "id": {"$in": rest}},
+                                           {"_id": 0, "id": 1, "name": 1, "phone": 1}):
+            umap[f["id"]] = {"name": f.get("name") or f"Staff · {(f.get('phone') or '')[-4:]}",
+                             "role": "field_staff"}
+    rest = [u for u in rest if u not in umap]
+    cust_ids = set()
+    if rest:
+        cust_ids = {c["id"] async for c in db.customers.find(
+            {"tenant_id": tid, "id": {"$in": rest}}, {"_id": 0, "id": 1})}
+    summary = {
+        SUMMARY_CUSTOMERS: {"name": "Customers (self-service)", "role": "summary"},
+        SUMMARY_SYSTEM: {"name": "System / online payments", "role": "summary"},
+    }
+    merged: dict = {}
+    for uid, cell in per_user.items():
+        if uid not in umap:
+            key = SUMMARY_CUSTOMERS if uid in cust_ids else SUMMARY_SYSTEM
+            m = merged.setdefault(key, {"actions": {}, "buckets": {b[0]: 0 for b in BUCKETS},
+                                        "total": 0, "members": 0})
+            m["members"] += 1
+            m["total"] += cell["total"]
+            for k, v in cell["actions"].items():
+                m["actions"][k] = m["actions"].get(k, 0) + v
+            for k, v in cell["buckets"].items():
+                m["buckets"][k] += v
     result = []
     for uid, cell in per_user.items():
-        u = umap.get(uid, {"name": "Unknown user", "role": "—"})
-        result.append({
-            "user_id": uid, "name": u.get("name"),
-            "role": u.get("role"), "email": u.get("email"),
-            "buckets": cell["buckets"], "total": cell["total"],
-            "actions": cell["actions"],
-        })
+        if uid in umap:
+            u = umap[uid]
+            result.append({"user_id": uid, "name": u.get("name"), "role": u.get("role"),
+                           "email": u.get("email"), "buckets": cell["buckets"],
+                           "total": cell["total"], "actions": cell["actions"]})
     result.sort(key=lambda r: r["total"], reverse=True)
+    for key in (SUMMARY_CUSTOMERS, SUMMARY_SYSTEM):
+        if key in merged:
+            m = merged[key]
+            result.append({"user_id": key, **summary[key], "email": None, "is_summary": True,
+                           "members": m["members"], "buckets": m["buckets"],
+                           "total": m["total"], "actions": m["actions"]})
     return {"bucket_labels": [b[0] for b in BUCKETS], "rows": result}
 
 
 async def _staff_time_totals(tid: str, start: datetime, end: datetime,
                               user_id: Optional[str] = None) -> dict:
-    """Roll up attendance / break minutes from the workforce_sessions
-    collection which records `active_ms`, `break_ms`, `inactive_ms`
-    per day per user."""
-    q = {"tenant_id": tid,
-         "session_end": {"$gte": start.isoformat(), "$lt": end.isoformat()}}
-    if user_id:
-        q["user_id"] = user_id
-    sessions = await db.workforce_sessions.find(q, {"_id": 0}).to_list(20000)
+    """Duty time per person from office (user_duty_sessions) and field
+    (staff_duty_sessions) sessions overlapping the window, with per-day
+    start / end / last-activity used for attendance."""
+    from office_staff_routes import _recalc as _office_recalc
+    win = {"start_time": {"$lt": end.isoformat()},
+           "$or": [{"end_time": None}, {"end_time": {"$gte": start.isoformat()}}]}
     by_user: dict = {}
-    for s in sessions:
-        uid = s.get("user_id") or "unknown"
-        cell = by_user.setdefault(uid, {"active_ms": 0, "break_ms": 0,
-                                          "inactive_ms": 0, "days": set()})
-        cell["active_ms"] += s.get("active_ms", 0)
-        cell["break_ms"] += s.get("break_ms", 0)
-        cell["inactive_ms"] += s.get("inactive_ms", 0)
-        if s.get("session_end"):
-            cell["days"].add(s["session_end"][:10])
-    for u, c in by_user.items():
+    for coll, key, recalc in ((db.user_duty_sessions, "user_id", _office_recalc),
+                              (db.staff_duty_sessions, "staff_id", _recalc)):
+        q = {"tenant_id": tid, **win}
+        if user_id:
+            q[key] = user_id
+        async for s in coll.find(q, {"_id": 0}).limit(5000):
+            if not s.get("end_time"):
+                s = await recalc(s)
+            uid = s.get(key) or "unknown"
+            cell = by_user.setdefault(uid, {"active_ms": 0, "break_ms": 0, "inactive_ms": 0,
+                                            "days": set(), "per_day": {}})
+            cell["active_ms"] += s.get("active_ms", 0) or 0
+            cell["break_ms"] += s.get("break_ms", 0) or 0
+            cell["inactive_ms"] += s.get("inactive_ms", 0) or 0
+            day = (s.get("start_time") or "")[:10]
+            if not day:
+                continue
+            cell["days"].add(day)
+            d = cell["per_day"].setdefault(day, {"start": None, "end": None, "last_activity": None})
+            st, en, la = s.get("start_time"), s.get("end_time"), s.get("last_activity_ts")
+            if st and (not d["start"] or st < d["start"]):
+                d["start"] = st
+            if en and (not d["end"] or en > d["end"]):
+                d["end"] = en
+            if la and (not d["last_activity"] or la > d["last_activity"]):
+                d["last_activity"] = la
+    for c in by_user.values():
         c["days"] = len(c["days"])
     return by_user
 
@@ -1189,70 +1234,76 @@ async def workforce_performance(
     ).to_list(length=None)
     attendance = _login_logout_from_logs(att_logs)
 
-    # Merge time totals onto rows
-    umap = {r["user_id"]: r for r in activity["rows"]}
-    for uid, c in time_totals.items():
-        u = umap.get(uid)
-        if not u:
-            # user has time-tracking but no audit rows in the window
-            udoc = await db.users.find_one({"id": uid, "tenant_id": tid},
-                                             {"_id": 0, "id": 1, "name": 1, "role": 1})
-            u = {"user_id": uid, "name": (udoc or {}).get("name") or "Unknown",
-                  "role": (udoc or {}).get("role"),
-                  "buckets": {b: 0 for b in activity["bucket_labels"]},
-                  "total": 0, "actions": {}}
-            activity["rows"].append(u)
-        u["active_hours"] = round(c["active_ms"] / 3600000, 1)
-        u["break_minutes"] = round(c["break_ms"] / 60000)
-        u["idle_minutes"] = round(c["inactive_ms"] / 60000)
-        u["days_worked"] = c["days"]
-    # Default fields for staff with no time-tracking
-    for r in activity["rows"]:
-        r.setdefault("active_hours", 0)
-        r.setdefault("break_minutes", 0)
-        r.setdefault("idle_minutes", 0)
-        r.setdefault("days_worked", 0)
-        att = attendance.get(r["user_id"], {})
-        r["first_login"] = att.get("first_login")
-        r["last_logout"] = att.get("last_logout")
-        r["attendance_dates"] = att.get("dates") or []
-        # Iter 220c — fall back to audit-log derived hours when the
-        # `workforce_sessions` collection has no rows for this user
-        # (office / admin staff typically don't run the mobile duty
-        # tracker). We approximate active_hours per day as
-        # `last_logout - first_login` for that same date and sum
-        # across the window. Break minutes / idle stay 0 in this
-        # mode — they need the mobile heartbeat.
-        if not r["active_hours"]:
-            per_day = (att.get("per_day") or {})
-            total_secs = 0
-            worked_days = 0
-            for _d, times in per_day.items():
-                fi = times.get("first_login")
-                lo = times.get("last_logout")
-                if not (fi and lo):
-                    continue
-                try:
-                    ft = datetime.fromisoformat(fi.replace("Z", "+00:00"))
-                    lt = datetime.fromisoformat(lo.replace("Z", "+00:00"))
-                    delta = (lt - ft).total_seconds()
-                    if delta > 0:
-                        total_secs += delta
-                        worked_days += 1
-                except Exception:
-                    continue
-            if total_secs > 0:
-                r["active_hours"] = round(total_secs / 3600, 1)
-            if not r["days_worked"] and worked_days:
-                r["days_worked"] = worked_days
-        # If we still have zero days but do have logins, at least
-        # surface the count of distinct login dates so the "Days"
-        # column isn't misleading.
-        if not r["days_worked"] and r["attendance_dates"]:
-            r["days_worked"] = len(r["attendance_dates"])
+    # Last audit activity per person per day (fallback "last logout" when nobody signs out).
+    last_act: dict = {}
+    async for r in db.audit_logs.aggregate([
+        {"$match": {"tenant_id": tid, "timestamp": {"$gte": start.isoformat(), "$lt": end.isoformat()}}},
+        {"$group": {"_id": {"u": "$user_id", "d": {"$substrBytes": ["$timestamp", 0, 10]}},
+                    "last": {"$max": "$timestamp"}}},
+    ]):
+        last_act.setdefault(r["_id"].get("u"), {})[r["_id"].get("d")] = r["last"]
 
-    activity["rows"].sort(key=lambda r: r["total"] + r["active_hours"] * 5,
-                           reverse=True)
+    umap = {r["user_id"]: r for r in activity["rows"]}
+    staff_rows = [r for r in activity["rows"] if not r.get("is_summary")]
+    summary_rows = [r for r in activity["rows"] if r.get("is_summary")]
+    for uid, c in time_totals.items():
+        if uid in umap:
+            continue
+        udoc = await db.users.find_one({"id": uid, "tenant_id": tid}, {"_id": 0, "name": 1, "role": 1})
+        if not udoc:
+            f = await db.field_staff.find_one({"id": uid, "tenant_id": tid}, {"_id": 0, "name": 1})
+            udoc = {"name": (f or {}).get("name"), "role": "field_staff"} if f else None
+        if not udoc:
+            continue
+        u = {"user_id": uid, "name": udoc.get("name") or "Staff", "role": udoc.get("role"),
+             "buckets": {b: 0 for b in activity["bucket_labels"]}, "total": 0, "actions": {}}
+        umap[uid] = u
+        staff_rows.append(u)
+
+    for r in staff_rows:
+        uid = r["user_id"]
+        c = time_totals.get(uid) or {}
+        att = attendance.get(uid, {})
+        sess_days = c.get("per_day") or {}
+        days = sorted(set(att.get("per_day", {}).keys()) | set(sess_days.keys()))
+        first_login = last_logout = None
+        inferred = False
+        worked = 0.0
+        for d in days:
+            a = (att.get("per_day") or {}).get(d, {})
+            sd = sess_days.get(d, {})
+            fi = min([t for t in (a.get("first_login"), sd.get("start")) if t], default=None)
+            lo = max([t for t in (a.get("last_logout"), sd.get("end")) if t], default=None)
+            day_inferred = False
+            if not lo:
+                lo = max([t for t in (sd.get("last_activity"), (last_act.get(uid) or {}).get(d)) if t],
+                         default=None)
+                day_inferred = bool(lo)
+            if fi and (not first_login or fi < first_login):
+                first_login = fi
+            if lo and (not last_logout or lo > last_logout):
+                last_logout, inferred = lo, day_inferred
+            if fi and lo and not c:
+                try:
+                    delta = (datetime.fromisoformat(lo.replace("Z", "+00:00"))
+                             - datetime.fromisoformat(fi.replace("Z", "+00:00"))).total_seconds()
+                    worked += max(0.0, delta)
+                except ValueError:
+                    pass
+        r["active_hours"] = round((c.get("active_ms", 0) / 3600000) if c else worked / 3600, 1)
+        r["break_minutes"] = round(c.get("break_ms", 0) / 60000)
+        r["idle_minutes"] = round(c.get("inactive_ms", 0) / 60000)
+        r["days_worked"] = len(days)
+        r["first_login"] = first_login
+        r["last_logout"] = last_logout
+        r["last_logout_inferred"] = inferred
+        r["attendance_dates"] = days
+    for r in summary_rows:
+        r.update(active_hours=0, break_minutes=0, idle_minutes=0, days_worked=0,
+                 first_login=None, last_logout=None, last_logout_inferred=False, attendance_dates=[])
+
+    staff_rows.sort(key=lambda r: r["total"] + r["active_hours"] * 5, reverse=True)
+    activity["rows"] = staff_rows + summary_rows
     return {"label": label, "attendance": attendance, **activity}
 
 

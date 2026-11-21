@@ -172,7 +172,7 @@ export default function PerformanceTracking() {
 
         {data && (
           <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-2" data-testid="perf-grand">
-            <SumStat label="Staff tracked" value={rows.length}/>
+            <SumStat label="Staff tracked" value={rows.filter(r => !r.is_summary).length}/>
             <SumStat label="Working hours" value={grand.working_hours.toFixed(1)}/>
             <SumStat label="Break minutes" value={grand.break_mins}/>
             <SumStat label="Activities logged" value={grand.activities}/>
@@ -185,7 +185,7 @@ export default function PerformanceTracking() {
            data-testid="perf-table-card">
         <div className="px-5 py-3 border-b border-[#E5E2D9] text-[10px] uppercase tracking-[0.2em] text-[#5C5A55] flex justify-between">
           <span><ChartLineUp size={13} className="inline mr-1"/> Per-staff performance · {data?.label || "…"}</span>
-          <span>{rows.length} staff shown</span>
+          <span>{rows.filter(r => !r.is_summary).length} staff shown</span>
         </div>
         <div className="overflow-x-auto max-h-[70vh]">
           <table className="w-full text-xs" data-testid="perf-table">
@@ -204,21 +204,28 @@ export default function PerformanceTracking() {
               </tr>
             </thead>
             <tbody>
+              {rows.some(r => r.last_logout_inferred) && (
+                <tr><td colSpan={7 + labels.length} className="px-3 py-1.5 text-[10px] text-[#8A8780] bg-[#FBFAF7]" data-testid="perf-logout-note">
+                  ~ = no sign-out or End duty recorded; shows the last activity of the day.</td></tr>
+              )}
               {rows.length === 0 && (
                 <tr><td colSpan={7 + labels.length} className="px-5 py-8 text-center text-[#8A8780]">No activity in this window.</td></tr>
               )}
               {rows.map((r, i) => (
                 <tr key={r.user_id} data-testid={`perf-row-${r.user_id}`}
-                    className={i % 2 ? "bg-white" : "bg-[#FAFAF7]"}>
+                    className={r.is_summary ? "bg-[#F3F1EA] text-[#5C5A55] italic border-t border-[#E5E2D9]" : i % 2 ? "bg-white" : "bg-[#FAFAF7]"}>
                   <td className="px-3 py-2">
                     <div className="font-medium text-[#1A1A1A]">{r.name || r.user_id?.slice(0,8)}</div>
                     <span className={`inline-block text-[9px] uppercase tracking-[0.12em] font-semibold px-1.5 rounded border ${ROLE_STYLE[r.role] || "bg-[#F0EFEA] text-[#5C5A55] border-[#E5E2D9]"}`}>
-                      {(r.role || "—").replace(/_/g, " ")}
+                      {r.is_summary ? `not staff · ${r.members} ${r.members === 1 ? "account" : "accounts"}` : (r.role || "—").replace(/_/g, " ")}
                     </span>
                   </td>
                   <td className="px-2 py-2 text-right font-mono">{r.days_worked}</td>
                   <td className="px-2 py-2 text-right font-mono text-[11px] whitespace-nowrap">{fmtTs(r.first_login)}</td>
-                  <td className="px-2 py-2 text-right font-mono text-[11px] whitespace-nowrap">{fmtTs(r.last_logout)}</td>
+                  <td className="px-2 py-2 text-right font-mono text-[11px] whitespace-nowrap" data-testid={`perf-logout-${r.user_id}`}
+                      title={r.last_logout_inferred ? "No sign-out recorded — last activity of the day" : undefined}>
+                    {r.last_logout_inferred ? "~" : ""}{fmtTs(r.last_logout)}
+                  </td>
                   <td className="px-2 py-2 text-right font-mono">{r.active_hours.toFixed(1)}</td>
                   <td className="px-2 py-2 text-right font-mono">{r.break_minutes}</td>
                   {labels.map(l => (
