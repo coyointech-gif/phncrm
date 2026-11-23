@@ -13828,3 +13828,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - StaffBriefingPopup.jsx (office/office_staff): morning once/day, evening from 17:00 IST until summary saved; security warning; duty guidance.
 - Fixed: /my-duty/start body now optional (topbar Start duty was failing 422).
 - Open: resolved_at not set from day-summary; PUT without status reactivates; duty_date UTC; popup Start button stale if duty auto-started.
+
+## 2026-06 · Multi-package manual invoice, draft extras qty, planner staff/drop locations (iteration_301: 10/10)
+- ManualInvoiceIn.additional_packages [{package_id, waste_lines}] → each via _calc_items with "━ Additional package" header; AdditionalPackages.jsx + live preview.
+- Extras grouped (qty N) in _calc_items; DraftInvoiceEditor qty steppers; InvoicesPending "Bill lines" column.
+- Planner: all non-inactive staff; route-depots also returns Master Control drop_locations (source drop); (0,0) customer GPS ignored.
+- Preview excess GST now mirrors backend (default rate when package item has 0%).

@@ -434,7 +434,6 @@ export default function DraftInvoiceEditor({ invoiceId, onClose, onSaved }) {
                         </div>
                       );
                     })}
-                    ))}
                   </div>
                 </div>
               )}

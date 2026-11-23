@@ -1,0 +1,36 @@
+{
+  "summary": "Iter 301: tested (1) manual invoice additional packages (API + UI), (2) draft extras grouping (API preview/PUT + Invoice Pending Bill lines + editor steppers), (3) SR Map & route planner staff list / saved+drop depots / (0,0) customer location. All 3 features work. 10/10 pytest pass. Fixed 2 trivial UI typos. One pre-existing preview-vs-saved GST mismatch found on package excess lines.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/finance/invoices (_calc_items excess line)", "issue": "Excess line gets GST metadata only if the package item gst_percent > 0. Otherwise the backend charges the tenant default 18%, but the frontend preview (Invoices.jsx computeLines) always sets line_gst_percent=pi.gst_percent (0), so it shows 0% GST. Repro: RED DROP + extra RED STAR with Baby Diapers 7kg (2kg over x Rs50 = Rs100 excess). Preview Total due = Rs580; saved invoice total = Rs598 (+18 GST on the excess). This applies to primary-package excess too, so it predates this change."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "DraftInvoiceEditor extras", "issue": "Stray literal text '))}' showed under the Extra charges list (leftover JSX). FIXED by testing agent.", "selector": "draft-extra-*", "priority": "LOW"},
+      {"component": "InvoicesPending DraftLines", "issue": "Float noise in kg (e.g. '5.3999999999999995 kg'). FIXED: rounded to 3 dp in lineQty.", "selector": "ip-draft-lines-{id}", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Manual invoice live preview vs saved", "issue": "Preview total is lower than the saved total when a package excess line has item gst_percent 0 (see backend minor issue)", "affected_selectors": ["inv-save"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter301_extra_pkgs_drafts_route.py", "/app/test_reports/pytest/iter301.xml"],
+  "action_items": [
+    "Make the manual-invoice preview match the backend for excess-line GST. Either set line_gst_percent on the frontend only when pi.gst_percent > 0 (so it falls back to the tenant default like the backend), or make the backend always attach the item's own GST % (including 0). Pick one rule and apply it on both sides.",
+    "Data note: drop location 'Kazhakkottam Drop' has lat 5.3 / lng 75.2, which is in the ocean, probably a typo for about 8.57/76.87. Ask the user to fix it in Master Control."
+  ],
+  "critical_code_review_comments": [
+    "finance_routes.py create_manual_invoice: the additional_packages loop re-fetches each package and then _calc_items fetches it twice more (3 DB reads per package). Fine at max 10, but could be trimmed.",
+    "Additional packages are not passed product_lines/extras, which is intended (one waste list and quota per package).",
+    "finance_routes.py is 3038 lines and Invoices.jsx is 2334 lines, well over the 700-line guideline. They should be split.",
+    "DraftInvoiceEditor extras + stepper has no upper limit. Low risk."
+  ],
+  "updated_files": ["/app/frontend/src/pages/finance/DraftInvoiceEditor.jsx", "/app/frontend/src/pages/finance/InvoicesPending.jsx", "/app/backend/tests/test_iter301_extra_pkgs_drafts_route.py"],
+  "success_rate": {"backend": "100%", "frontend": "95%"},
+  "seed_data_creation": "Temporary only: 3 TEST_iter301 invoices (2 API, 1 UI) and 1 draft copy TEST_iter301_draftcopy, used so the original TEST187 draft was not changed. All deleted by id. The pytest module deletes its own invoices by id via pymongo, because there is no invoice DELETE API.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Verified: 2 packages walk-in = Rs480. Extra package excess and the '━ Additional package' header work. Invalid package returns 400. More than 10 extra packages returns 422. Preview groups extras (qty 5, Rs250). Editing a draft copy via UI + then saving kept the EX1 count of 5. Bill lines show 'x 3' for old ungrouped drafts. srp-staff lists all 9 staff (active + on_duty), sorted. srp-depot has groups 'Saved start points' (Main Office) and 'Drop locations (Master Control)' (2). The delete button shows only for saved points. DELETE on a drop id returns 404. _extract_customer_location returns None for (0,0)."
+}

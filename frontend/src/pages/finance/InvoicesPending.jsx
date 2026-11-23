@@ -492,7 +492,7 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit, sel,
   );
 };
 
-const lineQty = (it) => (it.qty_kg != null ? `${Number(it.qty_kg)} kg` : typeof it.qty === "number" ? it.qty : it.qty || it.quantity || "");
+const lineQty = (it) => (it.qty_kg != null ? `${Math.round(Number(it.qty_kg) * 1000) / 1000} kg` : typeof it.qty === "number" ? it.qty : it.qty || it.quantity || "");
 function DraftLines({ items, id }) {
   const grouped = [];
   const idx = {};

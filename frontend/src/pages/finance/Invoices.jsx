@@ -946,8 +946,7 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
             label: `Excess: ${pi.category} (${overage} kg × ₹${excessRate}/kg)`,
             qty: `${overage}kg`, rate: excessRate, amount: amt,
             transaction_type: "CHARGE",
-            line_gst_percent: piPct,
-            line_gst_inclusive: piIncl,
+            ...(piPct > 0 ? { line_gst_percent: piPct, line_gst_inclusive: piIncl } : {}),
           });
           out.sub += amt;
         }
