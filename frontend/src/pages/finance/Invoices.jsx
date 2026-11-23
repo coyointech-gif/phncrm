@@ -14,6 +14,7 @@ import {
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { DueReminderDialog } from "./DueReminderDialog";
+import { AdditionalPackages } from "./AdditionalPackages";
 import { dmy } from "../../lib/dates";
 import { gstLabel } from "../../lib/utils";
 import WalletDeductPanel from "./WalletDeductPanel";
@@ -770,6 +771,7 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
   const [dueDate, setDueDate] = useState(initial?.service_date || todayIso());
   const [fieldStaffId, setFieldStaffId] = useState(initial?.field_staff_id || "");
   const [extraSegments, setExtraSegments] = useState([]); // [{date, field_staff_id, label, amount}]
+  const [extraPkgs, setExtraPkgs] = useState([]); // [{package_id, waste_lines}]
   // Iter 41 · Manual-invoice QR toggle. When ON, the entered codes get
   // "collected" + chain-of-custody-linked on save.
   const [attachQr, setAttachQr] = useState(false);
@@ -978,6 +980,13 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
       packageId, wasteLines, productLines, extraIds,
     });
     let items = [...primary.items];
+    extraPkgs.forEach(ep => {
+      const pk = packages.find(p => p.id === ep.package_id);
+      if (!pk) return;
+      const c = computeLines({ packageId: ep.package_id, wasteLines: ep.waste_lines || [] });
+      items.push({ label: `━ Additional package: ${pk.name}`, qty: "", rate: 0, amount: 0, is_segment_header: true, transaction_type: "CHARGE" });
+      c.items.forEach(it => items.push({ ...it, label: `  ${it.label}` }));
+    });
     extraSegments.forEach(seg => {
       const c = computeLines({
         packageId: seg.package_id,
@@ -1034,7 +1043,7 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [packageId, wasteLines, productLines, extraIds, discType, discValue,
-       extraSegments,
+       extraSegments, extraPkgs,
        packages, wasteTypes, products, charges, settings, fieldStaff]);
 
   // Iter 238 · Duplicate guardrail — split submit into two phases so we
@@ -1060,6 +1069,11 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
         discount_type: discType || null,
         discount_value: Number(discValue) || 0,
         discount_reason: discReason.trim() || null,
+        additional_packages: extraPkgs.filter(p => p.package_id).map(p => ({
+          package_id: p.package_id,
+          waste_lines: (p.waste_lines || []).filter(l => Number(l.quantity_kg) > 0)
+            .map(l => ({ waste_type_id: l.waste_type_id, quantity_kg: Number(l.quantity_kg) })),
+        })),
         consolidated_segments: extraSegments
           .filter(s => s.service_date && (
             (s.package_id || s.waste_lines?.length || s.product_lines?.length || s.extra_charge_ids?.length)
@@ -1423,6 +1437,8 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
 
               {wasteLines.length === 0 && <div className="text-xs text-[#8A8780]">None.</div>}
             </div>
+
+            <AdditionalPackages value={extraPkgs} onChange={setExtraPkgs} packages={packages} wasteTypes={wasteTypes}/>
 
             <div className="border border-[#E5E2D9] rounded-md p-4">
               <div className="flex items-center justify-between mb-3">

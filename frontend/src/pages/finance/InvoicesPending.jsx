@@ -404,6 +404,7 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit, sel,
               <th className="text-left px-3 py-2.5">Customer</th>
               <th className="text-left px-3 py-2.5">Field staff</th>
               <th className="text-left px-3 py-2.5">Bags</th>
+              <th className="text-left px-3 py-2.5">Bill lines</th>
               <th className="text-right px-3 py-2.5">Total</th>
               <th className="text-right px-3 py-2.5">Created</th>
               <th className="text-right px-5 py-2.5">Action</th>
@@ -447,6 +448,7 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit, sel,
                     <div className="text-[9px] text-[#8A8780] uppercase">{d.field_bag_type}</div>
                   )}
                 </td>
+                <td className="px-3 py-3 text-[11px] min-w-[220px]"><DraftLines items={d.items} id={d.id}/></td>
                 <td className="px-3 py-3 text-right font-mono text-[12px] font-semibold">₹{Number(d.total || 0).toFixed(2)}</td>
                 <td className="px-3 py-3 text-right text-[11px] text-[#8A8780]">
                   <div className="inline-flex items-center gap-1"><Calendar size={10}/>{dmyhm(d.created_at)}</div>
@@ -489,3 +491,33 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit, sel,
     </div>
   );
 };
+
+const lineQty = (it) => (it.qty_kg != null ? `${Number(it.qty_kg)} kg` : typeof it.qty === "number" ? it.qty : it.qty || it.quantity || "");
+function DraftLines({ items, id }) {
+  const grouped = [];
+  const idx = {};
+  (items || []).forEach((it) => {
+    const label = it.label || it.description || it.name || "Item";
+    const isUnit = typeof it.qty === "number" || it.qty == null;
+    const k = isUnit && it.qty_kg == null ? `${label}|${it.rate}` : null;
+    if (k && idx[k] != null) {
+      const g = grouped[idx[k]];
+      g.qty += Number(it.qty || 1); g.amount += Number(it.amount || 0);
+    } else {
+      if (k) idx[k] = grouped.length;
+      grouped.push({ label, unit: !!k, qty: k ? Number(it.qty || 1) : lineQty(it), rate: it.rate, amount: Number(it.amount || 0) });
+    }
+  });
+  if (!grouped.length) return <span className="text-[#8A8780]">—</span>;
+  return (
+    <div className="space-y-0.5" data-testid={`ip-draft-lines-${id}`}>
+      {grouped.map((g, i) => (
+        <div key={i} className="flex gap-2 leading-tight">
+          <span className="flex-1 truncate" title={g.label}>{g.label}</span>
+          <span className="font-mono text-[#1A1A1A] whitespace-nowrap">{g.unit ? `× ${g.qty}` : g.qty}</span>
+          <span className="font-mono text-[#5C5A55] w-16 text-right">₹{g.amount.toFixed(0)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -118,9 +118,13 @@ function StartPicker({ mode, setMode, depots, depotId, setDepotId, staffId, pick
         <div className="flex gap-1">
           <select value={depotId} onChange={e => setDepotId(e.target.value)} className={inputCls} data-testid="srp-depot">
             <option value="">{depots.length ? "Choose saved location" : "No saved locations yet — use Pick on map"}</option>
-            {depots.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            {["saved", "drop"].map(src => depots.some(d => d.source === src) && (
+              <optgroup key={src} label={src === "drop" ? "Drop locations (Master Control)" : "Saved start points"}>
+                {depots.filter(d => d.source === src).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </optgroup>
+            ))}
           </select>
-          {depotId && <button onClick={() => onDeleteDepot(depotId)} title="Remove saved location" data-testid="srp-depot-delete"
+          {depotId && depots.find(d => d.id === depotId)?.source === "saved" && <button onClick={() => onDeleteDepot(depotId)} title="Remove saved location" data-testid="srp-depot-delete"
                               className="h-9 w-9 shrink-0 rounded-md border border-[#E5E2D9] inline-flex items-center justify-center text-[#B91C1C]"><Trash size={14}/></button>}
         </div>
       )}
@@ -198,7 +202,8 @@ export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange 
   useEffect(() => {
     loadDepots();
     api.get("/staff").then(r => setStaff((Array.isArray(r.data) ? r.data : r.data?.items || [])
-      .filter(s => !s.status || s.status === "active"))).catch(() => {});
+      .filter(s => !["inactive", "terminated", "suspended", "deleted", "resigned"].includes(s.status))
+      .sort((a, b) => (a.name || "").localeCompare(b.name || "")))).catch(() => {});
   }, []);
   useEffect(() => {
     setStaffPt(null);

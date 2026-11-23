@@ -164,6 +164,8 @@ def _extract_customer_location(cust: dict) -> Optional[dict]:
         return None
     if not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
         return None
+    if abs(lat) < 1 and abs(lng) < 1:  # blank (0,0) placeholder
+        return None
     return {"lat": lat, "lng": lng}
 
 

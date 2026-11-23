@@ -92,6 +92,11 @@ class ConsolidatedSegmentIn(BaseModel):
     amount: Optional[float] = None
 
 
+class ExtraPackageIn(BaseModel):
+    package_id: str
+    waste_lines: List[WasteItem] = []
+
+
 class ManualInvoiceIn(BaseModel):
     customer_id: Optional[str] = None
     walkin_name: Optional[str] = None
@@ -106,6 +111,7 @@ class ManualInvoiceIn(BaseModel):
     due_date: Optional[str] = None      # YYYY-MM-DD (payment due)
     field_staff_id: Optional[str] = None
     consolidated_segments: List[ConsolidatedSegmentIn] = []
+    additional_packages: List[ExtraPackageIn] = Field(default_factory=list, max_length=10)
     # Iter 41 — Manual-invoice QR toggle: office staff can attach existing
     # QR bags to a manual invoice so chain-of-custody is preserved even for
     # office-created bills. Each entry gets `collected` on save.
@@ -402,12 +408,16 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
             items.append({"label": f"Distance {body.distance_km}km", "qty": f"{billable} km", "rate": rate, "amount": amt})
             subtotal += amt
 
+    extra_counts: dict = {}
     for eid in body.extra_charge_ids:
+        extra_counts[eid] = extra_counts.get(eid, 0) + 1
+    for eid, n in extra_counts.items():
         ec = await db.extra_charges.find_one({"id": eid, "tenant_id": tenant_id}, {"_id": 0})
         if not ec:
             raise HTTPException(400, f"Invalid extra_charge {eid}")
-        amt = float(ec["amount"])
-        items.append({"label": f"Extra: {ec['type']}", "qty": 1, "rate": amt, "amount": amt})
+        rate = float(ec["amount"])
+        amt = rate * n
+        items.append({"label": f"Extra: {ec['type']}", "qty": n, "rate": rate, "amount": amt})
         subtotal += amt
 
     for pl in body.product_lines:
@@ -594,6 +604,19 @@ async def create_manual_invoice(body: ManualInvoiceIn, request: Request,
     calc = await _calc_items(tid, body)
     subtotal = calc["subtotal"]
     inclusive_total = calc.get("inclusive_total", 0.0)
+
+    # Additional packages on the same invoice — each with its own waste lines / quota.
+    for ep in body.additional_packages:
+        pk = await db.packages.find_one({"id": ep.package_id, "tenant_id": tid}, {"_id": 0, "name": 1})
+        if not pk:
+            raise HTTPException(400, f"Invalid package {ep.package_id}")
+        ep_calc = await _calc_items(tid, ManualInvoiceIn(customer_id=body.customer_id, walkin_name=body.walkin_name,
+                                                         package_id=ep.package_id, waste_lines=ep.waste_lines))
+        calc["items"].append({"label": f"━ Additional package: {pk.get('name')}", "qty": "", "rate": 0, "amount": 0,
+                              "transaction_type": "CHARGE", "is_segment_header": True})
+        calc["items"].extend({**it, "label": f"  {it['label']}"} for it in ep_calc["items"])
+        subtotal += ep_calc["subtotal"]
+        inclusive_total += ep_calc.get("inclusive_total", 0.0)
 
     # Consolidated date segments — compute each via the same _calc_items
     # pipeline so package + waste + products + extras work identically to

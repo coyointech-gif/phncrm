@@ -418,18 +418,22 @@ export default function DraftInvoiceEditor({ invoiceId, onClose, onSaved }) {
                 <div>
                   <div className="text-[10px] uppercase tracking-[0.2em] text-[#8A8780] mb-2">Extra charges</div>
                   <div className="space-y-1.5">
-                    {ctx.extra_charges.map((x) => (
-                      <label key={x.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                        <input type="checkbox" checked={extras.includes(x.id)}
-                                onChange={(e) => setExtras(
-                                  e.target.checked ? [...extras, x.id]
-                                    : extras.filter((y) => y !== x.id),
-                                )}
-                                data-testid={`draft-extra-${x.id}`}
-                                className="w-4 h-4 accent-[#2D5A27]"/>
-                        <span className="flex-1 truncate">{extraChargeLabel(x)}</span>
-                        <span className="text-[#8A8780] font-mono">₹{x.amount}</span>
-                      </label>
+                    {ctx.extra_charges.map((x) => {
+                      const qty = extras.filter((y) => y === x.id).length;
+                      const dec = () => { const i = extras.indexOf(x.id); if (i >= 0) { const n = [...extras]; n.splice(i, 1); setExtras(n); } };
+                      return (
+                        <div key={x.id} className="flex items-center gap-2 text-xs" data-testid={`draft-extra-${x.id}`}>
+                          <span className={`flex-1 truncate ${qty ? "font-semibold text-[#1A1A1A]" : ""}`}>{extraChargeLabel(x)}</span>
+                          <span className="text-[#8A8780] font-mono">₹{x.amount}</span>
+                          <button type="button" onClick={dec} disabled={!qty} data-testid={`draft-extra-dec-${x.id}`}
+                                  className="h-6 w-6 rounded border border-[#E5E2D9] disabled:opacity-30">−</button>
+                          <span className="w-6 text-center font-mono" data-testid={`draft-extra-qty-${x.id}`}>{qty}</span>
+                          <button type="button" onClick={() => setExtras([...extras, x.id])} data-testid={`draft-extra-inc-${x.id}`}
+                                  className="h-6 w-6 rounded border border-[#2D5A27] text-[#2D5A27]">+</button>
+                          <span className="w-16 text-right font-mono">{qty ? `₹${(qty * Number(x.amount || 0)).toFixed(0)}` : ""}</span>
+                        </div>
+                      );
+                    })}
                     ))}
                   </div>
                 </div>

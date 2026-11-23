@@ -57,8 +57,19 @@ class PlanScheduleIn(BaseModel):
 # ---------------- saved start points ----------------
 @router.get("/operations/route-depots")
 async def list_depots(user: dict = Depends(MANAGE)):
-    return await db.route_depots.find({"tenant_id": user["tenant_id"], "deleted_at": None},
-                                      {"_id": 0}).sort("name", 1).to_list(100)
+    saved = await db.route_depots.find({"tenant_id": user["tenant_id"], "deleted_at": None},
+                                       {"_id": 0}).sort("name", 1).to_list(100)
+    for d in saved:
+        d["source"] = "saved"
+    drops = []
+    async for d in db.drop_locations.find({"tenant_id": user["tenant_id"]},
+                                          {"_id": 0, "id": 1, "name": 1, "latitude": 1, "longitude": 1}).sort("name", 1):
+        try:
+            drops.append({"id": d["id"], "name": d.get("name") or "Drop location", "source": "drop",
+                          "lat": float(d["latitude"]), "lng": float(d["longitude"])})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return saved + drops
 
 
 @router.post("/operations/route-depots")
@@ -165,7 +176,7 @@ def _cust_loc(c: dict) -> Optional[dict]:
         return loc
     try:
         lat, lng = float(c.get("latitude")), float(c.get("longitude"))
-        return {"lat": lat, "lng": lng}
+        return None if abs(lat) < 1 and abs(lng) < 1 else {"lat": lat, "lng": lng}
     except (TypeError, ValueError):
         return None
 
