@@ -245,6 +245,7 @@ import StaffDuty from "./pages/staff-app/StaffDuty";
 import StaffTasks from "./pages/staff-app/StaffTasks";
 import StaffTaskDetail from "./pages/staff-app/StaffTaskDetail";
 import StaffPOS from "./pages/staff-app/StaffPOS";
+import StaffStore from "./pages/staff-app/StaffStore";
 import StaffDeliveries from "./pages/staff-app/StaffDeliveries";
 import TrainingAcademy from "./pages/training/TrainingAcademy";
 import {
@@ -417,6 +418,7 @@ function App() {
                 <Route path="team" element={<StaffTeamTasks />} />
                 <Route path="deliveries" element={<StaffDeliveries />} />
                 <Route path="pos" element={<StaffPOS />} />
+                <Route path="store" element={<StaffStore />} />
                 <Route path="airq" element={<Navigate to="/staff-app" replace />} />
                 <Route path="printer" element={<PrinterSettings />} />
                 <Route path="scale" element={<ScaleSettings />} />

@@ -3,16 +3,17 @@ import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
 import { useAuth } from "../../lib/auth";
+import { StockAssignTab } from "./StockAssignTab";
 import {
   QrCode, Package as PackageIcon, Printer, UserPlus, ChatCircleDots,
   FileText, Scan, Plus, ArrowsClockwise, Download, WhatsappLogo, Trash,
   Database,
 } from "@phosphor-icons/react";
 
-const TABS = ["generate", "batches", "print", "assign", "requests", "challans", "tracking", "audit"];
+const TABS = ["generate", "batches", "print", "assign", "stock", "requests", "challans", "tracking", "audit"];
 const TAB_LABELS = {
   generate: "Generate", batches: "Batches", print: "Print Center",
-  assign: "Customer Assign", requests: "Bag Requests",
+  assign: "Customer Assign", stock: "Assign Stock", requests: "Bag Requests",
   challans: "Challan / E-Bill", tracking: "Tracking",
 };
 
@@ -76,6 +77,7 @@ export default function QrInventory() {
                                         gotoChallans={() => setTab("challans")}
                                         prefill={assignPrefill}
                                         onPrefillConsumed={() => setAssignPrefill(null)}/>}
+      {tab === "stock" && <StockAssignTab onDone={loadInv}/>}
       {tab === "requests" && <RequestsTab onAssign={handleAssignFromRequest}/>}
       {tab === "challans" && <ChallansTab onDone={loadInv}/>}
       {tab === "tracking" && <TrackingTab onDone={loadInv}/>}

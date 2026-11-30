@@ -178,7 +178,7 @@ export function BagRequestModal({ onClose, onCreated }) {
     waste_category: "BMW", colour_code: "yellow",
     quantity: 10, notes: "",
     acknowledged: true,
-    payment_mode: "cod",
+    payment_mode: "online",
   });
   const [busy, setBusy] = useState(false);
   const [showFull, setShowFull] = useState(false);
@@ -450,10 +450,9 @@ export function BagRequestModal({ onClose, onCreated }) {
           {/* Payment mode */}
           <div>
             <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">Payment</label>
-            <div className="grid grid-cols-2 gap-2 mt-1">
+            <div className="grid grid-cols-1 gap-2 mt-1">
               {[
                 {v:"online", l:"Pay online", h:"UPI · Cards · Wallets"},
-                {v:"cod",    l:"Cash on delivery", h:"Pay to staff on handover"},
               ].map(o => (
                 <button key={o.v} type="button" onClick={() => setF(s => ({...s, payment_mode: o.v}))}
                         data-testid={`me-bag-req-pay-${o.v}`}

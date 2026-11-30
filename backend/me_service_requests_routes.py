@@ -1217,7 +1217,7 @@ class MeBagRequestIn(BaseModel):
     #    the hosted page (UPI apps, cards, netbanking, wallets).
     #  * "cod"    → paid to field staff on delivery; invoice stays
     #    `payment_status=unpaid` until office marks it collected.
-    payment_mode: Literal["online", "cod"] = "cod"
+    payment_mode: Literal["online"] = "online"
 
 
 @router.post("/me/bag-requests")

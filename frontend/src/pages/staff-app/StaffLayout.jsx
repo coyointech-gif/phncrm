@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { NavLink, Outlet, Navigate, useNavigate, useLocation } from "react-router-dom";
-import { Truck, List, SignOut, Leaf, ArrowLeft, Bell, Storefront, Gear, Package, X, Printer, Scales, UsersThree } from "@phosphor-icons/react";
+import { Truck, List, SignOut, Leaf, ArrowLeft, Bell, Storefront, ShoppingBag, Gear, Package, X, Printer, Scales, UsersThree } from "@phosphor-icons/react";
 import { useStaffAuth } from "../../lib/staffAuth";
 import { staffApi, getGps } from "../../lib/staffApi";
 import StaffSecuritySettings from "./StaffSecuritySettings";
@@ -197,6 +197,7 @@ export default function StaffLayout() {
           <Tab to="/staff-app/team" label="Team" icon={UsersThree} />
           <Tab to="/staff-app/deliveries" label="Deliveries" icon={Package} />
           <Tab to="/staff-app/pos" label="POS" icon={Storefront} />
+          <Tab to="/staff-app/store" label="Store" icon={ShoppingBag} />
         </div>
       </nav>
     </div>
