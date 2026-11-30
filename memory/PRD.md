@@ -13834,3 +13834,11 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Extras grouped (qty N) in _calc_items; DraftInvoiceEditor qty steppers; InvoicesPending "Bill lines" column.
 - Planner: all non-inactive staff; route-depots also returns Master Control drop_locations (source drop); (0,0) customer GPS ignored.
 - Preview excess GST now mirrors backend (default rate when package item has 0%).
+
+## 2026-06 · QR stock packets + field staff Store (iteration_302: 11/11 backend)
+- qr_stock_routes.py: /qr-stock/holders (retailer=service_partners subcategory biohazard_store, field_staff, delivery=gig_partners+partner_delivery_staff), /qr-stock/batch-availability, /qr-stock/allocate (packets 10/20/50, bags status "stocked", rollback on conflict), /qr-stock/packets; staff app /staff-app/store/packets|resolve|sell (challan source field_store status delivered + invoice qr_store_sale + Razorpay link via to_thread).
+- Frontend: QrInventory "Assign Stock" tab (StockAssignTab.jsx); staff app Store tab (StaffStore.jsx, payment QR via qrcode); bottom nav grid-cols-6.
+- Customer bag request: COD removed (backend Literal["online"]).
+- Challan list/PDF show exact `ranges` for multi-packet sales.
+- Prod challan tab RCA: no backend/data error; likely stale cached bundle (UpdateBanner deployed earlier). Ask user for console error if persists.
+- Open: sell lacks full rollback on later insert failures; clipboard/scanner unhandled promise warnings.

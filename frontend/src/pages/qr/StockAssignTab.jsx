@@ -58,8 +58,11 @@ export function StockAssignTab({ onDone }) {
   const loadPackets = () => api.get("/qr-stock/packets").then(r => setPackets(r.data)).catch(() => {});
   useEffect(() => { loadBatches(); loadPackets(); }, []);
   useEffect(() => {
-    setHolderId("");
-    api.get(`/qr-stock/holders?kind=${kind}`).then(r => setHolders(r.data)).catch(e => toast.error(formatApiError(e)));
+    setHolderId(""); setHolders([]);
+    let live = true;
+    api.get(`/qr-stock/holders?kind=${kind}`).then(r => { if (live) setHolders(r.data); })
+      .catch(e => live && toast.error(formatApiError(e)));
+    return () => { live = false; };
   }, [kind]);
 
   const cats = useMemo(() => [...new Set(batches.map(b => b.waste_category).filter(Boolean))], [batches]);

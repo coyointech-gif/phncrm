@@ -969,7 +969,7 @@ function ChallansTab({ onDone }) {
                   <tr data-testid={`qr-challan-${c.id}`}>
                     <td className="px-4 py-3 font-mono text-xs">{c.challan_no}</td>
                     <td className="px-4 py-3">{c.customer_name}</td>
-                    <td className="px-4 py-3 font-mono text-xs">{c.first_code} → {c.last_code}</td>
+                    <td className="px-4 py-3 font-mono text-xs">{c.ranges || `${c.first_code} → ${c.last_code}`}</td>
                     <td className="px-4 py-3 text-right font-mono">{c.count}</td>
                     <td className="px-4 py-3 text-right font-mono">₹{c.total_cost}</td>
                     <td className="px-4 py-3 text-xs">{c.delivery_date || <span className="text-[#C25D38]">—</span>}</td>

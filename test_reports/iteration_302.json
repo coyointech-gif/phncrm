@@ -1,0 +1,46 @@
+{
+  "summary": "Iter 302: tested QR Bag & Inventory stock allocation + field-staff Store sale + customer bag-request online-only + Challan tab regression. Backend: 11/11 pytest pass (holders for all 3 kinds, batch availability, allocate 404/400/422, pack 10 -> [10,10,5] consecutive codes, pack 50 retailer, bags stocked with packet_id, packets list, staff own packets, resolve (case-insensitive, 404 for another holder's / unknown bag), sell -> field_store challan + qr_store_sale invoice with per-packet items + payment link, packets sold, bags delivered, re-sell 400, bad customer 404, empty list 422, /delivery-challans lists store challan, /me/bag-requests payment_mode=cod -> 422). Frontend: admin Assign Stock tab works end to end (preview, over-count warning, submit toast, packets table, batch free count updates). Challan / E-Bill tab lists the field_store challan and the New Challan modal opens with no page errors. Staff Store at 390px: CRITICAL bug found and fixed. The bottom nav had grid-cols-5 for 6 tabs, so 'Store' wrapped onto a second row and the nav covered the 'Create delivery challan & payment link' button (a force-click hit the Team tab). After changing it to grid-cols-6, the whole sale works: customer search, multi-select, summary, sell, result with total, payment QR, copy link, WhatsApp link. A real Razorpay rzp.io link is generated in preview (keys are present). The scanner modal opens and closes for both buttons.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/qr-stock/allocate", "issue": "When the 409 fires partway through, the packets and stocked bags already created are not rolled back, so a partial allocation is left behind."},
+      {"endpoint": "POST /api/staff-app/store/sell", "issue": "Rollback only covers the 409 claim race. If the bag update, challan insert or invoice insert fails, the packets stay 'sold' with no challan or invoice."},
+      {"endpoint": "GET /api/staff-app/store/resolve", "issue": "Checks holder_id but not holder_kind == 'field_staff'. Low risk, since IDs are UUIDs."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffLayout bottom nav", "issue": "FIXED by testing agent: grid-cols-5 with 6 tabs wrapped Store onto a 2nd row, and the taller nav hid StaffStore's fixed sell button (bottom-16). Changed to grid-cols-6.", "selector": "[data-testid=store-sell]", "priority": "CRITICAL"},
+      {"component": "StockAssignTab holder select", "issue": "Stale-response race: switching kind quickly (e.g. Field staff -> Retailer right after mount) can show the field-staff list under the 'Retailer' label, because the late field_staff response overwrites the retailer one. Seen on first load. Submitting then gives a 404. Ignore out-of-date responses in the effect (e.g. an 'ignore' flag or AbortController).", "selector": "[data-testid=qs-holder]", "priority": "MEDIUM"},
+      {"component": "StaffStore PaymentResult copy link", "issue": "navigator.clipboard.writeText is not awaited or caught. The toast says 'Link copied' even when it fails, and the rejection is unhandled (the dev overlay showed NotAllowedError).", "selector": "[data-testid=store-copy-link]", "priority": "LOW"},
+      {"component": "StaffStore Scanner", "issue": "Closing the scanner while Html5Qrcode.start() is still pending throws an unhandled 'play() request was interrupted' error (shown in the dev overlay). Handle the start promise before stop.", "selector": "[data-testid=store-scanner-close]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Challan / E-Bill list for store sales", "issue": "The Range column shows first_code -> last_code (e.g. TQU662443 -> TQU662487) even when non-adjacent packets were sold (PK-000012 + PK-000014). That range wrongly includes unsold PK-000013. The accurate 'ranges' field exists but the table (and likely the PDF) does not use it.", "affected_selectors": ["qr challans table"]}
+    ],
+    "design_issues": [
+      {"screen": "Assign Stock", "issues": ["The preview says '3 packets of 20 bags' for 45 bags, but the last packet holds 5. Say '2×20 + 1×5'.", "The colour dropdown lists colours of batches with 0 free bags (RED/BLUE), so choosing one leads to 'No batch with free bags'."]},
+      {"screen": "Staff Store", "issues": ["The fixed summary/sell bar is full width (left-0 right-0) and not limited to max-w-lg like the nav and main. It looks off on tablet and desktop."]},
+      {"screen": "QR KPI cards", "issues": ["Bags with status 'stocked' are not shown in any KPI card (Available drops but no 'Stocked' count). Consider adding one."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_qr_stock_store.py", "/app/backend/tests/ui_fixture_qr_store.py", "/app/test_reports/pytest/pytest_results_iter302.xml"],
+  "action_items": [
+    "Keep the StaffLayout grid-cols-6 fix. If more tabs are added, use flex or overflow-x so the nav never wraps over fixed footers.",
+    "Fix the stale holders response race in StockAssignTab's kind effect.",
+    "Challan list/PDF for source=field_store: show the 'ranges' field instead of first_code->last_code.",
+    "Await and catch clipboard.writeText. Handle the Html5Qrcode start/stop race.",
+    "Optional: roll back partial allocate/sell work on failure. Fix the preview wording and filter colours to batches with free bags."
+  ],
+  "critical_code_review_comments": [
+    "qr_stock_routes.sell: the payment link is created with notify.sms/email = true, so Razorpay texts or emails the customer straight away. Make sure this is intended for over-the-counter sales.",
+    "MeDashboard still has the dead COD result screen (f.payment_mode === 'cod' branch, data-testid me-bag-req-cod). It can't be reached now; remove it.",
+    "Production Challan/E-Bill breakage: not reproducible in preview (tab and New Challan modal render fine with field_store challans). Production RCA was not reachable from here."
+  ],
+  "updated_files": ["/app/frontend/src/pages/staff-app/StaffLayout.jsx", "/app/backend/tests/test_qr_stock_store.py", "/app/backend/tests/ui_fixture_qr_store.py"],
+  "success_rate": {"backend": "100% (11/11)", "frontend": "~85% (core flows pass after nav fix; 1 medium race + minor issues)"},
+  "seed_data_creation": "All test data created by id and cleaned up by id: TEST_ customers, TEST_Bio Store service partner, TQS/TQU batches + bags + packets, challans and invoices. The Razorpay link from the UI sale (plink_U6OCQc2IMOB50c) was cancelled. The pytest sale also created a real rzp link for TEST phone 9000000123; its invoice was deleted but the link id was not kept, so it is still open at Razorpay (test phone, Rs187.5). E1's PK-000001 was left untouched (in_stock). The packet counter (now about PK-000014) and challan/invoice counters moved forward.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Staff app UI needs geolocation granted (context.grant_permissions(['geolocation'])) or the LocationGate blocks it. Staff localStorage keys: rescigo_staff_token / rescigo_staff_user. Use ui_fixture_qr_store.py setup/cleanup for a TEST batch + customer. Customer bag-request modal UI was not exercised (verification gate); only checked by code and API 422."
+}

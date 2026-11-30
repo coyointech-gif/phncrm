@@ -919,7 +919,7 @@ async def challan_pdf(cid: str, user: dict = Depends(get_current_user)):
         ("Colour code",
          (ch.get("colour_code") or "—").upper()),
         ("QR range",
-         f"{ch.get('first_code','—')}   →   {ch.get('last_code','—')}"),
+         ch.get("ranges") or f"{ch.get('first_code','—')}   →   {ch.get('last_code','—')}"),
         ("Total bags", str(ch.get("count") or 0)),
         ("Rate per bag", f"Rs. {float(ch.get('price_per_bag') or 0):.2f}"),
     ]

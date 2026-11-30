@@ -100,7 +100,12 @@ async def allocate(body: AllocateIn, user: dict = Depends(ADMIN)):
             {"$set": {"status": "stocked", "packet_id": pk["id"], "holder_kind": body.holder_kind,
                       "holder_id": holder["id"], "stocked_at": now}})
         if res.modified_count != len(chunk):
-            raise HTTPException(409, "Some bags were taken by another assignment — please retry")
+            done = [p["id"] for p in packets] + [pk["id"]]
+            await db.qr_bags.update_many({"tenant_id": tid, "packet_id": {"$in": done}, "status": "stocked"},
+                                         {"$set": {"status": "generated"},
+                                          "$unset": {"packet_id": "", "holder_kind": "", "holder_id": "", "stocked_at": ""}})
+            await db.qr_packets.delete_many({"tenant_id": tid, "id": {"$in": done}})
+            raise HTTPException(409, "Some bags were taken by another assignment — nothing was allocated, please retry")
         await db.qr_packets.insert_one(pk)
         pk.pop("_id", None)
         pk.pop("bag_ids", None)
