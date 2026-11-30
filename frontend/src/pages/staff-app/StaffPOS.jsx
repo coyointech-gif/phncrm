@@ -46,6 +46,7 @@ export default function StaffPOS() {
   const [ctxLoading, setCtxLoading]   = useState(false);
   const [assignedBagWeights, setAssignedBagWeights] = useState({}); // qr_code → kg string
   const [nonQrWeights, setNonQrWeights] = useState({});   // waste_type_id → kg string
+  const [assignedBagTypes, setAssignedBagTypes] = useState({}); // qr_code → waste_type_id
   const [selectedExtras, setSelectedExtras] = useState([]);         // extra_charge_id[]
   // Iter 217 — after picking a customer via phone, gate the invoice
   // form behind an explicit "Start Job" click. Two reasons:
@@ -149,7 +150,7 @@ export default function StaffPOS() {
         return {
           qr_code: qr,
           weight_kg: w,
-          waste_type_id: b?.waste_type_id,
+          waste_type_id: assignedBagTypes[qr] || b?.waste_type_id || null,
           manual: false,
         };
       });
@@ -190,7 +191,7 @@ export default function StaffPOS() {
       toast.success(`Invoice ${r.data.invoice_no} created`);
     } catch (e) { toast.error(formatStaffErr(e)); }
     setSubmitting(false);
-  }, [bags, customer, pkg, notes, assignedBagWeights, nonQrWeights, selectedExtras, ctx]);
+  }, [bags, customer, pkg, notes, assignedBagWeights, assignedBagTypes, nonQrWeights, selectedExtras, ctx]);
 
   const totalKg = bags.reduce((a, b) => a + Number(b.weight_kg || 0), 0);
 
@@ -221,7 +222,7 @@ export default function StaffPOS() {
       const wv = Number(w || 0);
       if (wv > 0) hasBillable = true;
       const ab = (ctx?.assigned_bags || []).find(x => x.qr_code === qr);
-      subtotal += wv * rateOf(ab?.waste_type_id);
+      subtotal += wv * rateOf(assignedBagTypes[qr] || ab?.waste_type_id);
     });
     // Non-QR lines
     Object.entries(nonQrWeights).forEach(([wtId, w]) => {
@@ -239,7 +240,7 @@ export default function StaffPOS() {
     const pkgPrice = Number(ctx?.package?.price || 0);
     if (hasBillable && pkgPrice > 0) subtotal += pkgPrice;
     return subtotal;
-  }, [ctx, bags, assignedBagWeights, nonQrWeights, selectedExtras]);
+  }, [ctx, bags, assignedBagWeights, assignedBagTypes, nonQrWeights, selectedExtras]);
 
   // Success screen
   if (result) {
@@ -352,6 +353,8 @@ export default function StaffPOS() {
           jobStartedAt={jobStartedAt}
           assignedBagWeights={assignedBagWeights}
           setAssignedBagWeights={setAssignedBagWeights}
+          assignedBagTypes={assignedBagTypes}
+          setAssignedBagTypes={setAssignedBagTypes}
           nonQrWeights={nonQrWeights}
           setNonQrWeights={setNonQrWeights}
           selectedExtras={selectedExtras}
@@ -667,11 +670,13 @@ function GateStat({ label, value, testid }) {
 // ═════════════════════════════════════════════════════════════════════
 function PhonePosForm({ ctx, ctxLoading, jobStartedAt,
                           assignedBagWeights, setAssignedBagWeights,
+                          assignedBagTypes = {}, setAssignedBagTypes = () => {},
                           nonQrWeights, setNonQrWeights,
                           selectedExtras, setSelectedExtras }) {
   // Iter 217 — small "Job started HH:MM" indicator at the top of the
   // form so the operator sees the ceremony took effect.
   const [now, setNow] = useState(() => Date.now());
+  const [nonQrOn, setNonQrOn] = useState(false);
   useEffect(() => {
     if (!jobStartedAt) return;
     const iv = setInterval(() => setNow(Date.now()), 15000);
@@ -700,7 +705,9 @@ function PhonePosForm({ ctx, ctxLoading, jobStartedAt,
   const nonQrCats      = new Set(ctx.non_qr_categories || []);
   const nonQrTypes     = nonQrAllowed
     ? includedTypes.filter(t => nonQrCats.has(t.category))
-    : [];
+    : (nonQrOn ? includedTypes : []);
+  const typeFor = (b) => assignedBagTypes[b.qr_code] || b.waste_type_id
+    || (includedTypes.find(t => t.category === b.waste_category) || includedTypes[0] || {}).waste_type_id || "";
 
   const setBagW = (qr, v) => setAssignedBagWeights(prev => ({ ...prev, [qr]: v }));
   const setNqW  = (wtId, v) => setNonQrWeights(prev => ({ ...prev, [wtId]: v }));
@@ -747,15 +754,26 @@ function PhonePosForm({ ctx, ctxLoading, jobStartedAt,
           </div>
           <div className="divide-y divide-[#F7F6F2]">
             {assignedBags.map(b => {
-              const wt = includedTypes.find(t => t.waste_type_id === b.waste_type_id);
+              const wt = includedTypes.find(t => t.waste_type_id === typeFor(b));
               return (
                 <div key={b.qr_code} className="flex items-center gap-2 px-3 py-2.5"
                       data-testid={`pos-abag-${b.qr_code}`}>
                   <div className="flex-1 min-w-0">
                     <div className="font-mono text-sm truncate">{b.qr_code}</div>
-                    <div className="text-[10.5px] text-[#5C5A55] truncate">
-                      {wt ? `${wt.category} · ${wt.waste_name}` : (b.bag_type || "—")}
-                    </div>
+                    {includedTypes.length > 0 ? (
+                      <select value={typeFor(b)}
+                              onChange={e => setAssignedBagTypes(prev => ({ ...prev, [b.qr_code]: e.target.value }))}
+                              data-testid={`pos-abag-type-${b.qr_code}`}
+                              className="mt-1 w-full h-8 px-1.5 border border-[#E5E2D9] rounded text-[11px] bg-white">
+                        {includedTypes.map(t => (
+                          <option key={t.waste_type_id} value={t.waste_type_id}>{t.category} · {t.waste_name}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="text-[10.5px] text-[#5C5A55] truncate">
+                        {wt ? `${wt.category} · ${wt.waste_name}` : (b.bag_type || "—")}
+                      </div>
+                    )}
                   </div>
                   <input type="number" step="0.01" min="0"
                           value={assignedBagWeights[b.qr_code] || ""}
@@ -771,6 +789,14 @@ function PhonePosForm({ ctx, ctxLoading, jobStartedAt,
       )}
 
       {/* Non-QR bag collection */}
+      {!nonQrAllowed && includedTypes.length > 0 && (
+        <button type="button" onClick={() => setNonQrOn(v => !v)}
+                data-testid="pos-non-qr-toggle"
+                className={`w-full h-11 rounded-lg border text-sm inline-flex items-center justify-center gap-2 ${
+                  nonQrOn ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white text-[#2D3033] border-[#E5E2D9]"}`}>
+          <Scales size={14}/>{nonQrOn ? "Non-QR bag collection · on" : "Collect non-QR bags (loose weight)"}
+        </button>
+      )}
       {nonQrTypes.length > 0 && (
         <div className="bg-white border border-[#E5E2D9] rounded-lg" data-testid="pos-non-qr">
           <div className="px-3 py-2 border-b border-[#EFECE3] text-[11px] uppercase tracking-[0.16em] text-[#5C5A55] flex items-center gap-1.5">

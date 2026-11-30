@@ -3032,8 +3032,6 @@ async def pos_create_invoice(
            qr["customer_id"] != detected_customer_id:
             raise HTTPException(400, f"QR {code} belongs to another customer")
         wtype = line.waste_type_id or qr.get("waste_type_id")
-        if not wtype:
-            raise HTTPException(400, f"QR {code} has no waste type. Set it before scanning.")
         qty = float(line.weight_kg or 0)
         if qty <= 0:
             raise HTTPException(400, f"QR {code}: weight must be > 0")
@@ -3055,6 +3053,22 @@ async def pos_create_invoice(
     pkg = await db.packages.find_one({"id": package_id, "tenant_id": tid}, {"_id": 0})
     if not pkg:
         raise HTTPException(400, f"Invalid package {package_id}")
+    if any(not n["waste_type_id"] for n in normalised):
+        pkg_cats = [it.get("category") for it in pkg.get("items") or []
+                    if it.get("kind") == "waste" and it.get("category")]
+        pkg_types = await db.waste_types.find(
+            {"tenant_id": tid, "category": {"$in": pkg_cats}, "status": {"$ne": "inactive"}},
+            {"_id": 0, "id": 1, "category": 1},
+        ).to_list(200)
+        for n in normalised:
+            if n["waste_type_id"]:
+                continue
+            cat = n["qr"].get("waste_category")
+            pick = next((w for w in pkg_types if w["category"] == cat), None) \
+                or (pkg_types[0] if pkg_types else None)
+            if not pick:
+                raise HTTPException(400, f"QR {n['code']}: pick a waste type for this bag.")
+            n["waste_type_id"] = pick["id"]
 
     # Pass 2 — mark bags collected + write chain-of-custody
     started_at = now_iso()
