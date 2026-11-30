@@ -916,9 +916,10 @@ export default function StaffTaskDetail() {
                 {ctx.extra_charges.map((x) => {
                   const qty = extras.filter((id) => id === x.id).length;
                   const inc = () => setExtras([...extras, x.id]);
+                  const booked = (ctx.service_request?.extra_charge_ids || []).filter((id) => id === x.id).length;
                   const dec = () => {
                     const i = extras.indexOf(x.id);
-                    if (i < 0) return;
+                    if (i < 0 || qty <= booked) return;
                     const next = [...extras]; next.splice(i, 1); setExtras(next);
                   };
                   return (
@@ -936,7 +937,11 @@ export default function StaffTaskDetail() {
                           ₹{Number(x.amount).toFixed(2)} each
                         </div>
                       </div>
-                      {qty > 0 && (
+                      {qty > 0 && qty <= booked && (
+                        <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#FDF2E9] text-[#7A2E18]"
+                              data-testid={`task-extra-booked-${x.id}`}>Booked</span>
+                      )}
+                      {qty > booked && (
                         <button type="button" onClick={dec}
                                  data-testid={`task-extra-minus-${x.id}`}
                                  aria-label="Remove one"

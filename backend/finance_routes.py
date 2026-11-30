@@ -417,7 +417,7 @@ async def _calc_items(tenant_id: str, body: ManualInvoiceIn) -> dict:
             raise HTTPException(400, f"Invalid extra_charge {eid}")
         rate = float(ec["amount"])
         amt = rate * n
-        items.append({"label": f"Extra: {ec['type']}", "qty": n, "rate": rate, "amount": amt})
+        items.append({"label": f"Extra: {ec.get('description') or ec['type']}", "qty": n, "rate": rate, "amount": amt})
         subtotal += amt
 
     for pl in body.product_lines:

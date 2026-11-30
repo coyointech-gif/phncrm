@@ -384,7 +384,10 @@ async def seed():
         {"tenant_id": default_tid, "role": {"$in": ["collector", "driver"]}}
     )
     if has_legacy:
-        await db.field_staff.delete_many({"tenant_id": default_tid})
+        await db.field_staff.update_many(
+            {"tenant_id": default_tid, "role": {"$in": ["collector", "driver"]}},
+            {"$set": {"role": "field_staff"}},
+        )
     if await db.field_staff.count_documents({"tenant_id": default_tid}) == 0:
         from staff_id_service import generate_staff_code
         staff_samples = [

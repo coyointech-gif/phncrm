@@ -13842,3 +13842,11 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Challan list/PDF show exact `ranges` for multi-packet sales.
 - Prod challan tab RCA: no backend/data error; likely stale cached bundle (UpdateBanner deployed earlier). Ask user for console error if persists.
 - Open: sell lacks full rollback on later insert failures; clipboard/scanner unhandled promise warnings.
+
+## 2026-11-30 · SR booked extras carried into field-staff drafts (iter 303)
+- Root cause: staff app started extras empty; draft invoice used only staff-sent extras, so SR auto priority charge (HIGH/EMERGENCY) was dropped.
+- Fix: collection-context returns SR extra_charge_ids; staff app pre-selects them (locked "Booked", can only add more); backend merges booked SR extras into draft (merge_booked_extras) and stamps sr_booked_extra_charge_ids + sr_prepaid_amount.
+- Invoice Pending drafts show red booking_warning ("Booked charge missing" / "Prepaid ₹X ≠ bill ₹Y"); draft editor pre-fills booked extras.
+- Invoice extra line label now uses charge description.
+- CRITICAL fix: seed.py no longer deletes all field_staff when a legacy collector/driver role exists (now migrates role).
+- Backlog: allow office to intentionally waive a booked extra in draft editor (currently re-merged on open).
