@@ -156,10 +156,12 @@ export default function StaffPOS() {
           manual: false,
         };
       });
+    const incT = ctx?.included_types || [];
     const scanLines = bags.map(b => ({
       qr_code: b.qr_code,
       weight_kg: Number(b.weight_kg),
-      waste_type_id: b.waste_type_id,
+      waste_type_id: b.waste_type_id
+        || (incT.find(t => t.category === b.category) || incT[0] || {}).waste_type_id || null,
       manual: b.manual,
     }));
     // Dedupe: scan flow takes precedence over an assigned-bag entry
@@ -197,54 +199,42 @@ export default function StaffPOS() {
 
   const totalKg = bags.reduce((a, b) => a + Number(b.weight_kg || 0), 0);
 
-  // Iter 218 — client-side total preview. Rules:
-  //   · Σ(kg × customer_rate) for every scanned/assigned/non-QR line
-  //   · Σ(extras) — HONOURING QUANTITIES because selectedExtras is now
-  //     an ARRAY OF IDS with duplicates allowed (backend iterates the
-  //     list so 2× the same id → 2× the charge).
-  //   · Package base price (`pkg.price`) added ONCE when any billable
-  //     line exists, mirroring how `_apply_package_pricing` behaves
-  //     server-side.
-  // The backend re-computes authoritatively; this is only for UX.
-  const totalPreview = useMemo(() => {
-    const rateOf = (wtId) => {
-      const wt = (ctx?.included_types || []).find(t => t.waste_type_id === wtId);
-      return wt ? Number(wt.customer_rate || wt.rate_per_kg || 0) : 0;
-    };
-    let subtotal = 0;
-    let hasBillable = false;
-    // Scanned bags
+  // Server-side preview: same calc as the real invoice (package free kg, excess, GST).
+  const [preview, setPreview] = useState(null);
+  const previewLines = useMemo(() => {
+    const inc = ctx?.included_types || [];
+    const def = (cat) => (inc.find(t => t.category === cat) || inc[0] || {}).waste_type_id;
+    const out = [];
     bags.forEach(b => {
-      const w = Number(b.weight_kg || 0);
-      if (w > 0) hasBillable = true;
-      subtotal += w * rateOf(b.waste_type_id);
+      const id = b.waste_type_id || def(b.category);
+      if (id && Number(b.weight_kg) > 0) out.push({ waste_type_id: id, quantity_kg: Number(b.weight_kg), source: "qr" });
     });
-    // Assigned bag weight entries
     Object.entries(assignedBagWeights).forEach(([qr, w]) => {
-      const wv = Number(w || 0);
-      if (wv > 0) hasBillable = true;
+      if (bags.some(b => b.qr_code === qr) || !(Number(w) > 0)) return;
       const ab = (ctx?.assigned_bags || []).find(x => x.qr_code === qr);
-      const inc = ctx?.included_types || [];
-      const def = (inc.find(t => t.category === ab?.waste_category) || inc[0] || {}).waste_type_id;
-      subtotal += wv * rateOf(assignedBagTypes[qr] || ab?.waste_type_id || def);
+      const id = assignedBagTypes[qr] || ab?.waste_type_id || def(ab?.waste_category);
+      if (id) out.push({ waste_type_id: id, quantity_kg: Number(w), source: "qr" });
     });
-    // Non-QR lines
-    Object.entries(nonQrWeights).forEach(([wtId, w]) => {
-      const wv = Number(w || 0);
-      if (wv > 0) hasBillable = true;
-      subtotal += wv * rateOf(wtId);
+    Object.entries(nonQrWeights).forEach(([id, w]) => {
+      if (Number(w) > 0) out.push({ waste_type_id: id, quantity_kg: Number(w), source: "non_qr" });
     });
-    // Extras — iterate array so duplicates count.
-    selectedExtras.forEach(eid => {
-      const x = (ctx?.extra_charges || []).find(e => e.id === eid);
-      if (x) { subtotal += Number(x.amount || 0); hasBillable = true; }
-    });
-    // Package base price — added once if anything is billable, matches
-    // finance_routes._apply_package_pricing() server-side behaviour.
-    const pkgPrice = Number(ctx?.package?.price || 0);
-    if (hasBillable && pkgPrice > 0) subtotal += pkgPrice;
-    return subtotal;
-  }, [ctx, bags, assignedBagWeights, assignedBagTypes, nonQrWeights, selectedExtras]);
+    return out;
+  }, [ctx, bags, assignedBagWeights, assignedBagTypes, nonQrWeights]);
+  useEffect(() => {
+    if (!customer || (previewLines.length === 0 && selectedExtras.length === 0)) { setPreview(null); return; }
+    let alive = true;
+    const t = setTimeout(async () => {
+      try {
+        const r = await staffApi.post("/staff-app/pos/preview-invoice", {
+          customer_id: customer.id, package_id: pkg?.id || null,
+          lines: previewLines, extra_charge_ids: selectedExtras,
+        });
+        if (alive) setPreview(r.data);
+      } catch { if (alive) setPreview(null); }
+    }, 350);
+    return () => { alive = false; clearTimeout(t); };
+  }, [customer, pkg, previewLines, selectedExtras]);
+  const totalPreview = Number(preview?.total || 0);
 
   // Success screen
   if (result) {
@@ -351,7 +341,7 @@ export default function StaffPOS() {
           onChangeCustomer={() => setPickerOpen(true)}
         />
       )}
-      {customer && bags.length === 0 && jobStarted && (
+      {customer && (jobStarted || bags.length > 0) && (
         <PhonePosForm
           ctx={ctx} ctxLoading={ctxLoading}
           jobStartedAt={jobStartedAt}
@@ -386,7 +376,7 @@ export default function StaffPOS() {
             </button>
           </div>
         ))}
-        {bags.length === 0 && (
+        {bags.length === 0 && !(customer && jobStarted) && (
           <div className="bg-white border border-dashed border-[#E5E2D9] rounded-lg p-8 text-center text-sm text-[#8A8780]">
             No bags scanned yet
           </div>
@@ -417,6 +407,7 @@ export default function StaffPOS() {
             <div className="text-[10px] uppercase tracking-[0.18em] opacity-70">Bags · total weight</div>
             <div className="font-heading text-xl"><Scales size={14} className="inline -mt-0.5"/> {bags.length + Object.values(assignedBagWeights).filter(v => Number(v) > 0).length + Object.values(nonQrWeights).filter(v => Number(v) > 0).length} · {(totalKg + Object.values(assignedBagWeights).reduce((a,v) => a + Number(v||0), 0) + Object.values(nonQrWeights).reduce((a,v) => a + Number(v||0), 0)).toFixed(2)} kg</div>
           </div>
+          {preview && <PosBreakdown preview={preview}/>}
           <div className="flex justify-between items-baseline">
             <div className="text-[10px] uppercase tracking-[0.18em] opacity-70">Total payable (preview)</div>
             <div className="font-heading text-2xl" data-testid="pos-total-preview">
@@ -964,6 +955,46 @@ function CustomerPicker({ onCancel, onPick }) {
             </button>
           ))}
         </div>
+      </div>
+    </div>
+  );
+}
+
+
+function PosBreakdown({ preview }) {
+  const rows = preview.breakdown || [];
+  const items = preview.items || [];
+  return (
+    <div className="border-t border-white/15 pt-2 space-y-2" data-testid="pos-breakdown">
+      {rows.length > 0 && (
+        <div className="space-y-1">
+          <div className="text-[10px] uppercase tracking-[0.18em] opacity-60">Collected by type</div>
+          {rows.map(r => (
+            <div key={r.waste_type_id} className="flex justify-between text-[11.5px]"
+                 data-testid={`pos-breakdown-type-${r.waste_type_id}`}>
+              <span className="truncate pr-2">{r.waste_name}<span className="opacity-50"> · {r.category}</span></span>
+              <span className="font-mono whitespace-nowrap">
+                {r.qr_kg > 0 && `QR ${r.qr_kg} kg (${r.qr_bags})`}
+                {r.qr_kg > 0 && r.loose_kg > 0 && " + "}
+                {r.loose_kg > 0 && `Loose ${r.loose_kg} kg`}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="space-y-1">
+        <div className="text-[10px] uppercase tracking-[0.18em] opacity-60">Bill lines</div>
+        {items.map((it, i) => (
+          <div key={i} className="flex justify-between text-[11.5px]" data-testid={`pos-bill-line-${i}`}>
+            <span className="truncate pr-2">{it.label}<span className="opacity-50"> × {it.qty}</span></span>
+            <span className="font-mono">₹{Number(it.amount || 0).toFixed(2)}</span>
+          </div>
+        ))}
+        {Number(preview.gst_amount) > 0 && (
+          <div className="flex justify-between text-[11.5px] opacity-70" data-testid="pos-bill-gst">
+            <span>GST</span><span className="font-mono">₹{Number(preview.gst_amount).toFixed(2)}</span>
+          </div>
+        )}
       </div>
     </div>
   );

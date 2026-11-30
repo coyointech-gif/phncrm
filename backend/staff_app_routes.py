@@ -2982,6 +2982,63 @@ async def pos_customer_context(cid: str, staff: dict = Depends(get_current_staff
     }
 
 
+class PosPreviewLine(BaseModel):
+    waste_type_id: str
+    quantity_kg: float = Field(ge=0)
+    source: Literal["qr", "non_qr"] = "qr"
+
+
+class PosPreviewIn(BaseModel):
+    customer_id: str
+    package_id: Optional[str] = None
+    lines: List[PosPreviewLine] = Field(default_factory=list)
+    extra_charge_ids: List[str] = Field(default_factory=list)
+
+
+@router.post("/staff-app/pos/preview-invoice")
+async def pos_preview_invoice(body: PosPreviewIn, staff: dict = Depends(get_current_staff)):
+    """Read-only bill preview using the same calc as create-invoice."""
+    from finance_routes import ManualInvoiceIn, WasteItem, _calc_items, _aggregate_gst, _get_settings
+    tid = staff["tenant_id"]
+    customer = await db.customers.find_one(
+        {"id": body.customer_id, "tenant_id": tid}, {"_id": 0, "package_id": 1})
+    if not customer:
+        raise HTTPException(404, "Customer not found")
+    package_id = body.package_id or customer.get("package_id")
+    lines = [ln for ln in body.lines if ln.quantity_kg > 0]
+    breakdown: dict = {}
+    if lines:
+        names = {w["id"]: w async for w in db.waste_types.find(
+            {"tenant_id": tid, "id": {"$in": list({ln.waste_type_id for ln in lines})}},
+            {"_id": 0, "id": 1, "waste_name": 1, "category": 1})}
+        for ln in lines:
+            w = names.get(ln.waste_type_id) or {}
+            row = breakdown.setdefault(ln.waste_type_id, {
+                "waste_type_id": ln.waste_type_id, "waste_name": w.get("waste_name") or "Waste",
+                "category": w.get("category"), "qr_kg": 0.0, "qr_bags": 0, "loose_kg": 0.0})
+            if ln.source == "qr":
+                row["qr_kg"] += ln.quantity_kg
+                row["qr_bags"] += 1
+            else:
+                row["loose_kg"] += ln.quantity_kg
+    if not lines and not body.extra_charge_ids:
+        return {"items": [], "breakdown": [], "subtotal": 0, "gst_amount": 0, "total": 0}
+    calc = await _calc_items(tid, ManualInvoiceIn(
+        customer_id=body.customer_id, package_id=package_id,
+        waste_lines=[WasteItem(waste_type_id=ln.waste_type_id, quantity_kg=ln.quantity_kg) for ln in lines],
+        product_lines=[], extra_charge_ids=body.extra_charge_ids, distance_km=0,
+    ))
+    settings = await _get_settings(tid)
+    agg = _aggregate_gst(calc["items"], float(settings["gst_rate"]))
+    for r in breakdown.values():
+        r["qr_kg"] = round(r["qr_kg"], 2)
+        r["loose_kg"] = round(r["loose_kg"], 2)
+    return {"items": calc["items"], "breakdown": list(breakdown.values()),
+            "subtotal": round(float(calc["subtotal"]), 2),
+            "gst_amount": agg["gst_amount"], "total": agg["total"]}
+
+
+
 @router.post("/staff-app/pos/create-invoice")
 async def pos_create_invoice(
     body: PosCreateInvoiceIn,
