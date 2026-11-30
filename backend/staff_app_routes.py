@@ -1093,6 +1093,7 @@ async def task_collection_context(tid_: str, staff: dict = Depends(get_current_s
                                       or (sr or {}).get("notes"),
             "scheduled_at": (sr or {}).get("scheduled_at"),
             "waste_types": (sr or {}).get("waste_types") or [],
+            "extra_charge_ids": (sr or {}).get("extra_charge_ids") or [],
             "prepaid": await _sr_prepaid(sr),
         } if sr else None,
         "package": package,
@@ -1538,12 +1539,19 @@ async def staff_draft_invoice(
                 waste_type_id=wl.waste_type_id,
                 quantity_kg=float(wl.quantity_kg),
             ))
+    from invoice_prepaid import merge_booked_extras, sr_prepaid_info
+    _sr_b = await db.service_requests.find_one(
+        {"id": t.get("service_request_id"), "tenant_id": tid},
+        {"_id": 0, "extra_charge_ids": 1},
+    ) if t.get("service_request_id") else None
+    booked_extra_ids = (_sr_b or {}).get("extra_charge_ids") or []
+    extra_ids = merge_booked_extras(body.extra_charge_ids, booked_extra_ids)
     primary_body = ManualInvoiceIn(
         customer_id=t.get("customer_id"),
         package_id=body.primary.package_id,
         waste_lines=primary_waste_for_calc,
         product_lines=[],
-        extra_charge_ids=body.extra_charge_ids,
+        extra_charge_ids=extra_ids,
         distance_km=float(body.distance_km or 0),
     )
     calc = await _calc_items(tid, primary_body)
@@ -1634,7 +1642,9 @@ async def staff_draft_invoice(
         "field_bag_codes": bag_codes_used,
         "field_bag_type": body.bag_type,
         "field_notes": body.notes,
-        "extra_charge_ids": body.extra_charge_ids,
+        "extra_charge_ids": extra_ids,
+        "sr_booked_extra_charge_ids": booked_extra_ids,
+        "sr_prepaid_amount": ((await sr_prepaid_info(tid, t.get("service_request_id"))) or {}).get("amount"),
         "created_at": now_iso(),
         "date": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     }
@@ -1715,7 +1725,7 @@ async def staff_draft_invoice(
     await audit(
         tid, staff["id"], "staff.task.complete_with_invoice", tid_,
         meta={"invoice_no": invoice_no, "total": total,
-              "bags": len(bag_codes_used), "extras": len(body.extra_charge_ids),
+              "bags": len(bag_codes_used), "extras": len(extra_ids),
               "cross_sells": len(body.cross_sells)},
     )
     invoice.pop("_id", None)

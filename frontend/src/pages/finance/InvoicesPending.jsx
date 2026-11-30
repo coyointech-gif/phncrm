@@ -449,7 +449,14 @@ const DraftsTable = ({ drafts, busy, onFinalize, onReject, onTrail, onEdit, sel,
                   )}
                 </td>
                 <td className="px-3 py-3 text-[11px] min-w-[220px]"><DraftLines items={d.items} id={d.id}/></td>
-                <td className="px-3 py-3 text-right font-mono text-[12px] font-semibold">₹{Number(d.total || 0).toFixed(2)}</td>
+                <td className="px-3 py-3 text-right font-mono text-[12px] font-semibold">
+                  ₹{Number(d.total || 0).toFixed(2)}
+                  {d.booking_warning && (
+                    <div className="mt-1 text-[10px] font-sans font-medium text-[#B42318] whitespace-normal" data-testid={`draft-booking-warning-${d.id}`}>
+                      {d.booking_warning}
+                    </div>
+                  )}
+                </td>
                 <td className="px-3 py-3 text-right text-[11px] text-[#8A8780]">
                   <div className="inline-flex items-center gap-1"><Calendar size={10}/>{dmyhm(d.created_at)}</div>
                 </td>

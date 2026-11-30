@@ -57,6 +57,7 @@ export default function StaffTaskDetail() {
     try {
       const r = await staffApi.get(`/staff-app/tasks/${id}/collection-context`);
       setCtx(r.data);
+      setExtras((prev) => (prev.length ? prev : (r.data.service_request?.extra_charge_ids || [])));
       // Hydrate any previously collected bags so re-opening the task
       // doesn't lose progress.
       const defaultWt = (r.data.included_types || [])[0]?.waste_type_id;

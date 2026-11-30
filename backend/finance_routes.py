@@ -2382,6 +2382,9 @@ async def list_draft_invoices(
         ]},
         {"_id": 0},
     ).sort("created_at", -1).to_list(500)
+    from invoice_prepaid import booking_warning
+    for r in rows:
+        r["booking_warning"] = await booking_warning(tid, r)
     return rows
 
 
@@ -2645,7 +2648,10 @@ async def get_draft_invoice_for_edit(
     # Service Request context — assigned/completed field staff, vehicle,
     # scheduled + completed dates. Falls back to invoice-level fields
     # already on the doc when no SR is linked (e.g. manual invoices).
+    from invoice_prepaid import merge_booked_extras, sr_prepaid_info
     sr_meta: dict = {}
+    booked_extra_ids: list = []
+    prepaid_info = await sr_prepaid_info(tid, inv.get("service_request_id"))
     if inv.get("service_request_id"):
         sr = await db.service_requests.find_one(
             {"id": inv["service_request_id"], "tenant_id": tid},
@@ -2655,9 +2661,10 @@ async def get_draft_invoice_for_edit(
              "field_completed_by_staff_name": 1,
              "assigned_vehicle_no": 1, "assigned_vehicle_id": 1,
              "scheduled_date": 1, "scheduled_slot": 1,
-             "completed_at": 1, "created_at": 1},
+             "completed_at": 1, "created_at": 1, "extra_charge_ids": 1},
         )
         if sr:
+            booked_extra_ids = sr.get("extra_charge_ids") or []
             sr_meta = {
                 "request_no": sr.get("request_no"),
                 "assigned_staff_name": sr.get("assigned_staff_name"),
@@ -2688,7 +2695,10 @@ async def get_draft_invoice_for_edit(
         "current_waste_lines": current_waste_lines,
         "current_adhoc_waste_lines": current_adhoc_waste_lines,
         "current_product_lines": current_product_lines,
-        "current_extra_charge_ids": inv.get("extra_charge_ids") or [],
+        "current_extra_charge_ids": merge_booked_extras(
+            inv.get("extra_charge_ids"), booked_extra_ids),
+        "booked_extra_charge_ids": booked_extra_ids,
+        "prepaid_amount": (prepaid_info or {}).get("amount"),
         "current_distance_km": float(inv.get("distance_km") or 0),
         "package": pkg,
         "included_types": included_types,

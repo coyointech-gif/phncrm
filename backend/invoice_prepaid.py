@@ -27,6 +27,34 @@ async def sr_prepaid_info(tid: str, sr_id: Optional[str]) -> Optional[dict]:
             "source": _source(sr.get("payment_source")) or "razorpay", "request_no": sr.get("request_no")}
 
 
+def merge_booked_extras(ids, booked):
+    out = list(ids or [])
+    for b in dict.fromkeys(booked or []):
+        out += [b] * max((booked or []).count(b) - out.count(b), 0)
+    return out
+
+
+async def booking_warning(tid: str, inv: dict) -> Optional[str]:
+    sr_id = inv.get("service_request_id")
+    if not sr_id:
+        return None
+    sr = await db.service_requests.find_one(
+        {"id": sr_id, "tenant_id": tid}, {"_id": 0, "extra_charge_ids": 1})
+    booked = (sr or {}).get("extra_charge_ids") or []
+    have = inv.get("extra_charge_ids") or []
+    missing = [b for b in dict.fromkeys(booked) if have.count(b) < booked.count(b)]
+    msgs = []
+    if missing:
+        names = [e.get("description") or e.get("type") or "Extra" async for e in db.extra_charges.find(
+            {"tenant_id": tid, "id": {"$in": missing}}, {"_id": 0, "description": 1, "type": 1})]
+        msgs.append("Booked charge missing: " + ", ".join(names))
+    info = await sr_prepaid_info(tid, sr_id)
+    total = float(inv.get("total") or 0)
+    if info and abs(info["amount"] - total) >= 0.5:
+        msgs.append(f"Prepaid ₹{info['amount']:.2f} ≠ bill ₹{total:.2f}")
+    return " · ".join(msgs) or None
+
+
 def settle(total: float, prepaid: Optional[dict]) -> dict:
     p = float((prepaid or {}).get("amount") or 0)
     covered = min(p, max(total, 0))
