@@ -1,0 +1,38 @@
+{
+  "summary": "Iter 305: tested the POS invoice preview (now calculated by the server) and mixed QR + loose collection. Backend: 8/8 pytest pass on a TEST_ package (380 GST-incl, D-BMW 1 kg free, 50/kg excess). (1) Empty lines, or lines with 0 kg, return all zeros. (2) No token gives 401/403, an unknown customer gives 404, a negative kg gives 422. (3) 1 kg previews 380.00, the same as create-invoice. (4) 2.5 kg previews subtotal 455 + GST 13.5 on the excess = 468.50; create-invoice gives the same total and GST. (5) QR 0.8 kg + loose 1.2 kg of the same type gives one breakdown row (qr_kg 0.8, qr_bags 1, loose_kg 1.2); the invoice is 'mixed' with 2 item lines and the bag is collected. (6) QR of one type + loose of another + an extra charge gives 2 rows; preview = create = 734.00. Frontend at 390px: phone-first flow worked. QR bag 2.5 kg showed pos-breakdown, pos-bill-line-* and pos-total-preview ₹468.50. Adding loose Baby Diapers 0.5 kg showed 'QR 2.5 kg (1) + Loose 0.5 kg' and a total of ₹498.00. pos-submit created RSG-INV-2026-000324 for ₹498.00 (DB: mixed, bag collected). Phone-first, then pos-scan-btn scan of an issued bag at 1.2 kg: the phone form (assigned bags, non-QR, extras) stayed visible. Adding loose Adult Diapers 0.6 kg gave 2 breakdown rows and ₹427.20, and the invoice RSG-INV-2026-000325 was also ₹427.20. TWO BUGS FOUND in scan-first and new-session flows (see issues). All TEST_ data I created was cleaned up (3 invoices, 10 bags, 8 customers, 3 packages, 1 TEST_ staff). No field_staff records were touched.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/staff-app/pos/preview-invoice vs create-invoice", "issue": "Extras only: the preview returns a total above 0 (the package plus the extra), but create-invoice returns 400 'At least one bag or non-QR line is required'. The UI still shows pos-summary and Create invoice when only extras are picked, so staff see a bill they cannot create. Either allow extras-only in create (the later check at line ~3192 already expects it) or hide submit in the UI."},
+      {"endpoint": "POST /api/staff-app/pos/scan-bag", "issue": "A bag with waste_type_id=null but waste_category set returns waste.waste_category/waste_name as null, so the scanned row shows '— · — · 1.2 kg' even though it is billed as D-BMW Baby Diapers."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffPOS 'Start a new POS session' (pos-new-session)", "issue": "Old data from the last invoice carries over to the next customer. The button only resets result, bags, customer, pkg and notes. It does not reset ctx, nonQrWeights, assignedBagWeights, assignedBagTypes, selectedExtras or jobStarted. Reproduced: invoice for customer u2 (loose Adult 0.6 kg), then New session, then scan-first a bag of customer u3. The phone form showed u2's ctx (u2's delivered bag TQ..B1 listed under u3), and Adult Diapers was still filled in with 0.6. The preview of ₹397.70 included that 0.6 kg, so submitting would bill u3 for u2's loose waste. Fix: reset all of these in the pos-new-session handler (and in pos-clear-customer / removeBag), and clear ctx when the customer changes.", "selector": "[data-testid=pos-new-session]", "priority": "HIGH"},
+      {"component": "StaffPOS scan-first flow (pos-start-by-scan)", "issue": "From a fresh page, when scanning is the first step, ctx is never loaded: the useEffect returns early because bags.length > 0 once the customer is set by the scan. So (a) pos-phone-form is not shown (no non-QR or extras to combine), and (b) previewLines has no waste_type_id (bag type is null and included_types is empty), so pos-total-preview shows ₹0.00. The created invoice RSG-INV-2026-000326 was ₹380.00. Fix: load customer-context whenever the customer id changes, whether or not bags exist, without wiping weights. Also show the phone form after a scan-first. Optionally make the preview fall back to the bag's waste_category on the server.", "selector": "[data-testid=pos-total-preview]", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "POS summary (390px)", "issues": ["The breakdown row name is cut off ('Baby Diapers · D-BM…') when QR + Loose text is long.", "The bill line 'D-BMW quota: … over ×' ends in a dangling '×' because qty is empty; hide ' × qty' when qty is blank.", "'Bags · total weight' counts loose non-QR lines as bags (shows 2 for 1 QR bag + 1 loose line)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter305_pos_preview_mixed.py", "/app/backend/tests/pos_preview_ui_fixture.py", "/app/test_reports/pytest/iter305.xml"],
+  "action_items": [
+    "HIGH: pos-new-session (and the clear-customer action) must reset ctx, nonQrWeights, assignedBagWeights, assignedBagTypes, selectedExtras, jobStarted and jobStartedAt. Otherwise the last customer's loose kg and bag list carry over and get billed to the next customer.",
+    "HIGH: load customer-context in the scan-first flow (useEffect keyed on customer.id, without the bags.length early return), so the phone form shows and preview lines get a waste_type_id. Today the preview shows ₹0.00 while the invoice is ₹380.",
+    "MEDIUM: either allow extras-only in create-invoice or don't show the summary/submit for extras only (preview > 0 but create returns 400).",
+    "LOW: scan-bag should return the bag's own waste_category when waste_type_id is null; fix the dangling '×' on the quota line; count only QR bags in 'Bags'."
+  ],
+  "critical_code_review_comments": [
+    "StaffPOS.jsx useEffect([customer, bags.length, pkg]) refetches ctx and wipes all weights whenever pkg changes, or when bags drop back to 0 while a customer is set. It never fetches when the first scan sets the customer. Key it on customer?.id only.",
+    "StaffPOS.jsx is 1000 lines; split PhonePosForm, ScanModal, CustomerPicker and PosBreakdown into separate files.",
+    "pos_preview_invoice does not check waste_type_ids against the package (same as create); unknown ids give 400 from _calc_items, which is fine."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter305_pos_preview_mixed.py", "/app/backend/tests/pos_preview_ui_fixture.py"],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "60% (phone-first preview + mixed + phone-first-then-scan pass; scan-first preview and new-session reset fail)"},
+  "seed_data_creation": "Temporary TEST_ staff, packages, customers and QR bags via the fixtures; all deleted by recorded ids. Invoice numbers RSG-INV-2026-000324..326 were used and then deleted (sequence gap). Leftover extras TEST187_heavy_lift / TEST187_night_visit already existed in extra_charges from an earlier run and show in the POS extras list; I did not create them.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run the backend with MONGO_URL/DB_NAME/REACT_APP_BACKEND_URL exported: pytest tests/test_iter305_pos_preview_mixed.py -p no:xdist. UI: `python pos_preview_ui_fixture.py setup` writes /tmp/pos_preview_ui_state.json (staff token+user, customers rs_u1..u3 on a 1 kg-free package, delivered bags u1_b1/u2_b1, issued bags u2_scan/u3_scan). In Playwright, grant the geolocation permission, set localStorage rescigo_staff_token and rescigo_staff_user, and go to /staff-app/pos. Clean up with `python pos_preview_ui_fixture.py cleanup`. Retest: New session followed by scan-first for another customer (no carried-over weights or ctx), and scan-first preview equal to the invoice total."
+}

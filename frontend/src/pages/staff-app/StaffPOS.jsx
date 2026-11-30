@@ -61,26 +61,28 @@ export default function StaffPOS() {
   // has been scanned yet, fetch the full context so we can show the
   // phone-first invoice form. If the operator later scans a bag, we
   // keep the same context (it doesn't change).
+  const customerId = customer?.id;
   useEffect(() => {
-    if (!customer || bags.length > 0) { return; }
+    setCtx(null);
+    setAssignedBagWeights({});
+    setAssignedBagTypes({});
+    setNonQrWeights({});
+    setSelectedExtras([]);
+    setJobStarted(false);
+    setJobStartedAt(null);
+    if (!customerId) return;
     let alive = true;
     setCtxLoading(true);
-    staffApi.get(`/staff-app/pos/customer-context/${customer.id}`)
+    staffApi.get(`/staff-app/pos/customer-context/${customerId}`)
       .then((r) => {
         if (!alive) return;
         setCtx(r.data);
-        if (!pkg && r.data?.package) setPkg(r.data.package);
-        // Reset any stale weights + job flag when the customer changes.
-        setAssignedBagWeights({});
-        setNonQrWeights({});
-        setSelectedExtras([]);
-        setJobStarted(false);
-        setJobStartedAt(null);
+        if (r.data?.package) setPkg((p) => p || r.data.package);
       })
       .catch(() => { if (alive) setCtx(null); })
       .finally(() => { if (alive) setCtxLoading(false); });
     return () => { alive = false; };
-  }, [customer, bags.length, pkg]);
+  }, [customerId]);
 
   const resetScan = () => {
     setScanCode(""); setScanWeight(""); setScanManual(false);
@@ -259,7 +261,7 @@ export default function StaffPOS() {
           className="w-full h-12"
           build={() => buildPosReceipt(result, { staff_name: result.staff_name })}
         />
-        <button onClick={() => { setResult(null); setBags([]); setCustomer(null); setPkg(null); setNotes(""); }}
+        <button onClick={() => { setResult(null); setBags([]); setCustomer(null); setPkg(null); setNotes(""); setCtx(null); }}
                 data-testid="pos-new-session"
                 className="w-full h-12 bg-[#0F1F0C] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
           <Plus size={14} weight="bold" />Start a new POS session
@@ -303,7 +305,7 @@ export default function StaffPOS() {
                 </div>
               )}
             </div>
-            <button onClick={() => { setCustomer(null); setPkg(null); }}
+            <button onClick={() => { setCustomer(null); setPkg(null); setBags([]); setCtx(null); }}
                     data-testid="pos-clear-customer"
                     className="p-2 text-[#C25D38] hover:bg-[#F9EDE7] rounded-md">
               <X size={14} />

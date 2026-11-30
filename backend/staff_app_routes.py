@@ -2668,7 +2668,7 @@ async def pos_scan_bag(body: PosScanIn, staff: dict = Depends(get_current_staff)
         )
 
     # Waste details
-    waste_category = None; waste_name = None
+    waste_category = qr.get("waste_category"); waste_name = None
     if qr.get("waste_type_id"):
         wt = await db.waste_types.find_one(
             {"id": qr["waste_type_id"], "tenant_id": tid},
@@ -3065,8 +3065,8 @@ async def pos_create_invoice(
     if ws.get("status") == "ON_BREAK":
         raise HTTPException(403, "You are on break. Tap Resume to continue.")
 
-    if not body.bags and not body.non_qr_lines:
-        raise HTTPException(400, "At least one bag or non-QR line is required")
+    if not body.bags and not body.non_qr_lines and not body.extra_charge_ids:
+        raise HTTPException(400, "Add a bag, a loose weight or an extra charge")
 
     # Pass 1 — validate every bag and normalise
     normalised: list[dict] = []
