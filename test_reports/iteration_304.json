@@ -1,0 +1,37 @@
+{
+  "summary": "Iter 304: tested the POS waste-type fallback and the non-QR collection option. Production bag TEST000014 could not be reached, so I reproduced it in preview with TEST_ QR bags that have waste_type_id=null and waste_category set. The old error 'has no waste type' no longer exists in the code. Backend: 7/7 pytest pass. (1) A null bag type plus a null line type now creates the invoice. The bag is collected with a D-BMW type and linked to the invoice. (2) An explicit line waste_type_id (Sanitary Pads) is used on both the bag and chain-of-custody. (3) With a BMW+D-BMW package, a D-BMW bag gets a D-BMW type, and a bag whose category is not in the package gets the first package type. (4) An already-collected bag returns 400. (5) A non-QR-only invoice works on a package whose category is not in allow_non_qr_categories. (6) Regression: the Task draft-invoice still returns 200 and creates a draft. Frontend at 390px: the RED STAR customer shows rows pos-abag-{qr} with select pos-abag-type-{qr} listing Baby Diapers / Adult Diapers / Sanitary Pads. I changed one bag to Adult Diapers, entered kg and created the invoice (RSG-INV-2026-000317); the DB saved Adult Diapers for that bag and Baby Diapers for the default one. RED STAR (D-BMW is allowed in preview finance settings) shows the non-QR list with no toggle, as designed. A TEST_ Hazardous package shows pos-non-qr-toggle; tapping it lists 7 types (pos-nq-{id}) and a non-QR-only invoice was created. BUG FOUND: the bag's waste type shown in the UI can differ from the one billed (see issues).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/staff-app/pos/customer-context/{cid}", "issue": "The assigned_bags projection leaves out waste_category, so the frontend typeFor() cannot match the bag category and falls back to included_types[0]."},
+      {"endpoint": "POST /api/staff-app/pos/create-invoice", "issue": "When the bag's waste_category is not in the package, the first package type is picked without any warning. non_qr_lines waste_type_id is not checked against the package's types."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StaffPOS PhonePosForm / submit()", "issue": "The selected waste type shown does not match the one billed. The select shows typeFor(b), but submit() sends assignedBagTypes[qr] || b.waste_type_id || null, so an untouched select sends null and the backend picks its own type. Reproduced with a BMW+D-BMW package and a D-BMW bag: the UI showed 'BMW · Syringe', and the backend saved D-BMW 'Baby Diapers'. Fix: send typeFor(b) in submit (or seed assignedBagTypes on ctx load), and add waste_category to the context's assigned_bags.", "selector": "[data-testid^=pos-abag-type-]", "priority": "HIGH"},
+      {"component": "StaffPOS totalPreview", "issue": "Same root cause: an untouched bag select uses a rate of 0 in the preview. The preview also ignores the package's free allowance. Flow 1 showed a preview of ₹440, but the real invoice total was ₹380.", "selector": "[data-testid=pos-total-preview]", "priority": "MEDIUM"},
+      {"component": "StaffPOS non-QR toggle", "issue": "Turning pos-non-qr-toggle off hides the inputs but does not clear nonQrWeights. Weights entered earlier are still sent as non_qr_lines and billed (found in code review, not run in the UI).", "selector": "[data-testid=pos-non-qr-toggle]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter304_pos_waste_type.py", "/app/backend/tests/pos_waste_type_fixture.py", "/app/test_reports/pytest/iter304.xml"],
+  "action_items": [
+    "StaffPOS submit(): use the same value the select shows (typeFor(b)) for waste_type_id, and use it in totalPreview too.",
+    "Add waste_category to the assigned_bags projection in pos_customer_context so the default type matches the bag category, consistent with the backend fallback.",
+    "Clear nonQrWeights when the non-QR toggle is turned off (or ignore them in submit when nonQrOn is false and !non_qr_allowed)."
+  ],
+  "critical_code_review_comments": [
+    "The backend fallback (category match, else the first package type) is correct, and it runs only when some line has no type.",
+    "pkg_types[0] depends on MongoDB's natural order. Sort by waste_name (or a sort field) so the pick is deterministic and matches included_types[0] in the UI.",
+    "The toggle is hidden when non_qr_allowed=true, which is right: in preview D-BMW is in allow_non_qr_categories, so RED STAR shows the non-QR list directly."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter304_pos_waste_type.py", "/app/backend/tests/pos_waste_type_fixture.py"],
+  "success_rate": {"backend": "100% (7/7)", "frontend": "80% (flows work; type display/billing mismatch)"},
+  "seed_data_creation": "Created TEST_ staff (role field_staff), 5 customers, 2 packages (TEST_MIX, TEST_HAZ), QR bags TQ<run>*, a task/SR and invoices. All were deleted by id; field_staff count is still 9. The invoice number counter advanced by about 8.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `python tests/pos_waste_type_fixture.py setup|cleanup` (needs REACT_APP_BACKEND_URL). It writes /tmp/pos_wt_state.json with the staff token; inject it into localStorage under rescigo_staff_token and rescigo_staff_user, then open /staff-app/pos. Preview finance_settings.allow_non_qr_categories=['D-BMW'], so use the TEST_HAZ package to see pos-non-qr-toggle. To reproduce the mismatch, use the MIX customer with the D-BMW bag M1.",
+  "rca of the issue": "Original bug: pos_create_invoice refused bags with no waste_type_id. It now falls back to a package type (verified). Remaining RCA: the frontend's default select value is display-only and never reaches the request, so the backend chooses on its own and can choose a different type than the one shown."
+}

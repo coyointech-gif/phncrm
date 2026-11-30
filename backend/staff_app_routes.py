@@ -2950,7 +2950,7 @@ async def pos_customer_context(cid: str, staff: dict = Depends(get_current_staff
     assigned_bags = await db.qr_bags.find(
         {"tenant_id": tid, "customer_id": cid, "status": "delivered"},
         {"_id": 0, "id": 1, "qr_code": 1, "status": 1, "color": 1,
-          "bag_type": 1, "waste_type_id": 1, "customer_id": 1, "prefix": 1},
+          "bag_type": 1, "waste_type_id": 1, "waste_category": 1, "customer_id": 1, "prefix": 1},
     ).sort("qr_code", 1).to_list(200)
 
     extras = await db.extra_charges.find(

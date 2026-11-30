@@ -13850,3 +13850,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Invoice extra line label now uses charge description.
 - CRITICAL fix: seed.py no longer deletes all field_staff when a legacy collector/driver role exists (now migrates role).
 - Backlog: allow office to intentionally waive a booked extra in draft editor (currently re-merged on open).
+
+## 2026-12-01 · POS waste type fix + non-QR option (iter 304)
+- POS create-invoice no longer fails with "QR has no waste type": backend falls back to package waste type matching bag category (else first package type).
+- POS delivered-bag rows have a waste type picker (package types, e.g. RED STAR → Baby/Adult Diapers, Sanitary Pads); the shown default is what gets billed.
+- "Collect non-QR bags" toggle in POS lists package waste types with kg inputs (clears weights when turned off).
+- Backlog: POS preview total ignores package free allowance (backend total is authoritative).

@@ -147,10 +147,12 @@ export default function StaffPOS() {
       .filter(({ w }) => w > 0)
       .map(({ qr, w }) => {
         const b = (ctx?.assigned_bags || []).find(x => x.qr_code === qr);
+        const inc = ctx?.included_types || [];
+        const def = (inc.find(t => t.category === b?.waste_category) || inc[0] || {}).waste_type_id;
         return {
           qr_code: qr,
           weight_kg: w,
-          waste_type_id: assignedBagTypes[qr] || b?.waste_type_id || null,
+          waste_type_id: assignedBagTypes[qr] || b?.waste_type_id || def || null,
           manual: false,
         };
       });
@@ -222,7 +224,9 @@ export default function StaffPOS() {
       const wv = Number(w || 0);
       if (wv > 0) hasBillable = true;
       const ab = (ctx?.assigned_bags || []).find(x => x.qr_code === qr);
-      subtotal += wv * rateOf(assignedBagTypes[qr] || ab?.waste_type_id);
+      const inc = ctx?.included_types || [];
+      const def = (inc.find(t => t.category === ab?.waste_category) || inc[0] || {}).waste_type_id;
+      subtotal += wv * rateOf(assignedBagTypes[qr] || ab?.waste_type_id || def);
     });
     // Non-QR lines
     Object.entries(nonQrWeights).forEach(([wtId, w]) => {
@@ -790,7 +794,7 @@ function PhonePosForm({ ctx, ctxLoading, jobStartedAt,
 
       {/* Non-QR bag collection */}
       {!nonQrAllowed && includedTypes.length > 0 && (
-        <button type="button" onClick={() => setNonQrOn(v => !v)}
+        <button type="button" onClick={() => { if (nonQrOn) setNonQrWeights({}); setNonQrOn(v => !v); }}
                 data-testid="pos-non-qr-toggle"
                 className={`w-full h-11 rounded-lg border text-sm inline-flex items-center justify-center gap-2 ${
                   nonQrOn ? "bg-[#2D5A27] text-white border-[#2D5A27]" : "bg-white text-[#2D3033] border-[#E5E2D9]"}`}>
