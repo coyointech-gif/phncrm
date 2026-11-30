@@ -1,0 +1,25 @@
+{
+  "summary": "Iter 306 retest of the POS fixes from iter 305. ALL PASS. Backend: 11/11 pytest pass (3 new tests in test_iter306 plus the 8 iter305 regression tests). (a) An extras-only create-invoice now returns 200, total 616.00, the same as the preview; the invoice is saved for the right customer. (b) A create with no bags, no loose lines and no extras is still rejected with 400. (c) scan-bag for a bag with waste_type_id=null now returns waste.waste_category='D-BMW' and billing_hint included_kg 1.0. Frontend at 390px, one browser session with 4 flows: T1 scan-first from a fresh page (pos-start-by-scan, bag of u2 at 1.2 kg): pos-phone-form appeared, the assigned bag TQ..B1 was listed and the preview was ₹391.80 (not ₹0). Adding loose Adult 0.6 kg gave ₹427.20, and the invoice RSG-INV-2026-000333 was also ₹427.20 (DB matches). T2 pos-new-session, then scan-first for u3: the customer card showed u3, u2's bag was not listed, the Adult loose field was empty, there was 1 bag, and the preview ₹380.00 matched the invoice ₹380.00. T3 new session, then phone-first u1 and Start Job: no summary was shown before any input, only u1's bag was listed, and an extras-only invoice was created (₹380, preview matched). T4 new session, then phone-first u2 (regression): no extras carried over; QR 2.5 kg + loose Baby 0.5 kg showed 'QR 2.5 kg (1) + Loose 0.5 kg' and ₹498.00, and the invoice was ₹498.00. All TEST_ data was cleaned up by recorded ids (invoices, bags, customers, packages, TEST_ staff). No real field_staff was touched.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "POST /api/staff-app/pos/scan-bag", "issue": "When waste_type_id is null, waste_name is still null, so the scanned bag row shows 'D-BMW · —'. This is cosmetic. The default waste type for the category could be resolved for the name."}
+  ]},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "POS extras", "issues": ["A ₹0 extra 'regular_service' shows as an extra chip. Selecting only that extra creates a package-only invoice. That may be intended, but it is noted here."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter306_pos_retest.py", "/app/backend/tests/test_iter305_pos_preview_mixed.py", "/app/backend/tests/pos_preview_ui_fixture.py", "/app/test_reports/pytest/iter306.xml"],
+  "action_items": ["None blocking. Optional: fill in waste_name in scan-bag when it falls back to the category, and apply the iter305 design nits (dangling '×' on the quota line; the 'Bags' count includes loose lines)."],
+  "critical_code_review_comments": [
+    "StaffPOS.jsx: the customer-context effect is now keyed on customerId and resets the weights, types, extras and job state. pos-new-session and pos-clear-customer clear the customer, which triggers that reset. This is correct.",
+    "StaffPOS.jsx is still about 1000 lines; split PhonePosForm, the scan modal and the picker into separate files."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter306_pos_retest.py"],
+  "success_rate": {"backend": "100% (11/11)", "frontend": "100% (4/4 flows)"},
+  "seed_data_creation": "Temporary TEST_ staff, packages, customers and bags via the fixtures. Invoices RSG-INV-2026-000327..336 were created and then deleted (gap in the invoice number sequence).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Export MONGO_URL, DB_NAME and REACT_APP_BACKEND_URL by hand (backend/.env has a line that breaks `source`), then run pytest tests/test_iter306_pos_retest.py tests/test_iter305_pos_preview_mixed.py -p no:xdist. UI: `python pos_preview_ui_fixture.py setup`, set localStorage rescigo_staff_token / rescigo_staff_user, grant geolocation, open /staff-app/pos. Clean up afterwards with `python pos_preview_ui_fixture.py cleanup`."
+}

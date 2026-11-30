@@ -13856,3 +13856,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - POS delivered-bag rows have a waste type picker (package types, e.g. RED STAR → Baby/Adult Diapers, Sanitary Pads); the shown default is what gets billed.
 - "Collect non-QR bags" toggle in POS lists package waste types with kg inputs (clears weights when turned off).
 - Backlog: POS preview total ignores package free allowance (backend total is authoritative).
+
+## 2026-12-01 · POS accurate total + mixed collection (iter 305-306)
+- New POST /api/staff-app/pos/preview-invoice: same calc as create-invoice (package free kg, excess, GST, extras); returns bill lines + per-type breakdown (QR kg/bags, loose kg).
+- POS summary shows "Collected by type" + bill lines; preview total equals invoice total.
+- Mixed QR + loose on one invoice; phone form stays visible after scanning; scan-first loads customer context.
+- New session / clear customer fully resets state (no carry-over to next customer). Extras-only POS invoice allowed.
