@@ -10,6 +10,15 @@ export const PayLinkDialog = ({ client, path, onClose }) => {
   const [err, setErr] = useState("");
   const [img, setImg] = useState("");
   const [phone, setPhone] = useState("");
+  const [sending, setSending] = useState(false);
+  const notify = async () => {
+    setSending(true);
+    try {
+      const r = await client.post(`${path}/notify`);
+      toast.success(`Razorpay sent: ${r.data.sent.join(" + ").toUpperCase()}`);
+    } catch (e) { toast.error(e?.response?.data?.detail || "Razorpay could not send"); }
+    finally { setSending(false); }
+  };
 
   useEffect(() => {
     client.post(path).then((r) => { setData(r.data); setPhone(r.data.wa_phone || ""); })
@@ -49,6 +58,21 @@ export const PayLinkDialog = ({ client, path, onClose }) => {
                   {data.link_mode === "razorpay" ? "Scan to pay with Razorpay (UPI / card)" : "Scan to open the e-bill and pay online"}
                 </div>
               </>
+            )}
+            {data.payment_link_url && (
+              <a href={data.payment_link_url} target="_blank" rel="noreferrer" data-testid="paylink-url"
+                 className="block text-xs font-mono text-[#0B2B66] underline break-all">{data.payment_link_url}</a>
+            )}
+            {data.link_error && (
+              <div className="text-[11px] text-[#B42318] bg-[#FEF3F2] rounded-lg p-2" data-testid="paylink-link-error">
+                Razorpay link not created: {data.link_error}
+              </div>
+            )}
+            {data.payment_link_url && (
+              <button onClick={notify} disabled={sending} data-testid="paylink-rzp-notify"
+                      className="w-full h-10 rounded-lg border border-[#0B2B66] text-[#0B2B66] text-sm font-semibold disabled:opacity-50">
+                {sending ? "Sending…" : "Send SMS / Email via Razorpay"}
+              </button>
             )}
             <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel"
                    className="w-full h-10 px-3 border border-[#E5E2D9] rounded-lg text-sm font-mono"

@@ -27,7 +27,8 @@ def _create_link(amount: float, inv: dict, cust: dict) -> dict | None:
         "description": f"Rescigo bill {inv['invoice_no']}"[:255], "reference_id": ref,
         "customer": {"name": cust.get("name") or "", "contact": cust.get("phone") or "",
                      "email": cust.get("email") or ""},
-        "notify": {"sms": False, "email": False},
+        "notify": {"sms": bool(cust.get("phone")), "email": bool(cust.get("email"))},
+        "reminder_enable": True,
         "notes": {"invoice_id": inv["id"], "tenant_id": inv["tenant_id"], "kind": "invoice"},
     })
 
@@ -37,6 +38,14 @@ def _cancel_link(plid: str) -> None:
     rzp = _rzp_client()
     if rzp is not None and plid:
         rzp.payment_link.cancel(plid)
+
+
+def _notify(plid: str, medium: str) -> None:
+    from payment_providers import _rzp_client
+    rzp = _rzp_client()
+    if rzp is None:
+        raise RuntimeError("Razorpay is not configured on the server")
+    rzp.payment_link.notify_by(plid, medium)
 
 
 def _wa_phone(phone: str) -> str:
@@ -55,6 +64,7 @@ async def _pay_link(request: Request, tid: str, inv: dict) -> dict:
         await _public_base_url_for_tenant(request, tid), inv["invoice_no"])
     paid = inv.get("payment_status") == "paid" or amount <= 0
     link = None
+    link_error = None
     if not paid:
         if inv.get("payment_link_url") and float(inv.get("payment_link_amount") or -1) == amount:
             link = inv["payment_link_url"]
@@ -63,7 +73,10 @@ async def _pay_link(request: Request, tid: str, inv: dict) -> dict:
                 pl = await asyncio.wait_for(asyncio.to_thread(_create_link, amount, inv, cust), timeout=15)
             except Exception as e:  # noqa: BLE001
                 log.warning("invoice pay link failed %s: %s", inv["invoice_no"], e)
+                link_error = str(e)[:200] or "Razorpay did not respond"
                 pl = None
+            if not pl and not link_error:
+                link_error = "Razorpay is not configured on the server"
             if pl and pl.get("short_url"):
                 link = pl["short_url"]
                 if inv.get("rzp_payment_link_id"):
@@ -88,6 +101,8 @@ async def _pay_link(request: Request, tid: str, inv: dict) -> dict:
         "customer_name": cust.get("name"), "customer_phone": cust.get("phone"),
         "wa_phone": _wa_phone(cust.get("phone")), "service_date": sdate,
         "served_by": staff, "whatsapp_text": msg,
+        "link_error": link_error if not link and not paid else None,
+        "razorpay_notified": bool(link) and bool(cust.get("phone") or cust.get("email")),
     }
 
 
@@ -114,6 +129,38 @@ async def staff_pay_link(iid: str, request: Request, staff: dict = Depends(get_c
     if inv.get("status") == "draft":
         raise HTTPException(400, "This invoice is waiting for office verification")
     return await _pay_link(request, tid, inv)
+
+
+async def _notify_invoice(tid: str, iid: str, extra: dict) -> dict:
+    inv = await db.invoices.find_one({"id": iid, "tenant_id": tid, **extra}, {"_id": 0})
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    if not inv.get("rzp_payment_link_id"):
+        raise HTTPException(400, "Create the payment link first")
+    cust = (await db.customers.find_one({"id": inv.get("customer_id"), "tenant_id": tid},
+                                        {"_id": 0, "phone": 1, "email": 1})) or {}
+    sent, errors = [], []
+    for medium, ok in (("sms", cust.get("phone")), ("email", cust.get("email"))):
+        if not ok:
+            continue
+        try:
+            await asyncio.wait_for(asyncio.to_thread(_notify, inv["rzp_payment_link_id"], medium), timeout=15)
+            sent.append(medium)
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{medium}: {str(e)[:150]}")
+    if not sent:
+        raise HTTPException(400, "; ".join(errors) or "Customer has no phone or email")
+    return {"sent": sent, "errors": errors}
+
+
+@router.post("/finance/invoices/{iid}/pay-link/notify")
+async def office_pay_link_notify(iid: str, user: dict = Depends(require_roles(*FINANCE_OPERATORS))):
+    return await _notify_invoice(user["tenant_id"], iid, {})
+
+
+@router.post("/staff-app/invoices/{iid}/pay-link/notify")
+async def staff_pay_link_notify(iid: str, staff: dict = Depends(get_current_staff)):
+    return await _notify_invoice(staff["tenant_id"], iid, {"created_by": staff["id"]})
 
 
 async def handle_payment_link_paid(payload: dict) -> bool:
