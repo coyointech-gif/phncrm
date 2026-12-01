@@ -13874,3 +13874,11 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Razorpay invoice links now created with notify sms/email ON (+ reminders); dialog shows the rzp.io link, any link error, and "Send SMS / Email via Razorpay" (POST .../pay-link/notify → payment_link.notify_by).
 - Prod RCA: one transient "Connection aborted / RemoteDisconnected" to Razorpay caused ebill-QR fallback (RSG-INV-2026-005787). Added 3-attempt retry with backoff for transient errors.
 - Razorpay WhatsApp delivery needs the feature enabled on the Razorpay account.
+
+## 2026-12-01 · Google Sheets nightly sync (Phase 1, iter 308)
+- Connector: Google Sheets connection id in backend/.env GOOGLE_SHEETS_CONNECTION_ID; token via sheets_connector.py.
+- backend/sheets_sync_routes.py: 17 tabs (SRs, CRM Tasks, Field Tasks, Tickets, Chats 90d, Invoices, Payments, Transactions, Customers + dues/location names, Field/Office Staff, Duty 30d, QR Bags/Packets, Challans) fully refreshed; Daily Summary one row/day (updated on rerun). Secrets/device ids excluded. Dates DD/MM/YYYY IST.
+- Cron sheets-nightly-sync 23:30 Asia/Kolkata → POST /api/cron/sheets-sync (bearer WEBHOOK_CRON_SECRET, idempotent). Production auto-uses DEFAULT_TENANT_ID if no config yet.
+- Admin → Google Sheets Sync (superadmin): status, sheet link, per-tab counts, Sync now, on/off, ChatGPT guide + prompts.
+- Preview sheet: "Rescigo Daily Operations (Preview)"; production creates its own "Rescigo Daily Operations" on first run.
+- Phase 2 (pending): Custom GPT read-only API with access keys + audit. Phase 3: archives, per-district sheets, tab/column choice.

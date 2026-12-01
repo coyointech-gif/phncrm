@@ -1,0 +1,35 @@
+{
+  "summary": "Tested Phase 1 of the Google Sheets nightly sync (backend and frontend). Backend: 10 of 10 pytest checks passed. They cover the unit tests for _clean and _fmt, superadmin-only access (manager gets 403, no token gets 401), the enabled switch going off then back on (it is on now), cron auth (no Bearer or a wrong Bearer gets 401; a valid one gets 200 accepted; the same X-Webhook-Id again gets duplicate true), and a manual run (started true, then started false while running). The run finished in about 20s with last_result 'ok' and 17 tabs, all ok. Daily Summary has one row per day and was not duplicated after 2 runs. I read the real spreadsheet: headers have no secret columns, dates are DD/MM/YYYY (IST), and invoice customer name and ward are filled in. Frontend: the superadmin sidebar shows 'Google Sheets Sync' and the page shows the status card, connection text, OK badge, an Open sheet link that opens in a new tab, 17 tab rows and 6 prompt copy buttons ('Prompt copied' toast). The switch persists to the backend. Sync now shows a spinner with 'Syncing…' and is disabled while running, then refreshes the last sync time. A manager sees the 403 page and has no sidebar link. I ran 2 syncs in total (1 from the API, 1 from the UI); the cron call came while a sync was running, so it did not start another.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "sheets_sync_routes Field Staff tab", "issue": "The 'Device id' column (device-binding identifier for staff login) is copied to the sheet. It is not a password, but it supports device-bound auth, so consider adding device_id to the _SECRET list. The Delivery Challans tab also has 'Pin wrong attempts' and 'Delivery pin regenerated at' columns. These are metadata only, not the PIN itself."},
+      {"endpoint": "run_sync / sheets_status", "issue": "running is tracked in memory (_RUNNING) and the backend restarts on code changes (uvicorn --reload). If it restarts during a sync, the run is lost and db.sheets_sync.running stays true, with no error saved. The status endpoint is still correct because it reads _RUNNING. This is only a risk with more than one worker or a mid-run restart."},
+      {"endpoint": "_enrich", "issue": "setdefault means an existing empty customer_name ('') or other empty *_name field is never filled from the lookup. Not seen in the current data (all invoices without customer_name lack the key entirely), so this is a latent issue."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/admin/sheets-sync", "issues": ["Nav item is under the SYSTEM section (next to Audit Logs and Speed Monitor), not under '12. Administration'. Acceptable, but the request said 'under admin settings'.", "Content is limited to max-w-5xl and leaves a large empty area on the right at 1920px. This is cosmetic."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter308_sheets_sync.py", "/app/test_reports/pytest/iter308_sheets.xml"],
+  "action_items": [
+    "Optional: add device_id to the _SECRET regex so device-binding ids are not copied",
+    "Optional: on startup, set db.sheets_sync.running=false and mark a stale last_result, in case a restart happened mid-run"
+  ],
+  "critical_code_review_comments": [
+    "The _SECRET regex is broad and correct for the requested keys. 'pincode' is kept and 'pin', '*_pin' and 'otp*' are removed (checked by unit test).",
+    "Cron dedupe is keyed only on X-Webhook-Id. If neither the header nor run_id is present, it falls back to now_iso(), so dedupe does nothing in that case. That is acceptable.",
+    "_summary_row takes 'collected' as max(payments, transactions), not their sum. This is a heuristic to avoid double-counting; check that it matches the business meaning."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter308_sheets_sync.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None. A TEST_ cron_runs key was created by the dedupe test and then deleted. sheets_sync enabled was toggled and restored to true. Spreadsheet not deleted.",
+  "test_credentials": "The superadmin and manager accounts need email OTP to log in, so tokens were minted with core.create_access_token for hello.reactdm@gmail.com (superadmin) and manager@rescigo.health (manager). There is no active admin account in preview, so the admin 403 check was not run; it uses the same role gate as manager.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Sheets sync is backed by the real Google spreadsheet 17WdudGF... Keep the number of runs low. Test file: tests/test_iter308_sheets_sync.py. Run it with -p no:xdist -o addopts=''. It triggers one manual run and one cron call while that run is going."
+}

@@ -19,7 +19,7 @@ SUMMARY_TAB = "Daily Summary"
 SUMMARY_HEAD = ["Date", "SRs created", "SRs completed", "Invoices raised", "Amount billed (₹)",
                 "Amount collected (₹)", "Open tickets", "New customers", "Synced at"]
 _SECRET = re.compile(r"password|otp|secret|token|_hash$|^pin$|_pin$|signature|webauthn|totp|api_key|"
-                     r"card_last4|^events$|activity_log|^_id$", re.I)
+                     r"card_last4|device_id|^events$|activity_log|^_id$", re.I)
 _ISO_DT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 _ISO_D = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ROWS_PER_WRITE = 4000
@@ -139,15 +139,15 @@ async def _customers(tid: str) -> dict:
 def _enrich(coll: str, d: dict, names: dict, custs: dict):
     for k in list(d.keys()):
         v = d.get(k)
-        if k.endswith("_id") and isinstance(v, str) and v in names:
-            d.setdefault(k[:-3] + "_name", names[v])
+        if k.endswith("_id") and isinstance(v, str) and v in names and not d.get(k[:-3] + "_name"):
+            d[k[:-3] + "_name"] = names[v]
     cid = d.get("customer_id")
     if coll == "customers":
         d["outstanding_dues"] = (custs.get(d.get("id")) or {}).get("due", 0)
     elif cid and cid in custs:
         c = custs[cid]
-        d.setdefault("customer_name", c.get("name"))
-        d.setdefault("customer_phone", c.get("phone"))
+        d["customer_name"] = d.get("customer_name") or c.get("name")
+        d["customer_phone"] = d.get("customer_phone") or c.get("phone")
         for f in ("state", "district", "lsgd", "ward", "zone"):
             d.setdefault(f"customer_{f}", names.get(c.get(f"{f}_id"), ""))
 
