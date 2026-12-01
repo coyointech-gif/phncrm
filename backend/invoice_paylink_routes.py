@@ -70,7 +70,18 @@ async def _pay_link(request: Request, tid: str, inv: dict) -> dict:
             link = inv["payment_link_url"]
         else:
             try:
-                pl = await asyncio.wait_for(asyncio.to_thread(_create_link, amount, inv, cust), timeout=15)
+                pl = None
+                for attempt in range(3):
+                    try:
+                        pl = await asyncio.wait_for(asyncio.to_thread(_create_link, amount, inv, cust), timeout=15)
+                        break
+                    except Exception as te:  # noqa: BLE001
+                        transient = any(k in str(te) for k in ("Connection aborted", "RemoteDisconnected",
+                                                                "Connection reset", "timed out", "Max retries"))
+                        if attempt == 2 or not (transient or isinstance(te, asyncio.TimeoutError)):
+                            raise
+                        log.info("pay link retry %s after: %s", inv["invoice_no"], te)
+                        await asyncio.sleep(1 + attempt)
             except Exception as e:  # noqa: BLE001
                 log.warning("invoice pay link failed %s: %s", inv["invoice_no"], e)
                 link_error = str(e)[:200] or "Razorpay did not respond"

@@ -13869,3 +13869,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - UI: PayLinkDialog (QR, phone prefilled, WhatsApp, Copy, Close) after manual invoice creation, after staff task/POS invoice when Field-staff verification is OFF, POS "Collect payment" button, and invoice-list row action (QR icon).
 - NOTE: preview backend/.env uses Razorpay LIVE keys — testing mints real links (cancel them).
 - Razorpay dashboard must have the webhook event `payment_link.paid` enabled for auto-paid status.
+
+## 2026-12-01 · Pay-link delivery + retry
+- Razorpay invoice links now created with notify sms/email ON (+ reminders); dialog shows the rzp.io link, any link error, and "Send SMS / Email via Razorpay" (POST .../pay-link/notify → payment_link.notify_by).
+- Prod RCA: one transient "Connection aborted / RemoteDisconnected" to Razorpay caused ebill-QR fallback (RSG-INV-2026-005787). Added 3-attempt retry with backoff for transient errors.
+- Razorpay WhatsApp delivery needs the feature enabled on the Razorpay account.
