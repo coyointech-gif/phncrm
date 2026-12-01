@@ -13888,3 +13888,6 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - frontend /admin/chatgpt-access (GptAccess.jsx): create/copy/revoke keys + 5-step Custom GPT setup with copyable instructions + schema URL.
 - Keys must be created on PRODUCTION (schema server points to rescigo.in).
 - Backlog Phase 3: monthly archive tabs, per-district sheets, weekly summary tab, tab/column picker; hide revoked keys.
+
+## 2026-12-01 · SR → Create invoice prefill fix (iter 310)
+- Service date = SR service_date / scheduled_date (not future) / completed_at IST; field staff = assigned or field-completed staff; customer staff (assigned_ or responsible_field_staff_id) no longer overrides SR staff.

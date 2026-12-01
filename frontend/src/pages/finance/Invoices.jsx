@@ -881,7 +881,8 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
     }
     if (sc) setServiceCategoryId(sc);
     // Auto field staff: customer.assigned_field_staff_id (if exists)
-    if (c.assigned_field_staff_id && !initial?.field_staff_id) setFieldStaffId(c.assigned_field_staff_id);
+    const custStaff = c.assigned_field_staff_id || c.responsible_field_staff_id;
+    if (custStaff && !initial?.field_staff_id) setFieldStaffId(custStaff);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerId, customers, packages, serviceCategories, mode]);
 
@@ -1517,7 +1518,7 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
                             ...s,
                             {
                               service_date: todayIso(),
-                              field_staff_id: fieldStaffId || c?.assigned_field_staff_id || "",
+                              field_staff_id: fieldStaffId || c?.assigned_field_staff_id || c?.responsible_field_staff_id || "",
                               package_id: c?.package_id || "",
                               waste_lines: [], product_lines: [], extra_charge_ids: [],
                               distance_km: 0,
