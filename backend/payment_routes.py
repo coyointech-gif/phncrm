@@ -742,6 +742,9 @@ async def razorpay_webhook(request: Request):
 
     payload = json.loads(body_bytes)
     event = payload.get("event", "")
+    if event == "payment_link.paid":
+        from invoice_paylink_routes import handle_payment_link_paid
+        return {"received": True, "invoice_paid": await handle_payment_link_paid(payload)}
     pe = (payload.get("payload", {}).get("payment", {}) or {}).get("entity", {}) or {}
     order_id = pe.get("order_id")
     payment_id = pe.get("id")

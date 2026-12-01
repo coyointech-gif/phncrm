@@ -1733,6 +1733,7 @@ async def staff_draft_invoice(
         "success": True,
         "invoice_id": invoice["id"],
         "invoice_no": invoice_no,
+        "status": initial_status,
         "total": total,
         "subtotal": invoice["subtotal"],
         "gst_amount": gst_amount,

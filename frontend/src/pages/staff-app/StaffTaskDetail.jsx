@@ -10,6 +10,7 @@ import {
 } from "@phosphor-icons/react";
 import { Html5Qrcode } from "html5-qrcode";
 import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
+import { PayLinkDialog } from "../../components/PayLinkDialog";
 import { extraChargeLabel } from "../../lib/labels";
 
 const PRIORITY_STYLE = {
@@ -253,6 +254,7 @@ export default function StaffTaskDetail() {
   // Iter 187 — confirm modal state; submit() opens it, doSubmit() performs
   // the POST after the user taps Confirm.
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [payInvId, setPayInvId] = useState(null);
   const submit = () => {
     if (!ctx?.package?.id) {
       toast.error("No package on this task"); return;
@@ -309,7 +311,8 @@ export default function StaffTaskDetail() {
           : `Invoice ${r.data.invoice_no} issued`,
       );
       setConfirmOpen(false);
-      nav("/staff-app/tasks");
+      if (r.data.status === "issued" && Number(r.data.total) > 0) setPayInvId(r.data.invoice_id);
+      else nav("/staff-app/tasks");
     } catch (e) {
       toast.error(formatStaffErr(e));
     }
@@ -358,6 +361,10 @@ export default function StaffTaskDetail() {
 
   return (
     <div className="space-y-5 pb-24" data-testid="staff-task-detail">
+      {payInvId && (
+        <PayLinkDialog client={staffApi} path={`/staff-app/invoices/${payInvId}/pay-link`}
+                       onClose={() => { setPayInvId(null); nav("/staff-app/tasks"); }}/>
+      )}
       {/* Back */}
       <button onClick={() => nav("/staff-app/tasks")}
               className="text-xs text-[#5C5A55] inline-flex items-center gap-1 hover:text-[#1A1A1A]"

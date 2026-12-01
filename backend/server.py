@@ -372,6 +372,8 @@ api_router.include_router(perf_router)
 api_router.include_router(sr_route_plan_router)
 api_router.include_router(office_briefing_router)
 api_router.include_router(qr_stock_router)
+from invoice_paylink_routes import router as invoice_paylink_router  # noqa: E402
+api_router.include_router(invoice_paylink_router)
 api_router.include_router(health_services_router)
 api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)

@@ -18,6 +18,7 @@ import { AdditionalPackages } from "./AdditionalPackages";
 import { dmy } from "../../lib/dates";
 import { gstLabel } from "../../lib/utils";
 import WalletDeductPanel from "./WalletDeductPanel";
+import { PayLinkDialog } from "../../components/PayLinkDialog";
 
 const STATUS_STYLE = {
   unpaid: "bg-[#F9E4B7] text-[#7A5A11]",
@@ -744,6 +745,7 @@ const InvoiceBulkDeleteModal = ({ mode, count, onClose, onConfirm }) => {
 };
 
 function InvoiceBuilder({ onClose, onSaved, initial }) {
+  const [payInvId, setPayInvId] = useState(null);
   const [customers, setCustomers] = useState([]);
   const [services, setServices] = useState([]);
   const [serviceCategories, setServiceCategories] = useState([]);
@@ -1095,7 +1097,10 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
           : [],
       });
       toast.success(`Invoice ${r.data.invoice_no} created`);
-      onSaved?.(); onClose?.();
+      onSaved?.();
+      if (r.data.status !== "draft" && r.data.payment_status !== "paid" && Number(r.data.balance_due ?? r.data.total) > 0) {
+        setPayInvId(r.data.id);
+      } else { onClose?.(); }
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
@@ -1162,6 +1167,10 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      {payInvId && (
+        <PayLinkDialog client={api} path={`/finance/invoices/${payInvId}/pay-link`}
+                       onClose={() => { setPayInvId(null); onClose?.(); }}/>
+      )}
       {pendingSubmit && (
         <NearbyInvoicesModal
           customerId={pendingSubmit.customer_id}

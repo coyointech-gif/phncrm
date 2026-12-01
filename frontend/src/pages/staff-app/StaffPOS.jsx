@@ -7,6 +7,7 @@ import {
   MagnifyingGlass, Phone, Package as PackageIcon,
 } from "@phosphor-icons/react";
 import { staffApi, getGps, formatStaffErr } from "../../lib/staffApi";
+import { PayLinkDialog } from "../../components/PayLinkDialog";
 import { Html5Qrcode } from "html5-qrcode";
 import ThermalPrintButton from "../../components/print/ThermalPrintButton";
 import { buildPosReceipt } from "../../lib/receiptBuilder";
@@ -40,6 +41,7 @@ export default function StaffPOS() {
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const [payOpen, setPayOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   // Iter 214 — phone-first POS state
   const [ctx, setCtx]                 = useState(null);   // customer-context payload
@@ -194,6 +196,7 @@ export default function StaffPOS() {
         gps_accuracy: gps.accuracy || null, gps_address: gps.address || null,
       });
       setResult(r.data);
+      if (r.data.status !== "draft" && Number(r.data.total) > 0) setPayOpen(true);
       toast.success(`Invoice ${r.data.invoice_no} created`);
     } catch (e) { toast.error(formatStaffErr(e)); }
     setSubmitting(false);
@@ -254,6 +257,16 @@ export default function StaffPOS() {
             {result.bag_codes.length} bag{result.bag_codes.length > 1 ? "s" : ""} · {result.customer?.name}
           </div>
         </div>
+        {result.status !== "draft" && Number(result.total) > 0 && (
+          <button onClick={() => setPayOpen(true)} data-testid="pos-collect-payment"
+                  className="w-full h-12 rounded-lg bg-[#25D366] text-white font-semibold">
+            Collect payment · QR / WhatsApp
+          </button>
+        )}
+        {payOpen && (
+          <PayLinkDialog client={staffApi} path={`/staff-app/invoices/${result.invoice_id}/pay-link`}
+                         onClose={() => setPayOpen(false)}/>
+        )}
         <ThermalPrintButton
           label="Print receipt (Bluetooth)"
           variant="primary"
@@ -261,7 +274,7 @@ export default function StaffPOS() {
           className="w-full h-12"
           build={() => buildPosReceipt(result, { staff_name: result.staff_name })}
         />
-        <button onClick={() => { setResult(null); setBags([]); setCustomer(null); setPkg(null); setNotes(""); setCtx(null); }}
+        <button onClick={() => { setResult(null); setPayOpen(false); setBags([]); setCustomer(null); setPkg(null); setNotes(""); setCtx(null); }}
                 data-testid="pos-new-session"
                 className="w-full h-12 bg-[#0F1F0C] text-white rounded-md text-sm font-medium inline-flex items-center justify-center gap-2">
           <Plus size={14} weight="bold" />Start a new POS session
