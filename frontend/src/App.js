@@ -235,6 +235,7 @@ import TicketsArchive from "./pages/crm/TicketsArchive";
 import AuditTicketPurges from "./pages/admin/AuditTicketPurges";
 import SpeedMonitor from "./pages/admin/SpeedMonitor";
 import SheetsSync from "./pages/admin/SheetsSync";
+import GptAccess from "./pages/admin/GptAccess";
 import PublicChatWidget from "./components/PublicChatWidget";
 import GlobalSrChime from "./components/GlobalSrChime";
 import PublicPartner from "./pages/public/PublicPartner";
@@ -645,6 +646,7 @@ function App() {
             <Route path="/admin/audit/ticket-purges" element={<P roles={["superadmin"]}><AuditTicketPurges /></P>} />
             <Route path="/admin/speed-monitor" element={<P roles={["superadmin"]}><SpeedMonitor /></P>} />
             <Route path="/admin/sheets-sync" element={<P roles={["superadmin"]}><SheetsSync /></P>} />
+            <Route path="/admin/chatgpt-access" element={<P roles={["superadmin"]}><GptAccess /></P>} />
 
             {/* Module 13 Analytics */}
             <Route path="/analytics" element={<P roles={["superadmin","admin","manager"]}><Analytics /></P>} />

@@ -8,7 +8,7 @@ import {
   GraduationCap, Buildings, Newspaper, Image, Eye, Briefcase, Printer, Scales,
   Sparkle, Phone, Bell, Clock, Heartbeat, Pill,
   ChartLineUp,
-  Table,
+  Table, Robot,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { api } from "../../lib/api";
@@ -278,6 +278,7 @@ const MODULES = [
       { to: "/audit-logs", label: "Audit Logs", icon: ShieldCheck, perm: "settings.audit_logs" },
       { to: "/admin/speed-monitor", label: "Speed Monitor", icon: ChartLine, roles: ["superadmin"] },
       { to: "/admin/sheets-sync", label: "Google Sheets Sync", icon: Table, roles: ["superadmin"] },
+      { to: "/admin/chatgpt-access", label: "ChatGPT Live Access", icon: Robot, roles: ["superadmin"] },
     ],
   },
 ];

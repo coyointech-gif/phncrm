@@ -222,8 +222,8 @@ async def _write_tab(sid: str, sheet_id: int, tab: str, rows: list):
                           params={"valueInputOption": "RAW"}, json={"values": chunk})
 
 
-async def _summary_row(tid: str) -> list:
-    now = datetime.now(IST)
+async def _summary_row(tid: str, day: datetime | None = None) -> list:
+    now = day or datetime.now(IST)
     day0 = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
     day1 = (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).astimezone(timezone.utc).isoformat()
     rng = {"$gte": day0, "$lt": day1}

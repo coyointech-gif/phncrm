@@ -376,6 +376,8 @@ from invoice_paylink_routes import router as invoice_paylink_router  # noqa: E40
 api_router.include_router(invoice_paylink_router)
 from sheets_sync_routes import router as sheets_sync_router  # noqa: E402
 api_router.include_router(sheets_sync_router)
+from gpt_access_routes import router as gpt_access_router  # noqa: E402
+api_router.include_router(gpt_access_router)
 api_router.include_router(health_services_router)
 api_router.include_router(ambulance_admin_router)
 api_router.include_router(ambulance_public_router)
