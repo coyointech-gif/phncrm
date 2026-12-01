@@ -234,6 +234,7 @@ import ReplyTemplates from "./pages/settings/ReplyTemplates";
 import TicketsArchive from "./pages/crm/TicketsArchive";
 import AuditTicketPurges from "./pages/admin/AuditTicketPurges";
 import SpeedMonitor from "./pages/admin/SpeedMonitor";
+import SheetsSync from "./pages/admin/SheetsSync";
 import PublicChatWidget from "./components/PublicChatWidget";
 import GlobalSrChime from "./components/GlobalSrChime";
 import PublicPartner from "./pages/public/PublicPartner";
@@ -643,6 +644,7 @@ function App() {
             <Route path="/crm/tickets/archive" element={<P roles={["superadmin"]}><TicketsArchive /></P>} />
             <Route path="/admin/audit/ticket-purges" element={<P roles={["superadmin"]}><AuditTicketPurges /></P>} />
             <Route path="/admin/speed-monitor" element={<P roles={["superadmin"]}><SpeedMonitor /></P>} />
+            <Route path="/admin/sheets-sync" element={<P roles={["superadmin"]}><SheetsSync /></P>} />
 
             {/* Module 13 Analytics */}
             <Route path="/analytics" element={<P roles={["superadmin","admin","manager"]}><Analytics /></P>} />

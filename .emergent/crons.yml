@@ -14,3 +14,11 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: sheets-nightly-sync
+    description: "Copies operations data to the Rescigo Daily Operations Google Sheet at 11:30 PM IST"
+    cron: "30 23 * * *"
+    timezone: "Asia/Kolkata"
+    endpoint: "{{BASE_URL}}/api/cron/sheets-sync"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
