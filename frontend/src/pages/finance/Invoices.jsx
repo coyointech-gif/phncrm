@@ -881,7 +881,8 @@ function InvoiceBuilder({ onClose, onSaved, initial }) {
     }
     if (sc) setServiceCategoryId(sc);
     // Auto field staff: customer.assigned_field_staff_id (if exists)
-    if (c.assigned_field_staff_id) setFieldStaffId(c.assigned_field_staff_id);
+    if (c.assigned_field_staff_id && !initial?.field_staff_id) setFieldStaffId(c.assigned_field_staff_id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerId, customers, packages, serviceCategories, mode]);
 
   const switchMode = (m) => {

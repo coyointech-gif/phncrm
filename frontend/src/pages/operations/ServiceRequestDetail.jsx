@@ -46,9 +46,11 @@ export default function ServiceRequestDetail() {
 
   const goCreateInvoice = () => {
     // The completed SR pre-fills every relevant invoice field.
-    const svc = r.service_date || r.completed_at?.slice(0, 10)
-                  || r.scheduled_date || r.preferred_date
-                  || new Date().toISOString().slice(0, 10);
+    const istDay = (iso) => iso && new Date(new Date(iso).getTime() + 330 * 60000).toISOString().slice(0, 10);
+    const today = istDay(new Date().toISOString());
+    const sched = r.scheduled_date && r.scheduled_date <= today ? r.scheduled_date : null;
+    const svc = r.service_date || sched || istDay(r.completed_at)
+                  || r.preferred_date || today;
     setNearby({
       customer_id: r.customer_id,
       service_date: svc,
@@ -57,7 +59,7 @@ export default function ServiceRequestDetail() {
         service_category_id: r.service_category_id || null,
         package_id: r.package_id || null,
         service_date: svc,
-        field_staff_id: r.assigned_staff_id || null,
+        field_staff_id: r.assigned_staff_id || r.field_completed_by_staff_id || null,
         source_sr_id: r.id,
       },
     });
