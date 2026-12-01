@@ -13862,3 +13862,10 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - POS summary shows "Collected by type" + bill lines; preview total equals invoice total.
 - Mixed QR + loose on one invoice; phone form stays visible after scanning; scan-first loads customer context.
 - New session / clear customer fully resets state (no carry-over to next customer). Extras-only POS invoice allowed.
+
+## 2026-12-01 · Invoice Razorpay QR + WhatsApp / copy pay link (iter 307)
+- New backend/invoice_paylink_routes.py: POST /api/finance/invoices/{id}/pay-link (office) and /api/staff-app/invoices/{id}/pay-link (creating staff only); creates/reuses a Razorpay payment link (cancels old link when amount changes), returns QR url, ebill link, WhatsApp text (customer, service date, amount, e-bill, pay link, serviced by), wa_phone.
+- Webhook payment_link.paid marks invoice paid only when link id is current and amount ≥ payable; mismatches are logged on the invoice (payment_link_mismatches) + audit.
+- UI: PayLinkDialog (QR, phone prefilled, WhatsApp, Copy, Close) after manual invoice creation, after staff task/POS invoice when Field-staff verification is OFF, POS "Collect payment" button, and invoice-list row action (QR icon).
+- NOTE: preview backend/.env uses Razorpay LIVE keys — testing mints real links (cancel them).
+- Razorpay dashboard must have the webhook event `payment_link.paid` enabled for auto-paid status.

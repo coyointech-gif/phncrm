@@ -10,7 +10,7 @@ import { buildInvoiceReceipt } from "../../lib/receiptBuilder";
 import {
   Plus, Download, CreditCard, X, ReceiptX, CheckCircle, Clock, ArrowClockwise,
   Link as LinkIcon, Trash, Warning, WhatsappLogo, Envelope, Database, Printer,
-  Funnel, FileCsv, FilePdf, Users, MagnifyingGlass, CaretDown,
+  Funnel, FileCsv, FilePdf, Users, MagnifyingGlass, CaretDown, QrCode,
 } from "@phosphor-icons/react";
 import { useAuth } from "../../lib/auth";
 import { DueReminderDialog } from "./DueReminderDialog";
@@ -29,6 +29,7 @@ const STATUS_STYLE = {
 export default function Invoices() {
   const [items, setItems] = useState([]);
   const [openNew, setOpenNew] = useState(false);
+  const [payLinkId, setPayLinkId] = useState(null);
   const [prefill, setPrefill] = useState(null);
   const [openPay, setOpenPay] = useState(null);
   const [selected, setSelected] = useState(new Set());
@@ -263,6 +264,10 @@ export default function Invoices() {
   };
 
   return (
+    <>
+    {payLinkId && (
+      <PayLinkDialog client={api} path={`/finance/invoices/${payLinkId}/pay-link`} onClose={() => setPayLinkId(null)}/>
+    )}
     <AppShell title="Invoices" subtitle="Module 12 · Finance"
       actions={
         <div className="flex gap-2">
@@ -475,6 +480,16 @@ export default function Invoices() {
                     <div className="inline-flex items-center gap-1" data-testid={`inv-actions-${inv.id}`}>
                       {/* Iter 138 — Download menu: choose A4 / A5 / Thermal PDF */}
                       <DownloadMenu inv={inv} onPick={(paper) => pdf(inv, false, paper)}/>
+                      {inv.status !== "draft" && inv.payment_status !== "paid" && inv.status !== "cancelled" && (
+                        <ActionIcon
+                          title="Payment QR · WhatsApp / copy pay link"
+                          testid={`inv-paylink-${inv.id}`}
+                          onClick={() => setPayLinkId(inv.id)}
+                          color="#2D5A27"
+                          bg="hover:bg-[#E7F0E4]"
+                          Icon={QrCode}
+                        />
+                      )}
                       <ActionIcon
                         title="Detailed PDF invoice (GPS · QR bags · chain of custody)"
                         testid={`inv-pdf-detailed-${inv.id}`}
@@ -622,6 +637,7 @@ export default function Invoices() {
         />
       )}
     </AppShell>
+    </>
   );
 }
 

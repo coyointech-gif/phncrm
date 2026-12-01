@@ -1,0 +1,38 @@
+{
+  "summary": "Iter 307: tested the Razorpay invoice pay-link, QR, WhatsApp and Copy feature. ALL PASS. Backend: 7/7 pytest pass (test_iter307_invoice_paylink.py). POST /finance/invoices/{id}/pay-link on an issued unpaid invoice returns link_mode 'razorpay' with an rzp.io short_url; qr_url equals the link; it also returns ebill_url, wa_phone '91'+10 digits, customer_name, service_date and served_by. whatsapp_text contains the name, service date, ₹amount, e-bill link, pay link and serviced-by. A second call reuses the same link and the same rzp_payment_link_id. Draft -> 400; paid -> paid:true with no link; unknown -> 404; no auth -> 401/403. A prepaid invoice (200 with 50 prepaid) gives amount 150. Staff /staff-app/invoices/{id}/pay-link: the creating staff gets 200; another staff gets 404; draft -> 400. Webhook /api/payments/razorpay/webhook, event payment_link.paid, signed with the configured secret: a bad signature gets 400 and the invoice is not changed; a valid one gets invoice_paid:true, payment_status paid, razorpay_payment_id stored and 1 transaction; a replay is idempotent. No real payment was made. Frontend: (1) Admin manual invoice for a TEST customer (RED STAR ₹380): after save, paylink-dialog showed ₹380.00, the QR, phone 91XXXXXXXXXX prefilled, a wa.me/<phone>?text= link with all the details, and Copy (clipboard got the rzp link; 'Link copied' toast). Editing the phone updates the wa.me href. Clicks inside the dialog and on its backdrop do not close it. paylink-close closes both the dialog and the builder. (2) Staff task submit with verification OFF: the invoice is issued and the dialog appears (served by the staff name); clicks outside do not close it; paylink-done goes to /staff-app/tasks. (3) POS with verification OFF: the dialog opens by itself after create; after closing, pos-collect-payment reopens it with the same link (no new link in the DB). (4) Verification ON: the task gives a draft invoice with no dialog and goes to the task list; POS shows 'DRAFT · PENDING OFFICE VERIFICATION' with no dialog and no collect button. invoice_verification_required was restored to its original value, true. All TEST_ data was deleted by id, and the 3 Razorpay links created in the UI run were cancelled, as were the backend-test links.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "env / Razorpay", "issue": "backend/.env has RAZORPAY_MODE=live with rzp_live_ keys. The briefing says TEST keys are configured in preview, but they are not. During testing, real LIVE payment links were created (notify was off, the customers were TEST_ customers with fake phones) and all of them were cancelled afterwards. Anyone testing preview mints live links."},
+      {"endpoint": "handle_payment_link_paid (invoice_paylink_routes.py)", "issue": "It does not check amount_paid against the invoice payable amount or the stored payment_link_amount/rzp_payment_link_id. When the amount changes (invoice edited, prepaid applied), _pay_link creates a new link but never cancels the old one. A customer who pays the stale link (old amount) still flips the invoice to fully paid with balance_due 0."},
+      {"endpoint": "handle_payment_link_paid", "issue": "customer_id is not passed to _mark_invoice_paid, so the transactions row gets customer_id null. The tenant is resolved from the invoice only."},
+      {"endpoint": "_create_link reference_id", "issue": "reference_id is '<invoice_no>-<paise>'. If the amount goes A -> B -> A, Razorpay rejects the duplicate reference_id. The code falls back silently to ebill mode with no Razorpay QR."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Finance > Invoices list", "issues": ["After the dialog is closed, the admin has no way to reopen the Razorpay QR / WhatsApp pay-link dialog for an existing unpaid invoice. It is only shown right after creation; staff POS has pos-collect-payment for this. Consider a row action."]},
+      {"screen": "Manual invoice builder", "issues": ["Service/Payment due date fields use the browser's native date input instead of the shadcn calendar. This was already there before this change."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter307_invoice_paylink.py", "/app/backend/tests/ui_fixture_paylink.py", "/app/test_reports/pytest/iter307.xml"],
+  "action_items": [
+    "Confirm whether preview should use Razorpay TEST keys. .env is currently LIVE.",
+    "In handle_payment_link_paid, check that the payment_link id/amount matches the invoice's current rzp_payment_link_id/payment_link_amount. Also cancel the previous link when a new one is created for a changed amount.",
+    "Pass customer_id into _mark_invoice_paid from the webhook handler.",
+    "Optional: add a 'Collect payment' row action on the admin invoice list that opens PayLinkDialog."
+  ],
+  "critical_code_review_comments": [
+    "PayLinkDialog uses a portal with stopPropagation on the outer div. React portal events still bubble to the InvoiceBuilder overlay's onClick={onClose}, and the stopPropagation correctly stops this. Verified.",
+    "Office manual invoices have no 'status' field; the draft guard relies on status=='draft' only. That works, but it is fragile if a future status like 'cancelled'/'void' is added: pay-link would still mint a link for cancelled invoices.",
+    "With no field staff selected on a manual invoice, served_by falls back to 'Rescigo team'. This is acceptable."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter307_invoice_paylink.py", "/app/backend/tests/ui_fixture_paylink.py"],
+  "success_rate": {"backend": "100% (7/7)", "frontend": "100% (5/5 flows: admin manual, staff task OFF, POS OFF + reopen, task ON, POS ON)"},
+  "seed_data_creation": "Temporary TEST_ customer, staff and tasks, plus invoices RSG-INV-2026-000337..341 and TEST-PL-* invoices. All were deleted by id, which leaves a gap in the invoice sequence. The Razorpay links were cancelled. invoice_verification_required was restored to true.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Export REACT_APP_BACKEND_URL (frontend/.env), MONGO_URL and DB_NAME (backend/.env) by hand, then run pytest tests/test_iter307_invoice_paylink.py -p no:xdist. UI: `python tests/ui_fixture_paylink.py setup`, then `verify off|on`, `show`, and `cleanup` at the end (cleanup restores the original verification flag and cancels the rzp links). Set localStorage rescigo_token/rescigo_user for admin and rescigo_staff_token/rescigo_staff_user for staff, grant geolocation. The admin builder needs a click on the 'Existing customer' button before inv-customer-search appears. Staff task submit needs a non-QR weight (task-non-qr-weight-*) before task-confirm."
+}

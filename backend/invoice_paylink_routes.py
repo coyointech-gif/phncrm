@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import logging
 import re
 
@@ -20,7 +21,7 @@ def _create_link(amount: float, inv: dict, cust: dict) -> dict | None:
     rzp = _rzp_client()
     if rzp is None or amount <= 0:
         return None
-    ref = f"{inv['invoice_no']}-{int(round(amount * 100))}"[:40]
+    ref = f"{inv['invoice_no']}-{int(time.time())}"[:40]
     return rzp.payment_link.create({
         "amount": int(round(amount * 100)), "currency": "INR", "accept_partial": False,
         "description": f"Rescigo bill {inv['invoice_no']}"[:255], "reference_id": ref,
@@ -29,6 +30,13 @@ def _create_link(amount: float, inv: dict, cust: dict) -> dict | None:
         "notify": {"sms": False, "email": False},
         "notes": {"invoice_id": inv["id"], "tenant_id": inv["tenant_id"], "kind": "invoice"},
     })
+
+
+def _cancel_link(plid: str) -> None:
+    from payment_providers import _rzp_client
+    rzp = _rzp_client()
+    if rzp is not None and plid:
+        rzp.payment_link.cancel(plid)
 
 
 def _wa_phone(phone: str) -> str:
@@ -58,6 +66,11 @@ async def _pay_link(request: Request, tid: str, inv: dict) -> dict:
                 pl = None
             if pl and pl.get("short_url"):
                 link = pl["short_url"]
+                if inv.get("rzp_payment_link_id"):
+                    try:
+                        await asyncio.wait_for(asyncio.to_thread(_cancel_link, inv["rzp_payment_link_id"]), timeout=10)
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("cancel old pay link failed %s: %s", inv["invoice_no"], e)
                 await db.invoices.update_one({"id": inv["id"], "tenant_id": tid}, {"$set": {
                     "payment_link_url": link, "rzp_payment_link_id": pl.get("id"),
                     "payment_link_amount": amount, "payment_link_created_at": now_iso()}})
@@ -110,12 +123,21 @@ async def handle_payment_link_paid(payload: dict) -> bool:
     iid = (ple.get("notes") or {}).get("invoice_id")
     if not iid:
         return False
-    inv = await db.invoices.find_one({"id": iid}, {"_id": 0, "tenant_id": 1, "payment_status": 1})
+    inv = await db.invoices.find_one({"id": iid}, {"_id": 0})
     if not inv:
+        return False
+    paid_amt = round(int(ple.get("amount_paid") or pe.get("amount") or 0) / 100, 2)
+    stale = inv.get("rzp_payment_link_id") and ple.get("id") and ple["id"] != inv["rzp_payment_link_id"]
+    if stale or paid_amt + 0.5 < round(payable(inv), 2):
+        await db.invoices.update_one({"id": iid}, {"$push": {"payment_link_mismatches": {
+            "link_id": ple.get("id"), "payment_id": pe.get("id"), "amount": paid_amt, "at": now_iso()}}})
+        await audit(inv["tenant_id"], "razorpay_webhook", "finance.invoice.pay_link_mismatch",
+                    inv["invoice_no"], meta={"amount": paid_amt, "link_id": ple.get("id")})
         return False
     from payment_routes import _mark_invoice_paid
     await _mark_invoice_paid(inv["tenant_id"], iid, {
-        "amount": round(int(ple.get("amount_paid") or pe.get("amount") or 0) / 100, 2),
+        "customer_id": inv.get("customer_id"),
+        "amount": paid_amt,
         "razorpay_order_id": pe.get("order_id") or ple.get("order_id"),
         "razorpay_payment_id": pe.get("id"),
     })
