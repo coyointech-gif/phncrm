@@ -13882,3 +13882,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Admin → Google Sheets Sync (superadmin): status, sheet link, per-tab counts, Sync now, on/off, ChatGPT guide + prompts.
 - Preview sheet: "Rescigo Daily Operations (Preview)"; production creates its own "Rescigo Daily Operations" on first run.
 - Phase 2 (pending): Custom GPT read-only API with access keys + audit. Phase 3: archives, per-district sheets, tab/column choice.
+
+## 2026-12-01 · ChatGPT Live Access (Phase 2, iter 309)
+- backend/gpt_access_routes.py: superadmin key mgmt /api/admin/gpt-keys (sha256-hashed, shown once, revocable); read-only GET /api/gpt/v1/{summary, customers, customers/{id}/history, dues, service-requests, staff-performance, tickets}; Bearer key auth, use_count/last_used, audit gpt.read; 10 bad keys/10 min per IP → 429; public /api/gpt/v1/openapi.json (3.1, server = prod URL).
+- frontend /admin/chatgpt-access (GptAccess.jsx): create/copy/revoke keys + 5-step Custom GPT setup with copyable instructions + schema URL.
+- Keys must be created on PRODUCTION (schema server points to rescigo.in).
+- Backlog Phase 3: monthly archive tabs, per-district sheets, weekly summary tab, tab/column picker; hide revoked keys.

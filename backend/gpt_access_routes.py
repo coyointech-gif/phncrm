@@ -2,6 +2,7 @@
 import hashlib
 import re
 import secrets
+import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Optional
@@ -15,6 +16,7 @@ from sheets_sync_routes import IST, SUMMARY_HEAD, _summary_row
 router = APIRouter(tags=["gpt-access"])
 _hash = lambda k: hashlib.sha256(k.encode()).hexdigest()  # noqa: E731
 MAX = 50
+_FAILS: dict = {}
 
 
 class KeyIn(BaseModel):
@@ -53,13 +55,19 @@ async def revoke_key(kid: str, user: dict = Depends(require_roles(ROLE_SUPERADMI
 
 # ---------------- GPT auth ----------------
 async def gpt_key(request: Request) -> dict:
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0].strip()
+    now = time.time()
+    fails = [t for t in _FAILS.get(ip, []) if now - t < 600]
+    if len(fails) >= 10:
+        raise HTTPException(429, "Too many invalid key attempts. Try again in 10 minutes.")
     hdr = request.headers.get("Authorization", "")
     raw = hdr[7:].strip() if hdr.startswith("Bearer ") else ""
-    if not raw:
-        raise HTTPException(401, "Missing access key")
-    k = await db.gpt_access_keys.find_one({"key_hash": _hash(raw), "revoked_at": None}, {"_id": 0, "key_hash": 0})
+    k = await db.gpt_access_keys.find_one({"key_hash": _hash(raw), "revoked_at": None},
+                                          {"_id": 0, "key_hash": 0}) if raw else None
     if not k:
-        raise HTTPException(401, "Invalid or revoked access key")
+        _FAILS[ip] = fails + [now]
+        raise HTTPException(401, "Invalid or revoked access key" if raw else "Missing access key")
+    _FAILS.pop(ip, None)
     await db.gpt_access_keys.update_one({"id": k["id"]}, {"$set": {"last_used_at": now_iso()}, "$inc": {"use_count": 1}})
     await audit(k["tenant_id"], f"gpt:{k['name']}", "gpt.read", request.url.path,
                 meta={"query": dict(request.query_params)})
@@ -182,8 +190,8 @@ async def gpt_srs(status: Optional[str] = None, priority: Optional[str] = None,
         "created_at": 1, "completed_at": 1}).sort("created_at", -1).limit(limit).to_list(limit)
     cids = list({r.get("customer_id") for r in rows if r.get("customer_id")})
     sids = list({r.get("assigned_staff_id") for r in rows if r.get("assigned_staff_id")})
-    cn = {c["id"]: c async for c in db.customers.find({"id": {"$in": cids}}, {"_id": 0, "id": 1, "name": 1, "phone": 1})}
-    sn = {s["id"]: s["name"] async for s in db.field_staff.find({"id": {"$in": sids}}, {"_id": 0, "id": 1, "name": 1})}
+    cn = {c["id"]: c async for c in db.customers.find({"tenant_id": tid, "id": {"$in": cids}}, {"_id": 0, "id": 1, "name": 1, "phone": 1})}
+    sn = {s["id"]: s["name"] async for s in db.field_staff.find({"tenant_id": tid, "id": {"$in": sids}}, {"_id": 0, "id": 1, "name": 1})}
     for r in rows:
         c = cn.get(r.get("customer_id")) or {}
         r["customer_name"], r["customer_phone"] = c.get("name"), c.get("phone")

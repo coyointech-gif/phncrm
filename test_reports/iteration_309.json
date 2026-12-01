@@ -1,0 +1,35 @@
+{
+  "summary": "Iter 309 tested ChatGPT Live Access (Phase 2) end to end, backend and frontend. Backend: 20/20 pytest pass. Covered: superadmin-only key create/list/revoke (manager gets 403); the raw rsg_gpt_ key is returned only once and the list never shows key or key_hash; all 7 read-only /api/gpt/v1 endpoints return 200 with a valid Bearer key and 401 with no key, a wrong key, an admin JWT or a revoked key; a bad date gives 400; limit>50 or older_than_days<0 gives 422; q shorter than 2 characters gives 422; regex input is escaped; customer history works by id and by customer_code, and an unknown customer gives 404; POST/PUT/DELETE/PATCH on gpt routes give 405; use_count and last_used_at go up and a gpt.read audit entry is written; openapi.json is public, version 3.1.0, 7 paths with the expected operationIds, bearer security, correct path/query parameter types. Frontend: the System > ChatGPT Live Access sidebar link opens /admin/chatgpt-access. Creating a key shows gpt-key-created, and the copy button puts the exact key on the clipboard. Dismiss works and the row appears. The copy instructions and copy schema URL buttons work. Revoke asks for confirmation, then shows Revoked plus a toast. A manager sees no sidebar link and gets a 403 page on the route.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/gpt/v1/openapi.json", "issue": "servers[0].url is https://www.rescigo.in (falls back to PRODUCTION_BASE_URL). The admin page's Schema URL, however, uses the preview REACT_APP_BACKEND_URL. This is intended for production, but a GPT built from preview will call production, where a key created in preview does not exist. Today https://www.rescigo.in/api/gpt/v1/openapi.json and /summary return 404 because the feature is not deployed yet. Deploy before setting up the GPT, and create the key on production."},
+      {"endpoint": "GET /api/gpt/v1/service-requests", "issue": "The customer and field_staff name lookups (db.customers.find / db.field_staff.find with id $in) do not filter by tenant_id. Low risk because the ids come from rows already scoped to the tenant, but add the tenant filter for defence in depth."},
+      {"endpoint": "/api/gpt/v1/*", "issue": "No rate limit and no audit record for failed key attempts (401). Consider a per-IP limit or lockout for repeated invalid keys."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "ChatGPT Live Access", "issues": ["Revoked keys stay in the table forever and cannot be hidden or deleted. Minor clutter."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter309_gpt_access.py", "/app/test_reports/pytest/pytest_iter309.xml"],
+  "action_items": [
+    "Deploy, then create the access key on production (preview keys will not work there because servers[0].url points to www.rescigo.in)",
+    "Optional: add tenant_id to the name lookups in gpt_srs; add rate limiting for invalid GPT keys"
+  ],
+  "critical_code_review_comments": [
+    "gpt_key stores a sha256 hash of a 32-byte random token. This is fine for high-entropy keys.",
+    "openapi responses have no schemas (only 'OK'). The GPT builder accepts this, but response schemas would help the GPT read fields.",
+    "Each GPT call does 2 extra DB writes (use_count update + audit). Acceptable."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter309_gpt_access.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "test_credentials": "Superadmin and manager JWTs minted with core.create_access_token (IDs in the test file). The 2FA OTP flow was not used.",
+  "seed_data_creation": "Created 2 GPT keys (TEST_iter309_key, TEST_iter309_ui). Both are revoked. No other data was changed apart from the gpt.read and gpt.key.* audit entries the tests generate.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run with: cd /app/backend && pytest tests/test_iter309_gpt_access.py (no xdist). The sidebar link is inside the collapsed 'System' group (sb-group-toggle-system). Auth in the UI is done by setting localStorage.rescigo_token."
+}
