@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useRouteOrder, RouteToolbar, RouteMap } from "../../components/RouteOrder";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -27,6 +28,18 @@ export default function PartnerDeliveries() {
   const [counts, setCounts] = useState({});
   const [staff, setStaff] = useState([]);
   const [selected, setSelected] = useState(null);
+  const [view, setView] = useState("list");
+  const stops = useMemo(() => tasks.filter(t => !["delivered", "cancelled", "failed"].includes(t.status)).map(t => ({
+    id: t.id, lat: t.delivery_lat != null ? Number(t.delivery_lat) : null,
+    lng: t.delivery_lng != null ? Number(t.delivery_lng) : null,
+    title: t.customer_name || t.order_no, subtitle: t.order_no,
+  })), [tasks]);
+  const { ordered, optimized, save } = useRouteOrder(stops, `rescigo_partner_delivery_order_${new Date().toISOString().slice(0, 10)}`);
+  const shownTasks = useMemo(() => {
+    if (!optimized) return tasks;
+    const idx = new Map(ordered.map((o, i) => [o.id, i]));
+    return [...tasks].sort((a, b) => (idx.get(a.id) ?? 1e6) - (idx.get(b.id) ?? 1e6));
+  }, [tasks, ordered, optimized]);
   const [staffForm, setStaffForm] = useState(null);  // null | {} | existing
   const [filter, setFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -120,19 +133,32 @@ export default function PartnerDeliveries() {
         <div className="grid lg:grid-cols-[1.3fr_1fr] gap-6">
           {/* Task list */}
           <div className="space-y-2">
+            {stops.length > 0 && (
+              <RouteToolbar stops={stops} ordered={ordered} optimized={optimized} save={save}
+                            view={view} setView={setView} testPrefix="partner-deliveries"/>
+            )}
+            {view === "map" && stops.length > 0 && (
+              <RouteMap ordered={ordered} testPrefix="partner-deliveries"
+                        onOpen={(id) => { const t = tasks.find(x => x.id === id); if (t) setSelected(t); }}/>
+            )}
             {tasks.length === 0 ? (
               <div className="bg-white border border-[#E5E2D9] rounded-xl p-10 text-center text-[#8A8780]">
                 No delivery tasks yet. They appear here once an order is confirmed.
               </div>
             ) : (
-              tasks.map(t => {
+              view === "list" && shownTasks.map(t => {
                 const m = STATUS_META[t.status] || STATUS_META.pending;
+                const stopNo = optimized ? ordered.findIndex(o => o.id === t.id) + 1 : 0;
                 return (
                   <button key={t.id} onClick={() => setSelected(t)}
                           data-testid={`task-row-${t.id}`}
                           className={`w-full text-left bg-white border rounded-md p-4 flex items-center gap-3 hover:border-[#2D5A27] transition ${
                             selected?.id === t.id ? "border-[#2D5A27] shadow-sm" : "border-[#E5E2D9]"
                           }`}>
+                    {stopNo > 0 && (
+                      <span className="h-6 w-6 shrink-0 rounded-full bg-[#2D5A27] text-white text-[11px] font-semibold inline-flex items-center justify-center"
+                            data-testid={`partner-deliveries-route-no-${t.id}`}>{stopNo}</span>
+                    )}
                     <div className="w-10 h-10 rounded-md grid place-items-center flex-none"
                           style={{ background: m.color + "20", color: m.color }}>
                       <m.Icon size={14} weight="duotone"/>

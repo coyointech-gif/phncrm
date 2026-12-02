@@ -475,6 +475,8 @@ function PrintTab() {
 //   5. Count + submit.
 function AssignTab({ onDone, gotoChallans, prefill, onPrefillConsumed }) {
   const [batches, setBatches] = useState([]);
+  const [rangeMode, setRangeMode] = useState("auto");
+  const [customStart, setCustomStart] = useState("");
   const [customerQ, setCustomerQ] = useState("");
   const [customerHits, setCustomerHits] = useState([]);
   const [customer, setCustomer] = useState(null);
@@ -485,6 +487,7 @@ function AssignTab({ onDone, gotoChallans, prefill, onPrefillConsumed }) {
   });
   const [result, setResult] = useState(null);
   const palette = f.waste_category === "BMW" ? BMW_COLOURS : GENERAL_COLOURS;
+  useEffect(() => { setCustomStart(""); setRangeMode("auto"); }, [f.batch_id]);
 
   // Load all batches once (they're small: <500 usually) — filter client-side.
   useEffect(() => { api.get("/qr-batches").then(r => setBatches((r.data || []).filter(b => !b.stock_only))); }, []);
@@ -551,12 +554,14 @@ function AssignTab({ onDone, gotoChallans, prefill, onPrefillConsumed }) {
   const batch = batches.find(b => b.id === f.batch_id);
   const cleanPrefix = batch?.prefix || "RB";
   const pad = (n) => String(n).padStart(6, "0");
-  const startNum = batch?.next_available_start || batch?.start_number || 1;
+  const autoStart = batch?.next_available_start || batch?.start_number || 1;
+  const startNum = rangeMode === "custom" ? Number(customStart) || 0 : autoStart;
   const endNum = Number(startNum) + Number(f.count) - 1;
+  const rangeOk = rangeMode === "auto" || (batch && startNum >= batch.start_number && endNum <= batch.end_number);
   const cost = batch ? (Number(f.count) * Number(batch.price_per_bag)).toFixed(2) : "0.00";
 
   const canSubmit = customer && f.batch_id && Number(f.count) > 0
-                     && batch && Number(f.count) <= (batch.available || 0);
+                     && batch && Number(f.count) <= (batch.available || 0) && rangeOk && startNum > 0;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -712,8 +717,40 @@ function AssignTab({ onDone, gotoChallans, prefill, onPrefillConsumed }) {
         <div className="space-y-3 pt-2 border-t border-[#E5E2D9]">
           <div className="flex items-center gap-2 mb-1">
             <span className="w-5 h-5 rounded-full bg-[#2D5A27] text-white text-[10px] font-bold flex items-center justify-center">5</span>
-            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-semibold">Count</label>
+            <label className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] font-semibold">Count &amp; range</label>
           </div>
+          <div className="grid grid-cols-2 gap-2" data-testid="qr-assign-range-mode">
+            {[["auto", "Auto assign", "Next free codes in the batch"], ["custom", "Custom range", "Type the start number; end fills itself"]].map(([v, t, d]) => (
+              <button type="button" key={v} onClick={() => { setRangeMode(v); if (v === "custom" && !customStart) setCustomStart(String(autoStart)); }}
+                      data-testid={`qr-assign-mode-${v}`}
+                      className={`text-left p-2.5 rounded border transition-colors ${rangeMode === v ? "border-[#2D5A27] bg-[#EFF3EE]" : "border-[#E5E2D9] hover:bg-[#F7F6F2]"}`}>
+                <div className="text-sm font-semibold">{t}</div>
+                <div className="text-[10px] text-[#5C5A55]">{d}</div>
+              </button>
+            ))}
+          </div>
+          {rangeMode === "custom" && (
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-[10px] uppercase tracking-[0.16em] text-[#5C5A55]">Start number</span>
+                <div className="flex items-center h-10 border border-[#E5E2D9] rounded overflow-hidden">
+                  <span className="px-2 text-xs font-mono text-[#5C5A55] bg-[#F7F6F2] h-full inline-flex items-center">{cleanPrefix}</span>
+                  <input type="number" min={batch.start_number} max={batch.end_number} value={customStart}
+                         onChange={e => setCustomStart(e.target.value)} data-testid="qr-assign-start"
+                         className="flex-1 h-full px-2 text-sm font-mono outline-none"/>
+                </div>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] uppercase tracking-[0.16em] text-[#5C5A55]">End number (auto)</span>
+                <div className="h-10 px-3 border border-[#E5E2D9] rounded bg-[#F7F6F2] text-sm font-mono inline-flex items-center w-full"
+                     data-testid="qr-assign-end">{startNum > 0 ? `${cleanPrefix}${pad(endNum)}` : "—"}</div>
+              </label>
+              <div className="col-span-2 text-[10px] text-[#5C5A55]">
+                Batch range {cleanPrefix}{pad(batch.start_number)} → {cleanPrefix}{pad(batch.end_number)}. Every code in your range must still be free.
+                {!rangeOk && <span className="text-[#B42318] font-semibold" data-testid="qr-assign-range-error"> · Range is outside this batch</span>}
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-4 gap-2">
             {[10, 20, 50, 100].map(q => (
               <button key={q} type="button" onClick={() => setF(s => ({...s, count: q}))}

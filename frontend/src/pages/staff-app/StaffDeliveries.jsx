@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useMemo } from "react";
+import { useRouteOrder, RouteToolbar, RouteMap } from "../../components/RouteOrder";
 import {
   MapPin, Phone, Package, CheckCircle, Clock, ArrowsClockwise, X,
 } from "@phosphor-icons/react";
@@ -52,6 +53,14 @@ export default function StaffDeliveries() {
   }, [rows]);
 
   const startDelivery = (d) => setPinModal(d);
+  const [view, setView] = useState("list");
+  const stops = useMemo(() => rows.map((d) => ({
+    id: d.id, d,
+    lat: d.customer_latitude != null ? Number(d.customer_latitude) : null,
+    lng: d.customer_longitude != null ? Number(d.customer_longitude) : null,
+    title: d.customer_name || d.challan_no, subtitle: d.challan_no,
+  })), [rows]);
+  const { ordered, optimized, save } = useRouteOrder(stops, `rescigo_delivery_order_${todayIsoLocal()}`);
 
   const today = todayIsoLocal();
   const todayRows = rows.filter((d) => (d.delivery_date || "") === today);
@@ -77,6 +86,26 @@ export default function StaffDeliveries() {
         </button>
       </div>
 
+      {rows.length > 0 && (
+        <RouteToolbar stops={stops} ordered={ordered} optimized={optimized} save={save}
+                      view={view} setView={setView} testPrefix="staff-deliveries"/>
+      )}
+      {rows.length > 0 && view === "map" && (
+        <RouteMap ordered={ordered} testPrefix="staff-deliveries"
+                  onOpen={(id) => { const d = rows.find((x) => x.id === id); if (d) setPinModal(d); }}/>
+      )}
+      {rows.length > 0 && view === "list" && optimized && (
+        <Section testId="staff-deliveries-route" title={`Route order · ${ordered.length} stops`} tone="primary">
+          {ordered.map((s, i) => (
+            <div key={s.id} className="flex gap-2 items-start">
+              <span className="mt-3 h-6 w-6 shrink-0 rounded-full bg-[#2D5A27] text-white text-[11px] font-semibold inline-flex items-center justify-center"
+                    data-testid={`staff-deliveries-route-no-${s.id}`}>{i + 1}</span>
+              <div className="flex-1 min-w-0"><DeliveryCard d={s.d} onStart={startDelivery} tone="primary" /></div>
+            </div>
+          ))}
+        </Section>
+      )}
+
       {loading && <div className="text-xs text-[#8A8780]">Loading…</div>}
 
       {!loading && rows.length === 0 && (
@@ -90,7 +119,7 @@ export default function StaffDeliveries() {
         </div>
       )}
 
-      {backlogRows.length > 0 && (
+      {view === "list" && !optimized && backlogRows.length > 0 && (
         <Section
           testId="staff-deliveries-backlog"
           title={`Backlog · ${backlogRows.length} from earlier days`}
@@ -101,7 +130,7 @@ export default function StaffDeliveries() {
         </Section>
       )}
 
-      {todayRows.length > 0 && (
+      {view === "list" && !optimized && todayRows.length > 0 && (
         <Section
           testId="staff-deliveries-today"
           title={`Today · ${todayRows.length}`}
@@ -112,7 +141,7 @@ export default function StaffDeliveries() {
         </Section>
       )}
 
-      {upcomingRows.length > 0 && (
+      {view === "list" && !optimized && upcomingRows.length > 0 && (
         <Section
           testId="staff-deliveries-upcoming"
           title={`Upcoming · ${upcomingRows.length}`}
