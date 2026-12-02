@@ -138,7 +138,8 @@ class ReturnIn(BaseModel):
 async def return_packets(body: ReturnIn, user: dict = Depends(ADMIN)):
     """Take unsold packets back from the holder; their bags go back to free stock."""
     tid = user["tenant_id"]
-    pks = await db.qr_packets.find({"tenant_id": tid, "id": {"$in": body.packet_ids}},
+    ids = list(dict.fromkeys(body.packet_ids))
+    pks = await db.qr_packets.find({"tenant_id": tid, "id": {"$in": ids}},
                                    {"_id": 0, "id": 1, "packet_no": 1, "status": 1, "bag_ids": 1,
                                     "holder_name": 1, "count": 1}).to_list(500)
     now = now_iso()
@@ -160,7 +161,7 @@ async def return_packets(body: ReturnIn, user: dict = Depends(ADMIN)):
     await audit(tid, user["id"], "qr.stock.return", ",".join(returned)[:200],
                 meta={"packets": returned, "skipped": skipped, "bags": bags_back, "reason": body.reason})
     return {"returned": returned, "bags_returned": bags_back, "skipped": skipped,
-            "not_found": len(body.packet_ids) - len(pks)}
+            "not_found": len(ids) - len(pks)}
 
 
 # ---------------- field staff Store ----------------

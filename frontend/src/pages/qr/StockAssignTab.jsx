@@ -10,7 +10,7 @@ const KINDS = [
   { k: "delivery", l: "Delivery partner", icon: Truck },
 ];
 const PACKS = [10, 20, 50];
-const sel = "w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white";
+const selCls = "w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white";
 const lbl = "text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]";
 
 const STATUS = {
@@ -133,7 +133,7 @@ export function StockAssignTab({ onDone }) {
     try {
       const r = await api.post("/qr-stock/allocate", { holder_kind: kind, holder_id: holderId, batch_id: batchId, count: Number(count), pack_size: pack });
       toast.success(`${r.data.packets.length} packets (${r.data.count} bags) added to ${r.data.holder.name}'s stock`);
-      loadBatches(); loadPackets(); onDone?.();
+      setBatchId(""); loadBatches(); loadPackets(); onDone?.();
     } catch (e) { toast.error(formatApiError(e)); }
     setBusy(false);
   };
@@ -149,26 +149,26 @@ export function StockAssignTab({ onDone }) {
           ))}
         </div>
         <label className="space-y-1"><span className={lbl}>{KINDS.find(x => x.k === kind).l}</span>
-          <select value={holderId} onChange={e => setHolderId(e.target.value)} className={sel} data-testid="qs-holder">
+          <select value={holderId} onChange={e => setHolderId(e.target.value)} className={selCls} data-testid="qs-holder">
             <option value="">{holders.length ? "Choose…" : "None registered"}</option>
             {holders.map(h => <option key={h.id} value={h.id}>{h.name}{h.phone ? ` · ${h.phone}` : ""}</option>)}
           </select></label>
         <label className="space-y-1"><span className={lbl}>Waste category</span>
-          <select value={cat} onChange={e => { setCat(e.target.value); setColour(""); setBatchId(""); }} className={sel} data-testid="qs-category">
+          <select value={cat} onChange={e => { setCat(e.target.value); setColour(""); setBatchId(""); }} className={selCls} data-testid="qs-category">
             <option value="">All categories</option>{cats.map(c => <option key={c} value={c}>{c}</option>)}
           </select></label>
         <label className="space-y-1"><span className={lbl}>Bag colour</span>
-          <select value={colour} onChange={e => { setColour(e.target.value); setBatchId(""); }} className={sel} data-testid="qs-colour">
+          <select value={colour} onChange={e => { setColour(e.target.value); setBatchId(""); }} className={selCls} data-testid="qs-colour">
             <option value="">All colours</option>{colours.map(c => <option key={c} value={c}>{c.toUpperCase()}</option>)}
           </select></label>
         <label className="space-y-1 md:col-span-2"><span className={lbl}>QR code batch (unassigned bags)</span>
-          <select value={batchId} onChange={e => setBatchId(e.target.value)} className={sel} data-testid="qs-batch">
+          <select value={batchId} onChange={e => setBatchId(e.target.value)} className={selCls} data-testid="qs-batch">
             <option value="">{shownBatches.length ? "Choose batch…" : "No batch with free bags"}</option>
             {shownBatches.map(b => <option key={b.id} value={b.id}>{b.label || b.first_code} · {b.waste_category} · {(b.colour_code || "").toUpperCase()} · {b.available} free from {b.next_code} · ₹{b.price_per_bag}/bag</option>)}
           </select></label>
         <label className="space-y-1"><span className={lbl}>Count (bags)</span>
           <input type="number" min="1" max={batch?.available || 5000} value={count} onChange={e => setCount(e.target.value)}
-                 className={sel} data-testid="qs-count"/></label>
+                 className={selCls} data-testid="qs-count"/></label>
         <div className="space-y-1"><span className={lbl}>Packet size</span>
           <div className="flex gap-2">
             {PACKS.map(p => (

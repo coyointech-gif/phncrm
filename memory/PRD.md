@@ -13904,3 +13904,7 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Stock-only batches: blocked in Customer Assign / assign-range, ignored in customer bag pricing; Assign Stock lists ONLY stock-only batches (allocate rejects others). Print Center lists all.
 - Challan tab: row checkboxes + select all → bulk bar (field staff or delivery partner + date) → POST /api/delivery-challans/bulk-assign (partners from gig_partners + partner_delivery_staff; delivered/cancelled skipped) → status out_for_delivery.
 - Existing batch "Batch 55D9CB" (TEST codes, already stocked) must be marked Stock only manually.
+
+## 2026-12-02 · Stock Return (iter 313)
+- POST /api/qr-stock/packets/return {packet_ids, reason}: in_stock packets → returned (reason/by/at); their bags → generated (free stock, re-allocatable); sold/returned skipped; dedupes ids.
+- Assign Stock tab: packet checkboxes (in stock only), holder + status filters, return bar with reason + confirm; rows show "Returned · reason".

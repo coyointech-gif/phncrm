@@ -1,0 +1,33 @@
+{
+  "summary": "Tested the Stock Return feature end to end. Backend (pytest, 8 tests, 7 pass): POST /api/qr-stock/packets/return works. In-stock packets become returned with reason, returned_by and returned_at set. Their bags go back to generated with packet_id/holder_kind/holder_id/stocked_at unset. Sold and already-returned packets are skipped with their status shown. Unknown ids are counted in not_found. A reason shorter than 2 chars, empty packet_ids or a missing reason gives 422. Field staff and anonymous callers get 401/403. Manager and superadmin can call it. Batch availability goes up again. After a return the staff Store no longer lists the packet, sell gives 400 and resolve gives 404. The returned bags can be re-allocated with the same code range. Frontend (Assign Stock tab): checkboxes appear only on In stock rows. Select-all, Clear, and the holder and status filters work. The return bar shows the packet and bag count. Submitting with no reason shows the toast 'Add a short reason'. The confirm dialog reads 'Take back 2 packet(s) · 20 bags into free stock?' and is followed by the toast '2 packet(s) · 20 bags back in free stock'. The rows then show 'Returned · TEST_ZRUI recount' with no checkbox, and the batch free count goes from 0 to 20. Re-allocating the returned bags from the UI also works. Found and fixed one regression: the new `sel` state shadowed the module-level `sel` class string, so the allocation form selects and the count input had lost their styling.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/qr-stock/packets/return", "issue": "not_found = len(body.packet_ids) - len(pks), so duplicate ids in the request are counted as not found. Example: [a, a] gives not_found=1. Fix: dedupe first, e.g. ids = list(dict.fromkeys(body.packet_ids)), and compute not_found from the unique ids."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "StockAssignTab allocation form", "issue": "FIXED by testing agent. The state `const [sel, setSel] = useState(new Set())` shadowed the module-level `const sel = 'w-full h-10 ...'`, so className={sel} received a Set. The holder, category, colour and batch selects and the count input were unstyled and inline. Renamed the class constant to selCls.", "selector": "[data-testid='qs-holder'], [data-testid='qs-batch'], [data-testid='qs-count']", "priority": "MEDIUM"},
+      {"component": "StockAssignTab allocation form", "issue": "After a successful allocation that uses up a batch, batchId stays set to the empty batch. The preview then reads '2 packets of 10 bags from null · value ₹200 · only 0 free' while the dropdown shows 'No batch with free bags'. Reset batchId (or clear it when the batch drops out of shownBatches) after submit.", "selector": "[data-testid='qs-preview']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter313_stock_return.py", "/app/backend/tests/iter313_ui_seed.py", "/app/test_reports/pytest/iter313.xml"],
+  "action_items": [
+    "Dedupe packet_ids in return_packets so not_found is correct for duplicate ids",
+    "Reset batchId in StockAssignTab after a successful allocation, or when the selected batch has 0 free, so the preview does not show 'from null'",
+    "The office_staff account (office@rescigo.health) is disabled ('Account disabled' 401), so the ROLE_OFFICE path of the return endpoint could not be checked with a live account"
+  ],
+  "critical_code_review_comments": [
+    "return_packets has no transaction. If the bag update_many fails after the packet claim succeeds, the packet stays 'returned' while its bags stay 'stocked' with a dangling packet_id. This is acceptable for an MVP, but a repair path or a compensating revert would be safer.",
+    "The audit target is ','.join(returned)[:200], which is an empty string when nothing was returned. You could skip the audit, or use a fixed target, when returned is empty."
+  ],
+  "updated_files": ["/app/frontend/src/pages/qr/StockAssignTab.jsx", "/app/backend/tests/test_iter313_stock_return.py", "/app/backend/tests/iter313_ui_seed.py"],
+  "success_rate": {"backend": "87.5% (7/8; 1 minor not_found counting bug)", "frontend": "100% after the styling fix"},
+  "seed_data_creation": "Temporary TEST_ZR and TEST_ZRUI stock-only batches (30 bags each) plus a TEST_ZR Buyer customer, with packets allocated to field staff Suresh T. All of it was removed afterwards (0 remaining). PK-000001 is untouched and still in_stock, and field_staff was not modified.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Mint tokens with: cd /app/backend && set -a; . ./.env; set +a; PYTHONPATH=. python tests/mint_tokens_iter312.py (writes /tmp/iter312_tokens.json). The staff token is in /app/memory/.staff_tok (Suresh T, de81496b-...). Run REACT_APP_BACKEND_URL=... pytest tests/test_iter313_stock_return.py -p no:xdist; it cleans up after itself. For the UI: PYTHONPATH=. REACT_APP_BACKEND_URL=... python tests/iter313_ui_seed.py writes /tmp/iter313_ui.json with a token for localStorage rescigo_token/rescigo_user. Run it with --cleanup afterwards. The office_staff user is disabled."
+}
