@@ -67,7 +67,7 @@ export function StockAssignTab({ onDone }) {
 
   const cats = useMemo(() => [...new Set(batches.map(b => b.waste_category).filter(Boolean))], [batches]);
   const colours = useMemo(() => [...new Set(batches.filter(b => !cat || b.waste_category === cat).map(b => b.colour_code).filter(Boolean))], [batches, cat]);
-  const shownBatches = batches.filter(b => b.available > 0 && (!cat || b.waste_category === cat) && (!colour || b.colour_code === colour));
+  const shownBatches = batches.filter(b => b.stock_only && b.available > 0 && (!cat || b.waste_category === cat) && (!colour || b.colour_code === colour));
   const batch = batches.find(b => b.id === batchId);
   const nPackets = Math.ceil((Number(count) || 0) / pack);
 

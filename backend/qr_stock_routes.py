@@ -52,6 +52,7 @@ async def batch_availability(user: dict = Depends(ADMIN)):
     batches = await db.qr_batches.find({"tenant_id": tid}, {"_id": 0}).sort("created_at", -1).to_list(500)
     return [{"id": b["id"], "label": b.get("label"), "waste_category": b.get("waste_category"),
              "colour_code": b.get("colour_code"), "price_per_bag": b.get("price_per_bag") or 0,
+             "stock_only": bool(b.get("stock_only")),
              "first_code": b.get("first_code"), "last_code": b.get("last_code"),
              "available": (avail.get(b["id"]) or {}).get("available", 0),
              "next_code": (avail.get(b["id"]) or {}).get("first")} for b in batches]
@@ -80,6 +81,8 @@ async def allocate(body: AllocateIn, user: dict = Depends(ADMIN)):
     batch = await db.qr_batches.find_one({"id": body.batch_id, "tenant_id": tid}, {"_id": 0})
     if not batch:
         raise HTTPException(404, "Batch not found")
+    if not batch.get("stock_only"):
+        raise HTTPException(400, "Only 'Stock only' batches can be allotted. Mark this batch as Stock only in Batches first.")
     bags = await db.qr_bags.find({"tenant_id": tid, "batch_id": body.batch_id, "status": "generated"},
                                  {"_id": 0, "id": 1, "qr_code": 1, "seq": 1}).sort("seq", 1).to_list(body.count)
     if len(bags) < body.count:

@@ -1165,7 +1165,7 @@ async def _bag_request_unit_price(tid: str, category: str,
     """Return the current unit price for a bag request. Uses the latest
     matching qr_batches (by category + optional colour) that still has
     stock; falls back to BAG_REQUEST_DEFAULT_UNIT_PRICE."""
-    q: dict = {"tenant_id": tid, "waste_category": category}
+    q: dict = {"tenant_id": tid, "waste_category": category, "stock_only": {"$ne": True}}
     if colour:
         q["colour_code"] = colour
     row = await db.qr_batches.find_one(q, {"_id": 0, "price_per_bag": 1},

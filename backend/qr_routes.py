@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import io
 import urllib.parse
-from typing import Optional, List
+from typing import Literal, Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -91,6 +91,7 @@ class QrBatchIn(BaseModel):
     count: int = Field(ge=1, le=10_000)
     price_per_bag: float = Field(ge=0)
     batch_label: Optional[str] = None
+    stock_only: bool = False
 
 
 class AssignRangeIn(BaseModel):
@@ -219,6 +220,7 @@ async def create_qr_batch(body: QrBatchIn, user: dict = Depends(require_roles(
         "count": body.count,
         "price_per_bag": float(body.price_per_bag),
         "first_code": codes[0], "last_code": codes[-1],
+        "stock_only": body.stock_only,
         "created_at": now_iso(), "created_by": user["id"],
     }
     await db.qr_batches.insert_one(batch)
@@ -395,6 +397,9 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
     batch = await db.qr_batches.find_one({"id": body.batch_id, "tenant_id": tid}, {"_id": 0})
     if not batch:
         raise HTTPException(404, "Batch not found")
+    if batch.get("stock_only"):
+        raise HTTPException(400, "This batch is reserved for retailer / partner / field staff stock. "
+                                 "Use Assign Stock; customers get these bags through a stock sale.")
     cust = await db.customers.find_one(
         {"id": body.customer_id, "tenant_id": tid},
         {"_id": 0, "name": 1, "phone": 1, "id": 1, "address": 1,
@@ -1343,6 +1348,66 @@ async def update_challan(cid: str, body: ChallanUpdateIn,
         {"id": cid, "tenant_id": tid}, {"_id": 0, "bag_ids": 0},
     )
     return refreshed
+
+
+class ChallanBulkAssignIn(BaseModel):
+    challan_ids: List[str] = Field(min_length=1, max_length=200)
+    assignee_kind: Literal["field_staff", "delivery_partner"]
+    assignee_id: str
+    delivery_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+@router.post("/delivery-challans/bulk-assign")
+async def bulk_assign_challans(body: ChallanBulkAssignIn, user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE))):
+    """Assign many challans to one field staff or delivery partner with a delivery date."""
+    tid = user["tenant_id"]
+    coll = db.field_staff if body.assignee_kind == "field_staff" else db.delivery_partners
+    who = await coll.find_one({"id": body.assignee_id, "tenant_id": tid}, {"_id": 0, "id": 1, "name": 1})
+    if not who:
+        raise HTTPException(404, "Assignee not found")
+    chs = await db.delivery_challans.find(
+        {"tenant_id": tid, "id": {"$in": body.challan_ids}},
+        {"_id": 0, "id": 1, "challan_no": 1, "status": 1, "bag_ids": 1}).to_list(200)
+    now = now_iso()
+    done, skipped = [], []
+    for ch in chs:
+        if ch.get("status") == "delivered":
+            skipped.append(ch["challan_no"])
+            continue
+        upd = {"delivery_date": body.delivery_date, "assigned_at": now,
+               "assignee_kind": body.assignee_kind, "assignee_name": who.get("name")}
+        if body.assignee_kind == "field_staff":
+            upd |= {"assigned_staff_id": who["id"], "delivery_partner_id": None}
+        else:
+            upd |= {"delivery_partner_id": who["id"], "assigned_staff_id": None}
+        if ch.get("status") in ("draft", "assigned", "out_for_delivery", None):
+            upd["status"] = "out_for_delivery"
+        await db.delivery_challans.update_one({"id": ch["id"], "tenant_id": tid}, {"$set": upd})
+        if ch.get("bag_ids"):
+            await db.qr_bags.update_many(
+                {"id": {"$in": ch["bag_ids"]}, "tenant_id": tid, "status": {"$in": ["assigned", "generated"]}},
+                {"$set": {"challan_id": ch["id"], "delivery_assigned_at": now}})
+        done.append(ch["challan_no"])
+    await audit(tid, user["id"], "qr.challan.bulk_assign", who.get("name") or who["id"],
+                meta={"kind": body.assignee_kind, "challans": done, "skipped": skipped})
+    return {"assigned": len(done), "skipped_delivered": skipped,
+            "not_found": len(body.challan_ids) - len(chs), "assignee_name": who.get("name")}
+
+
+class BatchChannelIn(BaseModel):
+    stock_only: bool
+
+
+@router.patch("/qr-batches/{batch_id}/channel")
+async def set_batch_channel(batch_id: str, body: BatchChannelIn, user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER))):
+    tid = user["tenant_id"]
+    r = await db.qr_batches.update_one({"id": batch_id, "tenant_id": tid}, {"$set": {"stock_only": body.stock_only}})
+    if not r.matched_count:
+        raise HTTPException(404, "Batch not found")
+    await audit(tid, user["id"], "qr.batch.channel", batch_id, meta={"stock_only": body.stock_only})
+    return {"id": batch_id, "stock_only": body.stock_only}
 
 
 class ChallanDeliverIn(BaseModel):

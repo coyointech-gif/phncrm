@@ -109,7 +109,7 @@ function GenerateTab({ onDone }) {
   const [f, setF] = useState({
     waste_category: "BMW", colour_code: "yellow",
     prefix: "RB", start_number: 1, count: 100,
-    price_per_bag: 18, batch_label: "",
+    price_per_bag: 18, batch_label: "", stock_only: false,
   });
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -189,6 +189,17 @@ function GenerateTab({ onDone }) {
                data-testid="qr-gen-label" placeholder="e.g. April 2026 BMW Yellow"
                className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm"/>
       </Field>
+      <div className="md:col-span-2 grid grid-cols-2 gap-2" data-testid="qr-gen-channel">
+        {[[false, "For customers", "Customers can request / be assigned these bags"],
+          [true, "Stock only · retailer / partner / field staff", "Only Assign Stock; customers get them through a stock sale"]].map(([v, t, d]) => (
+          <button type="button" key={String(v)} onClick={() => setF(s => ({ ...s, stock_only: v }))}
+                  data-testid={`qr-gen-channel-${v ? "stock" : "customer"}`}
+                  className={`text-left p-3 rounded-md border transition-colors ${f.stock_only === v ? "border-[#2D5A27] bg-[#EEF6EC]" : "border-[#E5E2D9] bg-white hover:bg-[#F7F6F2]"}`}>
+            <div className="text-sm font-semibold">{t}</div>
+            <div className="text-[11px] text-[#5C5A55]">{d}</div>
+          </button>
+        ))}
+      </div>
       <div className="bg-[#F7F6F2] rounded p-3 text-xs font-mono">
         Will generate: <span className="text-[#2D5A27] font-semibold">{cleanPrefix}{pad(f.start_number)}</span> → <span className="text-[#2D5A27] font-semibold">{cleanPrefix}{pad(endNum)}</span>
         <span className="ml-2">Total cost: ₹{(f.count * f.price_per_bag).toFixed(2)}</span>
@@ -214,6 +225,13 @@ function BatchesTab() {
   const [selected, setSelected] = useState(new Set());
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const toggleChannel = async (b) => {
+    const to = !b.stock_only;
+    if (!window.confirm(to ? `Make "${b.label}" stock only? Customers will no longer be able to get these bags directly.`
+                           : `Open "${b.label}" for customers?`)) return;
+    try { await api.patch(`/qr-batches/${b.id}/channel`, { stock_only: to }); toast.success("Batch updated"); load(); }
+    catch (e) { toast.error(formatApiError(e)); }
+  };
 
   const load = () =>
     api.get("/qr-batches").then(r => {
@@ -335,6 +353,11 @@ function BatchesTab() {
                   )}
                   <td className="px-4 py-3 font-medium">
                     {b.label}
+                    <button type="button" onClick={() => toggleChannel(b)} data-testid={`qr-batch-channel-${b.id}`}
+                            title="Click to switch who can use this batch"
+                            className={`ml-2 text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider font-semibold ${b.stock_only ? "bg-[#7A2E18] text-white" : "bg-[#E8EEF8] text-[#0B2B66]"}`}>
+                      {b.stock_only ? "Stock only" : "Customers"}
+                    </button>
                     {!deletable && isSuper && (
                       <span className="ml-2 text-[9px] px-1.5 py-0.5 bg-[#F9E4B7] text-[#7A5A11] rounded uppercase tracking-wider"
                             title="Some bags are already assigned / delivered / collected.">
@@ -402,7 +425,7 @@ function PrintTab() {
   const [batches, setBatches] = useState([]);
   const [batchId, setBatchId] = useState("");
   const [paper, setPaper] = useState("A4");
-  useEffect(() => { api.get("/qr-batches").then(r => setBatches(r.data || [])); }, []);
+  useEffect(() => { api.get("/qr-batches").then(r => setBatches((r.data || []).filter(b => !b.stock_only))); }, []);
   const print = () => {
     if (!batchId) { toast.error("Pick a batch"); return; }
     const token = localStorage.getItem("rescigo_token");
@@ -462,7 +485,7 @@ function AssignTab({ onDone, gotoChallans, prefill, onPrefillConsumed }) {
   const palette = f.waste_category === "BMW" ? BMW_COLOURS : GENERAL_COLOURS;
 
   // Load all batches once (they're small: <500 usually) — filter client-side.
-  useEffect(() => { api.get("/qr-batches").then(r => setBatches(r.data || [])); }, []);
+  useEffect(() => { api.get("/qr-batches").then(r => setBatches((r.data || []).filter(b => !b.stock_only))); }, []);
 
   // Reset colour whenever category flips.
   useEffect(() => {
@@ -546,7 +569,7 @@ function AssignTab({ onDone, gotoChallans, prefill, onPrefillConsumed }) {
       });
       setResult(r.data);
       toast.success(`Assigned ${r.data.assigned_count} bags · Challan ${r.data.challan_no} auto-created`);
-      api.get("/qr-batches").then(rr => setBatches(rr.data || []));
+      api.get("/qr-batches").then(rr => setBatches((rr.data || []).filter(b => !b.stock_only)));
       onDone?.();
     } catch (err) { toast.error(formatApiError(err)); }
   };
@@ -881,12 +904,61 @@ const CHALLAN_STATUS_LABEL = {
   delivered: "DELIVERED",
 };
 
+function BulkChallanAssign({ ids, staff, onDone, onClear }) {
+  const [kind, setKind] = useState("field_staff");
+  const [who, setWho] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [partners, setPartners] = useState([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (kind === "delivery_partner" && partners.length === 0) {
+      api.get("/qr-stock/holders?kind=delivery_partner").then(r => setPartners(r.data || [])).catch(() => {});
+    }
+  }, [kind, partners.length]);
+  const list = kind === "field_staff" ? staff : partners;
+  const go = async () => {
+    if (!who) { toast.error("Pick who will deliver"); return; }
+    setBusy(true);
+    try {
+      const r = await api.post("/delivery-challans/bulk-assign", { challan_ids: ids, assignee_kind: kind, assignee_id: who, delivery_date: date });
+      toast.success(`${r.data.assigned} challan(s) assigned to ${r.data.assignee_name}`
+        + (r.data.skipped_delivered.length ? ` · ${r.data.skipped_delivered.length} already delivered skipped` : ""));
+      setWho(""); onDone();
+    } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mb-3 p-3 rounded-md border border-[#2D5A27] bg-[#EEF6EC] flex flex-wrap items-center gap-2" data-testid="qr-challan-bulk-bar">
+      <span className="text-sm font-semibold text-[#1A3317]">{ids.length} selected</span>
+      <select value={kind} onChange={e => { setKind(e.target.value); setWho(""); }} data-testid="qr-challan-bulk-kind"
+              className="h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
+        <option value="field_staff">Field staff</option>
+        <option value="delivery_partner">Delivery partner</option>
+      </select>
+      <select value={who} onChange={e => setWho(e.target.value)} data-testid="qr-challan-bulk-assignee"
+              className="h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white min-w-[200px]">
+        <option value="">Choose {kind === "field_staff" ? "field staff" : "partner"}…</option>
+        {list.map(p => <option key={p.id} value={p.id}>{p.name}{p.phone ? ` · ${p.phone}` : ""}</option>)}
+      </select>
+      <input type="date" value={date} onChange={e => setDate(e.target.value)} data-testid="qr-challan-bulk-date"
+             className="h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white"/>
+      <button onClick={go} disabled={busy} data-testid="qr-challan-bulk-assign"
+              className="h-9 px-4 rounded bg-[#2D5A27] text-white text-sm font-semibold disabled:opacity-50 hover:bg-[#244a20]">
+        {busy ? "Assigning…" : "Assign selected"}
+      </button>
+      <button onClick={onClear} data-testid="qr-challan-bulk-clear" className="h-9 px-2 text-xs text-[#5C5A55] underline">Clear</button>
+    </div>
+  );
+}
+
 function ChallansTab({ onDone }) {
   const [rows, setRows] = useState([]);
   const [open, setOpen] = useState(false);
   const [staff, setStaff] = useState([]);
   const [editing, setEditing] = useState(null); // {id, delivery_date, assigned_staff_id, notes}
-  const load = () => api.get("/delivery-challans").then(r => setRows(r.data || []));
+  const [sel, setSel] = useState(new Set());
+  const load = () => api.get("/delivery-challans").then(r => { setRows(r.data || []); setSel(new Set()); });
+  const selectable = rows.filter(c => c.status !== "delivered");
+  const toggle = (id) => setSel(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
   useEffect(() => {
     load();
     // Iter 59 — field staff live in the `field_staff` collection and are
@@ -942,10 +1014,16 @@ function ChallansTab({ onDone }) {
           <Plus size={12}/>New Challan
         </button>
       </div>
+      {sel.size > 0 && <BulkChallanAssign ids={[...sel]} staff={staff} onDone={() => { load(); onDone?.(); }} onClear={() => setSel(new Set())}/>}
       <div className="bg-white border border-[#E5E2D9] rounded-md overflow-hidden">
         <table className="min-w-full text-sm" data-testid="qr-challans-table">
           <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]">
             <tr>
+              <th className="px-3 py-2.5 w-8">
+                <input type="checkbox" data-testid="qr-challan-select-all" className="accent-[#2D5A27]"
+                       checked={selectable.length > 0 && sel.size === selectable.length}
+                       onChange={e => setSel(e.target.checked ? new Set(selectable.map(c => c.id)) : new Set())}/>
+              </th>
               <th className="px-4 py-2.5 text-left">No.</th>
               <th className="px-4 py-2.5 text-left">Customer</th>
               <th className="px-4 py-2.5 text-left">Range</th>
@@ -959,14 +1037,21 @@ function ChallansTab({ onDone }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#F7F6F2]">
-            {rows.length === 0 && <tr><td colSpan={10} className="px-4 py-6 text-center text-[#8A8780]">No challans yet</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={11} className="px-4 py-6 text-center text-[#8A8780]">No challans yet</td></tr>}
             {rows.map(c => {
-              const staffName = staff.find(s => s.id === c.assigned_staff_id)?.name;
+              const staffName = staff.find(s => s.id === c.assigned_staff_id)?.name
+                || (c.delivery_partner_id ? `${c.assignee_name || "Partner"} · partner` : null);
               const isEditing = editing?.id === c.id;
               const st = c.status || "assigned";
               return (
                 <React.Fragment key={c.id}>
-                  <tr data-testid={`qr-challan-${c.id}`}>
+                  <tr data-testid={`qr-challan-${c.id}`} className={sel.has(c.id) ? "bg-[#F0F7EE]" : ""}>
+                    <td className="px-3 py-3">
+                      {c.status !== "delivered" && (
+                        <input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)}
+                               data-testid={`qr-challan-select-${c.id}`} className="accent-[#2D5A27]"/>
+                      )}
+                    </td>
                     <td className="px-4 py-3 font-mono text-xs">{c.challan_no}</td>
                     <td className="px-4 py-3">{c.customer_name}</td>
                     <td className="px-4 py-3 font-mono text-xs">{c.ranges || `${c.first_code} → ${c.last_code}`}</td>
@@ -1029,7 +1114,7 @@ function ChallansTab({ onDone }) {
                   </tr>
                   {isEditing && (
                     <tr className="bg-[#FAFAF7]" data-testid={`qr-challan-edit-row-${c.id}`}>
-                      <td colSpan={10} className="px-4 py-3">
+                      <td colSpan={11} className="px-4 py-3">
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                           <div>
                             <div className="text-[10px] uppercase tracking-[0.18em] text-[#5C5A55] mb-1">Delivery Date</div>
