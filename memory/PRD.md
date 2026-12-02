@@ -13913,3 +13913,13 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Customer Assign: Auto assign / Custom range (start no. + qty → end auto; validates batch range; backend checks codes free).
 - components/RouteOrder.jsx (useRouteOrder, RouteToolbar, RouteMap): nearest-next route from GPS, saved per day in localStorage, Leaflet map with numbered stops, "Navigate all" Google Maps multi-stop link.
 - Used in staff app Deliveries (challans, customer GPS) and partner portal Deliveries (delivery_tasks; list endpoint fills delivery_lat/lng from customer GPS when missing).
+
+## 2026-12-02 · QR bags: GST, cost, QRG bills, prepay setting, manual delivery (iter 315)
+- backend/qr_billing.py: QRG-YYYY-NNNNNN sequence (db.qrg_sequence), gst_split (incl/excl), bill_item (_details: batch, range, challan, GST), gst_breakdown, sync_batch_expense (one expense per batch, linked_source qr_batch; soft-void on clear/delete).
+- Batches: gst_rate (0/5/12/18, default 18), gst_inclusive (default true), cost_per_bag; PATCH /api/qr-batches/{id}/finance.
+- Assign-range + Store sale invoices → QRG with GST; invoice delivery_date set on delivery; A4 v2 PDF shows details + delivery date. Customer bag pricing/request totals include batch GST.
+- /api/qr-settings require_prepaid_bag_request (default ON): bag request saved awaiting_payment (hidden from office) → pending on payment (poll or webhook payment_link.paid); expired/cancelled → payment_failed.
+- POST /api/delivery-challans/bulk-mark-delivered (date, delivered by, note) + "Manual" tag.
+- Store summary GET /api/staff-app/store/summary; holder totals GET /api/qr-stock/holder-summary.
+- Startup migration marks TEST000001–TEST000100 batch stock_only (production).
+- Phase 2 pending: QRG GST monthly report + CSV, batch profit view, low-stock alert. Phase 3: suppliers/POs, reorder suggestions, partner app PIN delivery.

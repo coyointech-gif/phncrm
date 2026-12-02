@@ -704,6 +704,12 @@ def generate_invoice_pdf_v2(invoice: dict, tenant: dict, customer: dict,
                               verify_url: str,
                               settings: Optional[dict] = None,
                               pdf_cfg: Optional[dict] = None) -> bytes:
+    if invoice.get("bill_kind") == "qr_bag":
+        dd = invoice.get("delivery_date")
+        line = f"Delivery date: {_dmy(dd) if dd else 'pending'}"
+        invoice = {**invoice, "items": [
+            {**it, "_details": [*(it.get("_details") or []), line]} if it.get("kind") == "qr_bag" else it
+            for it in invoice.get("items") or []]}
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     draw_invoice_v2(c, invoice, tenant, customer, verify_url, settings, pdf_cfg)

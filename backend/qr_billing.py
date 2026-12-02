@@ -42,8 +42,14 @@ def bill_item(batch: dict, ranges: str, count: int, split: dict, challan_no: str
                         f"{colour} · {ranges}"),
         "label": f"QR bags {batch.get('waste_category')} {colour}",
         "hsn_sac": HSN, "quantity": count, "qty": count, "unit": "bag",
-        "rate": float(batch.get("price_per_bag") or 0),
+        "rate": round(split["taxable"] / count, 2) if count else 0,
+        "price_per_bag": float(batch.get("price_per_bag") or 0),
         "amount": split["taxable"], "gross_amount": split["total"],
+        "_details": [f"Batch: {batch.get('label') or '-'} · {batch.get('waste_category')} · {colour}",
+                     f"QR range: {ranges}",
+                     f"Challan: {challan_no or '-'} · Rs {float(batch.get('price_per_bag') or 0):.2f}/bag "
+                     f"{'incl.' if split['gst_inclusive'] else 'excl.'} {split['gst_rate']:g}% GST "
+                     f"(GST Rs {split['gst_amount']:.2f})"],
         "taxable_value": split["taxable"], "gst_rate": split["gst_rate"],
         "gst_amount": split["gst_amount"], "price_includes_gst": split["gst_inclusive"],
         "batch_id": batch.get("id"), "batch_label": batch.get("label"),
@@ -53,7 +59,10 @@ def bill_item(batch: dict, ranges: str, count: int, split: dict, challan_no: str
 
 
 def bill_totals(split: dict) -> dict:
-    return {"subtotal": split["taxable"], "gst_rate": split["gst_rate"], "gst_amount": split["gst_amount"],
+    return {"gst_breakdown": [{"label": "QR-coded bags", "base": split["taxable"], "gst_percent": split["gst_rate"],
+                               "mode": "inclusive" if split["gst_inclusive"] else "exclusive",
+                               "gst": split["gst_amount"]}] if split["gst_rate"] else [],
+            "subtotal": split["taxable"], "gst_rate": split["gst_rate"], "gst_amount": split["gst_amount"],
             "total": split["total"], "price_includes_gst": split["gst_inclusive"],
             "bill_kind": "qr_bag", "number_series": "QRG"}
 

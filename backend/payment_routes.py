@@ -742,6 +742,13 @@ async def razorpay_webhook(request: Request):
 
     payload = json.loads(body_bytes)
     event = payload.get("event", "")
+    if event in ("payment_link.expired", "payment_link.cancelled"):
+        ple = (payload.get("payload", {}).get("payment_link", {}) or {}).get("entity", {}) or {}
+        if ple.get("id"):
+            await db.bag_requests.update_many({"rzp_payment_link_id": ple["id"], "status": "awaiting_payment"},
+                                              {"$set": {"status": "payment_failed",
+                                                        "rzp_payment_link_status": event.split(".")[-1]}})
+        return {"received": True}
     if event == "payment_link.paid":
         from invoice_paylink_routes import handle_payment_link_paid
         return {"received": True, "invoice_paid": await handle_payment_link_paid(payload)}

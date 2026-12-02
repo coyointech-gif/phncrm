@@ -149,7 +149,8 @@ export default function StaffStore() {
   };
   const chosen = packets.filter(p => picked.includes(p.id));
   const bags = chosen.reduce((a, p) => a + p.count, 0);
-  const total = chosen.reduce((a, p) => a + p.count * p.price_per_bag, 0);
+  const gross = (p) => p.count * p.price_per_bag * (p.gst_inclusive === false ? 1 + (p.gst_rate || 0) / 100 : 1);
+  const total = chosen.reduce((a, p) => a + gross(p), 0);
   const sell = async () => {
     setBusy(true);
     try {
@@ -180,12 +181,12 @@ export default function StaffStore() {
               {picked.includes(p.id) && <Check size={12}/>}</span>
             <span className="flex-1 text-sm"><b className="font-mono">{p.first_code} → {p.last_code}</b>
               <span className="block text-xs text-[#5C5A55]">{p.count} bags · {p.waste_category} · {(p.colour_code || "").toUpperCase()} · {p.packet_no}</span></span>
-            <span className="font-mono text-sm">₹{(p.count * p.price_per_bag).toFixed(0)}</span>
+            <span className="font-mono text-sm">₹{gross(p).toFixed(0)}</span>
           </button>
         ))}
       </section>
       <div className="fixed bottom-16 left-0 right-0 p-3 bg-white border-t border-[#E5E2D9]">
-        <div className="text-xs text-[#5C5A55] mb-2" data-testid="store-summary">{chosen.length} packet(s) · {bags} bags · <b className="text-[#1A1A1A]">₹{total.toFixed(2)}</b></div>
+        <div className="text-xs text-[#5C5A55] mb-2" data-testid="store-selection-total">{chosen.length} packet(s) · {bags} bags · <b className="text-[#1A1A1A]">₹{total.toFixed(2)}</b></div>
         <button onClick={sell} disabled={busy || !customer || !chosen.length} data-testid="store-sell"
                 className="w-full h-12 rounded-lg bg-[#2D5A27] text-white font-semibold disabled:opacity-40">
           {busy ? "Creating…" : "Create delivery challan & payment link"}</button>

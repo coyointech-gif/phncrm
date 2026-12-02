@@ -1198,10 +1198,16 @@ async def me_bag_request_pricing(
     if quantity < 1 or quantity > 500:
         raise HTTPException(400, "quantity out of range")
     unit = await _bag_request_unit_price(c["tenant_id"], category, colour)
-    total = round(unit * quantity, 2)
+    _bq = {"tenant_id": c["tenant_id"], "waste_category": category, "stock_only": {"$ne": True}}
+    if colour:
+        _bq["colour_code"] = colour
+    _b = await db.qr_batches.find_one(_bq, {"_id": 0, "gst_rate": 1, "gst_inclusive": 1}, sort=[("created_at", -1)]) or {}
+    from qr_billing import batch_gst, gst_split
+    sp = gst_split(unit, quantity, *batch_gst(_b))
     return {"waste_category": category, "colour_code": colour,
             "quantity": quantity, "unit_price": unit,
-            "subtotal": total, "gst_amount": 0.0, "total": total,
+            "subtotal": sp["taxable"], "gst_amount": sp["gst_amount"], "total": sp["total"],
+            "gst_rate": sp["gst_rate"], "price_includes_gst": sp["gst_inclusive"],
             "currency": "INR"}
 
 
@@ -1257,7 +1263,7 @@ async def me_create_bag_request(body: MeBagRequestIn,
     inflight_req = await db.bag_requests.find_one(
         {"tenant_id": c["tenant_id"], "customer_id": c["id"],
           "waste_category": category, "colour_code": colour or None,
-          "status": {"$in": ["pending", "approved"]}},
+          "status": {"$in": ["pending", "approved", "awaiting_payment"]}},
         {"_id": 0, "id": 1, "request_no": 1},
     )
     if inflight_req:
@@ -1285,7 +1291,12 @@ async def me_create_bag_request(body: MeBagRequestIn,
 
     # Iter 58 — compute the live bill + payment link at submit time.
     unit_price = await _bag_request_unit_price(c["tenant_id"], category, colour or None)
-    total_amount = round(unit_price * body.quantity, 2)
+    _bq = {"tenant_id": c["tenant_id"], "waste_category": category, "stock_only": {"$ne": True}}
+    if colour:
+        _bq["colour_code"] = colour
+    _b = await db.qr_batches.find_one(_bq, {"_id": 0, "gst_rate": 1, "gst_inclusive": 1}, sort=[("created_at", -1)]) or {}
+    from qr_billing import batch_gst, gst_split
+    total_amount = gst_split(unit_price, body.quantity, *batch_gst(_b))["total"]
     payment_link_url: Optional[str] = None
     rzp_payment_link_id: Optional[str] = None
     if body.payment_mode == "online" and total_amount > 0:

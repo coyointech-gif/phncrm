@@ -206,7 +206,7 @@ function GenerateTab({ onDone }) {
       </div>
       <div className="bg-[#F7F6F2] rounded p-3 text-xs font-mono">
         Will generate: <span className="text-[#2D5A27] font-semibold">{cleanPrefix}{pad(f.start_number)}</span> → <span className="text-[#2D5A27] font-semibold">{cleanPrefix}{pad(endNum)}</span>
-        <span className="ml-2">Total cost: ₹{(f.count * f.price_per_bag).toFixed(2)}</span>
+        <span className="ml-2">Sale value: ₹{(f.count * f.price_per_bag * (f.gst_inclusive ? 1 : 1 + f.gst_rate / 100)).toFixed(2)} {f.gst_inclusive ? "incl." : "with"} GST</span>
       </div>
       <button type="submit" disabled={busy} data-testid="qr-gen-submit"
               className="h-10 px-5 bg-[#2D5A27] hover:bg-[#3A7033] disabled:opacity-50 text-white rounded text-sm font-medium inline-flex items-center gap-2">

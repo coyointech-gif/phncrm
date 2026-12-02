@@ -1,0 +1,61 @@
+{
+  "summary": "Tested QR Bag Phase 1 (GST/cost per batch, cost->expense sync, QRG bills, PDF, store summary, qr-settings prepay, bulk manual delivery) on backend and frontend. Backend: 13/13 pytest pass, plus a refresh-payment check (a cancelled link moves the request to payment_failed). Frontend: Generate GST fields and preview, Batch finance dialog save (DB checked), Settings prepay switch, Challan bulk 'Mark delivered' dialog with Manual tag, Assign Stock holder summary, staff Store tiles and empty state (empty state uses a mocked 0-stock response), customer prepay note (bag-request POST mocked so no live Razorpay link was made). Found 2 real bugs: (1) the default A4 invoice PDF (invoice_pdf_v2) does not show the QR-bag challan/delivery/batch/GST line or the QR range; only the legacy layout does. (2) The manual-deliver dialog's default date is invalid in current Chrome, so the first submit always fails with a 422 regex message unless the user picks a date.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/finance/invoices/{id}/pdf (A4 default) and /api/me/invoices/{id}/pdf", "issue": "A4 PDFs render through invoice_pdf_v2.generate_invoice_pdf_v2, which has no bill_kind=='qr_bag' handling. The Challan / Delivery / Batch / GST incl-excl line was added only to pdf_service._generate_invoice_pdf_legacy, used for A5 or legacy_layout. Text taken from the v2 PDF shows the item only as 'QR bags BMW YELLOW 10 18.00 152.54'. Batch label, QR range (qr_ranges), challan no, delivery date and incl/excl are all missing. The Rate column shows the GST-inclusive 18.00 next to the taxable amount 152.54, which reads as wrong maths. Repro: PYTHONPATH=. python tests/iter315_pdf_text_check.py", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/me/bag-requests", "issue": "The in-flight guard only checks status pending/approved. While prepay is ON a customer can create unlimited awaiting_payment requests for the same colour, and each one mints a live Razorpay link. Add awaiting_payment to the guard, or reuse or cancel the old link."},
+      {"endpoint": "POST /api/me/bag-requests", "issue": "Bag request total_amount = unit_price × qty and ignores batch GST. For a GST-exclusive batch the prepaid amount is lower than the QRG bill made later at assign-range (e.g. 180 vs 212.40)."},
+      {"endpoint": "Razorpay webhook", "issue": "Only payment_link.paid is handled. payment_link.expired/cancelled are not, so awaiting_payment becomes payment_failed only when the customer polls refresh-payment. If the customer never comes back, the request stays awaiting_payment forever."},
+      {"endpoint": "handle_payment_link_paid (bag_request branch)", "issue": "Does not check amount_paid against total_amount and does not scope by tenant. Low risk because the link id is unique, but it is inconsistent with the invoice branch."},
+      {"endpoint": "POST /api/qr-bags/assign-range", "issue": "rzp.payment_link.create is a sync call made directly inside the async handler and blocks the event loop. Store sell already wraps it in asyncio.to_thread with a timeout; do the same here. The invoice also has no balance_due field, while the store-sale invoice does."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ManualDeliverDialog (QrExtras.jsx line 110)", "issue": "Default date uses new Date().toLocaleDateString('en-CA'), which returns '02-12-2026' in Chrome 156 (checked in-browser). The native date input shows it as empty, and Confirm sends it, so the backend returns a 422 and a raw toast \"String should match pattern '^\\d{4}-\\d{2}-\\d{2}$'\". The user must pick a date by hand. Fix: build YYYY-MM-DD from getFullYear/getMonth/getDate. PartnerDeliveries.jsx:37 uses the same pattern for a localStorage key (harmless but inconsistent).", "selector": "[data-testid='qr-manual-deliver-date']", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "Staff Store sale total", "issue": "StaffStore.jsx:152 total = count × price_per_bag, with no GST. For GST-exclusive batches the screen shows ₹180 but the bill/payment link is ₹212.40.", "affected_selectors": ["[data-testid='store-summary'] (bottom bar)"]},
+      {"flow": "Generate tab preview", "issue": "'Will generate … Total cost: ₹90.00' is price × count with no GST (excl 12% should be ₹100.80), and its label can be confused with the purchase-cost expense shown just above.", "affected_selectors": ["[data-testid='qr-gen-form']"]}
+    ],
+    "design_issues": [
+      {"screen": "QR Challan list", "issues": ["For manually delivered challans the Staff column shows '—'. Consider showing manual_delivery.delivered_by_name."]},
+      {"screen": "StaffStore", "issues": ["data-testid 'store-summary' is used twice (the summary block, line 94, and the bottom selection total, line 188), so the selector is ambiguous."]},
+      {"screen": "QR dialogs", "issues": ["The manual-deliver and bulk-assign date fields use the native <input type=date> instead of the shadcn calendar."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter315_qr_gst_cost_prepay_manual.py",
+    "/app/backend/tests/iter315_refresh_failed_check.py",
+    "/app/backend/tests/iter315_pdf_text_check.py",
+    "/app/backend/tests/iter315_ui_seed.py",
+    "/app/test_reports/pytest/iter315.xml"
+  ],
+  "action_items": [
+    "Add the QR-bag details (challan no, delivery date, batch label, QR range, GST % incl/excl) to invoice_pdf_v2 (the default A4 layout) when bill_kind=='qr_bag'. Show rate and amount consistently (taxable rate or gross amount).",
+    "Fix the ManualDeliverDialog default date: build a local YYYY-MM-DD string instead of toLocaleDateString('en-CA').",
+    "Include GST in the StaffStore selection total and in the Generate-tab 'Total cost' preview, or relabel them.",
+    "Block duplicate awaiting_payment bag requests per colour (or cancel the previous link).",
+    "Handle Razorpay payment_link.expired/cancelled webhooks so awaiting_payment becomes payment_failed without a customer poll.",
+    "Move the assign-range rzp.payment_link.create call into asyncio.to_thread with a timeout."
+  ],
+  "critical_code_review_comments": [
+    "qr_routes.py is 2100+ lines; split out the settings, finance and manual-delivery parts.",
+    "Bag request prepay amount is not GST-aware (see minor backend issues).",
+    "bulk_mark_delivered only flips bags whose status is assigned/generated. That is fine, but bags already 'stocked' or in other states are silently left alone and not reported."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter315_qr_gst_cost_prepay_manual.py",
+    "/app/backend/tests/iter315_refresh_failed_check.py",
+    "/app/backend/tests/iter315_pdf_text_check.py",
+    "/app/backend/tests/iter315_ui_seed.py"
+  ],
+  "success_rate": {"backend": "93% (13/13 API tests pass; the PDF content requirement fails on the default A4 layout)", "frontend": "85% (all requested elements work; the manual-deliver default date is broken)"},
+  "seed_data_creation": "Everything was created with the TEST_ / ZG / ZGU prefix and deleted by id: batches, bags, packets, expenses, challans, invoices, bag_requests, customers. 4 live Razorpay payment links were created (2 from bag requests, 1 from assign-range, 1 from store sale), all on TEST customers with no phone or email, and all cancelled. qr-settings was left ON. The qrg_sequence, DC and BR counters moved forward (cannot be undone). Audit rows remain.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && set -a; . ./.env; set +a; REACT_APP_BACKEND_URL=<url> PYTHONPATH=. pytest tests/test_iter315_qr_gst_cost_prepay_manual.py -p no:xdist. It mints the SA JWT via core, mints a customer JWT for a TEST customer with no phone, and cancels its Razorpay links at teardown. UI seed: PYTHONPATH=. python tests/iter315_ui_seed.py writes /tmp/iter315_ui.json (admin token/user, a 10-bag TEST_ZGU batch, 1 assigned challan inserted directly so no Razorpay link). Run --cleanup afterwards. Staff token is at /app/memory/.staff_tok (Suresh T); use localStorage keys rescigo_staff_token/rescigo_staff_user. The customer app needs status 'active' or it shows 'Verify to book'; keys are rescigo_cust_token/rescigo_cust_user. Mock POST /api/me/bag-requests with page.route to avoid live links. To check the PDF fix, run tests/iter315_pdf_text_check.py; all keys for a4/None should be True.",
+  "rca of the issue": "PDF: generate_invoice_pdf routes A4 to invoice_pdf_v2 unless pdf_cfg.legacy_layout is set, and the new qr_bag header lines were only added to the legacy renderer. Date: Chrome 156 ICU formats en-CA short dates as dd-mm-yyyy, so code that assumed en-CA gives ISO output breaks."
+}

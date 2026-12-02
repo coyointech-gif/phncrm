@@ -167,9 +167,16 @@ async def return_packets(body: ReturnIn, user: dict = Depends(ADMIN)):
 # ---------------- field staff Store ----------------
 @router.get("/staff-app/store/packets")
 async def my_packets(staff: dict = Depends(get_current_staff)):
-    return await db.qr_packets.find(
+    from qr_billing import batch_gst
+    rows = await db.qr_packets.find(
         {"tenant_id": staff["tenant_id"], "holder_kind": "field_staff", "holder_id": staff["id"], "status": "in_stock"},
         {"_id": 0, "bag_ids": 0}).sort("first_code", 1).to_list(1000)
+    bmap = {b["id"]: b async for b in db.qr_batches.find(
+        {"tenant_id": staff["tenant_id"], "id": {"$in": list({r.get("batch_id") for r in rows})}},
+        {"_id": 0, "id": 1, "gst_rate": 1, "gst_inclusive": 1})}
+    for r in rows:
+        r["gst_rate"], r["gst_inclusive"] = batch_gst(bmap.get(r.get("batch_id")) or {})
+    return rows
 
 
 async def _holder_summary(tid: str, match: dict) -> list:
@@ -302,6 +309,9 @@ async def sell(body: SellIn, staff: dict = Depends(get_current_staff)):
            "customer_id": cust["id"], "customer": {k: cust.get(k) for k in ("id", "name", "phone", "email", "address",
                                                                               "customer_code", "lsgd_id")},
            "items": items, "subtotal": taxable, "gst_rate": items[0]["gst_rate"], "gst_amount": gst_amt,
+           "gst_breakdown": [{"label": it["label"], "base": it["taxable_value"], "gst_percent": it["gst_rate"],
+                              "mode": "inclusive" if it["price_includes_gst"] else "exclusive",
+                              "gst": it["gst_amount"]} for it in items if it["gst_rate"]],
            "total": cost, "balance_due": cost, "price_includes_gst": items[0]["price_includes_gst"],
            "bill_kind": "qr_bag", "number_series": "QRG", "delivery_date": now[:10],
            "date": now[:10], "due_date": now[:10], "status": "issued", "payment_status": "unpaid",

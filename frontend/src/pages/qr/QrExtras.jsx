@@ -107,7 +107,7 @@ export function QrSettingsTab() {
 export function ManualDeliverDialog({ ids, staff, onClose, onDone }) {
   const [kind, setKind] = useState("field_staff");
   const [who, setWho] = useState("");
-  const [date, setDate] = useState(new Date().toLocaleDateString("en-CA"));
+  const [date, setDate] = useState(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
   const [note, setNote] = useState("");
   const [partners, setPartners] = useState([]);
   const [busy, setBusy] = useState(false);

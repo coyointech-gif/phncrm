@@ -530,7 +530,8 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
         from payment_providers import _rzp_client
         rzp = _rzp_client()
         if rzp is not None and cost > 0:
-            plink = rzp.payment_link.create({
+            import asyncio as _aio
+            plink = await _aio.wait_for(_aio.to_thread(rzp.payment_link.create, {
                 "amount": int(round(cost * 100)), "currency": "INR",
                 "accept_partial": False,
                 "description": line_desc[:255],
@@ -544,7 +545,7 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
                 "notes": {"invoice_id": invoice["id"],
                            "challan_no": challan_no,
                            "kind": "qr_assign_range"},
-            })
+            }), timeout=15)
             payment_link_url = plink.get("short_url") or payment_link_url
             invoice["rzp_payment_link_id"] = plink.get("id")
     except Exception as e:  # noqa: BLE001 — never break the assignment
