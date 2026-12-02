@@ -733,6 +733,10 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
             r.setdefault("responsible_office_staff_name", cinfo.get("ro_name"))
     if overdue:
         rows = [r for r in rows if r["is_overdue_response"] or r["is_overdue_completion"]]
+    from service_delay import waste_last_dates, delay_info
+    _wl = await waste_last_dates(tid, cust_ids)
+    for r in rows:
+        r["service_delay"] = delay_info(_wl.get(r.get("customer_id")))
     await attach_sr_payments(tid, rows)
     if payment == "paid":
         rows = [r for r in rows if r["payment"]["state"] in ("paid", "prepaid")]

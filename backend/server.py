@@ -480,6 +480,11 @@ async def startup_event():
     except Exception as e:  # noqa: BLE001
         logger.warning("qr test batch migration failed: %s", e)
     try:
+        from service_delay import ensure_delay_indexes
+        await ensure_delay_indexes()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("service delay indexes failed: %s", e)
+    try:
         from customer_ai_analytics_routes import _ensure_indexes as _ai_idx
         await _ai_idx()
         await db.rate_limits.create_index("at", expireAfterSeconds=3600)

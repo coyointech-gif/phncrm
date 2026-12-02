@@ -18,6 +18,7 @@ import {
 import { HealthBookingsTab } from "./HealthBookingsTab";
 import { PaymentCell, RecordPaymentDialog } from "../../components/payments/PaymentInfo";
 import { ExportPaymentsButton } from "../../components/payments/ExportPayments";
+import { DelayChip, DelayFilter, sortByDelay } from "../../components/ServiceDelay";
 
 const TABS = [
   { key: "overview",  label: "Overview",      icon: Heartbeat  },
@@ -462,6 +463,10 @@ function HsrTab() {
   const [showNew, setShowNew] = useState(false);
   const [payFor, setPayFor] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [delayBand, setDelayBand] = useState("");
+  const [delaySort, setDelaySort] = useState("");
+  const shown = sortByDelay(delayBand ? rows.filter(r => (r.health_delay?.band || "never") === delayBand) : rows,
+                            "health_delay", delaySort);
 
   const load = async () => {
     try {
@@ -497,6 +502,13 @@ function HsrTab() {
           </button>
         ))}
         <div className="flex-1"/>
+        <DelayFilter value={delayBand} onChange={setDelayBand} testid="hsr-delay-filter" label="Any health delay"/>
+        <select value={delaySort} onChange={e => setDelaySort(e.target.value)} data-testid="hsr-delay-sort"
+                className="h-8 px-2 border border-[#E5E2D9] rounded-md text-[11px] bg-white">
+          <option value="">Newest first</option>
+          <option value="delay_desc">Longest delay first</option>
+          <option value="delay_asc">Shortest delay first</option>
+        </select>
         <ExportPaymentsButton url="/health-services/hsr/export.csv" testid="hsr-export"/>
         <div className="relative">
           <MagnifyingGlass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8780]"/>
@@ -532,18 +544,23 @@ function HsrTab() {
           </thead>
           <tbody className="divide-y divide-[#F0EDE4]">
             {loading && <tr><td colSpan={8} className="text-center py-8 text-[#8A8780]">Loading…</td></tr>}
+            {!loading && rows.length > 0 && shown.length === 0 && (
+              <tr><td colSpan={8} className="text-center py-8 text-[#8A8780]" data-testid="hsr-delay-empty">No requests in this delay range</td></tr>
+            )}
             {!loading && rows.length === 0 && (
               <tr><td colSpan={8} className="text-center py-10">
                 <div className="text-[#8A8780]">No service requests yet</div>
                 <button onClick={() => setShowNew(true)} className="mt-3 text-sm text-[#B91C1C] hover:underline">Create the first one →</button>
               </td></tr>
             )}
-            {rows.map(r => (
+            {shown.map(r => (
               <tr key={r.id} data-testid={`hsr-row-${r.hsr_no}`} className="hover:bg-[#FAFAF7]">
                 <td className="px-4 py-3 font-mono text-[12px]">{r.hsr_no}</td>
                 <td className="px-4 py-3">
                   <div className="font-medium">{r.customer_name}</div>
                   <div className="text-[11px] text-[#8A8780]">{r.customer_phone}</div>
+                  <div className="mt-1"><DelayChip info={r.health_delay} testid={`hsr-delay-${r.hsr_no}`}
+                    faded={["completed", "cancelled"].includes(r.status)}/></div>
                 </td>
                 <td className="px-4 py-3">
                   {r.service_name}

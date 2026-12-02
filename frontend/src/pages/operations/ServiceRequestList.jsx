@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { DelayChip, DelayFilter, sortByDelay } from "../../components/ServiceDelay";
 import { SrInboxFilters, applySrFilters, downloadSrCsv, CompletedSrRow, ScheduledInfo, EMPTY_FILTERS, vehicleKey } from "./SrInboxFilters";
 import { Link, useNavigate } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
@@ -88,6 +89,8 @@ export default function ServiceRequestList() {
   const [priority, setPriority] = useState("");
   const [overdue, setOverdue] = useState(false);
   const [payFilter, setPayFilter] = useState("");
+  const [delayBand, setDelayBand] = useState("");
+  const [delaySort, setDelaySort] = useState("");
   // Iter 205 · Pagination — client-side, 25 per page. Ops rarely needs
   // deep archives so a slice-based approach beats server-side keyset
   // pagination for the load-everything endpoint we already have.
@@ -164,19 +167,17 @@ export default function ServiceRequestList() {
   // when the ops user just wants to toggle All / Pending / Scheduled /
   // Completed for the same customer.
   const bucketedItems = useMemo(() => {
-    if (!selectedCustomer) return items;
-    if (customerBucket === "all") return items;
-    if (customerBucket === "pending") {
-      return items.filter(r => ["NEW", "QUOTED", "APPROVED"].includes(r.status));
+    let out = items;
+    if (selectedCustomer && customerBucket === "pending") {
+      out = items.filter(r => ["NEW", "QUOTED", "APPROVED"].includes(r.status));
+    } else if (selectedCustomer && customerBucket === "scheduled") {
+      out = items.filter(r => ["SCHEDULED", "IN_PROGRESS"].includes(r.status));
+    } else if (selectedCustomer && customerBucket === "completed") {
+      out = items.filter(r => r.status === "COMPLETED");
     }
-    if (customerBucket === "scheduled") {
-      return items.filter(r => ["SCHEDULED", "IN_PROGRESS"].includes(r.status));
-    }
-    if (customerBucket === "completed") {
-      return items.filter(r => r.status === "COMPLETED");
-    }
-    return items;
-  }, [items, customerBucket, selectedCustomer]);
+    if (delayBand) out = out.filter(r => (r.service_delay?.band || "never") === delayBand);
+    return sortByDelay(out, "service_delay", delaySort);
+  }, [items, customerBucket, selectedCustomer, delayBand, delaySort]);
 
   const bucketCounts = useMemo(() => ({
     all: items.length,
@@ -188,7 +189,7 @@ export default function ServiceRequestList() {
   // Iter 205 · reset to page 1 whenever the filter set changes, and
   // clamp `page` so a deep page can't be "orphaned" after a filter
   // shrinks the list.
-  useEffect(() => { setPage(1); }, [status, priority, overdue, selectedCustomer, customerBucket, payFilter]);
+  useEffect(() => { setPage(1); }, [status, priority, overdue, selectedCustomer, customerBucket, payFilter, delayBand, delaySort]);
   const totalPages = Math.max(1, Math.ceil(bucketedItems.length / pageSize));
   const clampedPage = Math.min(page, totalPages);
   const pagedItems = useMemo(() => {
@@ -393,6 +394,13 @@ export default function ServiceRequestList() {
           <input type="checkbox" checked={overdue} onChange={e => setOverdue(e.target.checked)} data-testid="filter-overdue"/>
           <span>Only overdue</span>
         </label>
+        <DelayFilter value={delayBand} onChange={setDelayBand} testid="sr-list-delay-filter" label="Any service delay"/>
+        <select value={delaySort} onChange={e => setDelaySort(e.target.value)} data-testid="sr-list-delay-sort"
+                className="h-9 px-3 border border-[#E5E2D9] rounded-md bg-white text-sm">
+          <option value="">Default order</option>
+          <option value="delay_desc">Longest delay first</option>
+          <option value="delay_asc">Shortest delay first</option>
+        </select>
       </div>
 
       {/* Iter 204 · Customer search + bucket filter tabs */}
@@ -496,6 +504,8 @@ export default function ServiceRequestList() {
                 <td className="px-4 py-3">
                   <div className="font-medium">{r.customer_name}</div>
                   <div className="text-[10px] text-[#8A8780] font-mono">{r.customer_code}</div>
+                  <div className="mt-1"><DelayChip info={r.service_delay} testid={`sr-list-delay-${r.id}`}
+                    faded={["COMPLETED", "CANCELLED", "REJECTED"].includes(r.status)}/></div>
                   {/* Iter 74/77 — declared primary-waste + pickup-schedule chips. */}
                   {((r.primary_waste_names || []).length > 0
                      || (r.customer_auto_schedule_frequency
@@ -796,7 +806,10 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
     const all = data.days.flatMap(d =>
       d.requests.map(r => ({ ...r, _srcDate: d.date })),
     );
-    const cmp = sortBy === "tier"
+    const dv = (r) => (r.service_delay?.days == null ? 1e6 : r.service_delay.days);
+    const cmp = sortBy === "delay_desc" ? (a, b) => dv(b) - dv(a)
+      : sortBy === "delay_asc" ? (a, b) => dv(a) - dv(b)
+      : sortBy === "tier"
       ? (a, b) =>
           (tierRank[(b.customer_priority_tier || "").toLowerCase()] || 0)
           - (tierRank[(a.customer_priority_tier || "").toLowerCase()] || 0)
@@ -808,7 +821,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
     all.sort(cmp);
     const urgent_count = all.filter(r => r.is_urgent).length;
     return [{
-      date: sortBy === "tier" ? "Sorted · VIP priority" : "Sorted · SR nature",
+      date: { tier: "Sorted · VIP priority", nature: "Sorted · SR nature", delay_desc: "Sorted · Longest delay first", delay_asc: "Sorted · Shortest delay first" }[sortBy],
       total_count: all.length,
       urgent_count,
       requests: all,
@@ -879,6 +892,8 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
             <option value="date">Sort · By date/slot</option>
             <option value="tier">Sort · VIP priority</option>
             <option value="nature">Sort · SR nature</option>
+            <option value="delay_desc">Sort · Longest delay first</option>
+            <option value="delay_asc">Sort · Shortest delay first</option>
           </select>
           <input type="date" value={pickedDate}
                  onChange={e => setPickedDate(e.target.value)}

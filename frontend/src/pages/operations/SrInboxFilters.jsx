@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle, DownloadSimple, X } from "@phosphor-icons/react";
+import { DelayChip, DelayFilter, delayDays, fmtDelayDate } from "../../components/ServiceDelay";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const VEHICLE_ALIASES = {
@@ -17,7 +18,7 @@ export const vehicleLabel = (r) => {
 };
 export const EMPTY_FILTERS = {
   weekdays: [], package: "", prepaid: "", vehicle: "", district: "", lsgd: "", zone: "",
-  pending: false, fieldStaff: "", officeStaff: "", status: "",
+  pending: false, fieldStaff: "", officeStaff: "", status: "", delay: "",
 };
 
 const srDay = (r) => {
@@ -39,6 +40,7 @@ export function applySrFilters(rows, f) {
     && (!f.pending || isPending(r))
     && (!f.fieldStaff || r.responsible_field_staff_id === f.fieldStaff || r.assigned_staff_id === f.fieldStaff)
     && (!f.officeStaff || r.responsible_office_staff_id === f.officeStaff)
+    && (!f.delay || (r.service_delay?.band || "never") === f.delay)
     && (!f.status || (f.status === "open" ? r.status !== "COMPLETED" : r.status === f.status)));
 }
 
@@ -109,6 +111,7 @@ export function SrInboxFilters({ rows, f, setF, shown, onCsv }) {
         <Sel value={f.zone} onChange={set("zone")} label="All health zones" items={o.zone} testid="sr-filter-zone"/>
         <Sel value={f.fieldStaff} onChange={set("fieldStaff")} label="Any field staff" items={o.fs} testid="sr-filter-field-staff"/>
         <Sel value={f.officeStaff} onChange={set("officeStaff")} label="Any office staff" items={o.os} testid="sr-filter-office-staff"/>
+        <DelayFilter value={f.delay} onChange={set("delay")} testid="sr-filter-delay" label="Any service delay"/>
         {active && (
           <button onClick={() => setF(EMPTY_FILTERS)} data-testid="sr-filter-clear"
                   className="h-8 px-2 rounded-md text-[11px] text-[#7A2E18] hover:bg-[#FBEBE5] inline-flex items-center gap-1">
@@ -130,6 +133,8 @@ const CSV_COLS = [
   ["Vehicle", "assigned_vehicle_no"], ["Responsible field staff", "responsible_field_staff_name"],
   ["Responsible office staff", "responsible_office_staff_name"], ["Service", "service_category"],
   ["Created", "created_at"], ["Completed", "completed_at"], ["Invoice", "invoice_no"],
+  ["Service delay (days)", (r) => delayDays(r.service_delay)],
+  ["Last service date", (r) => fmtDelayDate(r.service_delay?.last_date)],
 ];
 
 export function downloadSrCsv(rows) {
@@ -157,6 +162,7 @@ export function CompletedSrRow({ r }) {
         {r.completed_at ? ` · ${new Date(r.completed_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}` : ""}
         {r.invoice_no ? ` · ${r.invoice_no}` : ""}
       </span>
+      <DelayChip info={r.service_delay} faded testid={`sr-delay-chip-${r.id}`}/>
       <span className="ml-auto px-1.5 py-0.5 rounded bg-[#2D5A27] text-white text-[9px] font-bold uppercase tracking-wider"
             data-testid={`sr-completed-${r.id}`}>Done</span>
     </div>
@@ -166,7 +172,8 @@ export function CompletedSrRow({ r }) {
 export function ScheduledInfo({ r }) {
   const veh = vehicleLabel(r);
   return (
-    <div className="mt-1 flex flex-wrap gap-1 text-[10px]">
+    <div className="mt-1 flex flex-wrap items-start gap-1 text-[10px]">
+      <DelayChip info={r.service_delay} faded={["CANCELLED", "REJECTED"].includes(r.status)} testid={`sr-delay-chip-${r.id}`}/>
       {veh && (
         <span data-testid={`sr-vehicle-access-${r.id}`}
               className={`px-1.5 py-0.5 rounded font-semibold ${r.vehicle_access === false ? "bg-[#FEF3F2] text-[#B42318]" : "bg-[#E8EEF8] text-[#0B2B66]"}`}>

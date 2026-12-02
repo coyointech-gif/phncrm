@@ -1,0 +1,82 @@
+from datetime import datetime, timedelta, timezone
+from typing import Iterable, Optional
+
+from core import db
+
+IST = timezone(timedelta(hours=5, minutes=30))
+BANDS = ["0-7", "8-14", "15-24", "25-30", "over_30", "never"]
+_DEAD_INVOICE = ["cancelled", "void", "voided", "draft", "deleted", "rejected"]
+_DEAD_HEALTH = ["cancelled", "no_show", "rejected"]
+
+
+def band_of(days: Optional[int]) -> str:
+    if days is None:
+        return "never"
+    if days <= 7:
+        return "0-7"
+    if days <= 14:
+        return "8-14"
+    if days <= 24:
+        return "15-24"
+    if days <= 30:
+        return "25-30"
+    return "over_30"
+
+
+def delay_info(last: Optional[str]) -> dict:
+    if not last:
+        return {"days": None, "last_date": None, "band": "never"}
+    d = str(last)[:10]
+    try:
+        days = max((datetime.now(IST).date() - datetime.strptime(d, "%Y-%m-%d").date()).days, 0)
+    except ValueError:
+        return {"days": None, "last_date": None, "band": "never"}
+    return {"days": days, "last_date": d, "band": band_of(days)}
+
+
+def sort_value(info: Optional[dict]) -> int:
+    days = (info or {}).get("days")
+    return 10 ** 6 if days is None else days
+
+
+async def _max_dates(coll, match: dict, date_expr) -> dict:
+    out: dict = {}
+    pipe = [{"$match": match},
+            {"$group": {"_id": "$customer_id", "last": {"$max": {"$substrCP": [date_expr, 0, 10]}}}}]
+    async for g in coll.aggregate(pipe):
+        if g["_id"] and g.get("last"):
+            out[g["_id"]] = g["last"]
+    return out
+
+
+async def waste_last_dates(tid: str, cids: Iterable[str]) -> dict:
+    ids = [c for c in set(cids) if c]
+    if not ids:
+        return {}
+    match = {"tenant_id": tid, "customer_id": {"$in": ids},
+             "status": {"$nin": _DEAD_INVOICE},
+             "payment_status": {"$nin": ["draft", "cancelled"]}}
+    expr = {"$ifNull": [{"$cond": [{"$gt": ["$service_date", ""]}, "$service_date", None]}, "$date", ""]}
+    return await _max_dates(db.invoices, match, expr)
+
+
+async def health_last_dates(tid: str, cids: Iterable[str]) -> dict:
+    ids = [c for c in set(cids) if c]
+    if not ids:
+        return {}
+    base = {"tenant_id": tid, "customer_id": {"$in": ids}, "status": {"$nin": _DEAD_HEALTH},
+            "$or": [{"status": "completed"}, {"payment_status": {"$in": ["paid", "refunded"]}}]}
+    hsr = await _max_dates(db.health_service_requests, base,
+                           {"$ifNull": ["$scheduled_at", "$payment.paid_at", "$updated_at", "$created_at", ""]})
+    bk = await _max_dates(db.health_bookings, base,
+                          {"$ifNull": ["$details.slot_date", "$payment.paid_at", "$updated_at", "$created_at", ""]})
+    for k, v in bk.items():
+        if v > hsr.get(k, ""):
+            hsr[k] = v
+    return hsr
+
+
+async def ensure_delay_indexes() -> None:
+    await db.invoices.create_index([("tenant_id", 1), ("customer_id", 1)])
+    await db.health_service_requests.create_index([("tenant_id", 1), ("customer_id", 1)])
+    await db.health_bookings.create_index([("tenant_id", 1), ("customer_id", 1)])

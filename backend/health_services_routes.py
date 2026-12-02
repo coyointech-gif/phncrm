@@ -376,8 +376,11 @@ async def list_hsr(status: Optional[str] = None,
         ]
     rows = await db.health_service_requests.find(qdoc, {"_id": 0}).sort(
         "created_at", -1).limit(limit).to_list(limit)
+    from service_delay import health_last_dates, delay_info
+    _hl = await health_last_dates(user["tenant_id"], [r.get("customer_id") for r in rows])
     for r in rows:
         r["payment_summary"] = recorded_payment(r)
+        r["health_delay"] = delay_info(_hl.get(r.get("customer_id")))
 
     total = await db.health_service_requests.count_documents(
         {"tenant_id": user["tenant_id"]})
@@ -526,11 +529,17 @@ async def _paid_rows(coll, tid: str, from_date: Optional[str], to_date: Optional
 async def export_hsr_payments(from_date: Optional[str] = None, to_date: Optional[str] = None,
                               user: dict = Depends(ADMIN_DEP)):
     lo, hi, rows = await _paid_rows(db.health_service_requests, user["tenant_id"], from_date, to_date)
+    from service_delay import health_last_dates, delay_info
+    _hl = await health_last_dates(user["tenant_id"], [r.get("customer_id") for r in rows])
     header = ["HSR No", "Customer", "Phone", "Service", "Status", "Payment", "Amount (INR)",
-              "Payment Date", "Payment ID", "Source", "Prepaid"]
+              "Payment Date", "Payment ID", "Source", "Prepaid", "Health delay (days)", "Last health service"]
+
+    def _dl(r):
+        d = delay_info(_hl.get(r.get("customer_id")))
+        return ["Never serviced" if d["days"] is None else d["days"], d["last_date"] or ""]
     data = [[r.get("hsr_no"), r.get("customer_name"), r.get("customer_phone"), r.get("service_name"),
              r.get("status"), *payment_csv_cells(recorded_payment(r)),
-             "Yes" if (r.get("payment") or {}).get("prepaid") else "No"] for r in rows]
+             "Yes" if (r.get("payment") or {}).get("prepaid") else "No", *_dl(r)] for r in rows]
     return csv_response(f"hsr-payments_{lo}_to_{hi}.csv", header, data)
 
 

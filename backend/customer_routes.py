@@ -322,6 +322,8 @@ async def list_customers(status: Optional[str] = None,
                           service_frequency: Optional[str] = None,  # weekly|bi-weekly|monthly|on_demand
                           service_status: Optional[str] = None,     # active|inactive|…
                           delayed_days: Optional[int] = None,  # >7/10/15/30/60
+                          waste_delay: Optional[str] = None,   # band from service_delay.BANDS
+                          health_delay: Optional[str] = None,
                           limit: int = 5000,
                           user: dict = Depends(get_current_user)):
     tid = user["tenant_id"]
@@ -420,8 +422,9 @@ async def list_customers(status: Optional[str] = None,
         "rejected_reason_code": 1, "rejected_reason": 1,
     }
 
+    _delay_sorts = {"waste_delay_desc", "waste_delay_asc", "health_delay_desc", "health_delay_asc"}
     sort_field = sort_by if sort_by in {"updated_at", "created_at", "name",
-                                          "last_serviced"} else "updated_at"
+                                          "last_serviced"} | _delay_sorts else "updated_at"
     if sort_field == "updated_at":
         sort_spec = [("updated_at", -1), ("created_at", -1)]
     elif sort_field == "created_at":
@@ -531,6 +534,21 @@ async def list_customers(status: Optional[str] = None,
         rows = [r for r in rows
                 if r.get("days_since_service") is None
                 or (r.get("days_since_service") or 0) >= n]
+
+    from service_delay import waste_last_dates, health_last_dates, delay_info, sort_value
+    _wl = await waste_last_dates(tid, cust_ids)
+    _hl = await health_last_dates(tid, cust_ids)
+    for r in rows:
+        r["waste_delay"] = delay_info(_wl.get(r["id"]))
+        r["health_delay"] = delay_info(_hl.get(r["id"]))
+    if waste_delay:
+        rows = [r for r in rows if r["waste_delay"]["band"] == waste_delay]
+    if health_delay:
+        rows = [r for r in rows if r["health_delay"]["band"] == health_delay]
+    if sort_field in _delay_sorts:
+        _k = "waste_delay" if sort_field.startswith("waste") else "health_delay"
+        rows.sort(key=lambda r: sort_value(r[_k]), reverse=sort_field.endswith("desc"))
+        return rows
 
     # Iter 160 — VIP pinning. VVIP → 3, VIP → 2, Priority → 1, Regular → 0.
     # Prepended to whatever sort key is in play so tiered customers

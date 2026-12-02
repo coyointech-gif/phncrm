@@ -12,6 +12,7 @@ import {
 import CustomerForm from "./CustomerForm";
 import DuplicateReviewModal from "./DuplicateReviewModal";
 import { useAuth } from "../../lib/auth";
+import { DelayChip, DelayFilter, delayDays, fmtDelayDate } from "../../components/ServiceDelay";
 
 const API_BASE = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -40,7 +41,24 @@ const EMPTY_FILTERS = {
   service_frequency: "",
   service_status: "",
   delayed_days: "",
+  waste_delay: "",
+  health_delay: "",
 };
+
+function downloadCustomerCsv(rows) {
+  const cols = [["Name", "name"], ["Phone", "phone"], ["Customer code", "customer_code"], ["Type", "customer_type"],
+    ["Status", "status"], ["Package", "package_name"],
+    ["Waste service delay (days)", (c) => delayDays(c.waste_delay)], ["Last waste service", (c) => fmtDelayDate(c.waste_delay?.last_date)],
+    ["Health service delay (days)", (c) => delayDays(c.health_delay)], ["Last health service", (c) => fmtDelayDate(c.health_delay?.last_date)]];
+  const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [cols.map(([h]) => esc(h)).join(",")].concat(rows.map((c) =>
+    cols.map(([, k]) => esc(typeof k === "function" ? k(c) : c[k])).join(",")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `customers-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 
 export default function CustomerList({ filterStatus }) {
   const [items, setItems] = useState([]);
@@ -217,7 +235,22 @@ export default function CustomerList({ filterStatus }) {
             <option value="created_at">Sort · Latest added</option>
             <option value="name">Sort · Name (A–Z)</option>
             <option value="last_serviced">Sort · Latest serviced</option>
+            <option value="waste_delay_desc">Sort · Waste delay, longest first</option>
+            <option value="waste_delay_asc">Sort · Waste delay, shortest first</option>
+            <option value="health_delay_desc">Sort · Health delay, longest first</option>
+            <option value="health_delay_asc">Sort · Health delay, shortest first</option>
           </select>
+          <DelayFilter value={filters.waste_delay} onChange={(v) => setF({ waste_delay: v })}
+                       testid="cust-waste-delay-filter" label="Any waste delay"/>
+          <select value={filters.health_delay} onChange={(e) => setF({ health_delay: e.target.value })}
+                  data-testid="cust-health-delay-filter"
+                  className="h-8 px-2 border border-[#E5E2D9] rounded-md text-[11px] bg-white">
+            <option value="">Any health delay</option>
+            {[["0-7", "0–7 days"], ["8-14", "8–14 days"], ["15-24", "15–24 days"], ["25-30", "25–30 days"], ["over_30", "Over 30"], ["never", "Never serviced"]]
+              .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          <button onClick={() => downloadCustomerCsv(items)} data-testid="cust-export-csv"
+                  className="h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white hover:bg-[#F0F7EE]">Export CSV</button>
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
                   data-testid="cust-type-filter"
                   className="h-10 px-2 border border-[#E5E2D9] rounded-md text-sm bg-white">
@@ -443,13 +476,15 @@ export default function CustomerList({ filterStatus }) {
                 <th className="px-6 py-3">Phone</th>
                 <th className="px-6 py-3">GPS</th>
                 <th className="px-6 py-3">Type</th>
+                <th className="px-4 py-3">Waste service delay</th>
+                <th className="px-4 py-3">Health service delay</th>
                 <th className="px-6 py-3">Cert / Compliance</th>
                 <th className="px-6 py-3">Status</th>
                 <th className="px-6 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {items.length === 0 && <tr><td colSpan={isSuper ? 8 : 7} className="px-6 py-16 text-center text-[#8A8780]">
+              {items.length === 0 && <tr><td colSpan={isSuper ? 10 : 9} className="px-6 py-16 text-center text-[#8A8780]">
                 <Users size={28} className="inline-block mb-3 opacity-50" /><br/>No customers yet.
               </td></tr>}
               {items.map((c, i) => {
@@ -546,6 +581,8 @@ export default function CustomerList({ filterStatus }) {
                         </div>
                       )}
                     </td>
+                    <td className="px-4 py-3"><DelayChip info={c.waste_delay} testid={`cust-waste-delay-${c.id}`}/></td>
+                    <td className="px-4 py-3"><DelayChip info={c.health_delay} testid={`cust-health-delay-${c.id}`}/></td>
                     <td className="px-6 py-3 text-xs">
                       {(() => {
                         const missing = !(c.haritha_mithram_id || "").trim()
