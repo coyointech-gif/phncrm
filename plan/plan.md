@@ -1,89 +1,124 @@
-# Rescigo Health → Google Sheets Daily Sync + ChatGPT Data Access
+# QR Bag Inventory: GST, Costs, Clear Bills, Payment Control & Manual Delivery
 
-A daily copy of Rescigo's operations data lands in one Google Sheet each night. ChatGPT can read that sheet for analysis, and a private Custom GPT can also look up live numbers from the app without changing anything.
+QR bag sales get GST per batch, a purchase cost per bag that is posted to Expenses, and bills with their own "QRG" number showing batch, range, colour and delivery date. Admins also get a setting so customers can only place bag requests after paying online, and they can mark challans delivered when staff delivered without the app.
 
 ## Who it's for
-- **Owner / super admin:** reviews the day's operations in Google Sheets and asks ChatGPT questions about trends, collections and staff performance.
-- **Management and office leads** the owner chooses to share the sheet or the Custom GPT with.
+- **Super admins and admins:** manage batches, GST, costs, settings and challans.
+- **Office staff:** handle bag requests and challans.
+- **Field staff:** see their Store stock correctly in the field staff app.
+- **Customers:** request bags in the customer app and pay online first.
 
 ## Core features and experience
 
-### 1. Google Sheets daily sync (Phase 1 – MVP)
-- One Google account is connected once from the chat, using a secure sign-in card. No passwords or keys are typed anywhere.
-- The app creates one spreadsheet, **"Rescigo Daily Operations"**, with one tab per data type:
-  - **Service Requests:** every field available. This includes SR number, source (customer app, office, field staff, public), status and status history times, priority, extra charges, waste types, scheduled date and slot, assigned field staff, customer and location (state, district, LSGD, health zone, ward), prepaid amount and payment status, completion time, and linked invoice.
-  - **Tasks:** type, assignee, created by, due date, status, completion time, linked SR or customer.
-  - **Tickets:** ticket number, customer, category, issue text, priority, status, assigned staff, created and resolved times, age.
-  - **Chats (last 90 days):** conversation, customer or staff, sender, message, time, channel.
-  - **Invoices:** invoice number, invoice date, service date, customer, package, waste quantities, extra charges, subtotal, GST, total, paid amount, balance, payment status and mode, Razorpay link status, field staff, approved by.
-  - **Payments:** payment date, invoice, customer, amount, mode, reference.
-  - **Customers:** full details, including name, phone, email, address, location hierarchy, package, status, wallet balance, outstanding dues, joined date.
-  - **Field Staff & Office Staff:** names, roles, status, duty hours, plus a daily performance summary.
-  - **QR Bags & Delivery Challans:** bag codes by holder and status, packets, challans.
-  - **Daily Summary:** one row added per day with SRs created and completed, invoices raised, amount billed, amount collected, open tickets and new customers.
-- **Update rule:** once a day at **11:30 PM India time**.
-  - Every tab except Daily Summary is fully refreshed, so statuses always show their latest value.
-  - The Daily Summary tab keeps adding rows, which builds history over time.
-- **Sync panel** for super admins only, under Admin:
-  - shows the connected Google account and a link that opens the sheet;
-  - shows the last sync time and result, with row counts per tab;
-  - has a **Sync now** button and an on/off switch;
-  - lists any tab that failed and why.
+### 1. ₹1 test batch closed to customers
+- The batch "Batch 55D9CB" (TEST000001 → TEST000100) is switched to **Stock only**. Customers stop seeing the ₹1 price straight away.
+- Other batches are not changed automatically. Admins switch them with the existing Stock only / Customers badge in Batches.
+- Customer bag prices come only from batches marked **Customers**.
 
-### 2. ChatGPT reads the Google Sheet (Phase 1 – guide only, nothing built)
-- An in-app help card shows how to connect Google Drive inside ChatGPT, open "Rescigo Daily Operations" and ask questions.
-- The card includes a ready-made list of useful prompts. Examples: "Collections this month vs last month by field staff", "Customers with dues over 30 days", "Wards with the most high-priority SRs", "Tickets open more than 3 days".
+### 2. Field staff Store shows the real stock
+- The Store tab gets a summary at the top:
+  - packets in stock and bags in stock;
+  - packets sold and bags sold;
+  - bags returned.
+- When nothing is in stock, it says so clearly, for example "0 packets in stock · 9 sold (90 bags)", and lists recent sales. A blank screen no longer looks like an error.
+- The admin **Assign Stock** view shows the same totals for each holder.
+- **What the Batches tab counts mean:** "assigned / delivered / collected" count every bag in a batch. That includes bags sold to customers, so they are not stock left with the field staff. A small note explains this on the batch row.
 
-### 3. Custom GPT with live read-only access (Phase 2)
-- A private Custom GPT in the owner's ChatGPT account can call a read-only "Rescigo Data" connection in the app.
-- It can look up today's numbers, a customer's history, outstanding dues, SR status and staff performance at any time, not just after the nightly sync.
-- It is protected by a secret access key that the super admin creates in the app and pastes into ChatGPT's GPT builder. The key can be revoked or replaced anytime from the admin panel.
-- **Read only:** it can never create, edit or delete anything, and every lookup is recorded in the audit log.
-- The admin panel shows step-by-step setup instructions and the settings to paste into the GPT builder.
+### 3. GST on QR bags (new and existing batches)
+- **Generate tab:**
+  - new **GST %** field: 0, 5, 12 or 18, with 18% as the default;
+  - new **Price includes GST / Price excludes GST** switch.
+- **Batches tab:** each batch shows its GST setting. Admins can edit GST % and inclusive or exclusive on existing batches.
+- **Calculation:**
+  - **Inclusive:** the bag price stays the same and GST is shown inside it.
+  - **Exclusive:** GST is added on top of the bag price.
+- The new GST setting applies to every sale and challan bill made after it is set. Bills already issued keep their original amounts.
+
+### 4. Purchase cost per bag → Risk & Finance Expenses
+- **Generate tab:** new optional field **Cost per bag (₹)**, the price paid to make or buy the bag.
+- When a batch is generated with a cost, one expense is added automatically in **Risk & Finance → Expenses**:
+  - category "QR bag purchase";
+  - amount = cost per bag × bag count;
+  - dated the generation day;
+  - the batch name is in the description.
+- **Existing batches:**
+  - a cost can be added later in Batches, and this creates the expense then;
+  - changing the cost updates that expense rather than adding a second one.
+- Deleting a batch that was never used also removes its expense.
+
+### 5. QR bag bills: clearer details and a "QRG" number
+- Every new QR bag bill gets a number starting with **QRG**, for example **QRG-2026-000001**. These bills come from Customer Assign, bag requests, Store sales and challans.
+- Older bills keep their current numbers.
+- The bill PDF and e-bill show item details:
+  - batch name;
+  - waste category and bag colour;
+  - QR code range or ranges, for example TEST000011 → TEST000020;
+  - number of bags, price per bag, GST % and whether GST is inclusive or exclusive, plus the GST amount;
+  - challan number and delivery date.
+- Invoice lists and reports keep working and can tell QRG bills apart from service invoices.
+
+### 6. Customer app: pay before the request is placed (on/off)
+- A new **Settings** sub-tab is added in QR Bag & Inventory.
+- It has a switch: **"Customers must pay online before a bag request is placed."**
+- **Switch ON:**
+  - the request is saved only after Razorpay confirms a successful payment;
+  - if the payment is cancelled or fails, no request is created and the customer sees "Payment not completed — request not placed";
+  - office staff see only paid requests as new.
+- **Switch OFF:** works as today. The request is created and payment can follow.
+- Requests already placed but unpaid are kept. Customers can still pay from the request.
+- The switch starts **ON**.
+
+### 7. Challan / E-Bill: mark selected challans delivered
+- Office staff can tick one or more challans and press **Mark delivered** in the bulk action bar. This is for orders delivered without the app.
+- A short form asks for:
+  - **Delivery date** (required);
+  - **Delivered by** (field staff or delivery partner, required);
+  - **Note** (required, for example "delivered without app update").
+- **On confirm:**
+  - each challan becomes **Delivered**;
+  - its QR bag range is added to that customer as delivered bags, exactly as an app delivery would;
+  - the record shows "Marked manually by [office user]", with the date, person and note, in the challan history and audit log.
+- Already delivered or cancelled challans are skipped and listed in the result.
 
 ## User flow
-1. The owner approves this plan, and a **Connect Google Sheets** card appears in the chat. The owner signs in with the Google account that should own the sheet.
-2. The first full sync runs and the sheet link appears in **Admin → Google Sheets Sync**.
-3. Every night at 11:30 PM the sheet refreshes automatically. A super admin can press **Sync now** at any time.
-4. In ChatGPT, the owner connects Google Drive, opens the sheet and asks questions, following the in-app guide.
-5. Phase 2: the owner creates an access key in Admin, builds a private Custom GPT using the shown instructions, and asks live questions.
-
-## How to use ChatGPT better (guidance included in the app)
-- **Ask about one tab at a time,** then combine tabs. For example: "Using Invoices and Customers, list the top 20 customers by unpaid balance with ward and field staff."
-- **Name the date field you mean:** invoice date, service date or payment date. These give different totals.
-- **Ask for a table or chart and a short explanation.** For example: "Show a weekly bar chart of collected vs billed for the last 8 weeks."
-- **Save repeat questions** as a GPT instruction or a saved prompt, such as "Every Monday: last week's SRs, collections, overdue tickets, best and worst performing staff."
-- **Check surprising numbers against the app's own reports.** The sheet is a nightly copy, so it can lag the app by up to one day.
-- **Do not paste the sheet's data into public or shared GPTs.** It contains full customer contact details.
+1. An admin opens **Generate** and enters the batch details plus **GST %**, **inclusive/exclusive** and **cost per bag**. The batch and its purchase expense are created.
+2. For existing batches, the admin opens **Batches** and sets GST and cost on each one.
+3. The admin opens the new **Settings** sub-tab and checks the "pay before request" switch is ON.
+4. A customer requests bags in the customer app. Payment opens. The request appears for the office only after the payment succeeds.
+5. The office assigns bags, or the field staff sells a packet from the Store. A **QRG-…** bill is created showing the batch, range, colour, GST and delivery date.
+6. For orders already delivered without the app, office staff select those challans in **Challan / E-Bill**, choose **Mark delivered**, and fill in the date, who delivered and a note. The bags move to the customers as delivered.
+7. A field staff member opens the **Store** tab and sees their in-stock, sold and returned totals.
 
 ## UI/UX feel
-- The sync panel matches the existing Rescigo admin look: a status card, a per-tab row-count table, clear success and failure badges, and one primary **Sync now** button.
-- The sheet uses frozen bold header rows, plain-language column names and dates in DD/MM/YYYY. Amounts are plain numbers so ChatGPT and sheet formulas can use them.
+- Matches the existing QR Bag & Inventory screens: same tabs, compact tables, green primary buttons and badges.
+- GST and cost fields sit on the Generate form next to the price, with a live preview, for example "₹18.00 incl. 18% GST (₹2.75 GST)".
+- The Settings sub-tab is one simple card with a clear switch and a one-line explanation.
+- Manually delivered challans carry a distinct "Manual" tag so they stand out in the list.
 
 ## Implementation phases
 - **Phase 1 (MVP, built now):**
-  - Google Sheets connection.
-  - Nightly 11:30 PM sync of all tabs listed above.
-  - Daily Summary history.
-  - Super-admin sync panel with Sync now, on/off and error list.
-  - In-app ChatGPT guide with sample prompts.
+  - test batch switched to Stock only;
+  - Store stock summary;
+  - GST per batch, for new and existing batches;
+  - cost per bag and its Expenses entry;
+  - QRG bill numbers and detailed bill items;
+  - "pay before request" setting;
+  - bulk manual "Mark delivered" for challans.
 - **Phase 2:**
-  - Custom GPT live read-only access: access key management, read-only lookup endpoints, GPT setup instructions and audit logging.
+  - GST summary report for QRG bills (monthly output GST), with CSV;
+  - batch profit view (sales minus purchase cost);
+  - low-stock alert per holder.
 - **Phase 3:**
-  - Optional extra sheets, such as monthly archive tabs and per-district sheets for managers.
-  - A scheduled weekly ChatGPT-ready summary tab.
-  - A choice of which tabs and columns to include.
+  - supplier records and purchase orders for bag stock;
+  - automatic reorder suggestions;
+  - partner app delivery confirmation with PIN.
 
 ## Assumptions
-- Data is copied **one way, from the app to the sheet.** Edits made in the sheet are never read back into the app.
-- One spreadsheet holds all tabs, owned by the Google account connected at setup.
-- Sync time is 11:30 PM India time. If a nightly run fails, it is not retried automatically; the panel shows the failure and **Sync now** re-runs it.
-- Tabs except Daily Summary are fully overwritten on each sync, so the sheet always mirrors the current state of the app.
-- Full customer phone, email and address are included, as you chose. Anyone with access to the sheet can see them.
-- Chats are limited to the last 90 days. Every other tab includes all records.
-- Only super admins can see the sync panel, run Sync now and manage access keys.
-- Internal IDs are kept as a column alongside readable names, so rows can be matched across tabs.
-- Passwords, OTPs, secret keys, payment card data and internal security fields are never copied.
-- Very large tabs are written in batches to stay within Google's limits. If a tab ever nears the limit, the oldest rows are moved to an archive tab and noted in the panel.
-- Using ChatGPT with Google Drive requires a ChatGPT plan that supports connectors. Custom GPTs with actions require ChatGPT Plus, Team or Enterprise.
-- Sync runs on the live site only after redeployment. Preview syncs to the same connected Google account for testing.
+- Only "Batch 55D9CB" is switched to Stock only now. All other batches stay as they are until an admin changes them.
+- GST choices are 0, 5, 12 and 18%. The default for new batches is 18% inclusive, because the current customer price is assumed to already include GST. Existing batches are set to 18% inclusive until an admin edits them, so the totals customers pay do not change.
+- GST changes apply only to bills made after the change. Issued bills are never recalculated.
+- The QRG numbers form their own yearly sequence (QRG-YYYY-NNNNNN), separate from the RSG service invoice numbers. Past QR bag bills keep their old numbers.
+- The cost expense is one entry per batch, dated the generation day, or the day the cost was added for an existing batch. Editing the cost updates that same entry.
+- The "pay before request" switch starts ON. Unpaid requests that already exist stay open for payment.
+- Manual "Mark delivered" is limited to super admins, admins, managers and office staff. It always needs a date, the person who delivered and a note.
+- The Store summary counts only packets given to that field staff member through Assign Stock. Bags assigned straight to customers are not part of anyone's store stock.

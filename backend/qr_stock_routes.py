@@ -172,6 +172,43 @@ async def my_packets(staff: dict = Depends(get_current_staff)):
         {"_id": 0, "bag_ids": 0}).sort("first_code", 1).to_list(1000)
 
 
+async def _holder_summary(tid: str, match: dict) -> list:
+    rows = await db.qr_packets.aggregate([
+        {"$match": {"tenant_id": tid, **match}},
+        {"$group": {"_id": {"h": "$holder_id", "s": "$status"}, "holder_name": {"$first": "$holder_name"},
+                    "holder_kind": {"$first": "$holder_kind"}, "packets": {"$sum": 1}, "bags": {"$sum": "$count"}}},
+    ]).to_list(2000)
+    out: dict = {}
+    for r in rows:
+        h = out.setdefault(r["_id"]["h"], {"holder_id": r["_id"]["h"], "holder_name": r["holder_name"],
+                                            "holder_kind": r["holder_kind"], "in_stock_packets": 0,
+                                            "in_stock_bags": 0, "sold_packets": 0, "sold_bags": 0,
+                                            "returned_packets": 0, "returned_bags": 0})
+        key = {"in_stock": "in_stock", "sold": "sold", "returned": "returned"}.get(r["_id"]["s"])
+        if key:
+            h[f"{key}_packets"] += r["packets"]
+            h[f"{key}_bags"] += r["bags"]
+    return sorted(out.values(), key=lambda x: x["holder_name"] or "")
+
+
+@router.get("/staff-app/store/summary")
+async def my_store_summary(staff: dict = Depends(get_current_staff)):
+    tid = staff["tenant_id"]
+    rows = await _holder_summary(tid, {"holder_kind": "field_staff", "holder_id": staff["id"]})
+    recent = await db.delivery_challans.find(
+        {"tenant_id": tid, "source": "field_store", "assigned_staff_id": staff["id"]},
+        {"_id": 0, "challan_no": 1, "customer_name": 1, "count": 1, "ranges": 1, "total_cost": 1,
+         "invoice_no": 1, "created_at": 1}).sort("created_at", -1).limit(10).to_list(10)
+    empty = {"in_stock_packets": 0, "in_stock_bags": 0, "sold_packets": 0, "sold_bags": 0,
+             "returned_packets": 0, "returned_bags": 0}
+    return {**(rows[0] if rows else empty), "recent_sales": recent}
+
+
+@router.get("/qr-stock/holder-summary")
+async def holder_summary(user: dict = Depends(ADMIN)):
+    return await _holder_summary(user["tenant_id"], {})
+
+
 @router.get("/staff-app/store/resolve")
 async def resolve_code(code: str, staff: dict = Depends(get_current_staff)):
     """Scanned bag QR → the packet it belongs to (must be in this staff member's stock)."""
@@ -247,16 +284,26 @@ async def sell(body: SellIn, staff: dict = Depends(get_current_staff)):
                "delivery_pin": _new_delivery_pin(), "pin_wrong_attempts": 0, "source": "field_store",
                "created_at": now, "created_by": staff["id"]}
     await db.delivery_challans.insert_one(challan)
-    from finance_routes import _next_invoice_no, _get_settings
-    fin = await _get_settings(tid)
-    inv = {"id": new_id(), "tenant_id": tid, "invoice_no": await _next_invoice_no(tid, fin["invoice_prefix"]),
+    from qr_billing import next_qrg_no, batch_gst, gst_split, bill_item
+    bmap = {b["id"]: b async for b in db.qr_batches.find(
+        {"tenant_id": tid, "id": {"$in": list({p.get("batch_id") for p in pks})}}, {"_id": 0})}
+    items, taxable, gst_amt, cost = [], 0.0, 0.0, 0.0
+    for p in pks:
+        b = bmap.get(p.get("batch_id")) or {"waste_category": p.get("waste_category"),
+                                             "colour_code": p.get("colour_code"), "price_per_bag": p["price_per_bag"]}
+        b = {**b, "price_per_bag": p["price_per_bag"]}
+        sp = gst_split(p["price_per_bag"], p["count"], *batch_gst(b))
+        items.append(bill_item(b, f"{p['first_code']} → {p['last_code']}", p["count"], sp, challan_no))
+        taxable += sp["taxable"]; gst_amt += sp["gst_amount"]; cost += sp["total"]
+    taxable, gst_amt, cost = round(taxable, 2), round(gst_amt, 2), round(cost, 2)
+    await db.delivery_challans.update_one({"id": challan["id"]}, {"$set": {
+        "total_cost": cost, "taxable_value": taxable, "gst_amount": gst_amt}})
+    inv = {"id": new_id(), "tenant_id": tid, "invoice_no": await next_qrg_no(tid),
            "customer_id": cust["id"], "customer": {k: cust.get(k) for k in ("id", "name", "phone", "email", "address",
                                                                               "customer_code", "lsgd_id")},
-           "items": [{"description": f"QR-coded bags · {p.get('waste_category')} · {(p.get('colour_code') or '').upper()} · "
-                                     f"{p['first_code']} → {p['last_code']}", "hsn_sac": "391910", "quantity": p["count"],
-                      "unit": "bag", "rate": p["price_per_bag"], "amount": round(p["count"] * p["price_per_bag"], 2),
-                      "waste_category": p.get("waste_category"), "colour_code": p.get("colour_code")} for p in pks],
-           "subtotal": cost, "gst_rate": 0, "gst_amount": 0, "total": cost, "balance_due": cost,
+           "items": items, "subtotal": taxable, "gst_rate": items[0]["gst_rate"], "gst_amount": gst_amt,
+           "total": cost, "balance_due": cost, "price_includes_gst": items[0]["price_includes_gst"],
+           "bill_kind": "qr_bag", "number_series": "QRG", "delivery_date": now[:10],
            "date": now[:10], "due_date": now[:10], "status": "issued", "payment_status": "unpaid",
            "source": "qr_store_sale", "challan_id": challan["id"], "challan_no": challan_no,
            "bag_ids": bag_ids, "field_staff_id": staff["id"], "field_staff_name": staff.get("name"),

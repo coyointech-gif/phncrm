@@ -2417,7 +2417,7 @@ async def complete_delivery(cid: str,
         )
     if ch.get("invoice_id"):
         inv_upd = {"due_date": ch.get("delivery_date") or now[:10],
-                    "due_delivered_at": now}
+                    "due_delivered_at": now, "delivery_date": now[:10]}
         # Iter 64 — mirror the delivery GPS onto the invoice so the
         # detailed-report PDF can plot a directions URL from customer
         # saved pin → actual delivery point.

@@ -386,8 +386,19 @@ def _generate_invoice_pdf_legacy(invoice: dict, tenant: dict, customer: dict,
     # Service / due dates (DD-MM-YYYY)
     sd = fmt_dmy(invoice.get("service_date") or invoice.get("date"))
     dd = fmt_dmy(invoice.get("due_date"))
-    c.drawString(pst_x, pst_y - 1.05 * cm,
-                 f"Service date: {sd}  ·  Due: {dd}")
+    if invoice.get("bill_kind") == "qr_bag":
+        it0 = (invoice.get("items") or [{}])[0]
+        gst_mode = "incl." if invoice.get("price_includes_gst") else "excl."
+        c.drawString(pst_x, pst_y - 1.05 * cm,
+                     f"Challan: {invoice.get('challan_no') or '-'}  ·  Delivery: "
+                     f"{fmt_dmy(invoice.get('delivery_date')) if invoice.get('delivery_date') else 'pending'}")
+        c.drawString(pst_x, pst_y - 1.40 * cm,
+                     f"Batch: {it0.get('batch_label') or '-'}  ·  {it0.get('waste_category') or ''} "
+                     f"{(it0.get('colour_code') or '').upper()}  ·  GST {invoice.get('gst_rate') or 0:g}% {gst_mode}")
+        pst_y -= 0.70 * cm
+    else:
+        c.drawString(pst_x, pst_y - 1.05 * cm,
+                     f"Service date: {sd}  ·  Due: {dd}")
     if invoice.get("payment_status") == "paid":
         verifier = invoice.get("payment_verified_by") or "auto · payment-gateway"
         method = (invoice.get("payment_method") or "—").upper()

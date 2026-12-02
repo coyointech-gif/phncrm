@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { GstCostFields, BatchFinanceDialog, QrSettingsTab, ManualDeliverDialog } from "./QrExtras";
 import AppShell from "../../components/layout/AppShell";
 import { api, API_BASE, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -10,11 +11,11 @@ import {
   Database,
 } from "@phosphor-icons/react";
 
-const TABS = ["generate", "batches", "print", "assign", "stock", "requests", "challans", "tracking", "audit"];
+const TABS = ["generate", "batches", "print", "assign", "stock", "requests", "challans", "tracking", "settings", "audit"];
 const TAB_LABELS = {
   generate: "Generate", batches: "Batches", print: "Print Center",
   assign: "Customer Assign", stock: "Assign Stock", requests: "Bag Requests",
-  challans: "Challan / E-Bill", tracking: "Tracking",
+  challans: "Challan / E-Bill", tracking: "Tracking", settings: "Settings",
 };
 
 export default function QrInventory() {
@@ -81,6 +82,7 @@ export default function QrInventory() {
       {tab === "requests" && <RequestsTab onAssign={handleAssignFromRequest}/>}
       {tab === "challans" && <ChallansTab onDone={loadInv}/>}
       {tab === "tracking" && <TrackingTab onDone={loadInv}/>}
+      {tab === "settings" && <QrSettingsTab/>}
       {tab === "audit" && <AuditTab/>}
     </AppShell>
   );
@@ -110,6 +112,7 @@ function GenerateTab({ onDone }) {
     waste_category: "BMW", colour_code: "yellow",
     prefix: "RB", start_number: 1, count: 100,
     price_per_bag: 18, batch_label: "", stock_only: false,
+    gst_rate: 18, gst_inclusive: true, cost_per_bag: 0,
   });
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -184,6 +187,7 @@ function GenerateTab({ onDone }) {
         <input type="number" min="0" step="0.01" required value={f.price_per_bag} onChange={e => setF(s => ({...s, price_per_bag: Number(e.target.value)}))}
                data-testid="qr-gen-price" className="w-full h-10 px-3 border border-[#E5E2D9] rounded text-sm font-mono"/>
       </Field>
+      <GstCostFields v={f} set={(k, val) => setF(s => ({ ...s, [k]: val }))} count={f.count}/>
       <Field label="Batch Label (optional)">
         <input value={f.batch_label} onChange={e => setF(s => ({...s, batch_label: e.target.value}))}
                data-testid="qr-gen-label" placeholder="e.g. April 2026 BMW Yellow"
@@ -222,6 +226,8 @@ function BatchesTab() {
   const { user } = useAuth();
   const isSuper = user?.role === "superadmin";
   const canChannel = ["superadmin", "admin", "manager"].includes(user?.role);
+  const isAdmin = ["superadmin", "admin"].includes(user?.role);
+  const [finEdit, setFinEdit] = useState(null);
   const [rows, setRows] = useState([]);
   const [selected, setSelected] = useState(new Set());
   const [busy, setBusy] = useState(false);
@@ -296,6 +302,7 @@ function BatchesTab() {
 
   return (
     <div className="space-y-3">
+      {finEdit && <BatchFinanceDialog batch={finEdit} onClose={() => setFinEdit(null)} onSaved={() => { setFinEdit(null); load(); }}/>}
       {isSuper && (
         <div className="flex items-center gap-2" data-testid="qr-batches-toolbar">
           <div className="text-[11px] text-[#5C5A55]">
@@ -370,11 +377,20 @@ function BatchesTab() {
                   <td className="px-4 py-3"><span className="text-[10px] px-2 py-0.5 bg-[#D4E0D1] text-[#2D5A27] rounded">{b.waste_category}</span></td>
                   <td className="px-4 py-3 font-mono text-xs">{b.first_code} → {b.last_code}</td>
                   <td className="px-4 py-3 text-right font-mono">{b.count}</td>
-                  <td className="px-4 py-3 text-right font-mono">₹{b.price_per_bag}</td>
+                  <td className="px-4 py-3 text-right font-mono">
+                    ₹{b.price_per_bag}
+                    <button type="button" onClick={() => isAdmin && setFinEdit(b)} disabled={!isAdmin}
+                            data-testid={`qr-batch-finance-${b.id}`} title="Edit GST and purchase cost"
+                            className="block ml-auto mt-0.5 text-[10px] text-[#0B2B66] hover:underline">
+                      GST {b.gst_rate ?? 18}% {(b.gst_inclusive ?? true) ? "incl." : "excl."}
+                      {b.cost_per_bag ? ` · cost ₹${b.cost_per_bag}` : " · add cost"}
+                    </button>
+                  </td>
                   <td className="px-4 py-3 text-xs">
                     {Object.entries(b.status_counts || {}).map(([k,v]) => (
                       <span key={k} className="mr-2 text-[#5C5A55]">{k}:<b className="text-[#1A1A1A]">{v}</b></span>
                     ))}
+                    {b.stock_only && <div className="text-[10px] text-[#8A8780] mt-0.5" data-testid={`qr-batch-count-note-${b.id}`}>Counts include bags already sold to customers — see Assign Stock for holder stock.</div>}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <a href={`${API_BASE}/qr-batches/${b.id}/print.pdf?paper=A4`} target="_blank" rel="noreferrer"
@@ -950,6 +966,7 @@ function BulkChallanAssign({ ids, staff, onDone, onClear }) {
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [partners, setPartners] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [manual, setManual] = useState(false);
   useEffect(() => {
     if (kind === "delivery_partner" && partners.length === 0) {
       api.get("/qr-stock/holders?kind=delivery").then(r => setPartners(r.data || []))
@@ -986,7 +1003,13 @@ function BulkChallanAssign({ ids, staff, onDone, onClear }) {
               className="h-9 px-4 rounded bg-[#2D5A27] text-white text-sm font-semibold disabled:opacity-50 hover:bg-[#244a20]">
         {busy ? "Assigning…" : "Assign selected"}
       </button>
+      <button onClick={() => setManual(true)} data-testid="qr-challan-bulk-mark-delivered"
+              className="h-9 px-4 rounded border border-[#2D5A27] text-[#2D5A27] bg-white text-sm font-semibold hover:bg-[#F0F7EE]">
+        Mark delivered
+      </button>
       <button onClick={onClear} data-testid="qr-challan-bulk-clear" className="h-9 px-2 text-xs text-[#5C5A55] underline">Clear</button>
+      {manual && <ManualDeliverDialog ids={ids} staff={staff} onClose={() => setManual(false)}
+                                      onDone={() => { setManual(false); onDone(); }}/>}
     </div>
   );
 }
@@ -1093,7 +1116,14 @@ function ChallansTab({ onDone }) {
                                data-testid={`qr-challan-select-${c.id}`} className="accent-[#2D5A27]"/>
                       )}
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs">{c.challan_no}</td>
+                    <td className="px-4 py-3 font-mono text-xs">
+                      {c.challan_no}
+                      {c.manual_delivery && (
+                        <span className="ml-1 text-[9px] px-1.5 py-0.5 rounded bg-[#FDF2E9] text-[#7A2E18] font-sans font-semibold uppercase"
+                              title={`Marked manually by ${c.manual_delivery.by_user_name} · delivered by ${c.manual_delivery.delivered_by_name} · ${c.manual_delivery.note}`}
+                              data-testid={`qr-challan-manual-${c.id}`}>Manual</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3">{c.customer_name}</td>
                     <td className="px-4 py-3 font-mono text-xs">{c.ranges || `${c.first_code} → ${c.last_code}`}</td>
                     <td className="px-4 py-3 text-right font-mono">{c.count}</td>

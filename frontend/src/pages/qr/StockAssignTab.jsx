@@ -111,7 +111,11 @@ export function StockAssignTab({ onDone }) {
   const shownPackets = packets.filter(p => (!pkHolder || p.holder_id === pkHolder) && (!pkStatus || p.status === pkStatus));
 
   const loadBatches = () => api.get("/qr-stock/batch-availability").then(r => setBatches(r.data)).catch(() => {});
-  const loadPackets = () => api.get("/qr-stock/packets").then(r => setPackets(r.data)).catch(() => {});
+  const [holderSum, setHolderSum] = useState([]);
+  const loadPackets = () => {
+    api.get("/qr-stock/packets").then(r => setPackets(r.data)).catch(() => {});
+    api.get("/qr-stock/holder-summary").then(r => setHolderSum(r.data || [])).catch(() => {});
+  };
   useEffect(() => { loadBatches(); loadPackets(); }, []);
   useEffect(() => {
     setHolderId(""); setHolders([]);
@@ -201,6 +205,25 @@ export function StockAssignTab({ onDone }) {
             <option value="sold">Sold</option><option value="returned">Returned</option>
           </select>
         </div>
+        {holderSum.length > 0 && (
+          <div className="px-4 py-2 border-b border-[#E5E2D9] overflow-x-auto" data-testid="qs-holder-summary">
+            <table className="w-full text-[11px]">
+              <thead className="text-[10px] uppercase tracking-[0.12em] text-[#8A8780]">
+                <tr><th className="text-left py-1">Holder</th><th className="text-right">In stock</th><th className="text-right">Sold</th><th className="text-right">Returned</th></tr>
+              </thead>
+              <tbody>
+                {holderSum.map(h => (
+                  <tr key={h.holder_id} className="border-t border-[#F0ECE3]" data-testid={`qs-holder-sum-${h.holder_id}`}>
+                    <td className="py-1">{h.holder_name}<span className="text-[#8A8780]"> · {(h.holder_kind || "").replace("_", " ")}</span></td>
+                    <td className="text-right font-mono text-[#2D5A27]">{h.in_stock_packets} pk · {h.in_stock_bags} bags</td>
+                    <td className="text-right font-mono text-[#7A2E18]">{h.sold_packets} pk · {h.sold_bags} bags</td>
+                    <td className="text-right font-mono text-[#5C5A55]">{h.returned_packets} pk · {h.returned_bags} bags</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         {sel.size > 0 && <ReturnBar ids={[...sel]} rows={packets} onClear={() => setSel(new Set())}
                                     onDone={() => { setSel(new Set()); loadBatches(); loadPackets(); onDone?.(); }}/>}
         <PacketTable rows={shownPackets} sel={sel} setSel={setSel}/>

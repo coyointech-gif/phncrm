@@ -179,6 +179,14 @@ async def handle_payment_link_paid(payload: dict) -> bool:
     ple = (payload.get("payload", {}).get("payment_link", {}) or {}).get("entity", {}) or {}
     pe = (payload.get("payload", {}).get("payment", {}) or {}).get("entity", {}) or {}
     iid = (ple.get("notes") or {}).get("invoice_id")
+    if not iid and (ple.get("notes") or {}).get("kind") == "bag_request" and ple.get("id"):
+        br = await db.bag_requests.find_one({"rzp_payment_link_id": ple["id"]}, {"_id": 0, "id": 1, "status": 1})
+        if not br:
+            return False
+        await db.bag_requests.update_one({"id": br["id"]}, {"$set": {
+            "payment_status": "paid", "paid_at": now_iso(), "rzp_payment_link_status": "paid",
+            **({"status": "pending"} if br.get("status") == "awaiting_payment" else {})}})
+        return True
     if not iid:
         return False
     inv = await db.invoices.find_one({"id": iid}, {"_id": 0})

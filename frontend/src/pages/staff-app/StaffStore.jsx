@@ -82,6 +82,41 @@ function PaymentResult({ res, onNew }) {
   );
 }
 
+function StoreSummary({ s }) {
+  const tile = (label, a, b, tone, id) => (
+    <div className="rounded-lg border border-[#E5E2D9] bg-white p-2.5" data-testid={`store-summary-${id}`}>
+      <div className="text-[10px] uppercase tracking-[0.14em] text-[#8A8780]">{label}</div>
+      <div className="text-lg font-bold font-mono" style={{ color: tone }}>{a}</div>
+      <div className="text-[10px] text-[#5C5A55]">{b}</div>
+    </div>
+  );
+  return (
+    <div className="space-y-2" data-testid="store-summary">
+      <div className="grid grid-cols-3 gap-2">
+        {tile("In stock", s.in_stock_packets, `${s.in_stock_bags} bags`, "#2D5A27", "stock")}
+        {tile("Sold", s.sold_packets, `${s.sold_bags} bags`, "#7A2E18", "sold")}
+        {tile("Returned", s.returned_packets, `${s.returned_bags} bags`, "#5C5A55", "returned")}
+      </div>
+      {s.in_stock_packets === 0 && (
+        <div className="p-3 rounded-lg bg-[#FDF2E9] text-xs text-[#7A2E18]" data-testid="store-summary-empty">
+          0 packets in stock · {s.sold_packets} sold ({s.sold_bags} bags). Ask the office to allot new stock.
+        </div>
+      )}
+      {(s.recent_sales || []).length > 0 && (
+        <details className="rounded-lg border border-[#E5E2D9] bg-white" data-testid="store-recent-sales">
+          <summary className="px-3 py-2 text-xs font-semibold cursor-pointer">Recent sales ({s.recent_sales.length})</summary>
+          {s.recent_sales.map(r => (
+            <div key={r.challan_no} className="px-3 py-1.5 border-t border-[#F0ECE3] text-[11px] flex justify-between gap-2">
+              <span className="truncate">{r.customer_name} · {r.ranges || ""}</span>
+              <span className="font-mono shrink-0">{r.count} · ₹{Number(r.total_cost || 0).toFixed(0)}</span>
+            </div>
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}
+
 export default function StaffStore() {
   const [packets, setPackets] = useState([]);
   const [picked, setPicked] = useState([]);
@@ -89,7 +124,11 @@ export default function StaffStore() {
   const [scan, setScan] = useState(null); // "customer" | "bag"
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState(null);
-  const load = () => staffApi.get("/staff-app/store/packets").then(r => setPackets(r.data || [])).catch(e => toast.error(formatStaffErr(e)));
+  const [summary, setSummary] = useState(null);
+  const load = () => {
+    staffApi.get("/staff-app/store/packets").then(r => setPackets(r.data || [])).catch(e => toast.error(formatStaffErr(e)));
+    staffApi.get("/staff-app/store/summary").then(r => setSummary(r.data)).catch(() => {});
+  };
   useEffect(() => { load(); }, []);
 
   const toggle = (id) => setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
@@ -124,6 +163,7 @@ export default function StaffStore() {
   return (
     <div className="p-4 pb-28 space-y-4" data-testid="staff-store">
       <div className="flex items-center gap-2 text-lg font-bold"><Storefront size={22} color="#2D5A27"/>Bag store</div>
+      {summary && <StoreSummary s={summary}/>}
       <section className="space-y-2"><div className="text-xs uppercase tracking-[0.16em] text-[#5C5A55]">1 · Customer</div>
         <CustomerPicker customer={customer} setCustomer={setCustomer} onScan={() => setScan("customer")}/></section>
       <section className="space-y-2">

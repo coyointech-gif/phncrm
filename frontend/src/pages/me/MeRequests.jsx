@@ -64,7 +64,7 @@ const SR_HISTORY_STATES = new Set([
 // Bag-request statuses considered "history": fulfilled (bags received),
 // rejected, or cancelled. `pending` and `approved` still ride the top
 // section because they need customer attention (share PIN / pay).
-const BAG_HISTORY_STATES = new Set(["fulfilled", "rejected", "cancelled"]);
+const BAG_HISTORY_STATES = new Set(["fulfilled", "rejected", "cancelled", "payment_failed"]);
 
 export default function MeRequests() {
   const [srs, setSrs] = useState([]);
@@ -346,7 +346,7 @@ const BagRow = ({ r }) => {
             <span className="text-[9px] uppercase tracking-[0.18em] text-[#8A8780]">Bag order</span>
             <span className="font-mono text-[11px] text-[#7A5A11]"
                   data-testid={`mr-bag-no-${r.id}`}>{r.request_no || r.id.slice(0, 8)}</span>
-            <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${BAG_STATUS_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status}</span>
+            <span className={`text-[9px] px-2 py-0.5 rounded uppercase tracking-wider ${BAG_STATUS_STYLE[r.status] || "bg-[#E5E2D9]"}`}>{r.status === "awaiting_payment" ? "awaiting payment · not placed yet" : r.status === "payment_failed" ? "payment not completed · not placed" : r.status}</span>
             {paid && <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#C8E6C9] text-[#1B5E20]">Paid</span>}
             {!paid && r.payment_mode === "cod" && r.status !== "fulfilled" && (
               <span className="text-[9px] px-2 py-0.5 rounded uppercase tracking-wider bg-[#F7F6F2] text-[#5C5A55]">COD</span>

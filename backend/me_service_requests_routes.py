@@ -1321,6 +1321,10 @@ async def me_create_bag_request(body: MeBagRequestIn,
                 "rzp payment_link failed for bag request: %s", e,
             )
 
+    from qr_routes import qr_settings
+    prepay = (await qr_settings(c["tenant_id"]))["require_prepaid_bag_request"] and total_amount > 0
+    if prepay and not payment_link_url:
+        raise HTTPException(503, "Online payment is unavailable right now. Please try again in a few minutes.")
     rid = new_id()
     now_iso = _utcnow().isoformat()
     # Iter 67 — public request number + 6-digit delivery PIN.
@@ -1336,7 +1340,8 @@ async def me_create_bag_request(body: MeBagRequestIn,
         "colour_code": colour or None,
         "quantity": body.quantity,
         "notes": body.notes,
-        "status": "pending",
+        "status": "awaiting_payment" if prepay else "pending",
+        "prepay_required": prepay,
         "acknowledged": True,
         "acknowledgement_version": (
             body.acknowledgement_version or BAG_REQUEST_ACK_VERSION
@@ -1356,7 +1361,7 @@ async def me_create_bag_request(body: MeBagRequestIn,
         "created_at": now_iso,
     }
     await db.bag_requests.insert_one(doc)
-    return {"id": rid, "request_no": request_no, "status": "pending",
+    return {"id": rid, "request_no": request_no, "status": doc["status"], "prepay_required": prepay,
             "acknowledgement_version": doc["acknowledgement_version"],
             "unit_price": unit_price, "total_amount": total_amount,
             "payment_mode": body.payment_mode,
@@ -1396,10 +1401,14 @@ async def me_refresh_bag_request_payment(rid: str,
                 {"id": rid, "tenant_id": c["tenant_id"]},
                 {"$set": {"payment_status": "paid",
                             "paid_at": _utcnow().isoformat(),
-                            "rzp_payment_link_status": rzp_status}},
+                            "rzp_payment_link_status": rzp_status,
+                            **({"status": "pending"} if doc.get("status") == "awaiting_payment" else {})}},
             )
             return {"payment_status": "paid",
                     "checked_at": _utcnow().isoformat()}
+        if rzp_status in ("expired", "cancelled") and doc.get("status") == "awaiting_payment":
+            await db.bag_requests.update_one({"id": rid, "status": "awaiting_payment"},
+                                             {"$set": {"status": "payment_failed", "rzp_payment_link_status": rzp_status}})
         return {"payment_status": doc.get("payment_status") or "unpaid",
                 "rzp_status": rzp_status,
                 "checked_at": _utcnow().isoformat()}

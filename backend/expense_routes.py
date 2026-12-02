@@ -29,7 +29,7 @@ router = APIRouter(tags=["expenses"])
 
 EXPENSE_TYPES = [
     "Fuel", "Maintenance", "Office", "Travel", "Salary Advance",
-    "Stationery", "Utilities", "Marketing", "Miscellaneous",
+    "Stationery", "Utilities", "Marketing", "Miscellaneous", "QR bag purchase",
 ]
 PAYMENT_METHODS = ["Cash", "UPI", "Bank Transfer", "Card"]
 APPROVAL_STATUSES = ["Pending", "Approved", "Rejected"]

@@ -243,8 +243,13 @@ export function BagRequestModal({ onClose, onCreated }) {
         setResult(s => ({ ...s, payment_status: "paid" }));
         // Let the parent refresh the request list, then close.
         setTimeout(() => { onCreated(); }, 900);
+      } else if (["expired", "cancelled"].includes(r.data.rzp_status)) {
+        toast.error("Payment not completed — request not placed");
+        setResult(s => ({ ...s, status: "payment_failed" }));
       } else {
-        toast.info("Not paid yet — try again in a moment.");
+        toast.info(result.prepay_required
+          ? "Not paid yet — your request is placed only after payment succeeds."
+          : "Not paid yet — try again in a moment.");
       }
     } catch (err) {
       toast.error(err?.response?.data?.detail || "Could not refresh");
@@ -258,8 +263,16 @@ export function BagRequestModal({ onClose, onCreated }) {
         <div className="bg-white rounded-t-md md:rounded-md w-full max-w-md my-auto" data-testid="me-bag-req-payment">
           <div className="p-4 border-b border-[#E5E2D9]">
             <div className="font-heading text-lg">
-              {paid ? "Payment received" : "Complete your payment"}
+              {paid ? "Payment received" : result.status === "payment_failed" ? "Payment not completed" : "Complete your payment"}
             </div>
+            {!paid && result.prepay_required && (
+              <div className={`text-[11px] mt-0.5 ${result.status === "payment_failed" ? "text-[#B42318]" : "text-[#5C5A55]"}`}
+                   data-testid="me-bag-req-prepay-note">
+                {result.status === "payment_failed"
+                  ? "Payment not completed — request not placed. You can start a new request."
+                  : "Your request is sent to our team only after the payment succeeds."}
+              </div>
+            )}
             <div className="text-[11px] text-[#5C5A55]">
               {paid ? "Your bag request is confirmed. Admin will approve and schedule delivery." : "Pay via UPI · Cards · Netbanking · Wallets on the Razorpay page."}
             </div>

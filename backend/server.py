@@ -11,7 +11,7 @@ from starlette.middleware.cors import CORSMiddleware  # noqa: E402
 import llm_offload  # noqa: E402
 llm_offload.install()
 
-from core import db  # noqa: E402
+from core import db, now_iso  # noqa: E402
 from auth_routes import router as auth_router  # noqa: E402
 from master_routes import router as master_router  # noqa: E402
 from pricing_routes import router as pricing_router  # noqa: E402
@@ -472,6 +472,13 @@ logger = logging.getLogger("rescigo")
 async def startup_event():
     logger.info("Starting up — seeding, backfilling, indexing...")
     await seed()
+    try:  # one-time: close the ₹1 TEST batch to customers
+        if not await db.migrations.find_one({"key": "qr_test_batch_stock_only"}):
+            await db.qr_batches.update_many({"first_code": "TEST000001", "last_code": "TEST000100"},
+                                            {"$set": {"stock_only": True}})
+            await db.migrations.insert_one({"key": "qr_test_batch_stock_only", "at": now_iso()})
+    except Exception as e:  # noqa: BLE001
+        logger.warning("qr test batch migration failed: %s", e)
     try:
         from customer_ai_analytics_routes import _ensure_indexes as _ai_idx
         await _ai_idx()

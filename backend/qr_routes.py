@@ -92,6 +92,9 @@ class QrBatchIn(BaseModel):
     price_per_bag: float = Field(ge=0)
     batch_label: Optional[str] = None
     stock_only: bool = False
+    gst_rate: Literal[0, 5, 12, 18] = 18
+    gst_inclusive: bool = True
+    cost_per_bag: float = Field(default=0, ge=0)
 
 
 class AssignRangeIn(BaseModel):
@@ -221,9 +224,15 @@ async def create_qr_batch(body: QrBatchIn, user: dict = Depends(require_roles(
         "price_per_bag": float(body.price_per_bag),
         "first_code": codes[0], "last_code": codes[-1],
         "stock_only": body.stock_only,
+        "gst_rate": float(body.gst_rate), "gst_inclusive": body.gst_inclusive,
+        "cost_per_bag": float(body.cost_per_bag),
         "created_at": now_iso(), "created_by": user["id"],
     }
     await db.qr_batches.insert_one(batch)
+    batch.pop("_id", None)
+    if body.cost_per_bag > 0:
+        from qr_billing import sync_batch_expense
+        await sync_batch_expense(tid, batch, user)
     docs = [{
         "id": new_id(), "tenant_id": tid,
         "qr_code": code,
@@ -374,6 +383,8 @@ async def bulk_delete_batches(
         # Safe to delete — drop the bags first, then the batch header.
         await db.qr_bags.delete_many({"tenant_id": tid, "batch_id": bid})
         await db.qr_batches.delete_one({"tenant_id": tid, "id": bid})
+        from qr_billing import sync_batch_expense
+        await sync_batch_expense(tid, {"id": bid, "cost_per_bag": 0}, user)
         deleted.append({"batch_id": bid, "label": b.get("label"),
                          "count": b.get("count")})
 
@@ -481,9 +492,11 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
     # A Razorpay payment_link is created when the tenant has keys wired;
     # otherwise we store an internal short-URL that resolves via the
     # existing customer /me invoice-pay flow.
-    from finance_routes import _next_invoice_no, _get_settings
-    fin_settings = await _get_settings(tid)
-    invoice_no = await _next_invoice_no(tid, fin_settings["invoice_prefix"])
+    from qr_billing import next_qrg_no, batch_gst, gst_split, bill_item, bill_totals
+    invoice_no = await next_qrg_no(tid)
+    _rate, _inc = batch_gst(batch)
+    split = gst_split(float(batch.get("price_per_bag") or 0), body.count, _rate, _inc)
+    cost = split["total"]
     line_desc = (
         f"QR-coded bag delivery · {batch.get('waste_category')} · "
         f"{(batch.get('colour_code') or '').upper()} · "
@@ -499,14 +512,10 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
             "customer_code": cust.get("customer_code"),
             "lsgd_id": cust.get("lsgd_id"),
         },
-        "items": [{
-            "description": line_desc, "hsn_sac": "391910",
-            "quantity": body.count, "unit": "bag",
-            "rate": float(batch.get("price_per_bag") or 0),
-            "amount": cost, "waste_category": batch.get("waste_category"),
-            "colour_code": batch.get("colour_code"),
-        }],
-        "subtotal": cost, "gst_rate": 0, "gst_amount": 0, "total": cost,
+        "items": [bill_item(batch, f"{codes[0]} → {codes[-1]}", body.count, split, challan_no)],
+        **bill_totals(split),
+        "batch_label": batch.get("label"), "waste_category": batch.get("waste_category"),
+        "colour_code": batch.get("colour_code"), "delivery_date": None,
         "date": now[:10], "due_date": None, "due_on_delivery": True,
         "status": "issued", "payment_status": "unpaid",
         "source": "qr_assign_range",
@@ -548,7 +557,10 @@ async def assign_range(body: AssignRangeIn, user: dict = Depends(require_roles(
         {"id": draft["id"]},
         {"$set": {"invoice_id": invoice["id"],
                    "invoice_no": invoice["invoice_no"],
-                   "payment_link_url": payment_link_url}},
+                   "payment_link_url": payment_link_url,
+                   "total_cost": split["total"], "taxable_value": split["taxable"],
+                   "gst_rate": split["gst_rate"], "gst_amount": split["gst_amount"],
+                   "price_includes_gst": split["gst_inclusive"], "batch_label": batch.get("label")}},
     )
 
     # Iter 58 — if this assign fulfils an existing customer bag request,
@@ -598,6 +610,7 @@ async def list_bag_requests(status: Optional[str] = None,
     q: dict = {"tenant_id": tid}
     if status:
         q["status"] = status
+    q.setdefault("status", {"$nin": ["awaiting_payment", "payment_failed"]})
     rows = await db.bag_requests.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
     # Enrich with customer name + phone
     cids = list({r["customer_id"] for r in rows if r.get("customer_id")})
@@ -1396,6 +1409,102 @@ async def bulk_assign_challans(body: ChallanBulkAssignIn, user: dict = Depends(r
             "not_found": len(body.challan_ids) - len(chs), "assignee_name": who.get("name")}
 
 
+class ChallanManualDeliverIn(BaseModel):
+    challan_ids: List[str] = Field(min_length=1, max_length=200)
+    delivery_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    delivered_by_kind: Literal["field_staff", "delivery_partner"]
+    delivered_by_id: str
+    note: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/delivery-challans/bulk-mark-delivered")
+async def bulk_mark_delivered(body: ChallanManualDeliverIn, user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE))):
+    """Office override for challans delivered without the app (no PIN)."""
+    tid = user["tenant_id"]
+    from qr_stock_routes import _holders
+    kind = "field_staff" if body.delivered_by_kind == "field_staff" else "delivery"
+    who = next((h for h in await _holders(tid, kind) if h["id"] == body.delivered_by_id), None)
+    if not who:
+        raise HTTPException(404, "Delivered-by person not found")
+    chs = await db.delivery_challans.find(
+        {"tenant_id": tid, "id": {"$in": list(dict.fromkeys(body.challan_ids))}},
+        {"_id": 0, "id": 1, "challan_no": 1, "status": 1, "bag_ids": 1, "invoice_id": 1}).to_list(200)
+    now = now_iso()
+    done, skipped = [], []
+    manual = {"by_user_id": user["id"], "by_user_name": user.get("name") or user.get("email"),
+              "delivered_by_kind": body.delivered_by_kind, "delivered_by_id": who["id"],
+              "delivered_by_name": who.get("name"), "delivery_date": body.delivery_date,
+              "note": body.note.strip(), "at": now}
+    for ch in chs:
+        res = await db.delivery_challans.update_one(
+            {"id": ch["id"], "tenant_id": tid, "status": {"$nin": ["delivered", "cancelled", "rejected"]}},
+            {"$set": {"status": "delivered", "delivered_at": now, "delivered_by": who["id"],
+                      "delivery_date": body.delivery_date, "manual_delivery": manual,
+                      "delivery_confirmation": {"manual": True, "notes": body.note.strip()}},
+             "$push": {"history": {"event": "manual_delivered", **manual}}})
+        if not res.modified_count:
+            skipped.append(f"{ch['challan_no']} ({ch.get('status')})")
+            continue
+        if ch.get("bag_ids"):
+            await db.qr_bags.update_many(
+                {"id": {"$in": ch["bag_ids"]}, "tenant_id": tid, "status": {"$in": ["assigned", "generated"]}},
+                {"$set": {"status": "delivered", "delivered_at": now, "challan_id": ch["id"]}})
+        if ch.get("invoice_id"):
+            await db.invoices.update_one({"id": ch["invoice_id"], "tenant_id": tid}, {"$set": {
+                "due_date": body.delivery_date, "due_delivered_at": now, "delivery_date": body.delivery_date}})
+        done.append(ch["challan_no"])
+    await audit(tid, user["id"], "qr.challan.manual_deliver", ",".join(done)[:200],
+                meta={**manual, "challans": done, "skipped": skipped})
+    return {"delivered": done, "skipped": skipped}
+
+
+class QrSettingsIn(BaseModel):
+    require_prepaid_bag_request: bool
+
+
+async def qr_settings(tid: str) -> dict:
+    d = await db.qr_settings.find_one({"tenant_id": tid}, {"_id": 0}) or {}
+    return {"require_prepaid_bag_request": d.get("require_prepaid_bag_request", True)}
+
+
+@router.get("/qr-settings")
+async def get_qr_settings(user: dict = Depends(get_current_user)):
+    return await qr_settings(user["tenant_id"])
+
+
+@router.put("/qr-settings")
+async def put_qr_settings(body: QrSettingsIn, user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN))):
+    await db.qr_settings.update_one({"tenant_id": user["tenant_id"]}, {"$set": {
+        **body.model_dump(), "updated_at": now_iso(), "updated_by": user["id"]}}, upsert=True)
+    await audit(user["tenant_id"], user["id"], "qr.settings", "update", meta=body.model_dump())
+    return await qr_settings(user["tenant_id"])
+
+
+class BatchFinanceIn(BaseModel):
+    gst_rate: Literal[0, 5, 12, 18]
+    gst_inclusive: bool
+    cost_per_bag: float = Field(ge=0, le=100000)
+
+
+@router.patch("/qr-batches/{batch_id}/finance")
+async def set_batch_finance(batch_id: str, body: BatchFinanceIn, user: dict = Depends(require_roles(
+        ROLE_SUPERADMIN, ROLE_ADMIN))):
+    """Edit GST % / inclusive and purchase cost; cost syncs one Expenses entry."""
+    tid = user["tenant_id"]
+    b = await db.qr_batches.find_one_and_update(
+        {"id": batch_id, "tenant_id": tid},
+        {"$set": {"gst_rate": float(body.gst_rate), "gst_inclusive": body.gst_inclusive,
+                  "cost_per_bag": float(body.cost_per_bag), "finance_updated_at": now_iso()}},
+        projection={"_id": 0}, return_document=True)
+    if not b:
+        raise HTTPException(404, "Batch not found")
+    from qr_billing import sync_batch_expense
+    await sync_batch_expense(tid, b, user)
+    await audit(tid, user["id"], "qr.batch.finance", batch_id, meta=body.model_dump())
+    return b
+
+
 class BatchChannelIn(BaseModel):
     stock_only: bool
 
@@ -1490,7 +1599,7 @@ async def deliver_challan(cid: str, body: ChallanDeliverIn,
         await db.invoices.update_one(
             {"id": ch["invoice_id"], "tenant_id": tid},
             {"$set": {"due_date": ch.get("delivery_date") or now[:10],
-                        "due_delivered_at": now}},
+                        "due_delivered_at": now, "delivery_date": now[:10]}},
         )
     await audit(tid, user["id"], "qr.challan.deliver", ch["challan_no"],
                 meta=delivery_meta)
