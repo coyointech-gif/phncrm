@@ -129,6 +129,40 @@ async def list_packets(holder_kind: Optional[Kind] = None, holder_id: Optional[s
     return await db.qr_packets.find(q, {"_id": 0, "bag_ids": 0}).sort("created_at", -1).to_list(2000)
 
 
+class ReturnIn(BaseModel):
+    packet_ids: List[str] = Field(min_length=1, max_length=500)
+    reason: str = Field(min_length=2, max_length=300)
+
+
+@router.post("/qr-stock/packets/return")
+async def return_packets(body: ReturnIn, user: dict = Depends(ADMIN)):
+    """Take unsold packets back from the holder; their bags go back to free stock."""
+    tid = user["tenant_id"]
+    pks = await db.qr_packets.find({"tenant_id": tid, "id": {"$in": body.packet_ids}},
+                                   {"_id": 0, "id": 1, "packet_no": 1, "status": 1, "bag_ids": 1,
+                                    "holder_name": 1, "count": 1}).to_list(500)
+    now = now_iso()
+    returned, skipped, bags_back = [], [], 0
+    for pk in pks:
+        claim = await db.qr_packets.update_one(
+            {"id": pk["id"], "tenant_id": tid, "status": "in_stock"},
+            {"$set": {"status": "returned", "returned_at": now, "returned_by": user.get("name") or user["id"],
+                      "return_reason": body.reason.strip()}})
+        if not claim.modified_count:
+            skipped.append(f"{pk['packet_no']} ({pk.get('status')})")
+            continue
+        res = await db.qr_bags.update_many(
+            {"tenant_id": tid, "id": {"$in": pk.get("bag_ids") or []}, "packet_id": pk["id"], "status": "stocked"},
+            {"$set": {"status": "generated", "returned_from_packet": pk["packet_no"], "returned_at": now},
+             "$unset": {"packet_id": "", "holder_kind": "", "holder_id": "", "stocked_at": ""}})
+        bags_back += res.modified_count
+        returned.append(pk["packet_no"])
+    await audit(tid, user["id"], "qr.stock.return", ",".join(returned)[:200],
+                meta={"packets": returned, "skipped": skipped, "bags": bags_back, "reason": body.reason})
+    return {"returned": returned, "bags_returned": bags_back, "skipped": skipped,
+            "not_found": len(body.packet_ids) - len(pks)}
+
+
 # ---------------- field staff Store ----------------
 @router.get("/staff-app/store/packets")
 async def my_packets(staff: dict = Depends(get_current_staff)):

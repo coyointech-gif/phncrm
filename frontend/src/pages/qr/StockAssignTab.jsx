@@ -13,31 +13,82 @@ const PACKS = [10, 20, 50];
 const sel = "w-full h-10 px-3 border border-[#E5E2D9] rounded-md text-sm bg-white";
 const lbl = "text-[10px] uppercase tracking-[0.18em] text-[#5C5A55]";
 
-function PacketTable({ rows }) {
+const STATUS = {
+  sold: (p) => [`Sold · ${p.customer_name || ""}`, "text-[#7A2E18]"],
+  returned: (p) => [`Returned${p.return_reason ? ` · ${p.return_reason}` : ""}`, "text-[#8A8780]"],
+  in_stock: () => ["In stock", "text-[#2D5A27]"],
+};
+
+function PacketTable({ rows, sel, setSel }) {
+  const open = rows.filter(p => p.status === "in_stock");
+  const toggle = (id) => setSel(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
   return (
     <table className="w-full text-xs" data-testid="qs-packets-table">
       <thead className="bg-[#F7F6F2] text-[10px] uppercase tracking-[0.14em] text-[#5C5A55]">
-        <tr><th className="text-left px-3 py-2">Packet</th><th className="text-left px-3 py-2">Holder</th>
+        <tr>
+          <th className="px-3 py-2 w-8">
+            <input type="checkbox" className="accent-[#2D5A27]" data-testid="qs-packet-select-all"
+                   checked={open.length > 0 && open.every(p => sel.has(p.id))}
+                   onChange={e => setSel(e.target.checked ? new Set(open.map(p => p.id)) : new Set())}/>
+          </th>
+          <th className="text-left px-3 py-2">Packet</th><th className="text-left px-3 py-2">Holder</th>
           <th className="text-left px-3 py-2">Range</th><th className="text-right px-3 py-2">Bags</th>
           <th className="text-left px-3 py-2">Category / colour</th><th className="text-left px-3 py-2">Status</th>
           <th className="text-right px-3 py-2">Created</th></tr>
       </thead>
       <tbody>
-        {rows.length === 0 && <tr><td colSpan={7} className="px-3 py-8 text-center text-[#8A8780]">No packets yet.</td></tr>}
-        {rows.map(p => (
-          <tr key={p.id} className="border-t border-[#F0ECE3]" data-testid={`qs-packet-${p.packet_no}`}>
-            <td className="px-3 py-2 font-mono">{p.packet_no}</td>
-            <td className="px-3 py-2">{p.holder_name}<span className="text-[#8A8780]"> · {p.holder_kind.replace("_", " ")}</span></td>
-            <td className="px-3 py-2 font-mono">{p.first_code} → {p.last_code}</td>
-            <td className="px-3 py-2 text-right">{p.count}</td>
-            <td className="px-3 py-2">{p.waste_category} · {(p.colour_code || "").toUpperCase()}</td>
-            <td className={`px-3 py-2 font-semibold ${p.status === "sold" ? "text-[#7A2E18]" : "text-[#2D5A27]"}`}>
-              {p.status === "sold" ? `Sold · ${p.customer_name || ""}` : "In stock"}</td>
-            <td className="px-3 py-2 text-right text-[#8A8780]">{dmyhm(p.created_at)}</td>
-          </tr>
-        ))}
+        {rows.length === 0 && <tr><td colSpan={8} className="px-3 py-8 text-center text-[#8A8780]">No packets yet.</td></tr>}
+        {rows.map(p => {
+          const [label, cls] = (STATUS[p.status] || STATUS.in_stock)(p);
+          return (
+            <tr key={p.id} className={`border-t border-[#F0ECE3] ${sel.has(p.id) ? "bg-[#F0F7EE]" : ""}`} data-testid={`qs-packet-${p.packet_no}`}>
+              <td className="px-3 py-2">
+                {p.status === "in_stock" && (
+                  <input type="checkbox" className="accent-[#2D5A27]" checked={sel.has(p.id)} onChange={() => toggle(p.id)}
+                         data-testid={`qs-packet-select-${p.packet_no}`}/>
+                )}
+              </td>
+              <td className="px-3 py-2 font-mono">{p.packet_no}</td>
+              <td className="px-3 py-2">{p.holder_name}<span className="text-[#8A8780]"> · {p.holder_kind.replace("_", " ")}</span></td>
+              <td className="px-3 py-2 font-mono">{p.first_code} → {p.last_code}</td>
+              <td className="px-3 py-2 text-right">{p.count}</td>
+              <td className="px-3 py-2">{p.waste_category} · {(p.colour_code || "").toUpperCase()}</td>
+              <td className={`px-3 py-2 font-semibold ${cls}`} data-testid={`qs-packet-status-${p.packet_no}`}>{label}</td>
+              <td className="px-3 py-2 text-right text-[#8A8780]">{dmyhm(p.created_at)}</td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
+  );
+}
+
+function ReturnBar({ ids, rows, onDone, onClear }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const bags = rows.filter(p => ids.includes(p.id)).reduce((a, p) => a + (p.count || 0), 0);
+  const go = async () => {
+    if (reason.trim().length < 2) { toast.error("Add a short reason"); return; }
+    if (!window.confirm(`Take back ${ids.length} packet(s) · ${bags} bags into free stock?`)) return;
+    setBusy(true);
+    try {
+      const r = await api.post("/qr-stock/packets/return", { packet_ids: ids, reason: reason.trim() });
+      toast.success(`${r.data.returned.length} packet(s) · ${r.data.bags_returned} bags back in free stock`
+        + (r.data.skipped.length ? ` · skipped ${r.data.skipped.join(", ")}` : ""));
+      setReason(""); onDone();
+    } catch (e) { toast.error(formatApiError(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="px-4 py-3 border-b border-[#E5E2D9] bg-[#FDF2E9] flex flex-wrap items-center gap-2" data-testid="qs-return-bar">
+      <span className="text-sm font-semibold text-[#7A2E18]">{ids.length} packet(s) · {bags} bags selected</span>
+      <input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} placeholder="Reason, e.g. staff left / damaged / stock recount"
+             className="flex-1 min-w-[220px] h-9 px-3 border border-[#E5E2D9] rounded text-sm bg-white" data-testid="qs-return-reason"/>
+      <button onClick={go} disabled={busy} data-testid="qs-return-submit"
+              className="h-9 px-4 rounded bg-[#7A2E18] text-white text-sm font-semibold disabled:opacity-50 hover:bg-[#5f2412]">
+        {busy ? "Returning…" : "Return to free stock"}
+      </button>
+      <button onClick={onClear} className="h-9 px-2 text-xs text-[#5C5A55] underline" data-testid="qs-return-clear">Clear</button>
+    </div>
   );
 }
 
@@ -53,6 +104,11 @@ export function StockAssignTab({ onDone }) {
   const [pack, setPack] = useState(10);
   const [busy, setBusy] = useState(false);
   const [packets, setPackets] = useState([]);
+  const [sel, setSel] = useState(new Set());
+  const [pkHolder, setPkHolder] = useState("");
+  const [pkStatus, setPkStatus] = useState("");
+  const holderOpts = [...new Map(packets.map(p => [p.holder_id, `${p.holder_name} · ${p.holder_kind.replace("_", " ")}`])).entries()];
+  const shownPackets = packets.filter(p => (!pkHolder || p.holder_id === pkHolder) && (!pkStatus || p.status === pkStatus));
 
   const loadBatches = () => api.get("/qr-stock/batch-availability").then(r => setBatches(r.data)).catch(() => {});
   const loadPackets = () => api.get("/qr-stock/packets").then(r => setPackets(r.data)).catch(() => {});
@@ -132,8 +188,22 @@ export function StockAssignTab({ onDone }) {
         </div>
       </div>
       <div className="bg-white border border-[#E5E2D9] rounded-md overflow-auto">
-        <div className="px-4 py-3 text-sm font-semibold border-b border-[#E5E2D9]">Packets in stock and sold</div>
-        <PacketTable rows={packets}/>
+        <div className="px-4 py-3 border-b border-[#E5E2D9] flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold mr-auto">Packets in stock, sold and returned</span>
+          <select value={pkHolder} onChange={e => { setPkHolder(e.target.value); setSel(new Set()); }} data-testid="qs-packets-holder-filter"
+                  className="h-8 px-2 border border-[#E5E2D9] rounded text-xs bg-white">
+            <option value="">All holders</option>
+            {holderOpts.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+          </select>
+          <select value={pkStatus} onChange={e => { setPkStatus(e.target.value); setSel(new Set()); }} data-testid="qs-packets-status-filter"
+                  className="h-8 px-2 border border-[#E5E2D9] rounded text-xs bg-white">
+            <option value="">All statuses</option><option value="in_stock">In stock</option>
+            <option value="sold">Sold</option><option value="returned">Returned</option>
+          </select>
+        </div>
+        {sel.size > 0 && <ReturnBar ids={[...sel]} rows={packets} onClear={() => setSel(new Set())}
+                                    onDone={() => { setSel(new Set()); loadBatches(); loadPackets(); onDone?.(); }}/>}
+        <PacketTable rows={shownPackets} sel={sel} setSel={setSel}/>
       </div>
     </div>
   );
