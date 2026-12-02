@@ -371,6 +371,7 @@ async def sr_inbox(
     to_date: Optional[str] = None,
     view: str = "week",
     lite: bool = False,
+    include_completed: bool = True,
     user: dict = Depends(require_roles(*STAFF_ROLES)),
 ):
     """Customer-created SRs, grouped by date, enriched with nearby-
@@ -428,10 +429,13 @@ async def sr_inbox(
     # query so the .to_list(500) cap never truncates open rows when
     # the tenant has a lot of already-billed customer SRs. We keep the
     # in-memory guard below as a defensive net.
-    q["invoice_id"] = {"$in": [None, ""]}
-    q["invoice_no"] = {"$in": [None, ""]}
-    q["status"] = {"$nin": ["COMPLETED", "CANCELLED", "REJECTED"]}
-    srs = await db.service_requests.find(q, {"_id": 0}).to_list(500)
+    open_q = {"invoice_id": {"$in": [None, ""]}, "invoice_no": {"$in": [None, ""]},
+              "status": {"$nin": ["COMPLETED", "CANCELLED", "REJECTED"]}}
+    if include_completed:
+        q = {"$and": [q, {"$or": [open_q, {"status": "COMPLETED"}]}]}
+    else:
+        q.update(open_q)
+    srs = await db.service_requests.find(q, {"_id": 0}).to_list(1000)
     # Iter 196 — hide SRs that already have an invoice generated.
     # The customer request lifecycle is: created → scheduled → in
     # progress → invoice drafted / issued. Once an invoice exists, ops
@@ -441,9 +445,9 @@ async def sr_inbox(
     # CANCELLED / REJECTED so a stale sr row can't linger.
     srs = [
         sr for sr in srs
-        if not sr.get("invoice_id")
-        and not sr.get("invoice_no")
-        and sr.get("status") not in ("COMPLETED", "CANCELLED", "REJECTED")
+        if sr.get("status") == "COMPLETED" and include_completed
+        or (not sr.get("invoice_id") and not sr.get("invoice_no")
+            and sr.get("status") not in ("COMPLETED", "CANCELLED", "REJECTED"))
     ]
     await attach_sr_payments(tid, srs)
     # ─── 2. Prefetch customers + agents (one Mongo hit each) ────────
@@ -465,19 +469,33 @@ async def sr_inbox(
               "responsible_field_staff_id": 1,
               "responsible_field_staff_name": 1,
               "responsible_office_staff_id": 1,
-              "responsible_office_staff_name": 1},
+              "responsible_office_staff_name": 1,
+              "vehicle_access": 1, "vehicle_type": 1, "package_id": 1,
+              "district_id": 1, "lsgd_id": 1, "zone_id": 1, "ward_id": 1},
         ):
             cust_map[c["id"]] = c
         # Iter 162 — for customers still missing a location on the
         # profile doc, hydrate from the gps_pings collection.
         await _hydrate_missing_gps(cust_ids, tid, cust_map)
     agents = await _fetch_active_field_agents(tid, since_hours=6)
+    ref_ids = set()
+    for c in cust_map.values():
+        ref_ids |= {c.get(k) for k in ("package_id", "district_id", "lsgd_id", "zone_id", "ward_id")}
+    for sr in srs:
+        ref_ids |= {sr.get("assigned_staff_id"), sr.get("assigned_vehicle_id")}
+    ref_ids.discard(None)
+    names: dict = {}
+    for coll, fld in (("packages", "name"), ("locations", "name"), ("zones", "name"),
+                      ("health_zones", "name"), ("field_staff", "name"), ("vehicles", "vehicle_no")):
+        async for d in db[coll].find({"tenant_id": tid, "id": {"$in": list(ref_ids)}}, {"_id": 0, "id": 1, fld: 1}):
+            names[d["id"]] = d.get(fld)
     # ─── 3. Enrich each SR — nearby agents + weather in parallel ────
     async def _enrich(sr: dict) -> dict:
         cust = cust_map.get(sr.get("customer_id")) or {}
         loc = _extract_customer_location(cust)
-        near_task = _nearby_agents_with_road(loc, agents) if loc and not lite else None
-        wx_task = _fetch_weather(loc["lat"], loc["lng"]) if loc and not lite else None
+        done = sr.get("status") == "COMPLETED"
+        near_task = _nearby_agents_with_road(loc, agents) if loc and not lite and not done else None
+        wx_task = _fetch_weather(loc["lat"], loc["lng"]) if loc and not lite and not done else None
         near, wx = await asyncio.gather(
             near_task or _noop_list(),
             wx_task or _noop_none(),
@@ -505,7 +523,21 @@ async def sr_inbox(
             "created_at": sr.get("created_at"),
             "is_urgent": (sr.get("priority") or "").upper() in URGENT_PRIORITIES,
             "assigned_staff_id": sr.get("assigned_staff_id"),
-            "assigned_staff_name": sr.get("assigned_staff_name"),
+            "assigned_staff_name": sr.get("assigned_staff_name") or names.get(sr.get("assigned_staff_id")),
+            "assigned_vehicle_id": sr.get("assigned_vehicle_id"),
+            "assigned_vehicle_no": names.get(sr.get("assigned_vehicle_id")),
+            "completed_at": sr.get("completed_at"),
+            "invoice_no": sr.get("invoice_no"),
+            "vehicle_access": cust.get("vehicle_access"),
+            "vehicle_type": cust.get("vehicle_type"),
+            "package_id": cust.get("package_id"),
+            "package_name": names.get(cust.get("package_id")),
+            "district_id": cust.get("district_id"), "district_name": names.get(cust.get("district_id")),
+            "lsgd_id": cust.get("lsgd_id"), "lsgd_name": names.get(cust.get("lsgd_id")),
+            "zone_id": cust.get("zone_id"), "zone_name": names.get(cust.get("zone_id")),
+            "ward_name": names.get(cust.get("ward_id")),
+            "responsible_field_staff_id": cust.get("responsible_field_staff_id"),
+            "responsible_office_staff_id": cust.get("responsible_office_staff_id"),
             # Iter 183 — customer's fixed assignment (from Operations ·
             # Assign Field & Office Staff). Useful for ops even when the
             # SR itself isn't scheduled yet.
@@ -528,7 +560,7 @@ async def sr_inbox(
     for r in enriched:
         # Iter 184 — undated open SRs bubble to today so ops see them
         # immediately (badge in the FE row identifies them).
-        key = r.get("scheduled_date") or r.get("preferred_date") or today_iso
+        key = r.get("scheduled_date") or r.get("preferred_date") or (r.get("completed_at") or today_iso)[:10]
         by_date.setdefault(key, []).append(r)
     days = []
     d = datetime.fromisoformat(from_date).date()
@@ -593,3 +625,37 @@ async def live_agents(
     # Freshest ping first.
     out.sort(key=lambda x: x.get("minutes_ago") if x.get("minutes_ago") is not None else 9999)
     return {"count": len(out), "agents": out}
+
+
+@router.get("/operations/sr-inbox/{sr_id}/staff-distances")
+async def sr_staff_distances(sr_id: str, user: dict = Depends(require_roles(*STAFF_ROLES))):
+    """Every active field staff with straight-line distance to the SR's customer.
+    Uses the live ping (last 6 h) when present, else the last known ping."""
+    tid = user["tenant_id"]
+    sr = await db.service_requests.find_one({"id": sr_id, "tenant_id": tid}, {"_id": 0, "customer_id": 1})
+    if not sr:
+        raise HTTPException(404, "Service request not found")
+    cust = await db.customers.find_one({"id": sr.get("customer_id"), "tenant_id": tid}, {"_id": 0}) or {}
+    cmap = {cust["id"]: cust} if cust.get("id") else {}
+    if cust.get("id"):
+        await _hydrate_missing_gps([cust["id"]], tid, cmap)
+    loc = _extract_customer_location(cmap.get(cust.get("id")) or cust)
+    staff = await db.field_staff.find(
+        {"tenant_id": tid, "status": "active", "deleted_at": {"$in": [None, ""]}},
+        {"_id": 0, "id": 1, "name": 1, "phone": 1, "role": 1}).to_list(500)
+    tracks = {t["staff_id"]: t async for t in db.staff_tracking.find(
+        {"tenant_id": tid, "staff_id": {"$in": [s["id"] for s in staff]}},
+        {"_id": 0, "staff_id": 1, "latitude": 1, "longitude": 1, "updated_at": 1})}
+    live_cut = (datetime.now(timezone.utc) - timedelta(hours=6)).isoformat()
+    out = []
+    for s in staff:
+        t = tracks.get(s["id"]) or {}
+        km = None
+        if loc and t.get("latitude") is not None and t.get("longitude") is not None:
+            km = round(haversine_km(loc["lat"], loc["lng"], float(t["latitude"]), float(t["longitude"])), 1)
+        out.append(s | {"distance_km": km, "location_source": (
+            "live" if t.get("updated_at", "") >= live_cut else "last_known") if t else None,
+            "location_at": t.get("updated_at")})
+    out.sort(key=lambda r: (r["distance_km"] is None, r["distance_km"] or 0, r.get("name") or ""))
+    return {"customer_location": loc, "vehicle_type": cust.get("vehicle_type"),
+            "vehicle_access": cust.get("vehicle_access"), "staff": out}

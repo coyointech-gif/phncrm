@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { SrInboxFilters, applySrFilters, downloadSrCsv, CompletedSrRow, ScheduledInfo, EMPTY_FILTERS, vehicleKey } from "./SrInboxFilters";
 import { Link, useNavigate } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { PaymentCell } from "../../components/payments/PaymentInfo";
@@ -718,6 +719,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
   const [sortBy, setSortBy] = useState("date");   // date | tier | nature
   const [pickedDate, setPickedDate] = useState("");
   const [audioOn, setAudioOn] = useState(true);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
   const knownIdsRef = React.useRef(new Set());
   const audioRef = React.useRef(null);
 
@@ -767,7 +769,18 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
   // top (previously the sort only re-ordered within a single day, so
   // if two VVIPs were on different days the user couldn't see them
   // together).
+  const allRows = useMemo(() => (data?.days || []).flatMap(d => d.requests), [data]);
+  const filteredData = useMemo(() => {
+    if (!data) return null;
+    const days = data.days.map(d => {
+      const requests = applySrFilters(d.requests, filters);
+      return { ...d, requests, total_count: requests.length, urgent_count: requests.filter(r => r.is_urgent).length };
+    });
+    return { ...data, days };
+  }, [data, filters]);
+  const shownRows = useMemo(() => (filteredData?.days || []).flatMap(d => d.requests), [filteredData]);
   const sortedDays = useMemo(() => {
+    const data = filteredData;
     if (!data) return [];
     const tierRank = { vvip: 3, vip: 2, priority: 1, regular: 0 };
     const natureRank = { EMERGENCY: 4, URGENT: 3, HIGH: 2, NORMAL: 1, LOW: 0 };
@@ -800,7 +813,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
       requests: all,
       _flat: true,
     }];
-  }, [data, sortBy]);
+  }, [filteredData, sortBy]);
 
   // Iter 185 — quick-assign in the row: post directly to /schedule
   // with today + the SR's preferred slot (or empty).
@@ -905,6 +918,10 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
         {/* Iter 184 — Global live-agents radar. Sits above the day list
              so ops can search / dispatch without opening an SR. */}
         <LiveAgentsRadar/>
+        {data && data.total_requests > 0 && (
+          <SrInboxFilters rows={allRows} f={filters} setF={setFilters} shown={shownRows.length}
+                          onCsv={() => downloadSrCsv(shownRows)}/>
+        )}
         {!data && loading && <div className="text-sm text-[#8A8780] italic p-6 text-center">Loading customer requests…</div>}
         {data && data.total_requests === 0 && (
           <div className="text-sm text-[#8A8780] italic p-6 text-center">
@@ -966,7 +983,7 @@ function SrInboxDay({ day, onAssign, onReschedule, onQuickAssign, picked, onPick
         )}
       </div>
       <div className="divide-y divide-[#F0ECE3]">
-        {day.requests.map(r => (
+        {day.requests.map(r => r.status === "COMPLETED" ? <CompletedSrRow key={r.id} r={r}/> : (
           <SrInboxRow key={r.id} r={r} showDate={isFlat}
                       picked={picked.has(r.id)} onPick={() => onPick(r.id)}
                       onAssign={onAssign} onReschedule={onReschedule}
@@ -1279,8 +1296,8 @@ function SrInboxRow({ r, onAssign, onReschedule, onQuickAssign, showDate, picked
         </div>
         <div className="text-[10px] text-[#8A8780] mt-0.5">
           Status: <strong className="text-[#1A1A1A]">{r.status}</strong>
-          {r.assigned_staff_name && <> · Assigned: <strong>{r.assigned_staff_name}</strong></>}
         </div>
+        <ScheduledInfo r={r}/>
         <div className="mt-1.5 p-1.5 rounded-md bg-[#FAFAF7] border border-[#E5E2D9] inline-block">
           <PaymentCell payment={r.payment} testid={`sr-inbox-payment-${r.id}`}/>
         </div>
@@ -1451,16 +1468,17 @@ function SrInboxRow({ r, onAssign, onReschedule, onQuickAssign, showDate, picked
 
 function SrAssignModal({ sr, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
-  const [selectedId, setSelectedId] = useState(sr.nearby_agents[0]?.id || "");
+  const [selectedId, setSelectedId] = useState(sr.assigned_staff_id || sr.nearby_agents[0]?.id || "");
   const [slot, setSlot] = useState(sr.scheduled_slot || sr.preferred_slot || "");
   const [date, setDate] = useState(sr.scheduled_date || sr.preferred_date || "");
-  const [vehicleId, setVehicleId] = useState("");
+  const [vehicleId, setVehicleId] = useState(sr.assigned_vehicle_id || "");
   const [autoTask, setAutoTask] = useState(true);
   // Iter 162 — full-form scheduling: fetch every field staff + fleet
   // so ops can pick anyone. Nearby staff still headline the list.
   const [allStaff, setAllStaff] = useState([]);
   const [vehicles, setVehicles] = useState([]);
   const [staffQ, setStaffQ] = useState("");
+  const [dist, setDist] = useState({});
   // Iter 220h — office staff supervisor for this SR (pre-fills with the
   // customer's Fixed Responsibility office staff so the common case is
   // one click).
@@ -1474,7 +1492,9 @@ function SrAssignModal({ sr, onClose, onDone }) {
       api.get("/staff").catch(() => ({ data: [] })),
       api.get("/vehicles").catch(() => ({ data: [] })),
       api.get("/office-staff").catch(() => ({ data: [] })),
-    ]).then(([s, v, o]) => {
+      api.get(`/operations/sr-inbox/${sr.id}/staff-distances`).catch(() => ({ data: { staff: [] } })),
+    ]).then(([s, v, o, d]) => {
+      setDist(Object.fromEntries((d.data?.staff || []).map(x => [x.id, x])));
       setAllStaff(Array.isArray(s.data) ? s.data : (s.data?.items || []));
       setVehicles(Array.isArray(v.data) ? v.data : (v.data?.items || []));
       setOfficeUsers(Array.isArray(o.data) ? o.data : (o.data?.items || []));
@@ -1492,8 +1512,14 @@ function SrAssignModal({ sr, onClose, onDone }) {
       .filter(s => !q
         || (s.name || "").toLowerCase().includes(q)
         || (s.phone || "").includes(q))
+      .sort((a, b) => (dist[a.id]?.distance_km ?? 1e9) - (dist[b.id]?.distance_km ?? 1e9))
       .slice(0, 30);
-  }, [allStaff, nearbyIds, staffQ]);
+  }, [allStaff, nearbyIds, staffQ, dist]);
+  const sortedVehicles = useMemo(() => {
+    const want = vehicleKey(sr.vehicle_type);
+    return [...vehicles].map(v => ({ ...v, _fit: !!want && vehicleKey(v.type) === want }))
+      .sort((a, b) => Number(b._fit) - Number(a._fit));
+  }, [vehicles, sr.vehicle_type]);
 
   const submit = async () => {
     if (!selectedId || !date) {
@@ -1624,6 +1650,16 @@ function SrAssignModal({ sr, onClose, onDone }) {
                         {s.status && <> · {s.status}</>}
                       </div>
                     </div>
+                    <div className="text-right shrink-0" data-testid={`sr-assign-staff-dist-${s.id}`}>
+                      <div className="text-[12px] font-mono font-semibold text-[#1A3317]">
+                        {dist[s.id]?.distance_km != null ? `${dist[s.id].distance_km} km` : "—"}
+                      </div>
+                      <div className="text-[9px] text-[#8A8780]">
+                        {dist[s.id]?.location_source === "live" ? "live now"
+                          : dist[s.id]?.location_at ? `last seen ${new Date(dist[s.id].location_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}`
+                          : "no location"}
+                      </div>
+                    </div>
                   </label>
                 ))}
               </div>
@@ -1634,12 +1670,17 @@ function SrAssignModal({ sr, onClose, onDone }) {
           <div>
             <label className="text-[10px] uppercase tracking-[0.14em] text-[#5C5A55] font-semibold">
               Assign vehicle · optional
+              {sr.vehicle_type || sr.vehicle_access === false ? (
+                <span className="ml-1 normal-case tracking-normal text-[#0B2B66]" data-testid="sr-assign-vehicle-access">
+                  · customer access: {sr.vehicle_access === false ? "no vehicle access" : vehicleKey(sr.vehicle_type).replace("_wheeler", "-wheeler")}
+                </span>
+              ) : null}
             </label>
             <select value={vehicleId} onChange={e => setVehicleId(e.target.value)}
                     data-testid="sr-assign-vehicle"
                     className="mt-1 w-full h-9 px-2 border border-[#E5E2D9] rounded text-sm bg-white">
               <option value="">— No vehicle —</option>
-              {vehicles.map(v => {
+              {sortedVehicles.map(v => {
                 // Iter 201 · vehicles are stored with `vehicle_no` on this
                 // tenant; older seeds also expose `registration_no`/`number`.
                 // Show a friendly reg-no + type instead of the raw UUID.
@@ -1651,6 +1692,7 @@ function SrAssignModal({ sr, onClose, onDone }) {
                     {typeLabel ? ` · ${typeLabel}` : ""}
                     {v.capacity_kg ? ` · ${v.capacity_kg}kg` : ""}
                     {v.status && v.status !== "active" ? ` (${v.status})` : ""}
+                    {v._fit ? " · ✓ suits access" : ""}
                   </option>
                 );
               })}
