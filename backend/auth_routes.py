@@ -287,7 +287,8 @@ async def logout(response: Response, user: dict = Depends(get_current_user), req
 async def me(user: dict = Depends(get_current_user)):
     from permissions_service import effective_permissions
     perms = await effective_permissions(user)
-    return {**user, "permissions": perms}
+    safe = {k: v for k, v in user.items() if not k.startswith("phone_crm_passcode")}
+    return {**safe, "permissions": perms}
 
 
 @router.post("/refresh")

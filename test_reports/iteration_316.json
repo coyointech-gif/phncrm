@@ -1,0 +1,40 @@
+{
+  "summary": "Service Delay Days Phase 1 tested on backend (14/14 pytest) and frontend (Customers list, Operations SR list + Customer SR inbox, Health Services Command Centre → Service Requests tab). Almost everything works: delay objects, bands, filters, sorts (never-serviced counted as largest), CSV columns, faded chips for completed/cancelled rows, cancelled/void/draft invoices ignored, a bill dated today gives 0, service_date falls back to bill date, HSR paid/completed counts and cancelled stops counting. One real bug: health delay uses the UTC calendar date of payment.paid_at (and of any UTC-format scheduled_at), not the IST date. Between 00:00 and 05:30 IST a bill paid just now shows 'Delay 1 d · last <yesterday>' when it should show 0.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "service_delay.health_last_dates (GET /api/customers, /api/health-services/hsr, /hsr/export.csv)", "issue": "The date is taken as $substrCP(date, 0, 10) on UTC ISO strings. payment.paid_at comes from now_iso() in UTC, so between 00:00 and 05:30 IST a bill paid now is one day behind. Reproduced: paid at 2026-12-03 03:41 IST, API returned {days: 1, last_date: '2026-12-02'}. Expected {days: 0, last_date: '2026-12-03'}. Any scheduled_at stored as UTC 'Z' has the same problem, as does the $updated_at/$created_at fallback."},
+      {"endpoint": "GET /api/customers?waste_delay=|health_delay=", "issue": "An unknown band value (e.g. 'over30') is not checked and quietly returns an empty list. It should return 400 or be ignored."},
+      {"endpoint": "health_last_dates", "issue": "An empty-string scheduled_at ('') wins over payment.paid_at in $ifNull, so the HSR is treated as never serviced. The waste expression already handles ''; the health one does not."},
+      {"endpoint": "GET /api/auth/me (not part of this feature)", "issue": "The response includes phone_crm_passcode_hash (a bcrypt hash) plus failed-attempt and lock fields. Hashes should never be sent to the client. Security issue — please remove them from the response."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Customers list", "issues": ["The old 'Never serviced' red text under the Type column (days_since_service from SRs) sits next to the new waste chip, e.g. 'Delay 49 d'. The two contradict each other and confuse users. Remove the old text or reconcile the two.", "The toolbar is crowded: the search input placeholder is cut off ('Search name or ph') once the delay filters and legend are added.", "List load takes 2–8 s on 3,387 customers when a delay filter or sort is used (the whole list is enriched in memory)."]},
+      {"screen": "SR inbox", "issues": ["The red 'Delay 61 d' chip on the pink VVIP/urgent row background has weak contrast."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter316_service_delay.py", "/app/test_reports/pytest/pytest_iter316.xml"],
+  "action_items": [
+    "In service_delay.health_last_dates, convert payment.paid_at, scheduled_at, updated_at and created_at to the IST date (e.g. $dateToString with timezone 'Asia/Kolkata' after $dateFromString) instead of $substrCP(0, 10) on UTC strings.",
+    "Treat an empty-string scheduled_at as missing in the health date expression.",
+    "Check waste_delay/health_delay query params against BANDS.",
+    "Remove phone_crm_passcode_* fields from the /api/auth/me response.",
+    "Optional UX: reconcile or remove the old 'Never serviced' (days_since_service) text in the Customers list Type column."
+  ],
+  "critical_code_review_comments": [
+    "customer_routes.list_customers: delay sorts return early and skip VIP pinning. This looks intentional but is undocumented.",
+    "Delay filters and sorts are applied in memory after limit=5000; this is fine for now, but tenants with more than 5,000 customers will get incomplete results.",
+    "customer_routes.py is 1,927 lines, past the 700-line guideline."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter316_service_delay.py"],
+  "success_rate": {"backend": "100% (14/14), plus 1 minor timezone bug found separately", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Tests insert 4 TEST_Delay_* customers and 6 TEST_ invoices directly into Mongo, plus TEST_ HSRs through the API. All were deleted by id in teardown (counts checked: 0 left). Two manual UI HSRs (TEST_UI_Delay, TEST_UI_Delay2) were also deleted by id. Their hsr.create and payment audit-log entries remain.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Auth: use the JWT at /app/memory/.tok. In the UI, set localStorage rescigo_token plus rescigo_user {id, email, role: superadmin, tenant_id}. /api/operations/sr-inbox returns {days: [{requests: [...]}]}. The default view is week; use ?view=month for more rows. To re-run the regression: REACT_APP_BACKEND_URL=... pytest tests/test_iter316_service_delay.py. To check the IST bug, run between 00:00 and 05:30 IST: create an HSR without scheduled_at, record a payment, and expect days == 0.",
+  "rca of the issue": "The health delay date is computed by substring(0, 10) of ISO timestamps saved in UTC (now_iso()). In IST (UTC+5:30), times between 00:00 and 05:30 still carry the previous UTC date, so delay_info counts one extra day."
+}

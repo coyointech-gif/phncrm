@@ -535,7 +535,9 @@ async def list_customers(status: Optional[str] = None,
                 if r.get("days_since_service") is None
                 or (r.get("days_since_service") or 0) >= n]
 
-    from service_delay import waste_last_dates, health_last_dates, delay_info, sort_value
+    from service_delay import waste_last_dates, health_last_dates, delay_info, sort_value, BANDS
+    if (waste_delay and waste_delay not in BANDS) or (health_delay and health_delay not in BANDS):
+        raise HTTPException(400, f"delay filter must be one of {BANDS}")
     _wl = await waste_last_dates(tid, cust_ids)
     _hl = await health_last_dates(tid, cust_ids)
     for r in rows:

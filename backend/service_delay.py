@@ -60,6 +60,18 @@ async def waste_last_dates(tid: str, cids: Iterable[str]) -> dict:
     return await _max_dates(db.invoices, match, expr)
 
 
+def _ist_day(field: str) -> dict:
+    v = {"$ifNull": [field, ""]}
+    return {"$cond": [{"$gt": [{"$strLenCP": v}, 10]},
+                      {"$dateToString": {"format": "%Y-%m-%d", "timezone": "Asia/Kolkata",
+                                         "date": {"$dateFromString": {"dateString": v, "onError": None, "onNull": None}}}},
+                      {"$cond": [{"$gt": [v, ""]}, v, None]}]}
+
+
+def _first_ist(*fields: str) -> dict:
+    return {"$ifNull": [*[_ist_day(f) for f in fields], ""]}
+
+
 async def health_last_dates(tid: str, cids: Iterable[str]) -> dict:
     ids = [c for c in set(cids) if c]
     if not ids:
@@ -67,9 +79,9 @@ async def health_last_dates(tid: str, cids: Iterable[str]) -> dict:
     base = {"tenant_id": tid, "customer_id": {"$in": ids}, "status": {"$nin": _DEAD_HEALTH},
             "$or": [{"status": "completed"}, {"payment_status": {"$in": ["paid", "refunded"]}}]}
     hsr = await _max_dates(db.health_service_requests, base,
-                           {"$ifNull": ["$scheduled_at", "$payment.paid_at", "$updated_at", "$created_at", ""]})
+                           _first_ist("$scheduled_at", "$payment.paid_at", "$updated_at", "$created_at"))
     bk = await _max_dates(db.health_bookings, base,
-                          {"$ifNull": ["$details.slot_date", "$payment.paid_at", "$updated_at", "$created_at", ""]})
+                          _first_ist("$details.slot_date", "$payment.paid_at", "$updated_at", "$created_at"))
     for k, v in bk.items():
         if v > hsr.get(k, ""):
             hsr[k] = v

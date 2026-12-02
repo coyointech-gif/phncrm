@@ -568,18 +568,6 @@ export default function CustomerList({ filterStatus }) {
                           </button>
                         )}
                       </div>
-                      {c.days_since_service !== undefined && (
-                        <div className={`text-[10px] mt-0.5 ${
-                          c.days_since_service == null ? "text-[#C25D38]"
-                            : c.days_since_service >= 30 ? "text-[#C25D38]"
-                            : c.days_since_service >= 15 ? "text-[#7A5A11]"
-                            : "text-[#8A8780]"
-                        }`} data-testid={`cust-service-age-${c.id}`}>
-                          {c.days_since_service == null
-                            ? "Never serviced"
-                            : `Serviced ${c.days_since_service}d ago`}
-                        </div>
-                      )}
                     </td>
                     <td className="px-4 py-3"><DelayChip info={c.waste_delay} testid={`cust-waste-delay-${c.id}`}/></td>
                     <td className="px-4 py-3"><DelayChip info={c.health_delay} testid={`cust-health-delay-${c.id}`}/></td>

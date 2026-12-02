@@ -13923,3 +13923,11 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Store summary GET /api/staff-app/store/summary; holder totals GET /api/qr-stock/holder-summary.
 - Startup migration marks TEST000001–TEST000100 batch stock_only (production).
 - Phase 2 pending: QRG GST monthly report + CSV, batch profit view, low-stock alert. Phase 3: suppliers/POs, reorder suggestions, partner app PIN delivery.
+
+## 2026-12-02 · Service Delay Days Phase 1 (iter 316)
+- backend/service_delay.py: waste_last_dates (db.invoices, excl. cancelled/void/draft), health_last_dates (HSR + health_bookings completed/paid; IST day of scheduled_at/slot_date/paid_at), delay_info {days,last_date,band}, BANDS 0-7/8-14/15-24/25-30/over_30/never, indexes on startup.
+- /api/customers: waste_delay + health_delay per row, filters ?waste_delay= ?health_delay=, sort_by waste_delay_desc/asc, health_delay_desc/asc.
+- /api/service-requests + /api/operations/sr-inbox: service_delay; /api/health-services/hsr: health_delay; HSR export CSV gains delay columns.
+- Frontend: components/ServiceDelay.jsx (DelayChip, DelayFilter + legend, sortByDelay); Customers list two columns + filters + sort + Export CSV; Ops SR table + Customer SR inbox chips/filter/sort/CSV; Health Command Centre SR tab chips/filter/sort.
+- /auth/me no longer returns phone_crm_passcode_* fields.
+- Phase 2: Overdue customers dashboard card by band × district/LSGD. Phase 3: WhatsApp reminders after 30 days + per-package thresholds.
