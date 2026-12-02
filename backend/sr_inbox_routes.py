@@ -432,6 +432,8 @@ async def sr_inbox(
     open_q = {"invoice_id": {"$in": [None, ""]}, "invoice_no": {"$in": [None, ""]},
               "status": {"$nin": ["COMPLETED", "CANCELLED", "REJECTED"]}}
     if include_completed:
+        q["$or"].append({"status": "COMPLETED", "completed_at": {
+            "$gte": from_date, "$lt": (datetime.fromisoformat(to_date) + timedelta(days=1)).date().isoformat()}})
         q = {"$and": [q, {"$or": [open_q, {"status": "COMPLETED"}]}]}
     else:
         q.update(open_q)
@@ -590,6 +592,7 @@ async def sr_inbox(
         "days": days,
         "active_agents": len(agents),
         "total_requests": len(enriched),
+        "open_requests": sum(1 for r in enriched if r["status"] != "COMPLETED"),
     }
 
 
@@ -654,7 +657,7 @@ async def sr_staff_distances(sr_id: str, user: dict = Depends(require_roles(*STA
         if loc and t.get("latitude") is not None and t.get("longitude") is not None:
             km = round(haversine_km(loc["lat"], loc["lng"], float(t["latitude"]), float(t["longitude"])), 1)
         out.append(s | {"distance_km": km, "location_source": (
-            "live" if t.get("updated_at", "") >= live_cut else "last_known") if t else None,
+            "live" if (t.get("updated_at") or "") >= live_cut else "last_known") if t else None,
             "location_at": t.get("updated_at")})
     out.sort(key=lambda r: (r["distance_km"] is None, r["distance_km"] or 0, r.get("name") or ""))
     return {"customer_location": loc, "vehicle_type": cust.get("vehicle_type"),

@@ -13891,3 +13891,10 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 
 ## 2026-12-01 · SR → Create invoice prefill fix (iter 310)
 - Service date = SR service_date / scheduled_date (not future) / completed_at IST; field staff = assigned or field-completed staff; customer staff (assigned_ or responsible_field_staff_id) no longer overrides SR staff.
+
+## 2026-12-01 · Customer-made SR inbox upgrade (iter 311)
+- sr-inbox returns completed SRs (compact green rows) + vehicle access, package, district/LSGD/health zone/ward, responsible staff, assigned staff/vehicle; open_requests count; chime ignores first load + completed.
+- Rows show "Scheduled date · slot · staff · vehicle" and "Access: N-wheeler" chips.
+- Filters (SrInboxFilters.jsx): Mon–Sun multi (scheduled → preferred → day bucket), pending (NEW + unassigned + undated), status, package, prepaid, vehicle access, district → LSGD, health zone, field staff (responsible or assigned), office staff; CSV of filtered rows (24 cols).
+- Schedule modal: GET /api/operations/sr-inbox/{id}/staff-distances → each staff km (live ≤6h else last known), nearest first; vehicles matching customer access first.
+- Field staff have no saved base/home location; "last known" uses last GPS ping.

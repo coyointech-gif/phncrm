@@ -1,0 +1,44 @@
+{
+  "summary": "Iter 311: tested the Customer-made SR inbox (backend and frontend). Backend: 12/12 pytest passed. GET /operations/sr-inbox (week view, from/to dates, include_completed true/false) returns COMPLETED customer_app SRs plus every new field: vehicle_access/type, package, district/lsgd/zone, ward, responsible staff, assigned staff and vehicle_no, completed_at, invoice_no, prepaid. GET /sr-inbox/{id}/staff-distances returns staff sorted by km with no-location staff last, location_source and location_at, and 404 for an unknown SR. Frontend: all requested flows passed. Completed SR shows as a compact green row (29px tall vs 216px for a normal row) with a DONE badge, staff, date and invoice. Scheduled rows show sr-scheduled-info ('Scheduled 02 Dec · 09:00-11:00 · Suresh T · KL 21 M 5374') and an 'Access: N-wheeler' chip. Each filter was checked on its own and in combination: weekday chips (multi-select), pending, status, package, prepaid, vehicle (incl. 'No vehicle access'), district (resets LSGD and narrows the LSGD list), LSGD, health zone, field staff, office staff, and clear. sr-filter-count updated correctly. The CSV download contains only the filtered rows with 24 columns. Schedule modal: the distance list is sorted nearest first (0 km, 4.9, 178.4, 490.5, then '—'). The vehicle select puts the 2-wheeler '✓ suits access' vehicle first, and the label reads 'customer access: 2-wheeler'. Scheduling with staff and vehicle persisted (checked in the DB), and the row then showed 'Scheduled 03 Dec · 10:00-12:00 · Arun Kumar · KL 21 M 5374'.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/operations/sr-inbox", "issue": "COMPLETED SRs are found only by scheduled_date or preferred_date inside the range. A completed customer_app SR with no date (an emergency SR created without a date, then completed) never appears, even though the grouping key falls back to completed_at. Consider adding {status: COMPLETED, completed_at in range} to the $or."},
+      {"endpoint": "GET /api/operations/sr-inbox", "issue": "total_requests (header shows 'N incoming') now counts completed SRs too. Consider a separate open_count, or exclude COMPLETED from 'incoming'."},
+      {"endpoint": "GET /api/operations/sr-inbox/{id}/staff-distances", "issue": "`t.get('updated_at', '') >= live_cut` raises TypeError when a tracking doc has updated_at: null (key present but None). Use (t.get('updated_at') or '')."},
+      {"endpoint": "GET /api/operations/sr-inbox", "issue": "package_id/package_name come only from the customer, and the SR's own package_id is ignored. Fine if intended; otherwise use sr.package_id or cust.package_id."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CustomerSrInbox.load (ServiceRequestList.jsx ~line 737-745)", "issue": "On first page load a spurious toast '7 new customer SRs' appears (N-1 of the rows) and the chime plays. The 'skip first load' check `seen.size > 0` is evaluated inside the loop, so it becomes true after the first id is added. Fix: `const first = seen.size === 0;` before the loop, and push only when !first. This bug predates this change, but it now fires every time because completed rows make the list longer.", "selector": "sr-inbox", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Weekday filter", "issue": "Undated open SRs (bucketed under today by the backend) have no scheduled_date or preferred_date, so srDay() returns null. Selecting any weekday chip, even today's, hides them while they are listed under today's day header. Consider falling back to the bucket date (day.date) in srDay.", "affected_selectors": ["sr-filter-day-wed"]},
+      {"flow": "Field-staff filter", "issue": "The options list only responsible_field_staff, but matching also uses assigned_staff_id. A staff member who is only assigned (not responsible) can't be picked. Consider adding assigned staff to the options.", "affected_selectors": ["sr-filter-field-staff"]},
+      {"flow": "Schedule modal supervisor", "issue": "It shows 'Pre-filled from customer's Fixed Responsibility' while the select displays '— None —', because responsible_office_staff_id (a users.id) is not in the /office-staff list. The supervisor id is still sent hidden. This was not changed in this iteration.", "affected_selectors": ["sr-assign-supervisor"]}
+    ],
+    "design_issues": [
+      {"screen": "SR inbox rows", "issues": ["SCHEDULED rows still get the orange or amber 'NNh overdue' delay blink (from preferred_date or response_due), so a correctly scheduled SR looks overdue. Consider suppressing the delay tier when the SR is SCHEDULED for a future date."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter311_sr_inbox_filters.py", "/app/backend/tests/iter311_seed.py", "/app/test_reports/pytest/iter311.xml"],
+  "action_items": [
+    "Fix the first-load '{N-1} new customer SRs' toast and chime in CustomerSrInbox.load (compute first-load before the loop)",
+    "Weekday filter: treat undated SRs as today's weekday (or the day bucket) so they are not hidden",
+    "Optional: include completed_at-in-range in the sr-inbox query, exclude COMPLETED from the 'incoming' count, and null-safe updated_at in staff-distances",
+    "Optional: add assigned staff to the field-staff filter options, and suppress the overdue blink for SCHEDULED rows"
+  ],
+  "critical_code_review_comments": [
+    "ServiceRequestList.jsx is 1824 lines and should be split. CustomerSrInbox, SrInboxRow and SrAssignModal could each be their own module.",
+    "SrAssignModal uses /staff (all staff, including non-active), while distances cover only active staff. Non-active staff show '— no location' even if they have pings.",
+    "names lookup merges ids across packages/locations/zones/health_zones/field_staff/vehicles into one dict. This is fine with UUIDs but fragile if ids collide."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter311_sr_inbox_filters.py (new)", "/app/backend/tests/iter311_seed.py (new)", "/app/backend/tests/iter311_probe.py (new, read-only probe)"],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100% of requested flows (rows, 11 filters, CSV, modal distances/vehicles, schedule)"},
+  "test_credentials": "Superadmin JWT minted with core.create_access_token and set in localStorage.rescigo_token. The 2FA OTP flow was not used.",
+  "seed_data_creation": "3 TEST_SRF customers (fake phones +91900000311x), 5 customer_app SRs (TEST-SR-311-*) and 1 TEST vehicle (TEST_KL01 4W 311) were inserted directly into Mongo. All were deleted by id with `python tests/iter311_seed.py --cleanup`. No tasks were created (auto-task unchecked). Field staff and staff_tracking were not modified. One schedule call was made through the UI on a TEST SR (staff Arun Kumar, real vehicle KL 21 M 5374). It may have written audit or notification rows for that staff member.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `python tests/iter311_seed.py` (writes /tmp/iter311_state.json) and mint a token to /tmp/iter311_token, then run pytest tests/test_iter311_sr_inbox_filters.py, then `--cleanup`. Row Schedule button testid: sr-inbox-assign-{id}. The 'live' location_source was not exercised because no staff pinged within 6h and real tracking was not modified. Only last_known was verified."
+}

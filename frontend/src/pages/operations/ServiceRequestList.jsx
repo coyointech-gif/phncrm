@@ -736,9 +736,10 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
       // existing row).
       const seen = knownIdsRef.current;
       const fresh = [];
+      const firstLoad = seen.size === 0;
       for (const day of r.data.days || []) {
         for (const req of day.requests || []) {
-          if (seen.size > 0 && !seen.has(req.id)) fresh.push(req);
+          if (!firstLoad && !seen.has(req.id) && req.status !== "COMPLETED") fresh.push(req);
           seen.add(req.id);
         }
       }
@@ -773,7 +774,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
   const filteredData = useMemo(() => {
     if (!data) return null;
     const days = data.days.map(d => {
-      const requests = applySrFilters(d.requests, filters);
+      const requests = applySrFilters(d.requests.map(r => ({ ...r, _day: d.date })), filters);
       return { ...d, requests, total_count: requests.length, urgent_count: requests.filter(r => r.is_urgent).length };
     });
     return { ...data, days };
@@ -847,7 +848,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
             </div>
             <div className="font-heading text-base text-[#1A1A1A]">
               {data
-                ? `${data.total_requests} incoming · ${data.active_agents} agents live · ${dmy(data.from_date)}${data.from_date !== data.to_date ? " → " + dmy(data.to_date) : ""}`
+                ? `${data.open_requests ?? data.total_requests} open${data.total_requests > (data.open_requests ?? data.total_requests) ? ` + ${data.total_requests - data.open_requests} done` : ""} · ${data.active_agents} agents live · ${dmy(data.from_date)}${data.from_date !== data.to_date ? " → " + dmy(data.to_date) : ""}`
                 : "Loading…"}
               {loading && <span className="ml-2 text-[10px] text-[#8A8780] font-normal italic">refreshing…</span>}
             </div>

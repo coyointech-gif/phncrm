@@ -21,7 +21,7 @@ export const EMPTY_FILTERS = {
 };
 
 const srDay = (r) => {
-  const d = r.scheduled_date || r.preferred_date;
+  const d = r.scheduled_date || r.preferred_date || r._day;
   if (!d) return null;
   return (new Date(`${d}T00:00:00`).getDay() + 6) % 7;
 };
@@ -65,7 +65,9 @@ export function SrInboxFilters({ rows, f, setF, shown, onCsv }) {
     dist: opts(rows, "district_id", "district_name"),
     lsgd: opts(rows.filter((r) => !f.district || r.district_id === f.district), "lsgd_id", "lsgd_name"),
     zone: opts(rows, "zone_id", "zone_name"),
-    fs: opts(rows, "responsible_field_staff_id", "responsible_field_staff_name"),
+    fs: [...new Map([...opts(rows, "responsible_field_staff_id", "responsible_field_staff_name"),
+                     ...opts(rows, "assigned_staff_id", "assigned_staff_name")]).entries()]
+      .sort((a, b) => String(a[1]).localeCompare(String(b[1]))),
     os: opts(rows, "responsible_office_staff_id", "responsible_office_staff_name"),
     veh: [...new Set(rows.map((r) => vehicleKey(r.vehicle_type)).filter(Boolean))].map((k) => [k, k.replace("_wheeler", "-wheeler")]),
   }), [rows, f.district]);
