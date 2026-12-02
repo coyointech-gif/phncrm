@@ -1362,8 +1362,9 @@ async def bulk_assign_challans(body: ChallanBulkAssignIn, user: dict = Depends(r
         ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE))):
     """Assign many challans to one field staff or delivery partner with a delivery date."""
     tid = user["tenant_id"]
-    coll = db.field_staff if body.assignee_kind == "field_staff" else db.delivery_partners
-    who = await coll.find_one({"id": body.assignee_id, "tenant_id": tid}, {"_id": 0, "id": 1, "name": 1})
+    from qr_stock_routes import _holders
+    kind = "field_staff" if body.assignee_kind == "field_staff" else "delivery"
+    who = next((h for h in await _holders(tid, kind) if h["id"] == body.assignee_id), None)
     if not who:
         raise HTTPException(404, "Assignee not found")
     chs = await db.delivery_challans.find(
@@ -1372,7 +1373,7 @@ async def bulk_assign_challans(body: ChallanBulkAssignIn, user: dict = Depends(r
     now = now_iso()
     done, skipped = [], []
     for ch in chs:
-        if ch.get("status") == "delivered":
+        if ch.get("status") in ("delivered", "cancelled", "rejected"):
             skipped.append(ch["challan_no"])
             continue
         upd = {"delivery_date": body.delivery_date, "assigned_at": now,

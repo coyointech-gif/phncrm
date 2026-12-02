@@ -13898,3 +13898,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Filters (SrInboxFilters.jsx): Mon–Sun multi (scheduled → preferred → day bucket), pending (NEW + unassigned + undated), status, package, prepaid, vehicle access, district → LSGD, health zone, field staff (responsible or assigned), office staff; CSV of filtered rows (24 cols).
 - Schedule modal: GET /api/operations/sr-inbox/{id}/staff-distances → each staff km (live ≤6h else last known), nearest first; vehicles matching customer access first.
 - Field staff have no saved base/home location; "last known" uses last GPS ping.
+
+## 2026-12-02 · Stock-only QR batches + bulk challan assign (iter 312)
+- qr_batches.stock_only: chosen at Generate ("For customers" vs "Stock only"); toggle badge in Batches (superadmin/admin/manager) via PATCH /api/qr-batches/{id}/channel.
+- Stock-only batches: blocked in Customer Assign / assign-range, ignored in customer bag pricing; Assign Stock lists ONLY stock-only batches (allocate rejects others). Print Center lists all.
+- Challan tab: row checkboxes + select all → bulk bar (field staff or delivery partner + date) → POST /api/delivery-challans/bulk-assign (partners from gig_partners + partner_delivery_staff; delivered/cancelled skipped) → status out_for_delivery.
+- Existing batch "Batch 55D9CB" (TEST codes, already stocked) must be marked Stock only manually.

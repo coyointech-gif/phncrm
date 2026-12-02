@@ -221,6 +221,7 @@ function GenerateTab({ onDone }) {
 function BatchesTab() {
   const { user } = useAuth();
   const isSuper = user?.role === "superadmin";
+  const canChannel = ["superadmin", "admin", "manager"].includes(user?.role);
   const [rows, setRows] = useState([]);
   const [selected, setSelected] = useState(new Set());
   const [busy, setBusy] = useState(false);
@@ -353,7 +354,8 @@ function BatchesTab() {
                   )}
                   <td className="px-4 py-3 font-medium">
                     {b.label}
-                    <button type="button" onClick={() => toggleChannel(b)} data-testid={`qr-batch-channel-${b.id}`}
+                    <button type="button" onClick={() => canChannel && toggleChannel(b)} data-testid={`qr-batch-channel-${b.id}`}
+                            disabled={!canChannel}
                             title="Click to switch who can use this batch"
                             className={`ml-2 text-[9px] px-1.5 py-0.5 rounded uppercase tracking-wider font-semibold ${b.stock_only ? "bg-[#7A2E18] text-white" : "bg-[#E8EEF8] text-[#0B2B66]"}`}>
                       {b.stock_only ? "Stock only" : "Customers"}
@@ -425,7 +427,7 @@ function PrintTab() {
   const [batches, setBatches] = useState([]);
   const [batchId, setBatchId] = useState("");
   const [paper, setPaper] = useState("A4");
-  useEffect(() => { api.get("/qr-batches").then(r => setBatches((r.data || []).filter(b => !b.stock_only))); }, []);
+  useEffect(() => { api.get("/qr-batches").then(r => setBatches(r.data || [])); }, []);
   const print = () => {
     if (!batchId) { toast.error("Pick a batch"); return; }
     const token = localStorage.getItem("rescigo_token");
@@ -912,7 +914,8 @@ function BulkChallanAssign({ ids, staff, onDone, onClear }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (kind === "delivery_partner" && partners.length === 0) {
-      api.get("/qr-stock/holders?kind=delivery_partner").then(r => setPartners(r.data || [])).catch(() => {});
+      api.get("/qr-stock/holders?kind=delivery").then(r => setPartners(r.data || []))
+        .catch(e => toast.error(formatApiError(e)));
     }
   }, [kind, partners.length]);
   const list = kind === "field_staff" ? staff : partners;

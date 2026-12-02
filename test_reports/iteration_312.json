@@ -1,0 +1,44 @@
+{
+  "summary": "Iter 312: tested stock_only QR batch channel and bulk challan assignment, backend and UI. Working: create batch with stock_only (default false); PATCH /qr-batches/{id}/channel as superadmin and manager; assign-range returns 400 on a stock_only batch and works on a customer batch; customer bag pricing skips stock_only batches; allocate returns 400 on a non stock_only batch and works on a stock_only one; bulk-assign to field_staff (delivered challans skipped, unknown id gives 404, bad date gives 422). UI working: Generate channel buttons, Batches badge toggle after confirm, Customer Assign lists only customer batches, Assign Stock lists only Stock only batches, challan checkboxes / select-all / bulk bar / assign to field staff (Staff column and OUT FOR DELIVERY update, delivered row has no checkbox). BROKEN: the delivery_partner path of bulk challan assign does not work end to end.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/delivery-challans/bulk-assign (assignee_kind=delivery_partner)", "issue": "Looks up the assignee in db.delivery_partners, a collection that is empty and not used anywhere else. Partners shown by /qr-stock/holders?kind=delivery come from gig_partners + partner_delivery_staff, e.g. Ravi Kumar feb8ea53-..., and get 404 'Assignee not found'. Fix: resolve delivery_partner ids with qr_stock_routes._holders(tid, 'delivery').", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "PATCH /api/qr-batches/{id}/channel", "issue": "No guard or warning when bags in the batch are already stocked or assigned. Flipping a partly allocated batch back to Customers frees its remaining generated bags for customers. Acceptable, but consider showing counts in the confirm."},
+      {"endpoint": "POST /api/delivery-challans/bulk-assign", "issue": "Challans with an unknown status (e.g. cancelled) still get new assignee and date fields; only 'delivered' is skipped."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "BulkChallanAssign (QrInventory.jsx ~L915)", "issue": "Calls GET /qr-stock/holders?kind=delivery_partner, but the backend Kind literal is 'delivery', so it returns 422. The error is swallowed by .catch(() => {}), so the 'Delivery partner' dropdown is always empty ('Choose partner…' only). Fix: use kind=delivery.", "selector": "[data-testid='qr-challan-bulk-assignee']", "priority": "HIGH"},
+      {"component": "PrintTab (QrInventory.jsx L428)", "issue": "Print Center filters out stock_only batches (filter(b => !b.stock_only)), so admins cannot print QR labels for retailer/field-staff stock batches from Print Center (only the per-row Print link in Batches works). Probably not intended.", "selector": "[data-testid='qr-print-tab']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Challan bulk assign to delivery partner", "issue": "Two bugs together (wrong holders kind in the UI, wrong collection in the backend) make the partner option unusable", "affected_selectors": ["qr-challan-bulk-kind", "qr-challan-bulk-assignee"]}
+    ],
+    "design_issues": [
+      {"screen": "Generate tab", "issues": ["After Generate the page jumps to Batches (onDone), so the qr-gen-result confirmation is never visible. Only the toast confirms. Minor."]},
+      {"screen": "Batches tab", "issues": ["The channel badge is clickable for office_staff too, but the backend returns 403 for that role. Hide or disable it for roles other than superadmin/admin/manager."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter312_stock_only_bulk_challan.py", "/app/backend/tests/mint_tokens_iter312.py", "/app/backend/tests/iter312_ui_seed.py", "/app/test_reports/pytest/iter312.xml"],
+  "action_items": [
+    "Backend bulk_assign_challans: for delivery_partner, look up the assignee in gig_partners + partner_delivery_staff (reuse _holders(tid,'delivery')) instead of db.delivery_partners",
+    "Frontend BulkChallanAssign: change /qr-stock/holders?kind=delivery_partner to kind=delivery and surface errors instead of a silent catch",
+    "Decide whether Print Center should list stock_only batches (currently hidden)",
+    "Hide or disable the batch channel toggle for office roles"
+  ],
+  "critical_code_review_comments": [
+    "qr_routes.py is ~2000 lines; split challan routes into their own module",
+    "Holder lookup logic is duplicated or diverging between qr_stock_routes._holders and bulk-assign; keep one source of truth",
+    "The office_staff token minted for tests got 401 on PATCH channel (not 403); the test accepts 401/403. Probably that account's session/2FA state, not checked further"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter312_stock_only_bulk_challan.py", "/app/backend/tests/mint_tokens_iter312.py", "/app/backend/tests/iter312_ui_seed.py"],
+  "success_rate": {"backend": "86% (12/14; both failures are the delivery-partner bug)", "frontend": "~88% (all flows pass except the delivery-partner dropdown)"},
+  "seed_data_creation": "TEST_ customer, TEST_ZT*/ZU*/ZV* batches (count<=10) and TEST-312/TEST-UI312 challans were created and deleted by id afterwards (verified 0 left). One extra customer-channel batch TEST_ZTUI_CUST was created by the UI run and removed by the --cleanup script. No field_staff or real data changed. Bulk-assign was run only on TEST_ challans.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Mint tokens: cd /app/backend && set -a; . ./.env; set +a; PYTHONPATH=. python tests/mint_tokens_iter312.py (writes /tmp/iter312_tokens.json). Then REACT_APP_BACKEND_URL=... pytest tests/test_iter312_stock_only_bulk_challan.py (it cleans up after itself). For UI: PYTHONPATH=. python tests/iter312_ui_seed.py (writes /tmp/iter312_ui.json with token+user for localStorage rescigo_token/rescigo_user), and run with --cleanup afterwards. The only delivery holder in the DB is partner_delivery_staff 'Ravi Kumar' feb8ea53-...; gig_partners and delivery_partners are empty.",
+  "rca of the issue": "Delivery partner bulk assign: frontend asks for holders kind 'delivery_partner' (422, error swallowed) and the backend checks the non-existent delivery_partners collection, while the holder source of truth is gig_partners + partner_delivery_staff (qr_stock_routes._holders kind 'delivery'). Reproduce: POST /api/delivery-challans/bulk-assign {assignee_kind:'delivery_partner', assignee_id:'feb8ea53-64fe-4816-8463-f21d50f74ab2'} returns 404."
+}
