@@ -1,0 +1,44 @@
+{
+  "summary": "Frontend-only test of (1) the custom range option in QR Customer Assign, (2) route optimise and map view in the Field Staff app deliveries tab at 390px, and (3) the same in Partner portal deliveries (/service-partner/deliveries). Seed script tests/iter314_ui_seed.py created 3 TEST_ customers with GPS, a TEST_ZRA batch of 60 bags, 3 challans bulk-assigned to Suresh T and 3 partner delivery_tasks with delivery_lat/lng. Geolocation was granted at 10.52,76.21. Results. QR custom range: the auto/custom toggle works and the start field is prefilled with the next free number. End = start+qty-1 with the ZRA prefix. Out-of-batch values (above or below) show qr-assign-range-error and disable submit, and an empty start disables submit. A range overlapping assigned codes gives the toast '5 bag(s) in this range are not available (first: ZRA274815 → assigned)'. A free custom range (skipping the first 5 free codes) created DC-000013 with ZRA274780–ZRA274789, confirmed in the DB. Staff app: the toolbar shows optimise/list/map/Navigate all. Optimise gave the correct nearest-next order (B=1, C=2, A=3), with the toast 'Route optimised · 3 stops' and ≈13.3 km. The Today/Backlog/Upcoming sections are replaced by Route order, the order persists after reload (localStorage), and Original order restores the sections and clears the key. The map shows numbered markers 1-3 plus a You marker and a dashed polyline. Clicking marker 1 opens the PIN modal for the right challan (DC-000011 / B). BUG: the Leaflet map draws above the PIN modal. Partner portal: optimise orders rows B, C, A with route numbers, the order persists after reload, marker click opens the task detail aside, and reset works. However, real partner tasks never have delivery_lat/lng before delivery, so this feature cannot work on real data (see backend_issues). All test data was cleaned up. field_staff was not touched.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "delivery_routes.py task creation (db.delivery_tasks insert ~line 96) / GET /api/service-partners/me/delivery/tasks", "issue": "Delivery tasks are created without delivery_lat/delivery_lng. Those fields are only written when the task is completed (delivery_routes.py:335 and staff_portal_routes.py:392), and at that point the task is delivered and excluded from route stops. So for every real pending task the partner 'Optimise route' shows 'None of these stops have a saved location', the map shows 'No stops with a saved location' and 'Navigate all' is hidden. The feature only worked in testing because lat/lng were seeded by hand. Fix: copy the customer's GPS (or the order's delivery address coordinates) into delivery_lat/lng when the task is created, or enrich them in list_tasks from db.customers latitude/longitude, as /staff-app/deliveries already does. Use a separate field name so it does not clash with the proof-of-delivery GPS written on completion.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/qr-bags/assign-range", "issue": "This predates this change. If some codes in the range don't exist as bag docs, len(bags) < count, but the challan still records count=body.count and cost is charged for the full count. Consider checking len(bags) == body.count."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "RouteOrder.jsx RouteMap + StaffDeliveries PinCompleteModal", "issue": "In map view, clicking a marker opens the PIN modal (fixed z-50), but the Leaflet panes (z-index 400+) are drawn over it. The PIN input, signer name and relation fields are hidden behind the map tiles; only the modal edges and the Cancel/Complete buttons show. Tiles are pointer-events:none, so clicks still reach the input, but the user cannot see what they type. Markers, the zoom control and the polyline do capture clicks over the modal. The same stacking problem can push the map over the partner portal sticky header (z-30). Fix: add 'relative z-0' (or 'isolate') to the map wrapper div in RouteMap (data-testid {prefix}-map), or switch view back to list when the modal opens.", "selector": "[data-testid=staff-deliveries-map], [data-testid=staff-delivery-pin-modal]", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "Partner deliveries route optimise/map", "issue": "Works only with seeded delivery_lat/lng; real tasks carry no coordinates (see backend critical).", "affected_selectors": ["partner-deliveries-optimize", "partner-deliveries-map", "partner-deliveries-google-maps"]}
+    ],
+    "design_issues": [
+      {"screen": "QR Customer Assign · custom range", "issues": ["After a successful custom assign, the start field keeps the just-assigned start (e.g. 274780). Clicking submit again would hit a backend 'not available' error. Consider clearing the start or moving it to the next free number after success.", "The only inline validation is 'outside this batch'. A free/overlap check happens only via the backend toast. That is acceptable, but a live preview of free codes would help."]},
+      {"screen": "RouteMap", "issues": ["<Fit pts={line}/> gets a new array on every render, so fitBounds runs again on every parent re-render (e.g. opening or closing the PIN modal or selecting a task). Any pan or zoom the user made is lost. Memoise `line` or fit only when the ordered ids change."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/iter314_ui_seed.py"],
+  "action_items": [
+    "HIGH: Populate delivery_lat/delivery_lng (from customer GPS / order address) on delivery_tasks at creation, or enrich them in GET /service-partners/me/delivery/tasks. Otherwise partner route optimise and map never work on real data.",
+    "HIGH: Fix the Leaflet map drawing over the PIN modal (and sticky headers). Add 'relative z-0' or 'isolate' to the RouteMap wrapper div in components/RouteOrder.jsx.",
+    "LOW: Memoise the RouteMap fit points so the map doesn't re-fit on every re-render.",
+    "LOW: Reset or advance the custom start after a successful custom-range assign.",
+    "LOW: The partner order localStorage key uses a UTC date (toISOString) while the staff key uses the local date, and neither key is scoped per user/partner (shared devices). Consider `${prefix}_${userId}_${localDate}`."
+  ],
+  "critical_code_review_comments": [
+    "RouteOrder.jsx: the map wrapper has no stacking context, so the Leaflet z-indexes leak out (see the HIGH UI bug).",
+    "RouteOrder.jsx: Fit useEffect depends on `pts`, which is a new array every render.",
+    "PartnerDeliveries.jsx line 37: the storage key uses a UTC date; StaffDeliveries uses todayIsoLocal(). Make them consistent.",
+    "QrInventory.jsx is 1497 lines. It should be split (AssignTab and the others into their own files).",
+    "QrInventory AssignTab: canSubmit checks count <= batch.available but not that the custom range is free. The backend enforces it (verified)."
+  ],
+  "updated_files": ["/app/backend/tests/iter314_ui_seed.py (new seed/cleanup helper, test-only)"],
+  "success_rate": {"backend": "skipped (frontend only)", "frontend": "90% (all requested flows work; 1 visual overlay bug; partner feature blocked on real data by missing coordinates)"},
+  "seed_data_creation": "Created with tests/iter314_ui_seed.py: 3 TEST_RouteCust customers with GPS, TEST_ZRA batch (60 bags), challans DC-000010..13, and 3 TEST_ORD partner delivery_tasks for partner 2954eaef (Apollo Pharmacy MG Road). All removed with --cleanup (customers, challans, invoices, bags, batch, tasks = 0 left). field_staff Suresh T untouched. Audit log entries remain.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Seed: cd /app/backend && set -a; . ./.env; set +a; REACT_APP_BACKEND_URL=<url> PYTHONPATH=. python tests/iter314_ui_seed.py, which writes /tmp/iter314_ui.json (admin token+user for localStorage rescigo_token/rescigo_user, staff_tok for rescigo_staff_token, ptok for rescigo_partner_token, challan_ids/task_ids in order A(far), B(near), C(mid)). Run --cleanup afterwards. Grant geolocation 10.52,76.21, after which the expected route order is B, C, A. The staff order key is rescigo_delivery_order_<localdate>; the partner key is rescigo_partner_delivery_order_<utcdate>. Partner route is /service-partner/deliveries. To retest the overlay fix: in staff map view click marker 1 and screenshot the PIN modal. The input must be visible above the map."
+}

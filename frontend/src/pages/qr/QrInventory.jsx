@@ -575,6 +575,7 @@ function AssignTab({ onDone, gotoChallans, prefill, onPrefillConsumed }) {
         source_bag_request_id: f.source_bag_request_id,
       });
       setResult(r.data);
+      setCustomStart(""); setRangeMode("auto");
       toast.success(`Assigned ${r.data.assigned_count} bags · Challan ${r.data.challan_no} auto-created`);
       api.get("/qr-batches").then(rr => setBatches((rr.data || []).filter(b => !b.stock_only)));
       onDone?.();

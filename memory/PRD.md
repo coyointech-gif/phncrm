@@ -13908,3 +13908,8 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 ## 2026-12-02 · Stock Return (iter 313)
 - POST /api/qr-stock/packets/return {packet_ids, reason}: in_stock packets → returned (reason/by/at); their bags → generated (free stock, re-allocatable); sold/returned skipped; dedupes ids.
 - Assign Stock tab: packet checkboxes (in stock only), holder + status filters, return bar with reason + confirm; rows show "Returned · reason".
+
+## 2026-12-02 · Custom QR range + delivery route optimise (iter 314)
+- Customer Assign: Auto assign / Custom range (start no. + qty → end auto; validates batch range; backend checks codes free).
+- components/RouteOrder.jsx (useRouteOrder, RouteToolbar, RouteMap): nearest-next route from GPS, saved per day in localStorage, Leaflet map with numbered stops, "Navigate all" Google Maps multi-stop link.
+- Used in staff app Deliveries (challans, customer GPS) and partner portal Deliveries (delivery_tasks; list endpoint fills delivery_lat/lng from customer GPS when missing).

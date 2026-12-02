@@ -115,13 +115,13 @@ export function RouteToolbar({ stops, ordered, optimized, save, view, setView, t
 export function RouteMap({ ordered, onOpen, testPrefix }) {
   const [me, setMe] = useState(null);
   useEffect(() => { getPos().then(setMe).catch(() => {}); }, []);
-  const located = ordered.filter((s) => s.lat != null && s.lng != null);
-  const line = [...(me ? [[me.lat, me.lng]] : []), ...located.map((s) => [s.lat, s.lng])];
+  const located = useMemo(() => ordered.filter((s) => s.lat != null && s.lng != null), [ordered]);
+  const line = useMemo(() => [...(me ? [[me.lat, me.lng]] : []), ...located.map((s) => [s.lat, s.lng])], [me, located]);
   if (!located.length) {
     return <div className="p-6 text-center text-sm text-[#8A8780] bg-white border border-[#E5E2D9] rounded-lg" data-testid={`${testPrefix}-map-empty`}>No stops with a saved location</div>;
   }
   return (
-    <div className="h-[60vh] rounded-lg overflow-hidden border border-[#E5E2D9]" data-testid={`${testPrefix}-map`}>
+    <div className="relative z-0 isolate h-[60vh] rounded-lg overflow-hidden border border-[#E5E2D9]" data-testid={`${testPrefix}-map`}>
       <MapContainer center={[located[0].lat, located[0].lng]} zoom={12} className="h-full w-full">
         <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap"/>
         <Fit pts={line}/>

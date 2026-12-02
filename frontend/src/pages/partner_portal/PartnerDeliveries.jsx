@@ -34,7 +34,7 @@ export default function PartnerDeliveries() {
     lng: t.delivery_lng != null ? Number(t.delivery_lng) : null,
     title: t.customer_name || t.order_no, subtitle: t.order_no,
   })), [tasks]);
-  const { ordered, optimized, save } = useRouteOrder(stops, `rescigo_partner_delivery_order_${new Date().toISOString().slice(0, 10)}`);
+  const { ordered, optimized, save } = useRouteOrder(stops, `rescigo_partner_delivery_order_${new Date().toLocaleDateString("en-CA")}`);
   const shownTasks = useMemo(() => {
     if (!optimized) return tasks;
     const idx = new Map(ordered.map((o, i) => [o.id, i]));

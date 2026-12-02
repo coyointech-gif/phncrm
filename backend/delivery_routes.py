@@ -197,6 +197,15 @@ async def list_tasks(status: Optional[str] = None,
         q["status"] = status
     rows = await db.delivery_tasks.find(q, {"_id": 0}).sort(
         "created_at", -1).to_list(500)
+    need = list({r["customer_id"] for r in rows if r.get("customer_id") and r.get("delivery_lat") is None})
+    if need:
+        gps = {c["id"]: c async for c in db.customers.find(
+            {"tenant_id": ctx["partner"]["tenant_id"], "id": {"$in": need}},
+            {"_id": 0, "id": 1, "latitude": 1, "longitude": 1})}
+        for r in rows:
+            c = gps.get(r.get("customer_id")) if r.get("delivery_lat") is None else None
+            if c and c.get("latitude") is not None:
+                r["delivery_lat"], r["delivery_lng"] = c["latitude"], c.get("longitude")
     counts = {s: 0 for s in TASK_STATUSES}
     for r in rows:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
