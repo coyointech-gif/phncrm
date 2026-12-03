@@ -125,12 +125,17 @@ export function BulkActionBar({ ids, etas, staff, onDone }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const needDate = act && act !== "reassign";
+  const needStaff = act === "assign" || act === "reassign";
+  const needReason = act === "reschedule" || act === "reassign";
   const run = async () => {
     setBusy(true);
     try {
       const r = await api.post("/operations/sr-route/bulk-action", {
         action: act, sr_ids: ids, etas: act === "assign" ? etas : [], date: form.date || null,
-        slot: form.slot || null, staff_id: form.staff_id || null, reason: form.reason.trim() || null,
+        slot: act === "assign" ? null : form.slot || null,
+        staff_id: needStaff ? form.staff_id || null : null,
+        reason: needReason ? form.reason.trim() || null : null,
       });
       setResult(r.data); setAct(null);
       toast.success(`${r.data.ok_count} done · ${r.data.skipped.length} skipped`);
@@ -138,15 +143,15 @@ export function BulkActionBar({ ids, etas, staff, onDone }) {
     } catch (e) { toast.error(formatApiError(e)); }
     setBusy(false);
   };
-  const needDate = act && act !== "reassign";
-  const needStaff = act === "assign" || act === "reassign";
-  const needReason = act === "reschedule" || act === "reassign";
   return (
     <div className="border-t border-[#E5E2D9] bg-white px-3 py-2 space-y-2" data-testid="srp-bulk-bar">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-semibold text-[#1A1A1A]" data-testid="srp-bulk-count">{ids.length} selected</span>
         {ACTIONS.map(([k, l]) => (
-          <button key={k} disabled={!ids.length} onClick={() => { setAct(k); setResult(null); }} data-testid={`srp-bulk-${k}`}
+          <button key={k} disabled={!ids.length} onClick={() => {
+            if (ids.length > 200) return toast.error("Select up to 200 requests per bulk action");
+            setForm({ date: "", slot: "", staff_id: "", reason: "" }); setAct(k); setResult(null);
+          }} data-testid={`srp-bulk-${k}`}
                   className="h-8 px-3 rounded-md border border-[#2D5A27] text-[#2D5A27] text-[11px] font-semibold hover:bg-[#F0F7EE] disabled:opacity-40">{l}</button>
         ))}
       </div>

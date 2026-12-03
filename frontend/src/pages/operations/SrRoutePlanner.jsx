@@ -204,6 +204,11 @@ export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange 
     .then(r => setReqs((r.data.days || []).flatMap(d => d.requests)))
     .catch(e => toast.error(formatApiError(e)));
   const shownReqs = useMemo(() => applyPlannerFilters(reqs, pf), [reqs, pf]);
+  useEffect(() => {
+    if (!reqs.length) return;
+    const vis = new Set(shownReqs.map(r => r.id));
+    setSelected(s => { const n = new Set([...s].filter(id => vis.has(id))); return n.size === s.size ? s : n; });
+  }, [shownReqs]); // eslint-disable-line react-hooks/exhaustive-deps
   const bulkIds = plan ? plan.stops.map(s => s.id) : [...selected];
   const bulkEtas = plan ? plan.stops.map(s => s.eta) : [];
   const loadDepots = () => api.get("/operations/route-depots").then(r => setDepots(r.data)).catch(() => {});

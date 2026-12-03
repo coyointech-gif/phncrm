@@ -984,7 +984,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
         {data && data.total_requests > 0 && compact && (
           <div className="divide-y divide-[#F0ECE3] border border-[#F0ECE3] rounded" data-testid="sr-inbox-compact-list">
             {shownRows.map(r => openIds.has(r.id) ? (
-              <div key={r.id} className="bg-[#FBFAF7]" data-testid={`sr-inbox-open-${r.id}`}>
+              <div key={r.id} className="bg-[#FBFAF7]" data-testid={`sr-inbox-expanded-${r.id}`}>
                 {r.status === "COMPLETED" ? <CompletedSrRow r={r}/> : (
                   <SrInboxRow r={r} showDate picked={picked.has(r.id)} onPick={() => togglePick(r.id)}
                               onAssign={setAssignFor} onReschedule={setRescheduleFor} onQuickAssign={quickAssign}/>

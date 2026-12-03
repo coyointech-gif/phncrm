@@ -1,0 +1,43 @@
+{
+  "summary": "Tested the Service Requests Phase 1 work on backend and frontend. Backend pytest passes 13 of 14. Bulk-action validation, skip reasons (not found, completed, cancelled, wrong state, same staff), schedule, reschedule, assign (with task, sequence and route_seq), reassign with a new date, assign on an already-scheduled SR, and the sr-inbox source param (customer, staff, all) all work. The one failure: reassigning a scheduled SR that has no task does not create a task, so the new staff never sees it in the staff app. The UI works end to end: inbox search, per-row Expand and Minimise, Expand view and Minimise list, main table live search with customer suggestions, week strip counts (they match the DB), the Undated group (1014), week-error with Retry, Map & route source toggle (default All), staff, prepaid, district multi-select, LSGD and zone filters, radius selection (3 within 2 km, '485 left out (no location)'), all four bulk actions with done/skipped summaries, and Assign after Optimize route (tasks sequenced 1, 2, 3 with ETAs). Found one real UI bug: the bulk dialog form keeps its values between actions.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/operations/sr-route/bulk-action (action=reassign)", "issue": "reassign_request only moves existing pending/in_progress tasks. An SR scheduled with bulk 'Schedule' (no staff, so no task) and then reassigned gets assigned_staff_id, but no db.tasks row is created, so the job never reaches the field staff app. Reproduced in pytest (test_reassign_without_existing_task_creates_task) and in the UI (TEST_UIB0/1 had 0 tasks after Reassign)."},
+      {"endpoint": "POST /api/operations/sr-route/bulk-action", "issue": "sr_ids max_length=200 returns a raw 422. In the UI, 'Select all' on the default week can select about 1019 rows, and the request then fails with a pydantic error message and no friendly guard."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "SrPlannerTools.jsx BulkActionBar", "issue": "The form state {date, slot, staff_id, reason} is never reset when a new action opens. Reproduced: Schedule (slot 09:00-12:00), then Reschedule (date 06-12), then Reassign. The reassign 'New date (optional)' came prefilled with 06-12, so the SRs were silently rescheduled. Assign hides the Slot field but still sends the stale slot: TEST_UIB2 got scheduled_slot 09:00-12:00 with no slot entered. Fix: reset the form when setAct(k) runs, and send slot only when the field is shown.", "selector": "[data-testid=srp-bulk-date], [data-testid=srp-bulk-slot]", "priority": "HIGH"},
+      {"component": "SrRoutePlanner selection", "issue": "Selected IDs are not pruned when the source toggle or filters hide rows. srp-selected-count and the bulk action can include requests that are no longer shown.", "selector": "[data-testid=srp-selected-count]", "priority": "MEDIUM"},
+      {"component": "CustomerSrInbox", "issue": "Duplicate data-testid sr-inbox-open-{id}: two elements render when one card is expanded.", "selector": "[data-testid^=sr-inbox-open-]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Week strip Undated group", "issue": "'undated' is derived from the main-list `items`, so it depends on the main table's status/priority/payment filters. For example, it vanishes when the status filter is COMPLETED, and it does not reflect the week. Consider using a dedicated query.", "affected_selectors": ["[data-testid=week-undated]"]}
+    ],
+    "design_issues": [
+      {"screen": "Map & route bulk dialog / range", "issues": ["Uses the native browser date picker (input type=date) instead of the shadcn Calendar, for srp-bulk-date, srp-from, srp-to and srp-date."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter317_sr_bulk_actions.py", "/app/backend/tests/ui_fixture_iter317_bulk.py", "/app/test_reports/pytest/pytest_iter317.xml"],
+  "action_items": [
+    "BulkActionBar: reset the form when an action opens, and do not send hidden fields (slot on assign, date on reassign unless the user entered it)",
+    "bulk reassign: when an SR has no pending/in_progress task, create one for the new staff (_create_task_for_request) and set task_id",
+    "Prune `selected` to the visible shownReqs when filters or source change, or show a hidden-selected count",
+    "Guard against more than 200 selected in the UI (or chunk the requests) instead of surfacing a raw 422",
+    "Remove the duplicate sr-inbox-open-{id} testid"
+  ],
+  "critical_code_review_comments": [
+    "ServiceRequestList.jsx is 1907 lines; split CustomerSrInbox and WeekStrip into their own modules",
+    "bulk assign: eta_by uses body.etas only when its length equals sr_ids, otherwise it falls back to body.slot. The UI always sends a slot (stale) for assign, which overrides ETAs when no plan exists",
+    "sr-inbox source=all with the default week returns about 1019 rows (1000+ undated test SRs). This is fine now, but the to_list(2000) cap could silently truncate in production"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter317_sr_bulk_actions.py", "/app/backend/tests/ui_fixture_iter317_bulk.py"],
+  "success_rate": {"backend": "93% (13/14)", "frontend": "90% (all requested flows work; stale-form bug in the bulk dialog)"},
+  "seed_data_creation": "TEST_ customers, field staff and SRs were inserted directly and deleted by id afterwards, together with their tasks, popups, notifications, reschedule/reassign history and route plans (verified 0 left). No seeded or real data was modified.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Auth: JWT at /app/memory/.tok. Set localStorage rescigo_token and rescigo_user. Backend regression: cd /app/backend && pytest tests/test_iter317_sr_bulk_actions.py -p no:xdist. The tests are ordered and module-scoped, and seed and clean up their own data. For the UI bulk flow: python tests/ui_fixture_iter317_bulk.py seed|show|clean. This creates 4 TEST_UIB SRs dated today near 10.52,76.21 (the 3rd is about 22 km away, for the radius test) and a TEST_UIBulk Staff. Open /operations/service-requests and click sr-inbox-map-route.",
+  "rca of the issue": "Stale form: BulkActionBar keeps a single useState form for every action and never clears it in the onClick that calls setAct(k). run() always sends form.date and form.slot, even for fields the current dialog does not show. Missing task on reassign: reassign_request (service_requests_routes.py:1505) only cascades to existing tasks, and bulk 'schedule' calls schedule_request without staff or auto_create_task, so no task ever exists."
+}

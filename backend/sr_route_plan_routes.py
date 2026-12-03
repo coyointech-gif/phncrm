@@ -381,6 +381,14 @@ async def bulk_action(body: BulkActionIn, user: dict = Depends(MANAGE)):
                 if body.date and body.date != srs[rid].get("scheduled_date"):
                     await reschedule_request(rid, RescheduleIn(new_date=body.date, new_slot=body.slot, reason=reason,
                                                                notify_customer=True, notify_staff=True), user)
+                if not await db.tasks.count_documents({"tenant_id": tid, "service_request_id": rid,
+                                                        "status": {"$in": ["pending", "in_progress"]}}):
+                    fresh = await db.service_requests.find_one({"id": rid, "tenant_id": tid}, {"_id": 0})
+                    task_id = await _create_task_for_request(tid, fresh, ScheduleIn(
+                        scheduled_date=fresh.get("scheduled_date") or body.date,
+                        scheduled_slot=fresh.get("scheduled_slot"), assigned_staff_id=body.staff_id,
+                        auto_create_task=True), user)
+                    await db.service_requests.update_one({"id": rid}, {"$set": {"task_id": task_id}})
             ok += 1
         except HTTPException as e:
             skipped.append({"id": rid, "request_no": srs[rid].get("request_no"), "reason": str(e.detail)})
