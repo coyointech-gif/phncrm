@@ -68,7 +68,46 @@ async def _sla_cfg(tenant_id: str) -> dict:
     }
 
 
-async def _enrich(sr: dict) -> dict:
+_TASK_FIELDS = {"_id": 0, "id": 1, "status": 1, "start_time": 1,
+                "started_at": 1, "started_by_staff_name": 1,
+                "started_by_staff_id": 1, "assigned_staff_name": 1,
+                "assigned_vehicle_id": 1, "route_id": 1, "date": 1,
+                "sequence": 1, "end_time": 1, "completed_at": 1,
+                "arrival_time": 1}
+_SR_INV_FIELDS = {"_id": 0, "id": 1, "invoice_no": 1, "status": 1,
+                  "payment_status": 1, "total": 1, "subtotal": 1,
+                  "tax_total": 1, "issued_at": 1, "issued_date": 1,
+                  "issued_on": 1, "paid_at": 1, "excess_kg": 1,
+                  "excess_total": 1, "excess_lines": 1,
+                  "prepaid": 1, "payment_source": 1,
+                  "pdf_url": 1, "public_pay_url": 1,
+                  "auto_from_request": 1}
+
+
+async def _id_map(coll, tid: str, ids: set, proj: dict) -> dict:
+    ids = [i for i in ids if i]
+    if not ids:
+        return {}
+    return {d["id"]: d async for d in coll.find({"tenant_id": tid, "id": {"$in": ids}}, proj)}
+
+
+async def _enrich_many(tid: str, rows: list) -> list:
+    """Batch version of _enrich — one query per lookup type instead of per row."""
+    pre = {
+        "extras": await _id_map(db.extra_charges, tid,
+                                {x for r in rows for x in (r.get("extra_charge_ids") or [])},
+                                {"_id": 0, "id": 1, "type": 1, "amount": 1, "description": 1, "priority": 1}),
+        "pkgs": await _id_map(db.packages, tid,
+                              {r.get("package_id") for r in rows if not r.get("package_price")},
+                              {"_id": 0, "id": 1, "price": 1, "name": 1, "billing_cycle": 1}),
+        "tasks": await _id_map(db.tasks, tid, {r.get("task_id") for r in rows}, _TASK_FIELDS),
+        "invs": await _id_map(db.invoices, tid,
+                              {r.get("invoice_id") or r.get("draft_invoice_id") for r in rows}, _SR_INV_FIELDS),
+    }
+    return [await _enrich(r, pre) for r in rows]
+
+
+async def _enrich(sr: dict, pre: Optional[dict] = None) -> dict:
     sr.pop("_id", None)
     # compute SLA flags on the fly
     now = _utcnow()
@@ -96,11 +135,14 @@ async def _enrich(sr: dict) -> dict:
     # confirmed at booking time.
     extra_ids = sr.get("extra_charge_ids") or []
     if extra_ids:
-        rows = await db.extra_charges.find(
-            {"tenant_id": sr.get("tenant_id"), "id": {"$in": extra_ids}},
-            {"_id": 0, "id": 1, "type": 1, "amount": 1,
-             "description": 1, "priority": 1},
-        ).to_list(len(extra_ids) + 5)
+        if pre is not None:
+            rows = [pre["extras"][i] for i in extra_ids if i in pre["extras"]]
+        else:
+            rows = await db.extra_charges.find(
+                {"tenant_id": sr.get("tenant_id"), "id": {"$in": extra_ids}},
+                {"_id": 0, "id": 1, "type": 1, "amount": 1,
+                 "description": 1, "priority": 1},
+            ).to_list(len(extra_ids) + 5)
         sr["extra_charges"] = [{
             "id": r["id"],
             "label": r.get("description") or r.get("type") or "Extra",
@@ -116,7 +158,7 @@ async def _enrich(sr: dict) -> dict:
     # Iter 199 — package snapshot (name + price) already stored on SR, but
     # expose the current package price for the "Confirmed package" panel.
     if sr.get("package_id") and not sr.get("package_price"):
-        pkg = await db.packages.find_one(
+        pkg = pre["pkgs"].get(sr["package_id"]) if pre is not None else await db.packages.find_one(
             {"tenant_id": sr.get("tenant_id"), "id": sr["package_id"]},
             {"_id": 0, "price": 1, "name": 1, "billing_cycle": 1},
         )
@@ -140,15 +182,8 @@ async def _enrich(sr: dict) -> dict:
             float(_pkg_price or 0) + float(_extras_total), 2,
         )
     if sr.get("task_id"):
-        task = await db.tasks.find_one(
-            {"tenant_id": sr.get("tenant_id"), "id": sr["task_id"]},
-            {"_id": 0, "id": 1, "status": 1, "start_time": 1,
-             "started_at": 1, "started_by_staff_name": 1,
-             "started_by_staff_id": 1, "assigned_staff_name": 1,
-             "assigned_vehicle_id": 1, "route_id": 1, "date": 1,
-             "sequence": 1, "end_time": 1, "completed_at": 1,
-             "arrival_time": 1},
-        )
+        task = pre["tasks"].get(sr["task_id"]) if pre is not None else await db.tasks.find_one(
+            {"tenant_id": sr.get("tenant_id"), "id": sr["task_id"]}, _TASK_FIELDS)
         if task:
             sr["task"] = {
                 "id": task.get("id"),
@@ -164,17 +199,8 @@ async def _enrich(sr: dict) -> dict:
     # Invoice snapshot — prefer finalised invoice_id, fall back to draft.
     inv_id = sr.get("invoice_id") or sr.get("draft_invoice_id")
     if inv_id:
-        inv = await db.invoices.find_one(
-            {"tenant_id": sr.get("tenant_id"), "id": inv_id},
-            {"_id": 0, "id": 1, "invoice_no": 1, "status": 1,
-             "payment_status": 1, "total": 1, "subtotal": 1,
-             "tax_total": 1, "issued_at": 1, "issued_date": 1,
-             "issued_on": 1, "paid_at": 1, "excess_kg": 1,
-             "excess_total": 1, "excess_lines": 1,
-             "prepaid": 1, "payment_source": 1,
-             "pdf_url": 1, "public_pay_url": 1,
-             "auto_from_request": 1},
-        )
+        inv = pre["invs"].get(inv_id) if pre is not None else await db.invoices.find_one(
+            {"tenant_id": sr.get("tenant_id"), "id": inv_id}, _SR_INV_FIELDS)
         if inv:
             sr["invoice"] = inv
     return sr
@@ -682,7 +708,7 @@ async def list_requests(status: Optional[str] = None, priority: Optional[str] = 
     rows = await db.service_requests.find(q, {"_id": 0}).sort(
         "created_at", -1
     ).to_list(100000)
-    rows = [await _enrich(r) for r in rows]
+    rows = await _enrich_many(user["tenant_id"], rows)
     # Iter 74 — attach each customer's declared primary_waste_types (as
     # display names) so the office SR list can render a chip row next
     # to the customer name. Batch-fetched to keep this O(1) not O(N).

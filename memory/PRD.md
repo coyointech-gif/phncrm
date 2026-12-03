@@ -13935,3 +13935,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 ## 2026-12-02 · Perf fix (production SR page 20s timeouts)
 - Deployer RCA: per-request invoices aggregation with huge customer_id $in on every SR/customer list call + typeahead saturated 500m pods; intended invoices index collided with existing reversed-key index (silently).
 - Fix: service_delay now builds one tenant-wide last-date map (single $group, ~20ms for 6k invoices) cached in-process 120s with per-tenant lock; ensure_delay_indexes removed. Delay may lag new bills by up to 2 min.
+
+## 2026-12-03 · SR list timeout fix + compact customer inbox
+- Deployer RCA: GET /api/service-requests did N+1 per-row lookups (extra_charges/packages/tasks/invoices) over 1889 SRs → >20s on Atlas. No resource upgrade needed.
+- Fix: service_requests_routes._enrich_many batch-prefetches the 4 lookups (one $in query each); output identical (verified 1936 rows).
+- Customer-made SR inbox: minimised one-line list by default (persisted localStorage sr_inbox_compact) with "Expand view" toggle (sr-inbox-expand-toggle).
+- PENDING user decision: security audit fixes (OTP returned in /public/customer|staff/login/otp responses; guessable public e-bill links).

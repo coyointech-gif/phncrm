@@ -717,6 +717,7 @@ function DayScheduleModal({ date, list, onClose }) {
 // endpoints so no extra backend was needed for actions.
 // ============================================================
 function CustomerSrInbox({ onAssign, onReschedule }) {
+  const [compact, setCompact] = useState(() => localStorage.getItem("sr_inbox_compact") !== "0");
   const [view, setView] = useState("week");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -847,6 +848,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
+  const toggleCompact = () => setCompact(v => { localStorage.setItem("sr_inbox_compact", v ? "0" : "1"); return !v; });
   return (
     <section className="bg-white border border-[#E5E2D9] rounded-md mb-5"
              data-testid="sr-inbox">
@@ -872,6 +874,10 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
             <button onClick={() => setPicked(new Set())} data-testid="sr-inbox-clear-picked"
                     className="h-9 px-2 rounded-md border border-[#E5E2D9] text-xs hover:bg-[#F7F6F2]">Clear</button>
           )}
+          <button onClick={toggleCompact} data-testid="sr-inbox-expand-toggle"
+                  className="h-9 px-3 rounded-md border border-[#E5E2D9] text-xs font-semibold text-[#2D5A27] hover:bg-[#F0F7EE]">
+            {compact ? "Expand view" : "Minimise list"}
+          </button>
           <button onClick={() => setPlannerOpen(true)} data-testid="sr-inbox-map-route"
                   className="h-9 px-3 rounded-md bg-[#7A2E18] text-white text-xs font-semibold hover:bg-[#5F2312]">
             {picked.size ? `Map & route · ${picked.size} selected` : "Map & route"}
@@ -933,7 +939,7 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
       <div className="p-3">
         {/* Iter 184 — Global live-agents radar. Sits above the day list
              so ops can search / dispatch without opening an SR. */}
-        <LiveAgentsRadar/>
+        {!compact && <LiveAgentsRadar/>}
         {data && data.total_requests > 0 && (
           <SrInboxFilters rows={allRows} f={filters} setF={setFilters} shown={shownRows.length}
                           onCsv={() => downloadSrCsv(shownRows)}/>
@@ -944,7 +950,13 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
             No customer-created service requests in this window.
           </div>
         )}
-        {data && data.total_requests > 0 && (
+        {data && data.total_requests > 0 && compact && (
+          <div className="divide-y divide-[#F0ECE3] border border-[#F0ECE3] rounded" data-testid="sr-inbox-compact-list">
+            {shownRows.map(r => <CompactSrRow key={r.id} r={r} onOpen={toggleCompact}/>)}
+            {shownRows.length === 0 && <div className="text-xs text-[#8A8780] italic p-4 text-center">No requests match these filters.</div>}
+          </div>
+        )}
+        {data && data.total_requests > 0 && !compact && (
           <div className="space-y-3">
             {sortedDays.filter(d => d.total_count > 0).map(day => (
               <SrInboxDay key={day.date} day={day} picked={picked} onPick={togglePick}
@@ -973,6 +985,22 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
                            onDone={() => { setRescheduleFor(null); load(); onReschedule?.(); }}/>
       )}
     </section>
+  );
+}
+
+function CompactSrRow({ r, onOpen }) {
+  const done = ["COMPLETED", "CANCELLED", "REJECTED"].includes(r.status);
+  return (
+    <div className={`flex items-center gap-3 px-3 py-1.5 text-xs ${done ? "opacity-60" : ""}`} data-testid={`sr-inbox-compact-${r.id}`}>
+      <span className="font-mono text-[10px] text-[#8A8780] w-20 shrink-0">{r.request_no}</span>
+      <span className="text-[10px] text-[#5C5A55] w-24 shrink-0 truncate">{r.package_name || r.service_category}</span>
+      <span className="font-medium text-[#1A1A1A] truncate min-w-0 flex-1">{r.customer_name}</span>
+      <span className="text-[10px] text-[#5C5A55] w-24 shrink-0">{r.scheduled_date || r.preferred_date || ""}</span>
+      <span className="text-[10px] font-semibold w-24 shrink-0">{r.status}</span>
+      <DelayChip info={r.service_delay} faded={done} testid={`sr-inbox-compact-delay-${r.id}`}/>
+      <button onClick={onOpen} className="text-[10px] text-[#2D5A27] font-semibold hover:underline shrink-0"
+              data-testid={`sr-inbox-compact-open-${r.id}`}>Expand</button>
+    </div>
   );
 }
 
