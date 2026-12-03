@@ -1,3 +1,5 @@
+import asyncio
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
@@ -7,6 +9,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 BANDS = ["0-7", "8-14", "15-24", "25-30", "over_30", "never"]
 _DEAD_INVOICE = ["cancelled", "void", "voided", "draft", "deleted", "rejected"]
 _DEAD_HEALTH = ["cancelled", "no_show", "rejected"]
+_TTL = 120
+_cache: dict = {}
+_locks: dict = {}
 
 
 def band_of(days: Optional[int]) -> str:
@@ -49,11 +54,27 @@ async def _max_dates(coll, match: dict, date_expr) -> dict:
     return out
 
 
-async def waste_last_dates(tid: str, cids: Iterable[str]) -> dict:
-    ids = [c for c in set(cids) if c]
-    if not ids:
-        return {}
-    match = {"tenant_id": tid, "customer_id": {"$in": ids},
+async def _cached(key: tuple, build) -> dict:
+    hit = _cache.get(key)
+    if hit and time.monotonic() - hit[0] < _TTL:
+        return hit[1]
+    lock = _locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        hit = _cache.get(key)
+        if hit and time.monotonic() - hit[0] < _TTL:
+            return hit[1]
+        data = await build()
+        _cache[key] = (time.monotonic(), data)
+        return data
+
+
+def invalidate(tid: str) -> None:
+    _cache.pop(("waste", tid), None)
+    _cache.pop(("health", tid), None)
+
+
+async def _waste_map(tid: str) -> dict:
+    match = {"tenant_id": tid, "customer_id": {"$nin": [None, ""]},
              "status": {"$nin": _DEAD_INVOICE},
              "payment_status": {"$nin": ["draft", "cancelled"]}}
     expr = {"$ifNull": [{"$cond": [{"$gt": ["$service_date", ""]}, "$service_date", None]}, "$date", ""]}
@@ -72,11 +93,8 @@ def _first_ist(*fields: str) -> dict:
     return {"$ifNull": [*[_ist_day(f) for f in fields], ""]}
 
 
-async def health_last_dates(tid: str, cids: Iterable[str]) -> dict:
-    ids = [c for c in set(cids) if c]
-    if not ids:
-        return {}
-    base = {"tenant_id": tid, "customer_id": {"$in": ids}, "status": {"$nin": _DEAD_HEALTH},
+async def _health_map(tid: str) -> dict:
+    base = {"tenant_id": tid, "customer_id": {"$nin": [None, ""]}, "status": {"$nin": _DEAD_HEALTH},
             "$or": [{"status": "completed"}, {"payment_status": {"$in": ["paid", "refunded"]}}]}
     hsr = await _max_dates(db.health_service_requests, base,
                            _first_ist("$scheduled_at", "$payment.paid_at", "$updated_at", "$created_at"))
@@ -88,7 +106,10 @@ async def health_last_dates(tid: str, cids: Iterable[str]) -> dict:
     return hsr
 
 
-async def ensure_delay_indexes() -> None:
-    await db.invoices.create_index([("tenant_id", 1), ("customer_id", 1)])
-    await db.health_service_requests.create_index([("tenant_id", 1), ("customer_id", 1)])
-    await db.health_bookings.create_index([("tenant_id", 1), ("customer_id", 1)])
+async def waste_last_dates(tid: str, cids: Iterable[str] = ()) -> dict:
+    return await _cached(("waste", tid), lambda: _waste_map(tid))
+
+
+async def health_last_dates(tid: str, cids: Iterable[str] = ()) -> dict:
+    return await _cached(("health", tid), lambda: _health_map(tid))
+

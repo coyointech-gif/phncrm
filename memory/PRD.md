@@ -13931,3 +13931,7 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Frontend: components/ServiceDelay.jsx (DelayChip, DelayFilter + legend, sortByDelay); Customers list two columns + filters + sort + Export CSV; Ops SR table + Customer SR inbox chips/filter/sort/CSV; Health Command Centre SR tab chips/filter/sort.
 - /auth/me no longer returns phone_crm_passcode_* fields.
 - Phase 2: Overdue customers dashboard card by band × district/LSGD. Phase 3: WhatsApp reminders after 30 days + per-package thresholds.
+
+## 2026-12-02 · Perf fix (production SR page 20s timeouts)
+- Deployer RCA: per-request invoices aggregation with huge customer_id $in on every SR/customer list call + typeahead saturated 500m pods; intended invoices index collided with existing reversed-key index (silently).
+- Fix: service_delay now builds one tenant-wide last-date map (single $group, ~20ms for 6k invoices) cached in-process 120s with per-tenant lock; ensure_delay_indexes removed. Delay may lag new bills by up to 2 min.
