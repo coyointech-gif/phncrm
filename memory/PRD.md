@@ -13941,3 +13941,11 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Fix: service_requests_routes._enrich_many batch-prefetches the 4 lookups (one $in query each); output identical (verified 1936 rows).
 - Customer-made SR inbox: minimised one-line list by default (persisted localStorage sr_inbox_compact) with "Expand view" toggle (sr-inbox-expand-toggle).
 - PENDING user decision: security audit fixes (OTP returned in /public/customer|staff/login/otp responses; guessable public e-bill links).
+
+## 2026-12-03 · SR search, single expand, week schedule, Map & route bulk actions (iter 317–318)
+- Customer search (name / ID-code / phone, ignores spaces & +91) on inbox (sr-inbox-search) and main table (live filter + suggestions).
+- Inbox compact list: per-row Expand/Minimise; Expand view / Minimise list for all.
+- Week strip: excludes cancelled/deleted/rejected, Undated group, visible error + Retry. Prod emptiness = 20s timeout (fixed by batch enrichment), date format fine.
+- /api/operations/sr-inbox?source=customer|staff|all (cap 2000).
+- Map & route (SrPlannerTools.jsx): source toggle, filters (field staff assigned/responsible, prepaid, district multi, LSGD, health zone), radius selection with circle, bulk bar → POST /api/operations/sr-route/bulk-action (schedule/reschedule/assign/reassign, skip reasons, ≤200; assign uses optimized order/ETAs and creates tasks; reassign creates task if missing).
+- Phase 2: saved filter presets, radius by dropped pin, auto best stop order per staff. Phase 3: WhatsApp notices on schedule/move, load-balancing, drag-drop weekly schedule.

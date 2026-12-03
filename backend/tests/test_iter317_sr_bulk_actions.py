@@ -174,7 +174,17 @@ class TestFlow:
         assert get_sr(s["n1"])["assigned_staff_id"] == st[1]
         n = mdb.tasks.count_documents({"tenant_id": TID, "service_request_id": s["n1"],
                                        "assigned_staff_id": st[1]})
-        assert n >= 1, "Reassign of a scheduled SR without a task created no task for the field staff"
+        assert n == 1, f"Expected exactly 1 task for new staff, got {n}"
+        t = mdb.tasks.find_one({"tenant_id": TID, "service_request_id": s["n1"]}, {"_id": 0})
+        sr = get_sr(s["n1"])
+        assert sr.get("task_id") == t["id"], "service_requests.task_id not set to created task"
+        assert t["status"] == "pending" and t["date"] == sr.get("scheduled_date")
+        # Reassign again -> must move the task, not create a second one
+        r = post({"action": "reassign", "staff_id": st[0], "reason": "TEST_swap2", "sr_ids": [s["n1"]]})
+        assert r.status_code == 200 and r.json()["ok_count"] == 1, r.text
+        tasks = list(mdb.tasks.find({"tenant_id": TID, "service_request_id": s["n1"],
+                                     "status": {"$in": ["pending", "in_progress"]}}, {"_id": 0}))
+        assert len(tasks) == 1 and tasks[0]["assigned_staff_id"] == st[0], tasks
 
     def test_assign_scheduled_sr_reschedules_to_new_staff(self, seed):
         s, st = seed["srs"], seed["staff"]

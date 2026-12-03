@@ -1,0 +1,33 @@
+{
+  "summary": "Retest of iteration 317 fixes. All requested items pass. Backend: test_iter317_sr_bulk_actions.py 14/14 (reassign-without-task now creates exactly one pending task for the new staff, sets service_requests.task_id, and a second reassign moves that task instead of duplicating). UI (Playwright on public URL with TEST_UIB fixture): inbox search, per-row Expand/Minimise, sr-inbox-expanded-{id} present once and sr-inbox-open-{id} unique; inbox-picked SR stays selected when Map & route opens (1 selected); source toggle prunes selection (3 -> customer 1 -> staff 0) and srp-bulk-count matches; bulk dialog form is reset on every open (reschedule/reassign/assign all opened blank); payloads correct (schedule/reschedule staff_id=null, reassign date/slot=null, assign slot=null with 3 optimized ETAs); Select all (1043) + Schedule shows toast 'Select up to 200 requests per bulk action' and no dialog/422; Optimize route then Assign gave route_seq 1,2,3, ETAs 08:00/08:18/08:33, one pending task each with task_id matching. DB verified, all TEST data cleaned (0 left).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/operations/sr-route/bulk-action (reassign)", "issue": "update_one({'id': rid}) setting task_id omits tenant_id filter (ids are UUIDs so low risk, but inconsistent with tenant scoping elsewhere)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Bulk Reschedule with blank slot", "issue": "Slot is optional and blank sends slot=null, which clears an existing scheduled_slot (TEST_UIB0-2 lost 09:00-12:00 after a date-only reschedule). Confirm this is intended; otherwise keep the existing slot when blank.", "affected_selectors": ["[data-testid=srp-bulk-slot]"]}
+    ],
+    "design_issues": [
+      {"screen": "Map & route", "issues": ["Still uses native input type=date for srp-bulk-date, srp-from, srp-to, srp-date (carried over from iter 317)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter317_sr_bulk_actions.py", "/app/backend/tests/ui_fixture_iter317_bulk.py", "/app/test_reports/pytest/pytest_iter318.xml"],
+  "action_items": [
+    "Optional: decide whether a blank slot on bulk Reschedule should keep the existing slot",
+    "Optional: add tenant_id to the task_id update_one in bulk reassign"
+  ],
+  "critical_code_review_comments": [
+    "Selection prune effect skips when reqs is empty, so if a range/source returns 0 rows, stale selected ids are not pruned (srp-selected-count can show N selected with an empty list). Minor edge.",
+    "ServiceRequestList.jsx is still about 1908 lines; split CustomerSrInbox and WeekStrip."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter317_sr_bulk_actions.py (strengthened reassign-without-task test: task_id match, exactly 1 task, second reassign moves it)"],
+  "success_rate": {"backend": "100% (14/14)", "frontend": "100% (all requested flows)"},
+  "seed_data_creation": "Used ui_fixture_iter317_bulk.py seed/clean (4 TEST_UIB SRs, 3 TEST_ customers, 1 TEST_UIBulk Staff). Deleted by id with their tasks/history; verified 0 left. Pytest module self-seeds and cleans.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Auth: JWT at /app/memory/.tok; set localStorage rescigo_token + rescigo_user. Backend: cd /app/backend && pytest tests/test_iter317_sr_bulk_actions.py -p no:xdist. UI fixture: python tests/ui_fixture_iter317_bulk.py seed|show|clean (state in /tmp/iter317_ui.json). Inbox opens in compact mode ('Expand view' label); TEST_UIB2 is the only customer_app SR so it appears in the inbox."
+}
