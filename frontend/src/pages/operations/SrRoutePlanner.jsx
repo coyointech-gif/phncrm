@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { MapContainer, TileLayer, CircleMarker, Marker, Polyline, Tooltip, useMapEvents, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, CircleMarker, Circle, Marker, Polyline, Tooltip, useMapEvents, useMap } from "react-leaflet";
+import { PlannerFilterBar, applyPlannerFilters, EMPTY_PF, RadiusPicker, BulkActionBar } from "./SrPlannerTools";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { toast } from "sonner";
@@ -34,7 +35,7 @@ function FitTo({ pts }) {
   return null;
 }
 
-function PlannerMap({ reqs, selected, start, plan, picking, onPick, onToggle }) {
+function PlannerMap({ reqs, selected, start, plan, picking, onPick, onToggle, circle }) {
   const located = reqs.filter(r => r.customer_location);
   const fitPts = plan ? plan.stops.map(s => [s.lat, s.lng]).concat(start ? [[start.lat, start.lng]] : [])
     : located.map(r => [r.customer_location.lat, r.customer_location.lng]);
@@ -60,6 +61,8 @@ function PlannerMap({ reqs, selected, start, plan, picking, onPick, onToggle }) 
         );
       })}
       {start && <Marker position={[start.lat, start.lng]} icon={startIcon}><Tooltip>{start.label || "Start"}</Tooltip></Marker>}
+      {circle && <Circle center={[circle.lat, circle.lng]} radius={circle.km * 1000}
+                         pathOptions={{ color: "#7A2E18", weight: 2, fillOpacity: 0.08, dashArray: "6 4" }}/>}
     </MapContainer>
   );
 }
@@ -193,12 +196,18 @@ export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange 
   const [plan, setPlan] = useState(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pf, setPf] = useState(EMPTY_PF);
+  const [radius, setRadius] = useState({ customerId: "", km: "1" });
+  const [circle, setCircle] = useState(null);
 
-  const loadReqs = () => api.get(`/operations/sr-inbox?lite=true&from_date=${range.from}&to_date=${range.to}`)
+  const loadReqs = () => api.get(`/operations/sr-inbox?lite=true&include_completed=false&source=${pf.source}&from_date=${range.from}&to_date=${range.to}`)
     .then(r => setReqs((r.data.days || []).flatMap(d => d.requests)))
     .catch(e => toast.error(formatApiError(e)));
+  const shownReqs = useMemo(() => applyPlannerFilters(reqs, pf), [reqs, pf]);
+  const bulkIds = plan ? plan.stops.map(s => s.id) : [...selected];
+  const bulkEtas = plan ? plan.stops.map(s => s.eta) : [];
   const loadDepots = () => api.get("/operations/route-depots").then(r => setDepots(r.data)).catch(() => {});
-  useEffect(() => { loadReqs(); }, [range.from, range.to]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadReqs(); }, [range.from, range.to, pf.source]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     loadDepots();
     api.get("/staff").then(r => setStaff((Array.isArray(r.data) ? r.data : r.data?.items || [])
@@ -263,16 +272,19 @@ export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange 
     <div className="fixed inset-0 z-[80] bg-black/40 flex items-stretch justify-center p-3" data-testid="sr-route-planner">
       <div className="bg-white rounded-lg w-full max-w-[1500px] flex flex-col overflow-hidden shadow-2xl">
         <header className="flex items-center justify-between px-4 py-3 border-b border-[#E5E2D9]">
-          <div className="flex items-center gap-2 font-heading text-base text-[#1A1A1A]"><MapTrifold size={18} color="#7A2E18"/>Map &amp; route · Customer-made requests</div>
+          <div className="flex items-center gap-2 font-heading text-base text-[#1A1A1A]"><MapTrifold size={18} color="#7A2E18"/>Map &amp; route · Service requests</div>
           <button onClick={onClose} data-testid="srp-close" className="h-8 w-8 rounded-md hover:bg-[#F7F6F2] inline-flex items-center justify-center"><X size={16}/></button>
         </header>
+        <PlannerFilterBar rows={reqs} staff={staff} f={pf} setF={setPf}/>
         <div className="flex-1 min-h-0 grid lg:grid-cols-[360px_1fr]">
           <aside className="p-3 space-y-3 overflow-y-auto border-r border-[#E5E2D9]">
             <div className="grid grid-cols-2 gap-2 text-[10px] uppercase tracking-[0.16em] text-[#8A8780]">
               <label>From<input type="date" value={range.from} onChange={e => setRange(r => ({ ...r, from: e.target.value }))} className={inputCls} data-testid="srp-from"/></label>
               <label>To<input type="date" value={range.to} onChange={e => setRange(r => ({ ...r, to: e.target.value }))} className={inputCls} data-testid="srp-to"/></label>
             </div>
-            <RequestPicker reqs={reqs} selected={selected} onToggle={toggle} onAll={setAll} filter={filter} setFilter={setFilter}/>
+            <RadiusPicker rows={shownReqs} radius={radius} setRadius={setRadius}
+                          onApply={(hits, c) => { setCircle(c); setSelected(new Set(hits.map(h => h.id))); }}/>
+            <RequestPicker reqs={shownReqs} selected={selected} onToggle={toggle} onAll={setAll} filter={filter} setFilter={setFilter}/>
             <div className="text-[11px] font-semibold text-[#1A1A1A]" data-testid="srp-selected-count">{selected.size} selected</div>
             <div className="grid grid-cols-2 gap-2 text-[10px] uppercase tracking-[0.16em] text-[#8A8780]">
               <label className="col-span-2">Field staff
@@ -290,9 +302,13 @@ export function SrRoutePlanner({ onClose, onDone, initialSelected, initialRange 
               <Path size={16}/>{busy && !plan ? "Optimizing…" : "Optimize route"}</button>
             {plan && <PlanResult plan={plan} needsReason={needsReason} reason={reason} setReason={setReason} busy={busy} onSchedule={schedule}/>}
           </aside>
-          <div className="p-3 min-h-[420px]" data-testid="srp-map">
-            <PlannerMap reqs={reqs} selected={selected} start={start} plan={plan} picking={mode === "pick"}
-                        onPick={setPickPt} onToggle={toggle}/>
+          <div className="flex flex-col min-h-0">
+            <div className="p-3 flex-1 min-h-[420px]" data-testid="srp-map">
+              <PlannerMap reqs={shownReqs} selected={selected} start={start} plan={plan} picking={mode === "pick"}
+                          onPick={setPickPt} onToggle={toggle} circle={circle}/>
+            </div>
+            <BulkActionBar ids={bulkIds} etas={bulkEtas} staff={staff}
+                           onDone={() => { setPlan(null); setSelected(new Set()); loadReqs(); onDone?.(); }}/>
           </div>
         </div>
       </div>

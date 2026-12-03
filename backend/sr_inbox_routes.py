@@ -372,6 +372,7 @@ async def sr_inbox(
     view: str = "week",
     lite: bool = False,
     include_completed: bool = True,
+    source: str = "customer",
     user: dict = Depends(require_roles(*STAFF_ROLES)),
 ):
     """Customer-created SRs, grouped by date, enriched with nearby-
@@ -404,8 +405,8 @@ async def sr_inbox(
     # ─── 1. Pull customer-created SRs in range ──────────────────────
     q: dict = {
         "tenant_id": tid,
-        "source": "customer_app",
         "deleted_at": {"$in": [None, ""]},
+        "status": {"$ne": "DELETED"},
         # We want either scheduled_date or preferred_date to fall
         # inside the range. Simplest: OR on both.
         # Iter 184 — ALSO include open SRs that carry no date at all
@@ -417,6 +418,10 @@ async def sr_inbox(
             {"preferred_date": {"$gte": from_date, "$lte": to_date}},
         ],
     }
+    if source == "customer":
+        q["source"] = "customer_app"
+    elif source == "staff":
+        q["source"] = {"$ne": "customer_app"}
     if include_undated:
         q["$or"].append({"$and": [
             {"$or": [{"scheduled_date": {"$in": [None, ""]}},
@@ -437,7 +442,7 @@ async def sr_inbox(
         q = {"$and": [q, {"$or": [open_q, {"status": "COMPLETED"}]}]}
     else:
         q.update(open_q)
-    srs = await db.service_requests.find(q, {"_id": 0}).to_list(1000)
+    srs = await db.service_requests.find(q, {"_id": 0}).to_list(2000)
     # Iter 196 — hide SRs that already have an invoice generated.
     # The customer request lifecycle is: created → scheduled → in
     # progress → invoice drafted / issued. Once an invoice exists, ops

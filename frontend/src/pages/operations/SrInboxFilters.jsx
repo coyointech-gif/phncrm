@@ -18,7 +18,7 @@ export const vehicleLabel = (r) => {
 };
 export const EMPTY_FILTERS = {
   weekdays: [], package: "", prepaid: "", vehicle: "", district: "", lsgd: "", zone: "",
-  pending: false, fieldStaff: "", officeStaff: "", status: "", delay: "",
+  pending: false, fieldStaff: "", officeStaff: "", status: "", delay: "", q: "",
 };
 
 const srDay = (r) => {
@@ -27,6 +27,16 @@ const srDay = (r) => {
   return (new Date(`${d}T00:00:00`).getDay() + 6) % 7;
 };
 const isPending = (r) => r.status === "NEW" && !r.assigned_staff_id && !r.scheduled_date;
+
+const normQ = (v) => String(v || "").toLowerCase().replace(/\s+/g, "");
+const normPhone = (v) => String(v || "").replace(/\D/g, "").replace(/^(91)(\d{10})$/, "$2").replace(/^0(\d{10})$/, "$1");
+export function matchCustomerQ(r, q) {
+  const t = normQ(q);
+  if (!t) return true;
+  if ([r.customer_name, r.customer_code, r.customer_id, r.request_no].some((v) => normQ(v).includes(t))) return true;
+  const digits = normPhone(q);
+  return /^[+\d\s-]+$/.test(q.trim()) && digits.length >= 3 && normPhone(r.customer_phone).includes(digits);
+}
 
 export function applySrFilters(rows, f) {
   return rows.filter((r) =>
@@ -41,6 +51,7 @@ export function applySrFilters(rows, f) {
     && (!f.fieldStaff || r.responsible_field_staff_id === f.fieldStaff || r.assigned_staff_id === f.fieldStaff)
     && (!f.officeStaff || r.responsible_office_staff_id === f.officeStaff)
     && (!f.delay || (r.service_delay?.band || "never") === f.delay)
+    && (!f.q || matchCustomerQ(r, f.q))
     && (!f.status || (f.status === "open" ? r.status !== "COMPLETED" : r.status === f.status)));
 }
 
@@ -76,6 +87,9 @@ export function SrInboxFilters({ rows, f, setF, shown, onCsv }) {
   const active = Object.entries(f).some(([k, v]) => (Array.isArray(v) ? v.length : v) && k);
   return (
     <div className="mb-3 p-2.5 rounded-md border border-[#E5E2D9] bg-[#FAFAF7] space-y-2" data-testid="sr-inbox-filters">
+      <input value={f.q} onChange={(e) => set("q")(e.target.value)} data-testid="sr-inbox-search"
+             placeholder="Search customer name, ID / code or phone…"
+             className="w-full h-8 px-3 border border-[#E5E2D9] rounded-md text-xs bg-white"/>
       <div className="flex flex-wrap items-center gap-1">
         {WEEKDAYS.map((d, i) => {
           const on = f.weekdays.includes(i);

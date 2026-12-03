@@ -48,7 +48,7 @@ class PlanScheduleIn(BaseModel):
     etas: List[Optional[str]] = Field(default_factory=list)
     date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     staff_id: str = Field(min_length=1)
-    start: Pt
+    start: Optional[Pt] = None
     distance_km: Optional[float] = None
     duration_min: Optional[float] = None
     reason: Optional[str] = Field(default=None, max_length=500)
@@ -303,10 +303,87 @@ async def schedule_plan(body: PlanScheduleIn, user: dict = Depends(MANAGE)):
     done = [r["id"] for r in results if r.get("ok")]
     await db.sr_route_plans.insert_one({
         "id": plan_id, "tenant_id": tid, "date": body.date, "staff_id": body.staff_id,
-        "staff_name": staff["name"], "start": body.start.model_dump(), "sr_ids": done,
+        "staff_name": staff["name"], "start": body.start.model_dump() if body.start else None, "sr_ids": done,
         "etas": body.etas, "distance_km": body.distance_km, "duration_min": body.duration_min,
         "reason": reason or None, "created_by": user["id"], "created_at": now_iso()})
     await audit(tid, user["id"], "service_request.route_plan", plan_id,
                 meta={"date": body.date, "staff": body.staff_id, "count": len(done)})
     return {"plan_id": plan_id, "ok_count": len(done), "failed": [r for r in results if not r.get("ok")],
             "results": results}
+
+
+class BulkActionIn(BaseModel):
+    action: str = Field(pattern=r"^(schedule|reschedule|assign|reassign)$")
+    sr_ids: List[str] = Field(min_length=1, max_length=200)
+    date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    slot: Optional[str] = Field(default=None, max_length=40)
+    staff_id: Optional[str] = None
+    reason: Optional[str] = Field(default=None, max_length=500)
+    etas: List[Optional[str]] = Field(default_factory=list)
+
+
+@router.post("/operations/sr-route/bulk-action")
+async def bulk_action(body: BulkActionIn, user: dict = Depends(MANAGE)):
+    """Schedule / reschedule / assign / reassign many SRs; returns per-row results with skip reasons."""
+    tid = user["tenant_id"]
+    reason = (body.reason or "").strip()
+    if body.action in ("schedule", "reschedule", "assign") and not body.date:
+        raise HTTPException(400, "Choose a date")
+    if body.action in ("assign", "reassign") and not body.staff_id:
+        raise HTTPException(400, "Choose the field staff")
+    if body.action in ("reschedule", "reassign") and len(reason) < 3:
+        raise HTTPException(400, "Enter a reason (at least 3 characters)")
+    srs = {s["id"]: s for s in await db.service_requests.find(
+        {"tenant_id": tid, "id": {"$in": body.sr_ids}, "deleted_at": {"$in": [None, ""]}},
+        {"_id": 0}).to_list(len(body.sr_ids))}
+    eligible, skipped = [], []
+    for rid in body.sr_ids:
+        sr = srs.get(rid)
+        st = (sr or {}).get("status")
+        why = None
+        if not sr:
+            why = "not found"
+        elif st not in OPEN_STATES + SCHEDULED_STATES:
+            why = (st or "unknown").lower().replace("_", " ")
+        elif body.action == "schedule" and st not in OPEN_STATES:
+            why = "already scheduled — use Reschedule"
+        elif body.action in ("reschedule", "reassign") and st not in SCHEDULED_STATES:
+            why = "not scheduled yet — use Schedule or Assign"
+        elif body.action == "reassign" and sr.get("assigned_staff_id") == body.staff_id:
+            why = "already assigned to this staff"
+        if why:
+            skipped.append({"id": rid, "request_no": (sr or {}).get("request_no"), "reason": why})
+        else:
+            eligible.append(rid)
+    if body.action == "assign" and eligible:
+        if any(srs[r].get("status") in SCHEDULED_STATES for r in eligible) and len(reason) < 3:
+            reason = "Assigned from Map & route"
+        etas = body.etas if len(body.etas) == len(body.sr_ids) else []
+        eta_by = dict(zip(body.sr_ids, etas)) if etas else {}
+        res = await schedule_plan(PlanScheduleIn(
+            sr_ids=eligible[:60], etas=[eta_by.get(r) or body.slot for r in eligible[:60]],
+            date=body.date, staff_id=body.staff_id, reason=reason), user)
+        for r in eligible[60:]:
+            skipped.append({"id": r, "request_no": srs[r].get("request_no"), "reason": "over 60 per route"})
+        for f in res["failed"]:
+            skipped.append({"id": f["id"], "request_no": f.get("request_no"), "reason": f.get("error")})
+        return {"action": body.action, "ok_count": res["ok_count"], "skipped": skipped}
+    ok = 0
+    for rid in eligible:
+        try:
+            if body.action == "schedule":
+                await schedule_request(rid, ScheduleIn(scheduled_date=body.date, scheduled_slot=body.slot), user)
+            elif body.action == "reschedule":
+                await reschedule_request(rid, RescheduleIn(new_date=body.date, new_slot=body.slot, reason=reason,
+                                                           notify_customer=True, notify_staff=True), user)
+            else:
+                await reassign_request(rid, ReassignIn(assigned_staff_id=body.staff_id, reason=reason), user)
+                if body.date and body.date != srs[rid].get("scheduled_date"):
+                    await reschedule_request(rid, RescheduleIn(new_date=body.date, new_slot=body.slot, reason=reason,
+                                                               notify_customer=True, notify_staff=True), user)
+            ok += 1
+        except HTTPException as e:
+            skipped.append({"id": rid, "request_no": srs[rid].get("request_no"), "reason": str(e.detail)})
+    await audit(tid, user["id"], f"service_request.bulk_{body.action}", "",
+                meta={"count": ok, "skipped": len(skipped), "date": body.date, "staff": body.staff_id})
+    return {"action": body.action, "ok_count": ok, "skipped": skipped}

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { DelayChip, DelayFilter, sortByDelay } from "../../components/ServiceDelay";
-import { SrInboxFilters, applySrFilters, downloadSrCsv, CompletedSrRow, ScheduledInfo, EMPTY_FILTERS, vehicleKey } from "./SrInboxFilters";
+import { SrInboxFilters, matchCustomerQ, applySrFilters, downloadSrCsv, CompletedSrRow, ScheduledInfo, EMPTY_FILTERS, vehicleKey } from "./SrInboxFilters";
 import { Link, useNavigate } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
 import { PaymentCell } from "../../components/payments/PaymentInfo";
@@ -105,6 +105,7 @@ export default function ServiceRequestList() {
   const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
   const [weekItems, setWeekItems] = useState([]);
   const [weekLoading, setWeekLoading] = useState(false);
+  const [weekError, setWeekError] = useState("");
   // Iter 161 — day-detail modal opened by "+ N more"
   const [dayModal, setDayModal] = useState(null);
   const nav = useNavigate();
@@ -120,12 +121,16 @@ export default function ServiceRequestList() {
     for (const it of weekItems) {
       // Prefer the actually-scheduled date; fall back to preferred when ops
       // hasn't yet locked a slot. Skip rows without any date attached.
+      if (["CANCELLED", "DELETED", "REJECTED"].includes(it.status)) continue;
       const key = it.scheduled_date || it.preferred_date;
       if (!key) continue;
       (map[key] ||= []).push(it);
     }
     return map;
   }, [weekItems]);
+
+  const undated = useMemo(() => items.filter(r => !r.scheduled_date && !r.preferred_date
+    && !["COMPLETED", "CANCELLED", "DELETED", "REJECTED"].includes(r.status)), [items]);
 
   const load = async () => {
     try {
@@ -176,8 +181,9 @@ export default function ServiceRequestList() {
       out = items.filter(r => r.status === "COMPLETED");
     }
     if (delayBand) out = out.filter(r => (r.service_delay?.band || "never") === delayBand);
+    if (!selectedCustomer && customerQ.trim().length >= 2) out = out.filter(r => matchCustomerQ(r, customerQ));
     return sortByDelay(out, "service_delay", delaySort);
-  }, [items, customerBucket, selectedCustomer, delayBand, delaySort]);
+  }, [items, customerBucket, selectedCustomer, delayBand, delaySort, customerQ]);
 
   const bucketCounts = useMemo(() => ({
     all: items.length,
@@ -189,7 +195,7 @@ export default function ServiceRequestList() {
   // Iter 205 · reset to page 1 whenever the filter set changes, and
   // clamp `page` so a deep page can't be "orphaned" after a filter
   // shrinks the list.
-  useEffect(() => { setPage(1); }, [status, priority, overdue, selectedCustomer, customerBucket, payFilter, delayBand, delaySort]);
+  useEffect(() => { setPage(1); }, [status, priority, overdue, selectedCustomer, customerBucket, payFilter, delayBand, delaySort, customerQ]);
   const totalPages = Math.max(1, Math.ceil(bucketedItems.length / pageSize));
   const clampedPage = Math.min(page, totalPages);
   const pagedItems = useMemo(() => {
@@ -227,7 +233,8 @@ export default function ServiceRequestList() {
         `/service-requests?from_date=${from}&to_date=${to}`,
       );
       setWeekItems(r.data || []);
-    } catch (e) { toast.error(formatApiError(e)); }
+      setWeekError("");
+    } catch (e) { setWeekError(formatApiError(e)); toast.error(formatApiError(e)); }
     setWeekLoading(false);
   };
   useEffect(() => { loadWeek(); /* eslint-disable-next-line */ }, [weekStart]);
@@ -283,6 +290,12 @@ export default function ServiceRequestList() {
             </button>
           </div>
         </header>
+        {weekError && (
+          <div className="px-4 py-2 text-xs text-[#B42318] bg-[#FDE2E1] flex items-center gap-2" data-testid="week-error">
+            Couldn't load this week's requests ({weekError}).
+            <button onClick={loadWeek} className="underline font-semibold" data-testid="week-retry">Retry</button>
+          </div>
+        )}
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 divide-x divide-[#F0ECE3] border-t border-[#F0ECE3]">
           {weekDays.map((d, idx) => {
             const key = isoDate(d);
@@ -359,6 +372,22 @@ export default function ServiceRequestList() {
             );
           })}
         </div>
+        {undated.length > 0 && (
+          <div className="border-t border-[#F0ECE3] px-4 py-3" data-testid="week-undated">
+            <div className="text-[10px] uppercase tracking-[0.18em] font-semibold text-[#8A8780] mb-2">
+              Undated · {undated.length} open request{undated.length === 1 ? "" : "s"} with no date
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {undated.slice(0, 40).map(r => (
+                <Link key={r.id} to={`/operations/service-requests/${r.id}`} data-testid={`week-undated-${r.id}`}
+                      className="rounded border border-[#F0ECE3] hover:border-[#2D5A27] px-2 py-1 text-[11px]">
+                  <span className="font-mono text-[10px] text-[#8A8780] mr-1">{r.request_no}</span>{r.customer_name}
+                </Link>
+              ))}
+              {undated.length > 40 && <span className="text-[11px] text-[#8A8780] self-center">+ {undated.length - 40} more</span>}
+            </div>
+          </div>
+        )}
       </section>
 
       {stats && (
@@ -718,6 +747,7 @@ function DayScheduleModal({ date, list, onClose }) {
 // ============================================================
 function CustomerSrInbox({ onAssign, onReschedule }) {
   const [compact, setCompact] = useState(() => localStorage.getItem("sr_inbox_compact") !== "0");
+  const [openIds, setOpenIds] = useState(() => new Set());
   const [view, setView] = useState("week");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -848,7 +878,8 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
-  const toggleCompact = () => setCompact(v => { localStorage.setItem("sr_inbox_compact", v ? "0" : "1"); return !v; });
+  const toggleCompact = () => { setOpenIds(new Set()); setCompact(v => { localStorage.setItem("sr_inbox_compact", v ? "0" : "1"); return !v; }); };
+  const toggleOpen = (id) => setOpenIds(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   return (
     <section className="bg-white border border-[#E5E2D9] rounded-md mb-5"
              data-testid="sr-inbox">
@@ -952,7 +983,16 @@ function CustomerSrInbox({ onAssign, onReschedule }) {
         )}
         {data && data.total_requests > 0 && compact && (
           <div className="divide-y divide-[#F0ECE3] border border-[#F0ECE3] rounded" data-testid="sr-inbox-compact-list">
-            {shownRows.map(r => <CompactSrRow key={r.id} r={r} onOpen={toggleCompact}/>)}
+            {shownRows.map(r => openIds.has(r.id) ? (
+              <div key={r.id} className="bg-[#FBFAF7]" data-testid={`sr-inbox-open-${r.id}`}>
+                {r.status === "COMPLETED" ? <CompletedSrRow r={r}/> : (
+                  <SrInboxRow r={r} showDate picked={picked.has(r.id)} onPick={() => togglePick(r.id)}
+                              onAssign={setAssignFor} onReschedule={setRescheduleFor} onQuickAssign={quickAssign}/>
+                )}
+                <button onClick={() => toggleOpen(r.id)} data-testid={`sr-inbox-minimise-${r.id}`}
+                        className="w-full text-[10px] font-semibold text-[#2D5A27] py-1 border-t border-[#F0ECE3] hover:bg-[#F0F7EE]">Minimise</button>
+              </div>
+            ) : <CompactSrRow key={r.id} r={r} onOpen={() => toggleOpen(r.id)}/>)}
             {shownRows.length === 0 && <div className="text-xs text-[#8A8780] italic p-4 text-center">No requests match these filters.</div>}
           </div>
         )}
