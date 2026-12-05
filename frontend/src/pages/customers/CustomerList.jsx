@@ -549,7 +549,7 @@ export default function CustomerList({ filterStatus }) {
                           )}
                           {c.auto_schedule_frequency && c.auto_schedule_frequency !== "on_demand" && (
                             <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#DDE9F6] border border-[#BBDEFB] text-[#0D47A1] font-semibold"
-                                  data-testid={`cust-schedule-${c.id}`}>
+                                  data-testid={`cust-autofreq-${c.id}`}>
                               {({
                                 weekly: "Weekly pickup",
                                 alt_weekly: "Alt-week pickup",
@@ -604,7 +604,7 @@ export default function CustomerList({ filterStatus }) {
                       ) : <span className="text-[11px] text-[#8A8780]" data-testid={`cust-due-${c.id}`}>No due</span>}
                     </td>
                     <td className="px-4 py-3 text-xs font-mono" data-testid={`cust-wallet-${c.id}`}>
-                      {Number(c.wallet_balance || 0) ? `₹${Number(c.wallet_balance).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : <span className="text-[#8A8780]">₹0</span>}
+                      {Number(c.wallet_balance || 0) ? `₹${Number(c.wallet_balance).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : <span className="text-[#8A8780]">₹0.00</span>}
                     </td>
                     <td className="px-6 py-3 text-xs">
                       {(() => {

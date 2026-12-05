@@ -1,0 +1,41 @@
+{
+  "summary": "Tested the 6 new customer-list sorts, the Wallet column and its CSV column, and the new Schedule-service dialog (backend and UI). Backend: 8/8 pytest pass. They check that each sort orders the full list of 3,414 customers correctly, that rows include wallet_balance, responsible_field_staff_id and customer_due.latest_date, that an unknown sort falls back to the default, and that both schedule flows work: create SR, then schedule with staff (status SCHEDULED, task created for that staff) or without staff (SCHEDULED, no task). UI: the cust-sort dropdown has all 6 new options and each one re-orders the table as expected. cust-wallet-{id} shows ₹9,87,654.5. The CSV includes 'Wallet balance (INR)'. The dialog opens with package = the customer's package, date = today in IST, staff = the responsible staff and priority NORMAL. Submitting with staff showed the toast 'SR2601575 scheduled and sent to the field staff app'. In the DB that SR was SCHEDULED with slot 10:00-12:00, priority HIGH and the note saved, and its task had the TEST staff, the same date and times 10:00/12:00. Submitting without staff showed 'SR2601576 scheduled' and created no task. An empty package gives the toast 'Choose a package', and Cancel closes the dialog. All TEST SRs were cancelled (the linked task cascaded to cancelled) and then the TEST customer, staff, SRs and tasks were deleted.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/customers (new sorts)", "issue": "The new sorts are applied in memory to the first 5000 rows, which the DB sorts by updated_at. Today this is fine (3,414 customers). Above 5000 customers, 'old customers', 'highest due' and similar sorts would silently leave rows out."},
+      {"endpoint": "service_delay.customer_due (single-customer live dues)", "issue": "_dues_map_for() does not compute 'latest', so latest_date is always null on the single-customer due endpoints. Only the list endpoint (cached _dues_map) fills it."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CustomerList auto-schedule frequency chip", "issue": "The 'Weekly pickup' chip used the same data-testid as the new schedule button (cust-schedule-{id}), so the testid was duplicated. Fixed by renaming the chip to cust-autofreq-{id}.", "selector": "[data-testid^=cust-autofreq-]", "priority": "LOW (fixed)"}
+    ],
+    "integration_issues": [
+      {"flow": "ScheduleServiceDialog submit", "issue": "The submit makes two calls with no rollback. If POST /service-requests succeeds but /schedule fails (e.g. staff not found), the NEW SR is left behind and the user only sees an error toast. Retrying then creates a second SR (for admins override_date=true skips the duplicate guard).", "affected_selectors": ["cust-schedule-submit"]},
+      {"flow": "ScheduleServiceDialog duplicates", "issue": "override_date is always true. Admin and superadmin can therefore create several SRs for the same customer on the same day without any warning (seen in testing: SR2601575 and SR2601576 were both created for 2026-12-06). Managers and office staff get a 409 toast instead.", "affected_selectors": ["cust-schedule-submit"]}
+    ],
+    "design_issues": [
+      {"screen": "Customers list", "issues": ["The Actions column is cut off at 1920px (the 'View' link is partly hidden) and needs a horizontal scroll.", "For pending rows the schedule icon wraps under Approve/Reject.", "Wallet values are shown with 1 decimal place (₹9,87,654.5); use minimumFractionDigits: 2."]},
+      {"screen": "Schedule dialog", "issues": ["The date field is the browser's native date picker, not the shadcn calendar.", "service_category is hard-coded to 'bulk_pickup' and service_category_type to 'home_service', whatever package is chosen. Drop packages will be wrong."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter321_customer_sort_schedule.py", "/app/backend/tests/ui_fixture_iter321_schedule.py", "/app/test_reports/pytest/iter321.xml"],
+  "action_items": [
+    "ScheduleServiceDialog: if the /schedule call fails, cancel the SR that was just created (or add a single backend endpoint that creates and schedules in one call).",
+    "Consider warning or a 409 for same-day duplicates instead of always sending override_date=true.",
+    "Work out service_category and service_category_type from the chosen package instead of hard-coding them.",
+    "Optional: add 'latest' to _dues_map_for; show the wallet with 2 decimal places; fix the cut-off Actions column."
+  ],
+  "critical_code_review_comments": [
+    "customer_routes.list_customers: the new sorts apply after a DB limit sorted by updated_at, so they are only correct while there are 5000 customers or fewer.",
+    "ScheduleServiceDialog: two API calls with no rollback; onDone is never passed by CustomerList, so the list does not refresh after scheduling (harmless today).",
+    "CustomerList.jsx is 970 lines and should be split into smaller files."
+  ],
+  "updated_files": ["/app/frontend/src/pages/customers/CustomerList.jsx (chip testid cust-schedule-{id} -> cust-autofreq-{id})", "/app/backend/tests/test_iter321_customer_sort_schedule.py", "/app/backend/tests/ui_fixture_iter321_schedule.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Tests and the UI fixture insert a TEST_ vvip customer (wallet 987654.5, package RED STAR, zone/ward copied from an active customer) and a TEST_ field staff, then cancel and delete their SRs and tasks and delete both records. Nothing is left behind.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend: cd /app/backend && pytest tests/test_iter321_customer_sort_schedule.py -p no:xdist. UI fixture: python tests/ui_fixture_iter321_schedule.py seed|clean. State is in /tmp/iter321_ui.json; put token/user in localStorage as rescigo_token/rescigo_user. Select wallet_desc so the TEST customer is the first row. Scheduling with staff only creates a mocked wa.me WhatsApp URL; nothing is sent for real. Razorpay keys are LIVE, so do not open Pay link."
+}

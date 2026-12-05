@@ -23,10 +23,12 @@ export function ScheduleServiceDialog({ customer, packages, onClose, onDone }) {
     if (!f.package_id) return toast.error("Choose a package");
     if (!f.date) return toast.error("Choose a date");
     setBusy(true);
+    let sr = null;
     try {
-      const sr = (await api.post("/service-requests", {
+      const pkg = (packages || []).find((p) => p.id === f.package_id) || {};
+      sr = (await api.post("/service-requests", {
         customer_id: customer.id, package_id: f.package_id, service_category: "bulk_pickup",
-        service_category_type: "home_service", preferred_date: f.date, preferred_slot: f.slot || null,
+        service_category_type: pkg.service_category_type || "home_service", preferred_date: f.date, preferred_slot: f.slot || null,
         priority: f.priority, description: f.notes || null, override_date: true, source: "admin",
         package_change_reason: f.package_id !== customer.package_id && customer.package_id ? "Scheduled from customer list" : null,
       })).data;
@@ -37,7 +39,12 @@ export function ScheduleServiceDialog({ customer, packages, onClose, onDone }) {
       toast.success(`${sr.request_no || "Request"} scheduled${f.staff_id ? " and sent to the field staff app" : ""}`);
       onDone?.(sr);
       onClose();
-    } catch (e) { toast.error(formatApiError(e)); }
+    } catch (e) {
+      if (sr?.id) {
+        await api.post(`/service-requests/${sr.id}/cancel`, { reason: "Scheduling from customer list failed" }).catch(() => {});
+      }
+      toast.error(formatApiError(e));
+    }
     setBusy(false);
   };
   return createPortal(

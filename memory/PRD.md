@@ -13970,3 +13970,7 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - Webhook: payment_link.paid / payment.captured with notes.kind=customer_dues → settle_due_link.
 - /api/customers rows include customer_due; CustomerList: Total due column + "Pay link / QR" (PayLinkDialog reuse), CSV due columns, row checkboxes for all roles, Map view (components/CustomerMap.jsx: green active / orange inactive, bike/car glyph from vehicle_type, 2w/4w filter, only-ticked toggle, India-bounds fit).
 - NOTE: preview uses LIVE Razorpay keys — creating links in preview messages real customers.
+
+## 2026-12-05 · Customer list sorts, wallet, schedule dialog (iter 321)
+- /api/customers sort_by: due_desc, due_newest, customers_new, customers_old, vip_first, wallet_desc; rows include wallet_balance, responsible_field_staff_id, customer_due.latest_date.
+- CustomerList: 6 new sort options, Wallet column + CSV, calendar icon → components/ScheduleServiceDialog.jsx (creates SR + schedules with field staff/auto task; cancels SR if scheduling fails).
