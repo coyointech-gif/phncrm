@@ -42,11 +42,10 @@ export function CustomerMap({ customers, selected }) {
   const [onlyTicked, setOnlyTicked] = useState(selected.size > 0);
   const rows = useMemo(() => customers.filter((c) => (!onlyTicked || selected.has(c.id))
     && (!veh || vehicleClass(c) === veh)), [customers, selected, onlyTicked, veh]);
-  const located = rows.filter((c) => {
+  const located = useMemo(() => rows.filter((c) => {
     const la = Number(c.latitude), lo = Number(c.longitude);
-    return c.latitude != null && c.longitude != null && c.latitude !== "" && Number.isFinite(la) && Number.isFinite(lo)
-      && la !== 0 && lo !== 0 && Math.abs(la) <= 90 && Math.abs(lo) <= 180;
-  });
+    return c.latitude != null && c.longitude != null && c.latitude !== "" && la >= 6 && la <= 37 && lo >= 68 && lo <= 98;
+  }), [rows]);
   const pts = useMemo(() => located.map((c) => [Number(c.latitude), Number(c.longitude)]), [located]);
   const active = (c) => String(c.status || "").toLowerCase() === "active";
   return (
@@ -63,7 +62,7 @@ export function CustomerMap({ customers, selected }) {
                  disabled={!selected.size} data-testid="cust-map-only-ticked"/>
           Only ticked customers ({selected.size})
         </label>
-        <span data-testid="cust-map-count">{located.length} on map · {rows.length - located.length} without location</span>
+        <span data-testid="cust-map-count">{located.length} on map · {rows.length - located.length} without a valid location</span>
         <span className="ml-auto inline-flex items-center gap-3">
           <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-full bg-[#2E8B2E]"/>Active</span>
           <span className="inline-flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-full bg-[#E46F1B]"/>Inactive</span>

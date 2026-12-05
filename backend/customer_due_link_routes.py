@@ -110,7 +110,7 @@ async def due_pay_link_notify(cid: str, user: dict = Depends(require_roles(*ROLE
         except Exception as e:  # noqa: BLE001
             log.info("due link notify %s failed: %s", medium, e)
     if not sent:
-        raise HTTPException(502, "Razorpay could not send SMS or email for this customer")
+        raise HTTPException(400, "Razorpay could not send SMS or email for this customer — use WhatsApp or Copy link")
     return {"sent": sent}
 
 
@@ -133,6 +133,14 @@ async def settle_due_link(link_id: str, payment_id: str, order_id: str | None, a
         if await record_invoice_payment(inv, payment_id, order_id, due, source, link_id=link_id, method=method, vpa=vpa):
             settled.append(inv.get("invoice_no"))
             left = round(left - due, 2)
+    await db.payments.update_one({"tenant_id": dl["tenant_id"], "razorpay_payment_id": payment_id}, {"$set": {
+        "amount": round(amount, 2), "amount_paise": int(round(amount * 100)), "kind": "customer_dues",
+        "invoice_ids": dl["invoice_ids"], "settled_invoices": settled, "invoice_no": ", ".join(settled)[:200],
+        "customer_id": dl["customer_id"]}})
+    if left > 0.5:
+        await db.payment_alerts.insert_one({"id": new_id(), "tenant_id": dl["tenant_id"], "kind": "due_link_unallocated",
+                                            "customer_id": dl["customer_id"], "payment_id": payment_id,
+                                            "amount": round(left, 2), "at": now_iso()})
     await db.due_pay_links.update_one({"link_id": link_id}, {"$set": {
         "status": "paid", "paid_at": now_iso(), "payment_id": payment_id, "paid_amount": amount,
         "settled_invoices": settled, "unallocated": max(left, 0)}})

@@ -13964,3 +13964,9 @@ User request: 8:00 AM IST morning report (yesterday) + 6:00 PM IST evening debri
 - sheets_connector.sheets_call retries 429/5xx with backoff (60 writes/min quota) and plain-words error.
 - Admin panel shows "Missed payments recovered".
 - Phase 2: Summary + Dues tabs. Phase 3: admin column chooser, hourly light sync.
+
+## 2026-12-05 · Customer list: total due, full-due Razorpay link/QR, map view (iter 320)
+- backend/customer_due_link_routes.py: POST /api/customers/{cid}/due-pay-link (one Razorpay link for all unpaid bills, Razorpay SMS/email notify on create, reuse while dues unchanged, old link cancelled), POST .../notify (400 on failure), settle_due_link (oldest bills first, unallocated → payment_alerts, payments row shows full amount), reconcile_due_links (called from razorpay_reconcile → cron/sync button/sheet sync). db.due_pay_links.
+- Webhook: payment_link.paid / payment.captured with notes.kind=customer_dues → settle_due_link.
+- /api/customers rows include customer_due; CustomerList: Total due column + "Pay link / QR" (PayLinkDialog reuse), CSV due columns, row checkboxes for all roles, Map view (components/CustomerMap.jsx: green active / orange inactive, bike/car glyph from vehicle_type, 2w/4w filter, only-ticked toggle, India-bounds fit).
+- NOTE: preview uses LIVE Razorpay keys — creating links in preview messages real customers.
