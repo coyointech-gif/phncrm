@@ -28,6 +28,16 @@ export default function RazorpayPayments() {
     setLoading(false);
   };
 
+  const [syncing, setSyncing] = useState(false);
+  const syncLinks = async () => {
+    setSyncing(true);
+    try {
+      const r = await api.post("/payments/reconcile-links");
+      toast.success(`Checked ${r.data.invoices} unpaid invoices · ${r.data.paid} missed payment${r.data.paid === 1 ? "" : "s"} recorded${r.data.errors ? ` · ${r.data.errors} could not be checked` : ""}`);
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    setSyncing(false);
+  };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [statusFilter]);
   useEffect(() => {
     api.get("/payments/razorpay/config").then(r => setCfg(r.data)).catch(() => {});
@@ -55,6 +65,11 @@ export default function RazorpayPayments() {
               {cfg.mode || "—"} mode
             </span>
             <span className="text-[10px] font-mono text-[#5C5A55]">{cfg.key_id}</span>
+            <button onClick={syncLinks} disabled={syncing} data-testid="rzp-sync-links"
+                    title="Ask Razorpay about every recent unpaid invoice's payment link and record any missed payments"
+                    className="h-9 px-3 inline-flex items-center gap-1 rounded-md text-xs bg-[#2D5A27] text-white hover:bg-[#244a20] disabled:opacity-50">
+              <ArrowClockwise size={12} weight="bold" className={syncing ? "animate-spin" : ""}/> {syncing ? "Syncing…" : "Sync from Razorpay"}
+            </button>
             <button onClick={load} data-testid="rzp-refresh"
                     className="h-9 px-3 inline-flex items-center gap-1 border border-[#E5E2D9] rounded-md text-xs hover:bg-[#F7F6F2]">
               <ArrowClockwise size={12} weight="bold" /> Refresh

@@ -16,6 +16,7 @@ DESIGN NOTES
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -813,6 +814,16 @@ async def razorpay_webhook(request: Request):
     )
 
     pay = await db.payments.find_one({"razorpay_order_id": order_id}, {"_id": 0})
+    notes = pe.get("notes") or {}
+    if not pay and not sr_hits and not wallet_hit and event in ("payment.captured", "order.paid") \
+            and notes.get("invoice_id") and pe.get("status", "captured") == "captured":
+        # Hosted payment-link / QR payments carry the invoice in notes but have no db.payments row.
+        inv = await db.invoices.find_one({"id": notes["invoice_id"], "tenant_id": notes.get("tenant_id")}, {"_id": 0})
+        if inv:
+            from razorpay_reconcile import record_invoice_payment
+            ok = await record_invoice_payment(inv, payment_id, order_id, round(int(pe.get("amount") or 0) / 100, 2),
+                                              f"webhook.{event}", method=pe.get("method"), vpa=pe.get("vpa"))
+            return {"received": True, "invoice_paid": ok, "event": event}
     if not pay:
         if sr_hits or wallet_hit:
             return {"received": True, "sr_hits": sr_hits,
@@ -869,8 +880,8 @@ async def _mark_invoice_paid(tenant_id: str, invoice_id: str, pay: dict):
         return
     bundle = len(pay.get("invoice_ids") or []) > 1
     inv_amount = round(payable(inv), 2) if bundle else float(pay.get("amount") or 0)
-    await db.invoices.update_one(
-        {"id": invoice_id, "tenant_id": tenant_id},
+    flipped = await db.invoices.update_one(
+        {"id": invoice_id, "tenant_id": tenant_id, "payment_status": {"$ne": "paid"}},
         {"$set": {
             "payment_status": "paid",
             "balance_due": 0.0,
@@ -881,6 +892,8 @@ async def _mark_invoice_paid(tenant_id: str, invoice_id: str, pay: dict):
             "updated_at": now_iso(),
         }},
     )
+    if not flipped.modified_count:
+        return
     # Mirror into transactions ledger (existing finance module reads this)
     await db.transactions.insert_one({
         "id": new_id(),
@@ -917,6 +930,38 @@ async def list_payments(
         q["status"] = status
     rows = await db.payments.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
     return rows
+
+
+@router_admin.post("/payments/reconcile-links")
+async def reconcile_links_now(
+    user: dict = Depends(require_roles(ROLE_SUPERADMIN, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_NEW)),
+):
+    """Ask Razorpay for every recent unpaid invoice's payment-link status and record any missed payments."""
+    from razorpay_reconcile import reconcile_invoice_links
+    stats = await reconcile_invoice_links(user["tenant_id"])
+    await audit(user["tenant_id"], user["id"], "finance.razorpay.reconcile_links", "", meta=stats)
+    return stats
+
+
+@router.post("/cron/razorpay-reconcile")
+async def cron_razorpay_reconcile(request: Request):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    secret = os.environ.get("WEBHOOK_CRON_SECRET") or ""
+    hdr = request.headers.get("Authorization", "")
+    if not secret or not hdr.startswith("Bearer ") or not hmac.compare_digest(hdr[7:], secret):
+        raise HTTPException(401, "Unauthorized")
+    run_key = request.headers.get("X-Webhook-Id") or now_iso()
+    if await db.cron_runs.find_one({"key": f"rzp-reconcile:{run_key}"}):
+        return {"accepted": True, "duplicate": True}
+    await db.cron_runs.insert_one({"key": f"rzp-reconcile:{run_key}", "at": now_iso()})
+    from razorpay_reconcile import reconcile_invoice_links
+    t = asyncio.create_task(reconcile_invoice_links())
+    _RECON_BG.add(t)
+    t.add_done_callback(_RECON_BG.discard)
+    return {"accepted": True}
+
+
+_RECON_BG: set = set()
 
 
 @router_admin.get("/payments/{pid}")

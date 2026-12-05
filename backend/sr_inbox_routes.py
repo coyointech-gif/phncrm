@@ -496,8 +496,9 @@ async def sr_inbox(
                       ("health_zones", "name"), ("field_staff", "name"), ("vehicles", "vehicle_no")):
         async for d in db[coll].find({"tenant_id": tid, "id": {"$in": list(ref_ids)}}, {"_id": 0, "id": 1, fld: 1}):
             names[d["id"]] = d.get(fld)
-    from service_delay import waste_last_dates, delay_info
+    from service_delay import waste_last_dates, delay_info, dues_by_customer, due_info
     _wl = await waste_last_dates(tid, cust_ids)
+    _du = await dues_by_customer(tid)
     # ─── 3. Enrich each SR — nearby agents + weather in parallel ────
     async def _enrich(sr: dict) -> dict:
         cust = cust_map.get(sr.get("customer_id")) or {}
@@ -558,6 +559,7 @@ async def sr_inbox(
             # Iter 162 — delay tier for the blink animation
             "delay": _compute_delay(sr),
             "service_delay": delay_info(_wl.get(sr.get("customer_id"))),
+            "customer_due": due_info(_du.get(sr.get("customer_id"))),
             "is_on_premises": _is_on_premises(sr),
             "payment": sr.get("payment"),
             "prepaid": (sr.get("payment") or {}).get("prepaid", False),

@@ -71,6 +71,7 @@ async def _cached(key: tuple, build) -> dict:
 def invalidate(tid: str) -> None:
     _cache.pop(("waste", tid), None)
     _cache.pop(("health", tid), None)
+    _cache.pop(("dues", tid), None)
 
 
 async def _waste_map(tid: str) -> dict:
@@ -113,3 +114,49 @@ async def waste_last_dates(tid: str, cids: Iterable[str] = ()) -> dict:
 async def health_last_dates(tid: str, cids: Iterable[str] = ()) -> dict:
     return await _cached(("health", tid), lambda: _health_map(tid))
 
+
+
+async def _dues_map(tid: str) -> dict:
+    pipe = [{"$match": {"tenant_id": tid, "customer_id": {"$nin": [None, ""]},
+                        "payment_status": {"$in": ["unpaid", "partial", "overdue"]},
+                        "status": {"$nin": _DEAD_INVOICE}}},
+            {"$group": {"_id": "$customer_id",
+                        "amount": {"$sum": {"$ifNull": ["$balance_due", "$total"]}},
+                        "count": {"$sum": 1},
+                        "oldest": {"$min": {"$substrCP": [{"$ifNull": ["$date", ""]}, 0, 10]}}}}]
+    out: dict = {}
+    async for g in db.invoices.aggregate(pipe):
+        if g["_id"] and round(g.get("amount") or 0, 2) > 0:
+            out[g["_id"]] = {"amount": round(g["amount"], 2), "count": g["count"], "oldest": g.get("oldest") or None}
+    return out
+
+
+async def dues_by_customer(tid: str) -> dict:
+    return await _cached(("dues", tid), lambda: _dues_map(tid))
+
+
+def due_info(entry: Optional[dict]) -> dict:
+    if not entry:
+        return {"amount": 0, "count": 0, "oldest_date": None, "days": None}
+    d = delay_info(entry.get("oldest"))
+    return {"amount": entry["amount"], "count": entry["count"], "oldest_date": d["last_date"], "days": d["days"]}
+
+
+async def customer_due(tid: str, customer_id: str) -> dict:
+    """Live (uncached) dues for one customer — used on request forms."""
+    pipe_map = await _dues_map_for(tid, customer_id)
+    return due_info(pipe_map)
+
+
+async def _dues_map_for(tid: str, cid: str) -> Optional[dict]:
+    amt, cnt, oldest = 0.0, 0, None
+    async for i in db.invoices.find({"tenant_id": tid, "customer_id": cid,
+                                     "payment_status": {"$in": ["unpaid", "partial", "overdue"]},
+                                     "status": {"$nin": _DEAD_INVOICE}},
+                                    {"_id": 0, "balance_due": 1, "total": 1, "date": 1}).limit(500):
+        amt += float(i["balance_due"] if i.get("balance_due") is not None else (i.get("total") or 0))
+        cnt += 1
+        d = str(i.get("date") or "")[:10]
+        if d and (oldest is None or d < oldest):
+            oldest = d
+    return {"amount": round(amt, 2), "count": cnt, "oldest": oldest} if round(amt, 2) > 0 else None

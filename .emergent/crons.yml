@@ -22,3 +22,10 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: rzp-link-reconcile
+    description: "Every 30 min: asks Razorpay about unpaid invoices' payment links and records missed payments"
+    cron: "*/30 * * * *"
+    endpoint: "{{BASE_URL}}/api/payments/razorpay/cron/razorpay-reconcile"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

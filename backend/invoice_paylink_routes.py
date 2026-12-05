@@ -97,7 +97,9 @@ async def _pay_link(request: Request, tid: str, inv: dict) -> dict:
                         log.warning("cancel old pay link failed %s: %s", inv["invoice_no"], e)
                 await db.invoices.update_one({"id": inv["id"], "tenant_id": tid}, {"$set": {
                     "payment_link_url": link, "rzp_payment_link_id": pl.get("id"),
-                    "payment_link_amount": amount, "payment_link_created_at": now_iso()}})
+                    "payment_link_amount": amount, "payment_link_created_at": now_iso()},
+                    **({"$addToSet": {"rzp_payment_link_ids_old": inv["rzp_payment_link_id"]}}
+                       if inv.get("rzp_payment_link_id") else {})})
     staff = inv.get("field_staff_name") or "Rescigo team"
     sdate = inv.get("service_date") or inv.get("date") or ""
     msg = (f"Dear {cust.get('name') or 'Customer'},\n"
@@ -193,18 +195,9 @@ async def handle_payment_link_paid(payload: dict) -> bool:
     if not inv:
         return False
     paid_amt = round(int(ple.get("amount_paid") or pe.get("amount") or 0) / 100, 2)
-    stale = inv.get("rzp_payment_link_id") and ple.get("id") and ple["id"] != inv["rzp_payment_link_id"]
-    if stale or paid_amt + 0.5 < round(payable(inv), 2):
-        await db.invoices.update_one({"id": iid}, {"$push": {"payment_link_mismatches": {
-            "link_id": ple.get("id"), "payment_id": pe.get("id"), "amount": paid_amt, "at": now_iso()}}})
-        await audit(inv["tenant_id"], "razorpay_webhook", "finance.invoice.pay_link_mismatch",
-                    inv["invoice_no"], meta={"amount": paid_amt, "link_id": ple.get("id")})
+    if (ple.get("notes") or {}).get("tenant_id") not in (None, inv["tenant_id"]):
         return False
-    from payment_routes import _mark_invoice_paid
-    await _mark_invoice_paid(inv["tenant_id"], iid, {
-        "customer_id": inv.get("customer_id"),
-        "amount": paid_amt,
-        "razorpay_order_id": pe.get("order_id") or ple.get("order_id"),
-        "razorpay_payment_id": pe.get("id"),
-    })
-    return True
+    from razorpay_reconcile import record_invoice_payment
+    return await record_invoice_payment(inv, pe.get("id"), pe.get("order_id") or ple.get("order_id"), paid_amt,
+                                        "payment_link.paid", link_id=ple.get("id"),
+                                        method=pe.get("method"), vpa=pe.get("vpa"))

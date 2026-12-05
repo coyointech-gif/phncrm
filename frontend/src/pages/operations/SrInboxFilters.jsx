@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle, DownloadSimple, X } from "@phosphor-icons/react";
 import { DelayChip, DelayFilter, delayDays, fmtDelayDate } from "../../components/ServiceDelay";
+import { DueChip } from "../../components/CustomerDue";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const VEHICLE_ALIASES = {
@@ -149,6 +150,8 @@ const CSV_COLS = [
   ["Created", "created_at"], ["Completed", "completed_at"], ["Invoice", "invoice_no"],
   ["Service delay (days)", (r) => delayDays(r.service_delay)],
   ["Last service date", (r) => fmtDelayDate(r.service_delay?.last_date)],
+  ["Customer due (INR)", (r) => r.customer_due?.amount || 0],
+  ["Due since (days)", (r) => r.customer_due?.days ?? ""],
 ];
 
 export function downloadSrCsv(rows) {
@@ -188,6 +191,7 @@ export function ScheduledInfo({ r }) {
   return (
     <div className="mt-1 flex flex-wrap items-start gap-1 text-[10px]">
       <DelayChip info={r.service_delay} faded={["CANCELLED", "REJECTED"].includes(r.status)} testid={`sr-delay-chip-${r.id}`}/>
+      <DueChip due={r.customer_due} testid={`sr-due-chip-${r.id}`}/>
       {veh && (
         <span data-testid={`sr-vehicle-access-${r.id}`}
               className={`px-1.5 py-0.5 rounded font-semibold ${r.vehicle_access === false ? "bg-[#FEF3F2] text-[#B42318]" : "bg-[#E8EEF8] text-[#0B2B66]"}`}>

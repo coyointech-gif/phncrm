@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { DueBanner } from "../../components/CustomerDue";
 import { custApi, formatErr } from "../../lib/customerApi";
 import { toast } from "sonner";
 import {
@@ -1383,6 +1384,7 @@ function CreateRequestWizard({ onClose, onCreated }) {
                 extra-quantity charges will be added to the final bill after
                 the collection is completed.
               </div>
+              <DueBanner client={custApi} url="/me/dues" testid="mr-due-banner"/>
               <div className="flex flex-col sm:flex-row gap-3 justify-stretch">
                 {!multiDateMode && (
                   <div className="flex-1 flex flex-col gap-1.5">

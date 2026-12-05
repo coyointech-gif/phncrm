@@ -1056,6 +1056,12 @@ async def rejection_trends(
              "unlabeled": unlabeled, "breakdown": breakdown}
 
 
+@router.get("/customers/{cid}/dues")
+async def customer_dues(cid: str, user: dict = Depends(get_current_user)):
+    from service_delay import customer_due
+    return await customer_due(user["tenant_id"], cid)
+
+
 @router.get("/customers/{cid}")
 async def get_customer(cid: str, user: dict = Depends(get_current_user)):
     c = await db.customers.find_one({"id": cid, "tenant_id": user["tenant_id"]}, {"_id": 0})

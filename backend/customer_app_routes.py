@@ -461,6 +461,12 @@ async def update_me(body: CustomerProfileUpdateIn,
 
 
 # ---------------- Dashboard summary ----------------
+@router.get("/me/dues")
+async def me_dues(cust: dict = Depends(get_current_customer)):
+    from service_delay import customer_due
+    return await customer_due(cust["tenant_id"], cust["id"])
+
+
 @router.get("/me/summary")
 async def summary(cust: dict = Depends(get_current_customer)):
     tid = cust["tenant_id"]

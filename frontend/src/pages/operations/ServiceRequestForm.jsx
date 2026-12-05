@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { DueBanner } from "../../components/CustomerDue";
 import AppShell from "../../components/layout/AppShell";
 import { api, formatApiError } from "../../lib/api";
 import { toast } from "sonner";
@@ -269,6 +270,7 @@ export default function ServiceRequestForm() {
               )}
             </>
           )}
+          {form.customer_id && <DueBanner client={api} url={`/customers/${form.customer_id}/dues`} testid="srf-due-banner"/>}
           {form.customer_id && autofill && (
             <div className="bg-[#D4E0D1]/30 border border-[#D4E0D1] rounded-md p-4" data-testid="autofill-panel">
               <div className="flex items-start justify-between mb-3">

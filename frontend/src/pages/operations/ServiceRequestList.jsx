@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { DelayChip, DelayFilter, sortByDelay } from "../../components/ServiceDelay";
+import { DueChip } from "../../components/CustomerDue";
 import { SrInboxFilters, matchCustomerQ, applySrFilters, downloadSrCsv, CompletedSrRow, ScheduledInfo, EMPTY_FILTERS, vehicleKey } from "./SrInboxFilters";
 import { Link, useNavigate } from "react-router-dom";
 import AppShell from "../../components/layout/AppShell";
@@ -197,6 +198,13 @@ export default function ServiceRequestList() {
   // shrinks the list.
   useEffect(() => { setPage(1); }, [status, priority, overdue, selectedCustomer, customerBucket, payFilter, delayBand, delaySort, customerQ]);
   const totalPages = Math.max(1, Math.ceil(bucketedItems.length / pageSize));
+  const listDue = useMemo(() => {
+    const seen = new Map();
+    bucketedItems.forEach(r => r.customer_id && r.customer_due?.amount > 0 && seen.set(r.customer_id, r.customer_due));
+    const v = [...seen.values()];
+    return { customers: v.length, amount: v.reduce((a, d) => a + d.amount, 0),
+             maxDays: v.length ? Math.max(...v.map(d => d.days ?? 0)) : null };
+  }, [bucketedItems]);
   const clampedPage = Math.min(page, totalPages);
   const pagedItems = useMemo(() => {
     const start = (clampedPage - 1) * pageSize;
@@ -507,6 +515,13 @@ export default function ServiceRequestList() {
         )}
       </div>
 
+      {listDue.customers > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md border border-[#F5B5B0] bg-[#FDE2E1] px-4 py-2 text-xs text-[#7A1E14]" data-testid="sr-list-due-summary">
+          <b data-testid="sr-list-due-total">Total due ₹{Math.round(listDue.amount).toLocaleString("en-IN")}</b>
+          <span>{listDue.customers} customer{listDue.customers === 1 ? "" : "s"} with unpaid bills in this list</span>
+          {listDue.maxDays != null && <span>· oldest due from the last {listDue.maxDays} days</span>}
+        </div>
+      )}
       <div className="bg-white border border-[#E5E2D9] rounded-md overflow-x-auto">
         <table className="w-full text-sm" data-testid="sr-table">
           <thead>
@@ -533,8 +548,9 @@ export default function ServiceRequestList() {
                 <td className="px-4 py-3">
                   <div className="font-medium">{r.customer_name}</div>
                   <div className="text-[10px] text-[#8A8780] font-mono">{r.customer_code}</div>
-                  <div className="mt-1"><DelayChip info={r.service_delay} testid={`sr-list-delay-${r.id}`}
-                    faded={["COMPLETED", "CANCELLED", "REJECTED"].includes(r.status)}/></div>
+                  <div className="mt-1 flex flex-wrap gap-1"><DelayChip info={r.service_delay} testid={`sr-list-delay-${r.id}`}
+                    faded={["COMPLETED", "CANCELLED", "REJECTED"].includes(r.status)}/>
+                    <DueChip due={r.customer_due} testid={`sr-list-due-${r.id}`}/></div>
                   {/* Iter 74/77 — declared primary-waste + pickup-schedule chips. */}
                   {((r.primary_waste_names || []).length > 0
                      || (r.customer_auto_schedule_frequency
@@ -1038,6 +1054,7 @@ function CompactSrRow({ r, onOpen }) {
       <span className="text-[10px] text-[#5C5A55] w-24 shrink-0">{r.scheduled_date || r.preferred_date || ""}</span>
       <span className="text-[10px] font-semibold w-24 shrink-0">{r.status}</span>
       <DelayChip info={r.service_delay} faded={done} testid={`sr-inbox-compact-delay-${r.id}`}/>
+      <DueChip due={r.customer_due} testid={`sr-inbox-compact-due-${r.id}`}/>
       <button onClick={onOpen} className="text-[10px] text-[#2D5A27] font-semibold hover:underline shrink-0"
               data-testid={`sr-inbox-compact-open-${r.id}`}>Expand</button>
     </div>
